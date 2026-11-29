@@ -26,11 +26,17 @@ jest.unstable_mockModule('@core/db/client.js', () => ({
   closePoolIfCurrent: jest.fn()
 }));
 const { readSessionContext } = await import('@platform/runtime/sessionContext.js');
-const model = jest.fn(async ({ prompt }: { prompt: string }) => ({
-  result: prompt === 'What did I ask before?'
-    ? `Observed continuity: ${String(readSessionContext()?.includes('Explain the prior transaction.'))}`
-    : 'Synthetic Core answer.'
-}));
+const firstPrompt = 'Explain the prior transaction.';
+const savedNote = 'synthetic remembered detail';
+const followUpPrompt = 'What did I ask before?';
+const model = jest.fn(async ({ prompt }: { prompt: string }) => {
+  const context = readSessionContext() ?? '';
+  return {
+    result: prompt === followUpPrompt
+      ? `Observed prior turn: ${context.includes(firstPrompt)}. Observed saved note: ${context.includes(savedNote)}.`
+      : 'Synthetic Core answer.'
+  };
+});
 jest.unstable_mockModule('@services/arcanos-core.js', () => ({ runArcanosCoreQuery: model }));
 jest.unstable_mockModule('@services/openai/clientBridge.js', () => ({ getOpenAIClientOrAdapter: () => ({ client: {} }) }));
 
@@ -71,7 +77,7 @@ afterAll(async () => {
   await admin?.end();
 });
 
-withDatabase('enforces ownership and confirmation and continues one committed Core job through real PostgreSQL', async () => {
+withDatabase('enforces ownership, exact confirmation and session-isolated continuity through real PostgreSQL', async () => {
   const issuer = 'https://core-issuer.example.test/';
   const resource = `https://arcanos.example.test${CORE_MCP_PATH}`;
   const oauthClientId = 'core-fixture-client';
@@ -87,7 +93,7 @@ withDatabase('enforces ownership and confirmation and continues one committed Co
     }));
     const token = await new SignJWT({ scope: CORE_SCOPES.join(' '), client_id: oauthClientId })
       .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt' }).setIssuer(issuer).setAudience(resource)
-      .setSubject(ownerSubject).setIssuedAt().setExpirationTime('2m').sign(privateKey);
+      .setSubject(ownerSubject).setJti(randomUUID()).setIssuedAt().setExpirationTime('2m').sign(privateKey);
     return async (name: string, args: Record<string, unknown>) => {
       const response = await request(app).post(CORE_MCP_PATH)
         .set('Authorization', `Bearer ${token}`).set('Accept', 'application/json, text/event-stream')
@@ -103,12 +109,21 @@ withDatabase('enforces ownership and confirmation and continues one committed Co
   expect(sessionId).toMatch(/^[a-f0-9]{64}$/);
   expect(await other('readCoreMemory', { sessionId })).toMatchObject({ ok: false, error: { code: 'CORE_SESSION_NOT_FOUND' } });
 
-  const save = { sessionId, text: 'synthetic remembered detail', idempotencyKey: 'core-fixture-note' };
+  const save = { sessionId, text: savedNote, idempotencyKey: 'core-fixture-note' };
   const { confirmationToken } = await core('writeCoreMemory', save);
   expect(confirmationToken).toEqual(expect.any(String));
   expect(await core('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [] });
   expect(await core('writeCoreMemory', { ...save, confirmationToken })).toMatchObject({ ok: true });
   expect(await core('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text] });
+
+  const reconnectedCore = await makeClient('fixture-owner');
+  expect(await reconnectedCore('readCoreMemory', { sessionId }))
+    .toMatchObject({ ok: true, sessionId, notes: [save.text] });
+  const isolatedSession = await reconnectedCore('startCoreSession', { idempotencyKey: 'core-fixture-isolated-session' });
+  expect(isolatedSession).toMatchObject({ ok: true, sessionId: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(isolatedSession.sessionId).not.toBe(sessionId);
+  expect(await reconnectedCore('readCoreMemory', { sessionId: isolatedSession.sessionId }))
+    .toMatchObject({ ok: true, notes: [] });
 
   const legacyMemoryKey = `chatgpt-core-session:v1:${sessionId}`;
   await expect(loadMemory(legacyMemoryKey)).resolves.toBeNull();
@@ -117,7 +132,7 @@ withDatabase('enforces ownership and confirmation and continues one committed Co
   await expect(deleteMemory(legacyMemoryKey)).resolves.toBe(false);
 
   const first = {
-    sessionId, prompt: 'Explain the prior transaction.', idempotencyKey: 'core-fixture-turn-one',
+    sessionId, prompt: firstPrompt, idempotencyKey: 'core-fixture-turn-one',
     answerMode: 'explained', maxOutputTokens: 512
   };
   const [admitted, duplicate] = await Promise.all([core('coreAsk', first), core('coreAsk', first)]);
@@ -153,9 +168,21 @@ withDatabase('enforces ownership and confirmation and continues one committed Co
   expect(await core('coreAsk', first)).toMatchObject({ status: 'completed', jobId: admitted.jobId });
   expect(model).toHaveBeenCalledTimes(1);
 
-  const next = await core('coreAsk', { sessionId, prompt: 'What did I ask before?', idempotencyKey: 'core-fixture-turn-two' });
-  expect(await complete(next.jobId)).toMatchObject({ ok: true, status: 'completed', answer: 'Observed continuity: true' });
+  const next = await reconnectedCore('coreAsk', { sessionId, prompt: followUpPrompt, idempotencyKey: 'core-fixture-turn-two' });
+  expect(await complete(next.jobId)).toMatchObject({
+    ok: true, status: 'completed', answer: 'Observed prior turn: true. Observed saved note: true.',
+    sessionId, continuitySaved: true,
+  });
   expect(model).toHaveBeenCalledTimes(2);
+
+  const isolated = await reconnectedCore('coreAsk', {
+    sessionId: isolatedSession.sessionId, prompt: followUpPrompt, idempotencyKey: 'core-fixture-isolated-turn',
+  });
+  expect(await complete(isolated.jobId)).toMatchObject({
+    ok: true, status: 'completed', answer: 'Observed prior turn: false. Observed saved note: false.',
+    sessionId: isolatedSession.sessionId, continuitySaved: true,
+  });
+  expect(model).toHaveBeenCalledTimes(3);
   const rows = await admin?.query('SELECT count(*)::int AS count FROM job_data');
-  expect(rows?.rows[0].count).toBe(2);
+  expect(rows?.rows[0].count).toBe(3);
 }, 30_000);

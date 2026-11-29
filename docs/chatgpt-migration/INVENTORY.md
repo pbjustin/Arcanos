@@ -1,7 +1,7 @@
 # Four-GPT migration inventory
 
 For the current Core capability inventory, Builder reconciliation and private package, use the
-[ARCANOS Core migration candidate](core/README.md). The dated tables below
+[ARCANOS Core migration record](core/README.md). The dated tables below
 retain the original foundation dispositions.
 
 Booker Slice A now has a [dedicated source implementation and parity assessment](booker/README.md)

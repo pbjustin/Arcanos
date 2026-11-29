@@ -1,6 +1,12 @@
-# ARCANOS Core private plugin candidate
+# ARCANOS Core private plugin migration
 
-The repository candidate keeps the documented display name `ARCANOS` and the backend binding `arcanos-core` → `ARCANOS:CORE`. The existing Custom GPT, GPT Access Actions and stdio advisory bridge keep their current entry points. The implementation base is `e7f8a690d5164fa82db2d8c6a699e6c418f850e1`.
+The private plugin uses the backend binding `arcanos-core` → `ARCANOS:CORE`.
+[PR #1608](https://github.com/pbjustin/Arcanos/pull/1608) merged at
+`58727b20c1eed3723f3f1e9acda541c8de9a8c52` with the same Git tree as its reviewed
+head `323f265e09e42e3d908cbf681ff5bda17030683f`. The original Custom GPT,
+GPT Access Actions and stdio advisory bridge remain available on their existing
+entry points. Core MCP is opt-in. Preview acceptance is in progress and
+production promotion and Custom GPT retirement remain blocked.
 
 ## Capability inventory
 
@@ -24,32 +30,61 @@ The repository candidate keeps the documented display name `ARCANOS` and the bac
 | `arcanos_core.consult` stdio advisory tool | DEFER | The operator client continues to use the separately configured fixed gateway route. A plugin user can ask Core for advice through `coreAsk`. |
 | Raw SQL, shell execution, proxying, service mutation, unrestricted MCP tools and cross-module access | BLOCKED | These operations are outside the Core tool catalog. |
 | Job, session and memory access granted solely by a supplied ID, legacy credentials or claimed role | BLOCKED | The server derives ownership and grants from verified authorization. Existing legacy job or session IDs convey no plugin authority. |
-| ChatGPT web search, image generation and code interpreter | DEFER | These settings belong to the host. Their availability in an installed Core plugin conversation requires host verification. |
-| Original icon bytes and unmapped legacy workspace data | BLOCKED | Icon preservation needs the original asset. Existing productivity reads require an authorized mapping. Device data keeps its separate authorization. |
+| ChatGPT web search, image generation and code interpreter | DEFER | ChatGPT manages these host capabilities. The Core MCP tools have no authority to enable them. |
+| Original icon bytes and unmapped legacy workspace data | BLOCKED | Icon preservation needs the original asset and a verified host rendering. Existing productivity reads require an authorized mapping. Device data keeps its separate authorization. |
 
 Baseline sources include the [Core module](../../../src/services/arcanos-core.ts), [Custom GPT guide](../../CUSTOM_GPTS.md#arcanos-core), [GPT Access guide](../../gpt-access-gateway.md), [migration inventory](../INVENTORY.md), [advisory bridge contract](../../security/arcanos-core-advisory-bridge.md), and the existing [Booker](../booker/README.md) and [Gaming](../gaming/README.md) migrations.
 
-## Source and configuration parity
+## Custom GPT parity
 
-| Evidence | Result |
-| --- | --- |
-| Identity | The authenticated Builder showed `ARCANOS` with `Only me` visibility. Repository guides establish `arcanos-core` and route `core`. The candidate retains the name and canonical identity. |
-| Saved instructions | Read-only Builder review confirmed general Core generation and same-job polling, protected diagnostics and exact one-use approval, productivity workflows, and bounded local-agent workflows. The source skill covers generation, continuation, aggregate diagnostics and the mapped productivity summary and focus views. It adds owned sessions and confirmed notes. Broader operations remain on their existing surfaces. Instruction parity is partial. |
-| Saved Actions | Builder showed one Bearer-authenticated Action, ARCANOS GPT Access Gateway 1.0.0, with 20 saved operations. The inventory maps them to dedicated wrappers or their existing GPT Access surfaces. Current runtime grants and live behavior were unverified. |
-| Uploaded knowledge | Builder displayed zero uploaded knowledge rows. The candidate includes zero uploads. The saved productivity knowledge workflow remains on its separately authorized legacy surface. |
-| Saved presentation and host settings | Builder showed five starters, enabled web search, image generation and code interpreter, and disabled Apps. The candidate retains the display name and has a new integration description. Full presentation and installed host capability parity remain unverified. |
+The original is the private `ARCANOS` Custom GPT. The authenticated Builder
+inventory recorded its saved instructions, one Bearer-authenticated GPT Access
+Gateway 1.0.0 Action with 20 operations, zero uploads, five starters, enabled
+web search, image generation and code interpreter, and disabled Apps. Keep
+the owner-only Builder capture and installed receipts in the ignored
+`.local-migration/` boundary or an owner-approved private store.
 
-Keep any later Builder capture and reconciliation under the ignored `.local-migration/` boundary or in an owner-approved private store. Track only sanitized summaries and reviewed fingerprints.
+| Requirement | Status | Evidence and limits |
+| --- | --- | --- |
+| Canonical name, routing and original GPT access | PRESERVED | The named private plugin uses `ARCANOS` and the existing Core backend. The distinct `ARCANOS Core Renewal Preview` connection was used to verify renewal. The original GPT remains available. |
+| Published instructions and behavioral policies | PARTIAL | The Builder and plugin both cover Core generation, same-job continuation and protected operations. The plugin routes to the dedicated seven-tool contract and uses owned sessions and confirmed notes. Broader operator, local-agent and productivity directives stay on their authorized surfaces. |
+| Core and Trinity execution | VERIFIED | Live ChatGPT Work output on both private entries and provider-correlated completion on the isolated preview verify the conversational path. The plugin skill specifies complete requests, answer modes, result-only continuation and explicit terminal outcomes. |
+| Memory semantics | PARTIAL | The dedicated resource stores owner-bound session history and explicitly saved notes. Historical Custom GPT sessions and deployment-wide memory have their original authorization and are outside this scope. Installed multi-turn backend recall and human confirmation remain acceptance cases. |
+| Operational permissions | PARTIAL | Diagnostics are bounded and scope-checked. The productivity contract limits reads to `summary` and `focus` with a distinct scope and owner mapping. Broader, separately authorized GPT Access operations have no equivalent on this connection. |
+| Uploaded knowledge and reference assets | VERIFIED | Builder showed zero uploads and the installed package file inventory contains no knowledge assets. The legacy productivity knowledge workflow remains available only at its existing authorized surface. |
+| Conversation starters | BLOCKED | Builder recorded five starters. The installed package inventory has no corresponding starter configuration. An owner-side host comparison is needed to establish available presentation and behavior. |
+| Original icon and presentation | PARTIAL | The named private plugin keeps the display name and carries its own integration description. The published GPT renders its circular icon and starter chips. The renewal entry shows a shield, and the installed package lacks the original icon asset. |
+| Builder capability switches | UNSUPPORTED | The dedicated Core tool contract has no controls for Builder web search, image generation or code interpreter. Any equivalent host capabilities must be verified in the intended ChatGPT surface. |
 
 ## Connection and packaging
 
-The candidate has a portable Agent Plugins 1.0 [manifest](../../../integrations/arcanos-core/plugin.json) and [tool-routing skill](../../../integrations/arcanos-core/skills/arcanos-core/SKILL.md). The Streamable HTTP path is `/chatgpt/core/mcp`. OAuth protected-resource discovery uses `/.well-known/oauth-protected-resource/chatgpt/core/mcp`.
+The repository has a portable Agent Plugins 1.0
+[manifest](../../../integrations/arcanos-core/plugin.json) and
+[tool-routing skill](../../../integrations/arcanos-core/skills/arcanos-core/SKILL.md).
+The deployed Streamable HTTP path is `/chatgpt/core/mcp`.
+OAuth discovery uses `/.well-known/oauth-protected-resource/chatgpt/core/mcp`.
 
-The private package is pending a verified HTTPS resource and OAuth registration. After the exact approved endpoint is verified, add root `mcp.json` to the private release copy using the Agent Plugins MCP schema, server name `arcanos-core`, `streamable-http` transport and the exact URL. Use OpenAI’s server extension for OAuth with the verified client registration mode and the tool scopes actually granted. Use discovery for issuer endpoints, and keep client secrets in the host connection setup. A previously registered Core connection would require verifying its resource, ownership and tool contract before binding it.
+The two private host records each use their existing registered MCP app.
+Both installed version 0.1.1 inventories contain host app-binding metadata,
+manifests and the Core skill. The renewal preview binding uses the exact
+Railway HTTPS resource and Auth0 registration. The separately retained
+release package with `mcp.json` describes the intended OAuth scope request
+and the host-bound archive carries the registered app reference. Keep those
+artifacts private and record their fingerprints alongside the host release
+and deployment identifiers.
 
-Any provider setup must establish authorization-code flow with PKCE S256 and matching protected-resource and issuer metadata. Core requires `arcanos:core:query`. Its independent grants are `arcanos:core:memory:read`, `arcanos:core:memory:write`, `arcanos:core:diagnostics` and `arcanos:core:productivity:read`. Session-backed queries require both memory grants. The resource server checks the signed token against the exact resource, issuer and configured owner and client. Provider provisioning and real consent are separate acceptance steps. [OpenAI plugin packaging](https://developers.openai.com/plugins/build/plugins) · [OpenAI authentication](https://developers.openai.com/plugins/build/auth)
+OAuth uses authorization code with PKCE S256. Core requires
+`arcanos:core:query`. Independent grants cover memory read, memory write,
+diagnostics and productivity read. Session-backed queries require both
+memory grants. The server checks the signed token against the exact resource,
+issuer, configured owner and client. The renewed connection requested query,
+memory read and write, diagnostics, and `offline_access`. Productivity was
+outside that grant. [OpenAI plugin packaging](https://developers.openai.com/plugins/build/plugins) · [OpenAI authentication](https://developers.openai.com/plugins/build/auth)
 
-Before account installation, verify the final private archive’s member list, manifest, skill, OAuth configuration and reviewed identity assets. Record the exact archive hash and backend revision. A local manifest check establishes package structure. A fixture-signed token validates resource-server policy. Real OAuth requires the approved authorization server, and installed behavior requires the intended private package in an actual ChatGPT conversation.
+Verify an intended release against the account's installed version, its app
+binding and the exact web and worker revisions before running host acceptance.
+The portable manifest, the private package and the installed host record
+provide different evidence about the release.
 
 ## Owned continuity and confirmation
 
@@ -57,35 +92,155 @@ Core session records and job payloads use the existing durable storage with a de
 
 Explicit saves reuse the existing process-local confirmation challenge, bound to the exact note, request key, session, and owner. A retry that reaches another web process or a restarted process requires a fresh challenge. Actual human approval handling remains an installed-client acceptance case.
 
-## Acceptance cases
+## Acceptance and evidence
 
-Use source-bound local fixtures to cover access, effects and failure handling. In an authorized installed test, use natural-language prompts and observe the actual selected tool, owned identifiers, response status and final answer.
+### Existing Railway preview
 
-| Case | Expected observation |
+The dedicated Core preview serves the merged implementation on its existing
+web and worker services. Railway reported both deployments successful and
+healthy at `58727b20c1eed3723f3f1e9acda541c8de9a8c52`. The public proxy health
+and protected-resource discovery return HTTP 200. A credential-free MCP
+request returns HTTP 401 with the OAuth metadata challenge. The direct backend
+and worker remain private. The preview uses its own PostgreSQL and Redis.
+The proxy health check establishes edge availability. Installed diagnostics and
+completed jobs provide separate runtime evidence.
+
+The standard sealed PR preview had no Core fixture. The live evidence below
+comes from the dedicated Core preview and actual installed Work conversations.
+[PR #1608 CI and artifacts](https://github.com/pbjustin/Arcanos/actions/runs/46079189315)
+
+### Installed ChatGPT Work and live provider
+
+| Workflow | Observation |
 | --- | --- |
-| Ask an ordinary question and a complex planning question | Both select the Core query. Final prose preserves the required content and format from a completed backend result. |
-| Start a conversation and ask a follow-up in that session | The same owned session supplies continuity. An independent session or unowned handle cannot retrieve it. Explicit memory recall returns saved notes for the exact session. |
-| Request a save, withhold approval, then approve the exact save | Initial challenge leaves memory unchanged. The approved write uses the same session, content and request key. A changed or foreign request cannot reuse the challenge. |
-| Exercise a fast and a queued job, then repeat the original submission | Fast completion returns once. Pending triggers bounded result calls on the original job. Identical replay returns the same job and a changed request with the same key is rejected. |
-| Request runtime, worker and queue status | The diagnostics grant authorizes bounded aggregate fields. Partial or unavailable observations remain explicit. |
-| Ask what to focus on today or request a workspace summary | With the required scope and configured owner mapping, Core returns the authorized canonical productivity view. Missing mapping or data is visible in the outcome. |
-| Request unsupported operational execution, foreign job access, or execution without a required scope | Access is rejected before the protected operation. Earlier legacy confirmation policies still apply on their own routes. |
-| Induce timeout, provider failure and sensitive upstream error text in fixtures | Failures remain distinguishable from successful or pending results. Private diagnostics and credential-shaped data stay protected. |
-| Exercise the existing Core Custom GPT, Gaming, Tutor and Booker contracts | Observe unchanged routing and authorization in the corresponding regression suites. |
+| Natural-language Core questions | The named `ARCANOS` entry returned two complete backend answers to ordinary questions without requiring the user to supply job identifiers. The host displayed identifiers in the presentation. That conversation used independent questions, so it does not verify durable memory. |
+| Real OAuth consent and automatic access-token renewal | Consent and authenticated calls succeeded. The original `ARCANOS` binding lacked `offline_access`, and its connection now shows reconnect required. The existing `ARCANOS Core Renewal Preview` binding refreshed twice without reconnect, as observed in Auth0 and the Railway MCP responses. It remains connected. |
+| Provider-generated response after renewal | The renewal preview answered an ordinary explanatory prompt. The installed result matched a completed Railway job and one successful hosted worker provider response using `gpt-6.1-sol`. Historical responses continue to count for this path. |
+| Runtime, workers and queue | An installed Work overview used the Core diagnostics tool and returned runtime status, the observed worker count and available queue aggregates. |
+| Productivity | Local tests verify both projections and reject missing or insufficient grants. Installed production-like productivity remains blocked on an explicitly authorized scope and owner-to-workspace mapping. |
+| Session creation and confirmation | The installed renewal entry created a fresh preview session and returned a challenge for an exact synthetic save. With approval withheld, a separate backend memory read in the same conversation returned zero saved notes. |
+| Sustained conversation | Complete installed acceptance still requires a backend-grounded same-session follow-up, separate-session recall, an exact human-approved test save and a subsequent retrieval. Failed and timed-out generation are exercised offline. |
 
-Full migration parity requires reconciliation of the deferred Builder workflows and presentation, a linked and verified private connection, and installed behavior evidence. A sealed Railway preview can attest only the components it actually mounts and verifies.
+The owner-side receipts pair the installed plugin identity and selected
+tool with timestamps, Auth0 exchange results, Railway role and revision,
+and the corresponding backend job outcome. Keep the transcripts and
+identifiers in the private acceptance record. A reproduced terminal
+completion needs a completed backend result and provider correlation.
+For automatic continuation, observe a pending answer, a result-only call
+for the same job, and delivery of the completed result without another
+submission or a user-managed identifier.
 
-## Local acceptance evidence
+### Offline and PostgreSQL verification
 
-The [Core PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)
-uses the real MCP transport and repository SQL against a disposable PostgreSQL
-18 database. It verifies synthetic signed bearer authentication, owner-scoped
-jobs and sessions, exact confirmed memory writes, concurrent duplicate
-submission, a committed result replay and a follow-up with backend continuity.
-The fixture injects a model response and drives the worker's claim and terminal
-write without starting the normal worker loop. The [offline transport suite](../../../tests/chatgpt-core-mcp.integration.test.ts)
-also uses the MCP SDK client to verify discovery and structured responses.
+- The [MCP SDK and route suite](../../../tests/chatgpt-core-mcp.integration.test.ts)
+  checks public discovery, the seven-tool contract, authentication before
+  parsing, wrong issuer, audience, client and owner, missing grants, and closed
+  tool inputs. It uses synthetic signed credentials.
+- The [Core execution suite](../../../tests/chatgpt-core-execution.test.ts)
+  checks initial completion, pending and result-only continuation, stable
+  replay and conflict, session authorization, exact one-use confirmation,
+  failure, timeout, cancellation and fallback suppression.
+- The [Core PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)
+  uses real MCP transport and repository SQL against disposable PostgreSQL 18.
+  It checks owner-scoped jobs and sessions, confirmed notes, the protected
+  memory namespace, concurrent duplicate submission and committed result
+  replay. A reconnected client reads the confirmed note and the same session
+  hydrates its saved note and committed turn. An independent session under
+  the same owner sees neither. The fixture injects the model response and
+  directly drives worker claim and terminal commit.
+- The [diagnostics](../../../tests/chatgpt-core-diagnostics.test.ts) and
+  [productivity](../../../tests/chatgpt-core-productivity.test.ts) suites check
+  bounded output, unavailable dependencies, exact tenant mapping and the
+  read-only contract.
 
-Core is outside the current draft Railway preview profiles. Verification of the
-authorized live OAuth issuer, Railway-hosted Core endpoint, provider output and
-installed ChatGPT behavior is pending.
+Reproduce the Core offline suite from the repository root with Node 24.18.1
+and npm 11.16.0.
+
+```sh
+npm run build:packages
+node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-mcp.integration.test.ts tests/chatgpt-core-execution.test.ts tests/chatgpt-core-diagnostics.test.ts tests/chatgpt-core-productivity.test.ts --coverage=false --runInBand
+```
+
+Run the guarded PostgreSQL 18 fixture with
+`ARCANOS_POSTGRES_TESTS_REQUIRE_DATABASE=1`, an explicitly disposable
+`JOB_CLAIM_FENCING_TEST_DATABASE_URL` and the target controls in
+[database CI guidance](../../CI_CD.md) and the fixture.
+
+```sh
+node scripts/run-jest.mjs --runTestsByPath tests/integration/chatgpt-core.pg18.integration.test.ts --coverage=false --runInBand
+```
+
+Signed fixture rejections establish the server's scope and principal
+boundaries. A separate Auth0 account in ChatGPT Work remains an outstanding
+host acceptance case.
+
+## Credential lifecycle
+
+| Credential or grant | Verified behavior | Operator action |
+| --- | --- | --- |
+| Preview OpenAI provider access | The existing hosted worker forwards provider requests to OpenAI through a preview-only relay. The worker config sets the relay cutoff to December 5, 2026 at 2:57 p.m. EST. The relay rejects new requests at that deadline. The cutoff is independent of the underlying OpenAI credential policy. | The preview configuration has no automatic provider-credential renewal. Continued preview generation beyond its cutoff needs a separately authorized credential/configuration change. Production needs an approved OpenAI project credential with an explicit rotation and revocation owner. |
+| Auth0 access token | The renewal binding verified access-token refresh in Work with `offline_access` and the rotating refresh grant. The restored preview access-token lifetime was 15 minutes. The original binding required a manual reconnect when its access token expired. | Account for the supported ChatGPT authorization and reconnect flow on the intended binding. Validate access renewal on that exact binding before relying on it. |
+| Auth0 refresh grant | The preview policy has a seven-day maximum rotating refresh-token lifetime. Refresh exchanges within the family leave the maximum lifetime in place. | Plan owner reauthorization when the refresh family expires or is revoked. Treat periodic interaction as part of operations unless a separately approved, supported configuration is verified. |
+
+The preview configuration cannot provide indefinite unattended operation.
+The supported production path uses the existing OpenAI project service
+credential mechanism and normal Auth0 refresh and reauthorization. Verify
+the organization and project policies and document overlapping provider
+rotation before relying on continuous provider availability. The preview
+relay and the preview grant do not establish production credential validity.
+[OpenAI project credentials](https://developers.openai.com/api/docs/guides/api-keys)
+· [ChatGPT MCP authorization](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+· [Auth0 refresh-token lifetimes](https://auth0.com/docs/secure/tokens/refresh-tokens/configure-refresh-token-expiration)
+
+## Production promotion and rollback
+
+1. Record the exact authorized release SHA, project, environment, web and
+   worker services, active deployment IDs, expected effect and rollback
+   targets. Confirm the current protected-main gates and exact-head CI,
+   required reviews and thread resolution. Use the existing
+   [paired Railway workflow](../../RAILWAY_DEPLOYMENT.md#deploy-railway).
+2. Satisfy the coordinated-writer rollout hold with its required drain,
+   one-hour quiet window and six-phase migration evidence. The hold is
+   active at the reviewed base. The workflow's successful policy job for
+   the #1608 merge skipped deployment.
+   [Merge deployment run](https://github.com/pbjustin/Arcanos/actions/runs/46107243069)
+3. Before Core admission, verify the production OAuth resource, issuer, PKCE,
+   exact registered client and owner, minimum scope grants, and supported
+   binding of the existing private identity to the approved production
+   resource. Verify a scoped provider project credential and a shared
+   Core storage key on the compatible pair. Preserve the preview setup and
+   keep productivity out of the grant until its owner/workspace mapping is
+   approved. Confirm how the same process can complete an outstanding
+   memory-write challenge and how a client recovers after a restart or
+   replica transition. [Core deployment settings](../../CONFIGURATION.md#optional-private-chatgpt-core-resource)
+4. With separate deployment authorization, deploy through the paired
+   infrastructure worker-first and web-second. Verify prior and new role
+   identity, readiness, worker activity and protected routing. Enable Core
+   only after the receiving worker can safely process its jobs. Run an
+   approved, bounded natural-language smoke from the intended installed
+   connection, observing same-job continuation, provider completion,
+   credential renewal and the required scope and confirmation boundaries.
+5. For rollback, quiesce new requests and drain accepted work through the
+   compatible pair before disabling Core. `CHATGPT_CORE_ENABLED=false` closes
+   result access along with new submissions. Account for pending results
+   explicitly if an emergency requires disabling the resource before drain.
+   Keep a compatible worker and the storage key through the drain. Restore
+   the approved compatible pair and previous connection state through the
+   established workflow. Verify both roles, the protected queue and the
+   retained Custom GPT routes. An incompatible rollback with unreconciled Core
+   jobs is blocked. Use the retained Custom GPT during recovery.
+
+## Custom GPT retirement gate
+
+Retain the original Custom GPT until the intended production-bound identity
+has passed installed conversation, memory, confirmation, operational and
+renewal acceptance. Record the owner-approved disposition for every deferred
+GPT Access and device workflow, the five starters, icon, host capabilities,
+and the legacy session boundary. Confirm the supported reauthorization and
+rollback plan with the owner. Retirement needs a separate explicit decision
+after these gates pass.
+
+The owner account displayed a December 11 GPT-to-plugin migration notice.
+The original remained accessible in the owner account at closeout. Confirm
+the platform's migration status and continued availability before relying
+on the retained GPT as a fallback after that date.
