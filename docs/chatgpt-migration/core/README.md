@@ -150,7 +150,7 @@ installed verification on the existing identity before release.
 - The [Core execution suite](../../../tests/chatgpt-core-execution.test.ts)
   checks initial completion, pending and result-only continuation, stable
   replay and conflict, session authorization, exact one-use confirmation,
-  failure, timeout, cancellation and fallback suppression.
+  failure, timeout and fallback suppression.
 - The [Core PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)
   uses real MCP transport and repository SQL against disposable PostgreSQL 18.
   It checks owner-scoped jobs and sessions, confirmed notes, the protected
