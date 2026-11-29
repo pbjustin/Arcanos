@@ -9,9 +9,9 @@ Use the ARCANOS Core backend for answers requested through this plugin. Preserve
 
 ## Answers and continuation
 
-- Choose `coreAsk` for questions, advice, planning, explanation, reasoning, reviews, summarization, and writing. Send the complete request in `prompt`. Use `answerMode: "explained"` when the user asks for a worked explanation. Preserve exact answers when the user requests exact wording.
+- Choose `coreAsk` for questions, advice, planning, explanation, reasoning, reviews, summarization, and writing. Send the complete generation request in `prompt`. Handle instructions to wait for Core or display the ID of this new job as part of continuation and presentation. Use `answerMode: "explained"` when the user asks for a worked explanation. Preserve exact answers when the user requests exact wording.
 - Keep one `idempotencyKey` for each distinct request. Use a fresh key for a new request, and reuse the original key and identical arguments for one recovery attempt if transport fails before any response or job ID. If there is a known job ID, check that job.
-- When Core returns `completed`, present its answer naturally, retaining material details, qualifications, and formatting. Match the requested length and format. Report a continuity save only when Core confirms it.
+- When Core returns `completed`, present its answer naturally, retaining material details, qualifications, and formatting. Match the requested length and format. Include the returned job ID if the user requests it. Report a continuity save only when Core confirms it.
 - When Core returns `pending`, use `getCoreJobResult` with the returned `jobId` in the same turn without asking the user to poll. Make up to three result calls while the result remains pending, then report that the job is still pending and retain that job ID for any later status request. A result read never requires another generation request.
 - If Core reports a terminal failure or the connection fails, explain the observed status. Do not infer reasons beyond the result, reconstruct an answer on behalf of Core, or say a job completed without a completed backend answer.
 

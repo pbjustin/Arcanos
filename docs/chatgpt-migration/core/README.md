@@ -133,6 +133,14 @@ For automatic continuation, observe a pending answer, a result-only call
 for the same job, and delivery of the completed result without another
 submission or a user-managed identifier.
 
+An earlier Work prompt that asked to show the newly created job ID ended in
+`CORE_OPERATION_DENIED`. The worker recorded a job-lookup intent with a missing
+ID. The same classification reproduced locally on the full user prompt, while
+the question alone stayed in the writing plane. The portable skill now keeps
+receipt presentation in Work and passes the full generative request to Core.
+Trinity enforces the writing/control boundary. The skill change needs
+installed verification on the existing identity before release.
+
 ### Offline and PostgreSQL verification
 
 - The [MCP SDK and route suite](../../../tests/chatgpt-core-mcp.integration.test.ts)
