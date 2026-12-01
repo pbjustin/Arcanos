@@ -6,8 +6,8 @@
 The initial supervisor/mTLS design proved substantially more complex than
 necessary for pre-merge live validation. The final implementation uses a single
 isolated ARCANOS validation service, Railway environment isolation, existing
-ARCANOS source-acquisition controls, transient Gaming behavior, exact-SHA
-deployment proof, and bounded paid model execution. The complete original-diff
+ARCANOS source-acquisition controls, transient Gaming behavior, a scoped Core
+acceptance path, exact-SHA deployment proof, and bounded paid model execution. The complete original-diff
 classification is in [the PR 1528 audit](LIVE_VALIDATION_PR1528_AUDIT.md).
 
 ```text
@@ -304,7 +304,7 @@ No direct-answer regeneration or integrity-repair loop bypasses the quota.
 Source admission and response integrity checks remain required throughout the run.
 
 The dedicated launcher sets `TRINITY_REASONING_MAX_OUTPUT_TOKENS` to the same
-4,096-token provider ceiling before loading the Gaming pipeline. This keeps
+4,096-token provider ceiling before loading the active pipeline. This keeps
 the normal reasoning stage within the validation guard without changing the
 production default or increasing the paid limit.
 
@@ -408,6 +408,37 @@ key from arbitrary candidate code. Use a dedicated validation provider project
 with an account-side budget and reconcile billing. Conservative reservations
 bound admission; they do not independently prove exact upstream billing or a
 refund after cancellation. Railway build/hosting charges are separate.
+
+## Core context preservation for PR #1610
+
+The operator bootstrap accepts `--profile core-context-preservation` only with
+`--pr-number 1610`, the explicit reviewed head SHA, and exactly five workflows.
+Use the same attestation, exact-head checks, scoped Railway token, dedicated
+provider credential, and cleanup procedure described above. The protected target
+must explicitly set `"profile": "core-context-preservation"` and
+`"maxWorkflows": 5`. Pass the exact target limits to the controller and cap
+`--max-spend-micro-usd` at `2000000`. The existing hosted Gaming workflow keeps
+its two-case target contract. The Core operator attestation also requires a
+`core` gate record from the exact candidate’s deterministic Core checks.
+
+The controller checks conservative headroom for all five cases before deployment.
+The runtime checks the same budget and authenticates the exact reviewed target
+hash before admitting work. The checked-in
+[Core profiles](../examples/live-validation/core-context-preservation-profiles.json)
+run once in order. The four explained cases each allow four generation requests
+and at most one model metadata lookup. The direct case allows one generation
+request and no lookup. The guard admits each request only for its assigned
+model. It reserves at most 14,000 input and 4,096 output tokens per request, and
+at most USD 2 for the suite at the approved price ceilings. Failed or uncertain requests retain their reservations. The
+first failed admission, provider, or semantic gate ends the run without a retry.
+
+The cases cover the reported authority incident, named numerical comparisons,
+genuinely missing information, reported operational facts, and a direct everyday
+question. Receipts record the committed source and deployment, case checks, model
+identities, token usage, estimated spend and latency. The stateless adapter runs
+the actual Core writing path with no database or worker, so durable job IDs are
+recorded as unavailable. Accepted answers remain in the protected evidence
+directory for semantic review.
 
 ## Gaming profiles and source protection
 

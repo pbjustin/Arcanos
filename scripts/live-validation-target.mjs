@@ -1,3 +1,5 @@
+import { LIVE_VALIDATION_CORE_MAX_WORKFLOWS, LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
+
 /** Protected persistent target profile; the ephemeral PR-preview policy is unchanged. */
 export const LIVE_VALIDATION_TARGET_VERSION = 'arcanos-live-validation-target/v2';
 export const LIVE_VALIDATION_REPOSITORY = 'pbjustin/Arcanos';
@@ -93,16 +95,20 @@ export function validateLiveValidationPublicOrigin(value) {
 /** One isolated service, normal Railway HTTPS, no production data or shared credentials. */
 export function validateLiveValidationTarget(input) {
   const target = jsonCopy(input, 'LIVE_VALIDATION_TARGET_INVALID');
-  requireTarget(exactKeys(target, ['version', 'repository', 'projectId', 'environmentId', 'environmentName',
-    'runtimeServiceId', 'publicOrigin', 'limits', 'models', 'writes']) && target.version === LIVE_VALIDATION_TARGET_VERSION
+  const keys = ['version', 'repository', 'projectId', 'environmentId', 'environmentName',
+    'runtimeServiceId', 'publicOrigin', 'limits', 'models', 'writes'];
+  const core = target?.profile === LIVE_VALIDATION_CORE_PROFILE;
+  requireTarget(exactKeys(target, core ? [...keys, 'profile'] : keys) && target.version === LIVE_VALIDATION_TARGET_VERSION
     && target.repository === LIVE_VALIDATION_REPOSITORY && target.projectId === LIVE_VALIDATION_PROJECT_ID
     && target.environmentName === 'live-validation' && target.writes === false, 'LIVE_VALIDATION_TARGET_INVALID');
   requireTarget(['environmentId', 'runtimeServiceId'].every(key => safeId(target[key]))
     && target.environmentId !== target.runtimeServiceId, 'LIVE_VALIDATION_TARGET_PROTECTED');
   requireTarget(validateLiveValidationPublicOrigin(target.publicOrigin), 'LIVE_VALIDATION_PUBLIC_TARGET_INVALID');
+  const caps = core ? { ...LIVE_VALIDATION_HARD_LIMITS, maxWorkflows: LIVE_VALIDATION_CORE_MAX_WORKFLOWS } : LIVE_VALIDATION_HARD_LIMITS;
   requireTarget(exactKeys(target.limits, Object.keys(LIVE_VALIDATION_HARD_LIMITS))
-    && Object.entries(LIVE_VALIDATION_HARD_LIMITS).every(([key, cap]) => Number.isSafeInteger(target.limits[key])
-      && target.limits[key] > 0 && target.limits[key] <= cap), 'LIVE_VALIDATION_TARGET_LIMITS_INVALID');
+    && Object.entries(caps).every(([key, cap]) => Number.isSafeInteger(target.limits[key])
+      && target.limits[key] > 0 && target.limits[key] <= cap)
+    && (!core || target.limits.maxWorkflows === LIVE_VALIDATION_CORE_MAX_WORKFLOWS), 'LIVE_VALIDATION_TARGET_LIMITS_INVALID');
   requireTarget(Array.isArray(target.models) && target.models.length === 3
     && target.models.every(model => exactKeys(model, ['id', 'inputMicroUsdPerToken', 'outputMicroUsdPerToken'])
       && typeof model.id === 'string' && MODEL_ID.test(model.id)

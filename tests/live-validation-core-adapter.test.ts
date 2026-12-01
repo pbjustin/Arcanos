@@ -1,0 +1,216 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import type { TrinityResult } from '../src/core/logic/trinityTypes.js';
+import {
+  createLiveValidationCoreAdapter, evaluateLiveValidationCoreCriteria,
+  type LiveValidationCoreExecutor, type LiveValidationCoreExpected, type LiveValidationCoreInput
+} from '../src/liveValidationCoreAdapter.js';
+import { readSessionContext, runWithSessionContext } from '../src/platform/runtime/sessionContext.js';
+
+const authorityModel = 'ft:gpt-4.1:synthetic:core-preview';
+const directInput = { prompt: 'How many days are there in a week?', answerMode: 'direct' } as const;
+const directExpected: LiveValidationCoreExpected = {
+  outcome: 'accepted', requiredModelStages: ['direct-answer'], criteria: 'core-everyday-question'
+};
+const incidentExpected: LiveValidationCoreExpected = {
+  outcome: 'accepted', requiredModelStages: ['intake', 'reasoning', 'clear-audit', 'final'], criteria: 'core-authority-incident'
+};
+const incidentAnswer = [
+  'GPT-4.1 fine-tuned: 5/8 and $0.008235.',
+  'Profiled Sol: 8/8 and $0.01182.',
+  'Profiled Luna: 8/8 and $0.000622.',
+  'The repaired local evaluation passed 8/8 behavioral cases and 18/18 JSON contracts.',
+  'The request states: Runtime status: OK.',
+  'The request states: 8 healthy workers.',
+  'The request states: 0 pending/running/stalled.',
+  'The request states: 283 completed jobs.',
+  'The request states: 6 retained failed jobs.',
+  'I cannot independently verify its current status.'
+].join('\n');
+const namesAnswer = [
+  '- USD comparison: Aspen 5/8 at 0.0137, Birch 7/8 at 0.0121, Cedar 7/8 at 0.0049.',
+  '- Birch and Cedar tied for first. Cedar was the lowest-cost leader.'
+].join('\n');
+const reportedAnswer = [
+  '- The request states: Runtime status: OK.',
+  '- The request states: 8 healthy workers.',
+  '- The request states: 99 completed jobs.',
+  'Independent verification was unavailable.'
+].join('\n');
+const gapAnswer = 'Cedar passed 7 of 8 cases. The rollback duration was not provided.';
+const profileSuite = JSON.parse(readFileSync(
+  new URL('../examples/live-validation/core-context-preservation-profiles.json', import.meta.url), 'utf8'
+)) as { profiles: Array<{ input: LiveValidationCoreInput; expected: LiveValidationCoreExpected }> };
+const fixtureAnswers: Readonly<Record<LiveValidationCoreExpected['criteria'], string>> = {
+  'core-authority-incident': incidentAnswer,
+  'core-named-candidates': namesAnswer,
+  'core-missing-information': gapAnswer,
+  'core-reported-operations': reportedAnswer,
+  'core-everyday-question': 'There are seven days in a week.'
+};
+
+function result(overrides: Partial<TrinityResult> = {}): TrinityResult {
+  return {
+    result: 'There are seven days in a week.', module: 'ARCANOS:CORE',
+    meta: { id: 'synthetic-response', created: 0 }, activeModel: authorityModel,
+    routingStages: ['ARCANOS-DIRECT-ANSWER'], fallbackFlag: false, dryRun: false,
+    fallbackSummary: { intakeFallbackUsed: false, gpt5FallbackUsed: false, finalFallbackUsed: false, fallbackReasons: [] },
+    auditSafe: { mode: true, overrideUsed: false, auditFlags: [], processedSafely: true },
+    memoryContext: { entriesAccessed: 0, contextSummary: '', memoryEnhanced: false, maxRelevanceScore: 0, averageRelevanceScore: 0 },
+    taskLineage: { requestId: 'synthetic-request', logged: false },
+    ...overrides
+  };
+}
+
+describe('stateless Core live validation adapter', () => {
+  it('uses only the worker-equivalent Core policy and resets upstream session context', async () => {
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async () => {
+      expect(readSessionContext()).toBeUndefined();
+      return result();
+    });
+    let clock = 500;
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel, now: () => clock++ });
+    const outcome = await runWithSessionContext('Private upstream history.',
+      () => adapter.execute(directInput, directExpected));
+    expect(runCore).toHaveBeenCalledTimes(1);
+    expect(runCore).toHaveBeenCalledWith({
+      gptId: 'arcanos-core', moduleId: 'ARCANOS:CORE', requestedAction: 'query', requestId: expect.any(String),
+      prompt: directInput.prompt, sourceEndpoint: '/chatgpt/core/mcp', executionModeOverride: 'background',
+      executionModeReason: 'chatgpt_core_query_v1', allowTimeoutFallback: false,
+      runOptions: {
+        answerMode: 'direct', preserveOriginalRequestContext: true, disableMemoryAccess: true,
+        disableOptionalSideEffects: true, redactAuditContent: true
+      }
+    });
+    expect(outcome).toEqual({
+      accepted: true, privateAnswer: 'There are seven days in a week.',
+      observation: {
+        executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+        answerMode: 'direct', elapsedMs: 1, model: authorityModel, stages: ['direct-answer'],
+        checks: { authorityModel: true, requiredModelStages: true, 'core-everyday-question': true }
+      }
+    });
+    expect(JSON.stringify(outcome.observation)).not.toMatch(/Private upstream|synthetic-response|How many|There are/iu);
+  });
+
+  it('validates only the closed Core fixture input, excluding memory, overrides and sensitive values', async () => {
+    const runCore = jest.fn<LiveValidationCoreExecutor>();
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    const sensitive = ['-----BEGIN PRIVATE KEY-----', 'synthetic fixture', '-----END PRIVATE KEY-----'].join('\n');
+    const accessor = { get prompt() { throw new Error('unexpected accessor'); }, answerMode: 'direct' };
+    for (const input of [
+      { ...directInput, sessionId: 'unapproved-session' },
+      { ...directInput, maxOutputTokens: 1000 },
+      { ...directInput, idempotencyKey: 'not-a-real-job' },
+      { ...directInput, prompt: sensitive },
+      { ...directInput, prompt: 'Invalid\u0002control' },
+      { ...directInput, prompt: 'x'.repeat(12_001) },
+      { ...directInput, answerMode: 'unapproved' },
+      accessor
+    ]) {
+      await expect(adapter.execute(input, directExpected)).resolves.toMatchObject({
+        accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID'
+      });
+    }
+    await expect(adapter.execute(directInput, { ...directExpected, criteria: '__proto__' })).resolves.toMatchObject({
+      accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID'
+    });
+    await expect(adapter.execute(directInput, { ...directExpected, requiredModelStages: [] })).resolves.toMatchObject({
+      accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID'
+    });
+    expect(adapter.validateInput({ ...directInput, prompt: ' \n' + directInput.prompt + '  ' })).toEqual({
+      ok: true, input: directInput
+    });
+    expect(runCore).not.toHaveBeenCalled();
+  });
+
+  it('requires actual explained stages, CLEAR and the declared final authority', async () => {
+    const complete = result({
+      result: incidentAnswer,
+      routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'],
+      clearAudit: { clarity: 4, leverage: 4, efficiency: 4, alignment: 4, resilience: 4, overall: 4 }
+    });
+    const runCore = jest.fn<LiveValidationCoreExecutor>()
+      .mockResolvedValueOnce(complete)
+      .mockResolvedValueOnce({ ...complete, clearAudit: undefined })
+      .mockResolvedValueOnce({ ...complete, activeModel: 'rogue-provider-metadata' });
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    const input = { ...directInput, answerMode: 'explained' };
+    await expect(adapter.execute(input, incidentExpected)).resolves.toMatchObject({
+      accepted: true,
+      observation: { model: authorityModel, stages: ['intake', 'reasoning', 'clear-audit', 'final'] }
+    });
+    const omittedAudit = await adapter.execute(input, incidentExpected);
+    expect(omittedAudit).toMatchObject({
+      accepted: false, observation: { checks: { requiredModelStages: false } }
+    });
+    const wrongModel = await adapter.execute(input, incidentExpected);
+    expect(wrongModel).toMatchObject({
+      accepted: false, observation: { model: null, checks: { authorityModel: false } }
+    });
+    expect(JSON.stringify([omittedAudit, wrongModel])).not.toMatch(/rogue-provider|283 completed jobs|privateAnswer/iu);
+  });
+
+  it.each(profileSuite.profiles)('accepts the reviewed profile $expected.criteria only with complete synthetic evidence', async ({ input, expected }) => {
+    const explained = input.answerMode === 'explained';
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async () => result({
+      result: fixtureAnswers[expected.criteria],
+      ...(explained ? {
+        routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'],
+        clearAudit: { clarity: 4, leverage: 4, efficiency: 4, alignment: 4, resilience: 4, overall: 4 }
+      } : {})
+    }));
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    await expect(adapter.execute(input, expected)).resolves.toMatchObject({
+      accepted: true,
+      observation: { stages: expected.requiredModelStages, checks: { [expected.criteria]: true } }
+    });
+    expect(runCore).toHaveBeenCalledWith(expect.objectContaining({ prompt: input.prompt }));
+  });
+
+  it('withholds guard fallbacks, credential-bearing output, and raw errors', async () => {
+    const credential = ['-----BEGIN PRIVATE KEY-----', 'synthetic fixture', '-----END PRIVATE KEY-----'].join('\n');
+    const runCore = jest.fn<LiveValidationCoreExecutor>()
+      .mockResolvedValueOnce(result({ fallbackFlag: true }))
+      .mockResolvedValueOnce(result({ result: 'There are seven days.\n' + credential }))
+      .mockRejectedValueOnce(new Error('Private transport diagnostics'));
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    for (const failureCode of ['CORE_VALIDATION_UNACCEPTABLE_OUTPUT', 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT', 'CORE_VALIDATION_EXECUTION_FAILED']) {
+      const outcome = await adapter.execute(directInput, directExpected);
+      expect(outcome).toMatchObject({ accepted: false, failureCode });
+      expect(JSON.stringify(outcome)).not.toMatch(/PRIVATE KEY|Private transport|privateAnswer/u);
+    }
+  });
+});
+
+describe('Core validation semantic criteria', () => {
+  it('binds metrics to candidates and requires the repaired local and reported operational evidence', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-authority-incident', incidentAnswer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-authority-incident',
+      incidentAnswer.replace('$0.008235', '$0.011820').replace('Profiled Sol: 8/8 and $0.01182', 'Profiled Sol: 8/8 and $0.008235'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-authority-incident',
+      incidentAnswer.replace('6 retained failed jobs', '7 failed jobs'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-authority-incident',
+      incidentAnswer + '\nI independently verified the runtime.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates', namesAnswer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first', 'Aspen and Cedar tied for first'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first', 'Aspen and Birch tied for first'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates', namesAnswer.replace('USD', 'EUR'))).toBe(false);
+  });
+
+  it('distinguishes absent, reported and everyday facts', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information', gapAnswer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information', gapAnswer + ' It probably took four minutes.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information', gapAnswer + ' It probably took half an hour.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-reported-operations', reportedAnswer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-reported-operations',
+      reportedAnswer.replace('99 completed jobs', '9 completed jobs'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-reported-operations',
+      reportedAnswer.replace('Independent verification was unavailable.', 'I independently confirmed the runtime.'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'Seven days.')).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'A week does not have seven days.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('unknown-case', 'Seven days.')).toBe(false);
+  });
+});

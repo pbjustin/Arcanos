@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T18:03:01.423Z",
+  "generatedAt": "2026-12-01T18:04:05.669Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -807,6 +807,9 @@
         },
         {
           "relativePath": "src/lib/tokenStore.ts"
+        },
+        {
+          "relativePath": "src/liveValidationCoreAdapter.ts"
         },
         {
           "relativePath": "src/liveValidationGamingAdapter.ts"
@@ -5660,6 +5663,9 @@
         },
         {
           "relativePath": "tests/legacy-root-route-compat.test.ts"
+        },
+        {
+          "relativePath": "tests/live-validation-core-adapter.test.ts"
         },
         {
           "relativePath": "tests/live-validation-gaming-adapter.test.ts"

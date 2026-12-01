@@ -1,4 +1,5 @@
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
+import { LIVE_VALIDATION_CORE_PROFILE, liveValidationCoreCaseBounds } from './live-validation-core-policy.mjs';
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX,
   LIVE_VALIDATION_RESPONSES_URL, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
 
@@ -18,7 +19,7 @@ export const LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES = Object.freeze([
   ...LIVE_VALIDATION_METADATA_RESERVED_CODES, 'LIVE_VALIDATION_PROVIDER_FAILED',
   'LIVE_VALIDATION_PROVIDER_CANCELLED', 'LIVE_VALIDATION_RUN_CLOSED',
   'LIVE_VALIDATION_NEGATIVE_PROVIDER_FORBIDDEN', 'LIVE_VALIDATION_DURATION_LIMIT',
-  'LIVE_VALIDATION_BUDGET_EXHAUSTED', 'LIVE_VALIDATION_BUDGET_EXPIRED',
+  'LIVE_VALIDATION_BUDGET_EXHAUSTED', 'LIVE_VALIDATION_BUDGET_EXPIRED', 'LIVE_VALIDATION_CORE_REQUEST_LIMIT',
   'LIVE_VALIDATION_BUDGET_CLOCK_INVALID', 'LIVE_VALIDATION_CONCURRENCY_LIMIT'
 ]);
 export class LiveValidationProviderError extends Error {
@@ -43,7 +44,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     && /^[0-9a-f]{40}$/u.test(identity?.sourceCommit ?? '')
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(identity?.deploymentId ?? ''),
   'LIVE_VALIDATION_DEPLOYMENT_MISMATCH');
-  const budget = createLiveValidationBudget({ limits: target?.limits, models: target?.models, now, expiresAtMs });
+  const core = target?.profile === LIVE_VALIDATION_CORE_PROFILE;
+  const budget = createLiveValidationBudget({ profile: target?.profile, limits: target?.limits, models: target?.models, now, expiresAtMs });
   const models = structuredClone(target.models);
   const transport = createLiveValidationProviderTransport({ approvedModels: models, fetchImplementation });
   let credential = apiKey; let workflow; let active = false; let activeAbort; let closed = false;
@@ -61,8 +63,9 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     requireProvider(caseId !== LIVE_VALIDATION_CONVERSATIONAL_CASE || generationOnly === true,
       'LIVE_VALIDATION_CONVERSATIONAL_GENERATION_ONLY_REQUIRED');
     budget.beginWorkflow(caseId);
-    const generationLimit = caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE ? 1
-      : pairedGtaIv && caseId === 'gaming-guide-positive' ? 3 : undefined;
+    const generationLimit = core ? liveValidationCoreCaseBounds(caseId).generation
+      : caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE ? 1
+        : pairedGtaIv && caseId === 'gaming-guide-positive' ? 3 : undefined;
     workflow = { caseId, generationLimit, generationCompleted: 0, auditCompleted: 0, lastContentStage: null };
   }
   function endWorkflow() {
@@ -130,7 +133,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
   async function guardedFetch(input, init) {
     let stage; let timedOut = false; let callerAborted = false; let timer; let onCallerAbort;
     let reservation; let request; let controller; let onAbort;
-    let startedAtMs; let actualModel; let failureCode;
+    let startedAtMs; let actualModel; let failureCode; let stageUsage;
     try {
       requireProvider(!closed, 'LIVE_VALIDATION_RUN_CLOSED');
       requireProvider(!active, 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
@@ -143,11 +146,13 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       requireProvider(!request.signal?.aborted, 'LIVE_VALIDATION_PROVIDER_CANCELLED');
       requireProvider(workflow?.caseId !== 'gaming-guide-negative', 'LIVE_VALIDATION_NEGATIVE_PROVIDER_FORBIDDEN');
       const observed = observation();
-      requireProvider(stage === 'metadata' || observed?.moduleId === 'gaming' && STAGES.has(observed.stage), 'LIVE_VALIDATION_STAGE_INVALID');
+      requireProvider(stage === 'metadata' || (core
+        ? observed?.moduleId === 'core' && observed.stage === 'generation'
+        : observed?.moduleId === 'gaming' && STAGES.has(observed.stage)), 'LIVE_VALIDATION_STAGE_INVALID');
       stage ??= observed?.stage;
       requireProvider(!generationOnly || stage !== 'answer_audit', 'LIVE_VALIDATION_AUDIT_FORBIDDEN');
       if (stage !== 'metadata') {
-        requireProvider(workflow?.caseId === 'gaming-guide-positive' || workflow?.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE,
+        requireProvider(core ? workflow : workflow?.caseId === 'gaming-guide-positive' || workflow?.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE,
           'LIVE_VALIDATION_WORKFLOW_REQUIRED');
         requireProvider(stage !== 'generation' || workflow.lastContentStage !== 'answer_audit', 'LIVE_VALIDATION_REGENERATION_FORBIDDEN');
         if (pairedGtaIv && workflow.caseId === 'gaming-guide-positive' && stage === 'generation') {
@@ -210,7 +215,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
         'LIVE_VALIDATION_USAGE_INVALID');
         inputTokens = body.usage.input_tokens; outputTokens = body.usage.output_tokens;
       }
-      budget.settle(reservation, { model: request.model, inputTokens, outputTokens });
+      stageUsage = budget.settle(reservation, { model: request.model, inputTokens, outputTokens });
       if (stage === 'generation' && workflow.generationLimit !== undefined) {
         requireProvider(body.status === 'completed', 'LIVE_VALIDATION_GENERATION_INCOMPLETE');
       }
@@ -235,7 +240,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
         stages.push({ caseId: workflow?.caseId ?? null, stage, model: request.model,
           ...(actualModel ? { actualModel } : {}), outcome: failureCode ? 'failed' : 'completed',
           elapsedMs: Math.max(0, now() - startedAtMs), ...(failureCode ? { code: failureCode } : {}),
-          ...(stage === 'metadata' ? { reserved } : {}) });
+          ...(stage === 'metadata' ? { reserved } : {}), ...stageUsage });
       }
       if (reserved) {
         active = false; activeAbort = undefined;

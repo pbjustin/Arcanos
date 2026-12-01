@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { readFileSync } from 'node:fs';
 import { startGenerativeModelPolicyProvider } from './fixtures/generative-model-policy-provider.js';
 import type { RedisLifecycleClient } from '../src/platform/runtime/redisLifecycle.js';
 import { CORE_GPT_JOB_PATH } from '../src/shared/chatgpt/coreJob.js';
@@ -317,7 +318,49 @@ function privilegedProviderText(body: Record<string, unknown>): string {
   return `${String(body.instructions ?? '')}\n${JSON.stringify(privilegedMessages)}`;
 }
 
+const { profiles: coreLiveProfiles } = JSON.parse(readFileSync(
+  new URL('../examples/live-validation/core-context-preservation-profiles.json', import.meta.url), 'utf8'
+)) as {
+  profiles: Array<{
+    id: string;
+    input: { prompt: string; answerMode: 'direct' | 'explained' };
+    expected: { requiredModelStages: string[] };
+  }>;
+};
+
 describe('Core context and provenance through the real SDK and loopback HTTP', () => {
+  it.each(coreLiveProfiles)('admits the checked-in $id profile through its planned model stages', async ({ input, expected }) => {
+    process.env.TRINITY_REASONING_MAX_OUTPUT_TOKENS = '4096';
+    if (input.answerMode === 'direct') {
+      fixture.enqueue({ kind: 'completion', text: 'A week has seven days.' });
+    } else {
+      enqueueCoreExplained({ final: 'The supplied material supports a comparison.' });
+    }
+    const { result } = await runCore(input.prompt, input.answerMode);
+    const expectedStageModels: Record<string, string> = {
+      intake: 'gpt-6-luna', reasoning: 'gpt-6.1-sol', 'clear-audit': 'gpt-6-luna',
+      final: authorityModel, 'direct-answer': authorityModel
+    };
+    const completedStages = result.routingStages?.flatMap(stage => {
+      if (stage.startsWith('ARCANOS-INTAKE:')) return ['intake'];
+      if (stage === 'GPT5-REASONING') return result.clearAudit ? ['reasoning', 'clear-audit'] : ['reasoning'];
+      if (stage === 'ARCANOS-FINAL') return ['final'];
+      return stage === 'ARCANOS-DIRECT-ANSWER' ? ['direct-answer'] : [];
+    });
+    expect(completedStages).toEqual(expected.requiredModelStages);
+    expect(result.activeModel).toBe(authorityModel);
+    expect(result.outputControls?.answerMode).toBe(input.answerMode);
+    expect(result.fallbackFlag).toBe(false);
+    const requests = responseRequests();
+    expect(requests.map(request => request.model)).toEqual(
+      expected.requiredModelStages.map(stage => expectedStageModels[stage])
+    );
+    for (const { body } of requests) {
+      expect(Buffer.byteLength(JSON.stringify(body), 'utf8') + 1_024).toBeLessThanOrEqual(14_000);
+      expect(body.max_output_tokens).toBeLessThanOrEqual(4_096);
+    }
+  });
+
   it('keeps the full request and authorized session context separate from lossy reasoning framing', async () => {
     const sessionHistory = 'Earlier authorized conversation: Spruce marker.';
     enqueueCoreExplained();
