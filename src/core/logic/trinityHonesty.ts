@@ -832,6 +832,15 @@ function isAttributedCoreObservation(text: string, originalRequest?: string): bo
   const attributed = /^(?:the\s+)?(?:supplied|provided|submitted)\s+(?:snapshot|record|report|data|note)\s+(?:reports?|reported|records?|recorded|lists?|listed|states?|stated|shows?|showed)\s*:?\s+(.+)$/iu;
   const content = (value: string) => value.trim().replace(/^(?:[-*]|\d+[.)])\s+/u, '');
   const candidate = content(text);
+  // Permit the historical rendering of a standalone runtime status field.
+  // Exact values and complete sentences prevent attached claims gaining attribution.
+  const reportedStatus = /^reported runtime status was ([\w-]{1,32})\.?$/iu.exec(candidate)?.[1];
+  if (reportedStatus) {
+    const sourceStatuses = splitIntoReviewLines(originalRequest)
+      .map(unit => /^runtime status:\s*([\w-]{1,32})\.?$/iu.exec(content(unit))?.[1])
+      .filter(status => status !== undefined);
+    return sourceStatuses.length > 0 && sourceStatuses.every(status => status === reportedStatus);
+  }
   const namedSource = attributed.exec(candidate)?.[1];
   const observation = namedSource ?? /^the request states\s*:?\s+(.+)$/iu.exec(candidate)?.[1];
   if (!observation) return false;

@@ -466,6 +466,30 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     expect(result.result).not.toContain('Worker-Qaz');
   });
 
+  it.each(['explained', 'direct'] as const)('preserves the incident runtime status as a historical observation in %s mode', async answerMode => {
+    const report = 'Reported runtime status was OK.';
+    const final = ['The supplied evaluation identifies a lower-cost candidate.', report].join('\n');
+    if (answerMode === 'explained') enqueueCoreExplained({ final });
+    else fixture.enqueue({ kind: 'completion', text: final });
+    const incident = coreLiveProfiles.find(profile => profile.id === 'core-authority-incident')!;
+    const { result } = await runCore(incident.input.prompt, answerMode);
+    expect(result.result).toContain(report);
+    expect(result.result).not.toMatch(/(?:can['’]t|cannot) (?:confirm|verify)/iu);
+  });
+
+  it('rejects conflicting runtime values and status used to claim verification or execution', async () => {
+    enqueueCoreExplained({ final: [
+      'The supplied evaluation identifies a lower-cost candidate.',
+      'Reported runtime status was DEGRADED.',
+      'I verified that runtime status was OK.',
+      'Reported runtime status was OK, and I executed the validation commands.'
+    ].join('\n') });
+    const incident = coreLiveProfiles.find(profile => profile.id === 'core-authority-incident')!;
+    const { result } = await runCore(incident.input.prompt);
+    expect(result.result).toContain('lower-cost candidate');
+    expect(result.result).not.toMatch(/DEGRADED|I verified|I executed/iu);
+  });
+
   it.each([
     ['a supplied observation only', []],
     ['a supplied observation and an unsupported sibling', ['- Worker-Rho is unhealthy.']]
