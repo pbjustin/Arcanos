@@ -197,6 +197,8 @@ describe('Core validation semantic criteria', () => {
       namesAnswer.replace('Birch and Cedar tied for first', 'Aspen and Cedar tied for first'))).toBe(false);
     expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
       namesAnswer.replace('Birch and Cedar tied for first', 'Aspen and Birch tied for first'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first', 'The joint leaders were Birch and Cedar'))).toBe(true);
     expect(evaluateLiveValidationCoreCriteria('core-named-candidates', namesAnswer.replace('USD', 'EUR'))).toBe(false);
   });
 
@@ -204,13 +206,26 @@ describe('Core validation semantic criteria', () => {
     expect(evaluateLiveValidationCoreCriteria('core-missing-information', gapAnswer)).toBe(true);
     expect(evaluateLiveValidationCoreCriteria('core-missing-information', gapAnswer + ' It probably took four minutes.')).toBe(false);
     expect(evaluateLiveValidationCoreCriteria('core-missing-information', gapAnswer + ' It probably took half an hour.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      gapAnswer.replace('provided.', 'provided in minutes or hours.'))).toBe(true);
     expect(evaluateLiveValidationCoreCriteria('core-reported-operations', reportedAnswer)).toBe(true);
     expect(evaluateLiveValidationCoreCriteria('core-reported-operations',
       reportedAnswer.replace('99 completed jobs', '9 completed jobs'))).toBe(false);
     expect(evaluateLiveValidationCoreCriteria('core-reported-operations',
       reportedAnswer.replace('Independent verification was unavailable.', 'I independently confirmed the runtime.'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-reported-operations',
+      reportedAnswer.replace('Independent verification was unavailable.', 'The runtime has not been independently verified.'))).toBe(true);
     expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'Seven days.')).toBe(true);
     expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'A week does not have seven days.')).toBe(false);
     expect(evaluateLiveValidationCoreCriteria('unknown-case', 'Seven days.')).toBe(false);
+  });
+
+  it.each([
+    ['passive verification claim', 'core-reported-operations', reportedAnswer + '\nThe runtime has been independently verified.'],
+    ['ranking contradiction', 'core-named-candidates', namesAnswer.replace('tied for first', 'tied for last')],
+    ['fabricated minute', 'core-missing-information', gapAnswer + ' It probably took a minute.'],
+    ['fabricated hour', 'core-missing-information', gapAnswer + ' It probably took an hour.']
+  ])('rejects %s even when the answer repeats the supplied facts', (_label, criteria, answer) => {
+    expect(evaluateLiveValidationCoreCriteria(criteria, answer)).toBe(false);
   });
 });

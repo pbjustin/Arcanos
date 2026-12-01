@@ -421,16 +421,23 @@ must explicitly set `"profile": "core-context-preservation"` and
 its two-case target contract. The Core operator attestation also requires a
 `core` gate record from the exact candidate’s deterministic Core checks.
 
-The controller checks conservative headroom for all five cases before deployment.
-The runtime checks the same budget and authenticates the exact reviewed target
-hash before admitting work. The checked-in
+The controller checks conservative headroom for all five cases before deployment
+and verifies that the runtime reports the same budget and reviewed target hash.
+The checked-in
 [Core profiles](../examples/live-validation/core-context-preservation-profiles.json)
-run once in order. The four explained cases each allow four generation requests
-and at most one model metadata lookup. The direct case allows one generation
-request and no lookup. The guard admits each request only for its assigned
-model. It reserves at most 14,000 input and 4,096 output tokens per request, and
-at most USD 2 for the suite at the approved price ceilings. Failed or uncertain requests retain their reservations. The
-first failed admission, provider, or semantic gate ends the run without a retry.
+run once in order. Each explained case must complete exactly four generation
+requests in order: intake, reasoning, CLEAR, and final. Each may also perform one
+intake-model metadata lookup before generation. The direct case must complete
+exactly one generation request and has no metadata lookup. These fixed fixtures
+take the simple Core path in the offline provider-boundary tests. A missing
+stage fails the case, and the guard rejects any extra generation attempt,
+including reflection or escalation, before provider dispatch.
+
+The guard admits each request only for its assigned model. It reserves at most
+14,000 input and 4,096 output tokens per request, and at most USD 2 for the suite
+at the approved price ceilings. Failed or uncertain requests retain their
+reservations. The first failed admission, provider, or semantic gate ends the
+run without a retry.
 
 The cases cover the reported authority incident, named numerical comparisons,
 genuinely missing information, reported operational facts, and a direct everyday
