@@ -498,11 +498,13 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   userPrompt: string;
   reasoningHonesty: TrinityReasoningHonesty;
   gamingClaimNotices?: Set<string>;
-}): { text: string; blockedOrRewrittenClaims: string[] } {
+  coreOriginalRequest?: string;
+}): { text: string; blockedOrRewrittenClaims: string[]; liveLimitationAdded: boolean } {
   if (!requestTargetsCurrentExternalState(params.userPrompt)) {
     return {
       text: params.text,
-      blockedOrRewrittenClaims: []
+      blockedOrRewrittenClaims: [],
+      liveLimitationAdded: false
     };
   }
 
@@ -510,6 +512,18 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   const keptLines: string[] = [];
   let inUnsupportedExternalStateSection = false;
   let liveLimitationAdded = false;
+  const noteUnsupportedState = () => {
+    if (liveLimitationAdded) return;
+    const notice = ensureSingleSentence(buildLimitationSentence({
+      fallbackText: LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK,
+      existingCaveats: params.reasoningHonesty.userVisibleCaveats,
+      blockedSubtasks: params.reasoningHonesty.blockedSubtasks,
+      matcher: /\b(live|browse|current|latest|verify|external|competitor|market|news)\b/i
+    }));
+    if (params.gamingClaimNotices) params.gamingClaimNotices.add(notice);
+    else keptLines.push(notice);
+    liveLimitationAdded = true;
+  };
 
   for (const rawLine of params.text.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -528,17 +542,9 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
     if (isLikelyCurrentExternalStateSectionHeading(line, params.userPrompt)) {
       blockedOrRewrittenClaims.push(line);
-      if (!liveLimitationAdded) {
-        const notice = ensureSingleSentence(buildLimitationSentence({
-          fallbackText: LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK,
-          existingCaveats: params.reasoningHonesty.userVisibleCaveats,
-          blockedSubtasks: params.reasoningHonesty.blockedSubtasks,
-          matcher: /\b(live|browse|current|latest|verify|external|competitor|market|news)\b/i
-        }));
-        if (params.gamingClaimNotices) params.gamingClaimNotices.add(notice);
-        else keptLines.push(notice);
-        liveLimitationAdded = true;
-      }
+      // Core can still use the source-matched body. A heading alone does not
+      // require a live-access notice when only supplied observations follow.
+      if (params.coreOriginalRequest === undefined) noteUnsupportedState();
       inUnsupportedExternalStateSection = true;
       continue;
     }
@@ -550,7 +556,12 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
         continue;
       }
 
+      if (isAttributedCoreObservation(line, params.coreOriginalRequest)) {
+        keptLines.push(rawLine);
+        continue;
+      }
       blockedOrRewrittenClaims.push(line);
+      noteUnsupportedState();
       continue;
     }
 
@@ -559,7 +570,8 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
   return {
     text: normalizeOutputSpacing(keptLines),
-    blockedOrRewrittenClaims
+    blockedOrRewrittenClaims,
+    liveLimitationAdded
   };
 }
 
@@ -1408,13 +1420,12 @@ function rewriteUnsupportedClaims(params: {
         text: params.text,
         userPrompt: params.userPrompt,
         reasoningHonesty: params.reasoningHonesty,
-        gamingClaimNotices: claimNotices
+        gamingClaimNotices: claimNotices,
+        coreOriginalRequest: params.coreOriginalRequest
       })
-    : { text: params.text, blockedOrRewrittenClaims: [] };
-  if (sectionRewrite.blockedOrRewrittenClaims.length > 0) {
-    blockedOrRewrittenClaims.push(...sectionRewrite.blockedOrRewrittenClaims);
-    liveLimitationAdded = true;
-  }
+    : { text: params.text, blockedOrRewrittenClaims: [], liveLimitationAdded: false };
+  blockedOrRewrittenClaims.push(...sectionRewrite.blockedOrRewrittenClaims);
+  liveLimitationAdded = sectionRewrite.liveLimitationAdded;
   let inUnsupportedExternalStateSection = false;
 
   // Preserve the prior guard's logical grouping for a detached list marker.

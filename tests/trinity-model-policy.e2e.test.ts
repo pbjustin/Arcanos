@@ -423,6 +423,19 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     expect(result.result).not.toContain('Worker-Qaz');
   });
 
+  it.each([
+    ['a supplied observation only', []],
+    ['a supplied observation and an unsupported sibling', ['- Worker-Rho is unhealthy.']]
+  ])('keeps attributed status under a heading with %s', async (_label, extraItems) => {
+    const report = '- The supplied snapshot reports that Worker-QaZ is healthy.';
+    enqueueCoreExplained({ final: ['Operational status:', report, ...extraItems].join('\n') });
+    const prompt = 'Summarize the status using this supplied snapshot.\nThe supplied snapshot recorded that Worker-QaZ is healthy.';
+    const { result } = await runCore(prompt);
+    expect(result.result).toContain(report);
+    expect(result.result).not.toContain('Worker-Rho');
+    if (extraItems.length === 0) expect(result.result).not.toMatch(/(?:can['’]t|cannot) (?:confirm|verify)/iu);
+  });
+
   it.each(['explained', 'direct'] as const)('rejects an answer consisting only of removed claims in %s mode', async answerMode => {
     const final = 'I verified current worker health.';
     if (answerMode === 'explained') {
