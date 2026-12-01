@@ -58,6 +58,7 @@ import {
   calculateMemoryScoreSummary,
   runIntakeStage,
   runReasoningStage,
+  buildCoreFinalOutputHonesty,
   runFinalStage,
   runDirectAnswerStage,
   buildDryRunPreview,
@@ -1929,6 +1930,7 @@ export async function runThroughBrain(
         })
       : intakeOutput.framedRequest;
     const actualModel = intakeOutput.activeModel;
+    const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
 
     // --- Stage 2: Reasoning ---
     budget.increment();
@@ -1961,7 +1963,8 @@ export async function runThroughBrain(
             usage => {
               observedReasoningUsage = usage;
             },
-            options.redactAuditContent
+            options.redactAuditContent,
+            preserveOriginalRequestContext ? auditSafePrompt : undefined
           )
       });
     } catch (error) {
@@ -1997,6 +2000,9 @@ export async function runThroughBrain(
     const gpt5ModelUsed = reasoningOutput.model;
     const reasoningLedger = reasoningOutput.reasoningLedger;
     const reasoningHonesty = reasoningOutput.reasoningHonesty;
+    const finalOutputHonesty = preserveOriginalRequestContext && !validateStructuredOutput
+      ? buildCoreFinalOutputHonesty(reasoningHonesty, capabilityFlags)
+      : reasoningHonesty;
 
     //audit Assumption: blocked subtasks should remain visible to later stages and observability; failure risk: a partially impossible request is treated as fully answerable downstream; expected invariant: mixed-feasibility requests set an explicit audit flag; handling strategy: record a stable flag when reasoning identifies blocked work.
     if (reasoningHonesty.blockedSubtasks.length > 0) {
@@ -2194,7 +2200,7 @@ export async function runThroughBrain(
               gpt5Output,
               capabilityFlags,
               outputControls,
-              reasoningHonesty,
+              finalOutputHonesty,
               cognitiveDomain,
               internalDirective,
               runtimeBudget,
@@ -2202,7 +2208,8 @@ export async function runThroughBrain(
               tier !== 'simple' || intakeOutput.fallbackUsed || reasoningOutput.fallbackUsed
                 ? 'escalation' : 'routine',
               gamingPresentationSystemPrompt,
-              options.redactAuditContent
+              options.redactAuditContent,
+              preserveOriginalRequestContext
             )
         });
       } catch (error) {
@@ -2252,7 +2259,7 @@ export async function runThroughBrain(
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
       : enforceFinalStageHonesty(
       translatedFinalText,
-      reasoningHonesty,
+      finalOutputHonesty,
       capabilityFlags,
       readIntentMode(outputControls),
       preserveFinalPresentation,
@@ -2265,7 +2272,7 @@ export async function runThroughBrain(
       userPrompt: trustedPolicyPrompt,
       capabilityFlags,
       outputControls,
-      reasoningHonesty,
+      reasoningHonesty: finalOutputHonesty,
       preservePresentation: preserveFinalPresentation,
       ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories } : {})
     };

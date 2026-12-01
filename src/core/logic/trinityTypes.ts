@@ -268,6 +268,8 @@ export interface TrinityStageObservation {
 }
 
 export interface TrinityRunOptions {
+  /** Server-owned Core policy for original request retention and final review of reasoning limitations. */
+  preserveOriginalRequestContext?: boolean;
   /** Server-owned final JSON contract, never selected from public request data or evidence. */
   finalOutputContract?: TrinityStructuredOutputContract;
   /** Optional diagnostic observer for the intake, reasoning and final stages. */
