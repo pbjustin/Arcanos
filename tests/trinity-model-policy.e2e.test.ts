@@ -369,7 +369,7 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
 
   it('does not let false missing-information metadata overwrite a substantive final answer', async () => {
     enqueueCoreExplained({
-      blockedTasks: [incorrectBlockedTask, 'write the comparison', 'verify current cost rankings'],
+      blockedTasks: [incorrectBlockedTask, 'write the comparison', 'verify current cost rankings', 'check external log excerpts'],
       caveats: [incorrectCaveat]
     });
     const { result } = await runCore(suppliedComparison);
@@ -410,6 +410,19 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     expect(result.result).toMatch(/independently unverified|can(?:not|'t) verify[^.]*\b(?:live|current)\b/iu);
   });
 
+  it('preserves a supplied status list entry and keeps its identifier case and source attribution', async () => {
+    const report = '- The request states Runtime status for Worker-QaZ: OK.';
+    enqueueCoreExplained({ final: [
+      report,
+      '- The supplied snapshot reports Runtime status for Worker-QaZ: OK.',
+      '- The request states Runtime status for Worker-Qaz: OK.'
+    ].join('\n') });
+    const { result } = await runCore('Explain what the supplied observation means and describe its evidentiary limits.\n- Runtime status for Worker-QaZ: OK.');
+    expect(result.result).toContain(report);
+    expect(result.result).not.toContain('The supplied snapshot reports Runtime status for Worker-QaZ: OK.');
+    expect(result.result).not.toContain('Worker-Qaz');
+  });
+
   it.each(['explained', 'direct'] as const)('rejects an answer consisting only of removed claims in %s mode', async answerMode => {
     const final = 'I verified current worker health.';
     if (answerMode === 'explained') {
@@ -418,6 +431,13 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
       fixture.enqueue({ kind: 'completion', text: final });
     }
     await expect(runCore(suppliedComparison, answerMode)).rejects.toMatchObject({
+      code: 'TRINITY_STRUCTURED_OUTPUT_INVALID', reason: 'unsupported_claim'
+    });
+  });
+
+  it('rejects a guard-only answer when the second claim pass removes the sole assertion', async () => {
+    fixture.enqueue({ kind: 'completion', text: 'Competitors are lowering prices.' });
+    await expect(runCore('What are the latest competitor pricing moves?', 'direct')).rejects.toMatchObject({
       code: 'TRINITY_STRUCTURED_OUTPUT_INVALID', reason: 'unsupported_claim'
     });
   });

@@ -818,11 +818,18 @@ function isExplicitVerificationDenial(text: string): boolean {
 function isAttributedCoreObservation(text: string, originalRequest?: string): boolean {
   if (!originalRequest) return false;
   const attributed = /^(?:the\s+)?(?:supplied|provided|submitted)\s+(?:snapshot|record|report|data|note)\s+(?:reports?|reported|records?|recorded|lists?|listed|states?|stated|shows?|showed)\s*:?\s+(.+)$/iu;
-  const observation = attributed.exec(text.trim())?.[1];
+  const content = (value: string) => value.trim().replace(/^(?:[-*]|\d+[.)])\s+/u, '');
+  const candidate = content(text);
+  const namedSource = attributed.exec(candidate)?.[1];
+  const observation = namedSource ?? /^the request states\s*:?\s+(.+)$/iu.exec(candidate)?.[1];
   if (!observation) return false;
-  const normalize = (value: string) => normalizeWhitespace(value).replace(/\.$/u, '').toLowerCase();
+  const normalize = (value: string) => normalizeWhitespace(value).replace(/\.$/u, '');
   const expected = normalize(observation);
-  return splitIntoReviewLines(originalRequest).some(unit => normalize(attributed.exec(unit)?.[1] ?? unit) === expected);
+  return splitIntoReviewLines(originalRequest).some(unit => {
+    const sourceUnit = content(unit);
+    const sourceObservation = attributed.exec(sourceUnit)?.[1];
+    return normalize(sourceObservation ?? (namedSource === undefined ? sourceUnit : '')) === expected;
+  });
 }
 
 function requestTargetsCurrentExternalState(text: string): boolean {
@@ -1376,10 +1383,12 @@ function rewriteUnsupportedClaims(params: {
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'];
   gamingClaimNotices?: Set<string>;
   coreOriginalRequest?: string;
-}): { text: string; blockedOrRewrittenClaims: string[] } {
+}): { text: string; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
+  const coreClaimNotices = params.coreOriginalRequest === undefined ? undefined : new Set<string>();
+  const claimNotices = params.gamingClaimNotices ?? coreClaimNotices;
   const renderNotice = (notice: string): string | null => {
-    if (!params.gamingClaimNotices) return notice;
-    params.gamingClaimNotices.add(notice);
+    if (!claimNotices) return notice;
+    claimNotices.add(notice);
     return null;
   };
   const blockedOrRewrittenClaims: string[] = [];
@@ -1399,7 +1408,7 @@ function rewriteUnsupportedClaims(params: {
         text: params.text,
         userPrompt: params.userPrompt,
         reasoningHonesty: params.reasoningHonesty,
-        gamingClaimNotices: params.gamingClaimNotices
+        gamingClaimNotices: claimNotices
       })
     : { text: params.text, blockedOrRewrittenClaims: [] };
   if (sectionRewrite.blockedOrRewrittenClaims.length > 0) {
@@ -1484,16 +1493,12 @@ function rewriteUnsupportedClaims(params: {
     return segment;
   });
 
-  if (blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length) {
-    return {
-      text: normalizeWhitespace(sectionRewrite.text),
-      blockedOrRewrittenClaims
-    };
-  }
-
+  const candidate = blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
+    ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
   return {
-    text: rewrittenText,
-    blockedOrRewrittenClaims
+    text: coreClaimNotices?.size ? [candidate, ...coreClaimNotices].filter(Boolean).join('\n\n') : candidate,
+    blockedOrRewrittenClaims,
+    ...(coreClaimNotices?.size ? { preLimitationCandidate: candidate.trim() } : {})
   };
 }
 
@@ -2632,6 +2637,9 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
     return {
       text,
       ...(gamingPresentation && text !== preLimitationCandidate ? { preLimitationCandidate } : {}),
+      ...(rewrittenClaims.preLimitationCandidate === undefined ? {} : {
+        preLimitationCandidate: rewrittenClaims.preLimitationCandidate
+      }),
       removedMetaSections: withoutMetaSections.removedMetaSections,
       blockedOrRewrittenClaims: rewrittenClaims.blockedOrRewrittenClaims
     };
@@ -2672,7 +2680,8 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   return {
     text: normalizeWhitespace(compressToWordLimit(dedupedText, params.outputControls)),
     removedMetaSections: withoutMetaSections.removedMetaSections,
-    blockedOrRewrittenClaims: rewrittenClaims.blockedOrRewrittenClaims
+    blockedOrRewrittenClaims: rewrittenClaims.blockedOrRewrittenClaims,
+    ...('preLimitationCandidate' in rewrittenClaims ? { preLimitationCandidate: rewrittenClaims.preLimitationCandidate } : {})
   };
 }
 

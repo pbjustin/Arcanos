@@ -1286,6 +1286,9 @@ export async function runThroughBrain(
           ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFiltered.blockedCategories } : {}),
         };
         let enforcedOutput = enforceFinalStageHonestyAndMinimalism(directOutputEnforcement);
+        if (coreOriginalRequest && enforcedOutput.preLimitationCandidate === '') {
+          throw new TrinityStructuredOutputError('unsupported_claim');
+        }
         const preserveDirectOutputPresentation = Boolean(gamingPresentationPolicy) || preserveBookerDirectPresentation
           || (preserveDirectCandidatePresentation
             && (effectiveWordLimit === null || countWords(enforcedOutput.text) <= effectiveWordLimit));
@@ -2010,8 +2013,8 @@ export async function runThroughBrain(
     const gpt5ModelUsed = reasoningOutput.model;
     const reasoningLedger = reasoningOutput.reasoningLedger;
     const reasoningHonesty = reasoningOutput.reasoningHonesty;
-    const finalOutputHonesty = preserveOriginalRequestContext && !validateStructuredOutput
-      ? buildCoreFinalOutputHonesty(reasoningHonesty, capabilityFlags)
+    const finalOutputHonesty = coreOriginalRequest !== undefined
+      ? buildCoreFinalOutputHonesty(reasoningHonesty, capabilityFlags, coreOriginalRequest)
       : reasoningHonesty;
 
     //audit Assumption: blocked subtasks should remain visible to later stages and observability; failure risk: a partially impossible request is treated as fully answerable downstream; expected invariant: mixed-feasibility requests set an explicit audit flag; handling strategy: record a stable flag when reasoning identifies blocked work.
@@ -2294,6 +2297,9 @@ export async function runThroughBrain(
     let enforcedFinalOutput = validateStructuredOutput
       ? { text: honestyFilteredFinal.text, removedMetaSections: [], blockedOrRewrittenClaims: [], preLimitationCandidate: undefined }
       : enforceFinalStageHonestyAndMinimalism(finalOutputEnforcement);
+    if (coreOriginalRequest && enforcedFinalOutput.preLimitationCandidate === '') {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
     if (!validateStructuredOutput && !gamingGuideIntakePolicy && !gamingPresentationPolicy && preserveFinalPresentation
       && effectiveWordLimit !== null && countWords(enforcedFinalOutput.text) > effectiveWordLimit) {
       const limitedOutput = enforceFinalStageHonestyAndMinimalism({

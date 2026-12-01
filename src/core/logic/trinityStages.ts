@@ -346,8 +346,10 @@ function ensureStringContent(value: unknown): string {
  */
 export function buildCoreFinalOutputHonesty(
   reasoningHonesty: TrinityReasoningHonesty,
-  capabilityFlags: TrinityCapabilityFlags
+  capabilityFlags: TrinityCapabilityFlags,
+  originalRequest: string
 ): TrinityReasoningHonesty {
+  const requestsLiveVerification = /(?<!\b(?:do not|don't|never|without)\s+)\b(?:independent\s+(?:confirmation|verification)|(?:independently\s+)?(?:verify|confirm|check)\s+(?:the\s+)?(?:live\b|current\s+(?:[\w-]+\s+){0,3}(?:state|status|activity|moves?|health)\b))/i.test(originalRequest);
   const blockedTasks = reasoningHonesty.blockedSubtasks.map(task => task.trim());
   const capabilityLimits = [
     {
@@ -356,7 +358,7 @@ export function buildCoreFinalOutputHonesty(
       caveat: "I can't browse for additional sources here."
     },
     {
-      required: (!capabilityFlags.canVerifyLiveData || !capabilityFlags.canConfirmExternalState)
+      required: requestsLiveVerification && (!capabilityFlags.canVerifyLiveData || !capabilityFlags.canConfirmExternalState)
         && blockedTasks.some(task => /^(?:independently\s+)?(?:verify|confirm|check)\b/i.test(task)
           && /\b(?:live|external|runtime|current\s+(?:state|status|worker health|deployment))\b/i.test(task)),
       task: 'verify current external state',
@@ -386,7 +388,7 @@ export function buildCoreFinalOutputHonesty(
 }
 
 export const CORE_REPORTED_EVIDENCE_POLICY =
-  'Attribute reported or historical evidence to its source. For an operational observation, use the wording from the request after an attribution such as "The supplied snapshot reports". Supplied observations do not establish independent verification.';
+  'Use the wording from the request for operational observations. Attribute named source material with phrasing such as "The supplied snapshot reports". For a standalone observation, use "The request states". Supplied observations do not establish independent verification.';
 
 /**
  * Build the final-stage chat messages with explicit honesty metadata and output-control instructions.
