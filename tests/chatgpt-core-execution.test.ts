@@ -120,6 +120,23 @@ beforeEach(() => {
 });
 
 describe('private Core canonical execution', () => {
+  it('returns a new Core answer inline when the worker finishes during the initial observation', async () => {
+    const owner = await principal();
+    getJobById.mockImplementationOnce(async jobId => {
+      await settle(jobId);
+      return jobs.get(jobId) ?? null;
+    });
+
+    const completed = await executeCoreMcp(owner, 'coreAsk', {
+      prompt: 'Explain the fixture result.', idempotencyKey: 'inline-first-submission',
+    });
+
+    expect(completed).toMatchObject({ ok: true, status: 'completed', answer: 'A backend-generated fixture answer.' });
+    expect([...jobs.keys()]).toEqual([getId(completed, 'jobId')]);
+    expect(findOrCreateGptJob).toHaveBeenCalledTimes(1);
+    expect(runArcanosCoreQuery).toHaveBeenCalledTimes(1);
+  });
+
   it('queues one fixed Core job, continues by owner, and returns a fast completed retry inline', async () => {
     const owner = await principal();
     const outsider = await principal('another-owner');
