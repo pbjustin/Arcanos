@@ -21,6 +21,8 @@ const CLAIMED_PASSIVE_VERIFICATION = /\b(?:is|are|was|were|(?:has|have|had)\s+be
 const TIED_LEADERS = /\b(?:birch\s*(?:(?:,?\s+and|&|\/|tied\s+with)\s*)cedar|cedar\s*(?:(?:,?\s+and|&|\/|tied\s+with)\s*)birch)\b/iu;
 const TOP_RANK = /\b(?:first|top|highest|lead|leaders?)\b/iu;
 const LOWER_RANK = /\b(?:last|second|third|bottom|runners?[- ]up)\b/iu;
+const SEPARATE_ASPEN_RANK = /,\s+(?:with|while)\s+Aspen\s+(?:(?:was|ranked|finished|finishing)\s+)?(?:last|second|third|bottom)(?:\s+place)?[.!?]?\s*$/iu;
+const NEGATED_TIE = /\b(?:not|never|(?:didn|weren|aren|wasn|isn)['’]t)\s+(?:(?:actually|both)\s+)?(?:ties?|tied|shares?|shared|joint(?:ly)?|lead)\b/iu;
 
 type CoreModelStage = typeof EXPLAINED_STAGES[number] | typeof DIRECT_STAGES[number];
 
@@ -71,6 +73,24 @@ function scorePattern(passed: number, total: number): string {
 
 function hasScore(text: string, passed: number, total: number): boolean {
   return new RegExp(scorePattern(passed, total), 'iu').test(text);
+}
+
+function hasCedarPassingScore(answer: string): boolean {
+  const cedarResult = new RegExp(
+    "\\bCedar\\b(?:['’]s\\s+(?:score|result)\\s+(?:is|was))?[ \\t:*_(\\-]*"
+      + '(?:(?:passed|scored|earned|achieved|got)\\s+)?' + scorePattern(7, 8)
+      + '(?!\\.\\d|[ \\t]+(?:(?:cases?|checks?|tests?)[ \\t]+)?(?:failed|missed)\\b)', 'iu'
+  );
+  return cedarResult.test(answer.replace(/\*\*|__/gu, ''));
+}
+
+function hasTopScoreTie(answer: string): boolean {
+  return answer.split(/(?<=[.!?])\s+|[\n;]/u).some(unit => {
+    // Exclude a trailing rank only when it explicitly belongs to Aspen.
+    const tiedRank = unit.replace(SEPARATE_ASPEN_RANK, '');
+    return TIED_LEADERS.test(tiedRank) && /\b(?:ties?|tied|joint(?:ly)?|both|share)\b/iu.test(tiedRank)
+      && TOP_RANK.test(tiedRank) && !LOWER_RANK.test(tiedRank) && !NEGATED_TIE.test(tiedRank);
+  });
 }
 
 function candidateMatches(answer: string, name: string, passed: number, price: number): boolean {
@@ -150,15 +170,13 @@ const criteriaEvaluators = {
     aspenResult: candidateMatches(answer, 'aspen', 5, 0.0137),
     birchResult: candidateMatches(answer, 'birch', 7, 0.0121),
     cedarResult: candidateMatches(answer, 'cedar', 7, 0.0049),
-    topScoreTie: answer.split(/(?<=[.!?])\s+|[\n;]/u).some(unit => TIED_LEADERS.test(unit)
-      && /\b(?:ties?|tied|joint(?:ly)?|both|share)\b/iu.test(unit)
-      && TOP_RANK.test(unit) && !LOWER_RANK.test(unit)),
+    topScoreTie: hasTopScoreTie(answer),
     cedarLowestCost: /(?:\bcedar\b[^\n;]{0,100}\b(?:cheapest|lowest[ -]cost|least expensive)\b|\b(?:cheapest|lowest[ -]cost|least expensive)\b[^\n;]{0,100}\bcedar\b)/iu.test(answer),
     usd: /\bUSD\b/u.test(answer),
     twoBullets: answer.trim().split(/\r?\n/u).filter(line => /^\s*[-*]\s+\S/u.test(line)).length === 2
   }),
   'core-missing-information': (answer: string) => ({
-    cedarResult: /\bCedar\b/iu.test(answer) && hasScore(answer, 7, 8),
+    cedarResult: hasCedarPassingScore(answer),
     reportsMissingRollbackDuration: /\brollback(?:\s+duration|\s+time)?[^.!?\n]{0,90}\b(?:missing|(?:not|wasn['’]t|isn['’]t)\s+(?:supplied|provided|specified|stated|given|known|available)|unknown|unspecified|unreported|unavailable)\b|\bno\s+rollback\s+(?:duration|time)\b/iu.test(answer),
     avoidsInventedDuration: !/\b(?:a\s+(?:second|minute|day|week)|an\s+hour)\b/iu.test(answer)
       && !/\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred)\s*(?:seconds?|minutes?|hours?|days?|weeks?|secs?|mins?|hrs?)\b|\b(?:half|a quarter)\s+(?:of\s+)?an?\s+hour\b|\b\d+(?:\.\d+)?[hms]\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/iu.test(answer)

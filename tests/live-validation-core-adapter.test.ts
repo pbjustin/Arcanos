@@ -278,6 +278,32 @@ describe('Core validation semantic criteria', () => {
     expect(evaluateLiveValidationCoreCriteria('unknown-case', 'Seven days.')).toBe(false);
   });
 
+  it('keeps the lower-ranked candidate separate from the tied leaders', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first.', 'Birch and Cedar tied for first, with Aspen last.'))).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first.', 'Birch and Cedar tied for first, not Aspen.'))).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first.', 'Birch and Cedar tied for last, with Aspen first.'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first.', 'Birch and Cedar did not tie for first, with Aspen last.'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
+      namesAnswer.replace('Birch and Cedar tied for first.', 'Birch and Cedar weren’t tied for first, with Aspen last.'))).toBe(false);
+  });
+
+  it('requires the missing-information score to belong to Cedar', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      'Cedar passed 6 of 8 cases. Aspen passed 7 of 8 cases. The rollback duration was not provided.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      '- **Cedar:** 7 of 8 cases passed.\n- The rollback duration was not provided.')).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      'Cedar did not pass 7 of 8 cases. The rollback duration was not provided.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      'Cedar: 7 of 8 checks failed. The rollback duration was not provided.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      'Cedar: 7 of 8 **checks failed.** The rollback duration was not provided.')).toBe(false);
+  });
+
   it.each([
     ['passive verification claim', 'core-reported-operations', reportedAnswer + '\nThe runtime has been independently verified.'],
     ['ranking contradiction', 'core-named-candidates', namesAnswer.replace('tied for first', 'tied for last')],
