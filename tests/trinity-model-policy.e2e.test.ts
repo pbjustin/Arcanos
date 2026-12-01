@@ -479,6 +479,40 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     if (extraItems.length === 0) expect(result.result).not.toMatch(/(?:can['’]t|cannot) (?:confirm|verify)/iu);
   });
 
+  it('keeps exact attributed sentences inside one supplied status item', async () => {
+    const report = '- The supplied snapshot reports that runtime state is healthy. It lists 0 stalled jobs.';
+    enqueueCoreExplained({ final: ['Operational status:', report].join('\n') });
+    const prompt = 'Summarize the status using this supplied snapshot.\n- The supplied snapshot recorded that runtime state is healthy. It lists 0 stalled jobs.';
+    const { result } = await runCore(prompt);
+    expect(result.result).toContain(report);
+    expect(result.result).not.toMatch(/(?:can['’]t|cannot) (?:confirm|verify)/iu);
+  });
+
+  it('keeps verification and execution guards on exactly attributed multi-sentence items', async () => {
+    const reportedItem = '- The supplied snapshot reports that runtime state is healthy. It lists 8 healthy workers.';
+    const verificationClaim = '- The supplied snapshot reports another check. I verified runtime state.';
+    const executionClaim = '- The supplied snapshot reports another check. I executed the validation commands.';
+    enqueueCoreExplained({ final: [reportedItem, verificationClaim, executionClaim].join('\n') });
+    const prompt = ['Summarize the supplied observations.', reportedItem, verificationClaim, executionClaim].join('\n');
+    const { result } = await runCore(prompt);
+    expect(result.result).toContain(reportedItem);
+    expect(result.result).not.toContain('I verified runtime state.');
+    expect(result.result).not.toContain('I executed the validation commands.');
+  });
+
+  it.each(['explained', 'direct'] as const)('rejects a status heading with no substantive answer in %s mode', async answerMode => {
+    const final = 'Operational status:';
+    if (answerMode === 'explained') {
+      enqueueCoreExplained({ final });
+    } else {
+      fixture.enqueue({ kind: 'completion', text: final });
+    }
+    const prompt = 'Summarize the status using this supplied snapshot.\nThe supplied snapshot recorded that Worker-QaZ is healthy.';
+    await expect(runCore(prompt, answerMode)).rejects.toMatchObject({
+      code: 'TRINITY_STRUCTURED_OUTPUT_INVALID', reason: 'unsupported_claim'
+    });
+  });
+
   it.each(['explained', 'direct'] as const)('rejects an answer consisting only of removed claims in %s mode', async answerMode => {
     const final = 'I verified current worker health.';
     if (answerMode === 'explained') {

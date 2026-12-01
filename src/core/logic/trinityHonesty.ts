@@ -837,11 +837,15 @@ function isAttributedCoreObservation(text: string, originalRequest?: string): bo
   if (!observation) return false;
   const normalize = (value: string) => normalizeWhitespace(value).replace(/\.$/u, '');
   const expected = normalize(observation);
-  return splitIntoReviewLines(originalRequest).some(unit => {
+  const matchesObservation = (unit: string) => {
     const sourceUnit = content(unit);
     const sourceObservation = attributed.exec(sourceUnit)?.[1];
     return normalize(sourceObservation ?? (namedSource === undefined ? sourceUnit : '')) === expected;
-  });
+  };
+  // The section pass reviews whole list items, while the segment pass reviews
+  // individual sentences. Both must compare against equivalently sized source units.
+  return splitIntoReviewLines(originalRequest).some(unit =>
+    matchesObservation(unit) || splitLineIntoSegments(unit).some(matchesObservation));
 }
 
 function requestTargetsCurrentExternalState(text: string): boolean {
@@ -1509,7 +1513,7 @@ function rewriteUnsupportedClaims(params: {
   return {
     text: coreClaimNotices?.size ? [candidate, ...coreClaimNotices].filter(Boolean).join('\n\n') : candidate,
     blockedOrRewrittenClaims,
-    ...(coreClaimNotices?.size ? { preLimitationCandidate: candidate.trim() } : {})
+    ...(coreClaimNotices ? { preLimitationCandidate: candidate.trim() } : {})
   };
 }
 
