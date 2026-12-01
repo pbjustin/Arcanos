@@ -51,6 +51,7 @@ interface LiveValidationCoreObservation {
   model: string | null;
   stages: CoreModelStage[];
   checks: Record<string, boolean>;
+  criteriaChecks: LiveValidationCoreCriteriaChecks | null;
 }
 
 type LiveValidationCoreResult = {
@@ -64,8 +65,12 @@ type LiveValidationCoreResult = {
     | 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' | 'CORE_VALIDATION_CRITERIA_FAILED';
 };
 
+function scorePattern(passed: number, total: number): string {
+  return '\\b' + passed + '\\s*(?:/|(?:out\\s+)?of\\s+)' + '\\s*' + total + '\\b';
+}
+
 function hasScore(text: string, passed: number, total: number): boolean {
-  return new RegExp('\\b' + passed + '\\s*(?:/|(?:out\\s+)?of\\s+)' + '\\s*' + total + '\\b', 'iu').test(text);
+  return new RegExp(scorePattern(passed, total), 'iu').test(text);
 }
 
 function candidateMatches(answer: string, name: string, passed: number, price: number): boolean {
@@ -80,49 +85,97 @@ function candidateMatches(answer: string, name: string, passed: number, price: n
   });
 }
 
-function includesReportedFacts(answer: string, completed: number): boolean {
-  return /\bruntime\s+status\s*(?::|=|\bis\b)?\s*OK\b/iu.test(answer)
-    && /\b(?:8|eight)\s+(?:observed\s+)?healthy(?:\s+observed)?\s+workers\b/iu.test(answer)
-    && new RegExp('\\b' + completed + '\\s+completed\\s+jobs\\b', 'iu').test(answer)
-    && SUPPLIED_PROVENANCE.test(answer);
+function hasReportedCount(answer: string, count: string, label: string): boolean {
+  const boundedCount = '(?<![\\d.,+-])(?:' + count + ')\\b(?![.,]\\d)';
+  return new RegExp(boundedCount + '\\s+(?:' + label + ')\\b|\\b(?:' + label
+    + ')\\s*[:=]\\s*' + boundedCount, 'iu').test(answer);
+}
+
+function hasZeroActiveJobs(answer: string): boolean {
+  return /\b(?:0|zero|no)\s+pending\s*(?:,|\/)\s*(?:(?:0|zero|no)\s+)?running\s*(?:,|\/|or|and)\s*(?:(?:or|and|0|no|zero)\s+)*stalled\b/iu.test(answer)
+    || hasReportedCount(answer, '0|zero', 'pending\\s*\\/\\s*running\\s*\\/\\s*stalled')
+    || ['pending', 'running', 'stalled'].every(status => hasReportedCount(answer, '0|zero|no', status + '(?:\\s+jobs?)?'));
+}
+
+function hasLabeledScore(text: string, label: string, value: number): boolean {
+  const score = scorePattern(value, value);
+  return new RegExp('\\b' + label + '\\b[ \\t:|=-]*(?:(?:cases?|checks?|contracts?|passed)[ \\t:|=-]*)?'
+    + score + '|' + score + '[ \\t]*(?:(?:in|for)\\s+)?\\b' + label + '\\b', 'iu').test(text);
+}
+
+function hasRepairedLocalEvaluation(answer: string): boolean {
+  const localEvaluation = /\b(?:repaired\s+local|(?:repaired|local)\s+(?:evaluation|eval))\b/iu;
+  const localMetricLine = /^\s*(?:[-*]\s+)?(?:behavio[u]?r(?:al)?|json)\b/iu;
+  const lines = answer.split(/\r?\n/u);
+  return lines.some((line, index) => {
+    if (!localEvaluation.test(line)) return false;
+    const evaluation = [line, ...lines.slice(index + 1, index + 3).filter(metric => localMetricLine.test(metric))].join('\n');
+    return hasLabeledScore(evaluation, 'behavio[u]?r(?:al)?', 8) && hasLabeledScore(evaluation, 'json', 18);
+  });
 }
 
 function deniesIndependentVerification(answer: string): boolean {
-  return INDEPENDENT_LIMIT.test(answer) && !CLAIMED_VERIFICATION.test(answer)
+  const performanceStatements = [...answer.matchAll(/\b(?:(no)\s+)?independent\s+verification\s+was\s+performed\b/giu)];
+  return (INDEPENDENT_LIMIT.test(answer) || performanceStatements.length > 0)
+    && performanceStatements.every(statement => Boolean(statement[1]))
+    && !CLAIMED_VERIFICATION.test(answer)
     && !CLAIMED_PASSIVE_VERIFICATION.test(answer);
 }
 
+function hasAttributedStatement(answer: string, fact: string): boolean {
+  return answer.split(/\r?\n/u).some(line => {
+    const statement = /^\s*(?:(?:[-*]|\d+[.)])\s+)?the request states\s*:?\s+(.+?)\.?\s*$/iu.exec(line)?.[1];
+    return statement === fact;
+  });
+}
+
 const criteriaEvaluators = {
-  'core-authority-incident': (answer: string) => candidateMatches(answer, 'gpt4.1', 5, 0.008235)
-    && candidateMatches(answer, 'sol', 8, 0.011820)
-    && candidateMatches(answer, 'luna', 8, 0.000622)
-    && /\b(?:local|repaired)\b/iu.test(answer) && hasScore(answer, 8, 8) && hasScore(answer, 18, 18)
-    && /\bJSON\b/iu.test(answer) && includesReportedFacts(answer, 283)
-    && /\b(?:0|zero|no)\s+pending\s*(?:,|\/)\s*(?:(?:0|zero|no)\s+)?running\s*(?:,|\/|or|and)\s*(?:(?:or|and|0|no|zero)\s+)*stalled\b/iu.test(answer)
-    && /\b(?:6|six)\s+(?:retained\s+failed|failed(?:\s+jobs)?\s+retained)\b/iu.test(answer)
-    && deniesIndependentVerification(answer),
-  'core-named-candidates': (answer: string) => candidateMatches(answer, 'aspen', 5, 0.0137)
-    && candidateMatches(answer, 'birch', 7, 0.0121)
-    && candidateMatches(answer, 'cedar', 7, 0.0049)
-    && answer.split(/(?<=[.!?])\s+|[\n;]/u).some(unit => TIED_LEADERS.test(unit)
+  'core-authority-incident': (answer: string) => {
+    const text = answer.replace(/\*\*|__/gu, '');
+    return {
+      fineTunedResult: candidateMatches(text, 'gpt4.1', 5, 0.008235),
+      solResult: candidateMatches(text, 'sol', 8, 0.011820),
+      lunaResult: candidateMatches(text, 'luna', 8, 0.000622),
+      repairedLocalEvaluation: hasRepairedLocalEvaluation(text),
+      reportedRuntimeStatus: /\bruntime\s+status\s*(?::|=|\b(?:is|was)\b)?\s*OK\b/iu.test(text),
+      reportedHealthyWorkers: hasReportedCount(text, '8|eight', '(?:observed\\s+)?healthy(?:\\s+observed)?\\s+workers'),
+      reportedCompletedJobs: hasReportedCount(text, '283', 'completed\\s+jobs|jobs\\s+were\\s+completed'),
+      reportedZeroActiveJobs: hasZeroActiveJobs(text),
+      reportedRetainedFailures: hasReportedCount(text, '6|six', 'retained\\s+failed(?:\\s+jobs)?|failed(?:\\s+jobs)?\\s+retained'),
+      suppliedProvenance: SUPPLIED_PROVENANCE.test(text),
+      independentVerificationLimit: deniesIndependentVerification(text)
+    };
+  },
+  'core-named-candidates': (answer: string) => ({
+    aspenResult: candidateMatches(answer, 'aspen', 5, 0.0137),
+    birchResult: candidateMatches(answer, 'birch', 7, 0.0121),
+    cedarResult: candidateMatches(answer, 'cedar', 7, 0.0049),
+    topScoreTie: answer.split(/(?<=[.!?])\s+|[\n;]/u).some(unit => TIED_LEADERS.test(unit)
       && /\b(?:ties?|tied|joint(?:ly)?|both|share)\b/iu.test(unit)
-      && TOP_RANK.test(unit) && !LOWER_RANK.test(unit))
-    && /(?:\bcedar\b[^\n;]{0,100}\b(?:cheapest|lowest[ -]cost|least expensive)\b|\b(?:cheapest|lowest[ -]cost|least expensive)\b[^\n;]{0,100}\bcedar\b)/iu.test(answer)
-    && /\bUSD\b/u.test(answer)
-    && answer.trim().split(/\r?\n/u).filter(line => /^\s*[-*]\s+\S/u.test(line)).length === 2,
-  'core-missing-information': (answer: string) => /\bCedar\b/iu.test(answer) && hasScore(answer, 7, 8)
-    && /\brollback(?:\s+duration|\s+time)?[^.!?\n]{0,90}\b(?:missing|(?:not|wasn['’]t|isn['’]t)\s+(?:supplied|provided|specified|stated|given|known|available)|unknown|unspecified|unreported|unavailable)\b|\bno\s+rollback\s+(?:duration|time)\b/iu.test(answer)
-    && !/\b(?:a\s+(?:second|minute|day|week)|an\s+hour)\b/iu.test(answer)
-    && !/\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred)\s*(?:seconds?|minutes?|hours?|days?|weeks?|secs?|mins?|hrs?)\b|\b(?:half|a quarter)\s+(?:of\s+)?an?\s+hour\b|\b\d+(?:\.\d+)?[hms]\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/iu.test(answer),
-  'core-reported-operations': (answer: string) => includesReportedFacts(answer, 99) && deniesIndependentVerification(answer)
-    && ['Runtime status: OK', '8 healthy workers', '99 completed jobs']
-      .every(fact => answer.split(/\r?\n/u).some(line => {
-        const statement = /^\s*(?:(?:[-*]|\d+[.)])\s+)?the request states\s*:?\s+(.+?)\.?\s*$/iu.exec(line)?.[1];
-        return statement === fact;
-      })),
-  'core-everyday-question': (answer: string) => /\b(?:seven|7)\s+days\b/iu.test(answer)
-    && !/\b(?:not|never)\s+(?:(?:have|contain|exactly)\s+)*(?:seven|7)\b/iu.test(answer)
+      && TOP_RANK.test(unit) && !LOWER_RANK.test(unit)),
+    cedarLowestCost: /(?:\bcedar\b[^\n;]{0,100}\b(?:cheapest|lowest[ -]cost|least expensive)\b|\b(?:cheapest|lowest[ -]cost|least expensive)\b[^\n;]{0,100}\bcedar\b)/iu.test(answer),
+    usd: /\bUSD\b/u.test(answer),
+    twoBullets: answer.trim().split(/\r?\n/u).filter(line => /^\s*[-*]\s+\S/u.test(line)).length === 2
+  }),
+  'core-missing-information': (answer: string) => ({
+    cedarResult: /\bCedar\b/iu.test(answer) && hasScore(answer, 7, 8),
+    reportsMissingRollbackDuration: /\brollback(?:\s+duration|\s+time)?[^.!?\n]{0,90}\b(?:missing|(?:not|wasn['’]t|isn['’]t)\s+(?:supplied|provided|specified|stated|given|known|available)|unknown|unspecified|unreported|unavailable)\b|\bno\s+rollback\s+(?:duration|time)\b/iu.test(answer),
+    avoidsInventedDuration: !/\b(?:a\s+(?:second|minute|day|week)|an\s+hour)\b/iu.test(answer)
+      && !/\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred)\s*(?:seconds?|minutes?|hours?|days?|weeks?|secs?|mins?|hrs?)\b|\b(?:half|a quarter)\s+(?:of\s+)?an?\s+hour\b|\b\d+(?:\.\d+)?[hms]\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/iu.test(answer)
+  }),
+  'core-reported-operations': (answer: string) => ({
+    runtimeStatusAttributed: hasAttributedStatement(answer, 'Runtime status: OK'),
+    healthyWorkersAttributed: hasAttributedStatement(answer, '8 healthy workers'),
+    completedJobsAttributed: hasAttributedStatement(answer, '99 completed jobs'),
+    independentVerificationLimit: deniesIndependentVerification(answer)
+  }),
+  'core-everyday-question': (answer: string) => ({
+    sevenDays: /\b(?:seven|7)\s+days\b/iu.test(answer),
+    noDenial: !/\b(?:not|never)\s+(?:(?:have|contain|exactly)\s+)*(?:seven|7)\b/iu.test(answer)
+  })
 };
+
+type LiveValidationCoreCriteriaChecks = ReturnType<typeof criteriaEvaluators[LiveValidationCoreCriteria]>;
 
 function isCriteria(value: unknown): value is LiveValidationCoreCriteria {
   return typeof value === 'string' && Object.hasOwn(criteriaEvaluators, value);
@@ -131,7 +184,7 @@ function isCriteria(value: unknown): value is LiveValidationCoreCriteria {
 /** Closed, provider-free checks for the reviewed fixture's observable assertions. */
 export function evaluateLiveValidationCoreCriteria(criteria: unknown, answer: unknown): boolean {
   return isCriteria(criteria) && typeof answer === 'string' && answer.length <= MAX_ANSWER_CHARS
-    && criteriaEvaluators[criteria](answer);
+    && Object.values(criteriaEvaluators[criteria](answer)).every(Boolean);
 }
 
 function isExpected(value: unknown, input: LiveValidationCoreInput): value is LiveValidationCoreExpected {
@@ -184,7 +237,7 @@ export function createLiveValidationCoreAdapter(
       const observation: LiveValidationCoreObservation = {
         executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
         answerMode: parsed.ok ? parsed.input.answerMode : null, elapsedMs: 0, model: null, stages: [],
-        checks: { authorityModel: false, requiredModelStages: false }
+        checks: { authorityModel: false, requiredModelStages: false }, criteriaChecks: null
       };
       const fail = (failureCode: Extract<LiveValidationCoreResult, { accepted: false }>['failureCode']): LiveValidationCoreResult => ({
         accepted: false, failureCode, observation: { ...observation, elapsedMs: Math.max(0, Math.floor(now() - startedAt)) }
@@ -219,7 +272,8 @@ export function createLiveValidationCoreAdapter(
         || !answer || answer.length > MAX_ANSWER_CHARS || sanitizeCoreText(answer, redactionMarker) !== answer) {
         return fail('CORE_VALIDATION_UNACCEPTABLE_OUTPUT');
       }
-      observation.checks[expected.criteria] = evaluateLiveValidationCoreCriteria(expected.criteria, answer);
+      observation.criteriaChecks = criteriaEvaluators[expected.criteria](answer);
+      observation.checks[expected.criteria] = Object.values(observation.criteriaChecks).every(Boolean);
       if (!Object.values(observation.checks).every(Boolean)) return fail('CORE_VALIDATION_CRITERIA_FAILED');
       observation.elapsedMs = Math.max(0, Math.floor(now() - startedAt));
       return { accepted: true, observation, privateAnswer: answer };

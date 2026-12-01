@@ -11,8 +11,8 @@ import { validateLiveValidationTarget, assertLiveValidationInventory,
 import { canonicalLiveValidationJson } from './live-validation-bootstrap.mjs';
 import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, LIVE_VALIDATION_CONVERSATIONAL_CASE_ID,
   LIVE_VALIDATION_PAIRED_PROFILE, LIVE_VALIDATION_ALL_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
-import { assertLiveValidationCoreBudget, liveValidationCoreCaseBounds, liveValidationCoreStageModels, LIVE_VALIDATION_CORE_CASE_IDS,
-  LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
+import { assertLiveValidationCoreBudget, liveValidationCoreCaseBounds, liveValidationCoreStageModels, projectLiveValidationCoreObservation,
+  LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_FAILURE_CODES, LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES, LIVE_VALIDATION_METADATA_RESERVED_CODES } from './live-validation-provider.mjs';
 import { execFileSync } from 'node:child_process';
 
@@ -798,27 +798,25 @@ export function sanitizeLiveValidationUsage(value, { plan, target }) {
 
 /** Keep answer material private while binding the Core semantic and provider receipts. */
 export function projectLiveValidationCoreCase(response, { entry, target, usageBefore, usageAfter, rawUsage, secrets = [] }) {
-  const { observation, privateAnswer, providerDelta } = response;
+  const { privateAnswer, providerDelta, profilePassed, failureCode } = response;
   const { requiredModelStages, criteria } = entry.expected;
   const authority = target.models.find(model => model.id.startsWith('ft:'))?.id;
-  requireController(exact(observation, ['executionPath', 'durableJobId', 'durableJobStatus', 'durableWrites',
-    'model', 'answerMode', 'elapsedMs', 'stages', 'checks'])
-    && observation.executionPath === 'core-trinity-stateless' && observation.durableJobId === null
-    && observation.durableJobStatus === 'not_run' && observation.durableWrites === 0
-    && authority && observation.model === authority && observation.answerMode === entry.input.answerMode
-    && integer(observation.elapsedMs, 0, target.limits.durationMs)
-    && canonicalHash(observation.stages) === canonicalHash(requiredModelStages)
-    && exact(observation.checks, ['authorityModel', 'requiredModelStages', criteria])
-    && Object.values(observation.checks).every(passed => passed === true),
+  const observation = projectLiveValidationCoreObservation(response.observation, entry, target);
+  requireController(response.providerWorkflowPassed === true && observation?.criteriaChecks
+    && observation.answerMode === entry.input.answerMode && observation.checks.authorityModel
+    && observation.checks.requiredModelStages
+    && (profilePassed === true && failureCode === null && observation.checks[criteria] === true
+      || profilePassed === false && failureCode === 'CORE_VALIDATION_CRITERIA_FAILED' && observation.checks[criteria] === false),
   'LIVE_VALIDATION_CORE_SEMANTIC_EVIDENCE_FAILED');
-  requireController(typeof privateAnswer === 'string' && privateAnswer.trim().length > 0 && privateAnswer.length <= 64_000
-    && !publicEvidenceContainsSession(privateAnswer, secrets), 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID');
+  requireController(profilePassed ? typeof privateAnswer === 'string' && privateAnswer.trim().length > 0
+    && privateAnswer.length <= 64_000 && !publicEvidenceContainsSession(privateAnswer, secrets)
+    : privateAnswer === undefined, 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID');
   const keys = ['requests', 'providerCalls', 'generationCalls', 'auditCalls', 'observedInputTokens', 'observedOutputTokens',
     'observedSpendMicroUsd', 'reservedSpendMicroUsd'];
   const usage = Object.fromEntries(keys.map(key => [key, usageAfter[key] - usageBefore[key]]));
   const bounds = liveValidationCoreCaseBounds(entry.id);
   requireController(bounds && Object.values(usage).every(value => integer(value))
-    && usageBefore.status === 'active' && usageAfter.status === 'active'
+    && usageBefore.status === 'active' && usageAfter.status === 'active' && rawUsage?.counts?.pendingRequests === 0
     && integer(usage.requests - usage.providerCalls, 0, bounds.metadata)
     && usageAfter.workflows === usageBefore.workflows + 1 && usage.auditCalls === 0
     && usage.providerCalls === requiredModelStages.length && usage.generationCalls === usage.providerCalls
@@ -846,8 +844,8 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
     requireController(providerStages.reduce((sum, stage) => sum + stage[field], 0) === usage[counter],
       'LIVE_VALIDATION_CORE_PROVIDER_EVIDENCE_FAILED');
   }
-  return { observation: structuredClone(observation), actualUsage: usage, providerStages,
-    answerArtifactSha256: canonicalHash(privateAnswer), privateAnswer };
+  return { observation, actualUsage: usage, providerStages,
+    ...(profilePassed ? { answerArtifactSha256: canonicalHash(privateAnswer), privateAnswer } : {}) };
 }
 
 function validateState(state, { target, args }) {
@@ -1057,17 +1055,27 @@ export async function runLiveValidationController(argv, dependencies = {}) {
         headers: authHeaders(plan, runtimeIdentity), signal: dependencies.signal, timeoutMs: LIVE_VALIDATION_ACCEPTANCE_TRANSPORT_TIMEOUT_MS });
       const observedCase = { caseId: entry.id, status: 'FAILED', runtimeClaimedPass: response.profilePassed === true }; cases.push(observedCase);
       if (core) {
-        requireController(response.caseId === entry.id && response.profilePassed === true && response.productionChanged === false
+        requireController(response.caseId === entry.id && typeof response.profilePassed === 'boolean' && response.productionChanged === false
           && response.durableWrites === 0 && response.playerPersistence === 0
           && canonicalHash(identityFields(response.identity)) === canonicalHash(runtimeIdentity), 'LIVE_VALIDATION_PROFILE_FAILED');
+        observedCase.failureCode = LIVE_VALIDATION_CORE_FAILURE_CODES.includes(response.failureCode) ? response.failureCode : null;
+        observedCase.observation = projectLiveValidationCoreObservation(response.observation, entry, target);
+        observedCase.providerWorkflowPassed = response.providerWorkflowPassed === true;
+        requireController(response.profilePassed || observedCase.providerWorkflowPassed
+          && observedCase.failureCode === 'CORE_VALIDATION_CRITERIA_FAILED'
+          && observedCase.observation?.checks.authorityModel && observedCase.observation?.checks.requiredModelStages,
+        'LIVE_VALIDATION_PROFILE_FAILED');
         const rawUsage = await runJson('/usage');
         const usage = sanitizeLiveValidationUsage(rawUsage, { plan, target });
         const { privateAnswer, ...caseEvidence } = projectLiveValidationCoreCase(response, { entry, target,
           usageBefore: priorUsage, usageAfter: usage, rawUsage, secrets: [testToken] });
-        protectedWrite(path.join(directory, entry.id + '.private.json'), { runId: state.runId, caseId: entry.id,
-          sourceCommit: args.commitSha, runtimeIdentity, profileHash, answer: privateAnswer,
-          answerSha256: caseEvidence.answerArtifactSha256 });
-        Object.assign(observedCase, { status: 'PASS', ...caseEvidence });
+        if (response.profilePassed) {
+          protectedWrite(path.join(directory, entry.id + '.private.json'), { runId: state.runId, caseId: entry.id,
+            sourceCommit: args.commitSha, runtimeIdentity, profileHash, answer: privateAnswer,
+            answerSha256: caseEvidence.answerArtifactSha256 });
+          observedCase.status = 'PASS';
+        }
+        Object.assign(observedCase, caseEvidence);
         priorUsage = usage; actualUsage = usage;
         continue;
       }
@@ -1104,7 +1112,9 @@ export async function runLiveValidationController(argv, dependencies = {}) {
       Object.assign(observedCase, { status: 'PASS', actualUsage: { providerCalls, generationCalls, auditCalls } }); priorUsage = usage; actualUsage = usage;
     }
     requireController(priorUsage.workflows === profiles.profiles.length, 'LIVE_VALIDATION_WORKFLOW_COUNT_FAILED'); state.completed = true; writeState(state);
-    summary = { version: SUMMARY_VERSION, status: 'PASS', code: 'LIVE_VALIDATION_ACCEPTANCE_PASS', ...localGate,
+    const passed = cases.every(entry => entry.status === 'PASS');
+    summary = { version: SUMMARY_VERSION, status: passed ? 'PASS' : 'FAILED',
+      code: passed ? 'LIVE_VALIDATION_ACCEPTANCE_PASS' : 'LIVE_VALIDATION_CORE_SEMANTIC_CASE_FAILED', ...localGate,
       runId: state.runId, prNumber: args.prNumber, runtimeIdentity, cases, actualUsage, productionChanged: false, durableWrites: 0,
       paidElapsedMs: Math.max(0, now() - paidStarted), elapsedMs: Math.max(0, now() - started) };
   } catch (error) {

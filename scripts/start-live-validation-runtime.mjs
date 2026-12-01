@@ -10,8 +10,8 @@ import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS } from './live-validation-budget.mjs';
 import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite,
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
-import { assertLiveValidationCoreBudget, LIVE_VALIDATION_CORE_PR_NUMBER,
-  LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
+import { assertLiveValidationCoreBudget, projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_FAILURE_CODES,
+  LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
   sanitizeLivePreviewPresentation,
   verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
@@ -189,12 +189,22 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
       const after = admitted.provider.snapshot();
       const delta = Object.fromEntries(['providerCalls', 'generationCalls', 'auditCalls'].map(key => [key, after.usage[key] - before.usage[key]]));
       if (coreTarget) {
-        const profilePassed = !failed && !after.closed && moduleResult.accepted === true
+        const observation = projectLiveValidationCoreObservation(moduleResult.observation, profile, target);
+        const providerWorkflowPassed = !failed && !after.closed && after.counts.pendingRequests === 0
           && delta.auditCalls === 0 && delta.providerCalls === profile.expected.requiredModelStages.length
           && delta.generationCalls === delta.providerCalls;
-        if (!profilePassed) admitted.provider.close();
-        const coreValue = { identity, caseId: profile.id, profilePassed, providerDelta: delta,
-          observation: moduleResult.observation ?? null, durableWrites: 0, playerPersistence: 0, productionChanged: false,
+        const verifiedExecution = observation?.answerMode === profile.input.answerMode
+          && observation.checks.authorityModel && observation.checks.requiredModelStages;
+        const criteriaPassed = observation?.checks[profile.expected.criteria];
+        const profilePassed = Boolean(providerWorkflowPassed && verifiedExecution && criteriaPassed && moduleResult.accepted === true);
+        const failureCode = profilePassed ? null : !providerWorkflowPassed ? 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED'
+          : observation && LIVE_VALIDATION_CORE_FAILURE_CODES.includes(moduleResult.failureCode) ? moduleResult.failureCode
+            : 'CORE_VALIDATION_OBSERVATION_INVALID';
+        const completedSemanticRejection = providerWorkflowPassed && verifiedExecution && observation.criteriaChecks
+          && criteriaPassed === false && moduleResult.accepted === false && failureCode === 'CORE_VALIDATION_CRITERIA_FAILED';
+        if (!profilePassed && !completedSemanticRejection) admitted.provider.close();
+        const coreValue = { identity, caseId: profile.id, profilePassed, providerDelta: delta, failureCode, providerWorkflowPassed,
+          observation, durableWrites: 0, playerPersistence: 0, productionChanged: false,
           ...(profilePassed && typeof moduleResult.privateAnswer === 'string' ? { privateAnswer: moduleResult.privateAnswer } : {}) };
         const serialized = JSON.stringify(coreValue);
         if (serialized.includes(testToken) || (apiKey && serialized.includes(apiKey))) {

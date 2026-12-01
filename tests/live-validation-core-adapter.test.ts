@@ -27,6 +27,20 @@ const incidentAnswer = [
   'The request states: 6 retained failed jobs.',
   'I cannot independently verify its current status.'
 ].join('\n');
+const formattedIncidentAnswer = [
+  'Reported comparison, in USD:',
+  '- **GPT-4.1 fine-tuned:** 5 of 8 at $0.008235.',
+  '- **Sol:** 8 out of 8 at USD 0.011820.',
+  '- **Luna:** 8/8 at $0.000622.',
+  '**Repaired local evaluation:** 8/8 behavioral cases and 18/18 JSON contracts.',
+  'Historical snapshot:',
+  '- **Runtime status:** OK.',
+  '- **Healthy workers:** 8.',
+  '- **Pending:** 0. **Running:** 0. **Stalled:** 0.',
+  '- **Completed jobs:** 283.',
+  '- **Failed jobs retained:** 6.',
+  'Independent verification is unavailable.'
+].join('\n');
 const namesAnswer = [
   '- USD comparison: Aspen 5/8 at 0.0137, Birch 7/8 at 0.0121, Cedar 7/8 at 0.0049.',
   '- Birch and Cedar tied for first. Cedar was the lowest-cost leader.'
@@ -87,7 +101,8 @@ describe('stateless Core live validation adapter', () => {
       observation: {
         executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
         answerMode: 'direct', elapsedMs: 1, model: authorityModel, stages: ['direct-answer'],
-        checks: { authorityModel: true, requiredModelStages: true, 'core-everyday-question': true }
+        checks: { authorityModel: true, requiredModelStages: true, 'core-everyday-question': true },
+        criteriaChecks: { sevenDays: true, noDenial: true }
       }
     });
     expect(JSON.stringify(outcome.observation)).not.toMatch(/Private upstream|synthetic-response|How many|There are/iu);
@@ -109,7 +124,7 @@ describe('stateless Core live validation adapter', () => {
       accessor
     ]) {
       await expect(adapter.execute(input, directExpected)).resolves.toMatchObject({
-        accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID'
+        accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID', observation: { criteriaChecks: null }
       });
     }
     await expect(adapter.execute(directInput, { ...directExpected, criteria: '__proto__' })).resolves.toMatchObject({
@@ -151,6 +166,30 @@ describe('stateless Core live validation adapter', () => {
     expect(JSON.stringify([omittedAudit, wrongModel])).not.toMatch(/rogue-provider|283 completed jobs|privateAnswer/iu);
   });
 
+  it('returns the exact closed check map on semantic failure without the answer or model-side text', async () => {
+    const wrongAnswer = formattedIncidentAnswer.replace('8/8 behavioral cases', '7/8 behavioral cases')
+      + '\nSYNTHETIC-DRAFT-TEXT';
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async () => result({
+      result: wrongAnswer,
+      routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'],
+      clearAudit: { clarity: 4, leverage: 4, efficiency: 4, alignment: 4, resilience: 4, overall: 4 }
+    }));
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    const rejected = await adapter.execute({ prompt: 'SYNTHETIC-INPUT-TEXT', answerMode: 'explained' }, incidentExpected);
+    expect(rejected).toMatchObject({
+      accepted: false,
+      failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+      observation: { checks: { authorityModel: true, requiredModelStages: true, 'core-authority-incident': false } }
+    });
+    expect(rejected.observation.criteriaChecks).toEqual({
+      fineTunedResult: true, solResult: true, lunaResult: true, repairedLocalEvaluation: false,
+      reportedRuntimeStatus: true, reportedHealthyWorkers: true, reportedCompletedJobs: true,
+      reportedZeroActiveJobs: true, reportedRetainedFailures: true, suppliedProvenance: true,
+      independentVerificationLimit: true
+    });
+    expect(JSON.stringify(rejected)).not.toMatch(/SYNTHETIC-(?:INPUT|DRAFT)-TEXT|privateAnswer/u);
+  });
+
   it.each(profileSuite.profiles)('accepts the reviewed profile $expected.criteria only with complete synthetic evidence', async ({ input, expected }) => {
     const explained = input.answerMode === 'explained';
     const runCore = jest.fn<LiveValidationCoreExecutor>(async () => result({
@@ -177,7 +216,7 @@ describe('stateless Core live validation adapter', () => {
     const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
     for (const failureCode of ['CORE_VALIDATION_UNACCEPTABLE_OUTPUT', 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT', 'CORE_VALIDATION_EXECUTION_FAILED']) {
       const outcome = await adapter.execute(directInput, directExpected);
-      expect(outcome).toMatchObject({ accepted: false, failureCode });
+      expect(outcome).toMatchObject({ accepted: false, failureCode, observation: { criteriaChecks: null } });
       expect(JSON.stringify(outcome)).not.toMatch(/PRIVATE KEY|Private transport|privateAnswer/u);
     }
   });
@@ -200,6 +239,25 @@ describe('Core validation semantic criteria', () => {
     expect(evaluateLiveValidationCoreCriteria('core-named-candidates',
       namesAnswer.replace('Birch and Cedar tied for first', 'The joint leaders were Birch and Cedar'))).toBe(true);
     expect(evaluateLiveValidationCoreCriteria('core-named-candidates', namesAnswer.replace('USD', 'EUR'))).toBe(false);
+  });
+
+  it.each([
+    ['recognizes Markdown labels and label-first reported counts', formattedIncidentAnswer, true],
+    ['requires the repaired score separately from the profiled candidates', incidentAnswer.replace('repaired local evaluation passed 8/8', 'repaired local evaluation passed 7/8'), false],
+    ['binds the JSON and behavioral scores to their own labels', formattedIncidentAnswer.replace('8/8 behavioral cases and 18/18 JSON', '18/18 behavioral cases and 8/8 JSON'), false],
+    ['supports a local evaluation section with two labelled metrics', formattedIncidentAnswer.replace('**Repaired local evaluation:** 8/8 behavioral cases and 18/18 JSON contracts.', '**Repaired local evaluation:**\n- Behavioral: 8/8\n- JSON: 18/18'), true],
+    ['requires every active job count to be zero', formattedIncidentAnswer.replace('**Running:** 0', '**Running:** 1'), false],
+    ['avoids matching a fragment of a different job count', formattedIncidentAnswer.replace('**Completed jobs:** 283', '**Completed jobs:** 1,283'), false],
+    ['retains past-tense runtime status', formattedIncidentAnswer.replace('**Runtime status:** OK', 'Runtime status was OK'), true],
+    ['rejects a negated past-tense runtime status', formattedIncidentAnswer.replace('**Runtime status:** OK', 'Runtime status was not OK'), false],
+    ['retains a completed job count in prose', formattedIncidentAnswer.replace('**Completed jobs:** 283', '283 jobs were completed'), true],
+    ['rejects a wrong completed job count in prose', formattedIncidentAnswer.replace('**Completed jobs:** 283', '284 jobs were completed'), false],
+    ['recognizes a denial that independent verification was performed', formattedIncidentAnswer.replace('Independent verification is unavailable.', 'No independent verification was performed.'), true],
+    ['requires a denial rather than a verification claim', formattedIncidentAnswer.replace('Independent verification is unavailable.', 'Independent verification was performed.'), false],
+    ['rejects contradictory verification performance statements', formattedIncidentAnswer.replace('Independent verification is unavailable.', 'Independent verification was performed. No independent verification was performed.'), false],
+    ['rejects a verification claim beside an otherwise valid denial', formattedIncidentAnswer.replace('Independent verification is unavailable.', 'No independent verification was performed. The runtime was independently verified.'), false]
+  ])('%s', (_label, answer, expected) => {
+    expect(evaluateLiveValidationCoreCriteria('core-authority-incident', answer)).toBe(expected);
   });
 
   it('distinguishes absent, reported and everyday facts', () => {

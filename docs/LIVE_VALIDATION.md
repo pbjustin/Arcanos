@@ -436,13 +436,18 @@ including reflection or escalation, before provider dispatch.
 The guard admits each request only for its assigned model. It reserves at most
 14,000 input and 4,096 output tokens per request, and at most USD 2 for the suite
 at the approved price ceilings. Failed or uncertain requests retain their
-reservations. The first failed admission, provider, or semantic gate ends the
-run without a retry.
+reservations. Admission, authorization, provider, model or stage integrity,
+privacy and budget failures stop the run. A completed case with verified model
+and usage evidence may fail only its answer criteria. The runner records the
+failure, proceeds to the next ordered case without retrying, and marks the
+suite failed.
 
 The cases cover the reported authority incident, named numerical comparisons,
 genuinely missing information, reported operational facts, and a direct everyday
 question. Receipts record the committed source and deployment, case checks, model
-identities, token usage, estimated spend and latency. The stateless adapter runs
+identities, token usage, estimated spend and latency. Core receipts expose
+allowlisted per-check booleans and failure codes, including for rejected cases.
+Rejected answers and provider bodies are withheld. The stateless adapter runs
 the actual Core writing path with no database or worker, so durable job IDs are
 recorded as unavailable. Accepted answers remain in the protected evidence
 directory for semantic review.

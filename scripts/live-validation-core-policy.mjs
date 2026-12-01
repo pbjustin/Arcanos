@@ -68,3 +68,63 @@ export function assertLiveValidationCoreBudget({ profile, limits, models } = {})
   return Object.freeze({ providerCalls, maxRequests, maxReservedInputTokens,
     maxReservedOutputTokens, maxReservedTokens, maxReservedSpendMicroUsd });
 }
+
+const CRITERIA_CHECKS = Object.freeze({
+  'core-authority-incident': Object.freeze(['fineTunedResult', 'solResult', 'lunaResult', 'repairedLocalEvaluation',
+    'reportedRuntimeStatus', 'reportedHealthyWorkers', 'reportedCompletedJobs', 'reportedZeroActiveJobs',
+    'reportedRetainedFailures', 'suppliedProvenance', 'independentVerificationLimit']),
+  'core-named-candidates': Object.freeze(['aspenResult', 'birchResult', 'cedarResult', 'topScoreTie', 'cedarLowestCost', 'usd', 'twoBullets']),
+  'core-missing-information': Object.freeze(['cedarResult', 'reportsMissingRollbackDuration', 'avoidsInventedDuration']),
+  'core-reported-operations': Object.freeze(['runtimeStatusAttributed', 'healthyWorkersAttributed', 'completedJobsAttributed', 'independentVerificationLimit']),
+  'core-everyday-question': Object.freeze(['sevenDays', 'noDenial'])
+});
+
+export const LIVE_VALIDATION_CORE_FAILURE_CODES = Object.freeze([
+  'CORE_VALIDATION_INPUT_INVALID', 'CORE_VALIDATION_EXECUTION_FAILED', 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT',
+  'CORE_VALIDATION_CRITERIA_FAILED', 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED', 'CORE_VALIDATION_OBSERVATION_INVALID'
+]);
+
+export function liveValidationCoreCriteriaCheckNames(criteria) {
+  return Object.hasOwn(CRITERIA_CHECKS, criteria) ? CRITERIA_CHECKS[criteria] : undefined;
+}
+
+function hasExactKeys(value, keys) {
+  return value && Object.getPrototypeOf(value) === Object.prototype
+    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function projectChecks(value, keys) {
+  return hasExactKeys(value, keys) && keys.every(key => typeof value[key] === 'boolean')
+    ? Object.fromEntries(keys.map(key => [key, value[key]])) : null;
+}
+
+/** Only reviewed names, booleans and bounded execution facts may leave the Core adapter. */
+export function projectLiveValidationCoreObservation(value, entry, target) {
+  const { criteria, requiredModelStages } = entry.expected;
+  const names = liveValidationCoreCriteriaCheckNames(criteria);
+  const authority = target.models.find(model => model.id.startsWith('ft:'))?.id;
+  if (!names || !authority || !hasExactKeys(value, ['executionPath', 'durableJobId', 'durableJobStatus',
+    'durableWrites', 'answerMode', 'elapsedMs', 'model', 'stages', 'checks', 'criteriaChecks'])
+    || value.executionPath !== 'core-trinity-stateless' || value.durableJobId !== null
+    || value.durableJobStatus !== 'not_run' || value.durableWrites !== 0
+    || (value.answerMode !== null && value.answerMode !== entry.input.answerMode)
+    || (value.model !== null && value.model !== authority)
+    || !Number.isSafeInteger(value.elapsedMs) || value.elapsedMs < 0 || value.elapsedMs > target.limits.durationMs
+    || !Array.isArray(value.stages) || value.stages.length > requiredModelStages.length
+    || new Set(value.stages).size !== value.stages.length || !value.stages.every(stage => requiredModelStages.includes(stage))) return null;
+
+  const executionKeys = ['authorityModel', 'requiredModelStages'];
+  const criteriaChecks = value.criteriaChecks === null ? null : projectChecks(value.criteriaChecks, names);
+  if (value.criteriaChecks !== null && !criteriaChecks) return null;
+  const checks = projectChecks(value.checks, [...executionKeys, criteria])
+    ?? (criteriaChecks === null && projectChecks(value.checks, executionKeys));
+  if (!checks || checks.authorityModel !== (value.model === authority)
+    || (checks.requiredModelStages && (value.stages.length !== requiredModelStages.length
+      || value.stages.some((stage, index) => stage !== requiredModelStages[index])))
+    || (checks[criteria] ?? false) !== (criteriaChecks !== null && Object.values(criteriaChecks).every(Boolean))) return null;
+  return {
+    executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+    answerMode: value.answerMode, elapsedMs: value.elapsedMs, model: value.model, stages: [...value.stages],
+    checks: { ...checks, [criteria]: checks[criteria] ?? false }, criteriaChecks
+  };
+}

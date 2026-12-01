@@ -10,7 +10,7 @@ import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
   runLiveValidationController, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
-import { LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
+import { liveValidationCoreCriteriaCheckNames, LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, validateLiveValidationTarget } from './live-validation-target.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -43,7 +43,7 @@ async function request(app, method, url, body, headers) {
   return { status, data };
 }
 
-function fixture(t, { fail = false, leak = false } = {}) {
+function fixture(t, { fail = false, leak = false, incomplete = false, wrongAuthority = false, invalidDiagnostic = false } = {}) {
   const target = validateLiveValidationTarget(mockTarget());
   const identity = { role: 'runtime', sourceCommit: commit, projectId: target.projectId,
     environmentId: target.environmentId, serviceId: target.runtimeServiceId, deploymentId: uuid(3), buildManifestSha256: 'd'.repeat(64) };
@@ -58,7 +58,8 @@ function fixture(t, { fail = false, leak = false } = {}) {
         const body = JSON.parse(init.body);
         calls.push(body.model);
         assert.equal(body.store, false);
-        return Response.json({ id: 'offline-response', object: 'response', model: body.model, status: 'completed',
+        return Response.json({ id: 'offline-response', object: 'response', model: body.model,
+          status: incomplete && body.model === authority ? 'incomplete' : 'completed',
           output: [], usage: { input_tokens: 19, output_tokens: 5, total_tokens: 24 } });
       }
     }),
@@ -69,11 +70,17 @@ function fixture(t, { fail = false, leak = false } = {}) {
         async execute(input, expected) {
           const models = input.answerMode === 'direct' ? [authority] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', authority];
           for (const model of models) await sdk.responses.create({ model, input: input.prompt, max_output_tokens: 100 });
+          const failsCriteria = fail && expected.criteria === 'core-authority-incident';
+          const accepted = !failsCriteria && !wrongAuthority;
+          const checkNames = liveValidationCoreCriteriaCheckNames(expected.criteria);
+          const criteriaChecks = Object.fromEntries(checkNames.map((name, index) => [name, !failsCriteria || index !== 0]));
+          if (invalidDiagnostic) criteriaChecks.untrustedText = 'this raw fixture output must never be projected';
           return {
-            accepted: !fail, privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only',
+            accepted, ...(!accepted ? { failureCode: 'CORE_VALIDATION_CRITERIA_FAILED' } : {}),
+            privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only',
             observation: { executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
-              answerMode: input.answerMode, elapsedMs: 1, model: authority, stages: expected.requiredModelStages,
-              checks: { authorityModel: true, requiredModelStages: true, [expected.criteria]: !fail } }
+              answerMode: input.answerMode, elapsedMs: 1, model: wrongAuthority ? null : authority, stages: expected.requiredModelStages,
+              checks: { authorityModel: !wrongAuthority, requiredModelStages: true, [expected.criteria]: !failsCriteria }, criteriaChecks }
           };
         }
       };
@@ -175,14 +182,53 @@ test('the real guard binds five ordered Core fixtures and reconciles private evi
   assert.equal((await f.admit()).status, 403);
 });
 
-test('failed Core semantics or a secret in the private answer close the guard', async t => {
-  for (const overrides of [{ fail: true }, { leak: true }]) {
+test('a settled semantic rejection records sanitized checks and leaves the other four ordered cases available', async t => {
+  const f = fixture(t, { fail: true });
+  await f.ready();
+  assert.equal((await f.admit()).status, 200);
+  const entry = suite.profiles[0];
+  const usageBefore = (await f.usage()).summary;
+  const result = await f.accept(entry);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.profilePassed, false);
+  assert.equal(result.data.failureCode, 'CORE_VALIDATION_CRITERIA_FAILED');
+  assert.equal(result.data.providerWorkflowPassed, true);
+  assert.deepEqual(Object.keys(result.data.observation.criteriaChecks), liveValidationCoreCriteriaCheckNames(entry.expected.criteria));
+  assert.equal(result.data.observation.criteriaChecks.fineTunedResult, false);
+  assert.equal(result.data.privateAnswer, undefined);
+  const { raw, summary: usageAfter } = await f.usage();
+  assert.equal(usageAfter.status, 'active');
+  const options = { entry, target: f.target, usageBefore, usageAfter, rawUsage: raw };
+  const receipt = projectLiveValidationCoreCase(result.data, options);
+  assert.equal(receipt.providerStages.length, 4);
+  assert.equal(receipt.observation.criteriaChecks.fineTunedResult, false);
+  assert.equal(receipt.answerArtifactSha256, undefined);
+  assert.equal(receipt.privateAnswer, undefined);
+  assert.throws(() => projectLiveValidationCoreCase({ ...result.data, privateAnswer: 'must be withheld' }, options),
+    { code: 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID' });
+  assert.throws(() => projectLiveValidationCoreCase(result.data, { ...options, rawUsage: { ...raw, counts: { ...raw.counts, pendingRequests: 1 } } }),
+    { code: 'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED' });
+  for (const next of suite.profiles.slice(1)) assert.equal((await f.accept(next)).data.profilePassed, true);
+  assert.equal((await f.usage()).summary.workflows, 5);
+  assert.equal(f.calls.length, 17);
+  assert.equal((await f.accept(entry)).status, 403);
+});
+
+test('failed provider, model, diagnostic integrity, or secret handling still closes the guard', async t => {
+  for (const [overrides, expected] of [
+    [{ incomplete: true }, 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED'],
+    [{ wrongAuthority: true }, 'CORE_VALIDATION_CRITERIA_FAILED'],
+    [{ invalidDiagnostic: true }, 'CORE_VALIDATION_OBSERVATION_INVALID'],
+    [{ leak: true }, 'LIVE_VALIDATION_SECRET_IN_EVIDENCE']
+  ]) {
     const f = fixture(t, overrides);
     await f.ready();
     assert.equal((await f.admit()).status, 200);
     const result = await f.accept(suite.profiles[0]);
     assert.equal(result.status, overrides.leak ? 403 : 200);
     assert.equal(result.data.privateAnswer, undefined);
+    assert.equal(result.data.error?.code ?? result.data.failureCode, expected);
+    assert.equal(JSON.stringify(result.data).includes('this raw fixture output'), false);
     assert.equal((await f.accept(suite.profiles[1])).status, 403);
     assert.equal((await f.usage()).summary.status, 'stopped');
     assert.equal(f.calls.length, 4);
