@@ -549,8 +549,39 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     });
   });
 
-  it('rejects a guard-only answer when the second claim pass removes the sole assertion', async () => {
-    fixture.enqueue({ kind: 'completion', text: 'Competitors are lowering prices.' });
+  it.each([
+    ['explained', 'Assessment:'],
+    ['direct', 'Assessment:'],
+    ['explained', '## Assessment\n\n---'],
+    ['direct', '**Assessment:**\n\n-']
+  ] as const)('rejects structure without answer content in %s mode (%s)', async (answerMode, structure) => {
+    const final = `${structure}\n\nI verified current worker health.`;
+    if (answerMode === 'explained') enqueueCoreExplained({ final });
+    else fixture.enqueue({ kind: 'completion', text: final });
+    await expect(runCore(suppliedComparison, answerMode)).rejects.toMatchObject({
+      code: 'TRINITY_STRUCTURED_OUTPUT_INVALID', reason: 'unsupported_claim'
+    });
+  });
+
+  it.each([
+    ['explained', 'Assessment: Cedar passed 8/8.', 'Cedar passed 8/8.'],
+    ['direct', '## Assessment\n\nCedar passed 8/8.', 'Cedar passed 8/8.'],
+    ['direct', 'Cedar.', 'Cedar.']
+  ] as const)('keeps substantive answer text after filtering in %s mode (%s)', async (answerMode, answerText, expected) => {
+    const final = `${answerText}\n\nI verified current worker health.`;
+    if (answerMode === 'explained') enqueueCoreExplained({ final });
+    else fixture.enqueue({ kind: 'completion', text: final });
+    const { result } = await runCore(suppliedComparison, answerMode);
+    expect(result.result).toContain(expected);
+    expect(result.result).not.toContain('I verified current worker health.');
+  });
+
+  it.each([
+    'Competitors are lowering prices.',
+    'Assessment:\nCompetitors are lowering prices.',
+    '**Assessment:**\n-\nCompetitors are lowering prices.\nI verified current worker health.'
+  ])('rejects a guard-only answer when the second claim pass removes the last assertion (%s)', async final => {
+    fixture.enqueue({ kind: 'completion', text: final });
     await expect(runCore('What are the latest competitor pricing moves?', 'direct')).rejects.toMatchObject({
       code: 'TRINITY_STRUCTURED_OUTPUT_INVALID', reason: 'unsupported_claim'
     });

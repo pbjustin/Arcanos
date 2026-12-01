@@ -1025,6 +1025,19 @@ function isSectionHeading(text: string): boolean {
   return SECTION_HEADING_PATTERN.test(trimmedText) && !LIST_ITEM_PATTERN.test(trimmedText);
 }
 
+/** A retained heading or formatting marker cannot supply the body of a guarded Core answer. */
+function hasCoreAnswerBody(candidate: string): boolean {
+  const lines = candidate.split(/\r?\n/u);
+  return lines.some((line, index) => {
+    const text = line.trim().replace(LIST_ITEM_PATTERN, '').replace(/^(\*\*|__)(.+)\1$/u, '$2');
+    return !isSectionHeading(text) && !/^#{1,6}(?:\s|$)/u.test(text)
+      && !/^(?:-{2,}|={2,})$/u.test(lines[index + 1]?.trim() ?? '')
+      && splitLineIntoSegments(text).some(segment =>
+        segment !== GENERIC_LIVE_EXTERNAL_INFORMATION_FALLBACK && segment !== GENERIC_BACKEND_ACTION_FALLBACK
+        && /[\p{L}\p{N}]/u.test(segment));
+  });
+}
+
 function isListItem(text: string): boolean {
   return LIST_ITEM_PATTERN.test(text.trim());
 }
@@ -1519,10 +1532,12 @@ function rewriteUnsupportedClaims(params: {
 
   const candidate = blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
     ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
+  const coreCandidate = coreClaimNotices && blockedOrRewrittenClaims.length > 0 && !hasCoreAnswerBody(candidate)
+    ? '' : candidate.trim();
   return {
     text: coreClaimNotices?.size ? [candidate, ...coreClaimNotices].filter(Boolean).join('\n\n') : candidate,
     blockedOrRewrittenClaims,
-    ...(coreClaimNotices ? { preLimitationCandidate: candidate.trim() } : {})
+    ...(coreClaimNotices ? { preLimitationCandidate: coreCandidate } : {})
   };
 }
 
@@ -2400,7 +2415,8 @@ export function enforceFinalStageHonesty(
   }
 
   let text = normalizeOutputSpacing(keptLines);
-  const fallbackOnly = text.length === 0;
+  const fallbackOnly = text.length === 0
+    || (coreOriginalRequest !== undefined && blockedCategories.size > 0 && !hasCoreAnswerBody(text));
   const leadingDisclaimers: string[] = [];
   const partialRefusalLead = gamingPresentation ? null : buildPartialRefusalLead(reasoningHonesty);
 

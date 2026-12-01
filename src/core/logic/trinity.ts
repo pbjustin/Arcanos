@@ -1275,6 +1275,9 @@ export async function runThroughBrain(
           gamingPresentation: Boolean(gamingPresentationPolicy),
           coreOriginalRequest,
         });
+        if (coreOriginalRequest && honestyFiltered.blocked && honestyFiltered.fallbackOnly) {
+          throw new TrinityStructuredOutputError('unsupported_claim');
+        }
         const directOutputEnforcement = {
           text: honestyFiltered.text,
           userPrompt: directAnswerUserIntentPrompt,
@@ -1654,9 +1657,6 @@ export async function runThroughBrain(
         enforcedFinalOutput,
         finalText,
       } = preparedDirectAnswer;
-      if (coreOriginalRequest && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
-        throw new TrinityStructuredOutputError('unsupported_claim');
-      }
       const gamingDirectFallbackOnly = Boolean(gamingPresentationPolicy
         && (honestyFilteredFinal.fallbackOnly || enforcedFinalOutput.preLimitationCandidate === ''));
 
