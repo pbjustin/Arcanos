@@ -2681,7 +2681,8 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
     text: normalizeWhitespace(compressToWordLimit(dedupedText, params.outputControls)),
     removedMetaSections: withoutMetaSections.removedMetaSections,
     blockedOrRewrittenClaims: rewrittenClaims.blockedOrRewrittenClaims,
-    ...('preLimitationCandidate' in rewrittenClaims ? { preLimitationCandidate: rewrittenClaims.preLimitationCandidate } : {})
+    ...('preLimitationCandidate' in rewrittenClaims && typeof rewrittenClaims.preLimitationCandidate === 'string'
+      ? { preLimitationCandidate: rewrittenClaims.preLimitationCandidate } : {})
   };
 }
 
