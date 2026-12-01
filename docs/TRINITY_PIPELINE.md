@@ -52,9 +52,9 @@ Protected async Trinity execution follows this path:
 7. `runThroughBrain(...)` runs the Trinity stages.
    - Pre-flight: request ID, tier detection, audit-safe config, memory context, guardrails, and runtime budget.
    - Stage 1: ARCANOS intake.
-   - Stage 2: GPT reasoning. Core supplies the audit-safe original request alongside the intake framing. The original request supplies the user’s facts and constraints. Intake helps organize the task.
+   - Stage 2: GPT reasoning. Private Core MCP jobs supply the audit-safe original request alongside the intake framing. The original request supplies the user’s facts and constraints. Intake helps organize the task.
    - Stage 2.5: critical-tier reflection when applicable.
-   - Stage 3: ARCANOS final synthesis. For Core, the authority checks proposed limitations against the original request and distinguishes reported evidence from independent verification.
+   - Stage 3: ARCANOS final synthesis. For private Core MCP jobs, the authority checks proposed limitations against the original request and distinguishes reported evidence from independent verification. Attributed operational claims can retain wording grounded in the submitted request.
    - Post-processing: mid-layer cleanup, audit-safe validation, memory pattern storage, lineage logging, token accounting, and telemetry.
 
 8. The worker stores the terminal job output.

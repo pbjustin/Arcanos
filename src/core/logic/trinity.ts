@@ -59,6 +59,7 @@ import {
   runIntakeStage,
   runReasoningStage,
   buildCoreFinalOutputHonesty,
+  CORE_REPORTED_EVIDENCE_POLICY,
   runFinalStage,
   runDirectAnswerStage,
   buildDryRunPreview,
@@ -847,9 +848,14 @@ export async function runThroughBrain(
   );
   const gamingPresentationPolicy = resolveGamingPresentationPolicy(options.gamingPresentationPolicy, options.sourceEndpoint);
   const gamingPresentationSystemPrompt = gamingPresentationPolicy ? buildGamingClearPresentationPolicy() : undefined;
-  const directAnswerSystemPolicyPrompt = gamingPresentationSystemPrompt
-    ? [options.directAnswerSystemPolicyPrompt, gamingPresentationSystemPrompt].filter(Boolean).join('\n\n')
-    : options.directAnswerSystemPolicyPrompt;
+  const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
+  const coreOriginalRequest = preserveOriginalRequestContext && !options.finalOutputContract ? prompt : undefined;
+  const directAnswerSystemPolicyPrompt = [
+    options.directAnswerSystemPolicyPrompt,
+    gamingPresentationSystemPrompt,
+    coreOriginalRequest !== undefined && !options.directAnswerUntrustedContextPrompt?.trim()
+      ? CORE_REPORTED_EVIDENCE_POLICY : undefined
+  ].filter(Boolean).join('\n\n') || undefined;
   const trustedPolicyPrompt =
     typeof options.trustedPolicyPrompt === 'string'
     && options.trustedPolicyPrompt.trim().length > 0
@@ -1267,6 +1273,7 @@ export async function runThroughBrain(
           outputControls,
           preservePresentation: preserveDirectCandidatePresentation,
           gamingPresentation: Boolean(gamingPresentationPolicy),
+          coreOriginalRequest,
         });
         const directOutputEnforcement = {
           text: honestyFiltered.text,
@@ -1275,6 +1282,7 @@ export async function runThroughBrain(
           outputControls,
           reasoningHonesty,
           preservePresentation: preserveDirectCandidatePresentation,
+          coreOriginalRequest,
           ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFiltered.blockedCategories } : {}),
         };
         let enforcedOutput = enforceFinalStageHonestyAndMinimalism(directOutputEnforcement);
@@ -1643,6 +1651,9 @@ export async function runThroughBrain(
         enforcedFinalOutput,
         finalText,
       } = preparedDirectAnswer;
+      if (coreOriginalRequest && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
+        throw new TrinityStructuredOutputError('unsupported_claim');
+      }
       const gamingDirectFallbackOnly = Boolean(gamingPresentationPolicy
         && (honestyFilteredFinal.fallbackOnly || enforcedFinalOutput.preLimitationCandidate === ''));
 
@@ -1930,7 +1941,6 @@ export async function runThroughBrain(
         })
       : intakeOutput.framedRequest;
     const actualModel = intakeOutput.activeModel;
-    const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
 
     // --- Stage 2: Reasoning ---
     budget.increment();
@@ -2265,8 +2275,12 @@ export async function runThroughBrain(
       preserveFinalPresentation,
       outputControls.instructionalVerificationPolicy,
       trustedPolicyPrompt,
-      Boolean(gamingPresentationPolicy)
+      Boolean(gamingPresentationPolicy),
+      coreOriginalRequest
     );
+    if (preserveOriginalRequestContext && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
     const finalOutputEnforcement = {
       text: honestyFilteredFinal.text,
       userPrompt: trustedPolicyPrompt,
@@ -2274,6 +2288,7 @@ export async function runThroughBrain(
       outputControls,
       reasoningHonesty: finalOutputHonesty,
       preservePresentation: preserveFinalPresentation,
+      coreOriginalRequest,
       ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories } : {})
     };
     let enforcedFinalOutput = validateStructuredOutput

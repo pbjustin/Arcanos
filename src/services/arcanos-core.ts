@@ -599,7 +599,6 @@ export async function runArcanosCoreQuery(
   const trinityRequestId = resolveTrinityRequestId(params.requestId);
   const primaryRunOptions: TrinityRunOptions = {
     ...(params.runOptions ?? {}),
-    preserveOriginalRequestContext: true,
     sourceEndpoint: params.sourceEndpoint,
     ...(pipelinePlan.executionMode === 'background'
       ? { watchdogModelTimeoutMs: pipelinePlan.primaryTimeoutMs }

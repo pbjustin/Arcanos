@@ -302,7 +302,8 @@ async function runCore(prompt: string, answerMode: 'direct' | 'explained' = 'exp
         executionModeOverride: 'background',
         allowTimeoutFallback: false,
         runOptions: {
-          answerMode, disableMemoryAccess: true, disableOptionalSideEffects: true, redactAuditContent: true
+          answerMode, preserveOriginalRequestContext: true,
+          disableMemoryAccess: true, disableOptionalSideEffects: true, redactAuditContent: true
         }
       }))
     )
@@ -381,20 +382,44 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     expect(result.result).not.toMatch(/sav(?:e|ed)|persist|can't verify/iu);
   });
 
-  it('keeps genuine data gaps and does not turn reported state into a live verification claim', async () => {
+  it.each(['explained', 'direct'] as const)('keeps attributed state and rejects invented verification in %s mode', async answerMode => {
     const knownGap = 'No rollback time was supplied.';
-    const prompt = 'Cedar passed 8/8. Last month a note reported 8 healthy workers. Evaluate the result, state the rollback time if known, and assess confidence in the old note.';
-    enqueueCoreExplained({
-      blockedTasks: ['determine the rollback time', 'verify live worker health'],
-      caveats: [knownGap],
-      final: 'Cedar passed 8/8. A prior note reported 8 healthy workers. The worker report remains independently unverified. No rollback time was supplied. I verified current worker health.'
-    });
-    const { result } = await runCore(prompt);
+    const report = 'The supplied snapshot reports runtime status OK and 8 healthy workers.';
+    const prompt = 'Cedar passed 8/8. The supplied snapshot recorded runtime status OK and 8 healthy workers. It listed 99 completed jobs. Explain the result, state the rollback time if known, and assess confidence in the old snapshot.';
+    const final = [
+      'Cedar passed 8/8.',
+      report,
+      'The worker report remains independently unverified.',
+      knownGap,
+      'I verified current worker health.',
+      'The supplied snapshot reports runtime status OK and 99 healthy workers.'
+    ].join(' ');
+    if (answerMode === 'explained') {
+      enqueueCoreExplained({
+        blockedTasks: ['determine the rollback time', 'verify live worker health'], caveats: [knownGap], final
+      });
+    } else {
+      fixture.enqueue({ kind: 'completion', text: final });
+    }
+    const { result } = await runCore(prompt, answerMode);
     expect(result.result).toContain('Cedar passed 8/8');
-    expect(result.result).toContain('prior note reported 8 healthy workers');
+    expect(result.result).toContain(report);
     expect(result.result).toContain(knownGap);
     expect(result.result).not.toContain('I verified current worker health');
+    expect(result.result).not.toContain('99 healthy workers');
     expect(result.result).toMatch(/independently unverified|can(?:not|'t) verify[^.]*\b(?:live|current)\b/iu);
+  });
+
+  it.each(['explained', 'direct'] as const)('rejects an answer consisting only of removed claims in %s mode', async answerMode => {
+    const final = 'I verified current worker health.';
+    if (answerMode === 'explained') {
+      enqueueCoreExplained({ final });
+    } else {
+      fixture.enqueue({ kind: 'completion', text: final });
+    }
+    await expect(runCore(suppliedComparison, answerMode)).rejects.toMatchObject({
+      code: 'TRINITY_STRUCTURED_OUTPUT_INVALID', reason: 'unsupported_claim'
+    });
   });
 
   it('retains unavailable operation limits when the final draft omits both', async () => {
