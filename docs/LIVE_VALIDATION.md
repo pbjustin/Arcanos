@@ -703,6 +703,65 @@ generalized module admission, typed semantic-gap contracts, trusted overlays for
 old commits and independently enforceable network policy. These may add value in
 a later threat model; none is a deployment prerequisite for this facility.
 
+### Isolated Core authority comparison
+
+The operator-only comparison sends four frozen synthetic Core cases to both
+final authorities. It uses the checked-in incident, named comparisons,
+reported operations, and missing-duration requests. Each pair uses the same
+original request, synthetic reasoning result, Core instructions, and CLEAR
+outcome. A passing CLEAR outcome admits the final comparison locally, as in
+Trinity. Its score is outside the final provider payload. Intake, reasoning,
+CLEAR, and the everyday direct case make no paid requests in this comparison.
+
+Use a compiled checkout with the pinned toolchain. An offline plan can include
+reviewed working-tree changes. It reports the checkout base and compiled build
+status. Set `ARCANOS_AUTHORITY_COMPARISON_FINE_TUNE_ID` privately to the exact
+GPT-4.1 fine-tune ID being compared.
+
+```bash
+npm run build
+node scripts/production-build-identity.mjs --write
+node scripts/live-validation-core-authority-comparison.mjs --plan --commit-sha <current-head>
+```
+
+Paid execution requires separate authorization for the clean committed SHA,
+the emitted plan hash, and the spend cap. It uses one dedicated nonregional
+Standard OpenAI project with budget enforcement and access to both candidates.
+The `--confirm-standard-project` flag attests those prerequisites. Supply its
+credential via `ARCANOS_AUTHORITY_COMPARISON_PROVIDER_KEY`. Create a new
+operator-owned `0700` directory outside the checkout on a POSIX filesystem for
+the one-use claim and `0600` evidence files.
+
+```bash
+node scripts/live-validation-core-authority-comparison.mjs \
+  --commit-sha <approved-commit> --plan-sha256 <approved-plan-hash> \
+  --evidence-dir <absolute-private-directory> --max-spend-micro-usd 668448 \
+  --execute --allow-paid-provider --confirm-standard-project
+```
+
+The cap is USD 0.668448 for eight sequential Responses requests, with zero
+retries and at most 45 seconds per request. Each arm receives the same 4,096
+total output-token allocation and the same 14,000 input-token ceiling. Sol
+uses its existing behavioral profile and low reasoning, whose tokens count
+against the shared output cap. Both arms use provider-default sampling.
+The cap assumes USD 3 per million input tokens and USD 12 per million output
+tokens for the fine-tune, and USD 2.50 and USD 10 for Sol. Sol's input ceiling
+includes the published 30-minute cache-write rate. Usage-based cost estimates
+use published standard and cached-input rates. Reconcile the estimate against
+the dedicated project's billing before considering more calls.
+
+The comparison records raw authority, translated, honesty-filtered, and final
+enforced stage checks with digests and lengths. Protected review files contain
+privacy-checked synthetic wording and the fixture under an opaque review ID.
+Give those files to an independent semantic reviewer before revealing the
+arm mapping and verifier scores. Score factual completeness, exact numbers,
+request adherence, attribution, formatting, and genuine missing information
+at each stage. Classify discrepancies against the automated checks before
+attributing any failure to an authority. Keep all evidence with the operator
+and remove it after review within 24 hours. Transport, model-provenance, or
+usage-integrity failures stop the run with no retry. A completed model response
+that fails semantic checks is evidence for comparison.
+
 ## Local verification and live status
 
 Use the pinned Node `24.18.1` / npm `11.16.0` toolchain:

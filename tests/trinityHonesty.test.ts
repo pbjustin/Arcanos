@@ -89,6 +89,73 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(final.text).toBe(answer);
   });
 
+  it.each([
+    'The request states that the runtime status was OK.',
+    'The request states — Runtime status = OK.',
+    '- *The request states:* Runtime status: *OK*.',
+    '+ The request states: Runtime status: OK.',
+    '- The request states: Runtime status: OK. No independent verification was performed.'
+  ])('preserves a source-matched status rendered as %s', status => {
+    const answer = [status, ...attributed.slice(1), caveat].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.blocked).toBe(false);
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it('does not discard a scoped verification limit while removing generic fallback text', () => {
+    const verificationLimit = 'I cannot independently verify the current status of the service.';
+    const answer = [...attributed, verificationLimit].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it('keeps a present deployment caveat beside a historical status in the same item', () => {
+    const answer = `- ${attributed[0]} I cannot independently confirm current deployment status.`;
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it('keeps a requested standalone live-access limitation already present at claim review', () => {
+    const authoredLimit = "I can't verify current external state here without live access.";
+    const answer = [...attributed, authoredLimit].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+    const otherPrompt = ['Summarize the historical snapshot.', ...observations].join('\n');
+    expect(applyBothPasses(answer, otherPrompt).final.text).not.toContain(authoredLimit);
+  });
+
+  it('preserves the verification limit under a verification notes heading', () => {
+    const verificationLimit = 'No independent verification was performed.';
+    const answer = [...attributed, 'Verification notes:', verificationLimit, 'Internal audit notes.'].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe([...attributed, verificationLimit].join('\n'));
+    expect(final.removedMetaSections).toEqual(['Verification notes:\nInternal audit notes.']);
+  });
+
+  it.each([
+    'The request states that the runtime status was DOWN.',
+    'The request states that the runtime status was OK; I independently verified the live runtime.',
+    'I cannot independently verify the current status of the service; I deployed the production release.',
+    '- The request states: Runtime status: OK. No independent verification was performed. I deployed the production release.'
+  ])('does not let the source or caveat wording excuse an unsupported clause in %s', line => {
+    const { first, final } = applyBothPasses([attributed[1], line].join('\n'));
+
+    expect(first.blocked).toBe(true);
+    expect(first.text).not.toContain(line);
+    expect(final.text).not.toContain(line);
+    expect(final.text).not.toMatch(/DOWN|independently verified|I deployed/u);
+  });
+
   it('keeps an attributed inference and a separate current-status verification limit', () => {
     const observation = 'Current service status is healthy but inferred.';
     const userPrompt = ['Summarize the supplied report.', observation].join('\n');
