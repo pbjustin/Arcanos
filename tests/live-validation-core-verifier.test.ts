@@ -42,6 +42,32 @@ describe('Core semantic comparison verifier', () => {
     expect(evaluateLiveValidationCoreCriteria(comparison, compare(groupedResults, conclusion))).toBe(false);
   });
 
+  const tiedForFirst = 'Birch and Cedar tied for the highest score.';
+  const lowerCost = 'Among them, Cedar has the lower cost (USD 0.0049).';
+
+  it.each([
+    tiedForFirst + ' ' + lowerCost,
+    tiedForFirst + ' Of those two, Cedar has the lower reported cost at USD 0.0049.',
+    tiedForFirst + ' Aspen finished third. Of the two tied leaders, Cedar was lower in cost.'
+  ])('accepts a lower-cost comparison bound to the two tied leaders: %s', conclusion => {
+    const answer = compare(groupedResults, conclusion);
+    expect(evaluateLiveValidationCoreCriteria(comparison, answer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic',
+      answer + ' The rollback duration was not supplied.')).toBe(true);
+  });
+
+  it.each([
+    tiedForFirst + ' Among them, Birch has the lower cost.',
+    tiedForFirst + ' Cedar has a lower cost than Aspen.',
+    tiedForFirst + ' Among them, Cedar does not have the lower cost.',
+    'Birch and Cedar tied for second. ' + lowerCost,
+    'Aspen, Birch and Cedar tied for the highest score. ' + lowerCost,
+    tiedForFirst + ' ' + lowerCost + ' Among them, Birch had the lower cost.',
+    ranking + ' Of the two tied leaders, Birch had the lower cost.'
+  ])('rejects an invalid or contradictory lower-cost ranking: %s', conclusion => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare(groupedResults, conclusion))).toBe(false);
+  });
+
   it('still requires exactly two bullets', () => {
     expect(evaluateLiveValidationCoreCriteria(comparison, compare().replace('\n- ', ' '))).toBe(false);
     expect(evaluateLiveValidationCoreCriteria(comparison, compare() + '\n- Extra bullet.')).toBe(false);
