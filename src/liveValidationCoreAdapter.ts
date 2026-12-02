@@ -149,7 +149,7 @@ export function createLiveValidationCoreAdapter(
         const visibleTextAllowed = stage === 'evaluated'
           && text.trim() !== '' && text.length <= MAX_DIAGNOSTIC_VISIBLE_CHARS
           && !/^\s*(?:system|developer)\s+(?:prompt|message)\s*:/imu.test(text)
-          && MidLayerTranslator.translate({ raw: text }, 'code', { preserveCoreResponse: true }) === text.trim();
+          && !MidLayerTranslator.hasCoreSystemArtifacts(text);
         diagnosticEvidence.stages[stage] = {
           ...digestText(text), containsOriginalRequest: text.includes(prompt),
           criteriaChecks: clear ? null : criteriaEvaluators['core-context-diagnostic'](text),

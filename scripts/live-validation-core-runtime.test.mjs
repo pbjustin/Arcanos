@@ -122,7 +122,7 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
     const raw = (await request(app, 'GET', '/usage', undefined, headers)).data;
     return { raw, summary: sanitizeLiveValidationUsage(raw, { plan, target }) };
   };
-  return { target, ready, admit, accept, usage, calls };
+  return { target, plan, ready, admit, accept, usage, calls };
 }
 
 const coreArgs = ['--operator-bootstrap', '--target-file', path.resolve(root, '..', 'target.json'),
@@ -375,4 +375,22 @@ test('paired wire diagnostics exclude an exact prompt in a privileged message fr
   assert.equal(explained.status, 200);
   assert.equal(explained.data.diagnosticEvidence.stages['reasoning-input'].containsOriginalRequest, false);
   assert.equal(explained.data.diagnosticEvidence.stages['authority-input'].containsOriginalRequest, true);
+});
+
+test('Core case spend cannot borrow unused reservation from an earlier case', async t => {
+  const f = fixture(t, { pair: true });
+  await f.ready();
+  assert.equal((await f.admit()).status, 200);
+  const [first, second] = diagnosticSuite.profiles;
+  assert.equal((await f.accept(first)).status, 200);
+  const usageBefore = (await f.usage()).summary;
+  const response = await f.accept(second);
+  assert.equal(response.status, 200);
+  const { raw } = await f.usage();
+  const observedCaseSpend = raw.usage.observedSpendMicroUsd - usageBefore.observedSpendMicroUsd;
+  raw.usage.reservedSpendMicroUsd = usageBefore.reservedSpendMicroUsd + observedCaseSpend - 1;
+  const usageAfter = sanitizeLiveValidationUsage(raw, { plan: f.plan, target: f.target });
+  assert.ok(usageAfter.observedSpendMicroUsd <= usageAfter.reservedSpendMicroUsd);
+  assert.throws(() => projectLiveValidationCoreCase(response.data, { entry: second, target: f.target,
+    usageBefore, usageAfter, rawUsage: raw }), { code: 'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED' });
 });

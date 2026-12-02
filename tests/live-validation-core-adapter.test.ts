@@ -146,7 +146,7 @@ describe('stateless Core live validation adapter', () => {
     const runCore = jest.fn<LiveValidationCoreExecutor>(async params => {
       params.runOptions?.observeCoreFixtureStage?.('raw-authority', 'Raw diagnostic fixture output.');
       params.runOptions?.observeCoreFixtureStage?.('translated', '-----BEGIN PRIVATE KEY-----\nsynthetic\n-----END PRIVATE KEY-----');
-      return result({ result: 'I cannot infer the results.' });
+      return result({ result: 'Based on the report: I cannot infer the results.' });
     });
     const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
     await expect(adapter.execute(input, expected)).resolves.toMatchObject({
@@ -164,7 +164,7 @@ describe('stateless Core live validation adapter', () => {
         request: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/u), length: input.prompt.length },
         stages: {
           'raw-authority': { criteriaChecks: { cedarResult: false } },
-          evaluated: { criteriaChecks: { cedarResult: false }, visibleText: 'I cannot infer the results.' }
+          evaluated: { criteriaChecks: { cedarResult: false }, visibleText: 'Based on the report: I cannot infer the results.' }
         }
       }
     });
@@ -175,11 +175,12 @@ describe('stateless Core live validation adapter', () => {
     runCore.mockImplementationOnce(async params => {
       params.runOptions?.observeCoreFixtureStage?.('raw-authority',
         'Visible answer.\nRouting stages: INTERNAL TEST STAGE\nActive session id: synthetic-context-31');
-      return result({ result: 'Visible answer.' });
+      return result({ result: 'Visible answer.\nActive session id: synthetic-context-31' });
     });
     const internalLine = await adapter.execute(input, expected, { diagnostic: true });
     expect(internalLine).toHaveProperty('diagnosticEvidence.stages.raw-authority.sha256');
     expect(internalLine).not.toHaveProperty('diagnosticEvidence.stages.raw-authority.visibleText');
+    expect(internalLine).not.toHaveProperty('diagnosticEvidence.stages.evaluated.visibleText');
     expect(JSON.stringify(internalLine)).not.toMatch(/INTERNAL TEST STAGE|synthetic-context-31/u);
   });
 

@@ -126,18 +126,7 @@ export class MidLayerTranslator {
    */
   static translate(output: SystemOutput, intent?: Intent, { preserveCoreResponse = false } = {}): string {
     const resolvedIntent = intent ?? this.detectIntent(output.raw);
-    let text = output.raw;
-
-    // Step 1: Extract human section if markers exist
-    text = this.extractHumanContent(text);
-
-    // Step 2: Cut off system tail sections
-    text = this.cutSystemTail(text);
-
-    // Step 3: Remove system lines
-    text = this.removeSystemLines(text, preserveCoreResponse);
-
-    // Step 4: Strip preamble
+    let text = this.stripSystemContent(output.raw, preserveCoreResponse);
     text = this.stripPreamble(text);
 
     // Step 5: If stripping removed everything, the output was pure system junk.
@@ -154,6 +143,15 @@ export class MidLayerTranslator {
 
     // Step 7: Shape by intent
     return this.finalize(text, resolvedIntent);
+  }
+
+  /** Inspect internal artifacts without applying preamble or presentation edits. */
+  static hasCoreSystemArtifacts(text: string): boolean {
+    return this.stripSystemContent(text, true) !== text.replace(/\n{3,}/gu, '\n\n').trim();
+  }
+
+  private static stripSystemContent(text: string, preserveCoreResponse: boolean): string {
+    return this.removeSystemLines(this.cutSystemTail(this.extractHumanContent(text)), preserveCoreResponse);
   }
 
   /**

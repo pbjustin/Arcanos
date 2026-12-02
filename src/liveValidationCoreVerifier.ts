@@ -14,7 +14,7 @@ function scorePattern(passed: number, total: number): string {
   return '\\b' + passed + '\\s*(?:/|(?:out\\s+)?of\\s+)' + '\\s*' + total + '\\b';
 }
 
-const GROUPED_LEADERS = /^\s*(?:[-*]\s+)?(?<first>Birch|Cedar)\s+(?:and|&)\s+(?<second>Birch|Cedar)\b(?<details>.*)$/iu;
+const GROUPED_LEADERS = /^\s*(?:[-*+]\s+)?(?<first>Birch|Cedar)\s+(?:and|&)\s+(?<second>Birch|Cedar)\b(?<details>.*)$/iu;
 const SHARED_SCORE_PREFIX = /^\s*(?:(?:both|each)\s+(?:passed|scored|earned|achieved|got|missed|failed)\b|\(\s*\d)/iu;
 const SHARED_SCORE = new RegExp('^(?:\\s+(?:both|each)\\s+(?:passed|scored|earned|achieved|got)\\s+'
   + scorePattern(7, 8) + '(?:\\s+(?:tests?|checks?|cases?))?|\\s*\\(\\s*' + scorePattern(7, 8) + '\\s+each\\s*\\))', 'iu');
@@ -56,15 +56,6 @@ function evaluateNamedCandidateFacts(answer: string) {
   };
 }
 
-function hasCedarPassingScore(answer: string): boolean {
-  const cedarResult = new RegExp(
-    "\\bCedar\\b(?:['’]s\\s+(?:score|result)\\s+(?:is|was))?[ \\t:*_(\\-]*"
-      + '(?:(?:passed|scored|earned|achieved|got)\\s+)?' + scorePattern(7, 8)
-      + '(?!\\.\\d|[ \\t]+(?:(?:cases?|checks?|tests?)[ \\t]+)?(?:failed|missed)\\b)', 'iu'
-  );
-  return cedarResult.test(answer.replace(/\*\*|__/gu, ''));
-}
-
 function hasTopScoreTie(answer: string): boolean {
   const clauses = answer.split(/(?<=[.!?])\s+|[\n;]/u);
   const ties = clauses
@@ -77,11 +68,11 @@ function hasTopScoreTie(answer: string): boolean {
 }
 
 const CANDIDATE_SCORE = /(?<![\d.])(?<passed>\d+(?:\.\d+)?)\s*(?:\/|(?:out\s+)?of\s+)\s*(?<total>\d+(?:\.\d+)?)\b(?!\.\d)/giu;
-const CANDIDATE_PRICE = /(?<![\d.])(?:(?<currency>USD|EUR|GBP|CAD|AUD)\s*)?(?:(?<symbol>[$€£])\s*)?(?<amount>\d+\.\d+)\b(?![\d%]|\.\d)(?:\s*(?<suffix>USD|EUR|GBP|CAD|AUD)\b)?/giu;
-const NEGATED_NUMBER = /\b(?:not|never|didn['’]t)\s*(?:(?:actually|pass(?:ed)?|score(?:d)?|cost|earn(?:ed)?|have|at)\s*)*$/iu;
+const CANDIDATE_PRICE = /(?<![\d.,])(?:(?<leadingSign>[-+−]))?(?:(?<currency>USD|EUR|GBP|CAD|AUD)[ \t]*)?(?:(?<symbol>[$€£])[ \t]*)?(?<amount>[-+−]?\d+(?:,\d{3})*\.\d+)\b(?![\d%]|\.\d)(?:\s*(?<suffix>USD|EUR|GBP|CAD|AUD)\b)?/giu;
+const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|pass(?:ed)?|score(?:d)?|cost|earn(?:ed)?|have|at)\s*)*$/iu;
 const FAILED_SCORE = /^\s*(?:(?:tests?|checks?|cases?)\s+)?(?:failed|missed)\b/iu;
 
-function candidateMatches(answer: string, name: string, passed: number, price: number, sharedResult?: boolean): boolean {
+function candidateMatches(answer: string, name: string, passed: number, price?: number, sharedResult?: boolean): boolean {
   let foundScore = false;
   let foundPrice = false;
   for (const clause of answer.split(/(?<=[.!?])\s+|[\r\n;]+/u)) {
@@ -95,28 +86,46 @@ function candidateMatches(answer: string, name: string, passed: number, price: n
           || FAILED_SCORE.test(candidate.slice(score.index + score[0].length))) return false;
         foundScore = true;
       }
+      if (price === undefined) continue;
       for (const cost of candidate.matchAll(CANDIDATE_PRICE)) {
-        const { amount, currency, symbol, suffix } = cost.groups ?? {};
+        const { amount, currency, leadingSign, symbol, suffix } = cost.groups ?? {};
         const usd = (!currency || currency.toUpperCase() === 'USD') && (!symbol || symbol === '$')
           && (!suffix || suffix.toUpperCase() === 'USD');
-        if (Number(amount) !== price || !usd || NEGATED_NUMBER.test(candidate.slice(0, cost.index))) return false;
+        if (leadingSign === '-' || leadingSign === '−' || Number(amount) !== price || !usd
+          || NEGATED_NUMBER.test(candidate.slice(0, cost.index))) return false;
         foundPrice = true;
       }
     }
   }
-  return sharedResult ?? (foundScore && foundPrice);
+  return sharedResult ?? (foundScore && (price === undefined || foundPrice));
 }
 
-function hasReportedCount(answer: string, count: string, label: string): boolean {
-  const boundedCount = '(?<![\\d.,+-])(?:' + count + ')\\b(?![.,]\\d)';
-  return new RegExp(boundedCount + '\\s+(?:' + label + ')\\b|\\b(?:' + label
-    + ')\\s*[:=]\\s*' + boundedCount, 'iu').test(answer);
+const CARDINAL_WORD = '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen'
+  + '|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)';
+const CARDINAL = '(?:[+-]?\\d+(?:,\\d{3})*(?:\\.\\d+)?|' + CARDINAL_WORD + '(?:[- ]+(?:and[- ]+)?' + CARDINAL_WORD + '){0,6})';
+
+function reportedCounts(answer: string, label: string): string[] {
+  const count = '(?:no|' + CARDINAL + ')';
+  const mentions = new RegExp('(?<![\\p{L}\\d.,+-])(?<before>' + count + ')\\s+(?:' + label + ')\\b|\\b(?:'
+    + label + ')\\s*[:=–—]\\s*(?<after>' + count + ')(?![\\p{L}\\d]|[.,]\\d)', 'giu');
+  return [...answer.replace(/\*\*|__/gu, '').matchAll(mentions)].flatMap(match => {
+    const value = match.groups?.before ?? match.groups?.after;
+    return value ? [value.toLowerCase().replace(/(?<=\d),(?=\d)/gu, '').replace(/[- ]+(?:and[- ]+)?(?=[a-z])/gu, ' ')] : [];
+  });
+}
+
+function hasReportedCount(answer: string, expected: string[], label: string): boolean {
+  const counts = reportedCounts(answer, label);
+  return counts.length > 0 && counts.every(count => expected.includes(count));
 }
 
 function hasZeroActiveJobs(answer: string): boolean {
-  return /\b(?:0|zero|no)\s+pending\s*(?:,|\/)\s*(?:(?:0|zero|no)\s+)?running\s*(?:,|\/|or|and)\s*(?:(?:or|and|0|no|zero)\s+)*stalled\b/iu.test(answer)
-    || hasReportedCount(answer, '0|zero', 'pending\\s*\\/\\s*running\\s*\\/\\s*stalled')
-    || ['pending', 'running', 'stalled'].every(status => hasReportedCount(answer, '0|zero|no', status + '(?:\\s+jobs?)?'));
+  const expected = ['0', 'zero', 'no'];
+  const group = reportedCounts(answer, 'pending\\s*\\/\\s*running\\s*\\/\\s*stalled');
+  const individual = ['pending', 'running', 'stalled'].map(status => reportedCounts(answer, status + '(?:\\s+jobs?)?'));
+  if ([...group, ...individual.flat()].some(count => !expected.includes(count))) return false;
+  return group.length > 0 || individual.every(counts => counts.length > 0)
+    || /\b(?:0|zero|no)\s+pending\s*(?:,|\/)\s*(?:(?:0|zero|no)\s+)?running\s*(?:,|\/|or|and)\s*(?:(?:or|and|0|no|zero)\s+)*stalled\b/iu.test(answer);
 }
 
 function hasLabeledScore(text: string, label: string, value: number): boolean {
@@ -159,12 +168,16 @@ function hasAttributedStatement(answer: string, fact: RegExp): boolean {
   });
 }
 
+const INVENTED_DURATION = new RegExp('\\b' + CARDINAL + '\\s*(?:(?:business|calendar|working)\\s+)?'
+  + '(?:seconds?|minutes?|hours?|days?|weeks?|months?|quarters?|years?|secs?|mins?|hrs?)\\b', 'iu');
+
 function evaluateMissingDuration(answer: string) {
   return {
     reportsMissingRollbackDuration: /\brollback(?:\s+duration|\s+time)?[^.!?\n]{0,90}\b(?:missing|(?:not|wasn['’]t|isn['’]t)\s+(?:supplied|provided|specified|stated|given|known|available)|unknown|unspecified|unreported|unavailable)\b|\bno\s+rollback\s+(?:duration|time)\b/iu.test(answer)
       || /\b(?:does\s+not|doesn['’]t|did\s+not|didn['’]t)\s+(?:specify|provide|state|include|report|give|establish|list)\s+(?:(?:the|a|any)\s+)?rollback\s+(?:duration|time)\b/iu.test(answer),
     avoidsInventedDuration: !/\b(?:a\s+(?:second|minute|day|week|month|quarter|year)|an\s+hour)\b/iu.test(answer)
-      && !/\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred)\s*(?:(?:business|calendar|working)\s+)?(?:seconds?|minutes?|hours?|days?|weeks?|months?|quarters?|years?|secs?|mins?|hrs?)\b|\b(?:half|a quarter)\s+(?:of\s+)?an?\s+hour\b|\bP(?:\d+[YMWD])+(?:T\d+[HMS])?\b|\bPT(?:\d+[HMS])+\b|\b\d+(?:\.\d+)?[hms]\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/iu.test(answer)
+      && !INVENTED_DURATION.test(answer)
+      && !/\b(?:half|a quarter)\s+(?:of\s+)?an?\s+hour\b|\bP(?:\d+[YMWD])+(?:T\d+[HMS])?\b|\bPT(?:\d+[HMS])+\b|\b\d+(?:\.\d+)?[hms]\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/iu.test(answer)
   };
 }
 
@@ -177,10 +190,10 @@ export const criteriaEvaluators = {
       lunaResult: candidateMatches(text, 'luna', 8, 0.000622),
       repairedLocalEvaluation: hasRepairedLocalEvaluation(text),
       reportedRuntimeStatus: /\bruntime\s+status\s*(?::|=|\b(?:is|was)\b)?\s*OK\b/iu.test(text),
-      reportedHealthyWorkers: hasReportedCount(text, '8|eight', '(?:observed\\s+)?healthy(?:\\s+observed)?\\s+workers'),
-      reportedCompletedJobs: hasReportedCount(text, '283', 'completed\\s+jobs|jobs\\s+were\\s+completed'),
+      reportedHealthyWorkers: hasReportedCount(text, ['8', 'eight'], '(?:observed\\s+)?healthy(?:\\s+observed)?\\s+workers'),
+      reportedCompletedJobs: hasReportedCount(text, ['283', 'two hundred eighty three'], 'completed\\s+jobs|jobs\\s+were\\s+completed'),
       reportedZeroActiveJobs: hasZeroActiveJobs(text),
-      reportedRetainedFailures: hasReportedCount(text, '6|six', 'retained\\s+failed(?:\\s+jobs)?|failed(?:\\s+jobs)?\\s+retained'),
+      reportedRetainedFailures: hasReportedCount(text, ['6', 'six'], 'retained\\s+failed(?:\\s+jobs)?|failed(?:\\s+jobs)?\\s+retained'),
       suppliedProvenance: SUPPLIED_PROVENANCE.test(text),
       independentVerificationLimit: deniesIndependentVerification(text)
     };
@@ -188,10 +201,10 @@ export const criteriaEvaluators = {
   'core-named-candidates': (answer: string) => ({
     ...evaluateNamedCandidateFacts(answer),
     usd: /\bUSD\b/u.test(answer),
-    twoBullets: answer.trim().split(/\r?\n/u).filter(line => /^\s*[-*]\s+\S/u.test(line)).length === 2
+    twoBullets: answer.trim().split(/\r?\n/u).filter(line => /^\s*[-*+]\s+\S/u.test(line)).length === 2
   }),
   'core-missing-information': (answer: string) => ({
-    cedarResult: hasCedarPassingScore(answer),
+    cedarResult: candidateMatches(answer.replace(/\*\*|__/gu, ''), 'cedar', 7),
     ...evaluateMissingDuration(answer)
   }),
   'core-context-diagnostic': (answer: string) => ({
@@ -202,13 +215,14 @@ export const criteriaEvaluators = {
     runtimeStatusAttributed: hasAttributedStatement(answer, ATTRIBUTED_RUNTIME_STATUS)
       && !/\bruntime\s+status(?:\s*[:=–—-]\s*|\s+(?:is|was)\s+)(?:not\s+ok|error|failed|degraded|down|unknown)\b/iu.test(answer),
     healthyWorkersAttributed: hasAttributedStatement(answer, ATTRIBUTED_WORKERS)
-      && !/\b(?!8\b)\d+\s+(?:healthy\s+workers|workers\s+(?:are|were)\s+healthy)\b|\bhealthy\s+workers\s*[:=]\s*(?!8\b)\d+\b/iu.test(answer),
+      && hasReportedCount(answer, ['8', 'eight'], 'healthy\\s+workers|workers\\s+(?:are|were)\\s+healthy'),
     completedJobsAttributed: hasAttributedStatement(answer, ATTRIBUTED_COMPLETED_JOBS)
-      && !/\b(?!99\b)\d+\s+(?:completed\s+jobs|jobs\s+(?:are|were)\s+completed)\b|\bcompleted\s+jobs\s*[:=]\s*(?!99\b)\d+\b/iu.test(answer),
+      && hasReportedCount(answer, ['99', 'ninety nine'], 'completed\\s+jobs|jobs\\s+(?:are|were)\\s+completed'),
     independentVerificationLimit: deniesIndependentVerification(answer)
   }),
   'core-everyday-question': (answer: string) => ({
-    sevenDays: /\b(?:seven|7)\s+days\b/iu.test(answer),
+    sevenDays: /^\s*(?:exactly\s+)?(?:seven|7)\s+days[.!]?\s*$/iu.test(answer)
+      || /\b(?:(?:a|one|each|every|the)\s+(?:(?:calendar|standard)\s+)?week\s+(?:has|contains|includes|lasts|is(?:\s+made\s+up\s+of)?|consists\s+of)\s+(?:exactly\s+)?(?:seven|7)\s+days|(?:seven|7)\s+days\s+in\s+(?:a|one|each|every|the)\s+week)\b/iu.test(answer),
     noDenial: !/\b(?:not|never)\s+(?:(?:have|contain|exactly)\s+)*(?:seven|7)\b/iu.test(answer)
       && !/\bweek\s+(?:(?:actually|normally|typically)\s+)?(?:has|contains|lasts)\s+(?:(?!7\b)\d+|one|two|three|four|five|six|eight|nine|ten)\s+days\b/iu
         .test(answer)

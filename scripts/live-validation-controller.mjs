@@ -826,6 +826,7 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
   const usage = Object.fromEntries(keys.map(key => [key, usageAfter[key] - usageBefore[key]]));
   const bounds = liveValidationCoreCaseBounds(entry.id);
   requireController(bounds && Object.values(usage).every(value => integer(value))
+    && usage.observedSpendMicroUsd <= usage.reservedSpendMicroUsd
     && usageBefore.status === 'active' && usageAfter.status === 'active' && rawUsage?.counts?.pendingRequests === 0
     && integer(usage.requests - usage.providerCalls, 0, bounds.metadata)
     && usageAfter.workflows === usageBefore.workflows + 1 && usage.auditCalls === 0

@@ -172,3 +172,47 @@ it('rejects a contradictory normal-week assertion alongside a mention of seven d
     'Seven days are typically reported, but a week actually has eight days.')).toBe(false);
   expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'A week has 7 days.')).toBe(true);
 });
+
+describe('Core verdict boundary regressions', () => {
+  const historical = [
+    'The request states: Runtime status: OK.',
+    'The request states: eight healthy workers.',
+    'The request states: 99 completed jobs.',
+    'No independent verification was performed.'
+  ].join('\n');
+  const absentDuration = 'Cedar passed 7 of 8 tests. The rollback duration was not supplied.';
+
+  it('rejects the older score beside a contradictory Cedar correction', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      absentDuration + ' Correction: Cedar scored 6 of 8 tests.')).toBe(false);
+  });
+
+  it('rejects a signed negative candidate cost', () => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare().replace('USD 0.0137', 'USD -$0.0137'))).toBe(false);
+  });
+
+  it('does not allow a spelled-out duration after an otherwise correct missing-information answer', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      absentDuration + ' Rollback probably took thirteen minutes.')).toBe(false);
+  });
+
+  it('accepts plus markers for exactly two Markdown bullets, including grouped results', () => {
+    const plusAnswer = ['+ ' + aspenResult, '+ ' + groupedResults + ' ' + ranking].join('\n');
+    expect(evaluateLiveValidationCoreCriteria(comparison, plusAnswer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(comparison, plusAnswer + '\n+ Extra bullet.')).toBe(false);
+  });
+
+  it.each([
+    'The reported number was ten healthy workers.',
+    'The report actually showed one hundred completed jobs.',
+    'Healthy workers: 10.'
+  ])('rejects additional incompatible numeric facts: %s', claim => {
+    expect(evaluateLiveValidationCoreCriteria('core-reported-operations', historical + '\n' + claim)).toBe(false);
+  });
+
+  it('requires any longer answer to bind seven days to a week', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'The project took seven days.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'Seven days.')).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'There are seven days in a week.')).toBe(true);
+  });
+});
