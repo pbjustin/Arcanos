@@ -182,6 +182,19 @@ describe('Core verdict boundary regressions', () => {
   ].join('\n');
   const absentDuration = 'Cedar passed 7 of 8 tests. The rollback duration was not supplied.';
 
+  it.each(['-7 of 8', '\u2212 7 of 8', '7 of -8'])('rejects a negative score or total: %s', score => {
+    const criterion = 'core-missing-information';
+    const gap = 'The rollback duration was not supplied.';
+    const claim = 'Cedar passed ' + score + ' tests.';
+    expect(evaluateLiveValidationCoreCriteria(criterion, claim + ' ' + gap)).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, 'Cedar passed 7 of 8. Correction: ' + claim + ' ' + gap)).toBe(false);
+  });
+
+  it.each(['did not achieve', 'never got'])('rejects an explicitly denied Cedar score: %s', verb => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      'Cedar ' + verb + ' 7 of 8 tests. The rollback duration was not supplied.')).toBe(false);
+  });
+
   it('rejects the older score beside a contradictory Cedar correction', () => {
     expect(evaluateLiveValidationCoreCriteria('core-missing-information',
       absentDuration + ' Correction: Cedar scored 6 of 8 tests.')).toBe(false);

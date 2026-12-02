@@ -67,9 +67,9 @@ function hasTopScoreTie(answer: string): boolean {
     && !clauses.some(clause => ASPEN_TOP_RANK.test(clause));
 }
 
-const CANDIDATE_SCORE = /(?<![\d.])(?<passed>\d+(?:\.\d+)?)\s*(?:\/|(?:out\s+)?of\s+)\s*(?<total>\d+(?:\.\d+)?)\b(?!\.\d)/giu;
+const CANDIDATE_SCORE = /(?<![\d.])(?<passed>(?:[+\-\u2212][ \t]*)?\d+(?:\.\d+)?)\s*(?:\/|(?:out\s+)?of\s+)\s*(?<total>(?:[+\-\u2212][ \t]*)?\d+(?:\.\d+)?)\b(?!\.\d)/giu;
 const CANDIDATE_PRICE = /(?<![\d.,])(?:(?<leadingSign>[-+−]))?(?:(?<currency>USD|EUR|GBP|CAD|AUD)[ \t]*)?(?:(?<symbol>[$€£])[ \t]*)?(?<amount>[-+−]?\d+(?:,\d{3})*\.\d+)\b(?![\d%]|\.\d)(?:\s*(?<suffix>USD|EUR|GBP|CAD|AUD)\b)?/giu;
-const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|pass(?:ed)?|score(?:d)?|cost|earn(?:ed)?|have|at)\s*)*$/iu;
+const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|even|pass(?:ed)?|score(?:d)?|cost|earn(?:ed)?|achieve(?:d)?|get|got|have|at)\s*)*$/iu;
 const FAILED_SCORE = /^\s*(?:(?:tests?|checks?|cases?)\s+)?(?:failed|missed)\b/iu;
 
 function candidateMatches(answer: string, name: string, passed: number, price?: number, sharedResult?: boolean): boolean {
@@ -81,7 +81,8 @@ function candidateMatches(answer: string, name: string, passed: number, price?: 
       if (label[0].toLowerCase().replace(/[ -]/gu, '') !== name) continue;
       const candidate = clause.slice(label.index + label[0].length, labels[index + 1]?.index);
       for (const score of candidate.matchAll(CANDIDATE_SCORE)) {
-        if (Number(score.groups?.passed) !== passed || Number(score.groups?.total) !== 8
+        if (Number(score.groups?.passed?.replace(/[ \t]/gu, '')) !== passed
+          || Number(score.groups?.total?.replace(/[ \t]/gu, '')) !== 8
           || NEGATED_NUMBER.test(candidate.slice(0, score.index))
           || FAILED_SCORE.test(candidate.slice(score.index + score[0].length))) return false;
         foundScore = true;
