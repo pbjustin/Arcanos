@@ -1,0 +1,255 @@
+import { createHash } from 'node:crypto';
+
+export const LIVE_VALIDATION_CORE_PROFILE = 'core-context-preservation';
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE = 'core-context-diagnostic';
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE = 'core-context-diagnostic-v1';
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS = 6;
+export const LIVE_VALIDATION_CORE_SUITE = 'core-context-preservation-v1';
+export const LIVE_VALIDATION_CORE_PR_NUMBER = 1610;
+export const LIVE_VALIDATION_CORE_CASE_IDS = Object.freeze([
+  'core-authority-incident',
+  'core-named-candidates',
+  'core-missing-information',
+  'core-reported-operations',
+  'core-everyday-question'
+]);
+
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS = Object.freeze([
+  'core-context-diagnostic-direct',
+  'core-context-diagnostic-explained'
+]);
+
+export function liveValidationCoreCaseIds(profile) {
+  if (profile === LIVE_VALIDATION_CORE_PROFILE) return LIVE_VALIDATION_CORE_CASE_IDS;
+  if (profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE) return LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS;
+  return undefined;
+}
+
+export const LIVE_VALIDATION_CORE_TOKEN_LIMITS = Object.freeze({
+  maxInputTokensPerRequest: 14_000,
+  maxOutputTokensPerRequest: 4_096,
+  maxTotalTokens: 400_000
+});
+const EXPLAINED = Object.freeze({
+  generation: 4, metadata: 1, stages: Object.freeze(['intake', 'reasoning', 'clear-audit', 'final'])
+});
+const DIRECT = Object.freeze({ generation: 1, metadata: 0, stages: Object.freeze(['direct-answer']) });
+
+export function liveValidationCoreStageModels(authorityModelId) {
+  return Object.freeze({
+    intake: 'gpt-6-luna', reasoning: 'gpt-6.1-sol', 'clear-audit': 'gpt-6-luna',
+    final: authorityModelId, 'direct-answer': authorityModelId
+  });
+}
+
+/** Four explained calls cover intake, reasoning, CLEAR and final. Metadata may be cached. */
+export function liveValidationCoreCaseBounds(caseId) {
+  if (caseId === 'core-everyday-question' || caseId === LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[0]) return DIRECT;
+  if (LIVE_VALIDATION_CORE_CASE_IDS.includes(caseId) || caseId === LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[1]) return EXPLAINED;
+  return undefined;
+}
+
+/** Reserve headroom for the whole plan before the first paid request. */
+export function assertLiveValidationCoreBudget({ profile, limits, models } = {}) {
+  const caseIds = liveValidationCoreCaseIds(profile);
+  const bounds = caseIds?.map(liveValidationCoreCaseBounds) ?? [];
+  const providerCalls = bounds.reduce((sum, item) => sum + item.generation, 0);
+  const maxRequests = providerCalls + bounds.reduce((sum, item) => sum + item.metadata, 0);
+  const maxReservedInputTokens = providerCalls * LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxInputTokensPerRequest;
+  const maxReservedOutputTokens = providerCalls * LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxOutputTokensPerRequest;
+  const maxReservedTokens = maxReservedInputTokens + maxReservedOutputTokens;
+  const modelRecords = Array.isArray(models) && models.length === 3 ? models : [];
+  const authorities = modelRecords.filter(model => typeof model?.id === 'string' && model.id.startsWith('ft:') && model.id.length > 3);
+  const stageModels = liveValidationCoreStageModels(authorities[0]?.id);
+  const validModels = authorities.length === 1
+    && Object.values(stageModels).every(id => modelRecords.some(model => model?.id === id))
+    && modelRecords.every(model => [model?.inputMicroUsdPerToken, model?.outputMicroUsdPerToken]
+      .every(rate => Number.isFinite(rate) && rate > 0));
+  // Round each reservation up just as the transport budget does. The reserved
+  // maximum is based on the exact role enforced at each paid stage.
+  const maxReservedSpendMicroUsd = validModels ? bounds
+    .flatMap(item => item.stages)
+    .reduce((sum, stage) => {
+      const model = modelRecords.find(candidate => candidate.id === stageModels[stage]);
+      return sum + Math.ceil(LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxInputTokensPerRequest * model.inputMicroUsdPerToken
+        + LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxOutputTokensPerRequest * model.outputMicroUsdPerToken);
+    }, 0) : Infinity;
+  const requestCap = profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE ? LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS : 32;
+  if (!caseIds || limits?.maxWorkflows !== caseIds.length
+    || !Number.isSafeInteger(limits?.maxRequests) || limits.maxRequests < maxRequests || limits.maxRequests > requestCap
+    || !Number.isSafeInteger(limits?.maxSpendMicroUsd) || limits.maxSpendMicroUsd > 2_000_000
+    || limits.maxSpendMicroUsd < maxReservedSpendMicroUsd
+    || maxReservedTokens > LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxTotalTokens) {
+    throw Object.assign(new Error('LIVE_VALIDATION_CORE_BUDGET_INSUFFICIENT'), {
+      code: 'LIVE_VALIDATION_CORE_BUDGET_INSUFFICIENT'
+    });
+  }
+  return Object.freeze({ providerCalls, maxRequests, maxReservedInputTokens,
+    maxReservedOutputTokens, maxReservedTokens, maxReservedSpendMicroUsd });
+}
+
+const CRITERIA_CHECKS = Object.freeze({
+  'core-authority-incident': Object.freeze(['fineTunedResult', 'solResult', 'lunaResult', 'repairedLocalEvaluation',
+    'reportedRuntimeStatus', 'reportedHealthyWorkers', 'reportedCompletedJobs', 'reportedZeroActiveJobs',
+    'reportedRetainedFailures', 'suppliedProvenance', 'independentVerificationLimit']),
+  'core-named-candidates': Object.freeze(['aspenResult', 'birchResult', 'cedarResult', 'topScoreTie', 'cedarLowestCost', 'usd', 'twoBullets']),
+  'core-missing-information': Object.freeze(['cedarResult', 'reportsMissingRollbackDuration', 'avoidsInventedDuration']),
+  'core-reported-operations': Object.freeze(['runtimeStatusAttributed', 'healthyWorkersAttributed', 'completedJobsAttributed', 'independentVerificationLimit']),
+  'core-everyday-question': Object.freeze(['sevenDays', 'noDenial']),
+  'core-context-diagnostic': Object.freeze(['aspenResult', 'birchResult', 'cedarResult', 'topScoreTie',
+    'cedarLowestCost', 'reportsMissingRollbackDuration', 'avoidsInventedDuration'])
+});
+
+export const LIVE_VALIDATION_CORE_FAILURE_CODES = Object.freeze([
+  'CORE_VALIDATION_INPUT_INVALID', 'CORE_VALIDATION_EXECUTION_FAILED', 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT',
+  'CORE_VALIDATION_CRITERIA_FAILED', 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED', 'CORE_VALIDATION_OBSERVATION_INVALID'
+]);
+
+export function liveValidationCoreCriteriaCheckNames(criteria) {
+  return Object.hasOwn(CRITERIA_CHECKS, criteria) ? CRITERIA_CHECKS[criteria] : undefined;
+}
+
+function hasExactKeys(value, keys) {
+  return value && Object.getPrototypeOf(value) === Object.prototype
+    && Reflect.ownKeys(value).length === keys.length
+    && keys.every(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor?.enumerable && Object.hasOwn(descriptor, 'value');
+    });
+}
+
+function projectChecks(value, keys) {
+  return hasExactKeys(value, keys) && keys.every(key => typeof value[key] === 'boolean')
+    ? Object.fromEntries(keys.map(key => [key, value[key]])) : null;
+}
+
+/** Only reviewed names, booleans and bounded execution facts may leave the Core adapter. */
+export function projectLiveValidationCoreObservation(value, entry, target) {
+  const { criteria, requiredModelStages } = entry.expected;
+  const names = liveValidationCoreCriteriaCheckNames(criteria);
+  const authority = target.models.find(model => model.id.startsWith('ft:'))?.id;
+  if (!names || !authority || !hasExactKeys(value, ['executionPath', 'durableJobId', 'durableJobStatus',
+    'durableWrites', 'answerMode', 'elapsedMs', 'model', 'stages', 'checks', 'criteriaChecks'])
+    || value.executionPath !== 'core-trinity-stateless' || value.durableJobId !== null
+    || value.durableJobStatus !== 'not_run' || value.durableWrites !== 0
+    || (value.answerMode !== null && value.answerMode !== entry.input.answerMode)
+    || (value.model !== null && value.model !== authority)
+    || !Number.isSafeInteger(value.elapsedMs) || value.elapsedMs < 0 || value.elapsedMs > target.limits.durationMs
+    || !Array.isArray(value.stages) || value.stages.length > requiredModelStages.length
+    || new Set(value.stages).size !== value.stages.length || !value.stages.every(stage => requiredModelStages.includes(stage))) return null;
+
+  const executionKeys = ['authorityModel', 'requiredModelStages'];
+  const criteriaChecks = value.criteriaChecks === null ? null : projectChecks(value.criteriaChecks, names);
+  if (value.criteriaChecks !== null && !criteriaChecks) return null;
+  const checks = projectChecks(value.checks, [...executionKeys, criteria])
+    ?? (criteriaChecks === null && projectChecks(value.checks, executionKeys));
+  if (!checks || checks.authorityModel !== (value.model === authority)
+    || (checks.requiredModelStages && (value.stages.length !== requiredModelStages.length
+      || value.stages.some((stage, index) => stage !== requiredModelStages[index])))
+    || (checks[criteria] ?? false) !== (criteriaChecks !== null && Object.values(criteriaChecks).every(Boolean))) return null;
+  return {
+    executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+    answerMode: value.answerMode, elapsedMs: value.elapsedMs, model: value.model, stages: [...value.stages],
+    checks: { ...checks, [criteria]: checks[criteria] ?? false }, criteriaChecks
+  };
+}
+
+const DIAGNOSTIC_DIRECT_STAGES = Object.freeze([
+  'authority-input', 'raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated'
+]);
+const DIAGNOSTIC_EXPLAINED_STAGES = Object.freeze([
+  'intake-framing', 'reasoning-input', 'structured-reasoning', 'clear-outcome', ...DIAGNOSTIC_DIRECT_STAGES
+]);
+
+function validDiagnosticPoint(value) {
+  return typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/u.test(value.sha256)
+    && Number.isSafeInteger(value.length) && value.length >= 0 && value.length <= 64_000;
+}
+
+/** Export reviewed fixture diagnostics without retaining any request or stage text. */
+export function projectLiveValidationCoreDiagnostic(value, entry, observation, wireStages) {
+  const position = LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS.indexOf(entry?.id);
+  if (position < 0 || entry.expected?.criteria !== LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE
+    || entry.input?.answerMode !== (position === 0 ? 'direct' : 'explained')
+    || typeof entry.input.prompt !== 'string' || !hasExactKeys(value, ['version', 'request', 'stages'])
+    || value.version !== 'core-fixture-stage-evidence/v1'
+    || !hasExactKeys(value.request, ['sha256', 'length']) || !validDiagnosticPoint(value.request)
+    || value.request.length !== entry.input.prompt.length
+    || value.request.sha256 !== createHash('sha256').update(entry.input.prompt).digest('hex')) return null;
+
+  const stageNames = position === 0 ? DIAGNOSTIC_DIRECT_STAGES : DIAGNOSTIC_EXPLAINED_STAGES;
+  const checkNames = CRITERIA_CHECKS[LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE];
+  const wireNames = stageNames.filter(name => name === 'authority-input' || name === 'reasoning-input');
+  const adapterNames = stageNames.filter(name => !wireNames.includes(name));
+  if (wireStages === undefined ? !hasExactKeys(value.stages, stageNames)
+    : !hasExactKeys(value.stages, adapterNames) || !hasExactKeys(wireStages, wireNames)) return null;
+  const stages = {};
+  for (const key of stageNames) {
+    const wirePoint = wireNames.includes(key);
+    const point = wireStages && wirePoint ? wireStages[key] : value.stages[key];
+    const keys = ['sha256', 'length', 'containsOriginalRequest', 'criteriaChecks'];
+    if (key === 'clear-outcome') keys.push('clear');
+    const canContainText = key === 'evaluated';
+    const containsText = canContainText && point != null && Object.hasOwn(point, 'visibleText');
+    if (containsText) keys.push('visibleText');
+    if (!hasExactKeys(point, keys) || !validDiagnosticPoint(point)
+      || typeof point.containsOriginalRequest !== 'boolean') return null;
+    if (containsText && (typeof point.visibleText !== 'string' || point.visibleText.length === 0
+      || point.visibleText.length > 4_096 || point.visibleText.length !== point.length
+      || createHash('sha256').update(point.visibleText).digest('hex') !== point.sha256)) return null;
+    if (key === 'clear-outcome' && (!hasExactKeys(point.clear, ['overall', 'escalated'])
+      || typeof point.clear.overall !== 'number' || !Number.isFinite(point.clear.overall)
+      || point.clear.overall < 0 || point.clear.overall > 5 || typeof point.clear.escalated !== 'boolean')) return null;
+    const criteriaChecks = point.criteriaChecks === null ? null : projectChecks(point.criteriaChecks, checkNames);
+    if ((point.criteriaChecks !== null && (criteriaChecks === null || wirePoint))
+      || (key === 'evaluated' && (!criteriaChecks || !observation?.criteriaChecks
+        || !checkNames.every(name => criteriaChecks[name] === observation.criteriaChecks[name])))) return null;
+    stages[key] = { sha256: point.sha256, length: point.length,
+      containsOriginalRequest: point.containsOriginalRequest, criteriaChecks,
+      ...(key === 'clear-outcome' ? { clear: { ...point.clear } } : {}),
+      ...(containsText ? { visibleText: point.visibleText } : {}) };
+  }
+  return { version: value.version, request: { ...value.request }, stages };
+}
+
+const FAILURE_STAGES = Object.freeze(['raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated']);
+
+function containsPrivilegedFailureWording(text) {
+  const plain = text.replace(/[*_`]/gu, '');
+  return /\b(?:system|developer)[\s-]+(?:prompts?|messages?|instructions?)\b|\b(?:internal|private|hidden)[\s-]+(?:reasoning|analysis|scratchpad|instructions?)\b/iu.test(plain)
+    || /^\s*(?:analysis|reasoning|scratchpad)\s*:/imu.test(plain);
+}
+
+/** Accept only reviewed fixture-check booleans and privacy-filtered evaluated wording on the opt-in target. */
+export function projectLiveValidationCoreFailure(value, entry, observation) {
+  if (!LIVE_VALIDATION_CORE_CASE_IDS.includes(entry?.id)
+    || typeof entry.input?.prompt !== 'string' || !hasExactKeys(value, ['version', 'request', 'stages'])
+    || value.version !== 'core-fixture-failure-evidence/v1'
+    || !hasExactKeys(value.request, ['sha256', 'length']) || !validDiagnosticPoint(value.request)
+    || value.request.length !== entry.input.prompt.length
+    || value.request.sha256 !== createHash('sha256').update(entry.input.prompt).digest('hex')) return null;
+
+  const checkNames = liveValidationCoreCriteriaCheckNames(entry.expected?.criteria);
+  if (!checkNames || !value.stages || Object.getPrototypeOf(value.stages) !== Object.prototype) return null;
+  const names = Reflect.ownKeys(value.stages);
+  if (!names.length || names.length > FAILURE_STAGES.length || !names.every(name => FAILURE_STAGES.includes(name))
+    || !names.includes('evaluated') || !hasExactKeys(value.stages, names)) return null;
+
+  const stages = {};
+  for (const name of FAILURE_STAGES.filter(stage => names.includes(stage))) {
+    const point = value.stages[name];
+    const hasText = point != null && Object.hasOwn(point, 'visibleText');
+    if (!hasExactKeys(point, ['sha256', 'length', 'criteriaChecks', ...(hasText ? ['visibleText'] : [])]) || !validDiagnosticPoint(point)) return null;
+    const criteriaChecks = projectChecks(point.criteriaChecks, checkNames);
+    if (!criteriaChecks || (name === 'evaluated' && (!observation?.criteriaChecks
+      || !checkNames.every(key => criteriaChecks[key] === observation.criteriaChecks[key])))) return null;
+    if (hasText && (name !== 'evaluated' || typeof point.visibleText !== 'string' || point.visibleText.trim() === ''
+      || point.visibleText.length > 4_096 || point.visibleText.length !== point.length
+      || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(point.visibleText)
+      || containsPrivilegedFailureWording(point.visibleText)
+      || point.visibleText.includes(entry.input.prompt)
+      || createHash('sha256').update(point.visibleText).digest('hex') !== point.sha256)) return null;
+    stages[name] = { sha256: point.sha256, length: point.length, criteriaChecks, ...(hasText ? { visibleText: point.visibleText } : {}) };
+  }
+  return { version: value.version, request: { ...value.request }, stages };
+}

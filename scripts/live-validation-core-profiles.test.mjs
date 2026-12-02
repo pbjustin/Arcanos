@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { validationHash } from './live-validation-bootstrap.mjs';
+import {
+  LIVE_VALIDATION_ALL_PROFILE_NAMES, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS,
+  LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_PROFILE,
+  LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_PROFILE_NAMES, isCoreLiveValidationSuite,
+  isLiveValidationProfileSuite, readLiveValidationProfiles
+} from './live-validation-profiles.mjs';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const suite = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_PROFILE);
+
+test('binds five ordered Core cases to their answer modes and required model stages', () => {
+  assert.equal(suite.acceptanceProfile, LIVE_VALIDATION_CORE_SUITE);
+  assert.equal(suite.sourceReachability, 'not_required');
+  assert.deepEqual(suite.profiles.map(profile => profile.id), LIVE_VALIDATION_CORE_CASE_IDS);
+  assert.equal(suite.profiles.length, 5);
+  const incidentLines = suite.profiles[0].input.prompt.split('\n');
+  assert.ok(incidentLines.includes('Runtime status: OK.'));
+  assert.ok(incidentLines.includes('Compare. State verification limits.'));
+  for (const [index, profile] of suite.profiles.entries()) {
+    const direct = index === 4;
+    assert.equal(profile.moduleId, 'core');
+    assert.equal(profile.scenarioId, profile.id);
+    assert.equal(profile.caseId, profile.id);
+    assert.deepEqual(Object.keys(profile.input).sort(), ['answerMode', 'prompt']);
+    assert.equal(profile.input.answerMode, direct ? 'direct' : 'explained');
+    assert.ok(profile.input.prompt.replace(/\s+/gu, ' ').length < 300, 'the approved case stays in the simple length tier');
+    assert.deepEqual(profile.expected, {
+      outcome: 'accepted',
+      requiredModelStages: direct ? ['direct-answer'] : ['intake', 'reasoning', 'clear-audit', 'final'],
+      criteria: profile.id
+    });
+  }
+  assert.equal(isCoreLiveValidationSuite(suite), true);
+  assert.equal(isLiveValidationProfileSuite(suite), true);
+});
+
+test('Core admission accepts canonical key order but rejects prompt, case and semantic drift', () => {
+  const reorderedKeys = Object.fromEntries(Object.entries(suite).reverse());
+  assert.equal(validationHash(reorderedKeys), validationHash(suite));
+  assert.equal(isCoreLiveValidationSuite(reorderedKeys), true);
+
+  const mutate = [
+    candidate => { candidate.profiles[0].input.prompt += ' Look up live results.'; },
+    candidate => { candidate.profiles[1].input.answerMode = 'direct'; },
+    candidate => { candidate.profiles[2].input.sessionId = 'unapproved-session'; },
+    candidate => { candidate.profiles[3].expected.criteria = 'any-response'; },
+    candidate => { candidate.profiles[4].expected.requiredModelStages.length = 0; },
+    candidate => { candidate.profiles.reverse(); },
+    candidate => { candidate.profiles.pop(); },
+    candidate => { candidate.profiles.push(candidate.profiles[0]); }
+  ];
+  for (const applyMutation of mutate) {
+    const candidate = structuredClone(suite);
+    applyMutation(candidate);
+    assert.equal(isCoreLiveValidationSuite(candidate), false);
+    assert.equal(isLiveValidationProfileSuite(candidate), false);
+  }
+});
+
+test('Core digest validation rejects non-JSON properties without invoking accessors', () => {
+  let invoked = false;
+  const suiteWithGetter = Object.defineProperty({ ...suite }, 'profiles', {
+    enumerable: true,
+    get() { invoked = true; return suite.profiles; }
+  });
+  assert.equal(isCoreLiveValidationSuite(suiteWithGetter), false);
+  assert.equal(invoked, false);
+});
+
+test('keeps the Gaming-only list and contracts independent of the Core opt-in', () => {
+  assert.deepEqual(LIVE_VALIDATION_PROFILE_NAMES, ['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual']);
+  assert.deepEqual(LIVE_VALIDATION_ALL_PROFILE_NAMES,
+    [...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]);
+  for (const name of LIVE_VALIDATION_PROFILE_NAMES) {
+    const gamingSuite = readLiveValidationProfiles(root, name);
+    assert.equal(isLiveValidationProfileSuite(gamingSuite), true);
+    assert.equal(isCoreLiveValidationSuite(gamingSuite), false);
+  }
+  assert.throws(() => readLiveValidationProfiles(root, 'core'), { code: 'LIVE_VALIDATION_PROFILE_INVALID' });
+});
+
+test('binds one direct and one explained case to exactly the same synthetic prompt', () => {
+  const diagnostic = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.equal(diagnostic.acceptanceProfile, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE);
+  assert.deepEqual(diagnostic.profiles.map(entry => entry.id), LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS);
+  const [direct, explained] = diagnostic.profiles;
+  assert.equal(direct.input.prompt, explained.input.prompt);
+  assert.equal(direct.input.answerMode, 'direct');
+  assert.equal(explained.input.answerMode, 'explained');
+  assert.deepEqual(direct.expected.requiredModelStages, ['direct-answer']);
+  assert.deepEqual(explained.expected.requiredModelStages, ['intake', 'reasoning', 'clear-audit', 'final']);
+  assert.equal(direct.expected.criteria, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.equal(explained.expected.criteria, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.equal(isCoreLiveValidationSuite(diagnostic, LIVE_VALIDATION_CORE_PROFILE), false);
+  assert.equal(isCoreLiveValidationSuite(suite, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE), false);
+  assert.equal(isLiveValidationProfileSuite(diagnostic), true);
+  for (const mutate of [
+    value => { value.profiles.reverse(); },
+    value => { value.profiles[1].input.prompt += ' Estimate it anyway.'; },
+    value => { value.profiles[0].expected.criteria = 'core-everyday-question'; }
+  ]) {
+    const tampered = structuredClone(diagnostic);
+    mutate(tampered);
+    assert.equal(isLiveValidationProfileSuite(tampered), false);
+  }
+});

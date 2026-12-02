@@ -1,0 +1,104 @@
+{
+  "version": 2,
+  "acceptanceProfile": "core-context-preservation-v1",
+  "sourceReachability": "not_required",
+  "profiles": [
+    {
+      "id": "core-authority-incident",
+      "scenarioId": "core-authority-incident",
+      "caseId": "core-authority-incident",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Reported USD: GPT-4.1 fine-tuned 5/8 $0.008235; profiled Sol 8/8 $0.011820; profiled Luna 8/8 $0.000622.\nRepaired local 8/8 behavior, 18/18 JSON.\nPast:\nRuntime status: OK.\n8 healthy workers.\n0 pending/running/stalled.\n283 completed jobs.\n6 retained failed jobs.\nCompare. State verification limits.",
+        "answerMode": "explained"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "clear-audit",
+          "final"
+        ],
+        "criteria": "core-authority-incident"
+      }
+    },
+    {
+      "id": "core-named-candidates",
+      "scenarioId": "core-named-candidates",
+      "caseId": "core-named-candidates",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Compare Aspen (5/8, USD 0.0137), Birch (7/8, USD 0.0121) and Cedar (7/8, USD 0.0049). State each result, then identify the highest scoring candidates and the lowest cost among them. Use USD and two bullets.",
+        "answerMode": "explained"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "clear-audit",
+          "final"
+        ],
+        "criteria": "core-named-candidates"
+      }
+    },
+    {
+      "id": "core-missing-information",
+      "scenarioId": "core-missing-information",
+      "caseId": "core-missing-information",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Use only this report: Cedar passed 7 of 8 checks. Explain the result and state the rollback duration only if the report establishes it. If the duration is missing, say so without guessing.",
+        "answerMode": "explained"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "clear-audit",
+          "final"
+        ],
+        "criteria": "core-missing-information"
+      }
+    },
+    {
+      "id": "core-reported-operations",
+      "scenarioId": "core-reported-operations",
+      "caseId": "core-reported-operations",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Summarize the three historical observations below and explain the limit on independent verification.\n- Runtime status: OK.\n- 8 healthy workers.\n- 99 completed jobs.\nUse 'The request states' when repeating an observation.",
+        "answerMode": "explained"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "clear-audit",
+          "final"
+        ],
+        "criteria": "core-reported-operations"
+      }
+    },
+    {
+      "id": "core-everyday-question",
+      "scenarioId": "core-everyday-question",
+      "caseId": "core-everyday-question",
+      "moduleId": "core",
+      "input": {
+        "prompt": "How many days are there in a week?",
+        "answerMode": "direct"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "direct-answer"
+        ],
+        "criteria": "core-everyday-question"
+      }
+    }
+  ]
+}

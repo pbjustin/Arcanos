@@ -1,0 +1,242 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { getRequestAbortSignal } from '@arcanos/runtime';
+import { TRINITY_DIRECT_ANSWER_STAGE } from './core/logic/trinityDirectAnswerMode.js';
+import type { TrinityCoreFixtureStage, TrinityResult } from './core/logic/trinityTypes.js';
+import { runWithSessionContext } from './platform/runtime/sessionContext.js';
+import type { RunArcanosCoreQueryParams } from './services/arcanos-core.js';
+import { sanitizeCoreText } from './services/chatgptCorePrivacy.js';
+import { MidLayerTranslator } from './services/midLayerTranslator.js';
+import { CORE_GPT_ID, CORE_GPT_JOB_PATH, CORE_GPT_JOB_REASON } from './shared/chatgpt/coreJob.js';
+import { isCoreMcpInput } from './shared/chatgpt/coreMcpContract.js';
+import {
+  criteriaEvaluators, isCriteria, MAX_ANSWER_CHARS,
+  type LiveValidationCoreCriteria, type LiveValidationCoreCriteriaChecks
+} from './liveValidationCoreVerifier.js';
+
+export { evaluateLiveValidationCoreCriteria } from './liveValidationCoreVerifier.js';
+
+const CONTROL_BYTE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const AUTHORITY_MODEL = /^ft:[a-zA-Z0-9._:-]{1,252}$/u;
+const MAX_DIAGNOSTIC_VISIBLE_CHARS = 4096;
+const EXPLAINED_STAGES = ['intake', 'reasoning', 'clear-audit', 'final'] as const;
+const DIRECT_STAGES = ['direct-answer'] as const;
+type CoreModelStage = typeof EXPLAINED_STAGES[number] | typeof DIRECT_STAGES[number];
+
+export interface LiveValidationCoreInput {
+  prompt: string;
+  answerMode: 'direct' | 'explained';
+}
+
+export interface LiveValidationCoreExpected {
+  outcome: 'accepted';
+  requiredModelStages: readonly CoreModelStage[];
+  criteria: LiveValidationCoreCriteria;
+}
+
+export type LiveValidationCoreExecutor = (
+  params: Omit<RunArcanosCoreQueryParams, 'client'>
+) => Promise<TrinityResult>;
+
+interface LiveValidationCoreObservation {
+  executionPath: 'core-trinity-stateless';
+  durableJobId: null;
+  durableJobStatus: 'not_run';
+  durableWrites: 0;
+  answerMode: LiveValidationCoreInput['answerMode'] | null;
+  elapsedMs: number;
+  model: string | null;
+  stages: CoreModelStage[];
+  checks: Record<string, boolean>;
+  criteriaChecks: LiveValidationCoreCriteriaChecks | null;
+}
+
+interface CoreFixtureStageEvidence {
+  sha256: string;
+  length: number;
+  containsOriginalRequest: boolean;
+  criteriaChecks: ReturnType<typeof criteriaEvaluators['core-context-diagnostic']> | null;
+  clear?: { overall: number; escalated: boolean };
+  visibleText?: string;
+}
+
+type CoreFixtureFailureStage = Extract<TrinityCoreFixtureStage,
+  'raw-authority' | 'translated' | 'honesty-filtered' | 'enforced'> | 'evaluated';
+
+type CoreFixtureFailure = {
+  version: 'core-fixture-failure-evidence/v1';
+  request: Pick<CoreFixtureStageEvidence, 'sha256' | 'length'>;
+  stages: Partial<Record<CoreFixtureFailureStage, Pick<CoreFixtureStageEvidence, 'sha256' | 'length' | 'visibleText'>
+    & { criteriaChecks: LiveValidationCoreCriteriaChecks }>>;
+};
+
+function containsPrivilegedFailureWording(text: string): boolean {
+  const plain = text.replace(/[*_`]/gu, '');
+  return /\b(?:system|developer)[\s-]+(?:prompts?|messages?|instructions?)\b|\b(?:internal|private|hidden)[\s-]+(?:reasoning|analysis|scratchpad|instructions?)\b/iu.test(plain)
+    || /^\s*(?:analysis|reasoning|scratchpad)\s*:/imu.test(plain);
+}
+
+function isFailureStage(stage: string): stage is CoreFixtureFailureStage {
+  return ['raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated'].includes(stage);
+}
+
+type CoreFixtureDiagnostic = {
+  version: 'core-fixture-stage-evidence/v1';
+  request: Pick<CoreFixtureStageEvidence, 'sha256' | 'length'>;
+  stages: Partial<Record<TrinityCoreFixtureStage | 'clear-outcome' | 'evaluated', CoreFixtureStageEvidence>>;
+};
+
+function digestText(text: string) {
+  return { sha256: createHash('sha256').update(text).digest('hex'), length: text.length };
+}
+
+type LiveValidationCoreResult = ({
+  accepted: true;
+  observation: LiveValidationCoreObservation;
+  privateAnswer?: string;
+} | {
+  accepted: false;
+  observation: LiveValidationCoreObservation;
+  failureCode: 'CORE_VALIDATION_INPUT_INVALID' | 'CORE_VALIDATION_EXECUTION_FAILED'
+    | 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' | 'CORE_VALIDATION_CRITERIA_FAILED';
+}) & { diagnosticEvidence?: CoreFixtureDiagnostic; failureEvidence?: CoreFixtureFailure };
+
+function isExpected(value: unknown, input: LiveValidationCoreInput, diagnostic: boolean): value is LiveValidationCoreExpected {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const expected = value as Partial<LiveValidationCoreExpected>;
+  if (expected.outcome !== 'accepted' || !isCriteria(expected.criteria)) return false;
+  if (diagnostic !== (expected.criteria === 'core-context-diagnostic')) return false;
+  const mode = diagnostic ? input.answerMode : expected.criteria === 'core-everyday-question' ? 'direct' : 'explained';
+  const required = mode === 'direct' ? DIRECT_STAGES : EXPLAINED_STAGES;
+  return input.answerMode === mode && Array.isArray(expected.requiredModelStages)
+    && expected.requiredModelStages.length === required.length
+    && required.every((stage, index) => expected.requiredModelStages?.[index] === stage);
+}
+
+function readModelStages(result: TrinityResult): CoreModelStage[] {
+  return (result.routingStages ?? []).flatMap<CoreModelStage>(stage => {
+    if (stage.startsWith('ARCANOS-INTAKE:')) return ['intake'];
+    if (stage === 'GPT5-REASONING') return result.clearAudit ? ['reasoning', 'clear-audit'] : ['reasoning'];
+    if (stage === 'ARCANOS-FINAL') return ['final'];
+    return stage === TRINITY_DIRECT_ANSWER_STAGE ? ['direct-answer'] : [];
+  });
+}
+
+/** Execute the real Core writing pipeline in the existing stateless, guarded validation runtime. */
+export function createLiveValidationCoreAdapter(
+  runCore: LiveValidationCoreExecutor,
+  { authorityModel, now = Date.now }: { authorityModel: string; now?: () => number }
+) {
+  if (!AUTHORITY_MODEL.test(authorityModel)) throw new TypeError('Invalid Core validation authority model.');
+  // The common privacy filter takes the purpose-specific storage key. No storage
+  // key is available in this runtime. This is a volatile redaction-only marker.
+  const redactionMarker = randomBytes(32);
+  const validateInput = (value: unknown): { ok: true; input: LiveValidationCoreInput } | { ok: false } => {
+    if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return { ok: false };
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (Reflect.ownKeys(descriptors).length !== 2
+      || !descriptors.prompt?.enumerable || !descriptors.answerMode?.enumerable
+      || !Object.hasOwn(descriptors.prompt, 'value') || !Object.hasOwn(descriptors.answerMode, 'value')) return { ok: false };
+    const { prompt: suppliedPrompt, answerMode } = value as Partial<LiveValidationCoreInput>;
+    if (!isCoreMcpInput('coreAsk', { prompt: suppliedPrompt, answerMode, idempotencyKey: 'live-validation-input' })
+      || (answerMode !== 'explained' && answerMode !== 'direct') || typeof suppliedPrompt !== 'string') return { ok: false };
+    const prompt = suppliedPrompt.trim();
+    return CONTROL_BYTE.test(prompt) || sanitizeCoreText(prompt, redactionMarker) !== prompt
+      ? { ok: false } : { ok: true, input: { prompt, answerMode } };
+  };
+  return {
+    validateInput,
+    async execute(value: unknown, expected: unknown, { diagnostic = false, captureCoreFailures = false } = {}): Promise<LiveValidationCoreResult> {
+      const startedAt = now();
+      const parsed = validateInput(value);
+      const observation: LiveValidationCoreObservation = {
+        executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+        answerMode: parsed.ok ? parsed.input.answerMode : null, elapsedMs: 0, model: null, stages: [],
+        checks: { authorityModel: false, requiredModelStages: false }, criteriaChecks: null
+      };
+      const fail = (failureCode: Extract<LiveValidationCoreResult, { accepted: false }>['failureCode']): LiveValidationCoreResult => ({
+        accepted: false, failureCode, observation: { ...observation, elapsedMs: Math.max(0, Math.floor(now() - startedAt)) }
+      });
+      if (!parsed.ok || (diagnostic && captureCoreFailures) || !isExpected(expected, parsed.input, diagnostic)) {
+        return fail('CORE_VALIDATION_INPUT_INVALID');
+      }
+      const { prompt, answerMode } = parsed.input;
+      const diagnosticEvidence: CoreFixtureDiagnostic | undefined = diagnostic
+        ? { version: 'core-fixture-stage-evidence/v1', request: digestText(prompt), stages: {} }
+        : undefined;
+      const failureEvidence: CoreFixtureFailure | undefined = captureCoreFailures
+        ? { version: 'core-fixture-failure-evidence/v1', request: digestText(prompt), stages: {} }
+        : undefined;
+      const observe = (stage: TrinityCoreFixtureStage | 'clear-outcome' | 'evaluated', text: string,
+        clear?: CoreFixtureStageEvidence['clear']) => {
+        if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage))) || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text)
+          || sanitizeCoreText(text, redactionMarker) !== text) return;
+        // Verbatim wording is eligible only for the evaluated return value. Earlier
+        // output checkpoints do not carry wording, including after a guard throw.
+        const visibleTextAllowed = stage === 'evaluated'
+          && text.trim() !== '' && text.length <= MAX_DIAGNOSTIC_VISIBLE_CHARS
+          && !/^\s*(?:system|developer)\s+(?:prompt|message)\s*:/imu.test(text)
+          && !MidLayerTranslator.hasCoreSystemArtifacts(text);
+        if (failureEvidence && isFailureStage(stage)) {
+          failureEvidence.stages[stage] = {
+            ...digestText(text), criteriaChecks: criteriaEvaluators[expected.criteria](text),
+            ...(visibleTextAllowed && !text.includes(prompt) && !containsPrivilegedFailureWording(text) ? { visibleText: text } : {})
+          };
+        }
+        if (!diagnosticEvidence) return;
+        diagnosticEvidence.stages[stage] = {
+          ...digestText(text), containsOriginalRequest: text.includes(prompt),
+          criteriaChecks: clear ? null : criteriaEvaluators['core-context-diagnostic'](text),
+          ...(clear ? { clear } : {}),
+          ...(visibleTextAllowed ? { visibleText: text } : {})
+        };
+      };
+      observation.checks[expected.criteria] = false;
+      const signal = getRequestAbortSignal();
+      let result: TrinityResult;
+      try {
+        signal?.throwIfAborted();
+        result = await runWithSessionContext(undefined, () => runCore({
+          gptId: CORE_GPT_ID, moduleId: 'ARCANOS:CORE', requestedAction: 'query', requestId: randomUUID(),
+          prompt, sourceEndpoint: CORE_GPT_JOB_PATH,
+          executionModeOverride: 'background', executionModeReason: CORE_GPT_JOB_REASON, allowTimeoutFallback: false,
+          runOptions: {
+            answerMode, preserveOriginalRequestContext: true, disableMemoryAccess: true,
+            disableOptionalSideEffects: true, redactAuditContent: true,
+            ...(diagnosticEvidence || failureEvidence ? { observeCoreFixtureStage: observe } : {})
+          }
+        }));
+        signal?.throwIfAborted();
+      } catch {
+        return fail('CORE_VALIDATION_EXECUTION_FAILED');
+      }
+      observation.model = result.activeModel === authorityModel ? authorityModel : null;
+      observation.stages = readModelStages(result);
+      observation.checks.authorityModel = observation.model !== null;
+      observation.checks.requiredModelStages = !result.routingStages?.includes('GPT5-REFLECTION')
+        && observation.stages.length === expected.requiredModelStages.length
+        && observation.stages.every((stage, index) => stage === expected.requiredModelStages[index]);
+      const answer = result.result.trim();
+      if (result.timeoutKind || result.dryRun || result.fallbackFlag || result.fallbackSummary.finalFallbackUsed
+        || !answer || answer.length > MAX_ANSWER_CHARS || sanitizeCoreText(answer, redactionMarker) !== answer) {
+        return fail('CORE_VALIDATION_UNACCEPTABLE_OUTPUT');
+      }
+      observation.criteriaChecks = criteriaEvaluators[expected.criteria](answer);
+      observation.checks[expected.criteria] = Object.values(observation.criteriaChecks).every(Boolean);
+      if (diagnosticEvidence && result.clearAudit) {
+        observe('clear-outcome', JSON.stringify(result.clearAudit), {
+          overall: result.clearAudit.overall, escalated: result.tierInfo?.escalated === true
+        });
+      }
+      observe('evaluated', answer);
+      const approvedEvidence = diagnosticEvidence && observation.checks.authorityModel
+        && observation.checks.requiredModelStages ? { diagnosticEvidence } : {};
+      if (!Object.values(observation.checks).every(Boolean)) {
+        const captured = failureEvidence?.stages.evaluated && observation.checks.authorityModel
+          && observation.checks.requiredModelStages ? { failureEvidence } : {};
+        return { ...fail('CORE_VALIDATION_CRITERIA_FAILED'), ...approvedEvidence, ...captured };
+      }
+      observation.elapsedMs = Math.max(0, Math.floor(now() - startedAt));
+      return { accepted: true, observation, ...(diagnostic ? {} : { privateAnswer: answer }), ...approvedEvidence };
+    }
+  };
+}

@@ -218,6 +218,7 @@ export async function executeCoreQueuedJob(jobId: string, rawInput: unknown, sig
       executionModeOverride: 'background', executionModeReason: CORE_GPT_JOB_REASON, allowTimeoutFallback: false,
       runOptions: {
         answerMode: query.answerMode,
+        preserveOriginalRequestContext: true,
         disableMemoryAccess: true,
         disableOptionalSideEffects: true,
         redactAuditContent: true,

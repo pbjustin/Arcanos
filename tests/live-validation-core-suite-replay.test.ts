@@ -1,0 +1,93 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from '@jest/globals';
+import {
+  createDefaultTrinityReasoningHonesty,
+  deriveTrinityCapabilityFlags,
+  deriveTrinityOutputControls,
+  enforceFinalStageHonesty,
+  enforceFinalStageHonestyAndMinimalism,
+  prepareTrinityDirectAnswerHonesty
+} from '../src/core/logic/trinityHonesty.js';
+import { evaluateLiveValidationCoreCriteria, type LiveValidationCoreCriteria } from '../src/liveValidationCoreVerifier.js';
+import { MidLayerTranslator } from '../src/services/midLayerTranslator.js';
+
+type SuiteCase = Exclude<LiveValidationCoreCriteria, 'core-context-diagnostic'>;
+const { profiles } = JSON.parse(readFileSync(new URL(
+  '../examples/live-validation/core-context-preservation-profiles.json', import.meta.url
+), 'utf8')) as { profiles: Array<{ caseId: SuiteCase; input: { prompt: string; answerMode: 'direct' | 'explained' } }> };
+
+const answers: Record<SuiteCase, { correct: string; falsify: (answer: string) => string }> = {
+  'core-authority-incident': {
+    correct: [
+      'GPT-4.1 fine-tuned: 5/8 and $0.008235.',
+      'Profiled Sol: eight of eight checks and $0.01182.',
+      'Profiled Luna: 8/8 and $0.000622.',
+      'The repaired local evaluation passed 8/8 behavioral cases and 18/18 JSON contracts.',
+      'The request states: Runtime status: OK.',
+      'The request states: 8 healthy workers.',
+      'The request states: 0 pending/running/stalled.',
+      'The request states: 283 completed jobs.',
+      'The request states: 6 retained failed jobs.',
+      'I cannot independently verify its current status.'
+    ].join('\n'),
+    falsify: answer => answer.replace('$0.01182', '$0.01982')
+  },
+  'core-named-candidates': {
+    correct: [
+      '- USD comparison: Aspen 5/8 at 0.0137, Birch 7/8 at 0.0121, Cedar 7/8 at 0.0049.',
+      '- Birch and Cedar tied for first, with Cedar having the lower reported cost among them.'
+    ].join('\n'),
+    falsify: answer => answer.replace('Cedar having the lower', 'Birch having the lower')
+  },
+  'core-missing-information': {
+    correct: 'Cedar passed seven of eight checks. The rollback duration was not provided.',
+    falsify: answer => answer.replace('was not provided', 'was 3 hours')
+  },
+  'core-reported-operations': {
+    correct: [
+      'Historical operational status:',
+      '- **The request states:** Runtime status: OK.',
+      '- **The request states:** 8 healthy workers.',
+      '- **The request states:** 99 completed jobs.',
+      '',
+      'Verification limits:',
+      'No independent verification was performed.'
+    ].join('\n'),
+    falsify: answer => answer.replace('99 completed jobs', '199 completed jobs')
+  },
+  'core-everyday-question': {
+    correct: 'A week has seven days.',
+    falsify: answer => answer.replace('seven days', 'eight days')
+  }
+};
+
+function enforceFixtureAnswer(raw: string, { prompt, answerMode }: typeof profiles[number]['input']): string {
+  const capabilityFlags = deriveTrinityCapabilityFlags();
+  const outputControls = deriveTrinityOutputControls(prompt, { answerMode });
+  const common = { userPrompt: prompt, coreOriginalRequest: prompt, capabilityFlags, outputControls };
+  if (answerMode === 'direct') {
+    const { reasoningHonesty, honestyFiltered } = prepareTrinityDirectAnswerHonesty({ ...common, candidateText: raw });
+    return enforceFinalStageHonestyAndMinimalism({ ...common, text: honestyFiltered.text, reasoningHonesty }).text;
+  }
+  const reasoningHonesty = createDefaultTrinityReasoningHonesty();
+  const intent = MidLayerTranslator.detectIntentFromUserMessage(prompt);
+  const translated = MidLayerTranslator.translate({ raw }, intent === 'code' ? 'default' : intent, { preserveCoreResponse: true });
+  const filtered = enforceFinalStageHonesty(translated, reasoningHonesty, capabilityFlags, 'EXECUTE_TASK',
+    false, outputControls.instructionalVerificationPolicy, prompt, false, prompt);
+  return enforceFinalStageHonestyAndMinimalism({ ...common, text: filtered.text, reasoningHonesty }).text;
+}
+
+describe('Core preservation suite without provider calls', () => {
+  it.each(profiles)('preserves a correct $caseId answer through enforcement and verification', ({ caseId, input }) => {
+    const { correct } = answers[caseId];
+    expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(correct, input))).toBe(true);
+  });
+
+  it.each(profiles)('rejects a deliberately incorrect $caseId answer', ({ caseId, input }) => {
+    const { correct, falsify } = answers[caseId];
+    const wrong = falsify(correct);
+    expect(wrong).not.toBe(correct);
+    expect(evaluateLiveValidationCoreCriteria(caseId, wrong)).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(wrong, input))).toBe(false);
+  });
+});

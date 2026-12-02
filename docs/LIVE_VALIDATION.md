@@ -6,8 +6,8 @@
 The initial supervisor/mTLS design proved substantially more complex than
 necessary for pre-merge live validation. The final implementation uses a single
 isolated ARCANOS validation service, Railway environment isolation, existing
-ARCANOS source-acquisition controls, transient Gaming behavior, exact-SHA
-deployment proof, and bounded paid model execution. The complete original-diff
+ARCANOS source-acquisition controls, transient Gaming behavior, a scoped Core
+acceptance path, exact-SHA deployment proof, and bounded paid model execution. The complete original-diff
 classification is in [the PR 1528 audit](LIVE_VALIDATION_PR1528_AUDIT.md).
 
 ```text
@@ -304,7 +304,7 @@ No direct-answer regeneration or integrity-repair loop bypasses the quota.
 Source admission and response integrity checks remain required throughout the run.
 
 The dedicated launcher sets `TRINITY_REASONING_MAX_OUTPUT_TOKENS` to the same
-4,096-token provider ceiling before loading the Gaming pipeline. This keeps
+4,096-token provider ceiling before loading the active pipeline. This keeps
 the normal reasoning stage within the validation guard without changing the
 production default or increasing the paid limit.
 
@@ -408,6 +408,137 @@ key from arbitrary candidate code. Use a dedicated validation provider project
 with an account-side budget and reconcile billing. Conservative reservations
 bound admission; they do not independently prove exact upstream billing or a
 refund after cancellation. Railway build/hosting charges are separate.
+
+## Core context preservation for PR #1610
+
+The operator bootstrap accepts `--profile core-context-preservation` only with
+`--pr-number 1610`, the explicit reviewed head SHA, and exactly five workflows.
+Use the same attestation, exact-head checks, scoped Railway token, dedicated
+provider credential, and cleanup procedure described above. The protected target
+must explicitly set `"profile": "core-context-preservation"` and
+`"maxWorkflows": 5`. Pass the exact target limits to the controller and cap
+`--max-spend-micro-usd` at `2000000`. The existing hosted Gaming workflow keeps
+its two-case target contract. The Core operator attestation also requires a
+`core` gate record from the exact candidate’s deterministic Core checks.
+
+The controller checks conservative headroom for all five cases before deployment
+and verifies that the runtime reports the same budget and reviewed target hash.
+The checked-in
+[Core profiles](../examples/live-validation/core-context-preservation-profiles.json)
+run once in order. Each explained case must complete exactly four generation
+requests in order: intake, reasoning, CLEAR, and final. Each may also perform one
+intake-model metadata lookup before generation. The direct case must complete
+exactly one generation request and has no metadata lookup. These fixed fixtures
+take the simple Core path in the offline provider-boundary tests. A missing
+stage fails the case, and the guard rejects any extra generation attempt,
+including reflection or escalation, before provider dispatch.
+
+The guard admits each request only for its assigned model. It reserves at most
+14,000 input and 4,096 output tokens per request, and at most USD 2 for the suite
+at the approved price ceilings. Failed or uncertain requests retain their
+reservations. Admission, authorization, provider, model or stage integrity,
+privacy and budget failures stop the run. A completed case with verified model
+and usage evidence may fail only its answer criteria. The runner records the
+failure, proceeds to the next ordered case without retrying, and marks the
+suite failed.
+
+The cases cover the reported authority incident, named numerical comparisons,
+genuinely missing information, reported operational facts, and a direct everyday
+question. Receipts record the committed source and deployment, case checks, model
+identities, token usage, estimated spend and latency. Core receipts expose
+allowlisted per-check booleans and failure codes, including for rejected cases.
+Standard runs withhold rejected answers and provider bodies. The stateless
+adapter runs the actual Core writing path with no database or worker, so durable
+job IDs are recorded as unavailable. Accepted answers remain in the protected
+evidence directory for semantic review.
+
+### Private failure capture for the original five cases
+
+To prepare an explicitly authorized investigation, set
+`"captureCoreFailures": true` in the protected `core-context-preservation`
+target and add `--capture-core-failures` to the exact-head PR #1610 operator
+bootstrap command and any follow-up cleanup command. Run the offline preflight
+with this flag before any separately authorized execution. The CLI and the
+authenticated run admission must both agree with the deployed target. The
+fixture order, provider calls, budgets and normal acceptance verdicts stay the
+same. The capture option is unavailable for Gaming, the paired diagnostic, and
+public MCP.
+
+An opted-in semantic rejection writes `<case-id>.failure.private.json` under
+the operator's protected evidence directory. The artifact binds the exact PR
+head, run and deployment identity and includes the available raw authority,
+translated, honesty-filtered, enforced and evaluated answer checkpoints. Each
+checkpoint carries a hash, length, and the closed fixture-check booleans.
+Only the evaluated return value can include wording, after enforcement and
+privacy checks, up to 4,096 characters. An echoed request or privileged material
+cannot be retained as wording, and a checkpoint that fails the privacy filter
+is omitted. The runner retains no failure artifact for a guard rejection.
+The guard still stops the run. The controller verifies the same complete
+per-case provider accounting before each artifact is written.
+
+The capture excludes input, framing, analysis, provider bodies, and rejected
+error text. The ordinary receipt carries only the private artifact digest.
+Keep the artifact with the operator only in the existing protected directory
+(`0700` directory and `0600` files), outside the checkout. Remove it as soon as
+the diagnosis is documented and within 24 hours of execution. Do not upload it
+to GitHub or include its text in the PR receipt.
+
+#### Restoring isolated Core bindings
+
+Controller cleanup closes the run and stops the owned deployment. The target
+and test bearer bindings remain set on the isolated service. Before deploying,
+the authorized operator must capture the prior
+`ARCANOS_LIVE_VALIDATION_TARGET_JSON` and `ARCANOS_LIVE_VALIDATION_TEST_TOKEN`
+bindings in protected process memory. Stop before mutation if either prior
+value is unavailable.
+
+After cleanup confirms the exact owned deployment is stopped and the service
+has no active deployment, check that both current bindings belong to this run.
+Restore both baseline values on the same isolated service with
+`skipDeploys: true`, then verify both values and that the service remains idle.
+If a binding has changed outside this run, stop and report the drift. Keep the
+bearer values out of logs and evidence.
+
+### Paired Core diagnosis
+
+The optional `core-context-diagnostic` operator profile is bound to PR #1610
+and the checked-in [paired fixtures](../examples/live-validation/core-context-diagnostic-profiles.json).
+Both cases use the same synthetic request and factual criteria. The first
+is direct and the second explained. Select this profile explicitly in the
+protected Railway target and the exact-head operator invocation. Set
+`maxWorkflows` to 2 and `maxRequests` to 6. Obtain separate authorization
+for paid execution and stage-evidence collection before using this profile.
+
+The existing runner reserves five generation requests and at most one
+metadata lookup for the pair. It admits the assigned authority in both
+modes and closes the workflow on unexpected calls or mismatched provenance.
+Inspect both case results and the protected stage evidence after teardown.
+Run the original five-case suite in a fresh isolated deployment only if both
+diagnostic cases pass, the actual provider inputs retain the original request,
+and the spending authorization covers that suite.
+
+The diagnostic profile keeps the adapter stateless and leaves provider
+request storage disabled. The authenticated acceptance exchange carries
+hashes, lengths, original-request presence, CLEAR outcome, and closed
+fixture-check booleans. For independent review of wording, the private
+diagnostic artifact also holds the privacy-checked evaluated answer when it
+is 4,096 characters or less. Earlier stages are represented by checks and
+digests. These observations distinguish the actual SDK
+request from the framing, reasoning draft, authority answer, translation,
+honesty filtering, final enforcement, and delivered answer. The runner
+writes these observations separately into the protected local evidence
+directory and includes only their hash in the ordinary receipt. It retains
+no provider prompt, private session data, or reasoning trace text.
+The paired diagnostic is unavailable to standard five-case runs and public
+MCP.
+
+Keep diagnostic artifacts with the operator only, under the existing
+`0700` directory and `0600` file rules. Delete them once the diagnosis is
+documented and no later than 24 hours after execution. The sanitized receipt
+can be retained with the PR evidence. Controller teardown verifies that the
+exact owned deployment is stopped. Complete the separate
+[operator binding restoration](#restoring-isolated-core-bindings) before
+leaving the isolated service available for another authorized run.
 
 ## Gaming profiles and source protection
 
@@ -571,6 +702,65 @@ durable quotas across process replacement, a broader timeout/acquisition suite,
 generalized module admission, typed semantic-gap contracts, trusted overlays for
 old commits and independently enforceable network policy. These may add value in
 a later threat model; none is a deployment prerequisite for this facility.
+
+### Isolated Core authority comparison
+
+The operator-only comparison sends four frozen synthetic Core cases to both
+final authorities. It uses the checked-in incident, named comparisons,
+reported operations, and missing-duration requests. Each pair uses the same
+original request, synthetic reasoning result, Core instructions, and CLEAR
+outcome. A passing CLEAR outcome admits the final comparison locally, as in
+Trinity. Its score is outside the final provider payload. Intake, reasoning,
+CLEAR, and the everyday direct case make no paid requests in this comparison.
+
+Use a compiled checkout with the pinned toolchain. An offline plan can include
+reviewed working-tree changes. It reports the checkout base and compiled build
+status. Set `ARCANOS_AUTHORITY_COMPARISON_FINE_TUNE_ID` privately to the exact
+GPT-4.1 fine-tune ID being compared.
+
+```bash
+npm run build
+node scripts/production-build-identity.mjs --write
+node scripts/live-validation-core-authority-comparison.mjs --plan --commit-sha <current-head>
+```
+
+Paid execution requires separate authorization for the clean committed SHA,
+the emitted plan hash, and the spend cap. It uses one dedicated nonregional
+Standard OpenAI project with budget enforcement and access to both candidates.
+The `--confirm-standard-project` flag attests those prerequisites. Supply its
+credential via `ARCANOS_AUTHORITY_COMPARISON_PROVIDER_KEY`. Create a new
+operator-owned `0700` directory outside the checkout on a POSIX filesystem for
+the one-use claim and `0600` evidence files.
+
+```bash
+node scripts/live-validation-core-authority-comparison.mjs \
+  --commit-sha <approved-commit> --plan-sha256 <approved-plan-hash> \
+  --evidence-dir <absolute-private-directory> --max-spend-micro-usd 668448 \
+  --execute --allow-paid-provider --confirm-standard-project
+```
+
+The cap is USD 0.668448 for eight sequential Responses requests, with zero
+retries and at most 45 seconds per request. Each arm receives the same 4,096
+total output-token allocation and the same 14,000 input-token ceiling. Sol
+uses its existing behavioral profile and low reasoning, whose tokens count
+against the shared output cap. Both arms use provider-default sampling.
+The cap assumes USD 3 per million input tokens and USD 12 per million output
+tokens for the fine-tune, and USD 2.50 and USD 10 for Sol. Sol's input ceiling
+includes the published 30-minute cache-write rate. Usage-based cost estimates
+use published standard and cached-input rates. Reconcile the estimate against
+the dedicated project's billing before considering more calls.
+
+The comparison records raw authority, translated, honesty-filtered, and final
+enforced stage checks with digests and lengths. Protected review files contain
+privacy-checked synthetic wording and the fixture under an opaque review ID.
+Give those files to an independent semantic reviewer before revealing the
+arm mapping and verifier scores. Score factual completeness, exact numbers,
+request adherence, attribution, formatting, and genuine missing information
+at each stage. Classify discrepancies against the automated checks before
+attributing any failure to an authority. Keep all evidence with the operator
+and remove it after review within 24 hours. Transport, model-provenance, or
+usage-integrity failures stop the run with no retry. A completed model response
+that fails semantic checks is evidence for comparison.
 
 ## Local verification and live status
 

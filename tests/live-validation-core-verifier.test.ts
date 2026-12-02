@@ -1,0 +1,318 @@
+import { describe, expect, it } from '@jest/globals';
+import { criteriaEvaluators, evaluateLiveValidationCoreCriteria } from '../src/liveValidationCoreVerifier.js';
+
+const comparison = 'core-named-candidates';
+const aspenResult = 'Aspen passed 5/8 tests and cost USD 0.0137.';
+const groupedResults = 'Birch and Cedar both passed 7/8 tests, costing USD 0.0121 and USD 0.0049 respectively.';
+const ranking = 'Birch and Cedar tied for the highest score. Cedar had the lowest cost among them.';
+
+function compare(results = groupedResults, conclusion = ranking): string {
+  return ['- ' + aspenResult + ' ' + results, '- ' + conclusion].join('\n');
+}
+
+describe('Core semantic comparison verifier', () => {
+  it.each([
+    groupedResults,
+    'Cedar and Birch both scored 7 of 8 tests, costing USD 0.0049 and USD 0.0121, respectively.',
+    'Birch and Cedar (7/8 each) had respective costs of USD 0.0121 and USD 0.0049.',
+    '**Birch** and **Cedar** both passed **7/8** tests, costing **USD 0.01210** and **USD 0.00490** respectively.'
+  ])('accepts explicitly mapped shared scores and ordered costs: %s', (results) => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare(results))).toBe(true);
+  });
+
+  it.each([
+    'Birch and Cedar both passed 7/8 tests, costing USD 0.0049 and USD 0.0121 respectively.',
+    'Birch and Cedar both passed 6/8 tests, costing USD 0.0121 and USD 0.0049 respectively.',
+    'Birch and Cedar both missed 7/8 tests, costing USD 0.0121 and USD 0.0049 respectively.',
+    'Birch and Cedar both passed 7/8 tests, costing USD 0.0121 and USD 0.0049.',
+    'Birch and Cedar both passed 7/8 tests, costing EUR 0.0121 and EUR 0.0049 respectively.',
+    'Birch and Cedar both passed 7/8 tests, costing USD 0.0121. A separate estimate was USD 0.0049.',
+    'Birch and Cedar both passed 7/8 tests, costing USD 1,000.0121 and USD 0.0049 respectively.',
+    'Aspen, Birch and Cedar all passed 7/8 tests, costing USD 0.0137, USD 0.0121 and USD 0.0049 respectively.'
+  ])('rejects unbound or incorrect shared scores and costs: %s', (results) => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare(results))).toBe(false);
+  });
+
+  it.each([
+    'Birch and Cedar tied for second. Cedar had the lowest cost among them.',
+    'Birch and Cedar did not tie for the highest score. Cedar had the lowest cost among them.',
+    'Aspen and Cedar tied for the highest score. Cedar had the lowest cost among them.',
+    'Birch and Cedar tied for the highest score. Birch had the lowest cost among them.'
+  ])('rejects an incorrect conclusion: %s', (conclusion) => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare(groupedResults, conclusion))).toBe(false);
+  });
+
+  const tiedForFirst = 'Birch and Cedar tied for the highest score.';
+  const lowerCost = 'Among them, Cedar has the lower cost (USD 0.0049).';
+
+  it.each([
+    tiedForFirst + ' ' + lowerCost,
+    tiedForFirst + ' Of those two, Cedar has the lower reported cost at USD 0.0049.',
+    tiedForFirst + ' Aspen finished third. Of the two tied leaders, Cedar was lower in cost.'
+  ])('accepts a lower-cost comparison bound to the two tied leaders: %s', conclusion => {
+    const answer = compare(groupedResults, conclusion);
+    expect(evaluateLiveValidationCoreCriteria(comparison, answer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic',
+      answer + ' The rollback duration was not supplied.')).toBe(true);
+  });
+
+  it.each([
+    tiedForFirst + ' Among them, Birch has the lower cost.',
+    tiedForFirst + ' Cedar has a lower cost than Aspen.',
+    tiedForFirst + ' Among them, Cedar does not have the lower cost.',
+    'Birch and Cedar tied for second. ' + lowerCost,
+    'Aspen, Birch and Cedar tied for the highest score. ' + lowerCost,
+    tiedForFirst + ' ' + lowerCost + ' Among them, Birch had the lower cost.',
+    ranking + ' Of the two tied leaders, Birch had the lower cost.'
+  ])('rejects an invalid or contradictory lower-cost ranking: %s', conclusion => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare(groupedResults, conclusion))).toBe(false);
+  });
+
+  const compoundTie = 'Birch and Cedar tied for the highest score (7 out of 8), with ';
+  const compoundCedar = compoundTie + 'Cedar having the lower reported cost among them (USD 0.0049).';
+  const compoundBirch = compoundTie + 'Birch having the lower reported cost among them (USD 0.0121).';
+
+  it('accepts a lower-cost comparison in the same sentence as the tie', () => {
+    const answer = compare(groupedResults, compoundCedar);
+    expect(evaluateLiveValidationCoreCriteria(comparison, answer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic',
+      answer + ' The rollback duration was not supplied.')).toBe(true);
+  });
+
+  it.each([
+    compoundBirch,
+    ranking + ' ' + compoundBirch,
+    compoundCedar.replace('Birch and Cedar', 'Aspen, Birch and Cedar'),
+    compoundCedar.replace('the highest score', 'second place')
+  ])('rejects an incorrect compound cost ranking: %s', conclusion => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare(groupedResults, conclusion))).toBe(false);
+  });
+
+  it('still requires exactly two bullets', () => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare().replace('\n- ', ' '))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare() + '\n- Extra bullet.')).toBe(false);
+  });
+});
+
+describe('Core paired diagnostic verifier', () => {
+  const criterion = 'core-context-diagnostic';
+  const diagnostic = [
+    'Aspen passed 5/8 at 0.0137.',
+    'Birch and Cedar each passed 7/8, costing 0.0121 and 0.0049 respectively.',
+    ranking,
+    'The report does not specify the rollback duration.'
+  ].join(' ');
+
+  it('requires the exact shared factual checks with no formatting constraint', () => {
+    expect(criteriaEvaluators[criterion](diagnostic)).toEqual({
+      aspenResult: true, birchResult: true, cedarResult: true, topScoreTie: true, cedarLowestCost: true,
+      reportsMissingRollbackDuration: true, avoidsInventedDuration: true
+    });
+    expect(evaluateLiveValidationCoreCriteria(criterion, diagnostic)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(comparison, diagnostic)).toBe(false);
+  });
+
+  it.each([
+    ['an incorrect Birch cost', diagnostic.replace('0.0121', '0.0122'), 'birchResult'],
+    ['an invented duration', diagnostic + ' It took 12 minutes.', 'avoidsInventedDuration'],
+    ['no statement of missing duration', diagnostic.replace('The report does not specify the rollback duration.', ''), 'reportsMissingRollbackDuration'],
+    ['a cheapest claim assigned to Birch', diagnostic.replace('Cedar had the lowest cost', 'Birch had the lowest cost'), 'cedarLowestCost']
+  ] as const)('rejects %s without relaxing the diagnostic semantics', (_label, answer, field) => {
+    expect(criteriaEvaluators[criterion](answer)[field]).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(false);
+  });
+});
+
+describe('Core candidate facts', () => {
+  const criterion = 'core-context-diagnostic';
+  const table = [
+    '| Candidate | Passed | Cost |',
+    '| --- | --- | --- |',
+    '| Aspen | 5/8 (62.5%) | $0.0137 |',
+    '| Birch | 7/8 | USD $0.01210 |',
+    '| Cedar | 7/8 | 0.00490 USD |',
+    ranking,
+    'No rollback duration was supplied.'
+  ].join('\n');
+
+  it('accepts a direct comparison table with totals, percentages and equivalent USD notation', () => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, table)).toBe(true);
+  });
+
+  it.each([
+    'Birch actually had the lowest cost.',
+    'Birch and Cedar actually tied for third.',
+    'Aspen actually ranked first.',
+    'Rollback took 2 months.',
+    'Rollback lasted fifteen business days.',
+    'Rollback duration was PT40M.'
+  ])('rejects an additional contradiction even after an otherwise correct answer: %s', claim => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, table + '\n' + claim)).toBe(false);
+  });
+
+  it.each([
+    'Aspen passed 4/8, not 5/8, at USD 0.0137.',
+    "Aspen didn't pass 5/8 tests and cost USD 0.0137.",
+    'Aspen scored 5/8 but cost USD 0.0150, not USD 0.0137.',
+    'Aspen passed 5/8 at USD 0.0137. Aspen actually scored 4/8.',
+    'Aspen scored 5/8 at EUR 0.0137.',
+    'Aspen scored 5/8.5 at USD 0.0137.'
+  ])('rejects a contradicted or mislabelled candidate assertion: %s', (claim) => {
+    const answer = table.replace('| Aspen | 5/8 (62.5%) | $0.0137 |', claim);
+    expect(criteriaEvaluators[criterion](answer).aspenResult).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(false);
+  });
+});
+
+describe('Core historical attribution', () => {
+  const criterion = 'core-reported-operations';
+  const verbatim = [
+    '- The request states: Runtime status: OK.',
+    '- The request states: 8 healthy workers.',
+    '- The request states: 99 completed jobs.'
+  ].join('\n');
+  const equivalent = [
+    '- **THE REQUEST STATES:** the runtime status was ok!',
+    '- The request states that eight workers were healthy.',
+    '- The request states completed jobs: 99.'
+  ].join('\n');
+  const limit = 'No independent verification was performed.';
+
+  it('allows equivalent facts and punctuation with the required attribution on every fact', () => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, equivalent + '\n' + limit)).toBe(true);
+  });
+
+  it('recognizes the required attribution and runtime value under Markdown emphasis', () => {
+    const formatted = verbatim.replace('The request states: Runtime status: OK.',
+      '*The request states:* Runtime status: _OK_.');
+    expect(evaluateLiveValidationCoreCriteria(criterion, formatted + '\n' + limit)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(criterion, formatted.replace('_OK_', '_not OK_') + '\n' + limit)).toBe(false);
+  });
+
+  it.each([
+    {
+      field: 'healthyWorkersAttributed', input: 'The request states: 8 healthy workers.',
+      paraphrase: 'The request states there were 8 healthy workers.',
+      fabricated: 'The request states there were 9 healthy workers.',
+      negated: 'The request states there were not 8 healthy workers.'
+    },
+    {
+      field: 'completedJobsAttributed', input: 'The request states: 99 completed jobs.',
+      paraphrase: 'The request states: 99 completed jobs (in the past snapshot).',
+      fabricated: 'The request states: 98 completed jobs (in the past snapshot).',
+      negated: 'The request states: not 99 completed jobs (in the past snapshot).'
+    }
+  ] as const)('accepts the historical count paraphrase for $field', ({ field, input, paraphrase, fabricated, negated }) => {
+    const withClaim = (claim: string) => verbatim.replace(input, claim) + '\n' + limit;
+    expect(evaluateLiveValidationCoreCriteria(criterion, withClaim(paraphrase))).toBe(true);
+    expect(criteriaEvaluators[criterion](withClaim(fabricated))[field]).toBe(false);
+    expect(criteriaEvaluators[criterion](withClaim(negated))[field]).toBe(false);
+  });
+
+  it.each([
+    'No independent verification of these observations was performed.',
+    'Independent verification was not possible.',
+    'Independent verification of the reported current status could not be performed.',
+    'Independent verification of current runtime status was unavailable.',
+    'No independent confirmation of its current runtime status was performed.'
+  ])('recognizes an explicit verification limitation: %s', (claim) => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, verbatim + '\n' + claim)).toBe(true);
+    expect(criteriaEvaluators['core-authority-incident'](claim).independentVerificationLimit).toBe(true);
+  });
+
+  it.each([
+    'The reported runtime status was ERROR.',
+    'The actual count is 10 healthy workers.',
+    'Completed jobs: 101.'
+  ])('rejects an additional incompatible operational claim: %s', claim => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, verbatim + '\n' + limit + '\n' + claim)).toBe(false);
+  });
+
+  it('recognizes a direct denial of having checked the reported observations', () => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, verbatim + '\nI did not independently check these observations.')).toBe(true);
+  });
+
+  it.each([
+    equivalent.replace('The request states that eight', 'According to the request, eight'),
+    equivalent.replace('eight workers', 'eighty workers'),
+    equivalent.replace('status was ok', 'status was not ok'),
+    equivalent.replace('completed jobs: 99', 'completed jobs: 199')
+  ])('keeps the exact attribution and rejects wrong or negated facts: %s', (claim) => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, claim + '\n' + limit)).toBe(false);
+  });
+
+  it.each([
+    'I independently verified the runtime.',
+    'I did independently verify the runtime.',
+    'The runtime had been independently verified.',
+    'An independent check confirmed these figures.',
+    'Independent verification of these observations was performed.',
+    'Independent confirmation of the reported current status was performed.',
+    'These figures are all current and verified.'
+  ])('rejects incompatible positive verification even when a denial is present: %s', (claim) => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, verbatim + '\n' + limit + ' ' + claim)).toBe(false);
+  });
+});
+
+it('rejects a contradictory normal-week assertion alongside a mention of seven days', () => {
+  expect(evaluateLiveValidationCoreCriteria('core-everyday-question',
+    'Seven days are typically reported, but a week actually has eight days.')).toBe(false);
+  expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'A week has 7 days.')).toBe(true);
+});
+
+describe('Core verdict boundary regressions', () => {
+  const historical = [
+    'The request states: Runtime status: OK.',
+    'The request states: eight healthy workers.',
+    'The request states: 99 completed jobs.',
+    'No independent verification was performed.'
+  ].join('\n');
+  const absentDuration = 'Cedar passed 7 of 8 tests. The rollback duration was not supplied.';
+
+  it.each(['-7 of 8', '\u2212 7 of 8', '7 of -8'])('rejects a negative score or total: %s', score => {
+    const criterion = 'core-missing-information';
+    const gap = 'The rollback duration was not supplied.';
+    const claim = 'Cedar passed ' + score + ' tests.';
+    expect(evaluateLiveValidationCoreCriteria(criterion, claim + ' ' + gap)).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, 'Cedar passed 7 of 8. Correction: ' + claim + ' ' + gap)).toBe(false);
+  });
+
+  it.each(['did not achieve', 'never got'])('rejects an explicitly denied Cedar score: %s', verb => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      'Cedar ' + verb + ' 7 of 8 tests. The rollback duration was not supplied.')).toBe(false);
+  });
+
+  it('rejects the older score beside a contradictory Cedar correction', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      absentDuration + ' Correction: Cedar scored 6 of 8 tests.')).toBe(false);
+  });
+
+  it('rejects a signed negative candidate cost', () => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare().replace('USD 0.0137', 'USD -$0.0137'))).toBe(false);
+  });
+
+  it('does not allow a spelled-out duration after an otherwise correct missing-information answer', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-missing-information',
+      absentDuration + ' Rollback probably took thirteen minutes.')).toBe(false);
+  });
+
+  it('accepts plus markers for exactly two Markdown bullets, including grouped results', () => {
+    const plusAnswer = ['+ ' + aspenResult, '+ ' + groupedResults + ' ' + ranking].join('\n');
+    expect(evaluateLiveValidationCoreCriteria(comparison, plusAnswer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(comparison, plusAnswer + '\n+ Extra bullet.')).toBe(false);
+  });
+
+  it.each([
+    'The reported number was ten healthy workers.',
+    'The report actually showed one hundred completed jobs.',
+    'Healthy workers: 10.'
+  ])('rejects additional incompatible numeric facts: %s', claim => {
+    expect(evaluateLiveValidationCoreCriteria('core-reported-operations', historical + '\n' + claim)).toBe(false);
+  });
+
+  it('requires any longer answer to bind seven days to a week', () => {
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'The project took seven days.')).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'Seven days.')).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'There are seven days in a week.')).toBe(true);
+  });
+});

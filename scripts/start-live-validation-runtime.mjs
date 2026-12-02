@@ -8,8 +8,11 @@ import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS } from './live-validation-budget.mjs';
-import { isLiveValidationProfileSuite, isPairedLiveValidationSuite, LIVE_VALIDATION_CONVERSATIONAL_CASE_ID,
-  LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite,
+  LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { assertLiveValidationCoreBudget, liveValidationCoreCaseIds, projectLiveValidationCoreDiagnostic,
+  projectLiveValidationCoreFailure, projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_FAILURE_CODES,
+  LIVE_VALIDATION_CORE_PR_NUMBER } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
   sanitizeLivePreviewPresentation,
   verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
@@ -55,16 +58,21 @@ export function validationProfilePassed(profile, moduleResult, observation, prov
 
 /** Authenticated readiness precedes one bounded paid run; no request can reset its budget. */
 export function createValidationRuntimeApplication({ target, identity, profiles, profileSuites = [profiles], buildManifest, testToken, apiKey,
-  createProvider = createLiveValidationProvider, createAdapter = realGamingAdapter,
+  createProvider = createLiveValidationProvider, createAdapter = realGamingAdapter, createCoreAdapter = realCoreAdapter,
   resolveResponseModelIdentity = async () => (await import('../dist/shared/gpt/generativeModelPolicyCore.js')).assertGenerativeModelResponseIdentity,
   runRequest = async (_options, work) => work(), getRemainingMs = () => null, now = Date.now }) {
   requireValidation(TOKEN.test(testToken ?? ''), 'LIVE_VALIDATION_TEST_TOKEN_REQUIRED');
+  const coreTarget = Boolean(liveValidationCoreCaseIds(target.profile));
+  const diagnostic = target.profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE;
+  const captureCoreFailures = target.captureCoreFailures === true;
+  const coreBudget = coreTarget ? assertLiveValidationCoreBudget(target) : undefined;
   requireValidation(Array.isArray(profileSuites) && profileSuites.length > 0
-    && profileSuites.length <= LIVE_VALIDATION_PROFILE_NAMES.length, 'LIVE_VALIDATION_PROFILE_INVALID');
+    && profileSuites.length <= (coreTarget ? 1 : LIVE_VALIDATION_PROFILE_NAMES.length), 'LIVE_VALIDATION_PROFILE_INVALID');
   const profilesByHash = new Map(profileSuites.map(suite => {
-    requireValidation(isLiveValidationProfileSuite(suite),
+    requireValidation(isLiveValidationProfileSuite(suite)
+      && (coreTarget ? isCoreLiveValidationSuite(suite, target.profile) : !isCoreLiveValidationSuite(suite)),
       'LIVE_VALIDATION_PROFILE_INVALID');
-    return [validationHash(suite), suite];
+    return [validationHash(suite), coreTarget ? structuredClone(suite) : suite];
   }));
   requireValidation(profilesByHash.size === profileSuites.length, 'LIVE_VALIDATION_PROFILE_INVALID');
   let readinessObserved = false; let runClaimed = false; let admitting = false; let active = false; let admitted;
@@ -94,7 +102,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
       if (request.method === 'GET' && request.url === '/ready') {
         readinessObserved = true;
         return validationJson(response, { ...identity, buildManifest, readiness: { modelCredentialBound: credentialBound(apiKey),
-          providerCallsEnabled: false, durableWritesEnabled: false, runtimeTimeMs: now() } });
+          providerCallsEnabled: false, durableWritesEnabled: false, runtimeTimeMs: now(),
+          ...(coreTarget ? { targetHash: validationHash(target), coreBudget } : {}) } });
       }
       if (request.method === 'POST' && request.url === '/runs') {
         requireValidation(readinessObserved && !runClaimed && !admitting, 'LIVE_VALIDATION_RUN_ALREADY_CLAIMED_OR_NOT_READY');
@@ -102,10 +111,14 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         const body = await readValidationJson(request, 8_192);
         const profileSuite = profilesByHash.get(body?.profileHash);
         requireValidation(body && !Array.isArray(body)
-          && Object.keys(body).length === 7 && ['runId', 'prNumber', 'commitSha', 'runtimeDeploymentId', 'profileHash',
+          && Object.keys(body).length === (captureCoreFailures ? 8 : 7)
+          && (captureCoreFailures ? Object.hasOwn(body, 'captureCoreFailures') && body.captureCoreFailures === true
+            : !Object.hasOwn(body, 'captureCoreFailures'))
+          && ['runId', 'prNumber', 'commitSha', 'runtimeDeploymentId', 'profileHash',
             'expiresAtMs', 'paidAuthorized'].every(key => Object.hasOwn(body, key))
           && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(body.runId ?? '')
           && Number.isSafeInteger(body.prNumber) && body.prNumber > 0 && body.prNumber <= 1_000_000_000
+          && (!coreTarget || body.prNumber === LIVE_VALIDATION_CORE_PR_NUMBER)
           && body.commitSha === identity.sourceCommit
           && body.runtimeDeploymentId === identity.deploymentId && profileSuite
           && body.paidAuthorized === true,
@@ -116,7 +129,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         requireValidation(credentialBound(apiKey), 'LIVE_VALIDATION_OPENAI_KEY_REQUIRED');
         // Claim before importing the app or creating any provider transport. Failures consume the run.
         runClaimed = true;
-        const observation = { moduleId: 'gaming', stage: 'generation', generationCalls: 0, auditCalls: 0 };
+        const observation = { moduleId: coreTarget ? 'core' : 'gaming', stage: 'generation', generationCalls: 0, auditCalls: 0 };
         const responseModelIdentity = await resolveResponseModelIdentity();
         requireValidation(body.expiresAtMs > now(), 'LIVE_VALIDATION_RUN_EXPIRED');
         const provider = createProvider({ target, identity, apiKey, now, expiresAtMs: body.expiresAtMs,
@@ -124,7 +137,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           pairedGtaIv: isPairedLiveValidationSuite(profileSuite) });
         admitted = { ...body, profileSuite, provider, observation };
         try {
-          admitted.adapter = await createAdapter({ target, identity, provider });
+          const makeAdapter = coreTarget ? createCoreAdapter : createAdapter;
+          admitted.adapter = await makeAdapter({ target, identity, provider });
           requireValidation(body.expiresAtMs > now(), 'LIVE_VALIDATION_RUN_EXPIRED');
         } catch (error) { provider.close(); throw error; }
         return validationJson(response, { admitted: true, runId: body.runId, expiresAtMs: body.expiresAtMs, identity });
@@ -145,38 +159,90 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
       const profile = admitted.profileSuite.profiles.find(item => item.id === body?.caseId);
       const paired = isPairedLiveValidationSuite(admitted.profileSuite);
       const conversational = profile?.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE_ID;
-      requireValidation(profile && (!paired || profile === admitted.profileSuite.profiles[completed.size])
+      requireValidation(profile && (!(paired || coreTarget) || profile === admitted.profileSuite.profiles[completed.size])
         && !admitted.provider.snapshot().closed && body.runId === admitted.runId && Object.keys(body).length === 3
         && !completed.has(profile.id) && !active && admitted.expiresAtMs > now()
         && validationHash(body.input) === validationHash(profile.input), 'LIVE_VALIDATION_PROFILE_OR_REPLAY_DENIED');
-      const parsed = admitted.adapter.validateInput(body.input); requireValidation(parsed.ok, 'LIVE_VALIDATION_PROFILE_INVALID');
+      // The Core adapter receives the already hash-bound fixture and validates it again.
+      const parsed = coreTarget ? { ok: true, input: profile.input } : admitted.adapter.validateInput(body.input);
+      requireValidation(parsed.ok, 'LIVE_VALIDATION_PROFILE_INVALID');
       const acceptanceDeadline = Math.min(now() + LIVE_VALIDATION_ACCEPTANCE_WORK_TIMEOUT_MS,
         admitted.expiresAtMs - LIVE_VALIDATION_ACCEPTANCE_RESPONSE_GRACE_MS);
       requireValidation(acceptanceDeadline > now(), 'LIVE_VALIDATION_ACCEPTANCE_DEADLINE_EXCEEDED');
       active = true; ownsExecution = true; completed.add(profile.id);
       admitted.observation.stage = 'generation';
       delete admitted.observation.timeoutStage; delete admitted.observation.budgetExhausted;
-      admitted.provider.beginWorkflow(profile.id);
+      admitted.provider.beginWorkflow(profile.id, diagnostic ? profile.input.prompt : undefined);
       const before = admitted.provider.snapshot();
       const stages = { source_acquisition: 'not_run', source_validation: 'not_run' };
-      let moduleResult = { accepted: false }; let failed = false;
+      let moduleResult = { accepted: false }; let failed = false; let diagnosticWireStages;
       controller = new AbortController(); response.once?.('close', disconnect);
       try {
         moduleResult = await runRequest({ timeoutMs: acceptanceDeadline - now(), parentSignal: controller.signal,
           abortMessage: 'Live validation request deadline exceeded.' }, () => {
           executionSettled = false;
-          const execution = Promise.resolve().then(() => admitted.adapter.execute(parsed.input, {
-            onSourceAcquisition: status => { stages.source_acquisition = status; },
-            onSourceValidation: status => { stages.source_validation = status; },
-            onFailure: () => {},
-          }, conversational ? 'model_knowledge' : undefined));
+          const execution = Promise.resolve().then(() => coreTarget
+            ? (diagnostic ? admitted.adapter.execute(parsed.input, profile.expected, { diagnostic: true })
+              : captureCoreFailures ? admitted.adapter.execute(parsed.input, profile.expected, { captureCoreFailures: true })
+                : admitted.adapter.execute(parsed.input, profile.expected))
+            : admitted.adapter.execute(parsed.input, {
+              onSourceAcquisition: status => { stages.source_acquisition = status; },
+              onSourceValidation: status => { stages.source_validation = status; },
+              onFailure: () => {},
+            }, conversational ? 'model_knowledge' : undefined));
           const settle = () => { executionSettled = true; releaseExecution(); };
           void execution.then(settle, settle); return execution;
         });
-        admitted.provider.endWorkflow();
+        diagnosticWireStages = admitted.provider.endWorkflow();
       } catch { failed = true; admitted.provider.close(); }
       const after = admitted.provider.snapshot();
       const delta = Object.fromEntries(['providerCalls', 'generationCalls', 'auditCalls'].map(key => [key, after.usage[key] - before.usage[key]]));
+      if (coreTarget) {
+        const observation = projectLiveValidationCoreObservation(moduleResult.observation, profile, target);
+        const providerWorkflowPassed = !failed && !after.closed && after.counts.pendingRequests === 0
+          && delta.auditCalls === 0 && delta.providerCalls === profile.expected.requiredModelStages.length
+          && delta.generationCalls === delta.providerCalls;
+        const verifiedExecution = observation?.answerMode === profile.input.answerMode
+          && observation.checks.authorityModel && observation.checks.requiredModelStages;
+        const criteriaPassed = observation?.checks[profile.expected.criteria];
+        const profilePassed = Boolean(providerWorkflowPassed && verifiedExecution && criteriaPassed && moduleResult.accepted === true);
+        const failureCode = profilePassed ? null : !providerWorkflowPassed ? 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED'
+          : observation && LIVE_VALIDATION_CORE_FAILURE_CODES.includes(moduleResult.failureCode) ? moduleResult.failureCode
+            : 'CORE_VALIDATION_OBSERVATION_INVALID';
+        const completedSemanticRejection = providerWorkflowPassed && verifiedExecution && observation.criteriaChecks
+          && criteriaPassed === false && moduleResult.accepted === false && failureCode === 'CORE_VALIDATION_CRITERIA_FAILED';
+        if (!profilePassed && !completedSemanticRejection) admitted.provider.close();
+        const pairCompleted = diagnostic && (profilePassed || completedSemanticRejection);
+        const diagnosticEvidence = pairCompleted && diagnosticWireStages
+          ? projectLiveValidationCoreDiagnostic(moduleResult.diagnosticEvidence, profile, observation, diagnosticWireStages) : null;
+        if ((diagnostic && moduleResult.privateAnswer !== undefined)
+          || (!diagnostic && moduleResult.diagnosticEvidence !== undefined) || (pairCompleted && !diagnosticEvidence)) {
+          admitted.provider.close();
+          requireValidation(false, 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID');
+        }
+        const failureCaptureAllowed = captureCoreFailures && completedSemanticRejection;
+        const failureEvidence = failureCaptureAllowed
+          ? projectLiveValidationCoreFailure(moduleResult.failureEvidence, profile, observation) : null;
+        if (failureCaptureAllowed ? !failureEvidence : moduleResult.failureEvidence !== undefined) {
+          admitted.provider.close();
+          requireValidation(false, 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID');
+        }
+        const coreValue = { identity, caseId: profile.id, profilePassed, providerDelta: delta, failureCode, providerWorkflowPassed,
+          observation, durableWrites: 0, playerPersistence: 0, productionChanged: false,
+          ...(diagnosticEvidence ? { diagnosticEvidence } : {}), ...(failureEvidence ? { failureEvidence } : {}),
+          ...(!diagnostic && profilePassed && typeof moduleResult.privateAnswer === 'string'
+            ? { privateAnswer: moduleResult.privateAnswer } : {}) };
+        const serialized = JSON.stringify(coreValue);
+        const containsPrivateDiagnostics = diagnostic || captureCoreFailures;
+        const checkedEvidence = containsPrivateDiagnostics ? serialized.toLowerCase() : serialized;
+        const checkedTestToken = containsPrivateDiagnostics ? testToken.toLowerCase() : testToken;
+        const checkedApiKey = containsPrivateDiagnostics ? apiKey?.toLowerCase() : apiKey;
+        if (checkedEvidence.includes(checkedTestToken) || (checkedApiKey && checkedEvidence.includes(checkedApiKey))) {
+          admitted.provider.close();
+          requireValidation(false, 'LIVE_VALIDATION_SECRET_IN_EVIDENCE');
+        }
+        return validationJson(response, coreValue);
+      }
       const observation = admitted.adapter.getLastObservation(); const constructionStarted = now();
       const failureCode = admitted.observation.budgetExhausted ? 'BUDGET_EXHAUSTED'
         : admitted.observation.timeoutStage === 'generation' ? 'MODEL_TIMEOUT' : moduleResult.failureCode;
@@ -241,13 +307,28 @@ async function realGamingAdapter({ target, provider }) {
     { client, skipStoredRetrieval: true, ...hooks }), { sourceGuard });
 }
 
+async function realCoreAdapter({ target, provider }) {
+  const { APPLICATION_CONSTANTS } = await import('../dist/shared/constants.js');
+  const authority = resolveLiveValidationModels(target.models, APPLICATION_CONSTANTS);
+  const { writeRuntimeEnv } = await import('../dist/platform/runtime/env.js');
+  configureLiveValidationModelRuntime(authority, writeRuntimeEnv);
+  for (const [name, value] of [['RUN_WORKERS', 'false'], ['ALLOW_MOCK_OPENAI', 'false'], ['LOG_LEVEL', 'error']]) writeRuntimeEnv(name, value);
+  const { createOpenAIAdapter } = await import('../dist/core/adapters/openai.adapter.js');
+  const { runArcanosCoreQuery } = await import('../dist/services/arcanos-core.js');
+  const { createLiveValidationCoreAdapter } = await import('../dist/liveValidationCoreAdapter.js');
+  const client = createOpenAIAdapter({ apiKey: 'validation-provider-placeholder', maxRetries: 0, timeout: 120_000,
+    fetch: provider.fetch }).getClient();
+  return createLiveValidationCoreAdapter(params => runArcanosCoreQuery({ ...params, client }), { authorityModel: authority });
+}
+
 export async function startValidationRuntime(environment = process.env) {
   assertValidationRoleCredentials('runtime', environment);
   requireValidation(readdirSync(process.cwd()).length === 0, 'LIVE_VALIDATION_EMPTY_RUNTIME_DIRECTORY_REQUIRED');
   const target = validateLiveValidationTarget(JSON.parse(environment.ARCANOS_LIVE_VALIDATION_TARGET_JSON ?? 'null'));
   const buildManifest = JSON.parse(readFileSync('/opt/validation/build.json', 'utf8'));
   const identity = validationIdentity({ target, role: 'runtime', environment, manifest: buildManifest, repositoryRoot: ROOT });
-  const profileSuites = LIVE_VALIDATION_PROFILE_NAMES.map(name => readLiveValidationProfiles(ROOT, name));
+  const enabledProfiles = liveValidationCoreCaseIds(target.profile) ? [target.profile] : LIVE_VALIDATION_PROFILE_NAMES;
+  const profileSuites = enabledProfiles.map(name => readLiveValidationProfiles(ROOT, name));
   const { runWithRequestAbortTimeout, getRequestRemainingMs } = await import('@arcanos/runtime');
   const application = createValidationRuntimeApplication({ target, identity, profileSuites, buildManifest,
     testToken: environment.ARCANOS_LIVE_VALIDATION_TEST_TOKEN, apiKey: environment.ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY,

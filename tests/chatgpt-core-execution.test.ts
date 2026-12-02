@@ -159,7 +159,9 @@ describe('private Core canonical execution', () => {
     expect(runArcanosCoreQuery).toHaveBeenCalledTimes(1);
     expect(runArcanosCoreQuery).toHaveBeenCalledWith(expect.objectContaining({
       gptId: 'arcanos-core', requestedAction: 'query', allowTimeoutFallback: false,
-      runOptions: expect.objectContaining({ answerMode: 'explained', disableMemoryAccess: true, redactAuditContent: true }),
+      runOptions: expect.objectContaining({
+        answerMode: 'explained', preserveOriginalRequestContext: true, disableMemoryAccess: true, redactAuditContent: true
+      }),
     }));
     await expect(executeCoreMcp(owner, 'coreAsk', { ...args, prompt: 'Different prompt.' }))
       .resolves.toMatchObject({ error: { code: 'CORE_IDEMPOTENCY_CONFLICT' } });

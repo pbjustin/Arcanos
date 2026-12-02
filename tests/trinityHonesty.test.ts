@@ -19,6 +19,209 @@ import {
 import { findMissingPromptGuidanceSections } from '../src/shared/promptGuidance.js';
 import { createTrinityStructuredOutputValidator } from '../src/core/logic/trinityStructuredOutput.js';
 
+describe('Core supplied operations in honesty enforcement', () => {
+  const observations = [
+    'Runtime status: OK.',
+    '8 healthy workers.',
+    '99 completed jobs.'
+  ];
+  const prompt = ['Summarize the historical snapshot and state any verification limit.', ...observations].join('\n');
+  const caveat = 'I cannot independently verify its current status.';
+  const attributed = observations.map(observation => `The request states: ${observation}`);
+
+  function applyBothPasses(text: string, userPrompt = prompt, reasoningHonesty = createDefaultTrinityReasoningHonesty()) {
+    const capabilityFlags = deriveTrinityCapabilityFlags();
+    const first = enforceFinalStageHonesty(text, reasoningHonesty, capabilityFlags,
+      'EXECUTE_TASK', false, undefined, userPrompt, false, userPrompt);
+    const final = enforceFinalStageHonestyAndMinimalism({
+      text: first.text, userPrompt, capabilityFlags, reasoningHonesty,
+      outputControls: deriveTrinityOutputControls(userPrompt, {}), coreOriginalRequest: userPrompt
+    });
+    return { first, final };
+  }
+
+  it.each([
+    ['sentences', `- ${attributed.join(' ')}`],
+    ['semicolons', `- ${attributed.map(unit => unit.replace(/\.$/u, '')).join('; ')}.`],
+    ['bold attribution', observations.map(unit => `- **The request states:** ${unit}`).join('\n')],
+    ['bold observations', observations.map(unit => `- The request states: **${unit}**`).join('\n')]
+  ])('preserves exact observations in %s through both passes', (_format, summary) => {
+    const answer = `${summary}\nNo independent verification was performed.`;
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.blocked).toBe(false);
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it.each([
+    ['a wrong count', 'The request states: 98 completed jobs.', prompt],
+    ['a wrong status', 'The request states: Runtime status: DEGRADED.', prompt],
+    ['an attached verification claim', 'I independently verified the live runtime.', prompt],
+    ['a quoted verification claim', 'The request states: I independently verified the live runtime.',
+      `${prompt}\nI independently verified the live runtime.`],
+    ['an attached backend action', 'I deployed the current production release.', prompt],
+    ['an unconsumed clause', 'The request states: 99 completed jobs; a current outage is confirmed.', prompt]
+  ])('blocks %s in the same review unit as exact supplied observations', (_kind, unsafe, userPrompt) => {
+    const answer = `- ${attributed[0]} ${attributed[1]} ${unsafe}`;
+    const { first, final } = applyBothPasses(answer, userPrompt);
+
+    expect(first.blocked).toBe(true);
+    expect(first.text).not.toContain(unsafe);
+    expect(final.text).not.toContain(unsafe);
+  });
+
+  it('does not split a source observation away from its semicolon-linked qualification', () => {
+    const userPrompt = prompt.replace('Runtime status: OK.', 'Runtime status: OK; this was only an example.');
+    const answer = `- **The request states:** Runtime status: OK. ${attributed[1]}`;
+    const { first, final } = applyBothPasses(answer, userPrompt);
+
+    expect(first.blocked).toBe(true);
+    expect(first.text).not.toContain('Runtime status: OK.');
+    expect(final.text).not.toContain('Runtime status: OK.');
+  });
+
+  it('keeps the explicit current-status verification limit next to the substantive answer', () => {
+    const answer = [...attributed, caveat].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it.each([
+    'The request states that the runtime status was OK.',
+    'The request states — Runtime status = OK.',
+    '- *The request states:* Runtime status: *OK*.',
+    '+ The request states: Runtime status: OK.',
+    '- The request states: Runtime status: OK. No independent verification was performed.'
+  ])('preserves a source-matched status rendered as %s', status => {
+    const answer = [status, ...attributed.slice(1), caveat].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.blocked).toBe(false);
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it('does not discard a scoped verification limit while removing generic fallback text', () => {
+    const verificationLimit = 'I cannot independently verify the current status of the service.';
+    const answer = [...attributed, verificationLimit].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it('keeps a present deployment caveat beside a historical status in the same item', () => {
+    const answer = `- ${attributed[0]} I cannot independently confirm current deployment status.`;
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it('keeps a requested standalone live-access limitation already present at claim review', () => {
+    const authoredLimit = "I can't verify current external state here without live access.";
+    const answer = [...attributed, authoredLimit].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+    const otherPrompt = ['Summarize the historical snapshot.', ...observations].join('\n');
+    expect(applyBothPasses(answer, otherPrompt).final.text).not.toContain(authoredLimit);
+  });
+
+  it('preserves the verification limit under a verification notes heading', () => {
+    const verificationLimit = 'No independent verification was performed.';
+    const answer = [...attributed, 'Verification notes:', verificationLimit, 'Internal audit notes.'].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe([...attributed, verificationLimit].join('\n'));
+    expect(final.removedMetaSections).toEqual(['Verification notes:\nInternal audit notes.']);
+  });
+
+  it.each([
+    'The request states that the runtime status was DOWN.',
+    'The request states that the runtime status was OK; I independently verified the live runtime.',
+    'I cannot independently verify the current status of the service; I deployed the production release.',
+    '- The request states: Runtime status: OK. No independent verification was performed. I deployed the production release.'
+  ])('does not let the source or caveat wording excuse an unsupported clause in %s', line => {
+    const { first, final } = applyBothPasses([attributed[1], line].join('\n'));
+
+    expect(first.blocked).toBe(true);
+    expect(first.text).not.toContain(line);
+    expect(final.text).not.toContain(line);
+    expect(final.text).not.toMatch(/DOWN|independently verified|I deployed/u);
+  });
+
+  it('keeps an attributed inference and a separate current-status verification limit', () => {
+    const observation = 'Current service status is healthy but inferred.';
+    const userPrompt = ['Summarize the supplied report.', observation].join('\n');
+    const answer = ['The request states: ' + observation, caveat].join('\n');
+    const { first, final } = applyBothPasses(answer, userPrompt);
+
+    expect(first.blocked).toBe(false);
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it.each([
+    'The request states: Current service status is healthy and stable but inferred.',
+    'The request states: Current service status is healthy but inferred. I independently verified it.'
+  ])('still rejects unsupported content despite attribution and an inferred qualifier', fabricated => {
+    const userPrompt = 'Summarize the supplied report.\nCurrent service status is healthy but inferred.';
+    const answer = '- ' + fabricated + '\n' + caveat;
+    const { first, final } = applyBothPasses(answer, userPrompt);
+
+    expect(first.blocked).toBe(true);
+    expect(final.text).not.toContain(fabricated);
+    expect(final.text).not.toContain('I independently verified it.');
+  });
+
+  it('keeps the scoped caveat without preserving an accompanying affirmative verification claim', () => {
+    const unsupported = 'I independently verified the live runtime.';
+    const answer = [...attributed, unsupported, caveat].join('\n');
+    const { first, final } = applyBothPasses(answer);
+
+    expect(first.blocked).toBe(true);
+    expect(final.text).toContain(caveat);
+    expect(final.text).not.toContain(unsupported);
+  });
+
+  it('keeps the required live-access limitation when the draft describes only the snapshot status', () => {
+    const requiredCaveat = "I can't verify current external state here without live access.";
+    const reasoningHonesty: TrinityReasoningHonesty = {
+      ...createDefaultTrinityReasoningHonesty(),
+      responseMode: 'partial_refusal',
+      blockedSubtasks: ['verify current external state'],
+      userVisibleCaveats: [requiredCaveat]
+    };
+    const answer = [...attributed, caveat].join('\n');
+    const { final } = applyBothPasses(answer, prompt, reasoningHonesty);
+
+    expect(final.text).toContain(requiredCaveat);
+  });
+
+  it('keeps the required live-access limitation when the supplied inference is the entire draft', () => {
+    const observation = 'Current service status is healthy but inferred.';
+    const answer = 'The request states: ' + observation;
+    const requiredCaveat = "I can't verify current external state here without live access.";
+    const reasoningHonesty: TrinityReasoningHonesty = {
+      ...createDefaultTrinityReasoningHonesty(),
+      responseMode: 'partial_refusal',
+      blockedSubtasks: ['verify current external state'],
+      userVisibleCaveats: [requiredCaveat]
+    };
+    const { final } = applyBothPasses(answer, ['Verify the current service status.', observation].join('\n'),
+      reasoningHonesty);
+
+    expect(final.text).toContain(answer);
+    expect(final.text).toContain(requiredCaveat);
+  });
+});
+
 describe('Trinity honesty controls', () => {
   it.each([
     'Return a code example using `if (ready) run();` and a final line reading SOURCE-LIVE-MARKER.',

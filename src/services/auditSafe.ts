@@ -171,7 +171,7 @@ function formatAuditSafeUserPrompt(userPrompt: string, requestId: string, timest
   return AUDIT_SAFE_USER_PROMPT_TEMPLATE
     .replace('{{timestamp}}', timestamp)
     .replace('{{requestId}}', requestId)
-    .replace('{{userPrompt}}', userPrompt);
+    .replace('{{userPrompt}}', () => userPrompt);
 }
 
 function formatAuditLineage(entry: AuditLogEntry): string {

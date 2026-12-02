@@ -1,4 +1,4 @@
-# Transient Gaming validation profiles
+# Railway validation profiles
 
 [profiles.json](profiles.json) defines the two reusable data-driven acceptance
 cases for the single [Railway validation service](../../docs/LIVE_VALIDATION.md).
@@ -42,3 +42,9 @@ retries. The v2 profile expects zero separate answer-audit requests. Historical
 v1 receipts remain readable under their original audit contract. Live
 readability and request alignment are reviewed by the operator from the existing
 private delivered-answer artifact.
+
+
+[core-context-preservation-profiles.json](core-context-preservation-profiles.json)
+defines five cases for the PR #1610 Core operator lane. Follow the
+[Core admission and evidence rules](../../docs/LIVE_VALIDATION.md#core-context-preservation-for-pr-1610)
+before any paid execution.

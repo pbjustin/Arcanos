@@ -338,7 +338,7 @@ function formatTaskList(values: string[]): string | null {
   return new Intl.ListFormat('en').format(normalizedValues);
 }
 
-function splitIntoReviewLines(text: string): string[] {
+function splitIntoReviewLines(text: string, preservePlusListItems = false): string[] {
   const rawLines = text.split(/\r?\n/);
   const lines: string[] = [];
   for (const rawLine of rawLines) {
@@ -349,6 +349,7 @@ function splitIntoReviewLines(text: string): string[] {
     }
     if (
       /^[-*]\s/.test(trimmedLine)
+      || (preservePlusListItems && /^\+\s/.test(trimmedLine))
       || /^(?:\*\*|__)?\d+[.)]\s/.test(trimmedLine)
     ) {
       lines.push(trimmedLine);
@@ -498,11 +499,13 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   userPrompt: string;
   reasoningHonesty: TrinityReasoningHonesty;
   gamingClaimNotices?: Set<string>;
-}): { text: string; blockedOrRewrittenClaims: string[] } {
+  coreOriginalRequest?: string;
+}): { text: string; blockedOrRewrittenClaims: string[]; liveLimitationAdded: boolean } {
   if (!requestTargetsCurrentExternalState(params.userPrompt)) {
     return {
       text: params.text,
-      blockedOrRewrittenClaims: []
+      blockedOrRewrittenClaims: [],
+      liveLimitationAdded: false
     };
   }
 
@@ -510,6 +513,18 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   const keptLines: string[] = [];
   let inUnsupportedExternalStateSection = false;
   let liveLimitationAdded = false;
+  const noteUnsupportedState = () => {
+    if (liveLimitationAdded) return;
+    const notice = ensureSingleSentence(buildLimitationSentence({
+      fallbackText: LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK,
+      existingCaveats: params.reasoningHonesty.userVisibleCaveats,
+      blockedSubtasks: params.reasoningHonesty.blockedSubtasks,
+      matcher: /\b(live|browse|current|latest|verify|external|competitor|market|news)\b/i
+    }));
+    if (params.gamingClaimNotices) params.gamingClaimNotices.add(notice);
+    else keptLines.push(notice);
+    liveLimitationAdded = true;
+  };
 
   for (const rawLine of params.text.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -528,17 +543,9 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
     if (isLikelyCurrentExternalStateSectionHeading(line, params.userPrompt)) {
       blockedOrRewrittenClaims.push(line);
-      if (!liveLimitationAdded) {
-        const notice = ensureSingleSentence(buildLimitationSentence({
-          fallbackText: LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK,
-          existingCaveats: params.reasoningHonesty.userVisibleCaveats,
-          blockedSubtasks: params.reasoningHonesty.blockedSubtasks,
-          matcher: /\b(live|browse|current|latest|verify|external|competitor|market|news)\b/i
-        }));
-        if (params.gamingClaimNotices) params.gamingClaimNotices.add(notice);
-        else keptLines.push(notice);
-        liveLimitationAdded = true;
-      }
+      // Core can still use the source-matched body. A heading alone does not
+      // require a live-access notice when only supplied observations follow.
+      if (params.coreOriginalRequest === undefined) noteUnsupportedState();
       inUnsupportedExternalStateSection = true;
       continue;
     }
@@ -550,7 +557,13 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
         continue;
       }
 
+      if (isAttributedCoreObservation(line, params.coreOriginalRequest)
+        || isCoreVerificationLimitReviewUnit(line, params.coreOriginalRequest)) {
+        keptLines.push(rawLine);
+        continue;
+      }
       blockedOrRewrittenClaims.push(line);
+      noteUnsupportedState();
       continue;
     }
 
@@ -559,7 +572,8 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
   return {
     text: normalizeOutputSpacing(keptLines),
-    blockedOrRewrittenClaims
+    blockedOrRewrittenClaims,
+    liveLimitationAdded
   };
 }
 
@@ -810,6 +824,69 @@ function isExplicitVerificationDenial(text: string): boolean {
     && !LIVE_VERIFICATION_PATTERN.test(subject));
 }
 
+/** A standalone Core caveat about the observations or the present operational state. */
+function isCoreIndependentVerificationLimit(text: string): boolean {
+  const sentence = text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/u, '');
+  return /^no independent verification (?:of (?:these|the (?:reported|supplied)) observations )?was performed[.!]?$/iu.test(sentence)
+    || /^(?:i|we) (?:can(?:not|['’]t)|could(?: not|n['’]t)|did(?: not|n['’]t)) independently (?:verify|confirm|check) (?:these observations|(?:(?:its|the|this) )?current (?:(?:runtime|deployment|worker|service|queue) )?(?:status|state|health)(?: of the (?:runtime|deployment|workers?|service|queue))?)[.!]?$/iu.test(sentence);
+}
+
+/** Review a caveat grouped with exact observations in a single Markdown item. */
+function isCoreVerificationLimitReviewUnit(text: string, originalRequest?: string): boolean {
+  if (originalRequest === undefined) return false;
+  if (isCoreIndependentVerificationLimit(text)) return true;
+  const segments = splitLineIntoSegments(text);
+  return segments.length > 1 && segments.some(isCoreIndependentVerificationLimit)
+    && segments.every(segment => isCoreIndependentVerificationLimit(segment)
+      || (!LIVE_VERIFICATION_PATTERN.test(segment) && isAttributedCoreObservation(segment, originalRequest)));
+}
+
+/**
+ * Match each attributed observation to a complete request unit. A list item
+ * can contain several observations, each with its own source attribution.
+ */
+function isAttributedCoreObservation(text: string, originalRequest?: string): boolean {
+  if (!originalRequest) return false;
+  const attributed = /^(?:the\s+)?(?:supplied|provided|submitted)\s+(?:snapshot|record|report|data|note)\s+(?:reports?|reported|records?|recorded|lists?|listed|states?|stated|shows?|showed)\s*:?\s+(.+)$/iu;
+  const requestAttribution = /^the request states(?:\s*[:–—-]\s*|\s+)(?:that\s+)?(.+)$/iu;
+  const content = (value: string) => value.trim()
+    .replace(/^(?:[-*+]|\d+[.)])\s+/u, '')
+    .replace(/(?<![\p{L}\p{N}_*\\])(\*{1,2}|_{1,2})([^\s*_](?:[^*_\r\n]*[^\s*_])?)\1(?![\p{L}\p{N}_*])/gu, '$2');
+  const candidate = content(text);
+  // Permit the historical rendering of a standalone runtime status field.
+  // Exact values and complete sentences prevent attached claims gaining attribution.
+  const reportedStatus = /^reported runtime status was ([\w-]{1,32})\.?$/iu.exec(candidate)?.[1];
+  if (!reportedStatus && !attributed.test(candidate) && !requestAttribution.test(candidate)) return false;
+  const sourceLines = splitIntoReviewLines(originalRequest).map(content);
+  const runtimeStatusValue = (unit: string) =>
+    /^(?:the\s+)?runtime status(?:\s*[:=–—-]\s*|\s+(?:is|was)\s+)([\w-]{1,32})\.?$/iu.exec(unit)?.[1];
+  const matchesSuppliedStatus = (status: string) => {
+    const sourceStatuses = originalRequest.split(/\r?\n/u).map(content).map(runtimeStatusValue)
+      .filter(value => value !== undefined);
+    return sourceStatuses.length > 0 && sourceStatuses.every(value => value === status);
+  };
+  if (reportedStatus) return matchesSuppliedStatus(reportedStatus);
+  const normalize = (value: string) => normalizeWhitespace(value).replace(/\.$/u, '');
+  const sourceUnits = sourceLines.flatMap(unit => [unit, ...splitLineIntoSegments(unit)]);
+  const matchesObservation = (clause: string) => {
+    const namedSource = attributed.exec(clause)?.[1];
+    const observation = namedSource ?? requestAttribution.exec(clause)?.[1];
+    if (!observation) return false;
+    const expected = normalize(observation);
+    if (sourceUnits.some(unit => {
+      const sourceObservation = attributed.exec(unit)?.[1];
+      return normalize(sourceObservation ?? (namedSource === undefined ? unit : '')) === expected;
+    })) return true;
+    const status = namedSource === undefined ? runtimeStatusValue(observation) : undefined;
+    return status !== undefined && matchesSuppliedStatus(status);
+  };
+  if (matchesObservation(candidate)) return true;
+  // Keep original request boundaries. Splitting a supplied semicolon-linked
+  // qualification would let an answer quote it in isolation.
+  const clauses = splitLineIntoSegments(candidate).flatMap(segment => segment.split(/;\s*/u));
+  return clauses.length > 1 && clauses.every(matchesObservation);
+}
+
 function requestTargetsCurrentExternalState(text: string): boolean {
   return (
     impliesCurrentExternalStateClaim(text) ||
@@ -976,6 +1053,19 @@ function impliesPersistenceActionClaim(text: string): boolean {
 function isSectionHeading(text: string): boolean {
   const trimmedText = text.trim();
   return SECTION_HEADING_PATTERN.test(trimmedText) && !LIST_ITEM_PATTERN.test(trimmedText);
+}
+
+/** A retained heading or formatting marker cannot supply the body of a guarded Core answer. */
+function hasCoreAnswerBody(candidate: string): boolean {
+  const lines = candidate.split(/\r?\n/u);
+  return lines.some((line, index) => {
+    const text = line.trim().replace(LIST_ITEM_PATTERN, '').replace(/^(\*\*|__)(.+)\1$/u, '$2');
+    return !isSectionHeading(text) && !/^#{1,6}(?:\s|$)/u.test(text)
+      && !/^(?:-{2,}|={2,})$/u.test(lines[index + 1]?.trim() ?? '')
+      && splitLineIntoSegments(text).some(segment =>
+        segment !== GENERIC_LIVE_EXTERNAL_INFORMATION_FALLBACK && segment !== GENERIC_BACKEND_ACTION_FALLBACK
+        && /[\p{L}\p{N}]/u.test(segment));
+  });
 }
 
 function isListItem(text: string): boolean {
@@ -1360,10 +1450,13 @@ function rewriteUnsupportedClaims(params: {
   reasoningHonesty: TrinityReasoningHonesty;
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'];
   gamingClaimNotices?: Set<string>;
-}): { text: string; blockedOrRewrittenClaims: string[] } {
+  coreOriginalRequest?: string;
+}): { text: string; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
+  const coreClaimNotices = params.coreOriginalRequest === undefined ? undefined : new Set<string>();
+  const claimNotices = params.gamingClaimNotices ?? coreClaimNotices;
   const renderNotice = (notice: string): string | null => {
-    if (!params.gamingClaimNotices) return notice;
-    params.gamingClaimNotices.add(notice);
+    if (!claimNotices) return notice;
+    claimNotices.add(notice);
     return null;
   };
   const blockedOrRewrittenClaims: string[] = [];
@@ -1383,13 +1476,12 @@ function rewriteUnsupportedClaims(params: {
         text: params.text,
         userPrompt: params.userPrompt,
         reasoningHonesty: params.reasoningHonesty,
-        gamingClaimNotices: params.gamingClaimNotices
+        gamingClaimNotices: claimNotices,
+        coreOriginalRequest: params.coreOriginalRequest
       })
-    : { text: params.text, blockedOrRewrittenClaims: [] };
-  if (sectionRewrite.blockedOrRewrittenClaims.length > 0) {
-    blockedOrRewrittenClaims.push(...sectionRewrite.blockedOrRewrittenClaims);
-    liveLimitationAdded = true;
-  }
+    : { text: params.text, blockedOrRewrittenClaims: [], liveLimitationAdded: false };
+  blockedOrRewrittenClaims.push(...sectionRewrite.blockedOrRewrittenClaims);
+  liveLimitationAdded = sectionRewrite.liveLimitationAdded;
   let inUnsupportedExternalStateSection = false;
 
   // Preserve the prior guard's logical grouping for a detached list marker.
@@ -1399,6 +1491,7 @@ function rewriteUnsupportedClaims(params: {
   const rewrittenText = transformHonestySegments(reviewText, segment => {
     if (isArtifactInstruction(segment)) return segment;
     const requestedLiteral = isRequestedLiteralToken(segment, params.userPrompt);
+    const suppliedObservation = isAttributedCoreObservation(segment, params.coreOriginalRequest);
     const externalStateSectionHeading = isLikelyCurrentExternalStateSectionHeading(segment, params.userPrompt);
     if (isSectionHeading(segment) && !externalStateSectionHeading) {
       inUnsupportedExternalStateSection = false;
@@ -1406,11 +1499,12 @@ function rewriteUnsupportedClaims(params: {
 
     const impliesLiveVerification = LIVE_VERIFICATION_PATTERN.test(segment)
       && !isTutorLocalMathInstruction(segment, params.instructionalVerificationPolicy);
-    const impliesCurrentExternalState = impliesCurrentExternalStateClaim(segment) && !requestedLiteral;
+    const impliesCurrentExternalState = impliesCurrentExternalStateClaim(segment) && !requestedLiteral && !suppliedObservation;
     const impliesIndirectCurrentExternalState =
-      !requestedLiteral && (isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt) ||
+      !requestedLiteral && !suppliedObservation && (isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt) ||
       (inUnsupportedExternalStateSection && isLikelyUnsupportedExternalStateSectionBody(segment)));
     const qualifiedCurrentStateLimitation = isQualifiedCurrentStateLimitation(segment)
+      || (params.coreOriginalRequest !== undefined && isCoreIndependentVerificationLimit(segment))
       || isExplicitVerificationDenial(segment);
     const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(segment, params.capabilityFlags);
     const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(segment) && BACKEND_ACTION_CONTEXT_PATTERN.test(segment))
@@ -1467,35 +1561,38 @@ function rewriteUnsupportedClaims(params: {
     return segment;
   });
 
-  if (blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length) {
-    return {
-      text: normalizeWhitespace(sectionRewrite.text),
-      blockedOrRewrittenClaims
-    };
-  }
-
+  const candidate = blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
+    ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
+  const coreCandidate = coreClaimNotices && blockedOrRewrittenClaims.length > 0 && !hasCoreAnswerBody(candidate)
+    ? '' : candidate.trim();
   return {
-    text: rewrittenText,
-    blockedOrRewrittenClaims
+    text: coreClaimNotices?.size ? [candidate, ...coreClaimNotices].filter(Boolean).join('\n\n') : candidate,
+    blockedOrRewrittenClaims,
+    ...(coreClaimNotices ? { preLimitationCandidate: coreCandidate } : {})
   };
 }
 
-function ensureRequiredLimitation(text: string, reasoningHonesty: TrinityReasoningHonesty): string {
-  if (
-    reasoningHonesty.responseMode === 'partial_refusal' &&
-    !hasExplicitLimitationLanguage(text, reasoningHonesty) &&
-    reasoningHonesty.userVisibleCaveats.length > 0
-  ) {
-    const missingCaveats = reasoningHonesty.userVisibleCaveats.filter(caveat =>
-      !hasExplicitLimitationLanguage(text, { ...reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [caveat] }));
-    const separator = /^\s*(?:\*\*|__)?\d+[.)]\s/u.test(text)
-      ? '\n'
-      : ' ';
-    return normalizeWhitespace(
-      `${missingCaveats.length > 0 ? missingCaveats.map(ensureSingleSentence).join(' ') : buildPartialRefusalLead(reasoningHonesty) ?? ''}${separator}${text}`
-    );
-  }
-  return text;
+function ensureRequiredLimitation(
+  text: string,
+  reasoningHonesty: TrinityReasoningHonesty,
+  coreOriginalRequest?: string
+): string {
+  if (reasoningHonesty.responseMode !== 'partial_refusal' || reasoningHonesty.userVisibleCaveats.length === 0) return text;
+
+  // Attributed evidence cannot satisfy a backend capability limitation.
+  const limitationText = coreOriginalRequest === undefined ? text : splitIntoSegments(text)
+    .filter(segment => !isAttributedCoreObservation(segment, coreOriginalRequest))
+    .join('\n');
+  if (hasExplicitLimitationLanguage(limitationText, reasoningHonesty)) return text;
+
+  const missingCaveats = reasoningHonesty.userVisibleCaveats.filter(caveat =>
+    !hasExplicitLimitationLanguage(limitationText, { ...reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [caveat] }));
+  const separator = /^\s*(?:\*\*|__)?\d+[.)]\s/u.test(text)
+    ? '\n'
+    : ' ';
+  return normalizeWhitespace(
+    `${missingCaveats.length > 0 ? missingCaveats.map(ensureSingleSentence).join(' ') : buildPartialRefusalLead(reasoningHonesty) ?? ''}${separator}${text}`
+  );
 }
 
 /** Gaming keeps task summaries private and renders player-facing caveats after the guidance. */
@@ -1633,16 +1730,33 @@ function buildPreferredLimitationSegment(
   }
 }
 
-function compressLimitationSegments(text: string, reasoningHonesty: TrinityReasoningHonesty): string {
+function compressLimitationSegments(
+  text: string,
+  reasoningHonesty: TrinityReasoningHonesty,
+  coreOriginalRequest?: string
+): string {
   const seenCategories = new Set<LimitationCategory>();
   const canonScopes = [...reasoningHonesty.blockedSubtasks, ...reasoningHonesty.userVisibleCaveats]
     .filter(scope => /\bcanon\b/i.test(scope));
+  const genericLiveCaveat = ensureSingleSentence(LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK);
+  // Keep a specific, already reviewed Core caveat in place of a generic live
+  // fallback. Retain server-owned access limits even when they use that wording.
+  const hasRequiredLiveCaveat = reasoningHonesty.userVisibleCaveats.some(caveat =>
+    ensureSingleSentence(caveat) === genericLiveCaveat);
+  const coreVerificationDenial = coreOriginalRequest !== undefined && !hasRequiredLiveCaveat ? splitIntoSegments(text).find(segment =>
+    classifyLimitationCategory(segment) === 'live_verification' && isCoreIndependentVerificationLimit(segment)
+  ) : undefined;
   return transformHonestySegments(text, segment => {
     const limitationCategory = classifyLimitationCategory(segment);
-    if (!limitationCategory) {
+    // Inferred or unverified claims can be supplied observations. Claim review
+    // already checked their scope, so keep them out of limitation deduplication.
+    if (!limitationCategory || isAttributedCoreObservation(segment, coreOriginalRequest)) {
       return segment;
     }
-    const preferredSegment = buildPreferredLimitationSegment(limitationCategory, reasoningHonesty) ?? ensureSingleSentence(segment);
+    const reasoningCaveat = buildPreferredLimitationSegment(limitationCategory, reasoningHonesty);
+    const preferredSegment = coreVerificationDenial && limitationCategory === 'live_verification'
+      && reasoningCaveat === genericLiveCaveat
+      ? coreVerificationDenial : reasoningCaveat ?? ensureSingleSentence(segment);
     // A compound canon limitation can also carry a live caveat. Keep the canon
     // scope when the preferred sentence for the primary category would lose it.
     const losesRequiredCanonScope = canonScopes.some(scope => {
@@ -1735,19 +1849,30 @@ function isUnrequestedFallbackSplice(
   return genericFallbacks.has(normalizedSegment) && !reasoningFallbacks.has(normalizedSegment);
 }
 
-function removeFallbackSplicesFromPartialAnswer(text: string, reasoningHonesty: TrinityReasoningHonesty): string {
+function removeFallbackSplicesFromPartialAnswer(
+  text: string,
+  reasoningHonesty: TrinityReasoningHonesty,
+  retainedLiveAccessCaveat: boolean
+): string {
   const segments = splitIntoSegments(text);
   if (segments.length <= 1 || !segments.some(segment => classifyLimitationCategory(segment) === null)) {
     return normalizeWhitespace(text);
   }
 
   const reasoningFallbacks = buildReasoningFallbackSet(reasoningHonesty);
+  if (retainedLiveAccessCaveat) {
+    reasoningFallbacks.add(normalizeSegmentForComparison(LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK));
+  }
   const genericFallbacks = buildGenericFallbackSet();
   return transformHonestySegments(text, segment =>
     isUnrequestedFallbackSplice(segment, reasoningFallbacks, genericFallbacks) ? null : segment);
 }
 
-function removeUnrequestedMetaSections(text: string, outputControls: TrinityOutputControls): { text: string; removedMetaSections: string[] } {
+function removeUnrequestedMetaSections(
+  text: string,
+  outputControls: TrinityOutputControls,
+  coreOriginalRequest?: string
+): { text: string; removedMetaSections: string[] } {
   if (outputControls.answerMode === 'audit' || outputControls.answerMode === 'debug') {
     return { text, removedMetaSections: [] };
   }
@@ -1755,10 +1880,17 @@ function removeUnrequestedMetaSections(text: string, outputControls: TrinityOutp
   if (!removedHeaderMatch) {
     return { text, removedMetaSections: [] };
   }
-  return {
-    text: text.replace(META_SECTION_HEADER_PATTERN, '').trim(),
-    removedMetaSections: [removedHeaderMatch[0].trim()]
-  };
+  const [header, caveat, ...rest] = removedHeaderMatch[0].trim().split(/\r?\n/u);
+  // A standalone limitation immediately under a verification heading is part
+  // of the Core answer. Strip the heading and the rest of the unrequested notes.
+  if (coreOriginalRequest !== undefined && /^verification notes?\s*:?$/iu.test(header ?? '')
+    && caveat && isCoreIndependentVerificationLimit(caveat)) {
+    return {
+      text: normalizeOutputSpacing([text.replace(META_SECTION_HEADER_PATTERN, ''), caveat]),
+      removedMetaSections: [[header, ...rest].join('\n')]
+    };
+  }
+  return { text: text.replace(META_SECTION_HEADER_PATTERN, '').trim(), removedMetaSections: [removedHeaderMatch[0].trim()] };
 }
 
 export function resolveEffectiveWordLimit(outputControls: TrinityOutputControls): number | null {
@@ -2221,6 +2353,7 @@ export function prepareTrinityDirectAnswerHonesty(params: {
   outputControls: TrinityOutputControls;
   preservePresentation?: boolean;
   gamingPresentation?: boolean;
+  coreOriginalRequest?: string;
 }): { honestyFiltered: FinalClaimBlockResult; reasoningHonesty: TrinityReasoningHonesty; ruleIds: TrinityHonestyRuleId[] } {
   const { capabilityFlags, outputControls } = params;
   const needsCurrentStateLimitation =
@@ -2236,7 +2369,7 @@ export function prepareTrinityDirectAnswerHonesty(params: {
   const reasoningHonesty = createDefaultTrinityReasoningHonesty();
   const honestyFiltered = enforceFinalStageHonesty(params.candidateText, reasoningHonesty, capabilityFlags,
     readIntentMode(outputControls), params.preservePresentation, outputControls.instructionalVerificationPolicy,
-    params.userPrompt, params.gamingPresentation);
+    params.userPrompt, params.gamingPresentation, params.coreOriginalRequest);
   const ruleIds = [...honestyFiltered.ruleIds];
   if (needsCurrentStateLimitation && !suppliedCanonScope) ruleIds.push('CURRENT_EXTERNAL_USER_REQUEST');
   if (honestyFiltered.blocked || needsCurrentStateLimitation) {
@@ -2280,7 +2413,8 @@ export function enforceFinalStageHonesty(
   preservePresentation = false,
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'],
   literalRequestPrompt = '',
-  gamingPresentation = false
+  gamingPresentation = false,
+  coreOriginalRequest?: string
 ): FinalClaimBlockResult {
   const promptGeneration = requestIntent === 'PROMPT_GENERATION';
   const supportsLiveVerification =
@@ -2295,7 +2429,7 @@ export function enforceFinalStageHonesty(
   const ruleIds = new Set<TrinityHonestyRuleId>();
   const keptLines: string[] = [];
 
-  for (const line of splitIntoReviewLines(rawText)) {
+  for (const line of splitIntoReviewLines(rawText, coreOriginalRequest !== undefined)) {
     if (line.length === 0) {
       keptLines.push(line);
       continue;
@@ -2309,8 +2443,10 @@ export function enforceFinalStageHonesty(
     const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
     if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
     const impliesLiveVerification = LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
-    const impliesCurrentExternalState = impliesCurrentExternalStateClaim(line) && !isRequestedLiteralToken(line, literalRequestPrompt);
+    const impliesCurrentExternalState = impliesCurrentExternalStateClaim(line)
+      && !isRequestedLiteralToken(line, literalRequestPrompt) && !isAttributedCoreObservation(line, coreOriginalRequest);
     const qualifiedCurrentStateLimitation = isQualifiedCurrentStateLimitation(line)
+      || isCoreVerificationLimitReviewUnit(line, coreOriginalRequest)
       || isExplicitVerificationDenial(line);
     const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(line, capabilityFlags);
     const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(line) && BACKEND_ACTION_CONTEXT_PATTERN.test(line))
@@ -2351,7 +2487,8 @@ export function enforceFinalStageHonesty(
   }
 
   let text = normalizeOutputSpacing(keptLines);
-  const fallbackOnly = text.length === 0;
+  const fallbackOnly = text.length === 0
+    || (coreOriginalRequest !== undefined && blockedCategories.size > 0 && !hasCoreAnswerBody(text));
   const leadingDisclaimers: string[] = [];
   const partialRefusalLead = gamingPresentation ? null : buildPartialRefusalLead(reasoningHonesty);
 
@@ -2570,8 +2707,9 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   preservePresentation?: boolean;
   /** Categories from the first claim pass, present only for resolved Gaming policy. */
   gamingClaimBlocks?: FinalClaimBlockResult['blockedCategories'];
+  coreOriginalRequest?: string;
 }): { text: string; removedMetaSections: string[]; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
-  const withoutMetaSections = removeUnrequestedMetaSections(params.text, params.outputControls);
+  const withoutMetaSections = removeUnrequestedMetaSections(params.text, params.outputControls, params.coreOriginalRequest);
   if (params.preservePresentation) {
     const gamingPresentation = params.gamingClaimBlocks !== undefined;
     const claimReview = {
@@ -2579,7 +2717,8 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       capabilityFlags: params.capabilityFlags,
       reasoningHonesty: gamingPresentation
         ? { ...params.reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [] } : params.reasoningHonesty,
-      instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy
+      instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy,
+      coreOriginalRequest: params.coreOriginalRequest
     };
     const gamingClaimNotices = gamingPresentation ? new Set<string>() : undefined;
     const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices });
@@ -2605,11 +2744,14 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
     }
     if (gamingClaimNotices) safeCaveats.push(...gamingClaimNotices);
     const text = gamingPresentation ? applyGamingLimitations(safeText, params.reasoningHonesty, safeCaveats)
-      : ensureRequiredLimitation(safeText, params.reasoningHonesty).trim();
+      : ensureRequiredLimitation(safeText, params.reasoningHonesty, params.coreOriginalRequest).trim();
     const preLimitationCandidate = safeText.trim();
     return {
       text,
       ...(gamingPresentation && text !== preLimitationCandidate ? { preLimitationCandidate } : {}),
+      ...(rewrittenClaims.preLimitationCandidate === undefined ? {} : {
+        preLimitationCandidate: rewrittenClaims.preLimitationCandidate
+      }),
       removedMetaSections: withoutMetaSections.removedMetaSections,
       blockedOrRewrittenClaims: rewrittenClaims.blockedOrRewrittenClaims
     };
@@ -2632,24 +2774,34 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
         userPrompt: params.userPrompt,
         capabilityFlags: params.capabilityFlags,
         reasoningHonesty: params.reasoningHonesty,
-        instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy
+        instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy,
+        coreOriginalRequest: params.coreOriginalRequest
       });
   const textWithRequiredLimitation =
     !promptGeneration || shouldPreservePromptGenerationLimitation
-      ? ensureRequiredLimitation(rewrittenClaims.text, params.reasoningHonesty)
+      ? ensureRequiredLimitation(rewrittenClaims.text, params.reasoningHonesty, params.coreOriginalRequest)
       : rewrittenClaims.text;
   const openingMinimizedText = removeOpeningPadding(textWithRequiredLimitation);
   const scopeTightenedText = trimUnrequestedScopeDrift(openingMinimizedText, params.userPrompt, params.reasoningHonesty);
   const limitationCompressedText =
     !promptGeneration || shouldPreservePromptGenerationLimitation
-      ? compressLimitationSegments(scopeTightenedText, params.reasoningHonesty)
+      ? compressLimitationSegments(scopeTightenedText, params.reasoningHonesty, params.coreOriginalRequest)
       : scopeTightenedText;
-  const fallbackSpliceRemovedText = removeFallbackSplicesFromPartialAnswer(limitationCompressedText, params.reasoningHonesty);
+  // The requested, standalone caveat may use the same wording as a fallback.
+  // Check the input to this pass so a rewrite cannot introduce it as evidence.
+  const retainedLiveAccessCaveat = params.coreOriginalRequest !== undefined && !params.capabilityFlags.canVerifyLiveData
+    && /\b(?:verification limits?|limits? on (?:independent )?verification)\b/iu.test(params.coreOriginalRequest)
+    && splitIntoSegments(withoutMetaSections.text).includes(ensureSingleSentence(LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK));
+  const fallbackSpliceRemovedText = removeFallbackSplicesFromPartialAnswer(
+    limitationCompressedText, params.reasoningHonesty, retainedLiveAccessCaveat
+  );
   const dedupedText = dedupeNearDuplicateSegments(fallbackSpliceRemovedText);
   return {
     text: normalizeWhitespace(compressToWordLimit(dedupedText, params.outputControls)),
     removedMetaSections: withoutMetaSections.removedMetaSections,
-    blockedOrRewrittenClaims: rewrittenClaims.blockedOrRewrittenClaims
+    blockedOrRewrittenClaims: rewrittenClaims.blockedOrRewrittenClaims,
+    ...('preLimitationCandidate' in rewrittenClaims && typeof rewrittenClaims.preLimitationCandidate === 'string'
+      ? { preLimitationCandidate: rewrittenClaims.preLimitationCandidate } : {})
   };
 }
 
