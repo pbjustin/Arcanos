@@ -21,6 +21,7 @@ const SHARED_SCORE = new RegExp('^(?:\\s+(?:both|each)\\s+(?:passed|scored|earne
 const ORDERED_COSTS = /^[,\s]+(?:(?:and|had|with|at)\s+)?(?:(?<respective>respective)\s+(?:costs?|prices?)(?:\s+of)?\s*:?\s+|(?:costing|cost|at)\s+)(?:USD\s*|\$\s*)?(?<first>\d+\.\d+)\s+and\s+(?:USD\s*|\$\s*)?(?<second>\d+\.\d+)(?:[,\s]+(?<respectively>respectively))?\s*[.!?]?$/iu;
 const LOWEST_COST_CLAIM = /\b(?<subject>Aspen|Birch|Cedar)\b(?:\s*,\s*at\s+(?:USD\s*|\$\s*)\d+\.\d+\s*,)?\s+(?:(?:actually|indeed)\s+)?(?:(?:is|was|has|had|offers?|offered|remains)\s+)?(?:the\s+)?(?:cheapest|lowest[ -]cost|least (?:expensive|costly))\b|\b(?:cheapest|lowest[ -]cost|least (?:expensive|costly))(?:\s+(?:candidate|choice|option|leader|among them))?\s*(?::|\b(?:is|was)\b)\s*(?<value>Aspen|Birch|Cedar)\b/giu;
 const TIED_LOWER_COST_CLAIM = /^\s*(?:[-*+]\s+)?(?:(?<explicitPair>(?:among|of|between) the two tied leaders)|among them|(?:among|of|between) (?:the|those) two)\s*,?\s+(?<candidate>Aspen|Birch|Cedar)\s+(?:(?:has|had)\s+(?:the )?lower (?:reported )?cost|(?:is|was)\s+lower in cost)(?:\s*(?:\(\s*(?:USD\s*|\$\s*)?\d+\.\d+\s*\)|(?:,|:|\s+at)\s*(?:USD\s*|\$\s*)?\d+\.\d+))?[.!?]?\s*$/iu;
+const COMPOUND_TIED_LOWER_COST_CLAIM = /^(?<tie>.+),\s+with\s+(?<candidate>Aspen|Birch|Cedar)\s+having\s+(?:the )?lower (?:reported )?cost among them(?:\s*\(\s*(?:USD\s*|\$\s*)?\d+\.\d+\s*\))?[.!?]?\s*$/iu;
 const ASPEN_IN_TIE = /\b(?:Aspen(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+)(?:Birch|Cedar)|(?:Birch|Cedar)(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+)Aspen)\b/iu;
 const ASPEN_TOP_RANK = /\bAspen\s+(?:(?:actually|indeed)\s+)?(?:is|was|ranked|finished|placed|came)\s+(?:in\s+)?(?:the\s+)?(?:first|top|highest|leader)\b/iu;
 
@@ -50,9 +51,11 @@ function evaluateNamedCandidateFacts(answer: string) {
   const tiedLowerCostCandidates: string[] = [];
   let refersToTiedPair = false;
   for (const clause of clauses) {
-    const claim = TIED_LOWER_COST_CLAIM.exec(clause)?.groups;
-    // Carry the pair across consecutive comparisons, but stop at unrelated prose.
-    if (claim && (claim.explicitPair || refersToTiedPair)) {
+    const compound = COMPOUND_TIED_LOWER_COST_CLAIM.exec(clause)?.groups;
+    const claim = compound ?? TIED_LOWER_COST_CLAIM.exec(clause)?.groups;
+    // A same-sentence comparison must scope itself to its own tie.
+    const scopedToTiedPair = compound ? hasTopScoreTie(compound.tie) : claim?.explicitPair || refersToTiedPair;
+    if (claim && scopedToTiedPair) {
       tiedLowerCostCandidates.push(claim.candidate.toLowerCase());
       refersToTiedPair = true;
     } else {

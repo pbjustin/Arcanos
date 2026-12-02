@@ -68,6 +68,26 @@ describe('Core semantic comparison verifier', () => {
     expect(evaluateLiveValidationCoreCriteria(comparison, compare(groupedResults, conclusion))).toBe(false);
   });
 
+  const compoundTie = 'Birch and Cedar tied for the highest score (7 out of 8), with ';
+  const compoundCedar = compoundTie + 'Cedar having the lower reported cost among them (USD 0.0049).';
+  const compoundBirch = compoundTie + 'Birch having the lower reported cost among them (USD 0.0121).';
+
+  it('accepts a lower-cost comparison in the same sentence as the tie', () => {
+    const answer = compare(groupedResults, compoundCedar);
+    expect(evaluateLiveValidationCoreCriteria(comparison, answer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic',
+      answer + ' The rollback duration was not supplied.')).toBe(true);
+  });
+
+  it.each([
+    compoundBirch,
+    ranking + ' ' + compoundBirch,
+    compoundCedar.replace('Birch and Cedar', 'Aspen, Birch and Cedar'),
+    compoundCedar.replace('the highest score', 'second place')
+  ])('rejects an incorrect compound cost ranking: %s', conclusion => {
+    expect(evaluateLiveValidationCoreCriteria(comparison, compare(groupedResults, conclusion))).toBe(false);
+  });
+
   it('still requires exactly two bullets', () => {
     expect(evaluateLiveValidationCoreCriteria(comparison, compare().replace('\n- ', ' '))).toBe(false);
     expect(evaluateLiveValidationCoreCriteria(comparison, compare() + '\n- Extra bullet.')).toBe(false);
