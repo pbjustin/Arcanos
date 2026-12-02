@@ -467,7 +467,8 @@ public MCP.
 An opted-in semantic rejection writes `<case-id>.failure.private.json` under
 the operator's protected evidence directory. The artifact binds the exact PR
 head, run and deployment identity and includes the available raw authority,
-translated, honesty-filtered, enforced and evaluated answer checkpoints. Each checkpoint carries a hash, length, and the closed fixture-check booleans.
+translated, honesty-filtered, enforced and evaluated answer checkpoints. Each
+checkpoint carries a hash, length, and the closed fixture-check booleans.
 Only the evaluated return value can include wording, after enforcement and
 privacy checks, up to 4,096 characters. An echoed request or privileged material
 cannot be retained as wording, and a checkpoint that fails the privacy filter
@@ -480,9 +481,23 @@ error text. The ordinary receipt carries only the private artifact digest.
 Keep the artifact with the operator only in the existing protected directory
 (`0700` directory and `0600` files), outside the checkout. Remove it as soon as
 the diagnosis is documented and within 24 hours of execution. Do not upload it
-to GitHub or include its text in the PR receipt. The normal teardown stops the
-owned deployment and restores the scoped target and test authorization to their
-previous values.
+to GitHub or include its text in the PR receipt.
+
+#### Restoring isolated Core bindings
+
+Controller cleanup closes the run and stops the owned deployment. The target
+and test bearer bindings remain set on the isolated service. Before deploying,
+the authorized operator must capture the prior
+`ARCANOS_LIVE_VALIDATION_TARGET_JSON` and `ARCANOS_LIVE_VALIDATION_TEST_TOKEN`
+bindings in protected process memory. Stop before mutation if either prior
+value is unavailable.
+
+After cleanup confirms the exact owned deployment is stopped and the service
+has no active deployment, check that both current bindings belong to this run.
+Restore both baseline values on the same isolated service with
+`skipDeploys: true`, then verify both values and that the service remains idle.
+If a binding has changed outside this run, stop and report the drift. Keep the
+bearer values out of logs and evidence.
 
 ### Paired Core diagnosis
 
@@ -520,9 +535,10 @@ MCP.
 Keep diagnostic artifacts with the operator only, under the existing
 `0700` directory and `0600` file rules. Delete them once the diagnosis is
 documented and no later than 24 hours after execution. The sanitized receipt
-can be retained with the PR evidence. The normal teardown confirms the exact
-owned deployment is stopped, restores the baseline service bindings, and
-leaves the reusable isolated service available for another authorized run.
+can be retained with the PR evidence. Controller teardown verifies that the
+exact owned deployment is stopped. Complete the separate
+[operator binding restoration](#restoring-isolated-core-bindings) before
+leaving the isolated service available for another authorized run.
 
 ## Gaming profiles and source protection
 

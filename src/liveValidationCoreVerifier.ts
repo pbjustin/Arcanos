@@ -45,7 +45,9 @@ function evaluateNamedCandidateFacts(answer: string) {
   const text = answer.replace(/\*\*|__/gu, '');
   const clauses = text.split(/(?<=[.!?])\s+|[\r\n;]+/u);
   const separateResults: string[] = [];
-  const sharedResults: Array<{ birch: boolean; cedar: boolean }> = [];
+  let sharedScore: boolean | undefined;
+  let sharedBirchPrice: boolean | undefined;
+  let sharedCedarPrice: boolean | undefined;
 
   for (const clause of clauses) {
     const group = GROUPED_LEADERS.exec(clause)?.groups;
@@ -54,13 +56,21 @@ function evaluateNamedCandidateFacts(answer: string) {
       continue;
     }
     const score = SHARED_SCORE.exec(group.details);
-    const costs = score?.groups && scoreNumber(score.groups.passed) === 7 && scoreNumber(score.groups.total) === 8
-      && Boolean(score.groups.parenthetical) === Boolean(score.groups.each)
-      ? ORDERED_COSTS.exec(group.details.slice(score[0].length))?.groups : undefined;
+    if (!score?.groups || scoreNumber(score.groups.passed) !== 7 || scoreNumber(score.groups.total) !== 8
+      || Boolean(score.groups.parenthetical) !== Boolean(score.groups.each)) {
+      sharedScore = false;
+      continue;
+    }
+    sharedScore ??= true;
+    const costDetails = group.details.slice(score[0].length);
+    // A score-only sentence contributes the score, but neither price.
+    if (/^\s*[.!?]?\s*$/u.test(costDetails)) continue;
+    const costs = ORDERED_COSTS.exec(costDetails)?.groups;
     const ordered = costs && (costs.respective || costs.respectively);
     const [birch, cedar] = group.first.toLowerCase() === 'birch'
       ? [costs?.first, costs?.second] : [costs?.second, costs?.first];
-    sharedResults.push({ birch: Boolean(ordered) && Number(birch) === 0.0121, cedar: Boolean(ordered) && Number(cedar) === 0.0049 });
+    sharedBirchPrice = (sharedBirchPrice ?? true) && Boolean(ordered) && Number(birch) === 0.0121;
+    sharedCedarPrice = (sharedCedarPrice ?? true) && Boolean(ordered) && Number(cedar) === 0.0049;
   }
 
   const separate = separateResults.join('\n');
@@ -82,10 +92,8 @@ function evaluateNamedCandidateFacts(answer: string) {
   }
   return {
     aspenResult: candidateMatches(separate, 'aspen', 5, 0.0137),
-    birchResult: candidateMatches(separate, 'birch', 7, 0.0121,
-      sharedResults.length ? sharedResults.every(result => result.birch) : undefined),
-    cedarResult: candidateMatches(separate, 'cedar', 7, 0.0049,
-      sharedResults.length ? sharedResults.every(result => result.cedar) : undefined),
+    birchResult: candidateMatches(separate, 'birch', 7, 0.0121, { score: sharedScore, price: sharedBirchPrice }),
+    cedarResult: candidateMatches(separate, 'cedar', 7, 0.0049, { score: sharedScore, price: sharedCedarPrice }),
     topScoreTie,
     cedarLowestCost: (lowestCostClaims.length > 0 || (topScoreTie && tiedLowerCostCandidates.length > 0))
       && lowestCostClaims.every(claim => (claim.groups?.subject ?? claim.groups?.value)?.toLowerCase() === 'cedar')
@@ -108,6 +116,7 @@ const CURRENCY_CODE = '(?:' + Intl.supportedValuesOf('currency').join('|') + ')'
 const CANDIDATE_PRICE = new RegExp('(?<![\\p{L}\\d.,])(?<leadingSign>[-+−])?(?:(?<currency>' + CURRENCY_CODE + ')[ \\t]*)?'
   + '(?:(?<symbol>\\p{Sc})[ \\t]*)?(?<amount>[-+−]?\\d+(?:,\\d{3})*\\.\\d+)\\b(?![\\d%]|\\.\\d)'
   + '(?:[ \\t]*(?<suffixSymbol>\\p{Sc}))?(?:[ \\t]*(?<suffix>' + CURRENCY_CODE + ')\\b)?', 'giu');
+const PRICE_AFTER_SINGLE_CANDIDATE = new RegExp('^\\s+at\\s+' + CANDIDATE_PRICE.source + '\\s*[.!?]?\\s*$', 'iu');
 const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|even|pass(?:ed)?|score(?:d)?|cost|price(?:d)?|earn(?:ed)?|achieve(?:d)?|get|got|have|at)\s*)*$/iu;
 const FAILED_SCORE = /^\s*(?:(?:tests?|checks?|cases?)\s+)?(?:failed|missed)\b/iu;
 const SCORE_TARGET_PREFIX = /\b(?:(?:target|goal|threshold|minimum)(?:\s+score)?(?:\s+(?:was|is|of))?|(?:needed|required|aimed|expected|targeted|planned|hoped|had\s+to))(?:\s+to(?:\s+(?:pass|score|earn|achieve|get))?)?(?:\s+at\s+least)?[\s:=]*$/iu;
@@ -125,7 +134,8 @@ function scoreNumber(value?: string): number {
   return /^(?:[-−]|minus|negative)/iu.test(sign) ? -magnitude : magnitude;
 }
 
-function candidateMatches(answer: string, name: string, passed: number, price?: number, sharedResult?: boolean): boolean {
+function candidateMatches(answer: string, name: string, passed: number, price?: number,
+  sharedResult?: { score?: boolean; price?: boolean }): boolean {
   let foundScore = false;
   let foundPrice = false;
   for (const clause of answer.split(/(?<=[.!?])\s+|[\r\n;]+/u)) {
@@ -134,13 +144,18 @@ function candidateMatches(answer: string, name: string, passed: number, price?: 
       if (label[0].toLowerCase().replace(/[ -]/gu, '') !== name) continue;
       const candidate = clause.slice(label.index + label[0].length, labels[index + 1]?.index);
       const scores = [...candidate.matchAll(CANDIDATE_SCORE)];
+      const beforeLabel = clause.slice(0, label.index);
       // A complete “score for NAME” sentence has an explicit subject. An
       // unqualified prefix or one with multiple candidates cannot lend a score.
-      const precedingScore = labels.length === 1 && /^\s*[.!?]?\s*$/u.test(candidate)
-        ? SCORE_FOR_SINGLE_CANDIDATE.exec(clause.slice(0, label.index)) : null;
+      const precedingScore = labels.length === 1
+        && (/^\s*[.!?]?\s*$/u.test(candidate) || (price !== undefined && PRICE_AFTER_SINGLE_CANDIDATE.test(candidate)))
+        ? SCORE_FOR_SINGLE_CANDIDATE.exec(beforeLabel) : null;
       if (precedingScore) {
         if (scoreNumber(precedingScore.groups?.passed) !== passed || scoreNumber(precedingScore.groups?.total) !== 8) return false;
         foundScore = true;
+      } else if (/\bfor\s+$/iu.test(beforeLabel) && beforeLabel.search(CANDIDATE_SCORE) !== -1) {
+        // A malformed or speculative reversed statement cannot lend its price.
+        continue;
       }
       for (const score of scores) {
         const before = candidate.slice(0, score.index);
@@ -170,7 +185,9 @@ function candidateMatches(answer: string, name: string, passed: number, price?: 
       }
     }
   }
-  return sharedResult ?? (foundScore && (price === undefined || foundPrice));
+  return sharedResult?.score !== false && sharedResult?.price !== false
+    && (foundScore || sharedResult?.score === true)
+    && (price === undefined || foundPrice || sharedResult?.price === true);
 }
 
 const CARDINAL = '(?:[+-]?\\d+(?:,\\d{3})*(?:\\.\\d+)?|' + WRITTEN_CARDINAL + ')';

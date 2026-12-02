@@ -32,7 +32,8 @@ describe('Core validation candidate numerals', () => {
     'Profiled Sol passed eight of eight checks for $0.011820.',
     'Profiled Sol passed 8 checks out of 8 at $0.011820.',
     'Profiled Sol passed 8.0/8.0 at $0.011820.',
-    'Profiled Sol had a budget of $0.03 but passed 8/8 and actually cost $0.011820.'
+    'Profiled Sol had a budget of $0.03 but passed 8/8 and actually cost $0.011820.',
+    'Eight of eight checks passed for Sol at USD 0.011820.'
   ])('keeps the exact score and dollar cost bound to Sol: %s', result => {
     expect(evaluateLiveValidationCoreCriteria('core-authority-incident', incidentAnswer(result))).toBe(true);
   });
@@ -78,7 +79,13 @@ describe('Core validation candidate numerals', () => {
     'Profiled Sol passed eight of eight checks at $0.011820. Sol was not priced at $0.011820.',
     'Profiled Sol passed eight of eight checks for -$0.011820.',
     'Profiled Sol passed eight of eight checks for $0.011820. Profiled Sol also cost $0.000622.',
-    'Profiled Sol passed 8 checks out of 8 at $0.011820. Profiled Sol passed six of eight checks.'
+    'Profiled Sol passed 8 checks out of 8 at $0.011820. Profiled Sol passed six of eight checks.',
+    'Eight of eight checks passed for Sol at USD 0.000622.',
+    'Eight of eight checks passed for Sol at JPY 0.011820.',
+    'Eight of eight checks may have passed for Sol at USD 0.011820.',
+    'Eight of eight checks may have passed for Sol at USD 0.011820. Sol passed eight of eight.',
+    'Eight of eight checks passed for Luna at USD 0.011820. Sol passed eight of eight.',
+    'Eight of eight checks passed for Sol at USD 0.011820. Six of eight checks passed for Sol at USD 0.011820.'
   ])('rejects a wrong, misattributed or contradictory Sol result: %s', result => {
     expect(evaluateLiveValidationCoreCriteria('core-authority-incident', incidentAnswer(result))).toBe(false);
   });
@@ -93,6 +100,22 @@ describe('Core validation candidate numerals', () => {
     const answer = [
       `- Aspen passed 5/8 at USD 0.0137. Birch and Cedar ${sharedResult}.`,
       '- Birch and Cedar tied for first. Cedar was the lowest-cost leader.'
+    ].join('\n');
+    expect(evaluateLiveValidationCoreCriteria('core-named-candidates', answer)).toBe(expected);
+  });
+
+  it.each([
+    ['Birch: 7/8 at USD 0.0121. Cedar: 7/8 at USD 0.0049.', 'both passed seven of eight tests', true],
+    ['Birch: USD 0.0121. Cedar: USD 0.0049.', 'both passed seven of eight tests', true],
+    ['Birch: 7/8 at USD 0.0121. Cedar: 7/8 at USD 0.0049.', 'both passed six of eight tests', false],
+    ['Birch: 7/8 at USD 0.0121. Cedar: 7/8 at USD 0.0049.', 'both passed seven of eight tests at USD 0.0121 and USD 0.0049', false],
+    ['Birch: 7/8 at USD 0.0121. Cedar: 7/8 at USD 0.0049.', 'both passed seven of eight tests, with respective costs of USD 0.0049 and USD 0.0121', false],
+    ['Birch: USD 0.0121.', 'both passed seven of eight tests', false],
+    ['Birch: USD 0.0049. Cedar: USD 0.0121.', 'both passed seven of eight tests', false]
+  ])('combines an exact shared score with separately bound price evidence (%s, %s)', (rows, sharedResult, expected) => {
+    const answer = [
+      `- Aspen passed 5/8 at USD 0.0137. ${rows}`,
+      `- Birch and Cedar ${sharedResult}. Birch and Cedar tied for first. Cedar was the lowest-cost leader.`
     ].join('\n');
     expect(evaluateLiveValidationCoreCriteria('core-named-candidates', answer)).toBe(expected);
   });

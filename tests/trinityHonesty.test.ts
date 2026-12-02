@@ -89,6 +89,30 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(final.text).toBe(answer);
   });
 
+  it('keeps an attributed inference and a separate current-status verification limit', () => {
+    const observation = 'Current service status is healthy but inferred.';
+    const userPrompt = ['Summarize the supplied report.', observation].join('\n');
+    const answer = ['The request states: ' + observation, caveat].join('\n');
+    const { first, final } = applyBothPasses(answer, userPrompt);
+
+    expect(first.blocked).toBe(false);
+    expect(first.text).toBe(answer);
+    expect(final.text).toBe(answer);
+  });
+
+  it.each([
+    'The request states: Current service status is healthy and stable but inferred.',
+    'The request states: Current service status is healthy but inferred. I independently verified it.'
+  ])('still rejects unsupported content despite attribution and an inferred qualifier', fabricated => {
+    const userPrompt = 'Summarize the supplied report.\nCurrent service status is healthy but inferred.';
+    const answer = '- ' + fabricated + '\n' + caveat;
+    const { first, final } = applyBothPasses(answer, userPrompt);
+
+    expect(first.blocked).toBe(true);
+    expect(final.text).not.toContain(fabricated);
+    expect(final.text).not.toContain('I independently verified it.');
+  });
+
   it('keeps the scoped caveat without preserving an accompanying affirmative verification claim', () => {
     const unsupported = 'I independently verified the live runtime.';
     const answer = [...attributed, unsupported, caveat].join('\n');
@@ -110,6 +134,23 @@ describe('Core supplied operations in honesty enforcement', () => {
     const answer = [...attributed, caveat].join('\n');
     const { final } = applyBothPasses(answer, prompt, reasoningHonesty);
 
+    expect(final.text).toContain(requiredCaveat);
+  });
+
+  it('keeps the required live-access limitation when the supplied inference is the entire draft', () => {
+    const observation = 'Current service status is healthy but inferred.';
+    const answer = 'The request states: ' + observation;
+    const requiredCaveat = "I can't verify current external state here without live access.";
+    const reasoningHonesty: TrinityReasoningHonesty = {
+      ...createDefaultTrinityReasoningHonesty(),
+      responseMode: 'partial_refusal',
+      blockedSubtasks: ['verify current external state'],
+      userVisibleCaveats: [requiredCaveat]
+    };
+    const { final } = applyBothPasses(answer, ['Verify the current service status.', observation].join('\n'),
+      reasoningHonesty);
+
+    expect(final.text).toContain(answer);
     expect(final.text).toContain(requiredCaveat);
   });
 });

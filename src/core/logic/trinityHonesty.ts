@@ -1548,22 +1548,27 @@ function rewriteUnsupportedClaims(params: {
   };
 }
 
-function ensureRequiredLimitation(text: string, reasoningHonesty: TrinityReasoningHonesty): string {
-  if (
-    reasoningHonesty.responseMode === 'partial_refusal' &&
-    !hasExplicitLimitationLanguage(text, reasoningHonesty) &&
-    reasoningHonesty.userVisibleCaveats.length > 0
-  ) {
-    const missingCaveats = reasoningHonesty.userVisibleCaveats.filter(caveat =>
-      !hasExplicitLimitationLanguage(text, { ...reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [caveat] }));
-    const separator = /^\s*(?:\*\*|__)?\d+[.)]\s/u.test(text)
-      ? '\n'
-      : ' ';
-    return normalizeWhitespace(
-      `${missingCaveats.length > 0 ? missingCaveats.map(ensureSingleSentence).join(' ') : buildPartialRefusalLead(reasoningHonesty) ?? ''}${separator}${text}`
-    );
-  }
-  return text;
+function ensureRequiredLimitation(
+  text: string,
+  reasoningHonesty: TrinityReasoningHonesty,
+  coreOriginalRequest?: string
+): string {
+  if (reasoningHonesty.responseMode !== 'partial_refusal' || reasoningHonesty.userVisibleCaveats.length === 0) return text;
+
+  // Attributed evidence cannot satisfy a backend capability limitation.
+  const limitationText = coreOriginalRequest === undefined ? text : splitIntoSegments(text)
+    .filter(segment => !isAttributedCoreObservation(segment, coreOriginalRequest))
+    .join('\n');
+  if (hasExplicitLimitationLanguage(limitationText, reasoningHonesty)) return text;
+
+  const missingCaveats = reasoningHonesty.userVisibleCaveats.filter(caveat =>
+    !hasExplicitLimitationLanguage(limitationText, { ...reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [caveat] }));
+  const separator = /^\s*(?:\*\*|__)?\d+[.)]\s/u.test(text)
+    ? '\n'
+    : ' ';
+  return normalizeWhitespace(
+    `${missingCaveats.length > 0 ? missingCaveats.map(ensureSingleSentence).join(' ') : buildPartialRefusalLead(reasoningHonesty) ?? ''}${separator}${text}`
+  );
 }
 
 /** Gaming keeps task summaries private and renders player-facing caveats after the guidance. */
@@ -1704,7 +1709,7 @@ function buildPreferredLimitationSegment(
 function compressLimitationSegments(
   text: string,
   reasoningHonesty: TrinityReasoningHonesty,
-  preserveCoreVerificationDenial: boolean
+  coreOriginalRequest?: string
 ): string {
   const seenCategories = new Set<LimitationCategory>();
   const canonScopes = [...reasoningHonesty.blockedSubtasks, ...reasoningHonesty.userVisibleCaveats]
@@ -1714,12 +1719,14 @@ function compressLimitationSegments(
   // fallback. Retain server-owned access limits even when they use that wording.
   const hasRequiredLiveCaveat = reasoningHonesty.userVisibleCaveats.some(caveat =>
     ensureSingleSentence(caveat) === genericLiveCaveat);
-  const coreVerificationDenial = preserveCoreVerificationDenial && !hasRequiredLiveCaveat ? splitIntoSegments(text).find(segment =>
+  const coreVerificationDenial = coreOriginalRequest !== undefined && !hasRequiredLiveCaveat ? splitIntoSegments(text).find(segment =>
     /^(?:I|we) can(?:not|['’]t) independently (?:verify|confirm) (?:its|the|this) current (?:(?:runtime|deployment|worker) )?(?:status|state|health)\.?$/iu.test(segment)
   ) : undefined;
   return transformHonestySegments(text, segment => {
     const limitationCategory = classifyLimitationCategory(segment);
-    if (!limitationCategory) {
+    // Inferred or unverified claims can be supplied observations. Claim review
+    // already checked their scope, so keep them out of limitation deduplication.
+    if (!limitationCategory || isAttributedCoreObservation(segment, coreOriginalRequest)) {
       return segment;
     }
     const reasoningCaveat = buildPreferredLimitationSegment(limitationCategory, reasoningHonesty);
@@ -2694,7 +2701,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
     }
     if (gamingClaimNotices) safeCaveats.push(...gamingClaimNotices);
     const text = gamingPresentation ? applyGamingLimitations(safeText, params.reasoningHonesty, safeCaveats)
-      : ensureRequiredLimitation(safeText, params.reasoningHonesty).trim();
+      : ensureRequiredLimitation(safeText, params.reasoningHonesty, params.coreOriginalRequest).trim();
     const preLimitationCandidate = safeText.trim();
     return {
       text,
@@ -2729,13 +2736,13 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       });
   const textWithRequiredLimitation =
     !promptGeneration || shouldPreservePromptGenerationLimitation
-      ? ensureRequiredLimitation(rewrittenClaims.text, params.reasoningHonesty)
+      ? ensureRequiredLimitation(rewrittenClaims.text, params.reasoningHonesty, params.coreOriginalRequest)
       : rewrittenClaims.text;
   const openingMinimizedText = removeOpeningPadding(textWithRequiredLimitation);
   const scopeTightenedText = trimUnrequestedScopeDrift(openingMinimizedText, params.userPrompt, params.reasoningHonesty);
   const limitationCompressedText =
     !promptGeneration || shouldPreservePromptGenerationLimitation
-      ? compressLimitationSegments(scopeTightenedText, params.reasoningHonesty, params.coreOriginalRequest !== undefined)
+      ? compressLimitationSegments(scopeTightenedText, params.reasoningHonesty, params.coreOriginalRequest)
       : scopeTightenedText;
   const fallbackSpliceRemovedText = removeFallbackSplicesFromPartialAnswer(limitationCompressedText, params.reasoningHonesty);
   const dedupedText = dedupeNearDuplicateSegments(fallbackSpliceRemovedText);
