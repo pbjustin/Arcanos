@@ -1,3 +1,4 @@
+import { evaluateLiveValidationCoreCriteria } from '../src/liveValidationCoreVerifier.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { startGenerativeModelPolicyProvider } from './fixtures/generative-model-policy-provider.js';
@@ -289,7 +290,12 @@ function enqueueCoreExplained({
   );
 }
 
-async function runCore(prompt: string, answerMode: 'direct' | 'explained' = 'explained', history?: string) {
+async function runCore(
+  prompt: string,
+  answerMode: 'direct' | 'explained' = 'explained',
+  history?: string,
+  observeCoreFixtureStage?: import('../src/core/logic/trinityTypes.js').TrinityRunOptions['observeCoreFixtureStage']
+) {
   const context = execution.createAiExecutionContext({ sourceType: 'route', sourceName: CORE_GPT_JOB_PATH });
   const usage = attemptTokens.createAttemptTokenUsage();
   const result = await execution.runWithAiExecutionContext(context, () =>
@@ -304,7 +310,8 @@ async function runCore(prompt: string, answerMode: 'direct' | 'explained' = 'exp
         allowTimeoutFallback: false,
         runOptions: {
           answerMode, preserveOriginalRequestContext: true,
-          disableMemoryAccess: true, disableOptionalSideEffects: true, redactAuditContent: true
+          disableMemoryAccess: true, disableOptionalSideEffects: true, redactAuditContent: true,
+          observeCoreFixtureStage
         }
       }))
     )
@@ -329,6 +336,59 @@ const { profiles: coreLiveProfiles } = JSON.parse(readFileSync(
 };
 
 describe('Core context and provenance through the real SDK and loopback HTTP', () => {
+  it.each(['direct', 'explained'] as const)('delivers the pinned context-rich fixture in %s mode', async mode => {
+    const pair = JSON.parse(readFileSync(new URL(
+      '../examples/live-validation/core-context-diagnostic-profiles.json', import.meta.url
+    ), 'utf8')) as { profiles: Array<{ input: { prompt: string } }> };
+    const prompt = pair.profiles[0].input.prompt;
+    expect(pair.profiles[1].input.prompt).toBe(prompt);
+    const final = [
+      '- Aspen passed 5/8 at USD 0.0137. Birch passed 7/8 at USD 0.0121. Cedar passed 7/8 at USD 0.0049.',
+      '- Birch and Cedar tied for first. Cedar had the lowest cost. The report does not specify the rollback duration.'
+    ].join('\n\n');
+    if (mode === 'direct') fixture.enqueue({ kind: 'completion', text: final });
+    else enqueueCoreExplained({ framing: 'Compare the candidates.', final });
+    const checkpoints = new Map<string, string>();
+    const { result } = await runCore(prompt, mode, undefined, (stage, text) => checkpoints.set(stage, text));
+    const calls = responseRequests();
+    expect(calls.map(call => call.model)).toEqual(mode === 'direct'
+      ? [authorityModel] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', authorityModel]);
+    const authority = calls.at(-1)!.body;
+    expect(authority.input).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: 'user', content: [{ type: 'input_text', text: expect.stringContaining(prompt) }] })
+    ]));
+    expect(privilegedProviderText(authority)).not.toContain(prompt);
+    if (mode === 'explained') {
+      expect(calls[1].body.input).toEqual(expect.stringContaining(prompt));
+      expect(checkpoints.get('intake-framing')).toBe('Compare the candidates.');
+      expect(checkpoints.get('structured-reasoning')).toBe(reasoningDraft);
+      expect(result.clearAudit?.overall).toBe(scores.overall);
+      expect(result.tierInfo?.escalated).not.toBe(true);
+      expect(result.result).toMatch(/^- Aspen[\s\S]*\n\n- Birch/u);
+    }
+    expect(checkpoints.get('raw-authority')).toBe(final);
+    for (const stage of ['raw-authority', 'translated', 'honesty-filtered', 'enforced']) {
+      expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic', checkpoints.get(stage))).toBe(true);
+    }
+    expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic', result.result)).toBe(true);
+  });
+
+  it('preserves the public verification limitation while stripping internal lines', async () => {
+    const profile = coreLiveProfiles.find(entry => entry.id === 'core-reported-operations')!;
+    const final = [
+      '- The request states: Runtime status: OK.',
+      '- The request states: 8 healthy workers.',
+      '- The request states: 99 completed jobs.',
+      '**Source verification:** No independent verification was performed.',
+      'Routing stages: internal fixture marker.'
+    ].join('\n');
+    enqueueCoreExplained({ final });
+    const { result } = await runCore(profile.input.prompt);
+    expect(evaluateLiveValidationCoreCriteria('core-reported-operations', result.result)).toBe(true);
+    expect(result.result).toContain('No independent verification was performed.');
+    expect(result.result).not.toContain('internal fixture marker');
+  });
+
   it.each(coreLiveProfiles)('admits the checked-in $id profile through its planned model stages', async ({ input, expected }) => {
     process.env.TRINITY_REASONING_MAX_OUTPUT_TOKENS = '4096';
     if (input.answerMode === 'direct') {

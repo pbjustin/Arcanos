@@ -1,4 +1,9 @@
+import { createHash } from 'node:crypto';
+
 export const LIVE_VALIDATION_CORE_PROFILE = 'core-context-preservation';
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE = 'core-context-diagnostic';
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE = 'core-context-diagnostic-v1';
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS = 6;
 export const LIVE_VALIDATION_CORE_SUITE = 'core-context-preservation-v1';
 export const LIVE_VALIDATION_CORE_PR_NUMBER = 1610;
 export const LIVE_VALIDATION_CORE_CASE_IDS = Object.freeze([
@@ -9,12 +14,22 @@ export const LIVE_VALIDATION_CORE_CASE_IDS = Object.freeze([
   'core-everyday-question'
 ]);
 
+export const LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS = Object.freeze([
+  'core-context-diagnostic-direct',
+  'core-context-diagnostic-explained'
+]);
+
+export function liveValidationCoreCaseIds(profile) {
+  if (profile === LIVE_VALIDATION_CORE_PROFILE) return LIVE_VALIDATION_CORE_CASE_IDS;
+  if (profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE) return LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS;
+  return undefined;
+}
+
 export const LIVE_VALIDATION_CORE_TOKEN_LIMITS = Object.freeze({
   maxInputTokensPerRequest: 14_000,
   maxOutputTokensPerRequest: 4_096,
   maxTotalTokens: 400_000
 });
-export const LIVE_VALIDATION_CORE_MAX_WORKFLOWS = LIVE_VALIDATION_CORE_CASE_IDS.length;
 const EXPLAINED = Object.freeze({
   generation: 4, metadata: 1, stages: Object.freeze(['intake', 'reasoning', 'clear-audit', 'final'])
 });
@@ -29,14 +44,17 @@ export function liveValidationCoreStageModels(authorityModelId) {
 
 /** Four explained calls cover intake, reasoning, CLEAR and final. Metadata may be cached. */
 export function liveValidationCoreCaseBounds(caseId) {
-  if (!LIVE_VALIDATION_CORE_CASE_IDS.includes(caseId)) return undefined;
-  return caseId === 'core-everyday-question' ? DIRECT : EXPLAINED;
+  if (caseId === 'core-everyday-question' || caseId === LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[0]) return DIRECT;
+  if (LIVE_VALIDATION_CORE_CASE_IDS.includes(caseId) || caseId === LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[1]) return EXPLAINED;
+  return undefined;
 }
 
 /** Reserve headroom for the whole plan before the first paid request. */
 export function assertLiveValidationCoreBudget({ profile, limits, models } = {}) {
-  const providerCalls = (LIVE_VALIDATION_CORE_MAX_WORKFLOWS - 1) * EXPLAINED.generation + DIRECT.generation;
-  const maxRequests = providerCalls + (LIVE_VALIDATION_CORE_MAX_WORKFLOWS - 1) * EXPLAINED.metadata + DIRECT.metadata;
+  const caseIds = liveValidationCoreCaseIds(profile);
+  const bounds = caseIds?.map(liveValidationCoreCaseBounds) ?? [];
+  const providerCalls = bounds.reduce((sum, item) => sum + item.generation, 0);
+  const maxRequests = providerCalls + bounds.reduce((sum, item) => sum + item.metadata, 0);
   const maxReservedInputTokens = providerCalls * LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxInputTokensPerRequest;
   const maxReservedOutputTokens = providerCalls * LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxOutputTokensPerRequest;
   const maxReservedTokens = maxReservedInputTokens + maxReservedOutputTokens;
@@ -49,15 +67,16 @@ export function assertLiveValidationCoreBudget({ profile, limits, models } = {})
       .every(rate => Number.isFinite(rate) && rate > 0));
   // Round each reservation up just as the transport budget does. The reserved
   // maximum is based on the exact role enforced at each paid stage.
-  const maxReservedSpendMicroUsd = validModels ? LIVE_VALIDATION_CORE_CASE_IDS
-    .flatMap(caseId => liveValidationCoreCaseBounds(caseId).stages)
+  const maxReservedSpendMicroUsd = validModels ? bounds
+    .flatMap(item => item.stages)
     .reduce((sum, stage) => {
       const model = modelRecords.find(candidate => candidate.id === stageModels[stage]);
       return sum + Math.ceil(LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxInputTokensPerRequest * model.inputMicroUsdPerToken
         + LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxOutputTokensPerRequest * model.outputMicroUsdPerToken);
     }, 0) : Infinity;
-  if (profile !== LIVE_VALIDATION_CORE_PROFILE || limits?.maxWorkflows !== LIVE_VALIDATION_CORE_MAX_WORKFLOWS
-    || !Number.isSafeInteger(limits?.maxRequests) || limits.maxRequests < maxRequests || limits.maxRequests > 32
+  const requestCap = profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE ? LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS : 32;
+  if (!caseIds || limits?.maxWorkflows !== caseIds.length
+    || !Number.isSafeInteger(limits?.maxRequests) || limits.maxRequests < maxRequests || limits.maxRequests > requestCap
     || !Number.isSafeInteger(limits?.maxSpendMicroUsd) || limits.maxSpendMicroUsd > 2_000_000
     || limits.maxSpendMicroUsd < maxReservedSpendMicroUsd
     || maxReservedTokens > LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxTotalTokens) {
@@ -76,7 +95,9 @@ const CRITERIA_CHECKS = Object.freeze({
   'core-named-candidates': Object.freeze(['aspenResult', 'birchResult', 'cedarResult', 'topScoreTie', 'cedarLowestCost', 'usd', 'twoBullets']),
   'core-missing-information': Object.freeze(['cedarResult', 'reportsMissingRollbackDuration', 'avoidsInventedDuration']),
   'core-reported-operations': Object.freeze(['runtimeStatusAttributed', 'healthyWorkersAttributed', 'completedJobsAttributed', 'independentVerificationLimit']),
-  'core-everyday-question': Object.freeze(['sevenDays', 'noDenial'])
+  'core-everyday-question': Object.freeze(['sevenDays', 'noDenial']),
+  'core-context-diagnostic': Object.freeze(['aspenResult', 'birchResult', 'cedarResult', 'topScoreTie',
+    'cedarLowestCost', 'reportsMissingRollbackDuration', 'avoidsInventedDuration'])
 });
 
 export const LIVE_VALIDATION_CORE_FAILURE_CODES = Object.freeze([
@@ -90,7 +111,11 @@ export function liveValidationCoreCriteriaCheckNames(criteria) {
 
 function hasExactKeys(value, keys) {
   return value && Object.getPrototypeOf(value) === Object.prototype
-    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+    && Reflect.ownKeys(value).length === keys.length
+    && keys.every(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor?.enumerable && Object.hasOwn(descriptor, 'value');
+    });
 }
 
 function projectChecks(value, keys) {
@@ -127,4 +152,62 @@ export function projectLiveValidationCoreObservation(value, entry, target) {
     answerMode: value.answerMode, elapsedMs: value.elapsedMs, model: value.model, stages: [...value.stages],
     checks: { ...checks, [criteria]: checks[criteria] ?? false }, criteriaChecks
   };
+}
+
+const DIAGNOSTIC_DIRECT_STAGES = Object.freeze([
+  'authority-input', 'raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated'
+]);
+const DIAGNOSTIC_EXPLAINED_STAGES = Object.freeze([
+  'intake-framing', 'reasoning-input', 'structured-reasoning', 'clear-outcome', ...DIAGNOSTIC_DIRECT_STAGES
+]);
+
+function validDiagnosticPoint(value) {
+  return typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/u.test(value.sha256)
+    && Number.isSafeInteger(value.length) && value.length >= 0 && value.length <= 64_000;
+}
+
+/** Export reviewed fixture diagnostics without retaining any request or stage text. */
+export function projectLiveValidationCoreDiagnostic(value, entry, observation, wireStages) {
+  const position = LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS.indexOf(entry?.id);
+  if (position < 0 || entry.expected?.criteria !== LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE
+    || entry.input?.answerMode !== (position === 0 ? 'direct' : 'explained')
+    || typeof entry.input.prompt !== 'string' || !hasExactKeys(value, ['version', 'request', 'stages'])
+    || value.version !== 'core-fixture-stage-evidence/v1'
+    || !hasExactKeys(value.request, ['sha256', 'length']) || !validDiagnosticPoint(value.request)
+    || value.request.length !== entry.input.prompt.length
+    || value.request.sha256 !== createHash('sha256').update(entry.input.prompt).digest('hex')) return null;
+
+  const stageNames = position === 0 ? DIAGNOSTIC_DIRECT_STAGES : DIAGNOSTIC_EXPLAINED_STAGES;
+  const checkNames = CRITERIA_CHECKS[LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE];
+  const wireNames = stageNames.filter(name => name === 'authority-input' || name === 'reasoning-input');
+  const adapterNames = stageNames.filter(name => !wireNames.includes(name));
+  if (wireStages === undefined ? !hasExactKeys(value.stages, stageNames)
+    : !hasExactKeys(value.stages, adapterNames) || !hasExactKeys(wireStages, wireNames)) return null;
+  const stages = {};
+  for (const key of stageNames) {
+    const wirePoint = wireNames.includes(key);
+    const point = wireStages && wirePoint ? wireStages[key] : value.stages[key];
+    const keys = ['sha256', 'length', 'containsOriginalRequest', 'criteriaChecks'];
+    if (key === 'clear-outcome') keys.push('clear');
+    const canContainText = key === 'evaluated';
+    const containsText = canContainText && point != null && Object.hasOwn(point, 'visibleText');
+    if (containsText) keys.push('visibleText');
+    if (!hasExactKeys(point, keys) || !validDiagnosticPoint(point)
+      || typeof point.containsOriginalRequest !== 'boolean') return null;
+    if (containsText && (typeof point.visibleText !== 'string' || point.visibleText.length === 0
+      || point.visibleText.length > 4_096 || point.visibleText.length !== point.length
+      || createHash('sha256').update(point.visibleText).digest('hex') !== point.sha256)) return null;
+    if (key === 'clear-outcome' && (!hasExactKeys(point.clear, ['overall', 'escalated'])
+      || typeof point.clear.overall !== 'number' || !Number.isFinite(point.clear.overall)
+      || point.clear.overall < 0 || point.clear.overall > 5 || typeof point.clear.escalated !== 'boolean')) return null;
+    const criteriaChecks = point.criteriaChecks === null ? null : projectChecks(point.criteriaChecks, checkNames);
+    if ((point.criteriaChecks !== null && (criteriaChecks === null || wirePoint))
+      || (key === 'evaluated' && (!criteriaChecks || !observation?.criteriaChecks
+        || !checkNames.every(name => criteriaChecks[name] === observation.criteriaChecks[name])))) return null;
+    stages[key] = { sha256: point.sha256, length: point.length,
+      containsOriginalRequest: point.containsOriginalRequest, criteriaChecks,
+      ...(key === 'clear-outcome' ? { clear: { ...point.clear } } : {}),
+      ...(containsText ? { visibleText: point.visibleText } : {}) };
+  }
+  return { version: value.version, request: { ...value.request }, stages };
 }

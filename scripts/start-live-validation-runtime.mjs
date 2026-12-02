@@ -10,8 +10,9 @@ import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS } from './live-validation-budget.mjs';
 import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite,
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
-import { assertLiveValidationCoreBudget, projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_FAILURE_CODES,
-  LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
+import { assertLiveValidationCoreBudget, liveValidationCoreCaseIds, projectLiveValidationCoreDiagnostic,
+  projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_FAILURE_CODES,
+  LIVE_VALIDATION_CORE_PR_NUMBER } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
   sanitizeLivePreviewPresentation,
   verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
@@ -61,12 +62,14 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
   resolveResponseModelIdentity = async () => (await import('../dist/shared/gpt/generativeModelPolicyCore.js')).assertGenerativeModelResponseIdentity,
   runRequest = async (_options, work) => work(), getRemainingMs = () => null, now = Date.now }) {
   requireValidation(TOKEN.test(testToken ?? ''), 'LIVE_VALIDATION_TEST_TOKEN_REQUIRED');
-  const coreTarget = target.profile === LIVE_VALIDATION_CORE_PROFILE;
+  const coreTarget = Boolean(liveValidationCoreCaseIds(target.profile));
+  const diagnostic = target.profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE;
   const coreBudget = coreTarget ? assertLiveValidationCoreBudget(target) : undefined;
   requireValidation(Array.isArray(profileSuites) && profileSuites.length > 0
     && profileSuites.length <= (coreTarget ? 1 : LIVE_VALIDATION_PROFILE_NAMES.length), 'LIVE_VALIDATION_PROFILE_INVALID');
   const profilesByHash = new Map(profileSuites.map(suite => {
-    requireValidation(isLiveValidationProfileSuite(suite) && isCoreLiveValidationSuite(suite) === coreTarget,
+    requireValidation(isLiveValidationProfileSuite(suite)
+      && (coreTarget ? isCoreLiveValidationSuite(suite, target.profile) : !isCoreLiveValidationSuite(suite)),
       'LIVE_VALIDATION_PROFILE_INVALID');
     return [validationHash(suite), coreTarget ? structuredClone(suite) : suite];
   }));
@@ -165,17 +168,18 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
       active = true; ownsExecution = true; completed.add(profile.id);
       admitted.observation.stage = 'generation';
       delete admitted.observation.timeoutStage; delete admitted.observation.budgetExhausted;
-      admitted.provider.beginWorkflow(profile.id);
+      admitted.provider.beginWorkflow(profile.id, diagnostic ? profile.input.prompt : undefined);
       const before = admitted.provider.snapshot();
       const stages = { source_acquisition: 'not_run', source_validation: 'not_run' };
-      let moduleResult = { accepted: false }; let failed = false;
+      let moduleResult = { accepted: false }; let failed = false; let diagnosticWireStages;
       controller = new AbortController(); response.once?.('close', disconnect);
       try {
         moduleResult = await runRequest({ timeoutMs: acceptanceDeadline - now(), parentSignal: controller.signal,
           abortMessage: 'Live validation request deadline exceeded.' }, () => {
           executionSettled = false;
           const execution = Promise.resolve().then(() => coreTarget
-            ? admitted.adapter.execute(parsed.input, profile.expected)
+            ? (diagnostic ? admitted.adapter.execute(parsed.input, profile.expected, { diagnostic: true })
+              : admitted.adapter.execute(parsed.input, profile.expected))
             : admitted.adapter.execute(parsed.input, {
               onSourceAcquisition: status => { stages.source_acquisition = status; },
               onSourceValidation: status => { stages.source_validation = status; },
@@ -184,7 +188,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           const settle = () => { executionSettled = true; releaseExecution(); };
           void execution.then(settle, settle); return execution;
         });
-        admitted.provider.endWorkflow();
+        diagnosticWireStages = admitted.provider.endWorkflow();
       } catch { failed = true; admitted.provider.close(); }
       const after = admitted.provider.snapshot();
       const delta = Object.fromEntries(['providerCalls', 'generationCalls', 'auditCalls'].map(key => [key, after.usage[key] - before.usage[key]]));
@@ -203,11 +207,24 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         const completedSemanticRejection = providerWorkflowPassed && verifiedExecution && observation.criteriaChecks
           && criteriaPassed === false && moduleResult.accepted === false && failureCode === 'CORE_VALIDATION_CRITERIA_FAILED';
         if (!profilePassed && !completedSemanticRejection) admitted.provider.close();
+        const pairCompleted = diagnostic && (profilePassed || completedSemanticRejection);
+        const diagnosticEvidence = pairCompleted && diagnosticWireStages
+          ? projectLiveValidationCoreDiagnostic(moduleResult.diagnosticEvidence, profile, observation, diagnosticWireStages) : null;
+        if ((diagnostic && moduleResult.privateAnswer !== undefined)
+          || (!diagnostic && moduleResult.diagnosticEvidence !== undefined) || (pairCompleted && !diagnosticEvidence)) {
+          admitted.provider.close();
+          requireValidation(false, 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID');
+        }
         const coreValue = { identity, caseId: profile.id, profilePassed, providerDelta: delta, failureCode, providerWorkflowPassed,
           observation, durableWrites: 0, playerPersistence: 0, productionChanged: false,
-          ...(profilePassed && typeof moduleResult.privateAnswer === 'string' ? { privateAnswer: moduleResult.privateAnswer } : {}) };
+          ...(diagnosticEvidence ? { diagnosticEvidence } : {}),
+          ...(!diagnostic && profilePassed && typeof moduleResult.privateAnswer === 'string'
+            ? { privateAnswer: moduleResult.privateAnswer } : {}) };
         const serialized = JSON.stringify(coreValue);
-        if (serialized.includes(testToken) || (apiKey && serialized.includes(apiKey))) {
+        const checkedEvidence = diagnostic ? serialized.toLowerCase() : serialized;
+        const checkedTestToken = diagnostic ? testToken.toLowerCase() : testToken;
+        const checkedApiKey = diagnostic ? apiKey?.toLowerCase() : apiKey;
+        if (checkedEvidence.includes(checkedTestToken) || (checkedApiKey && checkedEvidence.includes(checkedApiKey))) {
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_SECRET_IN_EVIDENCE');
         }
@@ -297,7 +314,7 @@ export async function startValidationRuntime(environment = process.env) {
   const target = validateLiveValidationTarget(JSON.parse(environment.ARCANOS_LIVE_VALIDATION_TARGET_JSON ?? 'null'));
   const buildManifest = JSON.parse(readFileSync('/opt/validation/build.json', 'utf8'));
   const identity = validationIdentity({ target, role: 'runtime', environment, manifest: buildManifest, repositoryRoot: ROOT });
-  const enabledProfiles = target.profile === LIVE_VALIDATION_CORE_PROFILE ? [LIVE_VALIDATION_CORE_PROFILE] : LIVE_VALIDATION_PROFILE_NAMES;
+  const enabledProfiles = liveValidationCoreCaseIds(target.profile) ? [target.profile] : LIVE_VALIDATION_PROFILE_NAMES;
   const profileSuites = enabledProfiles.map(name => readLiveValidationProfiles(ROOT, name));
   const { runWithRequestAbortTimeout, getRequestRemainingMs } = await import('@arcanos/runtime');
   const application = createValidationRuntimeApplication({ target, identity, profileSuites, buildManifest,

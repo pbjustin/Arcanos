@@ -4,10 +4,12 @@ import path from 'node:path';
 import { LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
 import { LIVE_PREVIEW_PRESENTATION_PROFILE } from './live-pr-preview-verifier.mjs';
 import { LiveValidationBootstrapError, requireValidation, validationHash } from './live-validation-bootstrap.mjs';
-import { LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_SUITE } from './live-validation-core-policy.mjs';
+import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE,
+  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_SUITE } from './live-validation-core-policy.mjs';
 
 export {
-  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_CASE_IDS
+  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_CASE_IDS,
+  LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS
 } from './live-validation-core-policy.mjs';
 
 const PROFILE_FILES = Object.freeze({
@@ -17,15 +19,20 @@ const PROFILE_FILES = Object.freeze({
 });
 
 export const LIVE_VALIDATION_PROFILE_NAMES = Object.freeze(Object.keys(PROFILE_FILES));
-export const LIVE_VALIDATION_ALL_PROFILE_NAMES = Object.freeze([...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE]);
-
-const CORE_PROFILE_FILE = 'core-context-preservation-profiles.json';
-const CORE_PROFILE_SHA256 = 'c91f481f776ff5000f0f2117ed3df647abca9bf5ceb608383a6791a91cf50a6a'; // gitleaks:allow -- public profile digest
+const CORE_PROFILE_DIGESTS = Object.freeze({
+  [LIVE_VALIDATION_CORE_PROFILE]: 'c91f481f776ff5000f0f2117ed3df647abca9bf5ceb608383a6791a91cf50a6a', // gitleaks:allow -- public profile digest
+  [LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]: '324efcdfc8c0be957ead9939079711c2cc88b293cf2796074dcb1ae4294fe441' // gitleaks:allow -- public profile digest
+});
+export const LIVE_VALIDATION_ALL_PROFILE_NAMES = Object.freeze([
+  ...LIVE_VALIDATION_PROFILE_NAMES, ...Object.keys(CORE_PROFILE_DIGESTS)
+]);
 
 /** Admit only the reviewed Core corpus, including order, prompts and expected observations. */
-export function isCoreLiveValidationSuite(suite) {
+export function isCoreLiveValidationSuite(suite, profile) {
   try {
-    return validationHash(suite) === CORE_PROFILE_SHA256;
+    const digest = validationHash(suite);
+    return profile === undefined ? Object.values(CORE_PROFILE_DIGESTS).includes(digest)
+      : Object.hasOwn(CORE_PROFILE_DIGESTS, profile) && CORE_PROFILE_DIGESTS[profile] === digest;
   } catch {
     return false;
   }
@@ -41,7 +48,9 @@ export function isPairedLiveValidationSuite(suite) {
 
 /** Preserve the existing Gaming contracts and require the exact Core corpus for Core admission. */
 export function isLiveValidationProfileSuite(suite) {
-  if (suite?.acceptanceProfile === LIVE_VALIDATION_CORE_SUITE) return isCoreLiveValidationSuite(suite);
+  if ([LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE].includes(suite?.acceptanceProfile)) {
+    return isCoreLiveValidationSuite(suite);
+  }
   const paired = isPairedLiveValidationSuite(suite);
   const entries = suite?.profiles;
   if (suite?.version !== 2 || !paired && suite.acceptanceProfile !== LIVE_PREVIEW_PRESENTATION_PROFILE
@@ -65,10 +74,10 @@ export function isLiveValidationProfileSuite(suite) {
 
 export function readLiveValidationProfiles(root, name) {
   requireValidation(LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(name), 'LIVE_VALIDATION_PROFILE_INVALID');
-  const core = name === LIVE_VALIDATION_CORE_PROFILE;
+  const core = Object.hasOwn(CORE_PROFILE_DIGESTS, name);
   try {
-    const suite = JSON.parse(readFileSync(path.join(root, 'examples/live-validation', core ? CORE_PROFILE_FILE : PROFILE_FILES[name]), 'utf8'));
-    requireValidation(!core || isCoreLiveValidationSuite(suite), 'LIVE_VALIDATION_PROFILE_INVALID');
+    const suite = JSON.parse(readFileSync(path.join(root, 'examples/live-validation', core ? name + '-profiles.json' : PROFILE_FILES[name]), 'utf8'));
+    requireValidation(!core || isCoreLiveValidationSuite(suite, name), 'LIVE_VALIDATION_PROFILE_INVALID');
     return suite;
   } catch {
     throw new LiveValidationBootstrapError('LIVE_VALIDATION_PROFILE_INVALID');

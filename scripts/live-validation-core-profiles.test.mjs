@@ -4,7 +4,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import {
-  LIVE_VALIDATION_ALL_PROFILE_NAMES, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_PROFILE,
+  LIVE_VALIDATION_ALL_PROFILE_NAMES, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS,
+  LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_PROFILE,
   LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_PROFILE_NAMES, isCoreLiveValidationSuite,
   isLiveValidationProfileSuite, readLiveValidationProfiles
 } from './live-validation-profiles.mjs';
@@ -73,11 +74,38 @@ test('Core digest validation rejects non-JSON properties without invoking access
 
 test('keeps the Gaming-only list and contracts independent of the Core opt-in', () => {
   assert.deepEqual(LIVE_VALIDATION_PROFILE_NAMES, ['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual']);
-  assert.deepEqual(LIVE_VALIDATION_ALL_PROFILE_NAMES, [...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE]);
+  assert.deepEqual(LIVE_VALIDATION_ALL_PROFILE_NAMES,
+    [...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]);
   for (const name of LIVE_VALIDATION_PROFILE_NAMES) {
     const gamingSuite = readLiveValidationProfiles(root, name);
     assert.equal(isLiveValidationProfileSuite(gamingSuite), true);
     assert.equal(isCoreLiveValidationSuite(gamingSuite), false);
   }
   assert.throws(() => readLiveValidationProfiles(root, 'core'), { code: 'LIVE_VALIDATION_PROFILE_INVALID' });
+});
+
+test('binds one direct and one explained case to exactly the same synthetic prompt', () => {
+  const diagnostic = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.equal(diagnostic.acceptanceProfile, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE);
+  assert.deepEqual(diagnostic.profiles.map(entry => entry.id), LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS);
+  const [direct, explained] = diagnostic.profiles;
+  assert.equal(direct.input.prompt, explained.input.prompt);
+  assert.equal(direct.input.answerMode, 'direct');
+  assert.equal(explained.input.answerMode, 'explained');
+  assert.deepEqual(direct.expected.requiredModelStages, ['direct-answer']);
+  assert.deepEqual(explained.expected.requiredModelStages, ['intake', 'reasoning', 'clear-audit', 'final']);
+  assert.equal(direct.expected.criteria, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.equal(explained.expected.criteria, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.equal(isCoreLiveValidationSuite(diagnostic, LIVE_VALIDATION_CORE_PROFILE), false);
+  assert.equal(isCoreLiveValidationSuite(suite, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE), false);
+  assert.equal(isLiveValidationProfileSuite(diagnostic), true);
+  for (const mutate of [
+    value => { value.profiles.reverse(); },
+    value => { value.profiles[1].input.prompt += ' Estimate it anyway.'; },
+    value => { value.profiles[0].expected.criteria = 'core-everyday-question'; }
+  ]) {
+    const tampered = structuredClone(diagnostic);
+    mutate(tampered);
+    assert.equal(isLiveValidationProfileSuite(tampered), false);
+  }
 });

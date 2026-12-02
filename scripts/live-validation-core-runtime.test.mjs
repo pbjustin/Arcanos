@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -10,11 +11,13 @@ import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
   runLiveValidationController, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
-import { liveValidationCoreCriteriaCheckNames, LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
+import { liveValidationCoreCriteriaCheckNames, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
+  LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, validateLiveValidationTarget } from './live-validation-target.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const suite = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_PROFILE);
+const diagnosticSuite = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
 const authority = 'ft:gpt-4.1:validation:core:offline';
 const fixtureBearer = 'local-core-validation-test-' + 'a'.repeat(32);
 const credential = 'sk-unit-test-fixture-' + 'b'.repeat(40);
@@ -43,18 +46,28 @@ async function request(app, method, url, body, headers) {
   return { status, data };
 }
 
-function fixture(t, { fail = false, leak = false, incomplete = false, wrongAuthority = false, invalidDiagnostic = false } = {}) {
-  const target = validateLiveValidationTarget(mockTarget());
+function fixture(t, { fail = false, leak = false, incomplete = false, wrongAuthority = false,
+  invalidDiagnostic = false, pair = false, extraDiagnosticField = false, visibleSecret = false,
+  privilegedWireInput = false } = {}) {
+  const selectedSuite = pair ? diagnosticSuite : suite;
+  const configured = mockTarget();
+  if (pair) {
+    configured.profile = LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE;
+    configured.limits.maxWorkflows = 2;
+    configured.limits.maxRequests = 6;
+  }
+  const target = validateLiveValidationTarget(configured);
   const identity = { role: 'runtime', sourceCommit: commit, projectId: target.projectId,
     environmentId: target.environmentId, serviceId: target.runtimeServiceId, deploymentId: uuid(3), buildManifestSha256: 'd'.repeat(64) };
   const now = () => 100_000;
   const calls = [];
   const app = createValidationRuntimeApplication({
-    target, identity, profiles: suite, buildManifest: {}, testToken: fixtureBearer, apiKey: credential, now,
+    target, identity, profiles: selectedSuite, buildManifest: {}, testToken: fixtureBearer, apiKey: credential, now,
     resolveResponseModelIdentity: async () => (body, requested) => body.model === requested ? body.model : undefined,
     createProvider: options => createLiveValidationProvider({
       ...options,
       fetchImplementation: async (_url, init) => {
+        if (init.method === 'GET') return Response.json({ id: 'gpt-6-luna', object: 'model' });
         const body = JSON.parse(init.body);
         calls.push(body.model);
         assert.equal(body.store, false);
@@ -67,17 +80,26 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
       const sdk = new OpenAI({ apiKey: 'validation-provider-placeholder', baseURL: 'https://api.openai.com/v1',
         maxRetries: 0, fetch: provider.fetch });
       return {
-        async execute(input, expected) {
+        async execute(input, expected, options) {
+          assert.deepEqual(options, pair ? { diagnostic: true } : undefined);
+          if (pair && input.answerMode === 'explained') await sdk.models.retrieve('gpt-6-luna');
           const models = input.answerMode === 'direct' ? [authority] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', authority];
-          for (const model of models) await sdk.responses.create({ model, input: input.prompt, max_output_tokens: 100 });
-          const failsCriteria = fail && expected.criteria === 'core-authority-incident';
+          for (const model of models) {
+            const wireInput = pair && model === 'gpt-6.1-sol'
+              ? [{ role: privilegedWireInput ? 'developer' : 'user',
+                content: [{ type: 'input_text', text: input.prompt }] }] : input.prompt;
+            await sdk.responses.create({ model, input: wireInput, max_output_tokens: 100 });
+          }
+          const failsCriteria = fail && (expected.criteria === 'core-authority-incident' || pair && input.answerMode === 'direct');
           const accepted = !failsCriteria && !wrongAuthority;
           const checkNames = liveValidationCoreCriteriaCheckNames(expected.criteria);
           const criteriaChecks = Object.fromEntries(checkNames.map((name, index) => [name, !failsCriteria || index !== 0]));
           if (invalidDiagnostic) criteriaChecks.untrustedText = 'this raw fixture output must never be projected';
           return {
             accepted, ...(!accepted ? { failureCode: 'CORE_VALIDATION_CRITERIA_FAILED' } : {}),
-            privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only',
+            ...(!pair || leak ? { privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only' } : {}),
+            ...(pair || extraDiagnosticField
+              ? { diagnosticEvidence: mockDiagnostic(input, criteriaChecks, { extraDiagnosticField, visibleSecret }) } : {}),
             observation: { executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
               answerMode: input.answerMode, elapsedMs: 1, model: wrongAuthority ? null : authority, stages: expected.requiredModelStages,
               checks: { authorityModel: !wrongAuthority, requiredModelStages: true, [expected.criteria]: !failsCriteria }, criteriaChecks }
@@ -90,7 +112,7 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
   const headers = { authorization: 'Bearer ' + fixtureBearer, 'x-arcanos-source-commit': commit,
     'x-arcanos-deployment-id': identity.deploymentId };
   const plan = { runId: 'offline-core-run', prNumber: 1610, commitSha: commit,
-    runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(suite),
+    runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(selectedSuite),
     expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
   const ready = () => request(app, 'GET', '/ready', undefined, headers);
   const admit = (overrides = {}) => request(app, 'POST', '/runs', { ...plan, ...overrides }, headers);
@@ -233,4 +255,124 @@ test('failed provider, model, diagnostic integrity, or secret handling still clo
     assert.equal((await f.usage()).summary.status, 'stopped');
     assert.equal(f.calls.length, 4);
   }
+});
+
+function mockDiagnostic(input, criteriaChecks, { extraDiagnosticField, visibleSecret }) {
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  const names = [
+    ...(input.answerMode === 'explained' ? ['intake-framing', 'structured-reasoning', 'clear-outcome'] : []),
+    'raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated'
+  ];
+  const evidence = {
+    version: 'core-fixture-stage-evidence/v1',
+    request: { sha256: digest(input.prompt), length: input.prompt.length },
+    stages: Object.fromEntries(names.map(name => {
+      const visibleText = name === 'evaluated'
+        ? visibleSecret ? fixtureBearer.toUpperCase() : 'Synthetic bounded answer for the private operator.' : undefined;
+      const text = visibleText ?? name;
+      return [name, { sha256: digest(text), length: text.length, containsOriginalRequest: false, criteriaChecks,
+        ...(name === 'clear-outcome' ? { clear: { overall: 4.5, escalated: false } } : {}),
+        ...(visibleText ? { visibleText } : {}) }];
+    }))
+  };
+  if (extraDiagnosticField) evidence.stages.evaluated.prohibitedText = 'raw content outside the diagnostic contract';
+  return evidence;
+}
+
+test('paired runtime returns only bound stage evidence for a semantic rejection and an acceptance', async t => {
+  const f = fixture(t, { pair: true, fail: true });
+  assert.equal((await f.ready()).data.readiness.coreBudget.providerCalls, 5);
+  assert.equal((await f.admit({ profileHash: validationHash(suite) })).status, 403);
+  assert.equal((await f.admit()).status, 200);
+  assert.equal((await f.accept(diagnosticSuite.profiles[1])).status, 403);
+  let usageBefore = (await f.usage()).summary;
+  for (const [index, entry] of diagnosticSuite.profiles.entries()) {
+    const response = await f.accept(entry);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.profilePassed, index === 1);
+    assert.equal(response.data.privateAnswer, undefined);
+    assert.equal(response.data.diagnosticEvidence.stages['authority-input'].containsOriginalRequest, true);
+    assert.equal(response.data.diagnosticEvidence.stages['reasoning-input']?.containsOriginalRequest, index === 1 ? true : undefined);
+    assert.equal(response.data.diagnosticEvidence.stages['clear-outcome']?.clear.overall, index === 1 ? 4.5 : undefined);
+    assert.equal(response.data.diagnosticEvidence.stages['raw-authority'].visibleText, undefined);
+    assert.equal(response.data.diagnosticEvidence.stages.evaluated.visibleText,
+      'Synthetic bounded answer for the private operator.');
+    assert.equal(response.data.diagnosticEvidence.stages.enforced.visibleText, undefined);
+    assert.equal(JSON.stringify(response.data).includes(entry.input.prompt), false);
+    const { raw, summary: usageAfter } = await f.usage();
+    assert.equal(JSON.stringify(raw).includes('core-fixture-stage-evidence/v1'), false);
+    const options = { entry, target: f.target, usageBefore, usageAfter, rawUsage: raw };
+    const receipt = projectLiveValidationCoreCase(response.data, options);
+    assert.match(receipt.diagnosticArtifactSha256, /^[a-f0-9]{64}$/u);
+    assert.equal(receipt.diagnosticContextPassed, true);
+    const missingOriginal = structuredClone(response.data);
+    missingOriginal.diagnosticEvidence.stages['authority-input'].containsOriginalRequest = false;
+    assert.equal(projectLiveValidationCoreCase(missingOriginal, options).diagnosticContextPassed, false);
+    assert.equal(receipt.answerArtifactSha256, undefined);
+    assert.equal(receipt.privateAnswer, undefined);
+    assert.throws(() => projectLiveValidationCoreCase({ ...response.data, privateAnswer: 'any raw text' }, options),
+      { code: 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID' });
+    for (const tamper of [
+      evidence => { evidence.request.sha256 = '0'.repeat(64); },
+      evidence => { evidence.stages.evaluated.visibleText += ' Modified.'; },
+      evidence => { evidence.stages.evaluated.length++; },
+      evidence => { evidence.stages.enforced.visibleText = evidence.stages.evaluated.visibleText; },
+      evidence => {
+        const point = evidence.stages.evaluated;
+        point.visibleText = 'x'.repeat(4_097);
+        point.length = point.visibleText.length;
+        point.sha256 = createHash('sha256').update(point.visibleText).digest('hex');
+      }
+    ]) {
+      const changed = structuredClone(response.data);
+      tamper(changed.diagnosticEvidence);
+      assert.throws(() => projectLiveValidationCoreCase(changed, options),
+        { code: 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID' });
+    }
+    usageBefore = usageAfter;
+  }
+  assert.equal(usageBefore.workflows, 2);
+  assert.equal(usageBefore.providerCalls, 5);
+  assert.equal(usageBefore.requests - usageBefore.providerCalls, 1);
+});
+
+test('runner rejects diagnostic shape drift and ordinary opt-in and withholds evidence on provider failure', async t => {
+  for (const [options, profiles, expected] of [
+    [{ pair: true, extraDiagnosticField: true }, diagnosticSuite.profiles, 403],
+    [{ pair: true, visibleSecret: true }, diagnosticSuite.profiles, 403],
+    [{ pair: true, incomplete: true }, diagnosticSuite.profiles, 200],
+    [{ extraDiagnosticField: true }, suite.profiles, 403]
+  ]) {
+    const f = fixture(t, options);
+    await f.ready();
+    assert.equal((await f.admit()).status, 200);
+    const response = await f.accept(profiles[0]);
+    assert.equal(response.status, expected);
+    assert.equal(response.data.diagnosticEvidence, undefined);
+    assert.equal(response.data.privateAnswer, undefined);
+    if (options.incomplete) assert.equal(response.data.providerWorkflowPassed, false);
+    else assert.equal(response.data.error.code, options.visibleSecret ? 'LIVE_VALIDATION_SECRET_IN_EVIDENCE'
+      : 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID');
+  }
+});
+
+test('paired controller has explicit six-request target caps and exact operator-only selection', () => {
+  const args = coreArgs.map(arg => arg === LIVE_VALIDATION_CORE_PROFILE ? LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE
+    : arg === '5' ? '2' : arg);
+  assert.throws(() => parseLiveValidationControllerArguments(args), { code: 'LIVE_VALIDATION_LIMIT_INVALID' });
+  const controllerArgs = [...args, '--max-provider-requests', '6'];
+  assert.equal(parseLiveValidationControllerArguments(controllerArgs).profile, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.throws(() => parseLiveValidationControllerArguments(controllerArgs.filter(arg => arg !== '--operator-bootstrap')),
+    { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
+});
+
+test('paired wire diagnostics exclude an exact prompt in a privileged message from user preservation', async t => {
+  const f = fixture(t, { pair: true, privilegedWireInput: true });
+  await f.ready();
+  assert.equal((await f.admit()).status, 200);
+  assert.equal((await f.accept(diagnosticSuite.profiles[0])).status, 200);
+  const explained = await f.accept(diagnosticSuite.profiles[1]);
+  assert.equal(explained.status, 200);
+  assert.equal(explained.data.diagnosticEvidence.stages['reasoning-input'].containsOriginalRequest, false);
+  assert.equal(explained.data.diagnosticEvidence.stages['authority-input'].containsOriginalRequest, true);
 });

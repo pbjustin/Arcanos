@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
-import { LIVE_VALIDATION_CORE_PROFILE, liveValidationCoreCaseBounds } from './live-validation-core-policy.mjs';
+import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, liveValidationCoreCaseBounds,
+  liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX,
   LIVE_VALIDATION_RESPONSES_URL, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
 
@@ -31,6 +33,18 @@ function safeCode(error) {
   return /^LIVE_VALIDATION_[A-Z_]+$/u.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_PROVIDER_FAILED';
 }
 
+function diagnosticWirePoint(body, prompt) {
+  const serialized = JSON.stringify(body);
+  const inputContainsPrompt = typeof body.input === 'string' ? body.input.includes(prompt)
+    : body.input.some(message => message.role === 'user'
+      && (typeof message.content === 'string' ? message.content.includes(prompt)
+        : message.content.some(part => part.text.includes(prompt))));
+  return {
+    sha256: createHash('sha256').update(serialized).digest('hex'), length: serialized.length,
+    containsOriginalRequest: inputContainsPrompt, criteriaChecks: null
+  };
+}
+
 /** Direct SDK fetch with one non-resettable paid budget, ordinary public TLS, and no broker. */
 export function createLiveValidationProvider({ target, identity, apiKey, now = Date.now,
   fetchImplementation = globalThis.fetch, getRemainingMs = () => null, observation = () => ({ moduleId: 'gaming', stage: 'generation' }),
@@ -44,7 +58,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     && /^[0-9a-f]{40}$/u.test(identity?.sourceCommit ?? '')
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(identity?.deploymentId ?? ''),
   'LIVE_VALIDATION_DEPLOYMENT_MISMATCH');
-  const core = target?.profile === LIVE_VALIDATION_CORE_PROFILE;
+  const core = Boolean(liveValidationCoreCaseIds(target?.profile));
+  const diagnostic = target?.profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE;
   const budget = createLiveValidationBudget({ profile: target?.profile, limits: target?.limits, models: target?.models, now, expiresAtMs });
   const models = structuredClone(target.models);
   const transport = createLiveValidationProviderTransport({ approvedModels: models, fetchImplementation });
@@ -59,14 +74,17 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     const state = budget.snapshot();
     if (state.closed && !closed) close(); return { ...state, stages: structuredClone(stages) };
   }
-  function beginWorkflow(caseId) {
+  function beginWorkflow(caseId, diagnosticPrompt) {
+    requireProvider(diagnostic ? typeof diagnosticPrompt === 'string' && diagnosticPrompt.length > 0
+      && diagnosticPrompt.length <= 16_384 : diagnosticPrompt === undefined, 'LIVE_VALIDATION_CORE_DIAGNOSTIC_BINDING_INVALID');
     requireProvider(caseId !== LIVE_VALIDATION_CONVERSATIONAL_CASE || generationOnly === true,
       'LIVE_VALIDATION_CONVERSATIONAL_GENERATION_ONLY_REQUIRED');
     budget.beginWorkflow(caseId);
     const generationLimit = core ? liveValidationCoreCaseBounds(caseId).generation
       : caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE ? 1
         : pairedGtaIv && caseId === 'gaming-guide-positive' ? 3 : undefined;
-    workflow = { caseId, generationLimit, generationCompleted: 0, auditCompleted: 0, lastContentStage: null };
+    workflow = { caseId, generationLimit, generationCompleted: 0, auditCompleted: 0, lastContentStage: null,
+      ...(diagnostic ? { diagnosticPrompt, diagnosticStages: {} } : {}) };
   }
   function endWorkflow() {
     if (workflow?.generationLimit !== undefined && workflow.generationCompleted !== workflow.generationLimit) {
@@ -81,7 +99,10 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
         close(); throw new LiveValidationProviderError('LIVE_VALIDATION_AUDIT_REQUIRED');
       }
     }
-    budget.endWorkflow(); workflow = undefined;
+    budget.endWorkflow();
+    const diagnosticStages = workflow?.diagnosticStages;
+    workflow = undefined;
+    return diagnosticStages;
   }
   function parseRequest(input, init) {
     const url = input instanceof Request ? input.url : String(input);
@@ -219,7 +240,15 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       if (stage === 'generation' && workflow.generationLimit !== undefined) {
         requireProvider(body.status === 'completed', 'LIVE_VALIDATION_GENERATION_INCOMPLETE');
       }
-      if (stage === 'generation') workflow.generationCompleted++;
+      if (stage === 'generation') {
+        if (diagnostic) {
+          const modelStage = liveValidationCoreCaseBounds(workflow.caseId).stages[workflow.generationCompleted];
+          const point = modelStage === 'reasoning' ? 'reasoning-input'
+            : modelStage === 'final' || modelStage === 'direct-answer' ? 'authority-input' : undefined;
+          if (point) workflow.diagnosticStages[point] = diagnosticWirePoint(content.body, workflow.diagnosticPrompt);
+        }
+        workflow.generationCompleted++;
+      }
       if (stage === 'answer_audit') workflow.auditCompleted++;
       return Response.json(stage === 'metadata' ? { id: request.model, object: 'model' } : body);
     } catch (error) {

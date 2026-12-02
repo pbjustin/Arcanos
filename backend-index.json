@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T18:04:05.669Z",
+  "generatedAt": "2026-12-02T02:42:39.505Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -810,6 +810,9 @@
         },
         {
           "relativePath": "src/liveValidationCoreAdapter.ts"
+        },
+        {
+          "relativePath": "src/liveValidationCoreVerifier.ts"
         },
         {
           "relativePath": "src/liveValidationGamingAdapter.ts"
@@ -5666,6 +5669,9 @@
         },
         {
           "relativePath": "tests/live-validation-core-adapter.test.ts"
+        },
+        {
+          "relativePath": "tests/live-validation-core-verifier.test.ts"
         },
         {
           "relativePath": "tests/live-validation-gaming-adapter.test.ts"

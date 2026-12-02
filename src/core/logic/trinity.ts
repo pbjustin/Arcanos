@@ -850,6 +850,8 @@ export async function runThroughBrain(
   const gamingPresentationSystemPrompt = gamingPresentationPolicy ? buildGamingClearPresentationPolicy() : undefined;
   const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
   const coreOriginalRequest = preserveOriginalRequestContext && !options.finalOutputContract ? prompt : undefined;
+  const observeCoreFixtureStage = coreOriginalRequest !== undefined && options.disableMemoryAccess
+    && options.disableOptionalSideEffects && options.redactAuditContent ? options.observeCoreFixtureStage : undefined;
   const directAnswerSystemPolicyPrompt = [
     options.directAnswerSystemPolicyPrompt,
     gamingPresentationSystemPrompt,
@@ -1657,6 +1659,10 @@ export async function runThroughBrain(
         enforcedFinalOutput,
         finalText,
       } = preparedDirectAnswer;
+      observeCoreFixtureStage?.('raw-authority', directAnswerOutput.output);
+      observeCoreFixtureStage?.('translated', directAnswerOutput.output);
+      observeCoreFixtureStage?.('honesty-filtered', honestyFilteredFinal.text);
+      observeCoreFixtureStage?.('enforced', enforcedFinalOutput.text);
       const gamingDirectFallbackOnly = Boolean(gamingPresentationPolicy
         && (honestyFilteredFinal.fallbackOnly || enforcedFinalOutput.preLimitationCandidate === ''));
 
@@ -1944,6 +1950,7 @@ export async function runThroughBrain(
         })
       : intakeOutput.framedRequest;
     const actualModel = intakeOutput.activeModel;
+    observeCoreFixtureStage?.('intake-framing', framedRequest);
 
     // --- Stage 2: Reasoning ---
     budget.increment();
@@ -2010,6 +2017,7 @@ export async function runThroughBrain(
       throw error;
     }
     let gpt5Output = reasoningOutput.output;
+    observeCoreFixtureStage?.('structured-reasoning', gpt5Output);
     const gpt5ModelUsed = reasoningOutput.model;
     const reasoningLedger = reasoningOutput.reasoningLedger;
     const reasoningHonesty = reasoningOutput.reasoningHonesty;
@@ -2266,7 +2274,11 @@ export async function runThroughBrain(
     const presentationIntent = preserveFinalPresentation ? 'code' : userIntent === 'code' ? 'default' : userIntent;
     const translatedFinalText = validateStructuredOutput ? finalOutput.output : gamingGuideIntakePolicy || gamingPresentationPolicy
       ? finalOutput.output.trim()
-      : MidLayerTranslator.translate({ raw: finalOutput.output }, presentationIntent);
+      : MidLayerTranslator.translate({ raw: finalOutput.output }, presentationIntent, {
+          preserveCoreResponse: coreOriginalRequest !== undefined
+        });
+    observeCoreFixtureStage?.('raw-authority', finalOutput.output);
+    observeCoreFixtureStage?.('translated', translatedFinalText);
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
@@ -2281,6 +2293,7 @@ export async function runThroughBrain(
       Boolean(gamingPresentationPolicy),
       coreOriginalRequest
     );
+    observeCoreFixtureStage?.('honesty-filtered', honestyFilteredFinal.text);
     if (preserveOriginalRequestContext && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }
@@ -2312,6 +2325,7 @@ export async function runThroughBrain(
       };
     }
     const finalText = enforcedFinalOutput.text;
+    observeCoreFixtureStage?.('enforced', finalText);
     if (!validateStructuredOutput) assertTrinityFinalOutputIsPublic(finalText, trustedPolicyPrompt);
     if (gamingPresentationPolicy && finalText !== finalOutput.output) assertGamingPresentationOutputIsPublic(finalText);
     const gamingFinalFallbackOnly = Boolean(gamingPresentationPolicy

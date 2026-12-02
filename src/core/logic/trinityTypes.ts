@@ -267,7 +267,12 @@ export interface TrinityStageObservation {
   timedOut?: boolean;
 }
 
+export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' | 'raw-authority'
+  | 'translated' | 'honesty-filtered' | 'enforced';
+
 export interface TrinityRunOptions {
+  /** In-process only. The isolated fixture adapter reduces these values before any evidence leaves runtime. */
+  observeCoreFixtureStage?: (stage: TrinityCoreFixtureStage, text: string) => void;
   /** Server-owned Core policy for original request retention and final review of reasoning limitations. */
   preserveOriginalRequestContext?: boolean;
   /** Server-owned final JSON contract, never selected from public request data or evidence. */

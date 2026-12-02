@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLiveValidationBudget, LIVE_VALIDATION_BUDGET_CAPS } from './live-validation-budget.mjs';
 import {
-  assertLiveValidationCoreBudget, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_PROFILE,
-  LIVE_VALIDATION_CORE_TOKEN_LIMITS
+  assertLiveValidationCoreBudget, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS,
+  LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_TOKEN_LIMITS
 } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
@@ -230,4 +230,31 @@ test('Core transport rejects oversize inputs, SDK retries, unrelated stages and 
   assert.equal(provider.snapshot().usage.observedSpendMicroUsd, observedCosts[luna]);
   await assert.rejects(complete(provider), code('LIVE_VALIDATION_RUN_CLOSED'));
   assert.equal(calls.length, 1);
+});
+
+test('paired diagnostic caps the exact direct-first order at five generation calls and one metadata lookup', () => {
+  const pairOptions = { ...coreOptions, profile: LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
+    limits: { ...limits, maxWorkflows: 2, maxRequests: 6 } };
+  assert.deepEqual(assertLiveValidationCoreBudget(pairOptions), {
+    providerCalls: 5, maxRequests: 6, maxReservedInputTokens: 70_000, maxReservedOutputTokens: 20_480,
+    maxReservedTokens: 90_480, maxReservedSpendMicroUsd: 125_036
+  });
+  for (const override of [{ maxRequests: 5 }, { maxRequests: 7 }, { maxWorkflows: 3 }, { maxSpendMicroUsd: 125_035 }]) {
+    assert.throws(() => assertLiveValidationCoreBudget({ ...pairOptions, limits: { ...pairOptions.limits, ...override } }),
+      code('LIVE_VALIDATION_CORE_BUDGET_INSUFFICIENT'));
+  }
+  const pair = createLiveValidationBudget(pairOptions);
+  const [direct, explained] = LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS;
+  assert.throws(() => pair.beginWorkflow(explained), code('LIVE_VALIDATION_CORE_CASE_ORDER_INVALID'));
+  assert.throws(() => pair.beginWorkflow(firstCase), code('LIVE_VALIDATION_CASE_FORBIDDEN'));
+  pair.beginWorkflow(direct);
+  settle(pair, { ...request, model: authority });
+  pair.endWorkflow();
+  pair.beginWorkflow(explained);
+  settle(pair, metadata);
+  for (const model of explainedModels) settle(pair, { ...request, model });
+  pair.endWorkflow();
+  assert.equal(pair.snapshot().usage.providerCalls, 5);
+  assert.equal(pair.snapshot().usage.metadataRequests, 1);
+  assert.throws(() => pair.beginWorkflow(direct), code('LIVE_VALIDATION_WORKFLOW_REPLAY'));
 });

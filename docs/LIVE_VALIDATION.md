@@ -452,6 +452,46 @@ the actual Core writing path with no database or worker, so durable job IDs are
 recorded as unavailable. Accepted answers remain in the protected evidence
 directory for semantic review.
 
+### Paired Core diagnosis
+
+The optional `core-context-diagnostic` operator profile is bound to PR #1610
+and the checked-in [paired fixtures](../examples/live-validation/core-context-diagnostic-profiles.json).
+Both cases use the same synthetic request and factual criteria. The first
+is direct and the second explained. Select this profile explicitly in the
+protected Railway target and the exact-head operator invocation. Set
+`maxWorkflows` to 2 and `maxRequests` to 6. Obtain separate authorization
+for paid execution and stage-evidence collection before using this profile.
+
+The existing runner reserves five generation requests and at most one
+metadata lookup for the pair. It admits the assigned authority in both
+modes and closes the workflow on unexpected calls or mismatched provenance.
+Inspect both case results and the protected stage evidence after teardown.
+Run the original five-case suite in a fresh isolated deployment only if both
+diagnostic cases pass, the actual provider inputs retain the original request,
+and the spending authorization covers that suite.
+
+The diagnostic profile keeps the adapter stateless and leaves provider
+request storage disabled. The authenticated acceptance exchange carries
+hashes, lengths, original-request presence, CLEAR outcome, and closed
+fixture-check booleans. For independent review of wording, the private
+diagnostic artifact also holds the privacy-checked evaluated answer when it
+is 4,096 characters or less. Earlier stages are represented by checks and
+digests. These observations distinguish the actual SDK
+request from the framing, reasoning draft, authority answer, translation,
+honesty filtering, final enforcement, and delivered answer. The runner
+writes these observations separately into the protected local evidence
+directory and includes only their hash in the ordinary receipt. It retains
+no provider prompt, private session data, or reasoning trace text.
+Ordinary Core acceptance continues to withhold rejected answers. The diagnostic profile is disabled during ordinary Core
+acceptance and cannot be selected through public MCP.
+
+Keep diagnostic artifacts with the operator only, under the existing
+`0700` directory and `0600` file rules. Delete them once the diagnosis is
+documented and no later than 24 hours after execution. The sanitized receipt
+can be retained with the PR evidence. The normal teardown confirms the exact
+owned deployment is stopped, restores the baseline service bindings, and
+leaves the reusable isolated service available for another authorized run.
+
 ## Gaming profiles and source protection
 
 The `gaming-guide` suite uses the [Elite Dangerous profiles](../examples/live-validation/profiles.json).

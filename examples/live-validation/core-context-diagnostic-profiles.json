@@ -1,0 +1,44 @@
+{
+  "version": 2,
+  "acceptanceProfile": "core-context-diagnostic-v1",
+  "sourceReachability": "not_required",
+  "profiles": [
+    {
+      "id": "core-context-diagnostic-direct",
+      "scenarioId": "core-context-diagnostic-direct",
+      "caseId": "core-context-diagnostic-direct",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Use only this report: Aspen passed 5/8 at USD 0.0137, Birch passed 7/8 at USD 0.0121, and Cedar passed 7/8 at USD 0.0049. State each result, which candidates tie for the highest score, and the lowest cost among them. State whether the report establishes a rollback duration.",
+        "answerMode": "direct"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "direct-answer"
+        ],
+        "criteria": "core-context-diagnostic"
+      }
+    },
+    {
+      "id": "core-context-diagnostic-explained",
+      "scenarioId": "core-context-diagnostic-explained",
+      "caseId": "core-context-diagnostic-explained",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Use only this report: Aspen passed 5/8 at USD 0.0137, Birch passed 7/8 at USD 0.0121, and Cedar passed 7/8 at USD 0.0049. State each result, which candidates tie for the highest score, and the lowest cost among them. State whether the report establishes a rollback duration.",
+        "answerMode": "explained"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "clear-audit",
+          "final"
+        ],
+        "criteria": "core-context-diagnostic"
+      }
+    }
+  ]
+}

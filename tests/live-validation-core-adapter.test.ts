@@ -52,10 +52,11 @@ const reportedAnswer = [
   'Independent verification was unavailable.'
 ].join('\n');
 const gapAnswer = 'Cedar passed 7 of 8 cases. The rollback duration was not provided.';
+type AcceptanceCriteria = Exclude<LiveValidationCoreExpected['criteria'], 'core-context-diagnostic'>;
 const profileSuite = JSON.parse(readFileSync(
   new URL('../examples/live-validation/core-context-preservation-profiles.json', import.meta.url), 'utf8'
-)) as { profiles: Array<{ input: LiveValidationCoreInput; expected: LiveValidationCoreExpected }> };
-const fixtureAnswers: Readonly<Record<LiveValidationCoreExpected['criteria'], string>> = {
+)) as { profiles: Array<{ input: LiveValidationCoreInput; expected: LiveValidationCoreExpected & { criteria: AcceptanceCriteria } }> };
+const fixtureAnswers: Readonly<Record<AcceptanceCriteria, string>> = {
   'core-authority-incident': incidentAnswer,
   'core-named-candidates': namesAnswer,
   'core-missing-information': gapAnswer,
@@ -137,6 +138,49 @@ describe('stateless Core live validation adapter', () => {
       ok: true, input: directInput
     });
     expect(runCore).not.toHaveBeenCalled();
+  });
+
+  it('admits explicit paired capture and retains only authorized, privacy-stable visible text', async () => {
+    const input = { ...directInput, prompt: 'Compare the three synthetic candidates and identify any missing duration.' };
+    const expected = { ...directExpected, criteria: 'core-context-diagnostic' } as const;
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async params => {
+      params.runOptions?.observeCoreFixtureStage?.('raw-authority', 'Raw diagnostic fixture output.');
+      params.runOptions?.observeCoreFixtureStage?.('translated', '-----BEGIN PRIVATE KEY-----\nsynthetic\n-----END PRIVATE KEY-----');
+      return result({ result: 'I cannot infer the results.' });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    await expect(adapter.execute(input, expected)).resolves.toMatchObject({
+      accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID'
+    });
+    await expect(adapter.execute(directInput, directExpected, { diagnostic: true })).resolves.toMatchObject({
+      accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID'
+    });
+    expect(runCore).not.toHaveBeenCalled();
+    const evidence = await adapter.execute(input, expected, { diagnostic: true });
+    expect(evidence).toMatchObject({
+      accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+      diagnosticEvidence: {
+        version: 'core-fixture-stage-evidence/v1',
+        request: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/u), length: input.prompt.length },
+        stages: {
+          'raw-authority': { criteriaChecks: { cedarResult: false } },
+          evaluated: { criteriaChecks: { cedarResult: false }, visibleText: 'I cannot infer the results.' }
+        }
+      }
+    });
+    expect(evidence).not.toHaveProperty('diagnosticEvidence.stages.translated');
+    expect(evidence).not.toHaveProperty('privateAnswer');
+    expect(JSON.stringify(evidence)).not.toMatch(/Compare the three|PRIVATE KEY|Raw diagnostic fixture output/u);
+
+    runCore.mockImplementationOnce(async params => {
+      params.runOptions?.observeCoreFixtureStage?.('raw-authority',
+        'Visible answer.\nRouting stages: INTERNAL TEST STAGE\nActive session id: synthetic-context-31');
+      return result({ result: 'Visible answer.' });
+    });
+    const internalLine = await adapter.execute(input, expected, { diagnostic: true });
+    expect(internalLine).toHaveProperty('diagnosticEvidence.stages.raw-authority.sha256');
+    expect(internalLine).not.toHaveProperty('diagnosticEvidence.stages.raw-authority.visibleText');
+    expect(JSON.stringify(internalLine)).not.toMatch(/INTERNAL TEST STAGE|synthetic-context-31/u);
   });
 
   it('requires actual explained stages, CLEAR and the declared final authority', async () => {

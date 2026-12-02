@@ -41,7 +41,6 @@ const SYSTEM_LINE_INDICATORS: RegExp[] = [
   /logic dispatch/i,
   /goal articulation/i,
   /routing stages/i,
-  /source verification/i,
   /reasoning path/i,
   /compliance status/i,
   /security measures applied/i,
@@ -58,6 +57,10 @@ const SYSTEM_LINE_INDICATORS: RegExp[] = [
   /log entry:\s*\d/i,
   /🧠v\d/,
 ];
+
+const SOURCE_VERIFICATION_INDICATOR = /source verification/i;
+const PUBLIC_VERIFICATION_LIMIT =
+  /^(?:[-*]\s+)?(?:source verification\s*:|\*\*source verification(?:\s*:\*\*|\*\*\s*:))\s*(?:\*\*)?(?:no independent verification was performed|independent verification was not performed)[.!]?(?:\*\*)?$/iu;
 
 // Lines matching these patterns are decorative/structural system artifacts
 const STRUCTURAL_LINE_PATTERNS: RegExp[] = [
@@ -121,7 +124,7 @@ export class MidLayerTranslator {
   /**
    * Entry point — translate system output to human-facing text.
    */
-  static translate(output: SystemOutput, intent?: Intent): string {
+  static translate(output: SystemOutput, intent?: Intent, { preserveCoreResponse = false } = {}): string {
     const resolvedIntent = intent ?? this.detectIntent(output.raw);
     let text = output.raw;
 
@@ -132,7 +135,7 @@ export class MidLayerTranslator {
     text = this.cutSystemTail(text);
 
     // Step 3: Remove system lines
-    text = this.removeSystemLines(text);
+    text = this.removeSystemLines(text, preserveCoreResponse);
 
     // Step 4: Strip preamble
     text = this.stripPreamble(text);
@@ -143,9 +146,8 @@ export class MidLayerTranslator {
       return this.getFallbackForIntent(resolvedIntent);
     }
 
-    // Code responses already have a presentation contract. Tone and whitespace
-    // shaping can change source literals, indentation, fences and trailing text.
-    if (resolvedIntent === 'code') return text;
+    // Tone and whitespace shaping can collapse Core comparisons and their qualifications.
+    if (preserveCoreResponse || resolvedIntent === 'code') return text;
 
     // Step 6: Humanize contractions
     text = this.humanize(text);
@@ -229,7 +231,7 @@ export class MidLayerTranslator {
    * Line-by-line filtering: remove lines that contain system indicators
    * or match structural patterns. Preserves code blocks untouched.
    */
-  private static removeSystemLines(text: string): string {
+  private static removeSystemLines(text: string, preserveCoreResponse: boolean): string {
     const lines = text.split('\n');
     const kept: string[] = [];
     let inCodeBlock = false;
@@ -259,7 +261,9 @@ export class MidLayerTranslator {
       }
 
       // Check system indicator words
-      if (SYSTEM_LINE_INDICATORS.some(p => p.test(trimmed))) {
+      if (SYSTEM_LINE_INDICATORS.some(p => p.test(trimmed))
+        || (SOURCE_VERIFICATION_INDICATOR.test(trimmed)
+          && !(preserveCoreResponse && PUBLIC_VERIFICATION_LIMIT.test(trimmed)))) {
         continue; // skip this line
       }
 

@@ -1,6 +1,5 @@
-import { assertLiveValidationCoreBudget, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_MAX_WORKFLOWS,
-  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_TOKEN_LIMITS, liveValidationCoreCaseBounds,
-  liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
+import { assertLiveValidationCoreBudget, LIVE_VALIDATION_CORE_TOKEN_LIMITS, liveValidationCoreCaseBounds,
+  liveValidationCoreCaseIds, liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
 
 /** One process, one admitted deployment run. Reservations are never refunded or reset. */
 export const LIVE_VALIDATION_BUDGET_CAPS = Object.freeze({ maxSpendMicroUsd: 2_000_000,
@@ -33,9 +32,10 @@ function price(model, inputTokens, outputTokens) {
 export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATION_BUDGET_CAPS, models,
   profile, now = Date.now, expiresAtMs } = {}) {
   requireBudget(typeof now === 'function', 'LIVE_VALIDATION_BUDGET_CLOCK_INVALID');
-  requireBudget(profile === undefined || profile === LIVE_VALIDATION_CORE_PROFILE, 'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
-  const core = profile === LIVE_VALIDATION_CORE_PROFILE;
-  const caps = core ? { ...LIVE_VALIDATION_BUDGET_CAPS, maxWorkflows: LIVE_VALIDATION_CORE_MAX_WORKFLOWS } : LIVE_VALIDATION_BUDGET_CAPS;
+  const caseIds = liveValidationCoreCaseIds(profile);
+  const core = Boolean(caseIds);
+  requireBudget(profile === undefined || core, 'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
+  const caps = core ? { ...LIVE_VALIDATION_BUDGET_CAPS, maxWorkflows: caseIds.length } : LIVE_VALIDATION_BUDGET_CAPS;
   requireBudget(plain(configured, Object.keys(LIVE_VALIDATION_BUDGET_CAPS))
     && Object.entries(caps).every(([key, maximum]) => integer(configured[key], 1, maximum)),
   'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
@@ -80,13 +80,13 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
   }
   return Object.freeze({
     beginWorkflow(caseId) {
-      current(); requireBudget(core ? LIVE_VALIDATION_CORE_CASE_IDS.includes(caseId) : CASES.has(caseId),
+      current(); requireBudget(core ? caseIds.includes(caseId) : CASES.has(caseId),
         'LIVE_VALIDATION_CASE_FORBIDDEN');
       requireBudget(!workflow && !pending, 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
       requireBudget(!workflows.has(caseId), 'LIVE_VALIDATION_WORKFLOW_REPLAY');
       requireBudget(workflows.size < limits.maxWorkflows, 'LIVE_VALIDATION_WORKFLOW_LIMIT');
       if (core) {
-        requireBudget(caseId === LIVE_VALIDATION_CORE_CASE_IDS[workflows.size], 'LIVE_VALIDATION_CORE_CASE_ORDER_INVALID');
+        requireBudget(caseId === caseIds[workflows.size], 'LIVE_VALIDATION_CORE_CASE_ORDER_INVALID');
         coreRequests = { generation: 0, metadata: 0 };
       }
       workflows.add(caseId); workflow = caseId;
