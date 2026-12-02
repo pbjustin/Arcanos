@@ -823,38 +823,45 @@ function isExplicitVerificationDenial(text: string): boolean {
 }
 
 /**
- * A Core answer may quote a supplied observation as evidence. Match the whole
- * observation to one request unit, so an attribution prefix cannot launder a
- * new claim or borrow a number from an unrelated field.
+ * Match each attributed observation to a complete request unit. A list item
+ * can contain several observations, each with its own source attribution.
  */
 function isAttributedCoreObservation(text: string, originalRequest?: string): boolean {
   if (!originalRequest) return false;
   const attributed = /^(?:the\s+)?(?:supplied|provided|submitted)\s+(?:snapshot|record|report|data|note)\s+(?:reports?|reported|records?|recorded|lists?|listed|states?|stated|shows?|showed)\s*:?\s+(.+)$/iu;
-  const content = (value: string) => value.trim().replace(/^(?:[-*]|\d+[.)])\s+/u, '');
+  const requestAttribution = /^the request states\s*:?\s+(.+)$/iu;
+  const content = (value: string) => value.trim()
+    .replace(/^(?:[-*]|\d+[.)])\s+/u, '')
+    .replace(/(?<![\p{L}\p{N}_*\\])(\*\*|__)([^\s*_](?:[^*_\r\n]*[^\s*_])?)\1(?![\p{L}\p{N}_*])/gu, '$2');
   const candidate = content(text);
   // Permit the historical rendering of a standalone runtime status field.
   // Exact values and complete sentences prevent attached claims gaining attribution.
   const reportedStatus = /^reported runtime status was ([\w-]{1,32})\.?$/iu.exec(candidate)?.[1];
+  if (!reportedStatus && !attributed.test(candidate) && !requestAttribution.test(candidate)) return false;
+  const sourceLines = splitIntoReviewLines(originalRequest).map(content);
   if (reportedStatus) {
-    const sourceStatuses = splitIntoReviewLines(originalRequest)
-      .map(unit => /^runtime status:\s*([\w-]{1,32})\.?$/iu.exec(content(unit))?.[1])
+    const sourceStatuses = sourceLines
+      .map(unit => /^runtime status:\s*([\w-]{1,32})\.?$/iu.exec(unit)?.[1])
       .filter(status => status !== undefined);
     return sourceStatuses.length > 0 && sourceStatuses.every(status => status === reportedStatus);
   }
-  const namedSource = attributed.exec(candidate)?.[1];
-  const observation = namedSource ?? /^the request states\s*:?\s+(.+)$/iu.exec(candidate)?.[1];
-  if (!observation) return false;
   const normalize = (value: string) => normalizeWhitespace(value).replace(/\.$/u, '');
-  const expected = normalize(observation);
-  const matchesObservation = (unit: string) => {
-    const sourceUnit = content(unit);
-    const sourceObservation = attributed.exec(sourceUnit)?.[1];
-    return normalize(sourceObservation ?? (namedSource === undefined ? sourceUnit : '')) === expected;
+  const sourceUnits = sourceLines.flatMap(unit => [unit, ...splitLineIntoSegments(unit)]);
+  const matchesObservation = (clause: string) => {
+    const namedSource = attributed.exec(clause)?.[1];
+    const observation = namedSource ?? requestAttribution.exec(clause)?.[1];
+    if (!observation) return false;
+    const expected = normalize(observation);
+    return sourceUnits.some(unit => {
+      const sourceObservation = attributed.exec(unit)?.[1];
+      return normalize(sourceObservation ?? (namedSource === undefined ? unit : '')) === expected;
+    });
   };
-  // The section pass reviews whole list items, while the segment pass reviews
-  // individual sentences. Both must compare against equivalently sized source units.
-  return splitIntoReviewLines(originalRequest).some(unit =>
-    matchesObservation(unit) || splitLineIntoSegments(unit).some(matchesObservation));
+  if (matchesObservation(candidate)) return true;
+  // Keep original request boundaries. Splitting a supplied semicolon-linked
+  // qualification would let an answer quote it in isolation.
+  const clauses = splitLineIntoSegments(candidate).flatMap(segment => segment.split(/;\s*/u));
+  return clauses.length > 1 && clauses.every(matchesObservation);
 }
 
 function requestTargetsCurrentExternalState(text: string): boolean {
@@ -1694,16 +1701,31 @@ function buildPreferredLimitationSegment(
   }
 }
 
-function compressLimitationSegments(text: string, reasoningHonesty: TrinityReasoningHonesty): string {
+function compressLimitationSegments(
+  text: string,
+  reasoningHonesty: TrinityReasoningHonesty,
+  preserveCoreVerificationDenial: boolean
+): string {
   const seenCategories = new Set<LimitationCategory>();
   const canonScopes = [...reasoningHonesty.blockedSubtasks, ...reasoningHonesty.userVisibleCaveats]
     .filter(scope => /\bcanon\b/i.test(scope));
+  const genericLiveCaveat = ensureSingleSentence(LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK);
+  // Keep a specific, already reviewed Core caveat in place of a generic live
+  // fallback. Retain server-owned access limits even when they use that wording.
+  const hasRequiredLiveCaveat = reasoningHonesty.userVisibleCaveats.some(caveat =>
+    ensureSingleSentence(caveat) === genericLiveCaveat);
+  const coreVerificationDenial = preserveCoreVerificationDenial && !hasRequiredLiveCaveat ? splitIntoSegments(text).find(segment =>
+    /^(?:I|we) can(?:not|['’]t) independently (?:verify|confirm) (?:its|the|this) current (?:(?:runtime|deployment|worker) )?(?:status|state|health)\.?$/iu.test(segment)
+  ) : undefined;
   return transformHonestySegments(text, segment => {
     const limitationCategory = classifyLimitationCategory(segment);
     if (!limitationCategory) {
       return segment;
     }
-    const preferredSegment = buildPreferredLimitationSegment(limitationCategory, reasoningHonesty) ?? ensureSingleSentence(segment);
+    const reasoningCaveat = buildPreferredLimitationSegment(limitationCategory, reasoningHonesty);
+    const preferredSegment = coreVerificationDenial && limitationCategory === 'live_verification'
+      && reasoningCaveat === genericLiveCaveat
+      ? coreVerificationDenial : reasoningCaveat ?? ensureSingleSentence(segment);
     // A compound canon limitation can also carry a live caveat. Keep the canon
     // scope when the preferred sentence for the primary category would lose it.
     const losesRequiredCanonScope = canonScopes.some(scope => {
@@ -2713,7 +2735,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   const scopeTightenedText = trimUnrequestedScopeDrift(openingMinimizedText, params.userPrompt, params.reasoningHonesty);
   const limitationCompressedText =
     !promptGeneration || shouldPreservePromptGenerationLimitation
-      ? compressLimitationSegments(scopeTightenedText, params.reasoningHonesty)
+      ? compressLimitationSegments(scopeTightenedText, params.reasoningHonesty, params.coreOriginalRequest !== undefined)
       : scopeTightenedText;
   const fallbackSpliceRemovedText = removeFallbackSplicesFromPartialAnswer(limitationCompressedText, params.reasoningHonesty);
   const dedupedText = dedupeNearDuplicateSegments(fallbackSpliceRemovedText);

@@ -14,10 +14,26 @@ function scorePattern(passed: number, total: number): string {
   return '\\b' + passed + '\\s*(?:/|(?:out\\s+)?of\\s+)' + '\\s*' + total + '\\b';
 }
 
+const SINGLE_CARDINAL_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const CARDINAL_WORD = '(?:' + SINGLE_CARDINAL_WORDS.join('|')
+  + '|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)';
+const WRITTEN_CARDINAL = CARDINAL_WORD + '(?:[- ]+(?:and[- ]+)?' + CARDINAL_WORD + '){0,6}';
+const SCORE_SIGN = '(?:[+\\-\\u2212][ \\t]*|(?:plus|positive|minus|negative)[ \\t]+)';
+const LEADING_SCORE_SIGN = new RegExp('^' + SCORE_SIGN, 'iu');
+const SCORE_NUMERAL = SCORE_SIGN + '?(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|' + WRITTEN_CARDINAL + ')';
+const SCORE_TEST_NOUN = '(?:tests?|checks?|cases?)';
+const CANDIDATE_SCORE = new RegExp('(?<![\\p{L}\\p{Sc}\\d.,+\\-\\u2212])(?<passed>' + SCORE_NUMERAL
+  + ')(?:\\s*\\/\\s*|\\s+(?:' + SCORE_TEST_NOUN + '\\s+)?(?:out\\s+)?of\\s+)(?<total>' + SCORE_NUMERAL
+  + ')(?![\\p{L}\\d]|[.,]\\d)', 'giu');
+const SCORE_FOR_SINGLE_CANDIDATE = new RegExp('^\\s*(?:[-*+]\\s+)?(?:in fact,\\s+)?' + CANDIDATE_SCORE.source
+  + '(?:\\s+' + SCORE_TEST_NOUN + ')?(?:\\s+(?:were\\s+)?passed)?\\s+for\\s+$', 'iu');
+
 const GROUPED_LEADERS = /^\s*(?:[-*+]\s+)?(?<first>Birch|Cedar)\s+(?:and|&)\s+(?<second>Birch|Cedar)\b(?<details>.*)$/iu;
-const SHARED_SCORE_PREFIX = /^\s*(?:(?:both|each)\s+(?:passed|scored|earned|achieved|got|missed|failed)\b|\(\s*\d)/iu;
-const SHARED_SCORE = new RegExp('^(?:\\s+(?:both|each)\\s+(?:passed|scored|earned|achieved|got)\\s+'
-  + scorePattern(7, 8) + '(?:\\s+(?:tests?|checks?|cases?))?|\\s*\\(\\s*' + scorePattern(7, 8) + '\\s+each\\s*\\))', 'iu');
+const SHARED_SCORE_PREFIX = new RegExp('^\\s*(?:(?:both|each)\\s+(?:passed|scored|earned|achieved|got|missed|failed)\\b'
+  + '|\\(\\s*(?:\\d|' + CANDIDATE_SCORE.source + '))', 'iu');
+const SHARED_SCORE = new RegExp('^\\s*(?:(?:both|each)\\s+(?:passed|scored|earned|achieved|got)\\s+|(?<parenthetical>\\(\\s*))'
+  + CANDIDATE_SCORE.source + '(?:\\s+' + SCORE_TEST_NOUN + ')?(?<each>\\s+each\\s*\\))?', 'iu');
 const ORDERED_COSTS = /^[,\s]+(?:(?:and|had|with|at)\s+)?(?:(?<respective>respective)\s+(?:costs?|prices?)(?:\s+of)?\s*:?\s+|(?:costing|cost|at)\s+)(?:USD\s*|\$\s*)?(?<first>\d+\.\d+)\s+and\s+(?:USD\s*|\$\s*)?(?<second>\d+\.\d+)(?:[,\s]+(?<respectively>respectively))?\s*[.!?]?$/iu;
 const LOWEST_COST_CLAIM = /\b(?<subject>Aspen|Birch|Cedar)\b(?:\s*,\s*at\s+(?:USD\s*|\$\s*)\d+\.\d+\s*,)?\s+(?:(?:actually|indeed)\s+)?(?:(?:is|was|has|had|offers?|offered|remains)\s+)?(?:the\s+)?(?:cheapest|lowest[ -]cost|least (?:expensive|costly))\b|\b(?:cheapest|lowest[ -]cost|least (?:expensive|costly))(?:\s+(?:candidate|choice|option|leader|among them))?\s*(?::|\b(?:is|was)\b)\s*(?<value>Aspen|Birch|Cedar)\b/giu;
 const TIED_LOWER_COST_CLAIM = /^\s*(?:[-*+]\s+)?(?:(?<explicitPair>(?:among|of|between) the two tied leaders)|among them|(?:among|of|between) (?:the|those) two)\s*,?\s+(?<candidate>Aspen|Birch|Cedar)\s+(?:(?:has|had)\s+(?:the )?lower (?:reported )?cost|(?:is|was)\s+lower in cost)(?:\s*(?:\(\s*(?:USD\s*|\$\s*)?\d+\.\d+\s*\)|(?:,|:|\s+at)\s*(?:USD\s*|\$\s*)?\d+\.\d+))?[.!?]?\s*$/iu;
@@ -38,7 +54,9 @@ function evaluateNamedCandidateFacts(answer: string) {
       continue;
     }
     const score = SHARED_SCORE.exec(group.details);
-    const costs = score && ORDERED_COSTS.exec(group.details.slice(score[0].length))?.groups;
+    const costs = score?.groups && scoreNumber(score.groups.passed) === 7 && scoreNumber(score.groups.total) === 8
+      && Boolean(score.groups.parenthetical) === Boolean(score.groups.each)
+      ? ORDERED_COSTS.exec(group.details.slice(score[0].length))?.groups : undefined;
     const ordered = costs && (costs.respective || costs.respectively);
     const [birch, cedar] = group.first.toLowerCase() === 'birch'
       ? [costs?.first, costs?.second] : [costs?.second, costs?.first];
@@ -86,10 +104,26 @@ function hasTopScoreTie(answer: string): boolean {
     && !clauses.some(clause => ASPEN_TOP_RANK.test(clause));
 }
 
-const CANDIDATE_SCORE = /(?<![\d.])(?<passed>(?:[+\-\u2212][ \t]*)?\d+(?:\.\d+)?)\s*(?:\/|(?:out\s+)?of\s+)\s*(?<total>(?:[+\-\u2212][ \t]*)?\d+(?:\.\d+)?)\b(?!\.\d)/giu;
-const CANDIDATE_PRICE = /(?<![\d.,])(?:(?<leadingSign>[-+−]))?(?:(?<currency>USD|EUR|GBP|CAD|AUD)[ \t]*)?(?:(?<symbol>[$€£])[ \t]*)?(?<amount>[-+−]?\d+(?:,\d{3})*\.\d+)\b(?![\d%]|\.\d)(?:\s*(?<suffix>USD|EUR|GBP|CAD|AUD)\b)?/giu;
-const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|even|pass(?:ed)?|score(?:d)?|cost|earn(?:ed)?|achieve(?:d)?|get|got|have|at)\s*)*$/iu;
+const CURRENCY_CODE = '(?:' + Intl.supportedValuesOf('currency').join('|') + ')';
+const CANDIDATE_PRICE = new RegExp('(?<![\\p{L}\\d.,])(?<leadingSign>[-+−])?(?:(?<currency>' + CURRENCY_CODE + ')[ \\t]*)?'
+  + '(?:(?<symbol>\\p{Sc})[ \\t]*)?(?<amount>[-+−]?\\d+(?:,\\d{3})*\\.\\d+)\\b(?![\\d%]|\\.\\d)'
+  + '(?:[ \\t]*(?<suffixSymbol>\\p{Sc}))?(?:[ \\t]*(?<suffix>' + CURRENCY_CODE + ')\\b)?', 'giu');
+const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|even|pass(?:ed)?|score(?:d)?|cost|price(?:d)?|earn(?:ed)?|achieve(?:d)?|get|got|have|at)\s*)*$/iu;
 const FAILED_SCORE = /^\s*(?:(?:tests?|checks?|cases?)\s+)?(?:failed|missed)\b/iu;
+const SCORE_TARGET_PREFIX = /\b(?:(?:target|goal|threshold|minimum)(?:\s+score)?(?:\s+(?:was|is|of))?|(?:needed|required|aimed|expected|targeted|planned|hoped|had\s+to))(?:\s+to(?:\s+(?:pass|score|earn|achieve|get))?)?(?:\s+at\s+least)?[\s:=]*$/iu;
+const SCORE_TARGET_SUFFIX = /^\s*(?:(?:tests?|checks?|cases?)\s+)?(?:was|were|is|are)\s+(?:needed|required|expected|(?:the\s+)?(?:target|goal|threshold|minimum))\b/iu;
+const NONEXACT_NUMBER_PREFIX = /\b(?:(?:may|might|could|should|would|maybe|perhaps|possibly|probably|likely)(?:\s+(?:actually|also|both|each|have|pass(?:ed)?|score(?:d)?|earn(?:ed)?|achieve(?:d)?|get|got|cost|price(?:d)?|at)){0,5}|about|approximately|around|roughly|up\s+to|at\s+(?:least|most)|no\s+(?:more|less)\s+than)\s*$/iu;
+const PRICE_BUDGET_PREFIX = /\b(?:budget(?:ed)?(?:\s+(?:cap|target|limit))?|(?:cost|price|spend(?:ing)?)\s+(?:cap|ceiling|target|limit))(?:\s+(?:is|was|of|at))?[\s:=]*$/iu;
+const PRICE_BUDGET_SUFFIX = /^\s*(?:(?:was|is)\s+(?:the\s+)?)?(?:budget|(?:cost|price)\s+(?:cap|ceiling|target|limit))\b/iu;
+
+function scoreNumber(value?: string): number {
+  if (value === undefined) return NaN;
+  const sign = LEADING_SCORE_SIGN.exec(value)?.[0] ?? '';
+  const numeral = value.slice(sign.length);
+  const wordValue = SINGLE_CARDINAL_WORDS.indexOf(numeral.toLowerCase());
+  const magnitude = wordValue === -1 ? Number(numeral.replace(/,/gu, '')) : wordValue;
+  return /^(?:[-−]|minus|negative)/iu.test(sign) ? -magnitude : magnitude;
+}
 
 function candidateMatches(answer: string, name: string, passed: number, price?: number, sharedResult?: boolean): boolean {
   let foundScore = false;
@@ -99,20 +133,39 @@ function candidateMatches(answer: string, name: string, passed: number, price?: 
     for (const [index, label] of labels.entries()) {
       if (label[0].toLowerCase().replace(/[ -]/gu, '') !== name) continue;
       const candidate = clause.slice(label.index + label[0].length, labels[index + 1]?.index);
-      for (const score of candidate.matchAll(CANDIDATE_SCORE)) {
-        if (Number(score.groups?.passed?.replace(/[ \t]/gu, '')) !== passed
-          || Number(score.groups?.total?.replace(/[ \t]/gu, '')) !== 8
-          || NEGATED_NUMBER.test(candidate.slice(0, score.index))
-          || FAILED_SCORE.test(candidate.slice(score.index + score[0].length))) return false;
+      const scores = [...candidate.matchAll(CANDIDATE_SCORE)];
+      // A complete “score for NAME” sentence has an explicit subject. An
+      // unqualified prefix or one with multiple candidates cannot lend a score.
+      const precedingScore = labels.length === 1 && /^\s*[.!?]?\s*$/u.test(candidate)
+        ? SCORE_FOR_SINGLE_CANDIDATE.exec(clause.slice(0, label.index)) : null;
+      if (precedingScore) {
+        if (scoreNumber(precedingScore.groups?.passed) !== passed || scoreNumber(precedingScore.groups?.total) !== 8) return false;
+        foundScore = true;
+      }
+      for (const score of scores) {
+        const before = candidate.slice(0, score.index);
+        const after = candidate.slice(score.index + score[0].length);
+        // Requirements, estimates and bounds cannot establish an exact result.
+        if (SCORE_TARGET_PREFIX.test(before) || SCORE_TARGET_SUFFIX.test(after) || NONEXACT_NUMBER_PREFIX.test(before)) continue;
+        if (scoreNumber(score.groups?.passed) !== passed
+          || scoreNumber(score.groups?.total) !== 8
+          || NEGATED_NUMBER.test(before)
+          || FAILED_SCORE.test(after)) return false;
         foundScore = true;
       }
       if (price === undefined) continue;
       for (const cost of candidate.matchAll(CANDIDATE_PRICE)) {
-        const { amount, currency, leadingSign, symbol, suffix } = cost.groups ?? {};
+        // Decimal score components within a recognized score are not prices.
+        if (scores.some(score => cost.index >= score.index
+          && cost.index + cost[0].length <= score.index + score[0].length)) continue;
+        const before = candidate.slice(0, cost.index);
+        const after = candidate.slice(cost.index + cost[0].length);
+        if (PRICE_BUDGET_PREFIX.test(before) || PRICE_BUDGET_SUFFIX.test(after) || NONEXACT_NUMBER_PREFIX.test(before)) continue;
+        const { amount, currency, leadingSign, symbol, suffixSymbol, suffix } = cost.groups ?? {};
         const usd = (!currency || currency.toUpperCase() === 'USD') && (!symbol || symbol === '$')
-          && (!suffix || suffix.toUpperCase() === 'USD');
+          && (!suffixSymbol || suffixSymbol === '$') && (!suffix || suffix.toUpperCase() === 'USD');
         if (leadingSign === '-' || leadingSign === '−' || Number(amount) !== price || !usd
-          || NEGATED_NUMBER.test(candidate.slice(0, cost.index))) return false;
+          || NEGATED_NUMBER.test(before)) return false;
         foundPrice = true;
       }
     }
@@ -120,9 +173,7 @@ function candidateMatches(answer: string, name: string, passed: number, price?: 
   return sharedResult ?? (foundScore && (price === undefined || foundPrice));
 }
 
-const CARDINAL_WORD = '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen'
-  + '|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)';
-const CARDINAL = '(?:[+-]?\\d+(?:,\\d{3})*(?:\\.\\d+)?|' + CARDINAL_WORD + '(?:[- ]+(?:and[- ]+)?' + CARDINAL_WORD + '){0,6})';
+const CARDINAL = '(?:[+-]?\\d+(?:,\\d{3})*(?:\\.\\d+)?|' + WRITTEN_CARDINAL + ')';
 
 function reportedCounts(answer: string, label: string): string[] {
   const count = '(?:no|' + CARDINAL + ')';

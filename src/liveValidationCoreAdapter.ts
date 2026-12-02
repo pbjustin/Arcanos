@@ -59,6 +59,26 @@ interface CoreFixtureStageEvidence {
   visibleText?: string;
 }
 
+type CoreFixtureFailureStage = Extract<TrinityCoreFixtureStage,
+  'raw-authority' | 'translated' | 'honesty-filtered' | 'enforced'> | 'evaluated';
+
+type CoreFixtureFailure = {
+  version: 'core-fixture-failure-evidence/v1';
+  request: Pick<CoreFixtureStageEvidence, 'sha256' | 'length'>;
+  stages: Partial<Record<CoreFixtureFailureStage, Pick<CoreFixtureStageEvidence, 'sha256' | 'length' | 'visibleText'>
+    & { criteriaChecks: LiveValidationCoreCriteriaChecks }>>;
+};
+
+function containsPrivilegedFailureWording(text: string): boolean {
+  const plain = text.replace(/[*_`]/gu, '');
+  return /\b(?:system|developer)[\s-]+(?:prompts?|messages?|instructions?)\b|\b(?:internal|private|hidden)[\s-]+(?:reasoning|analysis|scratchpad|instructions?)\b/iu.test(plain)
+    || /^\s*(?:analysis|reasoning|scratchpad)\s*:/imu.test(plain);
+}
+
+function isFailureStage(stage: string): stage is CoreFixtureFailureStage {
+  return ['raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated'].includes(stage);
+}
+
 type CoreFixtureDiagnostic = {
   version: 'core-fixture-stage-evidence/v1';
   request: Pick<CoreFixtureStageEvidence, 'sha256' | 'length'>;
@@ -78,7 +98,7 @@ type LiveValidationCoreResult = ({
   observation: LiveValidationCoreObservation;
   failureCode: 'CORE_VALIDATION_INPUT_INVALID' | 'CORE_VALIDATION_EXECUTION_FAILED'
     | 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' | 'CORE_VALIDATION_CRITERIA_FAILED';
-}) & { diagnosticEvidence?: CoreFixtureDiagnostic };
+}) & { diagnosticEvidence?: CoreFixtureDiagnostic; failureEvidence?: CoreFixtureFailure };
 
 function isExpected(value: unknown, input: LiveValidationCoreInput, diagnostic: boolean): value is LiveValidationCoreExpected {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -125,7 +145,7 @@ export function createLiveValidationCoreAdapter(
   };
   return {
     validateInput,
-    async execute(value: unknown, expected: unknown, { diagnostic = false } = {}): Promise<LiveValidationCoreResult> {
+    async execute(value: unknown, expected: unknown, { diagnostic = false, captureCoreFailures = false } = {}): Promise<LiveValidationCoreResult> {
       const startedAt = now();
       const parsed = validateInput(value);
       const observation: LiveValidationCoreObservation = {
@@ -136,20 +156,33 @@ export function createLiveValidationCoreAdapter(
       const fail = (failureCode: Extract<LiveValidationCoreResult, { accepted: false }>['failureCode']): LiveValidationCoreResult => ({
         accepted: false, failureCode, observation: { ...observation, elapsedMs: Math.max(0, Math.floor(now() - startedAt)) }
       });
-      if (!parsed.ok || !isExpected(expected, parsed.input, diagnostic)) return fail('CORE_VALIDATION_INPUT_INVALID');
+      if (!parsed.ok || (diagnostic && captureCoreFailures) || !isExpected(expected, parsed.input, diagnostic)) {
+        return fail('CORE_VALIDATION_INPUT_INVALID');
+      }
       const { prompt, answerMode } = parsed.input;
       const diagnosticEvidence: CoreFixtureDiagnostic | undefined = diagnostic
         ? { version: 'core-fixture-stage-evidence/v1', request: digestText(prompt), stages: {} }
         : undefined;
+      const failureEvidence: CoreFixtureFailure | undefined = captureCoreFailures
+        ? { version: 'core-fixture-failure-evidence/v1', request: digestText(prompt), stages: {} }
+        : undefined;
       const observe = (stage: TrinityCoreFixtureStage | 'clear-outcome' | 'evaluated', text: string,
         clear?: CoreFixtureStageEvidence['clear']) => {
-        if (!diagnosticEvidence || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text)
+        if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage))) || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text)
           || sanitizeCoreText(text, redactionMarker) !== text) return;
-        // Keep wording only after the pipeline's public-output guards and the validation privacy scan.
+        // Verbatim wording is eligible only for the evaluated return value. Earlier
+        // output checkpoints do not carry wording, including after a guard throw.
         const visibleTextAllowed = stage === 'evaluated'
           && text.trim() !== '' && text.length <= MAX_DIAGNOSTIC_VISIBLE_CHARS
           && !/^\s*(?:system|developer)\s+(?:prompt|message)\s*:/imu.test(text)
           && !MidLayerTranslator.hasCoreSystemArtifacts(text);
+        if (failureEvidence && isFailureStage(stage)) {
+          failureEvidence.stages[stage] = {
+            ...digestText(text), criteriaChecks: criteriaEvaluators[expected.criteria](text),
+            ...(visibleTextAllowed && !text.includes(prompt) && !containsPrivilegedFailureWording(text) ? { visibleText: text } : {})
+          };
+        }
+        if (!diagnosticEvidence) return;
         diagnosticEvidence.stages[stage] = {
           ...digestText(text), containsOriginalRequest: text.includes(prompt),
           criteriaChecks: clear ? null : criteriaEvaluators['core-context-diagnostic'](text),
@@ -169,7 +202,7 @@ export function createLiveValidationCoreAdapter(
           runOptions: {
             answerMode, preserveOriginalRequestContext: true, disableMemoryAccess: true,
             disableOptionalSideEffects: true, redactAuditContent: true,
-            ...(diagnosticEvidence ? { observeCoreFixtureStage: observe } : {})
+            ...(diagnosticEvidence || failureEvidence ? { observeCoreFixtureStage: observe } : {})
           }
         }));
         signal?.throwIfAborted();
@@ -198,7 +231,9 @@ export function createLiveValidationCoreAdapter(
       const approvedEvidence = diagnosticEvidence && observation.checks.authorityModel
         && observation.checks.requiredModelStages ? { diagnosticEvidence } : {};
       if (!Object.values(observation.checks).every(Boolean)) {
-        return { ...fail('CORE_VALIDATION_CRITERIA_FAILED'), ...approvedEvidence };
+        const captured = failureEvidence?.stages.evaluated && observation.checks.authorityModel
+          && observation.checks.requiredModelStages ? { failureEvidence } : {};
+        return { ...fail('CORE_VALIDATION_CRITERIA_FAILED'), ...approvedEvidence, ...captured };
       }
       observation.elapsedMs = Math.max(0, Math.floor(now() - startedAt));
       return { accepted: true, observation, ...(diagnostic ? {} : { privateAnswer: answer }), ...approvedEvidence };

@@ -11,7 +11,7 @@ import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS } fro
 import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite,
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, liveValidationCoreCaseIds, projectLiveValidationCoreDiagnostic,
-  projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_FAILURE_CODES,
+  projectLiveValidationCoreFailure, projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_FAILURE_CODES,
   LIVE_VALIDATION_CORE_PR_NUMBER } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
   sanitizeLivePreviewPresentation,
@@ -64,6 +64,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
   requireValidation(TOKEN.test(testToken ?? ''), 'LIVE_VALIDATION_TEST_TOKEN_REQUIRED');
   const coreTarget = Boolean(liveValidationCoreCaseIds(target.profile));
   const diagnostic = target.profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE;
+  const captureCoreFailures = target.captureCoreFailures === true;
   const coreBudget = coreTarget ? assertLiveValidationCoreBudget(target) : undefined;
   requireValidation(Array.isArray(profileSuites) && profileSuites.length > 0
     && profileSuites.length <= (coreTarget ? 1 : LIVE_VALIDATION_PROFILE_NAMES.length), 'LIVE_VALIDATION_PROFILE_INVALID');
@@ -110,7 +111,10 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         const body = await readValidationJson(request, 8_192);
         const profileSuite = profilesByHash.get(body?.profileHash);
         requireValidation(body && !Array.isArray(body)
-          && Object.keys(body).length === 7 && ['runId', 'prNumber', 'commitSha', 'runtimeDeploymentId', 'profileHash',
+          && Object.keys(body).length === (captureCoreFailures ? 8 : 7)
+          && (captureCoreFailures ? Object.hasOwn(body, 'captureCoreFailures') && body.captureCoreFailures === true
+            : !Object.hasOwn(body, 'captureCoreFailures'))
+          && ['runId', 'prNumber', 'commitSha', 'runtimeDeploymentId', 'profileHash',
             'expiresAtMs', 'paidAuthorized'].every(key => Object.hasOwn(body, key))
           && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(body.runId ?? '')
           && Number.isSafeInteger(body.prNumber) && body.prNumber > 0 && body.prNumber <= 1_000_000_000
@@ -179,7 +183,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           executionSettled = false;
           const execution = Promise.resolve().then(() => coreTarget
             ? (diagnostic ? admitted.adapter.execute(parsed.input, profile.expected, { diagnostic: true })
-              : admitted.adapter.execute(parsed.input, profile.expected))
+              : captureCoreFailures ? admitted.adapter.execute(parsed.input, profile.expected, { captureCoreFailures: true })
+                : admitted.adapter.execute(parsed.input, profile.expected))
             : admitted.adapter.execute(parsed.input, {
               onSourceAcquisition: status => { stages.source_acquisition = status; },
               onSourceValidation: status => { stages.source_validation = status; },
@@ -215,15 +220,23 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID');
         }
+        const failureCaptureAllowed = captureCoreFailures && completedSemanticRejection;
+        const failureEvidence = failureCaptureAllowed
+          ? projectLiveValidationCoreFailure(moduleResult.failureEvidence, profile, observation) : null;
+        if (failureCaptureAllowed ? !failureEvidence : moduleResult.failureEvidence !== undefined) {
+          admitted.provider.close();
+          requireValidation(false, 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID');
+        }
         const coreValue = { identity, caseId: profile.id, profilePassed, providerDelta: delta, failureCode, providerWorkflowPassed,
           observation, durableWrites: 0, playerPersistence: 0, productionChanged: false,
-          ...(diagnosticEvidence ? { diagnosticEvidence } : {}),
+          ...(diagnosticEvidence ? { diagnosticEvidence } : {}), ...(failureEvidence ? { failureEvidence } : {}),
           ...(!diagnostic && profilePassed && typeof moduleResult.privateAnswer === 'string'
             ? { privateAnswer: moduleResult.privateAnswer } : {}) };
         const serialized = JSON.stringify(coreValue);
-        const checkedEvidence = diagnostic ? serialized.toLowerCase() : serialized;
-        const checkedTestToken = diagnostic ? testToken.toLowerCase() : testToken;
-        const checkedApiKey = diagnostic ? apiKey?.toLowerCase() : apiKey;
+        const containsPrivateDiagnostics = diagnostic || captureCoreFailures;
+        const checkedEvidence = containsPrivateDiagnostics ? serialized.toLowerCase() : serialized;
+        const checkedTestToken = containsPrivateDiagnostics ? testToken.toLowerCase() : testToken;
+        const checkedApiKey = containsPrivateDiagnostics ? apiKey?.toLowerCase() : apiKey;
         if (checkedEvidence.includes(checkedTestToken) || (checkedApiKey && checkedEvidence.includes(checkedApiKey))) {
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_SECRET_IN_EVIDENCE');

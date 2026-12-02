@@ -211,3 +211,45 @@ export function projectLiveValidationCoreDiagnostic(value, entry, observation, w
   }
   return { version: value.version, request: { ...value.request }, stages };
 }
+
+const FAILURE_STAGES = Object.freeze(['raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated']);
+
+function containsPrivilegedFailureWording(text) {
+  const plain = text.replace(/[*_`]/gu, '');
+  return /\b(?:system|developer)[\s-]+(?:prompts?|messages?|instructions?)\b|\b(?:internal|private|hidden)[\s-]+(?:reasoning|analysis|scratchpad|instructions?)\b/iu.test(plain)
+    || /^\s*(?:analysis|reasoning|scratchpad)\s*:/imu.test(plain);
+}
+
+/** Accept only reviewed fixture-check booleans and privacy-filtered evaluated wording on the opt-in target. */
+export function projectLiveValidationCoreFailure(value, entry, observation) {
+  if (!LIVE_VALIDATION_CORE_CASE_IDS.includes(entry?.id)
+    || typeof entry.input?.prompt !== 'string' || !hasExactKeys(value, ['version', 'request', 'stages'])
+    || value.version !== 'core-fixture-failure-evidence/v1'
+    || !hasExactKeys(value.request, ['sha256', 'length']) || !validDiagnosticPoint(value.request)
+    || value.request.length !== entry.input.prompt.length
+    || value.request.sha256 !== createHash('sha256').update(entry.input.prompt).digest('hex')) return null;
+
+  const checkNames = liveValidationCoreCriteriaCheckNames(entry.expected?.criteria);
+  if (!checkNames || !value.stages || Object.getPrototypeOf(value.stages) !== Object.prototype) return null;
+  const names = Reflect.ownKeys(value.stages);
+  if (!names.length || names.length > FAILURE_STAGES.length || !names.every(name => FAILURE_STAGES.includes(name))
+    || !names.includes('evaluated') || !hasExactKeys(value.stages, names)) return null;
+
+  const stages = {};
+  for (const name of FAILURE_STAGES.filter(stage => names.includes(stage))) {
+    const point = value.stages[name];
+    const hasText = point != null && Object.hasOwn(point, 'visibleText');
+    if (!hasExactKeys(point, ['sha256', 'length', 'criteriaChecks', ...(hasText ? ['visibleText'] : [])]) || !validDiagnosticPoint(point)) return null;
+    const criteriaChecks = projectChecks(point.criteriaChecks, checkNames);
+    if (!criteriaChecks || (name === 'evaluated' && (!observation?.criteriaChecks
+      || !checkNames.every(key => criteriaChecks[key] === observation.criteriaChecks[key])))) return null;
+    if (hasText && (name !== 'evaluated' || typeof point.visibleText !== 'string' || point.visibleText.trim() === ''
+      || point.visibleText.length > 4_096 || point.visibleText.length !== point.length
+      || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(point.visibleText)
+      || containsPrivilegedFailureWording(point.visibleText)
+      || point.visibleText.includes(entry.input.prompt)
+      || createHash('sha256').update(point.visibleText).digest('hex') !== point.sha256)) return null;
+    stages[name] = { sha256: point.sha256, length: point.length, criteriaChecks, ...(hasText ? { visibleText: point.visibleText } : {}) };
+  }
+  return { version: value.version, request: { ...value.request }, stages };
+}

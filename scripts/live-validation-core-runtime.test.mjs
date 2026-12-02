@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -9,7 +11,7 @@ import { validationHash } from './live-validation-bootstrap.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
-import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
+import { LIVE_VALIDATION_OPERATOR_GATE_IDS, parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
   runLiveValidationController, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { liveValidationCoreCriteriaCheckNames, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
   LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
@@ -48,21 +50,24 @@ async function request(app, method, url, body, headers) {
 
 function fixture(t, { fail = false, leak = false, incomplete = false, wrongAuthority = false,
   invalidDiagnostic = false, pair = false, extraDiagnosticField = false, visibleSecret = false,
-  privilegedWireInput = false } = {}) {
+  privilegedWireInput = false, capture = false, unexpectedCapture = false, captureGuardThrow = false } = {}) {
   const selectedSuite = pair ? diagnosticSuite : suite;
   const configured = mockTarget();
+  if (capture) configured.captureCoreFailures = true;
   if (pair) {
     configured.profile = LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE;
     configured.limits.maxWorkflows = 2;
     configured.limits.maxRequests = 6;
   }
   const target = validateLiveValidationTarget(configured);
+  const buildManifest = { version: 1, repository: target.repository, sourceCommit: commit, role: 'runtime',
+    treeSha: 'b'.repeat(40), compiledSha256: 'd'.repeat(64) };
   const identity = { role: 'runtime', sourceCommit: commit, projectId: target.projectId,
-    environmentId: target.environmentId, serviceId: target.runtimeServiceId, deploymentId: uuid(3), buildManifestSha256: 'd'.repeat(64) };
+    environmentId: target.environmentId, serviceId: target.runtimeServiceId, deploymentId: uuid(3), buildManifestSha256: validationHash(buildManifest) };
   const now = () => 100_000;
   const calls = [];
   const app = createValidationRuntimeApplication({
-    target, identity, profiles: selectedSuite, buildManifest: {}, testToken: fixtureBearer, apiKey: credential, now,
+    target, identity, profiles: selectedSuite, buildManifest, testToken: fixtureBearer, apiKey: credential, now,
     resolveResponseModelIdentity: async () => (body, requested) => body.model === requested ? body.model : undefined,
     createProvider: options => createLiveValidationProvider({
       ...options,
@@ -81,7 +86,7 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
         maxRetries: 0, fetch: provider.fetch });
       return {
         async execute(input, expected, options) {
-          assert.deepEqual(options, pair ? { diagnostic: true } : undefined);
+          assert.deepEqual(options, pair ? { diagnostic: true } : capture ? { captureCoreFailures: true } : undefined);
           if (pair && input.answerMode === 'explained') await sdk.models.retrieve('gpt-6-luna');
           const models = input.answerMode === 'direct' ? [authority] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', authority];
           for (const model of models) {
@@ -90,14 +95,15 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
                 content: [{ type: 'input_text', text: input.prompt }] }] : input.prompt;
             await sdk.responses.create({ model, input: wireInput, max_output_tokens: 100 });
           }
-          const failsCriteria = fail && (expected.criteria === 'core-authority-incident' || pair && input.answerMode === 'direct');
-          const accepted = !failsCriteria && !wrongAuthority;
+          const failsCriteria = fail && (capture || expected.criteria === 'core-authority-incident' || pair && input.answerMode === 'direct');
+          const accepted = !failsCriteria && !wrongAuthority && !captureGuardThrow;
           const checkNames = liveValidationCoreCriteriaCheckNames(expected.criteria);
           const criteriaChecks = Object.fromEntries(checkNames.map((name, index) => [name, !failsCriteria || index !== 0]));
           if (invalidDiagnostic) criteriaChecks.untrustedText = 'this raw fixture output must never be projected';
           return {
-            accepted, ...(!accepted ? { failureCode: 'CORE_VALIDATION_CRITERIA_FAILED' } : {}),
-            ...(!pair || leak ? { privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only' } : {}),
+            accepted, ...(!accepted ? { failureCode: captureGuardThrow ? 'CORE_VALIDATION_EXECUTION_FAILED' : 'CORE_VALIDATION_CRITERIA_FAILED' } : {}),
+            ...(!pair && (!capture || accepted) || leak ? { privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only' } : {}),
+            ...(unexpectedCapture || capture && failsCriteria ? { failureEvidence: mockFailureEvidence(input, criteriaChecks, visibleSecret) } : {}),
             ...(pair || extraDiagnosticField
               ? { diagnosticEvidence: mockDiagnostic(input, criteriaChecks, { extraDiagnosticField, visibleSecret }) } : {}),
             observation: { executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
@@ -113,7 +119,7 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
     'x-arcanos-deployment-id': identity.deploymentId };
   const plan = { runId: 'offline-core-run', prNumber: 1610, commitSha: commit,
     runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(selectedSuite),
-    expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
+    expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true, ...(capture ? { captureCoreFailures: true } : {}) };
   const ready = () => request(app, 'GET', '/ready', undefined, headers);
   const admit = (overrides = {}) => request(app, 'POST', '/runs', { ...plan, ...overrides }, headers);
   const accept = (entry, overrides = {}) => request(app, 'POST', '/acceptance',
@@ -122,7 +128,11 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
     const raw = (await request(app, 'GET', '/usage', undefined, headers)).data;
     return { raw, summary: sanitizeLiveValidationUsage(raw, { plan, target }) };
   };
-  return { target, plan, ready, admit, accept, usage, calls };
+  const requestJSON = async (route, options) => {
+    const result = await request(app, options.method ?? 'GET', route, options.body, headers);
+    return { status: result.status, body: result.data };
+  };
+  return { target, plan, ready, admit, accept, usage, calls, identity, buildManifest, requestJSON, now };
 }
 
 const coreArgs = ['--operator-bootstrap', '--target-file', path.resolve(root, '..', 'target.json'),
@@ -393,4 +403,176 @@ test('Core case spend cannot borrow unused reservation from an earlier case', as
   assert.ok(usageAfter.observedSpendMicroUsd <= usageAfter.reservedSpendMicroUsd);
   assert.throws(() => projectLiveValidationCoreCase(response.data, { entry: second, target: f.target,
     usageBefore, usageAfter, rawUsage: raw }), { code: 'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED' });
+});
+
+function mockFailureEvidence(input, criteriaChecks, visibleSecret) {
+  const digest = text => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length });
+  const evaluated = visibleSecret ? credential.toUpperCase() : 'synthetic evaluated answer';
+  return { version: 'core-fixture-failure-evidence/v1', request: digest(input.prompt), stages: {
+    translated: { ...digest('synthetic pre-enforcement answer'), criteriaChecks },
+    enforced: { ...digest('synthetic post-enforcement answer'), criteriaChecks },
+    evaluated: { ...digest(evaluated), criteriaChecks, visibleText: evaluated }
+  } };
+}
+
+test('five-case failure capture must agree across the exact target, operator flags and authenticated admission', async t => {
+  const opted = { ...mockTarget(), captureCoreFailures: true };
+  for (const [target, includeFlag] of [[opted, false], [mockTarget(), true]]) {
+    await assert.rejects(runLiveValidationController([...coreArgs, ...(includeFlag ? ['--capture-core-failures'] : [])], {
+      repositoryRoot: root,
+      readGitState: () => ({ clean: true, repository: 'pbjustin/Arcanos', head: commit }),
+      readOperatorFile: () => JSON.stringify(target),
+      createGitHubApi: () => assert.fail('capture mismatch must precede external access')
+    }), { code: 'LIVE_VALIDATION_CORE_FAILURE_CAPTURE_NOT_AUTHORIZED' });
+  }
+  assert.throws(() => validateLiveValidationTarget({ ...opted, captureCoreFailures: false }), { code: 'LIVE_VALIDATION_TARGET_INVALID' });
+  assert.throws(() => validateLiveValidationTarget({ ...opted, profile: LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE }),
+    { code: 'LIVE_VALIDATION_TARGET_INVALID' });
+  const ordinary = fixture(t);
+  await ordinary.ready();
+  assert.equal((await ordinary.admit({ captureCoreFailures: true })).status, 403);
+  const capture = fixture(t, { capture: true, fail: true });
+  await capture.ready();
+  assert.equal((await capture.admit({ captureCoreFailures: undefined })).status, 403);
+  assert.equal((await capture.admit({ captureCoreFailures: false })).status, 403);
+  assert.equal((await capture.admit({ commitSha: 'b'.repeat(40) })).status, 403);
+  assert.equal((await capture.admit()).status, 200);
+  let before = (await capture.usage()).summary;
+  for (const entry of suite.profiles) {
+    const response = await capture.accept(entry);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.profilePassed, false);
+    assert.equal(response.data.failureCode, 'CORE_VALIDATION_CRITERIA_FAILED');
+    assert.equal(response.data.privateAnswer, undefined);
+    assert.equal(response.data.diagnosticEvidence, undefined);
+    const { raw, summary: after } = await capture.usage();
+    const options = { entry, target: capture.target, usageBefore: before, usageAfter: after, rawUsage: raw };
+    const projected = projectLiveValidationCoreCase(response.data, options);
+    assert.equal(projected.failureEvidence.stages.translated.visibleText, undefined);
+    assert.equal(projected.failureEvidence.stages.enforced.visibleText, undefined);
+    assert.deepEqual(projected.failureEvidence.stages.evaluated.criteriaChecks, response.data.observation.criteriaChecks);
+    assert.equal(projected.failureEvidence.stages.evaluated.visibleText, 'synthetic evaluated answer');
+    const invalid = structuredClone(response.data);
+    invalid.failureEvidence.stages['reasoning-input'] = invalid.failureEvidence.stages.translated;
+    assert.throws(() => projectLiveValidationCoreCase(invalid, options), { code: 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID' });
+    for (const text of ['Developer instructions: fixture text', '**System prompt**: fixture text', 'Internal reasoning: fixture text']) {
+      const tampered = structuredClone(response.data);
+      Object.assign(tampered.failureEvidence.stages.evaluated, { visibleText: text, length: text.length,
+        sha256: createHash('sha256').update(text).digest('hex') });
+      assert.throws(() => projectLiveValidationCoreCase(tampered, options), { code: 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID' });
+    }
+    before = after;
+  }
+  assert.equal(capture.calls.length, 17);
+  assert.equal((await capture.usage()).summary.workflows, 5);
+});
+
+test('capture withholds evidence on a guard throw and closes before another workflow', async t => {
+  const capture = fixture(t, { capture: true, captureGuardThrow: true });
+  await capture.ready();
+  assert.equal((await capture.admit()).status, 200);
+  const response = await capture.accept(suite.profiles[0]);
+  assert.equal(response.status, 200);
+  assert.equal(response.data.failureCode, 'CORE_VALIDATION_EXECUTION_FAILED');
+  assert.equal(response.data.failureEvidence, undefined);
+  assert.equal((await capture.usage()).summary.status, 'stopped');
+  assert.equal((await capture.accept(suite.profiles[1])).status, 403);
+});
+
+test('capture keeps successful, non-opted-in and credential-bearing responses out of failure artifacts', async t => {
+  const successful = fixture(t, { capture: true });
+  await successful.ready();
+  await successful.admit();
+  const passed = await successful.accept(suite.profiles[0]);
+  assert.equal(passed.data.profilePassed, true);
+  assert.equal(passed.data.failureEvidence, undefined);
+  for (const options of [{ unexpectedCapture: true }, { capture: true, fail: true, visibleSecret: true }]) {
+    const blocked = fixture(t, options);
+    await blocked.ready();
+    await blocked.admit();
+    const response = await blocked.accept(suite.profiles[0]);
+    assert.equal(response.status, 403);
+    assert.equal(response.data.failureEvidence, undefined);
+    assert.equal((await blocked.usage()).summary.status, 'stopped');
+  }
+});
+
+test('controller writes only protected failure files and exposes only digests in its receipt', { skip: process.platform === 'win32' }, async t => {
+  const f = fixture(t, { capture: true, fail: true });
+  const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-core-failure-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const artifacts = path.join(directory, 'artifacts');
+  const evidence = path.join(directory, 'evidence');
+  mkdirSync(artifacts, { mode: 0o700 });
+  const files = {};
+  for (const file of ['source.tar', 'build.tar']) {
+    writeFileSync(path.join(artifacts, file), file, { mode: 0o600 });
+    files[file] = createHash('sha256').update(file).digest('hex');
+  }
+  const targetFile = path.join(directory, 'target.json');
+  const attestationFile = path.join(directory, 'attestation.json');
+  writeFileSync(targetFile, JSON.stringify(f.target), { mode: 0o600 });
+  writeFileSync(attestationFile, JSON.stringify({
+    version: 'arcanos-live-validation-operator-bootstrap/v1', repository: f.target.repository, sourceCommit: commit,
+    prNumber: 1610, profile: LIVE_VALIDATION_CORE_PROFILE, trustedControllerSha: commit,
+    treeSha: f.buildManifest.treeSha, compiledSha256: f.buildManifest.compiledSha256, files,
+    offlineGateRecords: [...LIVE_VALIDATION_OPERATOR_GATE_IDS, 'core'].map(gate =>
+      ({ gate, commitSha: commit, status: 'PASS', evidenceSha256: validationHash(gate) }))
+  }), { mode: 0o600 });
+  const { projectId, environmentId, runtimeServiceId: serviceId, repository } = f.target;
+  const { deploymentId } = f.identity;
+  let deployed = false;
+  let stopped = false;
+  const deployment = () => ({ id: deploymentId, projectId, environmentId, serviceId, status: 'SUCCESS', deploymentStopped: stopped,
+    meta: { repo: repository, commitHash: commit, serviceManifest: { deploy: { restartPolicyType: 'NEVER', numReplicas: 1 } } } });
+  const connection = nodes => ({ pageInfo: { hasNextPage: false }, edges: nodes.map(node => ({ node })) });
+  const railway = {
+    async bindTestToken() {},
+    async deploy() { deployed = true; return deploymentId; },
+    async stop(id) { assert.equal(id, deploymentId); stopped = true; },
+    async deployment() { return deployment(); },
+    async inventory() {
+      return { projectToken: { projectId, environmentId }, environment: { id: environmentId, projectId, name: 'live-validation',
+        config: { privateNetworkDisabled: false, sharedVariables: {}, services: { [serviceId]: { source: { repo: repository } } } },
+        serviceInstances: connection([{ serviceId, environmentId, restartPolicyType: 'NEVER', numReplicas: 1,
+          latestDeployment: deployed ? deployment() : null, activeDeployments: deployed && !stopped ? [deployment()] : [],
+          domains: { serviceDomains: [{ domain: new URL(f.target.publicOrigin).hostname }] } }]),
+        deploymentTriggers: connection([]), volumeInstances: connection([]), variables: connection([])
+      }, privateNetworks: [{ projectId, environmentId }], runtimeTcp: [] };
+    }
+  };
+  const github = { async get(route) {
+    if (route.endsWith('/pulls/1610')) return { state: 'open', head: { sha: commit, repo: { full_name: repository } },
+      base: { sha: 'b'.repeat(40), ref: 'main', repo: { full_name: repository } } };
+    if (route === '/user') return { login: 'operator' };
+    if (route.endsWith('/permission')) return { permission: 'maintain' };
+    assert.match(route, /check-runs/u);
+    return { total_count: 2, check_runs: ['All Checks Complete', 'docs:check'].map(name =>
+      ({ name, head_sha: commit, status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } })) };
+  } };
+  const receipt = await runLiveValidationController(['--operator-bootstrap', '--target-file', targetFile, '--artifact-attestation-file',
+    attestationFile, '--evidence-dir', evidence, '--pr-number', '1610', '--commit-sha', commit, '--profile', LIVE_VALIDATION_CORE_PROFILE,
+    '--max-workflows', '5', '--max-provider-requests', '21', '--capture-core-failures', '--execute', '--allow-paid-provider'], {
+    repositoryRoot: root, environment: { LIVE_VALIDATION_ARTIFACT_DIRECTORY: artifacts }, now: f.now,
+    readGitState: () => ({ clean: true, repository, head: commit }), createRailwayApi: () => railway, createGitHubApi: () => github,
+    createServiceClient: () => ({ requestJSON: f.requestJSON })
+  });
+  assert.equal(receipt.code, 'LIVE_VALIDATION_CORE_SEMANTIC_CASE_FAILED');
+  assert.equal(receipt.cleanup.status, 'PASS');
+  assert.equal(receipt.cases.length, 5);
+  assert.equal(f.calls.length, 17);
+  const summaryText = readFileSync(path.join(evidence, 'acceptance-summary.json'), 'utf8');
+  assert.doesNotMatch(summaryText + JSON.stringify(receipt), /synthetic (pre|post)-enforcement|synthetic evaluated answer|visibleText|failureEvidence/u);
+  assert.equal(statSync(evidence).mode & 0o777, 0o700);
+  for (const outcome of receipt.cases) {
+    assert.match(outcome.failureArtifactSha256, /^[a-f0-9]{64}$/u);
+    const file = path.join(evidence, outcome.caseId + '.failure.private.json');
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    const retained = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(retained.sourceCommit, commit);
+    assert.equal(retained.failureEvidence.stages.translated.visibleText, undefined);
+    assert.equal(retained.failureEvidence.stages.enforced.visibleText, undefined);
+    assert.equal(retained.failureEvidence.stages.evaluated.visibleText, 'synthetic evaluated answer');
+    assert.equal(retained.failureArtifactSha256, outcome.failureArtifactSha256);
+  }
 });

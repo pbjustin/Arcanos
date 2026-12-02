@@ -447,10 +447,42 @@ genuinely missing information, reported operational facts, and a direct everyday
 question. Receipts record the committed source and deployment, case checks, model
 identities, token usage, estimated spend and latency. Core receipts expose
 allowlisted per-check booleans and failure codes, including for rejected cases.
-Rejected answers and provider bodies are withheld. The stateless adapter runs
-the actual Core writing path with no database or worker, so durable job IDs are
-recorded as unavailable. Accepted answers remain in the protected evidence
-directory for semantic review.
+Standard runs withhold rejected answers and provider bodies. The stateless
+adapter runs the actual Core writing path with no database or worker, so durable
+job IDs are recorded as unavailable. Accepted answers remain in the protected
+evidence directory for semantic review.
+
+### Private failure capture for the original five cases
+
+To prepare an explicitly authorized investigation, set
+`"captureCoreFailures": true` in the protected `core-context-preservation`
+target and add `--capture-core-failures` to the exact-head PR #1610 operator
+bootstrap command and any follow-up cleanup command. Run the offline preflight
+with this flag before any separately authorized execution. The CLI and the
+authenticated run admission must both agree with the deployed target. The
+fixture order, provider calls, budgets and normal acceptance verdicts stay the
+same. The capture option is unavailable for Gaming, the paired diagnostic, and
+public MCP.
+
+An opted-in semantic rejection writes `<case-id>.failure.private.json` under
+the operator's protected evidence directory. The artifact binds the exact PR
+head, run and deployment identity and includes the available raw authority,
+translated, honesty-filtered, enforced and evaluated answer checkpoints. Each checkpoint carries a hash, length, and the closed fixture-check booleans.
+Only the evaluated return value can include wording, after enforcement and
+privacy checks, up to 4,096 characters. An echoed request or privileged material
+cannot be retained as wording, and a checkpoint that fails the privacy filter
+is omitted. The runner retains no failure artifact for a guard rejection.
+The guard still stops the run. The controller verifies the same complete
+per-case provider accounting before each artifact is written.
+
+The capture excludes input, framing, analysis, provider bodies, and rejected
+error text. The ordinary receipt carries only the private artifact digest.
+Keep the artifact with the operator only in the existing protected directory
+(`0700` directory and `0600` files), outside the checkout. Remove it as soon as
+the diagnosis is documented and within 24 hours of execution. Do not upload it
+to GitHub or include its text in the PR receipt. The normal teardown stops the
+owned deployment and restores the scoped target and test authorization to their
+previous values.
 
 ### Paired Core diagnosis
 
@@ -482,8 +514,8 @@ honesty filtering, final enforcement, and delivered answer. The runner
 writes these observations separately into the protected local evidence
 directory and includes only their hash in the ordinary receipt. It retains
 no provider prompt, private session data, or reasoning trace text.
-Ordinary Core acceptance continues to withhold rejected answers. The diagnostic profile is disabled during ordinary Core
-acceptance and cannot be selected through public MCP.
+The paired diagnostic is unavailable to standard five-case runs and public
+MCP.
 
 Keep diagnostic artifacts with the operator only, under the existing
 `0700` directory and `0600` file rules. Delete them once the diagnosis is

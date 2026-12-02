@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T02:57:11.871Z",
+  "generatedAt": "2026-12-02T14:50:30.446Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5669,6 +5669,12 @@
         },
         {
           "relativePath": "tests/live-validation-core-adapter.test.ts"
+        },
+        {
+          "relativePath": "tests/live-validation-core-numerals.test.ts"
+        },
+        {
+          "relativePath": "tests/live-validation-core-suite-replay.test.ts"
         },
         {
           "relativePath": "tests/live-validation-core-verifier.test.ts"

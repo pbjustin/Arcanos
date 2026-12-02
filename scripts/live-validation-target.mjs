@@ -1,5 +1,5 @@
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
-  liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_CORE_PROFILE, liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
 
 /** Protected persistent target profile; the ephemeral PR-preview policy is unchanged. */
 export const LIVE_VALIDATION_TARGET_VERSION = 'arcanos-live-validation-target/v2';
@@ -100,7 +100,9 @@ export function validateLiveValidationTarget(input) {
     'runtimeServiceId', 'publicOrigin', 'limits', 'models', 'writes'];
   const caseIds = liveValidationCoreCaseIds(target?.profile);
   const core = Boolean(caseIds);
-  requireTarget(exactKeys(target, core ? [...keys, 'profile'] : keys) && target.version === LIVE_VALIDATION_TARGET_VERSION
+  const failureCapture = core && target.profile === LIVE_VALIDATION_CORE_PROFILE && target.captureCoreFailures === true;
+  const targetKeys = core ? [...keys, 'profile', ...(failureCapture ? ['captureCoreFailures'] : [])] : keys;
+  requireTarget(exactKeys(target, targetKeys) && target.version === LIVE_VALIDATION_TARGET_VERSION
     && target.repository === LIVE_VALIDATION_REPOSITORY && target.projectId === LIVE_VALIDATION_PROJECT_ID
     && target.environmentName === 'live-validation' && target.writes === false, 'LIVE_VALIDATION_TARGET_INVALID');
   requireTarget(['environmentId', 'runtimeServiceId'].every(key => safeId(target[key]))

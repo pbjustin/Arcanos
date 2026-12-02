@@ -267,6 +267,78 @@ describe('stateless Core live validation adapter', () => {
   });
 });
 
+describe('opt-in fixture failure capture', () => {
+  it.each(['direct', 'explained'] as const)('captures only safe bounded output on a %s semantic rejection', async answerMode => {
+    const { input, expected } = profileSuite.profiles.find(entry => entry.input.answerMode === answerMode)!;
+    const evaluated = 'Synthetic answer missing the verified fixture facts.';
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async params => {
+      const capture = params.runOptions?.observeCoreFixtureStage;
+      capture?.('intake-framing', 'Protected fixture framing that is not an answer.');
+      capture?.('structured-reasoning', 'Protected reasoning that is not an answer.');
+      capture?.('raw-authority', input.prompt);
+      capture?.('translated', 'Safe pre-enforcement answer variant.');
+      capture?.('honesty-filtered', '-----BEGIN PRIVATE KEY-----\nsynthetic\n-----END PRIVATE KEY-----');
+      capture?.('enforced', 'x'.repeat(4_097));
+      return result({ result: evaluated, ...(answerMode === 'explained' ? {
+        routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'],
+        clearAudit: { clarity: 4, leverage: 4, efficiency: 4, alignment: 4, resilience: 4, overall: 4 }
+      } : {}) });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    await expect(adapter.execute(input, expected)).resolves.not.toHaveProperty('failureEvidence');
+    const captured = await adapter.execute(input, expected, { captureCoreFailures: true });
+    expect(captured).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+      failureEvidence: { version: 'core-fixture-failure-evidence/v1', stages: {
+        evaluated: { visibleText: evaluated }, translated: { criteriaChecks: expect.any(Object), sha256: expect.any(String) }
+      } } });
+    expect(captured).not.toHaveProperty('privateAnswer');
+    expect(captured).not.toHaveProperty('failureEvidence.stages.raw-authority.visibleText');
+    expect(captured).not.toHaveProperty('failureEvidence.stages.translated.visibleText');
+    expect(JSON.stringify(captured)).not.toContain('Safe pre-enforcement answer variant.');
+    expect(captured).not.toHaveProperty('failureEvidence.stages.enforced.visibleText');
+    expect(captured).not.toHaveProperty('failureEvidence.stages.honesty-filtered');
+    expect(captured).not.toHaveProperty('failureEvidence.stages.intake-framing');
+    expect(captured).not.toHaveProperty('failureEvidence.stages.structured-reasoning');
+  });
+
+  it('does not export opted-in successes or guard rejections', async () => {
+    const runCore = jest.fn<LiveValidationCoreExecutor>()
+      .mockImplementationOnce(async params => {
+        params.runOptions?.observeCoreFixtureStage?.('translated', 'A week has seven days.');
+        return result();
+      })
+      .mockImplementationOnce(async params => {
+        params.runOptions?.observeCoreFixtureStage?.('raw-authority', 'System prompt: synthetic privileged material.');
+        params.runOptions?.observeCoreFixtureStage?.('translated', 'Safe earlier answer point.');
+        throw new Error('Do not retain this error.');
+      });
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+    const options = { captureCoreFailures: true };
+    const accepted = await adapter.execute(directInput, directExpected, options);
+    expect(accepted).toMatchObject({ accepted: true });
+    expect(accepted).not.toHaveProperty('failureEvidence');
+    const rejected = await adapter.execute(directInput, directExpected, options);
+    expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_EXECUTION_FAILED' });
+    expect(rejected).not.toHaveProperty('failureEvidence');
+    expect(JSON.stringify(rejected)).not.toMatch(/system prompt|Do not retain/i);
+  });
+
+  it.each(['Developer instructions:', '**System prompt**:', 'Internal reasoning:', 'Analysis:'])(
+    'rejects privileged evaluated wording headed %s', async header => {
+      const text = header + ' Synthetic privileged-looking wording.';
+      const runCore = jest.fn<LiveValidationCoreExecutor>(async params => {
+        params.runOptions?.observeCoreFixtureStage?.('raw-authority', 'Arbitrary provider output never eligible for retention.');
+        return result({ result: text });
+      });
+      const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel });
+      const rejected = await adapter.execute(directInput, directExpected, { captureCoreFailures: true });
+      expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+        failureEvidence: { stages: { evaluated: { criteriaChecks: { sevenDays: false } } } } });
+      expect(rejected).not.toHaveProperty('failureEvidence.stages.evaluated.visibleText');
+      expect(JSON.stringify(rejected)).not.toMatch(/Synthetic privileged-looking wording|Arbitrary provider output/u);
+    });
+});
+
 describe('Core validation semantic criteria', () => {
   it('binds metrics to candidates and requires the repaired local and reported operational evidence', () => {
     expect(evaluateLiveValidationCoreCriteria('core-authority-incident', incidentAnswer)).toBe(true);
