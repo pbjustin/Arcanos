@@ -2484,7 +2484,7 @@ export async function runThroughBrain(
     result.tierInfo = {
       tier,
       originalTier: internalContext?.originalTier,
-      reasoningEffort: reasoningConfig?.effort,
+      reasoningEffort: reasoningOutput.requestedReasoningEffort ?? reasoningConfig.effort,
       reflectionApplied,
       invocationsUsed: budget.used(),
       invocationBudget: budget.limit(),

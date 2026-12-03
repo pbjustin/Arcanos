@@ -626,6 +626,7 @@ export async function runReasoningStage(
   const reasoningPolicy = resolveTrinityReasoningProviderPolicy({
     model: gpt5ModelUsed,
     requestedEffort: reasoningConfig.effort,
+    tier,
     configuredMaxOutputTokens: process.env.TRINITY_REASONING_MAX_OUTPUT_TOKENS,
   });
   const schemaVariant = tier === 'simple' ? 'compact' : 'full';
@@ -642,7 +643,7 @@ export async function runReasoningStage(
       previewChaosHook,
       reasoningEffort: reasoningPolicy.reasoningEffort,
       maxOutputTokens: reasoningPolicy.maxOutputTokens,
-      onUsage: usage => {
+      onUsage: (usage, observation) => {
         const normalizedUsage: TrinityReasoningUsage = {
           prompt_tokens: usage.input_tokens,
           completion_tokens: usage.output_tokens,
@@ -654,7 +655,12 @@ export async function runReasoningStage(
           module: 'trinity',
           operation: 'reasoning-usage',
           model: gpt5ModelUsed,
+          actualModel: observation?.actualModel,
           tier,
+          requestedEffort: reasoningPolicy.requestedEffort,
+          effectiveEffort: observation?.effectiveEffort ?? reasoningPolicy.reasoningEffort,
+          latencyMs: observation?.latencyMs,
+          estimatedCostUsd: observation?.estimatedCostUsd,
           usagePrompt: normalizedUsage.prompt_tokens,
           usageCompletion: normalizedUsage.completion_tokens,
           usageReasoning: normalizedUsage.reasoning_tokens ?? 0,
@@ -700,6 +706,7 @@ export async function runReasoningStage(
     model: gpt5ModelUsed,
     tier,
     schemaVariant,
+    requestedEffort: reasoningPolicy.requestedEffort,
     reasoningEffort: reasoningPolicy.reasoningEffort,
     maxOutputTokens: reasoningPolicy.maxOutputTokens,
     usagePrompt: reasoningUsage?.prompt_tokens ?? 0,
@@ -714,6 +721,7 @@ export async function runReasoningStage(
     model: gpt5ModelUsed,
     fallbackUsed: false,
     usage: reasoningUsage,
+    requestedReasoningEffort: reasoningPolicy.requestedEffort,
     reasoningLedger,
     reasoningHonesty
   };

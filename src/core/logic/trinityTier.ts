@@ -8,6 +8,7 @@ import { logger } from "@platform/logging/structuredLogging.js";
 import { recordTraceEvent } from "@platform/logging/telemetry.js";
 import { createGPT5Reasoning } from "@services/openai/chatFlow/index.js";
 import { ARCANOS_SYSTEM_PROMPTS } from "@platform/runtime/prompts.js";
+import { getConfig } from '@platform/runtime/unifiedConfig.js';
 import type { RuntimeBudget } from '@platform/resilience/runtimeBudget.js';
 import { assertBudgetAvailable, getSafeRemainingMs } from '@platform/resilience/runtimeBudget.js';
 import { getRequestAbortSignal, getRequestRemainingMs, isAbortError } from "@arcanos/runtime";
@@ -39,6 +40,8 @@ const COMPLEXITY_KEYWORDS = [
   'multi-tenant'
 ];
 
+const CONCURRENCY_ANALYSIS_PATTERN = /\b(?:race conditions?|lock order inversions?|write skew)\b/;
+
 export function detectTier(prompt: string): Tier {
   const normalized = prompt.toLowerCase().replace(/\s+/g, ' ');
 
@@ -53,6 +56,9 @@ export function detectTier(prompt: string): Tier {
 
   if (normalized.length >= CRITICAL_LEN && hitCount >= 2) return 'critical';
   if (normalized.length >= COMPLEX_LEN || hitCount >= 1) return 'complex';
+  if (CONCURRENCY_ANALYSIS_PATTERN.test(normalized) && getConfig().trinityReasoningModel === 'gpt-6.2-sol') {
+    return 'complex';
+  }
   return 'simple';
 }
 

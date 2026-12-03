@@ -762,6 +762,43 @@ and remove it after review within 24 hours. Transport, model-provenance, or
 usage-integrity failures stop the run with no retry. A completed model response
 that fails semantic checks is evidence for comparison.
 
+### GPT-6.2 Sol reasoning acceptance
+
+After provider-free acceptance, use the isolated local operator runner with the
+real Trinity primary reasoning stage for three synthetic cases. The simple case
+explicitly exercises an explained request. The complex case represents a short
+request with a concrete consistency invariant. The critical case is a longer
+assessment spanning architecture, security, and operational failure modes.
+
+| Case | UTAL tier | Wire effort | Structured contract |
+| --- | --- | --- | --- |
+| Explain the interpretation and limits of a small synthetic progress report. | Simple | `low` | Compact |
+| Assess the race condition between inventory reservation and cancellation and give an invariant against double release. | Complex | `medium` | Full |
+| Evaluate a synthetic multi-region inventory rollout with partially failed writes, fencing, and security constraints. | Critical | `high` | Full |
+
+Bind the run approval to the exact clean revision, matching build receipt,
+ordered fixtures, and runner fingerprint. The proposed envelope is three
+sequential POST requests to GPT-6.2 Sol with zero retries, up to 14,000 input
+and 8,000 total output tokens reserved per request, and the existing 20-second
+reasoning deadline per case. The aggregate reservation is 42,000 input tokens
+and 24,000 output tokens, including hidden reasoning. At $5 per million input
+for the upper short-context cache-write rate and $10 per million output, the
+maximum reservation is $0.450 before the local runner's 10% allowance. The
+proposed approval cap is $0.495, with Standard processing and a dedicated
+provider project with GPT-6.2 Sol access and its own spending controls.
+[GPT-6.2 Sol pricing](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+
+For each case, require the expected UTAL tier and wire effort, the exact
+approved returned model ID, a completed response accepted by the configured
+strict schema, reconciled usage within reservation, and sanitized stage
+telemetry for latency and estimated cost. Stop on any failed guard. The
+provider-backed scope is limited to primary reasoning. Provider-free pipeline
+checks cover Luna intake and routine CLEAR, GPT-6.1 Sol escalated CLEAR and
+profiled final/recovery, direct answers, and cancellation. This run measures
+stage latency and cost for the three cases. It leaves comparative latency and
+cost unmeasured. The separate five-case context run remains available when
+investigating a context regression.
+
 ## Local verification and live status
 
 Use the pinned Node `24.18.1` / npm `11.16.0` toolchain:

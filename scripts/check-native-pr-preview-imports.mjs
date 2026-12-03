@@ -965,8 +965,8 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/chatgpt/gamingCompositionPreviewFixture.ts', '5c66dd4fb92143ea053c59663c845252324fd69e1c4709c47484eeb6e7bf7a45'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/chatgpt/gamingMcpPreviewFixture.ts', '1b983757892d341f019a3ae635fa78c6d8555920e1e8a2bb4e0bf58ea02ccb1f'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gpt/arcanosBehavioralProfile.ts', '2ac9faec4f59794867bbbc700a618812e1b9f81752a3f016044d4704ee770c4f'], // gitleaks:allow -- public source semantic SHA-256
-  ['src/shared/gpt/generativeModelPolicyCore.ts', 'a1bf993ad54ac0a2abd5c1e0a744c9b8e6167164a104e1cb64ef2a61b4784107'], // gitleaks:allow -- public source semantic SHA-256
-  ['src/shared/gpt/generativeModelPolicyPreviewFixture.ts', '82268c7fd04fb2b6a236f6bac72ccb5d08ed666cf497541634d96cc73f5c0d2c'], // gitleaks:allow -- public source semantic SHA-256
+  ['src/shared/gpt/generativeModelPolicyCore.ts', 'a6cd96aec28ee5d78a7f1c66753496bf642f004ff1a4aea720fecf7a6f2abf64'], // gitleaks:allow -- public source semantic SHA-256
+  ['src/shared/gpt/generativeModelPolicyPreviewFixture.ts', '1e80a7ab20b20ec1dd0bb77bea3e7752aecb43f15212964dbe2f1e1af9b23d20'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/chatgpt/gamingMcpContract.ts', '1519c1256ccf1579c95ab0491d29cef8e48a609bce99b12e026ced7bd08bc615'], // gitleaks:allow -- public source semantic SHA-256
   ['packages/protocol/src/chatgptGaming.ts', '1968954b9a7434687d24fa5d2b4b0285095a932c7f24f287fa2c81a6a2f0641e'], // gitleaks:allow -- public source semantic SHA-256
   ['scripts/tutor-package-core.mjs', '1aa853e7dcc157d863dfe6f506e6c8779cd4a1defbea70b453d7d2954cfce2d8'], // gitleaks:allow -- public source semantic SHA-256
@@ -1235,7 +1235,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ],
   [
     'src/shared/gpt/trinityReasoningPolicy.ts',
-    '971092d70db18e85d12cf3b775cb05fd5d8a804e901213d7d85ef16f8de549cf',
+    'b109dffb5659e9e782da0e8c74481c3a7be7e9fafdf653cff8f0a91578e0135c',
   ],
   [
     'src/services/queuedJobCompletionPolling.ts',

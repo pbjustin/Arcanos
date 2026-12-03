@@ -1,6 +1,12 @@
 import { buildReasoningConfig, detectTier } from "../src/core/logic/trinityTier.js";
 
 describe("Unified Tier Authority (UTAL) - via TrinityTier", () => {
+  const originalReasoningModel = process.env.TRINITY_PRIMARY_REASONING_MODEL;
+  afterEach(() => {
+    if (originalReasoningModel === undefined) delete process.env.TRINITY_PRIMARY_REASONING_MODEL;
+    else process.env.TRINITY_PRIMARY_REASONING_MODEL = originalReasoningModel;
+  });
+
   it("should classify simple prompts as simple", () => {
     const tier = detectTier("How are you today?");
     expect(tier).toBe("simple");
@@ -28,6 +34,30 @@ describe("Unified Tier Authority (UTAL) - via TrinityTier", () => {
     
     const tier2 = detectTier("Explain concurrency.");
     expect(tier2).toBe("complex");
+  });
+
+  it.each([
+    'Trace the race condition between lease renewal and worker cancellation.',
+    'Trace the lock order inversion between these two transactions and explain the deadlock.',
+    'Compare snapshot isolation and serializable isolation for write skew.',
+  ])('classifies concise concurrency analysis as complex: %s', prompt => {
+    expect(prompt.length).toBeLessThan(300);
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.1-sol';
+    expect(detectTier(prompt)).toBe('simple');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    expect(detectTier(prompt)).toBe('complex');
+  });
+
+  it('keeps the critical threshold unchanged for longer concurrency prompts', () => {
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    const prompt = 'Audit the race condition between lease renewal and worker cancellation. '.repeat(10);
+    expect(prompt.length).toBeGreaterThan(500);
+    expect(detectTier(prompt)).toBe('complex');
+  });
+
+  it('keeps a straightforward question about the game Deadlock simple', () => {
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    expect(detectTier('How do I start playing Deadlock?')).toBe('simple');
   });
 
   it.each([

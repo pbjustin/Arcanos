@@ -1,7 +1,7 @@
 import { isArcanosBehavioralProfileId } from './arcanosBehavioralProfile.js';
 
 export type GenerativeModelRole =
-  | 'intake' | 'reasoning' | 'final' | 'final-escalation' | 'audit' | 'audit-escalation';
+  | 'intake' | 'reasoning' | 'trinity-reasoning' | 'final' | 'final-escalation' | 'audit' | 'audit-escalation';
 
 export type GenerativeAuthorityMode = 'legacy-finetune' | 'gpt61-sol' | 'invalid';
 
@@ -9,6 +9,7 @@ export type GenerativeAuthorityMode = 'legacy-finetune' | 'gpt61-sol' | 'invalid
 export interface GenerativeModelRoleConfig {
   trinityIntakeModel: string;
   trinityReasoningModel: string;
+  gpt5Model?: string;
   trinityFinalModel: string;
   trinityFinalEscalationModel: string;
   clearAuditModel: string;
@@ -36,16 +37,24 @@ export function getGenerativeAuthorityConfigurationError(config: Pick<Generative
   return null;
 }
 
+export function getTrinityReasoningConfigurationError(model: string): string | null {
+  return model === 'gpt-6.1-sol' || model === 'gpt-6.2-sol'
+    ? null
+    : 'TRINITY_PRIMARY_REASONING_MODEL must be gpt-6.1-sol or gpt-6.2-sol';
+}
+
 /** Policy failures are safe to classify at HTTP boundaries without exposing configured IDs. */
 export class GenerativeModelPolicyError extends Error {
   constructor(
-    public readonly code: 'MODEL_OVERRIDE_CONFLICT' | 'FINAL_AUTHORITY_UNAVAILABLE',
+    public readonly code: 'MODEL_OVERRIDE_CONFLICT' | 'FINAL_AUTHORITY_UNAVAILABLE' | 'REASONING_MODEL_UNAVAILABLE',
     role: GenerativeModelRole,
     authorityMode?: GenerativeAuthorityMode
   ) {
     super(code === 'MODEL_OVERRIDE_CONFLICT'
       ? `Generative model policy: model override conflicts with ${role} role`
-      : `Generative model policy: configured ${authorityMode && authorityMode !== 'legacy-finetune' ? 'final' : 'fine-tune'} authority unavailable for ${role}`);
+      : code === 'REASONING_MODEL_UNAVAILABLE'
+        ? 'Generative model policy: configured Trinity reasoning model unavailable'
+        : `Generative model policy: configured ${authorityMode && authorityMode !== 'legacy-finetune' ? 'final' : 'fine-tune'} authority unavailable for ${role}`);
     this.name = 'GenerativeModelPolicyError';
   }
 }
@@ -58,13 +67,17 @@ export function resolveGenerativeModelFromConfig(
 ): string {
   const models: Record<GenerativeModelRole, string> = {
     intake: config.trinityIntakeModel,
-    reasoning: config.trinityReasoningModel,
+    reasoning: config.gpt5Model ?? config.trinityReasoningModel,
+    'trinity-reasoning': config.trinityReasoningModel,
     final: config.trinityFinalModel,
     'final-escalation': config.trinityFinalEscalationModel,
     audit: config.clearAuditModel,
     'audit-escalation': config.clearAuditEscalationModel
   };
   const model = models[role]?.trim();
+  if (role === 'trinity-reasoning' && getTrinityReasoningConfigurationError(model) !== null) {
+    throw new GenerativeModelPolicyError('REASONING_MODEL_UNAVAILABLE', role);
+  }
   //audit Never substitute a helper or historical fine-tune for this service's authority.
   const finalRole = role === 'final' || role === 'final-escalation';
   const validFinalModel = config.generativeAuthorityMode === 'gpt61-sol'
@@ -95,6 +108,12 @@ export function assertGenerativeModelResponseIdentity(response: { model?: unknow
 
   const normalizedActual = normalizeModelId(actualModel);
   const normalizedExpected = normalizeModelId(expectedModel);
+  if (normalizedExpected === 'gpt-6.2-sol') {
+    if (actualModel !== expectedModel.trim()) {
+      throw new Error('GPT-6.2 Sol reasoning response used an unexpected model identifier.');
+    }
+    return actualModel;
+  }
   const matchesExpected = normalizedExpected.startsWith('ft:')
     ? actualModel === expectedModel.trim()
     : normalizedExpected === 'gpt-6.1-sol'

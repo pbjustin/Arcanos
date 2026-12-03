@@ -1,7 +1,7 @@
 import type OpenAI from 'openai';
 import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 import { prepareBehavioralProfileRequest } from './behavioralProfile.js';
-import { resolveGenerativeModel } from '@services/openai/credentialProvider.js';
+import { getTrinityReasoningModel } from '@services/openai/credentialProvider.js';
 import { ensureModelMatchesExpectation } from '@services/openai/chatFallbacks.js';
 import type { RuntimeBudget } from '@arcanos/runtime/runtimeBudget';
 import type {
@@ -95,7 +95,40 @@ export interface StructuredReasoningSchemaOptions {
   previewChaosHook?: PreviewAskChaosHook;
   reasoningEffort?: StructuredReasoningEffort;
   maxOutputTokens?: number;
-  onUsage?: (usage: StructuredReasoningUsage) => void | Promise<void>;
+  onUsage?: (usage: StructuredReasoningUsage, observation?: StructuredReasoningObservation) => void | Promise<void>;
+}
+
+interface StructuredReasoningObservation {
+  actualModel?: string;
+  effectiveEffort?: StructuredReasoningEffort;
+  latencyMs: number;
+  estimatedCostUsd?: number;
+}
+
+function estimateSolReasoningCostUsd(
+  actualModel: string,
+  usage: StructuredReasoningUsage
+): number | undefined {
+  const family = resolveOpenAIModelCapabilities(actualModel).family;
+  if (family !== 'gpt-6.1-sol' && family !== 'gpt-6.2-sol') return undefined;
+
+  // OpenAI's standard text rates with default 30-minute writes. The pinned SDK
+  // types predate cache_write_tokens, which is available on the wire.
+  // https://developers.openai.com/api/docs/models/gpt-6.2-sol
+  const inputDetails = usage.input_tokens_details as
+    (StructuredReasoningUsage['input_tokens_details'] & { cache_write_tokens?: number }) | undefined;
+  const cachedInput = inputDetails?.cached_tokens ?? 0;
+  const cacheWrites = inputDetails?.cache_write_tokens ?? 0;
+  const { input_tokens: input, output_tokens: output } = usage;
+  if (![input, output, cachedInput, cacheWrites].every(count => Number.isSafeInteger(count) && count >= 0)
+    || cachedInput + cacheWrites > input) return undefined;
+
+  const longContext = input > 272_000;
+  const inputRate = longContext ? 4 : 2;
+  const outputRate = longContext ? 15 : 10;
+  const ordinaryInput = input - cachedInput - cacheWrites;
+  // Output tokens already include reasoning tokens.
+  return (inputRate * (ordinaryInput + cachedInput * 0.05 + cacheWrites * 1.25) + output * outputRate) / 1_000_000;
 }
 
 const consumedReasoningTimeoutChaosTokens = new Set<string>();
@@ -148,22 +181,50 @@ export async function runStructuredReasoning(
   timeoutMs?: number,
   options: StructuredReasoningSchemaOptions = {}
 ): Promise<TrinityResolvedStructuredReasoning> {
-  model = resolveGenerativeModel('reasoning', model);
+  model = getTrinityReasoningModel(model);
   const schemaVariant = options.schemaVariant ?? 'full';
   const activePreviewChaosHook = activatePreviewChaosHook(options.previewChaosHook);
-  const reasoningEffort = options.reasoningEffort
-    && resolveOpenAIModelCapabilities(model).normalizeReasoningRequests
-    ? normalizeOpenAIModelReasoningEffort(model, options.reasoningEffort)
-    : options.reasoningEffort;
+  const capabilities = resolveOpenAIModelCapabilities(model);
+  const isGpt62Sol = capabilities.family === 'gpt-6.2-sol';
+  const requestedEffort = options.reasoningEffort
+    ?? (isGpt62Sol ? capabilities.defaultReasoningEffort : undefined);
+  const reasoningEffort = requestedEffort && capabilities.normalizeReasoningRequests
+    ? normalizeOpenAIModelReasoningEffort(model, requestedEffort)
+    : requestedEffort;
+  const maxOutputTokens = options.maxOutputTokens
+    ?? (isGpt62Sol ? capabilities.outputTokenPolicy.trinityReasoningMaximum : undefined);
+  if (isGpt62Sol && maxOutputTokens !== undefined && maxOutputTokens > capabilities.outputTokenPolicy.trinityReasoningMaximum) {
+    throw new RangeError('Structured reasoning output cap exceeds the Trinity reasoning limit.');
+  }
+  let observation: StructuredReasoningObservation | undefined;
+  let identityError: unknown;
   // Keep backend-owned policy outside the shared package's public schema contract.
   const profiledClient = {
     responses: {
-      create: (
+      create: async (
         payload: ResponseCreateParamsNonStreaming,
         requestOptions?: Parameters<OpenAI['responses']['create']>[1]
-      ) => client.responses.create(prepareBehavioralProfileRequest(
-        options.store === false ? { ...payload, store: false } : payload
-      ), requestOptions)
+      ) => {
+        const request = prepareBehavioralProfileRequest({
+          ...payload,
+          ...(options.store === false ? { store: false } : {}),
+          // Standard processing keeps the lane's cost independent of project speed defaults.
+          ...(isGpt62Sol ? { service_tier: 'default' as const } : {})
+        });
+        const started = performance.now();
+        const response = await client.responses.create(request, requestOptions);
+        observation = {
+          effectiveEffort: request.reasoning?.effort ?? undefined,
+          latencyMs: Math.round(performance.now() - started)
+        };
+        try {
+          observation.actualModel = ensureModelMatchesExpectation(response, model);
+        } catch (error) {
+          // The shared helper reports billed usage before surfacing identity errors.
+          identityError = error;
+        }
+        return response;
+      }
     }
   } as unknown as OpenAI;
   return runStructuredReasoningGeneric(profiledClient, {
@@ -177,11 +238,18 @@ export async function runStructuredReasoning(
         : TRINITY_STRUCTURED_REASONING_SCHEMA)
     } as any,
     validate: schemaVariant === 'compact' ? isCompactStructuredReasoningPayload : isStructuredReasoningPayload,
-    validateResponse: response => { ensureModelMatchesExpectation(response, model); },
+    validateResponse: () => { if (identityError !== undefined) throw identityError; },
     extractRefusal: extractRefusalReason as any,
     ...(reasoningEffort ? { reasoningEffort } : {}),
-    ...(typeof options.maxOutputTokens === 'number' ? { maxOutputTokens: options.maxOutputTokens } : {}),
-    ...(options.onUsage ? { onUsage: options.onUsage } : {}),
+    ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
+    ...(options.onUsage ? {
+      onUsage: (usage: StructuredReasoningUsage) => {
+        if (observation?.actualModel) {
+          observation.estimatedCostUsd = estimateSolReasoningCostUsd(observation.actualModel, usage);
+        }
+        return options.onUsage?.(usage, observation);
+      }
+    } : {}),
     ...(activePreviewChaosHook ? { beforeCall: activePreviewChaosHook.beforeCall } : {}),
     ...(typeof timeoutMs === 'number' ? { timeoutMs } : {})
   });

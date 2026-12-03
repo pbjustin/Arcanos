@@ -21,6 +21,7 @@ import { aiLogger } from "@platform/logging/structuredLogging.js";
 import { recordTraceEvent } from "@platform/logging/telemetry.js";
 import {
   getGenerativeAuthorityConfigurationError,
+  getTrinityReasoningConfigurationError,
   type GenerativeAuthorityMode
 } from "@shared/gpt/generativeModelPolicyCore.js";
 import path from "path";
@@ -390,7 +391,7 @@ export function getConfig(): AppConfig {
     gpt5Model: APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL,
     gpt51Model: APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL,
     trinityIntakeModel: APPLICATION_CONSTANTS.MODEL_GPT_6_LUNA,
-    trinityReasoningModel: APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL,
+    trinityReasoningModel: getEnv('TRINITY_PRIMARY_REASONING_MODEL')?.trim() ?? APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL,
     trinityFinalModel: authorityModel,
     trinityFinalEscalationModel: authorityModel,
     clearAuditModel: APPLICATION_CONSTANTS.MODEL_GPT_6_LUNA,
@@ -488,6 +489,8 @@ export function validateConfig(): ValidationResult {
 
   const authorityConfigurationError = getGenerativeAuthorityConfigurationError(config);
   if (authorityConfigurationError) errors.push(authorityConfigurationError);
+  const reasoningConfigurationError = getTrinityReasoningConfigurationError(config.trinityReasoningModel);
+  if (reasoningConfigurationError) errors.push(reasoningConfigurationError);
 
   // Required configuration checks
   if (!config.openaiApiKey) {
