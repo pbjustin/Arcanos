@@ -391,7 +391,7 @@ export function getConfig(): AppConfig {
     gpt5Model: APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL,
     gpt51Model: APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL,
     trinityIntakeModel: APPLICATION_CONSTANTS.MODEL_GPT_6_LUNA,
-    trinityReasoningModel: getEnv('TRINITY_PRIMARY_REASONING_MODEL', APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL).trim(),
+    trinityReasoningModel: getEnv('TRINITY_PRIMARY_REASONING_MODEL')?.trim() ?? APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL,
     trinityFinalModel: authorityModel,
     trinityFinalEscalationModel: authorityModel,
     clearAuditModel: APPLICATION_CONSTANTS.MODEL_GPT_6_LUNA,
