@@ -894,6 +894,10 @@ function isAttributedCoreObservation(text: string, originalRequest?: string): bo
     return requestLines.some((line, index) => {
       if (!/^(?:past|historical)(?:[ \t]+(?:runtime[ \t]+)?(?:snapshot|status|observations))?:[ \t]*$/iu.test(line)
         || runtimeStatusValue(requestUnits[index + 1] ?? '') !== snapshot[1]) return false;
+      const enclosingHeading = requestUnits.slice(0, index).reverse().find(unit => unit.endsWith(':')) ?? '';
+      if (/\b(?:if|unless|when|assuming|suppose|hypothetical|conditional|expected|provided that)\b/iu.test(enclosingHeading)) {
+        return false;
+      }
       const suppliedDetails = new Set<string>();
       for (let detailIndex = index + 2; countLine.test(requestUnits[detailIndex] ?? ''); detailIndex += 1) {
         suppliedDetails.add(normalize(requestUnits[detailIndex]!));

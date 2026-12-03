@@ -205,6 +205,8 @@ describe('Core supplied operations in honesty enforcement', () => {
       source.replace('Past:', 'Current:'),
       source.replace('Past:', 'If the rollout finishes:'),
       source.replace(/Past:\n([\s\S]+)$/, 'If the rollout finishes:\n  Past:\n  $1'),
+      source.replace('Past:', 'If the rollout finishes, this is the expected snapshot:\nPast:'),
+      source.replace('Past:', 'Expected snapshot if the rollout finishes:\nThis scenario is hypothetical.\nPast:'),
       source.replace('12 healthy workers.', 'Current:\n12 healthy workers.')
     ])('does not reattribute observations from outside the same historical block', otherSource => {
       const { first, final } = applyBothPasses(['The request supplied a snapshot.', summary].join('\n'), otherSource);
