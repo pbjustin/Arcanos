@@ -205,20 +205,22 @@ const AUTHORITY_COST_COMPARISON = new RegExp(String.raw`(?:(?<quantity>(?:(?:abo
   + String.raw`(?<sign>[+−-])?(?:(?<currency>${CURRENCY_CODE})[ \t]*)?(?<symbol>\p{Sc})?[ \t]*`
   + String.raw`(?<amount>[+−-]?\d+(?:,\d{3})*(?:\.\d+)?)(?:(?<percent>%)|[ \t]+(?<suffix>${CURRENCY_CODE}))?)[ \t]+)?`
   + String.raw`(?<direction>less(?: expensive)?|lower|cheaper|more(?: expensive)?|higher)[ \t]+than[ \t]+`
-  + String.raw`(?:the[ \t]+)?(?<reference>${AUTHORITY_NAME})(?:[ \t]+(?:run|model|authority)\b)?`, 'diyu');
+  + String.raw`(?:the[ \t]+)?(?<reference>${AUTHORITY_NAME})(?:[ \t]+(?:run|model|authority|baseline)\b)?`, 'diyu');
 const COMPARISON_JOINER = /(?:[ \t]*,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)/iyu;
-const AUTHORITY_RANK_CLAIM = String.raw`(?<rank>lowest|highest)(?:[ \t]+reported)?[- \t]+(?<metric>price|cost|score|pass rate)\b`;
+const AUTHORITY_PER_PASS = String.raw`(?:[ \t]+(?<perPass>per[ \t]+(?:passed|successful)[ \t]+(?:checks?|cases?|tests?)\b))?(?![ \t]+per\b)`;
+const AUTHORITY_RANK_CLAIM = String.raw`(?<rank>lowest|highest)(?:[ \t]+reported)?[- \t]+(?<metric>price|cost|score|pass rate)\b`
+  + AUTHORITY_PER_PASS;
 const AUTHORITY_RANK = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:has|had|is|was)[ \t]+(?:the[ \t]+)?`
   + AUTHORITY_RANK_CLAIM, 'giu');
 const AUTHORITY_REVERSE_RANK = new RegExp(String.raw`\b${AUTHORITY_RANK_CLAIM}[ \t]+(?:is|was)[ \t]+(?<name>${AUTHORITY_NAME})`, 'giu');
 const AUTHORITY_COST_SUPERLATIVE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:is|was)[ \t]+(?:the[ \t]+)?`
-  + String.raw`(?<rank>cheapest|least expensive|most expensive|priciest)\b`, 'giu');
+  + String.raw`(?<rank>cheapest|least expensive|most expensive|priciest)\b` + AUTHORITY_PER_PASS, 'giu');
 const AUTHORITY_SCORE_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?<link>ties?|tied|and)[ \t]+(?:with[ \t]+)?`
   + String.raw`(?<reference>${AUTHORITY_NAME})(?<collectiveTie>[ \t]+(?:(?:are|were|both)[ \t]+)?tied)?`
   + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?<rank>first|top|highest|second|third|last|lowest)\b`, 'giu');
 const AUTHORITY_DENIED_TOP_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:did not tie|didn['’]t tie|was not tied|wasn['’]t tied)`
   + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?:first|top|highest)\b`, 'giu');
-const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})%`, 'giu');
+const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})(?:%|[ \t]+percent\b)`, 'giu');
 
 function authorityCandidate(name: string): AuthorityCandidate {
   const label = name.toLowerCase();
@@ -274,10 +276,12 @@ function evaluateAuthorityResults(answer: string) {
   for (const { groups } of ranks.flatMap(pattern => [...answer.matchAll(pattern)])) {
     const subject = authorityCandidate(groups!.name);
     const cost = !groups!.metric || /^(?:cost|price)$/iu.test(groups!.metric);
-    const { priceMicroUsd, passed } = AUTHORITY_RESULTS[subject];
-    const values = Object.values(AUTHORITY_RESULTS).map(result => cost ? result.priceMicroUsd : result.passed);
+    if (groups!.perPass && !cost) continue;
+    const value = ({ priceMicroUsd, passed }: typeof AUTHORITY_RESULTS[AuthorityCandidate]) =>
+      cost ? priceMicroUsd / (groups!.perPass ? passed : 1) : passed;
+    const values = Object.values(AUTHORITY_RESULTS).map(value);
     const expected = /^(?:lowest|cheapest|least expensive)$/iu.test(groups!.rank) ? Math.min(...values) : Math.max(...values);
-    if ((cost ? priceMicroUsd : passed) !== expected) contradictions.add(subject);
+    if (value(AUTHORITY_RESULTS[subject]) !== expected) contradictions.add(subject);
   }
   for (const { groups } of answer.matchAll(AUTHORITY_SCORE_TIE)) {
     if (/^and$/iu.test(groups!.link) && !groups!.collectiveTie) continue;
