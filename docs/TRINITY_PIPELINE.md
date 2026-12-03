@@ -54,7 +54,7 @@ Protected async Trinity execution follows this path:
    - Stage 1: ARCANOS intake.
    - Stage 2: GPT reasoning. Private Core MCP jobs supply the audit-safe original request alongside the intake framing. The original request supplies the user’s facts and constraints. Intake helps organize the task.
    - Stage 2.5: critical-tier reflection when applicable.
-   - Stage 3: ARCANOS final synthesis. For private Core MCP jobs, the authority checks proposed limitations against the original request and distinguishes reported evidence from independent verification. Attributed operational claims can retain wording grounded in the submitted request.
+   - Stage 3: ARCANOS final synthesis. For private Core MCP jobs, the authority checks proposed limitations against the original request and distinguishes reported evidence from independent verification. Output enforcement can preserve a grouped historical status when the status and every observation match the same historical block in the submitted request. It also preserves explicit verification limits about the supplied observations and current state.
    - Post-processing: mid-layer cleanup, audit-safe validation, memory pattern storage, lineage logging, token accounting, and telemetry.
 
 8. The worker stores the terminal job output.

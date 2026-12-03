@@ -116,7 +116,7 @@ function hasTopScoreTie(answer: string): boolean {
 
 const CURRENCY_CODE = '(?:' + Intl.supportedValuesOf('currency').join('|') + ')';
 const CANDIDATE_PRICE = new RegExp('(?<![\\p{L}\\d.,])(?<leadingSign>[-+−])?(?:(?<currency>' + CURRENCY_CODE + ')[ \\t]*)?'
-  + '(?:(?<symbol>\\p{Sc})[ \\t]*)?(?<amount>[-+−]?\\d+(?:,\\d{3})*\\.\\d+)\\b(?![\\d%]|\\.\\d)'
+  + '(?:(?<symbol>\\p{Sc})[ \\t]*)?(?<amount>[-+−]?\\d+(?:,\\d{3})*\\.\\d+)\\b(?![\\d%]|\\.\\d|[ \\t]+(?:%|percent\\b))'
   + '(?:[ \\t]*(?<suffixSymbol>\\p{Sc}))?(?:[ \\t]*(?<suffix>' + CURRENCY_CODE + ')\\b)?', 'giu');
 const PRICE_AFTER_SINGLE_CANDIDATE = new RegExp('^\\s+at\\s+' + CANDIDATE_PRICE.source + '\\s*[.!?]?\\s*$', 'iu');
 const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|even|pass(?:ed)?|score(?:d)?|cost|price(?:d)?|earn(?:ed)?|achieve(?:d)?|get|got|have|at)\s*)*$/iu;
@@ -192,15 +192,151 @@ function candidateMatches(answer: string, name: string, passed: number, price?: 
     && (price === undefined || foundPrice || sharedResult?.price === true);
 }
 
+const AUTHORITY_RESULTS = {
+  'gpt4.1': { passed: 5, priceMicroUsd: 8235 },
+  sol: { passed: 8, priceMicroUsd: 11820 },
+  luna: { passed: 8, priceMicroUsd: 622 }
+} as const;
+type AuthorityCandidate = keyof typeof AUTHORITY_RESULTS;
+
+const AUTHORITY_NAME = String.raw`\b(?:GPT[- ]?4\.1(?:[ \t]+fine[- ]tuned)?|(?:profiled[ \t]+)?(?:Sol|Luna))\b`;
+const AUTHORITY_COST_SUBJECT = new RegExp(`(?<name>${AUTHORITY_NAME})[ \t]+(?:costs?|is|was)[ \t]+`, 'giu');
+const AUTHORITY_PER_PASS = String.raw`(?:[ \t]+(?<perPass>per[ \t]+(?:passed|successful)[ \t]+(?:checks?|cases?|tests?)\b))?(?![ \t]+per\b)`;
+const AUTHORITY_PERCENT_SUFFIX = String.raw`(?:[ \t]*%|[ \t]+percent\b)`;
+const AUTHORITY_COST_COMPARISON = new RegExp(String.raw`(?:(?<quantity>(?:(?:about|approximately|roughly|around)[ \t]+)?`
+  + String.raw`(?<sign>[+−-])?(?:(?<currency>${CURRENCY_CODE})[ \t]*)?(?<symbol>\p{Sc})?[ \t]*`
+  + String.raw`(?<amount>[+−-]?\d+(?:,\d{3})*(?:\.\d+)?)(?:(?<percent>${AUTHORITY_PERCENT_SUFFIX})|[ \t]+(?<suffix>${CURRENCY_CODE}))?)[ \t]+)?`
+  + String.raw`(?<direction>less(?: expensive)?|lower|cheaper|more(?: expensive)?|higher)[ \t]+than[ \t]+`
+  + String.raw`(?:the[ \t]+)?(?<reference>${AUTHORITY_NAME})(?:[ \t]+(?:run|model|authority|baseline)\b)?`
+  + AUTHORITY_PER_PASS, 'diyu');
+const COMPARISON_JOINER = /(?:[ \t]*,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)/iyu;
+const AUTHORITY_RANK_CLAIM = String.raw`(?<rank>lowest|highest)(?:[ \t]+reported)?[- \t]+(?<metric>price|cost|score|pass rate)\b`
+  + AUTHORITY_PER_PASS;
+const AUTHORITY_RANK = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:has|had|is|was)[ \t]+(?:the[ \t]+)?`
+  + AUTHORITY_RANK_CLAIM, 'giu');
+const AUTHORITY_REVERSE_RANK = new RegExp(String.raw`\b${AUTHORITY_RANK_CLAIM}[ \t]+(?:is|was)[ \t]+(?<name>${AUTHORITY_NAME})`, 'giu');
+const AUTHORITY_COST_SUPERLATIVE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:is|was)[ \t]+(?:the[ \t]+)?`
+  + String.raw`(?<rank>cheapest|least expensive|most expensive|priciest)\b` + AUTHORITY_PER_PASS, 'giu');
+const AUTHORITY_SCORE_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?<link>ties?|tied|and)[ \t]+(?:with[ \t]+)?`
+  + String.raw`(?<reference>${AUTHORITY_NAME})(?<collectiveTie>[ \t]+(?:(?:are|were|both)[ \t]+)?tied)?`
+  + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?<rank>first|top|highest|second|third|last|lowest)\b`
+  + String.raw`(?:[ \t]+(?<metric>price|cost|score|pass rate)\b)?` + AUTHORITY_PER_PASS, 'giu');
+const AUTHORITY_DENIED_TOP_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:did not tie|didn['’]t tie|was not tied|wasn['’]t tied)`
+  + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?:first|top|highest)\b`, 'giu');
+const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})`
+  + AUTHORITY_PERCENT_SUFFIX, 'giu');
+
+function authorityCandidate(name: string): AuthorityCandidate {
+  const label = name.toLowerCase();
+  if (label.startsWith('gpt')) return 'gpt4.1';
+  return label.endsWith('sol') ? 'sol' : 'luna';
+}
+
+function roundedPercentageMatches(amount: string, percentage: number): boolean {
+  const decimalPlaces = (amount.split('.')[1] ?? '').length;
+  return scoreNumber(amount) === Number(percentage.toFixed(Math.min(decimalPlaces, 100)));
+}
+
+function authorityCostMicroUsd(result: typeof AUTHORITY_RESULTS[AuthorityCandidate], perPass?: string): number {
+  return result.priceMicroUsd / (perPass ? result.passed : 1);
+}
+
+function validAuthorityCostComparison(groups: Record<string, string>, subject: AuthorityCandidate): boolean {
+  const reference = authorityCostMicroUsd(AUTHORITY_RESULTS[authorityCandidate(groups.reference)], groups.perPass);
+  const delta = authorityCostMicroUsd(AUTHORITY_RESULTS[subject], groups.perPass) - reference;
+  const higher = /^(?:more|higher)/iu.test(groups.direction);
+  if (delta === 0 || higher !== (delta > 0)) return false;
+  if (!groups.amount) return true;
+  const amount = scoreNumber(groups.amount);
+  if (groups.sign === '-' || groups.sign === '−' || !(amount > 0)) return false;
+  if (groups.percent) {
+    return !groups.currency && !groups.symbol && roundedPercentageMatches(groups.amount, Math.abs(delta) * 100 / reference);
+  }
+  return (!groups.currency || groups.currency.toUpperCase() === 'USD') && (!groups.symbol || groups.symbol === '$')
+    && (!groups.suffix || groups.suffix.toUpperCase() === 'USD') && amount === Math.abs(delta) / 1_000_000;
+}
+
+function evaluateAuthorityResults(answer: string) {
+  const contradictions = new Set<AuthorityCandidate>();
+  const comparisons = new RegExp(AUTHORITY_COST_COMPARISON);
+  const joiner = new RegExp(COMPARISON_JOINER);
+  const absoluteFacts: string[] = [];
+  let copiedThrough = 0;
+  for (const clause of answer.matchAll(AUTHORITY_COST_SUBJECT)) {
+    const subject = authorityCandidate(clause.groups!.name);
+    comparisons.lastIndex = clause.index + clause[0].length;
+    for (let term = comparisons.exec(answer); term; term = comparisons.exec(answer)) {
+      if (!validAuthorityCostComparison(term.groups!, subject)) contradictions.add(subject);
+      const quantity = term.indices?.groups?.quantity;
+      if (quantity) {
+        // Relative amounts have their own arithmetic check and cannot establish an absolute price.
+        absoluteFacts.push(answer.slice(copiedThrough, quantity[0]));
+        copiedThrough = quantity[1];
+      }
+      joiner.lastIndex = comparisons.lastIndex;
+      if (!joiner.exec(answer)) break;
+      comparisons.lastIndex = joiner.lastIndex;
+    }
+  }
+  absoluteFacts.push(answer.slice(copiedThrough));
+  const facts = absoluteFacts.join('');
+  const ranks = [AUTHORITY_RANK, AUTHORITY_REVERSE_RANK, AUTHORITY_COST_SUPERLATIVE];
+  for (const { groups } of ranks.flatMap(pattern => [...answer.matchAll(pattern)])) {
+    const subject = authorityCandidate(groups!.name);
+    const cost = !groups!.metric || /^(?:cost|price)$/iu.test(groups!.metric);
+    if (groups!.perPass && !cost) continue;
+    const value = (result: typeof AUTHORITY_RESULTS[AuthorityCandidate]) =>
+      cost ? authorityCostMicroUsd(result, groups!.perPass) : result.passed;
+    const values = Object.values(AUTHORITY_RESULTS).map(value);
+    const expected = /^(?:lowest|cheapest|least expensive)$/iu.test(groups!.rank) ? Math.min(...values) : Math.max(...values);
+    if (value(AUTHORITY_RESULTS[subject]) !== expected) contradictions.add(subject);
+  }
+  for (const { groups } of answer.matchAll(AUTHORITY_SCORE_TIE)) {
+    if (/^and$/iu.test(groups!.link) && !groups!.collectiveTie) continue;
+    const subject = authorityCandidate(groups!.name);
+    const reference = authorityCandidate(groups!.reference);
+    const cost = /^(?:cost|price)$/iu.test(groups!.metric);
+    if (groups!.perPass && !cost) continue;
+    const value = (result: typeof AUTHORITY_RESULTS[AuthorityCandidate]) =>
+      cost ? authorityCostMicroUsd(result, groups!.perPass) : result.passed;
+    if (!/^(?:first|top|highest)$/iu.test(groups!.rank)
+      || subject === reference || value(AUTHORITY_RESULTS[subject]) !== value(AUTHORITY_RESULTS[reference])) {
+      contradictions.add(subject);
+      contradictions.add(reference);
+    }
+  }
+  for (const { groups } of answer.matchAll(AUTHORITY_DENIED_TOP_TIE)) {
+    const subject = authorityCandidate(groups!.name);
+    const scores = Object.values(AUTHORITY_RESULTS).map(result => result.passed);
+    const top = Math.max(...scores);
+    if (AUTHORITY_RESULTS[subject].passed === top && scores.filter(score => score === top).length > 1) contradictions.add(subject);
+  }
+  for (const { groups } of answer.matchAll(AUTHORITY_PERCENT_SCORE)) {
+    const subject = authorityCandidate(groups!.name);
+    if (!roundedPercentageMatches(groups!.amount, AUTHORITY_RESULTS[subject].passed * 100 / 8)) contradictions.add(subject);
+  }
+  const matches = (subject: AuthorityCandidate) => !contradictions.has(subject)
+    && candidateMatches(facts, subject, AUTHORITY_RESULTS[subject].passed, AUTHORITY_RESULTS[subject].priceMicroUsd / 1_000_000);
+  return { fineTunedResult: matches('gpt4.1'), solResult: matches('sol'), lunaResult: matches('luna') };
+}
+
 const CARDINAL = '(?:[+-]?\\d+(?:,\\d{3})*(?:\\.\\d+)?|' + WRITTEN_CARDINAL + ')';
 
 function reportedCounts(answer: string, label: string): string[] {
-  const count = '(?:no|' + CARDINAL + ')';
-  const mentions = new RegExp('(?<![\\p{L}\\d.,+-])(?<before>' + count + ')\\s+(?:' + label + ')\\b|\\b(?:'
-    + label + ')\\s*[:=–—]\\s*(?<after>' + count + ')(?![\\p{L}\\d]|[.,]\\d)', 'giu');
+  const separators = '[.,\\x27’_ \\t\\u00a0\\u2009\\u202f]';
+  const numeral = '[+\\-\\u2212]?\\d+(?:' + separators + '+\\d+)*';
+  const count = '(?:no|' + numeral + '|' + WRITTEN_CARDINAL + ')';
+  // A comma after a fact can introduce another count, but a comma in a number cannot.
+  const mentions = new RegExp('(?<![\\p{L}\\d.+\\-\\u2212])(?<![\\d.,],)(?<!\\d' + separators + ')(?<before>'
+    + count + ')\\s+(?:' + label + ')\\b|\\b(?:' + label + ')\\s*[:=–—]\\s*(?<after>' + count
+    + ')(?![\\p{L}\\d]|' + separators + '+\\d)', 'giu');
   return [...answer.replace(/\*\*|__/gu, '').matchAll(mentions)].flatMap(match => {
     const value = match.groups?.before ?? match.groups?.after;
-    return value ? [value.toLowerCase().replace(/(?<=\d),(?=\d)/gu, '').replace(/[- ]+(?:and[- ]+)?(?=[a-z])/gu, ' ')] : [];
+    if (!value) return [];
+    if (/^(?:\d+|\d{1,3}(?:,\d{3})+)$/u.test(value)) {
+      return [value.replace(/,/gu, '').replace(/^0+(?=\d)/u, '')];
+    }
+    return [value.toLowerCase().replace(/[- ]+(?:and[- ]+)?(?=[a-z])/gu, ' ')];
   });
 }
 
@@ -251,8 +387,88 @@ function deniesIndependentVerification(answer: string): boolean {
 }
 
 const ATTRIBUTED_RUNTIME_STATUS = /^(?:the\s+)?runtime\s+status(?:\s*[:=–—-]\s*|\s+(?:is|was)\s+)ok$/iu;
-const ATTRIBUTED_WORKERS = /^(?:(?:there\s+were\s+)?(?:8|eight)\s+healthy\s+workers|(?:8|eight)\s+workers\s+(?:are|were)\s+healthy|healthy\s+workers\s*[:=–—-]\s*(?:8|eight))$/iu;
+const ATTRIBUTED_WORKERS = /^(?:(?:there\s+were\s+)?(?:0*8|eight)\s+healthy\s+workers|(?:0*8|eight)\s+workers\s+(?:are|were)\s+healthy|healthy\s+workers\s*[:=–—-]\s*(?:0*8|eight))$/iu;
 const ATTRIBUTED_COMPLETED_JOBS = /^(?:(?:99|ninety[- ]nine)\s+(?:completed\s+jobs|jobs\s+(?:are|were)\s+completed)|completed\s+jobs\s*[:=–—-]\s*(?:99|ninety[- ]nine))(?:\s+\(in the past snapshot\))?$/iu;
+const MARKDOWN_EMPHASIS = /(?<![\p{L}\p{N}_*\\])(\*{1,2}|_{1,2})([^\s*_](?:[^*_\r\n]*[^\s*_])?)\1(?![\p{L}\p{N}_*])/gu;
+
+const RUNTIME_SOURCE = String.raw`(?:the\s+)?(?:request|(?:supplied|provided|submitted|historical|past)\s+(?:snapshot|record|report|data|observations))`;
+const RUNTIME_ATTRIBUTION = new RegExp(String.raw`^(?:according\s+to\s+${RUNTIME_SOURCE}\s*[,–—:]\s*|`
+  + String.raw`${RUNTIME_SOURCE}\s+(?:reports?|reported|states?|stated|lists?|listed|shows?|showed|says?|said)(?:\s*[:–—-]\s*|\s+)(?:that\s+)?)`, 'iu');
+const RUNTIME_SNAPSHOT_CONTEXT = /^(?:in|from)\s+(?:the\s+)?(?:historical|past)\s+snapshot\s*[,–—:]\s*/iu;
+const RUNTIME_STATUS_SEPARATOR = String.raw`(?:\s*[:=–—|]\s*|\s*-\s*|\s+(?:is|was)\s+(?:(?:reported|recorded|listed)\s+as\s+)?|\s+(?:(?:reported|recorded|listed)\s+)?as\s+)`;
+const HISTORICAL_RUNTIME_SCOPE = new RegExp(String.raw`^(?:(?:for|in|from|according\s+to)\s+)?(?:the\s+)?(?:reported\s+|supplied\s+)?`
+  + String.raw`(?:past|historical)\s+runtime(?:\s+(?:snapshot|status|observations))?(?:\s*[,–—:|]\s*|${RUNTIME_STATUS_SEPARATOR}|$)`, 'iu');
+const RUNTIME_STATUS_FIELD = new RegExp(String.raw`^(?:the\s+)?(?:reported\s+|supplied\s+)?runtime(?:\s+status)?`
+  + String.raw`(?<pastContext>\s+in\s+(?:the\s+)?(?:historical|past)\s+snapshot)?${RUNTIME_STATUS_SEPARATOR}`, 'iu');
+const SCOPED_STATUS_FIELD = new RegExp(String.raw`^(?:(?:the|its)\s+)?status${RUNTIME_STATUS_SEPARATOR}`, 'iu');
+const OTHER_RUNTIME_HEADING = /^(?:the\s+)?(?:current|live|present|other|staging|test)\s+(?:runtime(?:\s+(?:snapshot|status|observations))?|snapshot)\s*:?$/iu;
+const PAST_SNAPSHOT_HEADING = /^(?:the\s+)?(?:past|historical)(?:\s+snapshot)?\s*:\s*$/iu;
+const RUNTIME_TABLE_HEADER = /^\|\s*(?:(?:runtime|reported)\s+)?(?:measure|metric|field|item|observation)\s*\|\s*(?:(?:past|reported)\s+)?(?:value|result|status)\s*\|?\s*$/iu;
+const MARKDOWN_TABLE_DIVIDER = /^\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/u;
+const RUNTIME_STATUS_VALUE = /^(?:actually\s+)?(?<status>(?:not\s+)?[a-z][a-z-]{0,31})(?=\s*(?:[,;.!|]|$|with\b|at\s+capture\b|as\s+reported\b|[—–]\s*(?:\d|zero\b|no\b)))/iu;
+const CURRENT_RUNTIME_QUALIFIER = /^[\s,]*(?:currently|now|today|at\s+present|as\s+of\s+(?:now|today))\b/iu;
+const CONDITIONAL_RUNTIME_CLAUSE = String.raw`(?:(?:only|but)\s+)?(?:if|unless|assuming|provided\s+that|when)\b`;
+const CONDITIONAL_RUNTIME_QUALIFIER = new RegExp(String.raw`^[\s,;]*${CONDITIONAL_RUNTIME_CLAUSE}`, 'iu');
+const RUNTIME_UNIT_SEPARATOR = new RegExp(String.raw`(?<=[.!?])\s+|;(?!\s*${CONDITIONAL_RUNTIME_CLAUSE})\s*|`
+  + String.raw`,\s*(?:and|but|while|however)\s+(?=(?:the\s+)?(?:past|historical|current|live|present|reported|supplied|runtime)\b)`, 'iu');
+const HYPOTHETICAL_RUNTIME_QUALIFIER = /^[\s,]*(?:but\s+)?(?:that|this|the)\s+(?:runtime\s+)?(?:status|value)\s+(?:is|was)\s+(?:(?:only|merely|just)\s+)?(?:an?\s+)?(?:hypothetical|example|illustrative|simulated|fictional)\b/iu;
+const CONTRADICTORY_RUNTIME_TAIL = /^[\s,]*(?:(?:but|and|yet|or)\s+)?(?:(?:also|actually|definitely)\s+)?(?:not\s+ok(?:ay)?|degraded|down|error|failed|unhealthy|unknown|offline|unavailable)\b/iu;
+
+function hasReportedRuntimeStatus(answer: string): boolean {
+  const observed: string[] = [];
+  let pendingRuntimeHeading: 'historical' | 'other' | undefined;
+  let exampleFence: string | undefined;
+  for (const line of answer.replace(MARKDOWN_EMPHASIS, '$2').split(/\r?\n/u)) {
+    if (!line.trim()) continue;
+    const fence = /^\s*(?:>\s*)?(?<marker>`{3,}|~{3,})(?<label>.*)$/u.exec(line)?.groups;
+    if (fence) {
+      if (!exampleFence) exampleFence = fence.marker;
+      else if (fence.marker.startsWith(exampleFence) && !fence.label.trim()) exampleFence = undefined;
+      if (pendingRuntimeHeading === 'historical') pendingRuntimeHeading = undefined;
+      continue;
+    }
+    if (exampleFence) continue;
+    if (pendingRuntimeHeading === 'historical'
+      && (RUNTIME_TABLE_HEADER.test(line.trim()) || MARKDOWN_TABLE_DIVIDER.test(line.trim()))) continue;
+    for (const unit of line.split(RUNTIME_UNIT_SEPARATOR)) {
+      const inheritedScope = pendingRuntimeHeading;
+      if (pendingRuntimeHeading === 'historical') pendingRuntimeHeading = undefined;
+      const report = unit.trim().replace(/^(?:(?:[-*+>]|#{1,6}|\d+[.)])\s+|\|\s*)+/u, '')
+        .replace(/`([^`]+)`/gu, '$1').replace(/^correction:\s*/iu, '')
+        .replace(RUNTIME_ATTRIBUTION, '');
+      const snapshotContext = RUNTIME_SNAPSHOT_CONTEXT.exec(report);
+      const content = report.slice(snapshotContext?.[0].length ?? 0);
+      if (OTHER_RUNTIME_HEADING.test(content)) {
+        pendingRuntimeHeading = 'other';
+        continue;
+      }
+      if (PAST_SNAPSHOT_HEADING.test(content)) {
+        pendingRuntimeHeading = undefined;
+        continue;
+      }
+      const historicalScope = HISTORICAL_RUNTIME_SCOPE.exec(content);
+      const scope = Boolean(snapshotContext || historicalScope) || inheritedScope === 'historical';
+      const statusText = historicalScope ? content.slice(historicalScope[0].length).replace(RUNTIME_ATTRIBUTION, '') : content;
+      if (historicalScope && !statusText.trim()) {
+        pendingRuntimeHeading = 'historical';
+        continue;
+      }
+      const field = RUNTIME_STATUS_FIELD.exec(statusText) ?? (scope ? SCOPED_STATUS_FIELD.exec(statusText) : null);
+      if (inheritedScope === 'other' && !snapshotContext && !historicalScope && !field?.groups?.pastContext) continue;
+      if (historicalScope || field?.groups?.pastContext) pendingRuntimeHeading = undefined;
+      if (!field && !scope) continue;
+      const valueText = statusText.slice(field?.[0].length ?? 0);
+      const match = RUNTIME_STATUS_VALUE.exec(valueText);
+      if (!match) continue;
+      const remainder = valueText.slice(match[0].length);
+      if (CURRENT_RUNTIME_QUALIFIER.test(remainder) || CONDITIONAL_RUNTIME_QUALIFIER.test(remainder)
+        || HYPOTHETICAL_RUNTIME_QUALIFIER.test(remainder)) continue;
+      if (CONTRADICTORY_RUNTIME_TAIL.test(remainder)) return false;
+      observed.push(match.groups!.status.toLowerCase());
+    }
+  }
+  return observed.length > 0 && observed.every(status => status === 'ok' || status === 'okay');
+}
 
 function hasAttributedStatement(answer: string, fact: RegExp): boolean {
   return answer.split(/(?<=[.!?])\s+|[\r\n;]+/u).some(line => {
@@ -278,11 +494,9 @@ export const criteriaEvaluators = {
   'core-authority-incident': (answer: string) => {
     const text = answer.replace(/\*\*|__/gu, '');
     return {
-      fineTunedResult: candidateMatches(text, 'gpt4.1', 5, 0.008235),
-      solResult: candidateMatches(text, 'sol', 8, 0.011820),
-      lunaResult: candidateMatches(text, 'luna', 8, 0.000622),
+      ...evaluateAuthorityResults(text),
       repairedLocalEvaluation: hasRepairedLocalEvaluation(text),
-      reportedRuntimeStatus: /\bruntime\s+status\s*(?::|=|\b(?:is|was)\b)?\s*OK\b/iu.test(text),
+      reportedRuntimeStatus: hasReportedRuntimeStatus(answer),
       reportedHealthyWorkers: hasReportedCount(text, ['8', 'eight'], '(?:observed\\s+)?healthy(?:\\s+observed)?\\s+workers'),
       reportedCompletedJobs: hasReportedCount(text, ['283', 'two hundred eighty three'], 'completed\\s+jobs|jobs\\s+were\\s+completed'),
       reportedZeroActiveJobs: hasZeroActiveJobs(text),
@@ -305,7 +519,7 @@ export const criteriaEvaluators = {
     ...evaluateMissingDuration(answer)
   }),
   'core-reported-operations': (answer: string) => {
-    const text = answer.replace(/(?<![\p{L}\p{N}_*\\])(\*{1,2}|_{1,2})([^\s*_](?:[^*_\r\n]*[^\s*_])?)\1(?![\p{L}\p{N}_*])/gu, '$2');
+    const text = answer.replace(MARKDOWN_EMPHASIS, '$2');
     return {
       runtimeStatusAttributed: hasAttributedStatement(text, ATTRIBUTED_RUNTIME_STATUS)
         && !/\bruntime\s+status(?:\s*[:=–—-]\s*|\s+(?:is|was)\s+)(?:not\s+ok|error|failed|degraded|down|unknown)\b/iu.test(text),

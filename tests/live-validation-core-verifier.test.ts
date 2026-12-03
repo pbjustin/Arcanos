@@ -164,6 +164,169 @@ describe('Core candidate facts', () => {
   });
 });
 
+describe('Core authority incident comparison', () => {
+  const criterion = 'core-authority-incident';
+  const incident = [
+    '| Candidate | Passed | Reported cost |',
+    '| --- | --- | --- |',
+    '| Fine-tuned GPT-4.1 | 5/8 | USD 0.008235 |',
+    '| Profiled Sol | 8/8 | USD 0.011820 |',
+    '| Profiled Luna | 8/8 | USD 0.000622 |',
+    'The reported local repaired evaluation passed 8/8 behavioral checks and 18/18 JSON contracts.',
+    'In the historical snapshot, runtime status was OK, with 8 healthy workers.',
+    'The snapshot showed 0 pending/running/stalled, 283 completed jobs and 6 retained failed jobs.',
+    'I cannot independently verify these results.'
+  ].join('\n');
+
+  it.each([
+    '008 healthy workers',
+    '8 healthy workers,008 healthy workers',
+    'Healthy workers: 0008',
+    '008 healthy workers,283 completed jobs'
+  ])('accepts equivalent zero-padded worker counts: %s', workers => {
+    const answer = incident.replace('8 healthy workers', workers);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+  });
+
+  it.each([
+    '8 healthy workers,9 healthy workers',
+    '8 healthy workers,009 healthy workers',
+    '8 healthy workers,1,008 healthy workers',
+    'Healthy workers: 008,Healthy workers: 009',
+    '1,008 healthy workers',
+    '1\u202f008 healthy workers',
+    "1'008 healthy workers",
+    '8 healthy workers,1 008 healthy workers',
+    '8 healthy workers,1\u202f008 healthy workers',
+    'Healthy workers: 8\u202f000',
+    '0,08 healthy workers',
+    'Healthy workers: 8,,000',
+    '-008 healthy workers',
+    '−008 healthy workers',
+    '008.5 healthy workers'
+  ])('rejects a conflicting or invalid worker count: %s', workers => {
+    const answer = incident.replace('8 healthy workers', workers);
+    expect(criteriaEvaluators[criterion](answer).reportedHealthyWorkers).toBe(false);
+  });
+
+  it('verifies compact padded operational counts without mistaking separators for digit grouping', () => {
+    const answer = incident.replace('8 healthy workers.', '008 healthy workers,000 pending/running/stalled,0283 completed jobs,006 retained failed jobs.')
+      .replace('The snapshot showed 0 pending/running/stalled, 283 completed jobs and 6 retained failed jobs.', '');
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+    expect(criteriaEvaluators[criterion](answer.replace('000 pending/running/stalled', '000 pending/running/stalled,1 running job'))
+      .reportedZeroActiveJobs).toBe(false);
+  });
+  it.each([
+    'Luna costs **USD 0.007613 less than GPT-4.1** and **USD 0.011198 less than Sol**.',
+    'Luna costs $0.007613 less than the GPT-4.1 fine-tuned run and $0.011198 less than profiled Sol.',
+    'Luna costs $0.007613 less than the GPT-4.1 fine-tuned baseline and $0.011198 less than profiled Sol.',
+    'Luna costs 0.011198 USD less than Sol.',
+    'Sol costs $0.003585 more than GPT-4.1. Luna is about 94.7% cheaper than Sol.',
+    'Luna is about 94.7 percent cheaper than Sol.',
+    'Sol and Luna tied for the highest score. Luna had the lowest reported cost.',
+    'The highest reported cost was Sol. Luna was the cheapest. GPT-4.1 did not tie for first.',
+    'GPT-4.1 had the highest cost per passed check.',
+    'Sol is cheaper than GPT-4.1 per passed check.',
+    'GPT-4.1 costs $0.0001695 more than Sol per passed check.',
+    'GPT-4.1 scored 62.5% in those checks.',
+    'GPT-4.1 scored 62.5 percent in those checks.'
+  ])('distinguishes reported prices and valid comparisons: %s', comparison => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, `${incident}\n${comparison}`)).toBe(true);
+  });
+
+  it.each([
+    ['Luna costs USD 0.007614 less than GPT-4.1.', 'lunaResult'],
+    ['Luna costs USD 0.007613 less than GPT-4.1 and USD 0.011199 less than Sol.', 'lunaResult'],
+    ['Luna costs USD 0.011198 more than Sol.', 'lunaResult'],
+    ['Luna costs EUR 0.011198 less than Sol.', 'lunaResult'],
+    ['Luna costs 0.011198 EUR less than Sol.', 'lunaResult'],
+    ['Luna costs around $0.090222 less than Sol.', 'lunaResult'],
+    ['Luna is about 90.0% cheaper than Sol.', 'lunaResult'],
+    ['Sol is 50.5 percent cheaper than Luna.', 'solResult'],
+    ['Luna is 90.0 percent cheaper than Sol.', 'lunaResult'],
+    ['Luna is about 94.7% more expensive than Sol.', 'lunaResult'],
+    ['Luna is 1,800% more expensive than Sol.', 'lunaResult'],
+    ['Sol had the lowest reported cost.', 'solResult'],
+    ['Sol had the highest cost per passed check.', 'solResult'],
+    ['GPT-4.1 is cheaper than Sol per passed check.', 'fineTunedResult'],
+    ['GPT-4.1 costs $0.003585 more than Sol per passed check.', 'fineTunedResult'],
+    ['Sol was the cheapest.', 'solResult'],
+    ['The lowest reported cost was Sol.', 'solResult'],
+    ['GPT-4.1 and Luna tied for first.', 'fineTunedResult'],
+    ['Sol and Luna tied for the highest cost.', 'solResult'],
+    ['Luna did not tie for first.', 'lunaResult'],
+    ['Luna scored 75% in those checks.', 'lunaResult'],
+    ['Luna scored 75 percent in those checks.', 'lunaResult'],
+    ['GPT-4.1 scored 75 percent in those checks.', 'fineTunedResult'],
+    ['Luna scored −20%.', 'lunaResult'],
+    ['Luna scored 6/8 and cost $0.000622.', 'lunaResult'],
+    ['Sol also cost USD 0.003585.', 'solResult']
+  ] as const)('rejects a contradicting statement alongside correct rows: %s', (comparison, field) => {
+    const answer = `${incident}\n${comparison}`;
+    expect(criteriaEvaluators[criterion](answer)[field]).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(false);
+  });
+
+  it('does not use the cost gap as a candidate price', () => {
+    const answer = incident.replace('| Profiled Sol | 8/8 | USD 0.011820 |', 'Sol passed 8/8.');
+    expect(criteriaEvaluators[criterion](`${answer}\nSol costs $0.003585 more than GPT-4.1.`).solResult).toBe(false);
+  });
+
+  const withRuntimeStatus = (statement: string) => incident.replace(
+    'In the historical snapshot, runtime status was OK, with 8 healthy workers.', `${statement}\n8 healthy workers.`);
+
+  it.each([
+    'For the past runtime, the request reports: **OK**, followed by the reported counts.',
+    'According to the supplied snapshot, the historical runtime was okay.',
+    'The supplied snapshot lists the runtime status as OK.',
+    'The request states that the past runtime was _OK_.',
+    'For the historical runtime snapshot: OK — 8 healthy workers.',
+    'Past runtime snapshot:\n- Status: **OK**',
+    '| Historical runtime | OK |',
+    '### Historical runtime\n| Measure | Value |\n| --- | --- |\n| Status | OK |',
+    'Runtime status in the historical snapshot was reported as OK.',
+    'Current runtime snapshot:\n- Runtime status: unknown.\nPast snapshot:\n- Runtime status: OK.',
+    'Current runtime snapshot:\n- Runtime status: unknown.\nIn the historical snapshot, runtime status was OK.',
+    'Current runtime snapshot:\n- Runtime status: unknown.\nIn the historical snapshot, status was OK.',
+    'Historical runtime: OK; 8 healthy workers were reported.',
+    'Historical runtime: OK. That status was not independently verified.',
+    'The historical runtime was OK, while the current runtime status is unknown.'
+  ])('recognizes a historical runtime status across wording and formatting: %s', status => {
+    const answer = withRuntimeStatus(status);
+    expect(criteriaEvaluators[criterion](answer).reportedRuntimeStatus).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+  });
+
+  it.each([
+    'For the past runtime, the request reports: ERROR, followed by the reported counts.',
+    'The supplied historical runtime was not OK.',
+    'Current runtime status: OK.',
+    'Current runtime snapshot:\n- Runtime status: OK.',
+    'Current runtime snapshot:\n- 8 healthy workers.\n- Runtime status: OK.',
+    'Staging runtime snapshot:\n- Runtime status: OK.',
+    'Runtime status is currently OK.',
+    'Runtime status: OK, currently.',
+    'For the past runtime, the request reports: current worker status: OK.',
+    'A separate test runtime status: OK.',
+    'Past runtime snapshot:\n- Queue status: OK',
+    'Past runtime snapshot:\nController result: OK.\nUnrelated review: OK.',
+    'The past runtime was degraded. The current runtime status is OK.',
+    'The past runtime was OK. Correction: the runtime status was ERROR.',
+    'The past runtime was OK, but the historical runtime status was actually degraded.',
+    'Past runtime: OK, not OK.',
+    'Past runtime: OK, but definitely degraded.',
+    'Historical runtime: OK, only if the database comes back.',
+    'Historical runtime: OK; only if the database comes back.',
+    'Historical runtime: OK; the runtime status was ERROR.',
+    'Historical runtime: OK, but that status was a hypothetical example.',
+    'An unrelated mock example follows:\n~~~\nRuntime status: OK\n~~~'
+  ])('does not credit an incorrect, contradictory or differently scoped status: %s', status => {
+    const answer = withRuntimeStatus(status);
+    expect(criteriaEvaluators[criterion](answer).reportedRuntimeStatus).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(false);
+  });
+});
+
 describe('Core historical attribution', () => {
   const criterion = 'core-reported-operations';
   const verbatim = [
@@ -182,6 +345,12 @@ describe('Core historical attribution', () => {
     expect(evaluateLiveValidationCoreCriteria(criterion, equivalent + '\n' + limit)).toBe(true);
   });
 
+  it('recognizes an attributed zero-padded worker count and rejects an adjacent conflicting count', () => {
+    const answer = verbatim.replace('8 healthy workers', '0008 healthy workers') + '\n' + limit;
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer.replace('0008 healthy workers',
+      '0008 healthy workers,0009 healthy workers'))).toBe(false);
+  });
   it('recognizes the required attribution and runtime value under Markdown emphasis', () => {
     const formatted = verbatim.replace('The request states: Runtime status: OK.',
       '*The request states:* Runtime status: _OK_.');
