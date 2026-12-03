@@ -248,6 +248,9 @@ describe('Core authority incident comparison', () => {
     '### Historical runtime\n| Measure | Value |\n| --- | --- |\n| Status | OK |',
     'Runtime status in the historical snapshot was reported as OK.',
     'Current runtime snapshot:\n- Runtime status: unknown.\nPast snapshot:\n- Runtime status: OK.',
+    'Current runtime snapshot:\n- Runtime status: unknown.\nIn the historical snapshot, runtime status was OK.',
+    'Current runtime snapshot:\n- Runtime status: unknown.\nIn the historical snapshot, status was OK.',
+    'Historical runtime: OK; 8 healthy workers were reported.',
     'Historical runtime: OK. That status was not independently verified.',
     'The historical runtime was OK, while the current runtime status is unknown.'
   ])('recognizes a historical runtime status across wording and formatting: %s', status => {
@@ -275,6 +278,8 @@ describe('Core authority incident comparison', () => {
     'Past runtime: OK, not OK.',
     'Past runtime: OK, but definitely degraded.',
     'Historical runtime: OK, only if the database comes back.',
+    'Historical runtime: OK; only if the database comes back.',
+    'Historical runtime: OK; the runtime status was ERROR.',
     'Historical runtime: OK, but that status was a hypothetical example.',
     'An unrelated mock example follows:\n~~~\nRuntime status: OK\n~~~'
   ])('does not credit an incorrect, contradictory or differently scoped status: %s', status => {

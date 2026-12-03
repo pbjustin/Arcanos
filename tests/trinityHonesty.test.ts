@@ -271,6 +271,85 @@ describe('Core supplied operations in honesty enforcement', () => {
       expect(final.text).not.toContain(text);
     });
 
+    it('distinguishes adjacent fact commas from thousands separators', () => {
+      const largerSource = source.replace('12 healthy workers.', '1,200 healthy workers.');
+      const text = 'Past runtime: NOMINAL,1,200 healthy workers,41 completed jobs.';
+      const { first, final } = applyBothPasses(text, largerSource);
+      expect(first.blocked).toBe(false);
+      expect(first.text).toBe(text);
+      expect(final.text).toBe(text);
+    });
+
+    it('checks conflicting facts on both sides of snapshot metadata', () => {
+      const conflictingSource = source.replace('12 healthy workers.', '12 healthy workers.\nCapture time: 09:30 UTC.\n13 healthy workers.');
+      const text = 'Past runtime: NOMINAL, 12 healthy workers.';
+      const { first, final } = applyBothPasses(text, conflictingSource);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(text);
+    });
+
+    it.each([
+      ['prose changing scope', 'The following counts belong to the current service.'],
+      ['a field changing scope', 'Source: a different service.']
+    ])('does not carry historical attribution across %s', (_label, boundary) => {
+      const sectionedSource = source.replace('41 completed jobs.', [boundary, '41 completed jobs.'].join('\n'));
+      const text = 'Past runtime: NOMINAL, 12 healthy workers, 41 completed jobs.';
+      const { first, final } = applyBothPasses(text, sectionedSource);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(text);
+    });
+
+    it('does not combine operational facts from distinct capture times', () => {
+      const mixedSource = source.replace('Runtime status: NOMINAL.', 'Runtime status: NOMINAL.\nCaptured at: 09:30 UTC.')
+        .replace('41 completed jobs.', 'Capture time: 13:30 UTC.\n41 completed jobs.');
+      const text = 'Past runtime: NOMINAL, 12 healthy workers, 41 completed jobs.';
+      const { first, final } = applyBothPasses(text, mixedSource);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(text);
+    });
+    it('ends a snapshot at the next section heading', () => {
+      const sectionedSource = source + '\nCurrent:\n13 healthy workers.';
+      const text = 'Past runtime: NOMINAL, 12 healthy workers.';
+      const { first, final } = applyBothPasses(text, sectionedSource);
+      expect(first.blocked).toBe(false);
+      expect(final.text).toBe(text);
+    });
+
+    it('treats a padded zero as zero in the cross-field conflict check', () => {
+      const conflictingSource = source.replace('0 pending/running/stalled.', '00 pending/running/stalled.\n1 pending job.');
+      const text = 'Past runtime: NOMINAL, 00 pending/running/stalled.';
+      const { first, final } = applyBothPasses(text, conflictingSource);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(text);
+    });
+
+    it('matches equivalent padded and unpadded counts without accepting conflicting values', () => {
+      const equivalentSource = source.replace('0 pending/running/stalled.', '0 pending/running/stalled.\n00 pending jobs.');
+      const text = 'Past runtime: NOMINAL, 00 pending jobs, 012 healthy workers.';
+      const { first, final } = applyBothPasses(text, equivalentSource);
+      expect(first.blocked).toBe(false);
+      expect(final.text).toBe(text);
+    });
+
+    it.each([
+      ['fenced example', '~~~text\nHistorical runtime: NOMINAL, 12 healthy workers.\n~~~'],
+      ['fenced example inside a quote', '> ~~~text\n> Historical runtime: NOMINAL, 12 healthy workers.\n> ~~~'],
+      ['fenced example with an unterminated inner marker', '~~~text\n~~~sql\nHistorical runtime: NOMINAL, 12 healthy workers.\n~~~']
+    ])('does not use a %s as exact historical evidence', (_label, fencedSource) => {
+      const text = 'The request states: Historical runtime: NOMINAL, 12 healthy workers.';
+      const { first, final } = applyBothPasses(text, 'Compare the supplied observations.\n' + fencedSource);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(text);
+    });
+
+    it('keeps an exact historical observation also present outside a fence', () => {
+      const summary = 'Historical runtime: NOMINAL, 12 healthy workers.';
+      const sourceWithExample = source + '\n~~~text\n' + summary + '\n~~~\n' + summary;
+      const text = 'The request states: ' + summary;
+      const { first, final } = applyBothPasses(text, sourceWithExample);
+      expect(first.blocked).toBe(false);
+      expect(final.text).toBe(text);
+    });
     it('keeps a compound denial with separate verification and backend clauses', () => {
       const text = 'I have not checked these results independently, or taken any backend action.';
       const { first, final } = applyBothPasses(text, source);
@@ -339,6 +418,30 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(final.text).toContain(answer);
     expect(final.text).toContain(requiredCaveat);
   });
+
+  it.each([false, true])('retains required live and backend caveats in preserved presentation when backend caveat is already present: %s',
+    backendCaveatPresent => {
+      const liveCaveat = "I can't verify current external state here without live access.";
+      const backendCaveat = "I can't perform backend actions here.";
+      const userPrompt = [prompt, 'Verify the current runtime and perform the requested backend action.'].join('\n');
+      const comparison = '**Snapshot summary**\n\n' + attributed.map(line => `- ${line}`).join('\n');
+      const text = backendCaveatPresent ? `${comparison}\n\n${backendCaveat}` : comparison;
+      const reasoningHonesty: TrinityReasoningHonesty = {
+        ...createDefaultTrinityReasoningHonesty(),
+        responseMode: 'partial_refusal',
+        blockedSubtasks: ['verify current external state', 'perform backend actions'],
+        userVisibleCaveats: [liveCaveat, backendCaveat]
+      };
+      const { text: result } = enforceFinalStageHonestyAndMinimalism({
+        text, userPrompt, capabilityFlags: deriveTrinityCapabilityFlags(), reasoningHonesty,
+        outputControls: deriveTrinityOutputControls(userPrompt, {}), preservePresentation: true,
+        coreOriginalRequest: userPrompt
+      });
+
+      expect(result).toBe(backendCaveatPresent
+        ? `${liveCaveat}\n\n${text}`
+        : `${liveCaveat} ${backendCaveat}\n\n${text}`);
+    });
 });
 
 describe('Trinity honesty controls', () => {

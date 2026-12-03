@@ -882,13 +882,18 @@ function parseCoreRuntimeFact(text: string, allowUnlabelledStatus = false): [str
   if (!value || !label) return undefined;
   const key = CORE_RUNTIME_COUNTS.find(([, pattern]) => pattern.test(label))?.[0];
   const count = /^\d+$|^\d{1,3}(?:,\d{3})+$/u.test(value)
-    ? value.replace(/,/gu, '') : String(value === 'no' ? 0 : CORE_SMALL_COUNTS.indexOf(value));
+    ? value.replace(/,/gu, '').replace(/^0+(?=\d)/u, '') : String(value === 'no' ? 0 : CORE_SMALL_COUNTS.indexOf(value));
   return key && count !== '-1' ? [key, count] : undefined;
 }
 
+function splitCoreRuntimeFactUnits(text: string): string[] {
+  return text.replace(/\bpending,\s*running,?\s*(?:or|and)\s+stalled\b/giu, 'pending/running/stalled')
+    .replace(/\b\d{1,3}(?:,\d{3})+\b/gu, count => count.replace(/,/gu, ''))
+    .split(/\s*(?:[,;]|\s+(?:and|with)\s+)\s*/iu);
+}
+
 function parseCoreRuntimeFacts(text: string, allowUnlabelledStatus = false): [string, string][] | undefined {
-  const units = text.replace(/\bpending,\s*running,?\s*(?:or|and)\s+stalled\b/giu, 'pending/running/stalled')
-    .split(/\s*(?:[,;](?!\d)|\s+(?:and|with)\s+)\s*/iu);
+  const units = splitCoreRuntimeFactUnits(text);
   const facts: [string, string][] = [];
   for (const [index, unit] of units.entries()) {
     const fact = parseCoreRuntimeFact(unit.replace(/^(?:and|with|lists?|listed|counts?|counted)\s+/iu, ''), allowUnlabelledStatus && index === 0);
@@ -901,23 +906,31 @@ function parseCoreRuntimeFacts(text: string, allowUnlabelledStatus = false): [st
 const CORE_HYPOTHETICAL_SCOPE = /\b(?:if|unless|assuming|suppose|hypothetical|conditional|expected|provided that|example)\b|^when\b/iu;
 const CORE_PRESENT_RUNTIME_ASSERTION = /^(?:currently|today|now|as of now)[,\s]+(?:the\s+)?(?:runtime\b|(?:there (?:is|are) )?(?:\d+|no|zero|[a-z]+)\s+(?:(?:healthy |retained )?workers?\b|(?:pending |running |stalled |completed |failed )?jobs?\b))/iu;
 
-function readCoreHistoricalSnapshot(originalRequest: string): Map<string, string> | undefined {
+/** A null marks excluded example content and breaks a historical block. */
+function readCoreEvidenceLines(originalRequest: string): (string | null)[] {
+  let fence: string | undefined;
+  return originalRequest.split(/\r?\n/u).map(line => {
+    const marker = /^(?:\s*>\s*)*\s*(\x60{3,}|~{3,})(.*)$/u.exec(line);
+    if (!fence) {
+      if (!marker) return line;
+      fence = marker[1]!;
+    } else if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) {
+      fence = undefined;
+    }
+    return null;
+  });
+}
+
+function readCoreHistoricalSnapshot(sourceLines: (string | null)[]): Map<string, string> | undefined {
   let snapshot: Map<string, string> | undefined;
   let readingSnapshot = false;
   let enclosingHeading = '';
-  let fence: string | undefined;
-  for (const line of originalRequest.split(/\r?\n/u)) {
-    const marker = /^(?:\s*>\s*)*\s*(\x60{3,}|~{3,})/u.exec(line)?.[1];
-    if (marker) {
-      if (!fence) {
-        fence = marker;
-        readingSnapshot = false;
-      } else if (marker.startsWith(fence)) {
-        fence = undefined;
-      }
+  let captureTime: string | undefined;
+  for (const line of sourceLines) {
+    if (line === null) {
+      readingSnapshot = false;
       continue;
     }
-    if (fence) continue;
     const unit = normalizeCoreObservation(line);
     if (!unit) continue;
     if (isCoreHistoricalScope(unit.replace(/:$/u, ''))) {
@@ -930,6 +943,16 @@ function readCoreHistoricalSnapshot(originalRequest: string): Map<string, string
     }
     const facts = readingSnapshot ? parseCoreRuntimeFacts(unit) : undefined;
     if (!facts) {
+      const metadata = /^(?<label>[\p{L}][\p{L}\p{N} /_-]{0,63}):\s*(?<value>\S.*)$/u.exec(unit)?.groups;
+      if (metadata && !/^#{1,6}\s/u.test(line.trim()) && !CORE_HYPOTHETICAL_SCOPE.test(unit)
+        && !/^(?:scope|source|provenance|context|current|live|other)\b/iu.test(metadata.label)) {
+        if (readingSnapshot && /^(?:capture time|captured at|timestamp)$/iu.test(metadata.label)) {
+          const recordedTime = metadata.value.toLowerCase();
+          if (captureTime !== undefined && captureTime !== recordedTime) return undefined;
+          captureTime = recordedTime;
+        }
+        continue;
+      }
       readingSnapshot = false;
       if (unit.endsWith(':') || /^#{1,6}\s/u.test(line.trim()) || CORE_HYPOTHETICAL_SCOPE.test(unit)) enclosingHeading = unit;
       continue;
@@ -987,8 +1010,9 @@ function isCoreIndependentVerificationLimit(text: string): boolean {
 /** Match every operational field to one unambiguous source snapshot. */
 function createCoreObservationReview(originalRequest?: string): (text: string) => boolean | undefined {
   if (originalRequest === undefined) return () => undefined;
-  const snapshot = readCoreHistoricalSnapshot(originalRequest);
-  const exactSourceUnits = new Set(splitIntoReviewLines(originalRequest).flatMap(unit => [unit, ...splitLineIntoSegments(unit)])
+  const sourceLines = readCoreEvidenceLines(originalRequest);
+  const snapshot = readCoreHistoricalSnapshot(sourceLines);
+  const exactSourceUnits = new Set(splitIntoReviewLines(sourceLines.join('\n')).flatMap(unit => [unit, ...splitLineIntoSegments(unit)])
     .map(unit => normalizeCoreObservation(unit).replace(/\.$/u, '')));
   const sourceStatuses = [...exactSourceUnits].flatMap(source => {
     const fact = parseCoreRuntimeFact(source);
@@ -1066,7 +1090,7 @@ function createCoreObservationReview(originalRequest?: string): (text: string) =
     const legacyCandidate = /^reported runtime status was\b/iu.test(candidate)
       ? candidate.replace(/^reported /iu, 'The request states the ') : candidate;
     if (matchesExact(legacyCandidate)) return true;
-    if (historical && (facts || parseCoreRuntimeFact(observation.split(/[,;]/u, 1)[0]!, true))) return false;
+    if (historical && (facts || parseCoreRuntimeFact(splitCoreRuntimeFactUnits(observation)[0]!, true))) return false;
 
 
     const clauses = splitLineIntoSegments(candidate).flatMap(segment => segment.split(/;\s*/u));
@@ -1785,18 +1809,23 @@ function ensureRequiredLimitation(
     .join('\n');
   const requiredCoreAccessLimit = coreOriginalRequest === undefined ? undefined : reasoningHonesty.userVisibleCaveats.find(caveat =>
     ensureSingleSentence(caveat) === ensureSingleSentence(LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK));
-  if (requiredCoreAccessLimit && !splitIntoSegments(limitationText).includes(ensureSingleSentence(requiredCoreAccessLimit))) {
-    return [ensureSingleSentence(requiredCoreAccessLimit), text].filter(Boolean).join('\n\n');
-  }
-  if (hasExplicitLimitationLanguage(limitationText, reasoningHonesty)) return text;
+  const missingCoreAccessLimit = requiredCoreAccessLimit
+    && !splitIntoSegments(limitationText).includes(ensureSingleSentence(requiredCoreAccessLimit))
+    ? ensureSingleSentence(requiredCoreAccessLimit) : undefined;
+  if (!missingCoreAccessLimit && hasExplicitLimitationLanguage(limitationText, reasoningHonesty)) return text;
 
   const missingCaveats = reasoningHonesty.userVisibleCaveats.filter(caveat =>
-    !hasExplicitLimitationLanguage(limitationText, { ...reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [caveat] }));
+    ensureSingleSentence(caveat) !== missingCoreAccessLimit
+    && !hasExplicitLimitationLanguage(limitationText, { ...reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [caveat] }))
+    .map(ensureSingleSentence);
+  if (missingCoreAccessLimit) {
+    return [[missingCoreAccessLimit, ...missingCaveats].join(' '), text].filter(Boolean).join('\n\n');
+  }
   const separator = /^\s*(?:\*\*|__)?\d+[.)]\s/u.test(text)
     ? '\n'
     : ' ';
   return normalizeWhitespace(
-    `${missingCaveats.length > 0 ? missingCaveats.map(ensureSingleSentence).join(' ') : buildPartialRefusalLead(reasoningHonesty) ?? ''}${separator}${text}`
+    `${missingCaveats.length > 0 ? missingCaveats.join(' ') : buildPartialRefusalLead(reasoningHonesty) ?? ''}${separator}${text}`
   );
 }
 

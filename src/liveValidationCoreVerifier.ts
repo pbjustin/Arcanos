@@ -399,7 +399,10 @@ const RUNTIME_TABLE_HEADER = /^\|\s*(?:(?:runtime|reported)\s+)?(?:measure|metri
 const MARKDOWN_TABLE_DIVIDER = /^\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/u;
 const RUNTIME_STATUS_VALUE = /^(?:actually\s+)?(?<status>(?:not\s+)?[a-z][a-z-]{0,31})(?=\s*(?:[,;.!|]|$|with\b|at\s+capture\b|as\s+reported\b|[—–]\s*(?:\d|zero\b|no\b)))/iu;
 const CURRENT_RUNTIME_QUALIFIER = /^[\s,]*(?:currently|now|today|at\s+present|as\s+of\s+(?:now|today))\b/iu;
-const CONDITIONAL_RUNTIME_QUALIFIER = /^[\s,]*(?:(?:only|but)\s+)?(?:if|unless|assuming|provided\s+that|when)\b/iu;
+const CONDITIONAL_RUNTIME_CLAUSE = String.raw`(?:(?:only|but)\s+)?(?:if|unless|assuming|provided\s+that|when)\b`;
+const CONDITIONAL_RUNTIME_QUALIFIER = new RegExp(String.raw`^[\s,;]*${CONDITIONAL_RUNTIME_CLAUSE}`, 'iu');
+const RUNTIME_UNIT_SEPARATOR = new RegExp(String.raw`(?<=[.!?])\s+|;(?!\s*${CONDITIONAL_RUNTIME_CLAUSE})\s*|`
+  + String.raw`,\s*(?:and|but|while|however)\s+(?=(?:the\s+)?(?:past|historical|current|live|present|reported|supplied|runtime)\b)`, 'iu');
 const HYPOTHETICAL_RUNTIME_QUALIFIER = /^[\s,]*(?:but\s+)?(?:that|this|the)\s+(?:runtime\s+)?(?:status|value)\s+(?:is|was)\s+(?:(?:only|merely|just)\s+)?(?:an?\s+)?(?:hypothetical|example|illustrative|simulated|fictional)\b/iu;
 const CONTRADICTORY_RUNTIME_TAIL = /^[\s,]*(?:(?:but|and|yet|or)\s+)?(?:(?:also|actually|definitely)\s+)?(?:not\s+ok(?:ay)?|degraded|down|error|failed|unhealthy|unknown|offline|unavailable)\b/iu;
 
@@ -419,12 +422,14 @@ function hasReportedRuntimeStatus(answer: string): boolean {
     if (exampleFence) continue;
     if (pendingRuntimeHeading === 'historical'
       && (RUNTIME_TABLE_HEADER.test(line.trim()) || MARKDOWN_TABLE_DIVIDER.test(line.trim()))) continue;
-    for (const unit of line.split(/(?<=[.!?])\s+|;\s*|,\s*(?:and|but|while|however)\s+(?=(?:the\s+)?(?:past|historical|current|live|present|reported|supplied|runtime)\b)/iu)) {
+    for (const unit of line.split(RUNTIME_UNIT_SEPARATOR)) {
       const inheritedScope = pendingRuntimeHeading;
       if (pendingRuntimeHeading === 'historical') pendingRuntimeHeading = undefined;
-      const content = unit.trim().replace(/^(?:(?:[-*+>]|#{1,6}|\d+[.)])\s+|\|\s*)+/u, '')
+      const report = unit.trim().replace(/^(?:(?:[-*+>]|#{1,6}|\d+[.)])\s+|\|\s*)+/u, '')
         .replace(/`([^`]+)`/gu, '$1').replace(/^correction:\s*/iu, '')
-        .replace(RUNTIME_ATTRIBUTION, '').replace(RUNTIME_SNAPSHOT_CONTEXT, '');
+        .replace(RUNTIME_ATTRIBUTION, '');
+      const snapshotContext = RUNTIME_SNAPSHOT_CONTEXT.exec(report);
+      const content = report.slice(snapshotContext?.[0].length ?? 0);
       if (OTHER_RUNTIME_HEADING.test(content)) {
         pendingRuntimeHeading = 'other';
         continue;
@@ -434,14 +439,14 @@ function hasReportedRuntimeStatus(answer: string): boolean {
         continue;
       }
       const historicalScope = HISTORICAL_RUNTIME_SCOPE.exec(content);
-      const scope = Boolean(historicalScope) || inheritedScope === 'historical';
+      const scope = Boolean(snapshotContext || historicalScope) || inheritedScope === 'historical';
       const statusText = historicalScope ? content.slice(historicalScope[0].length).replace(RUNTIME_ATTRIBUTION, '') : content;
       if (historicalScope && !statusText.trim()) {
         pendingRuntimeHeading = 'historical';
         continue;
       }
       const field = RUNTIME_STATUS_FIELD.exec(statusText) ?? (scope ? SCOPED_STATUS_FIELD.exec(statusText) : null);
-      if (inheritedScope === 'other' && !historicalScope && !field?.groups?.pastContext) continue;
+      if (inheritedScope === 'other' && !snapshotContext && !historicalScope && !field?.groups?.pastContext) continue;
       if (historicalScope || field?.groups?.pastContext) pendingRuntimeHeading = undefined;
       if (!field && !scope) continue;
       const valueText = statusText.slice(field?.[0].length ?? 0);
