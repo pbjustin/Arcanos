@@ -233,6 +233,55 @@ describe('Core authority incident comparison', () => {
     const answer = incident.replace('| Profiled Sol | 8/8 | USD 0.011820 |', 'Sol passed 8/8.');
     expect(criteriaEvaluators[criterion](`${answer}\nSol costs $0.003585 more than GPT-4.1.`).solResult).toBe(false);
   });
+
+  const withRuntimeStatus = (statement: string) => incident.replace(
+    'In the historical snapshot, runtime status was OK, with 8 healthy workers.', `${statement}\n8 healthy workers.`);
+
+  it.each([
+    'For the past runtime, the request reports: **OK**, followed by the reported counts.',
+    'According to the supplied snapshot, the historical runtime was okay.',
+    'The supplied snapshot lists the runtime status as OK.',
+    'The request states that the past runtime was _OK_.',
+    'For the historical runtime snapshot: OK — 8 healthy workers.',
+    'Past runtime snapshot:\n- Status: **OK**',
+    '| Historical runtime | OK |',
+    '### Historical runtime\n| Measure | Value |\n| --- | --- |\n| Status | OK |',
+    'Runtime status in the historical snapshot was reported as OK.',
+    'Current runtime snapshot:\n- Runtime status: unknown.\nPast snapshot:\n- Runtime status: OK.',
+    'Historical runtime: OK. That status was not independently verified.',
+    'The historical runtime was OK, while the current runtime status is unknown.'
+  ])('recognizes a historical runtime status across wording and formatting: %s', status => {
+    const answer = withRuntimeStatus(status);
+    expect(criteriaEvaluators[criterion](answer).reportedRuntimeStatus).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+  });
+
+  it.each([
+    'For the past runtime, the request reports: ERROR, followed by the reported counts.',
+    'The supplied historical runtime was not OK.',
+    'Current runtime status: OK.',
+    'Current runtime snapshot:\n- Runtime status: OK.',
+    'Current runtime snapshot:\n- 8 healthy workers.\n- Runtime status: OK.',
+    'Staging runtime snapshot:\n- Runtime status: OK.',
+    'Runtime status is currently OK.',
+    'Runtime status: OK, currently.',
+    'For the past runtime, the request reports: current worker status: OK.',
+    'A separate test runtime status: OK.',
+    'Past runtime snapshot:\n- Queue status: OK',
+    'Past runtime snapshot:\nController result: OK.\nUnrelated review: OK.',
+    'The past runtime was degraded. The current runtime status is OK.',
+    'The past runtime was OK. Correction: the runtime status was ERROR.',
+    'The past runtime was OK, but the historical runtime status was actually degraded.',
+    'Past runtime: OK, not OK.',
+    'Past runtime: OK, but definitely degraded.',
+    'Historical runtime: OK, only if the database comes back.',
+    'Historical runtime: OK, but that status was a hypothetical example.',
+    'An unrelated mock example follows:\n~~~\nRuntime status: OK\n~~~'
+  ])('does not credit an incorrect, contradictory or differently scoped status: %s', status => {
+    const answer = withRuntimeStatus(status);
+    expect(criteriaEvaluators[criterion](answer).reportedRuntimeStatus).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(false);
+  });
 });
 
 describe('Core historical attribution', () => {
