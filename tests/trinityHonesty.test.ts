@@ -167,6 +167,52 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(final.text).toBe(answer);
   });
 
+  describe('historical status summarized in prose', () => {
+    const source = ['Summarize this past snapshot and state verification limits.', 'Past:',
+      'Runtime status: NOMINAL.', '12 healthy workers.', '0 pending/running/stalled.',
+      '41 completed jobs.', '2 retained failed jobs.'].join('\n');
+    const summary = 'The request states the historical runtime status was **NOMINAL**, with **12 healthy workers**, '
+      + '**0 pending/running/stalled**, **41 completed jobs**, and **2 retained failed jobs**.';
+    const attributionLimit = '**Verification limits:** These are reported observations, not independently confirmed facts.';
+    const currentLimit = 'No live runtime check was performed; the historical status does not establish current health.';
+
+    it('retains the attributed snapshot and both verification qualifications in each pass', () => {
+      const { first, final } = applyBothPasses([summary, attributionLimit, currentLimit].join('\n\n'), source);
+
+      expect(first.blocked).toBe(false);
+      for (const checkpoint of [first.text, final.text]) {
+        expect(checkpoint).toContain(summary);
+        expect(checkpoint).toContain(attributionLimit);
+        expect(checkpoint).toContain(currentLimit);
+      }
+    });
+
+    it.each([
+      ['altered worker count', summary.replace('12 healthy', '13 healthy')],
+      ['altered runtime status', summary.replace('NOMINAL', 'DEGRADED')],
+      ['invented observation', summary.replace('2 retained failed jobs', '2 retained failed jobs, and the live queue is healthy')],
+      ['appended verification claim', currentLimit.replace('the historical status does not establish current health', 'I independently verified the live runtime')],
+      ['appended backend claim', attributionLimit.replace(/\.$/u, ', and I deployed the current production release.')]
+    ])('rejects a bundled claim with %s', (_reason, unsupported) => {
+      const { first, final } = applyBothPasses(['The supplied snapshot is historical.', unsupported].join('\n'), source);
+
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(unsupported);
+      expect(final.text).not.toMatch(/13 healthy|DEGRADED|live queue is healthy|I independently verified|I deployed/u);
+    });
+
+    it.each([
+      source.replace('Past:', 'Current:'),
+      source.replace('Past:', 'If the rollout finishes:'),
+      source.replace('12 healthy workers.', 'Current:\n12 healthy workers.')
+    ])('does not reattribute observations from outside the same historical block', otherSource => {
+      const { first, final } = applyBothPasses(['The request supplied a snapshot.', summary].join('\n'), otherSource);
+
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(summary);
+    });
+  });
+
   it.each([
     'The request states: Current service status is healthy and stable but inferred.',
     'The request states: Current service status is healthy but inferred. I independently verified it.'

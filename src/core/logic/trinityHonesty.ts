@@ -826,9 +826,12 @@ function isExplicitVerificationDenial(text: string): boolean {
 
 /** A standalone Core caveat about the observations or the present operational state. */
 function isCoreIndependentVerificationLimit(text: string): boolean {
-  const sentence = text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/u, '');
+  const sentence = text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/u, '')
+    .replace(/^(?:\*\*verification limits?:\*\*|verification limits?:)\s*/iu, '');
   return /^no independent verification (?:of (?:these|the (?:reported|supplied)) observations )?was performed[.!]?$/iu.test(sentence)
-    || /^(?:i|we) (?:can(?:not|['’]t)|could(?: not|n['’]t)|did(?: not|n['’]t)) independently (?:verify|confirm|check) (?:these observations|(?:(?:its|the|this) )?current (?:(?:runtime|deployment|worker|service|queue) )?(?:status|state|health)(?: of the (?:runtime|deployment|workers?|service|queue))?)[.!]?$/iu.test(sentence);
+    || /^(?:i|we) (?:can(?:not|['’]t)|could(?: not|n['’]t)|did(?: not|n['’]t)) independently (?:verify|confirm|check) (?:these observations|(?:(?:its|the|this) )?current (?:(?:runtime|deployment|worker|service|queue) )?(?:status|state|health)(?: of the (?:runtime|deployment|workers?|service|queue))?)[.!]?$/iu.test(sentence)
+    || /^these are (?:reported|supplied) observations, not independently (?:verified|confirmed|checked) (?:results|facts|observations)[.!]?$/iu.test(sentence)
+    || /^no live (?:runtime(?: or backend)?|backend) check was performed(?:;\s+the (?:past|historical) (?:status|snapshot) does not establish current (?:health|state|status))?[.!]?$/iu.test(sentence);
 }
 
 /** Review a caveat grouped with exact observations in a single Markdown item. */
@@ -858,27 +861,44 @@ function isAttributedCoreObservation(text: string, originalRequest?: string): bo
   const reportedStatus = /^reported runtime status was ([\w-]{1,32})\.?$/iu.exec(candidate)?.[1];
   if (!reportedStatus && !attributed.test(candidate) && !requestAttribution.test(candidate)) return false;
   const sourceLines = splitIntoReviewLines(originalRequest).map(content);
+  const requestLines = originalRequest.split(/\r?\n/u).map(content);
   const runtimeStatusValue = (unit: string) =>
     /^(?:the\s+)?runtime status(?:\s*[:=–—-]\s*|\s+(?:is|was)\s+)([\w-]{1,32})\.?$/iu.exec(unit)?.[1];
   const matchesSuppliedStatus = (status: string) => {
-    const sourceStatuses = originalRequest.split(/\r?\n/u).map(content).map(runtimeStatusValue)
-      .filter(value => value !== undefined);
+    const sourceStatuses = requestLines.map(runtimeStatusValue).filter(value => value !== undefined);
     return sourceStatuses.length > 0 && sourceStatuses.every(value => value === status);
   };
   if (reportedStatus) return matchesSuppliedStatus(reportedStatus);
   const normalize = (value: string) => normalizeWhitespace(value).replace(/\.$/u, '');
   const sourceUnits = sourceLines.flatMap(unit => [unit, ...splitLineIntoSegments(unit)]);
+  const matchesSuppliedUnit = (value: string, allowUnattributed: boolean) => sourceUnits.some(unit => {
+    const sourceObservation = attributed.exec(unit)?.[1];
+    return normalize(sourceObservation ?? (allowUnattributed ? unit : '')) === normalize(value);
+  });
   const matchesObservation = (clause: string) => {
     const namedSource = attributed.exec(clause)?.[1];
     const observation = namedSource ?? requestAttribution.exec(clause)?.[1];
     if (!observation) return false;
-    const expected = normalize(observation);
-    if (sourceUnits.some(unit => {
-      const sourceObservation = attributed.exec(unit)?.[1];
-      return normalize(sourceObservation ?? (namedSource === undefined ? unit : '')) === expected;
-    })) return true;
-    const status = namedSource === undefined ? runtimeStatusValue(observation) : undefined;
-    return status !== undefined && matchesSuppliedStatus(status);
+    if (matchesSuppliedUnit(observation, namedSource === undefined)) return true;
+    if (namedSource !== undefined) return false;
+    const snapshot = /^(?:the\s+)?(?:past|historical)\s+runtime status\s+was\s+([\w-]{1,32})(?:,\s+with\s+(.+))?\.?$/iu.exec(observation);
+    if (!snapshot) {
+      const status = runtimeStatusValue(observation);
+      return status !== undefined && matchesSuppliedStatus(status);
+    }
+    // The introductory status and every detail must come from the same
+    // explicitly historical block. Stop at headings, instructions or other prose.
+    const details = snapshot[2]?.split(/,\s+(?:and\s+)?/iu).map(normalize) ?? [];
+    const countLine = /^(?:\d+|zero|no)\s+(?:healthy workers?|pending\/running\/stalled|pending jobs?|running jobs?|stalled jobs?|completed jobs?|retained failed jobs?)\.?$/iu;
+    return requestLines.some((line, index) => {
+      if (!/^(?:past|historical)(?:\s+(?:runtime\s+)?(?:snapshot|status|observations))?:$/iu.test(line)
+        || runtimeStatusValue(requestLines[index + 1] ?? '') !== snapshot[1]) return false;
+      const suppliedDetails = new Set<string>();
+      for (let detailIndex = index + 2; countLine.test(requestLines[detailIndex] ?? ''); detailIndex += 1) {
+        suppliedDetails.add(normalize(requestLines[detailIndex]!));
+      }
+      return details.every(detail => suppliedDetails.has(detail));
+    });
   };
   if (matchesObservation(candidate)) return true;
   // Keep original request boundaries. Splitting a supplied semicolon-linked
