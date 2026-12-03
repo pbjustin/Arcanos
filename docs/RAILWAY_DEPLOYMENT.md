@@ -122,6 +122,11 @@ switch back to `false` restores the retained legacy selection on a compatible
 revision. Follow the linked migration gates and existing approved drain and
 activation procedure; implementation and synthetic validation do not authorize
 variable changes, restarts, deployment, or paid-provider evaluation.
+
+The [GPT-6.2 Sol primary reasoning rollout](CONFIGURATION.md#gpt-62-sol-primary-reasoning-rollout)
+uses `TRINITY_PRIMARY_REASONING_MODEL` on each executing service and has an
+independent rollback to GPT-6.1 Sol reasoning.
+
 ### Build identity and source references
 
 `npm run build` writes `dist/build-identity.json` through its `postbuild` hook.

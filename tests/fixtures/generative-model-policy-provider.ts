@@ -113,7 +113,7 @@ export async function startGenerativeModelPolicyProvider({
   }
   const requests: GenerativeModelPolicyProviderRequest[] = [];
   const replies: GenerativeModelPolicyProviderReply[] = [];
-  const allowedModels = new Set([authorityModel, 'gpt-6-luna', 'gpt-6.1-sol']);
+  const allowedModels = new Set([authorityModel, 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.2-sol']);
   const streamClosures = new Map<number, Promise<void>>();
   const timeoutBackstops = new Set<ReturnType<typeof setTimeout>>();
   const nativeFetch = globalThis.fetch.bind(globalThis);

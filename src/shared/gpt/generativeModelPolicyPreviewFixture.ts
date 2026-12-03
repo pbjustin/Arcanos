@@ -9,14 +9,15 @@ import {
 export const GENERATIVE_MODEL_POLICY_PREVIEW_VERSION = 'shared-generative-model-policy/v1';
 const FAILURE = 'GENERATIVE_MODEL_POLICY_PREVIEW_FIXTURE_FAILED';
 const AUTHORITY = 'ft:synthetic:preview-authority';
-const ROLES: readonly GenerativeModelRole[] = [
+const ROLES = [
   'intake', 'reasoning', 'final', 'final-escalation', 'audit', 'audit-escalation'
-];
+] as const satisfies readonly GenerativeModelRole[];
+type PreviewRole = (typeof ROLES)[number];
 
 export interface GenerativeModelPolicyPreviewReport {
   readonly proofVersion: typeof GENERATIVE_MODEL_POLICY_PREVIEW_VERSION;
   readonly synthetic: true;
-  readonly roleModels: Readonly<Record<GenerativeModelRole, string>>;
+  readonly roleModels: Readonly<Record<PreviewRole, string>>;
   readonly checks: Readonly<{
     roleResolution: number;
     matchingOverrides: number;
@@ -48,11 +49,11 @@ function configuration(authority: string): GenerativeModelRoleConfig {
 export function assertGenerativeModelPolicyPreviewFixture(): GenerativeModelPolicyPreviewReport {
   try {
     const config = configuration(AUTHORITY);
-    const expectedRoles: Record<GenerativeModelRole, string> = {
+    const expectedRoles: Record<PreviewRole, string> = {
       intake: 'gpt-6-luna', reasoning: 'gpt-6.1-sol', final: AUTHORITY,
       'final-escalation': AUTHORITY, audit: 'gpt-6-luna', 'audit-escalation': 'gpt-6.1-sol'
     };
-    const roleModels = {} as Record<GenerativeModelRole, string>;
+    const roleModels = {} as Record<PreviewRole, string>;
     const checks = {
       roleResolution: 0, matchingOverrides: 0, helperRolesWithoutAuthority: 0,
       unavailableAuthority: 0, overrideConflict: 0, acceptedReplyIdentity: 0,

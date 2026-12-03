@@ -4,6 +4,7 @@
  */
 
 import type { PreviewAskChaosHook } from '@shared/ask/previewChaos.js';
+import type { TrinityRequestedReasoningEffort } from '@shared/gpt/trinityReasoningPolicy.js';
 import type { GAMING_PRE_LIMITATION_CANDIDATE } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import type { IntentMode } from '@shared/text/intentModeClassifier.js';
 import type {
@@ -31,7 +32,7 @@ export interface TrinityMetaTokens {
   total_tokens: number;
 }
 
-export type TrinityReasoningEffort = 'none' | 'low' | 'medium';
+export type TrinityReasoningEffort = TrinityRequestedReasoningEffort;
 
 /** Internal caller-owned final JSON shape; never derived from model output. */
 export interface TrinityStructuredOutputContract {
@@ -376,6 +377,7 @@ export interface TrinityReasoningOutput {
   fallbackUsed: boolean;
   error?: string;
   usage?: TrinityReasoningUsage;
+  requestedReasoningEffort?: TrinityReasoningEffort;
   reasoningLedger?: ReasoningLedger;
   reasoningHonesty: TrinityReasoningHonesty;
 }

@@ -31,6 +31,25 @@ describe("Unified Tier Authority (UTAL) - via TrinityTier", () => {
   });
 
   it.each([
+    'Trace the race condition between lease renewal and worker cancellation.',
+    'Trace the lock order inversion between these two transactions and explain the deadlock.',
+    'Compare snapshot isolation and serializable isolation for write skew.',
+  ])('classifies concise concurrency analysis as complex: %s', prompt => {
+    expect(prompt.length).toBeLessThan(300);
+    expect(detectTier(prompt)).toBe('complex');
+  });
+
+  it('keeps the critical threshold unchanged for longer concurrency prompts', () => {
+    const prompt = 'Audit the race condition between lease renewal and worker cancellation. '.repeat(10);
+    expect(prompt.length).toBeGreaterThan(500);
+    expect(detectTier(prompt)).toBe('complex');
+  });
+
+  it('keeps a straightforward question about the game Deadlock simple', () => {
+    expect(detectTier('How do I start playing Deadlock?')).toBe('simple');
+  });
+
+  it.each([
     ['simple', 'none'],
     ['complex', 'low'],
     ['critical', 'medium']

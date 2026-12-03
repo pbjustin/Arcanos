@@ -1,7 +1,7 @@
 export const TRINITY_REASONING_MAX_OUTPUT_TOKENS_DEFAULT = 8_000;
 export const TRINITY_REASONING_MAX_OUTPUT_TOKENS_MINIMUM = 16;
 
-export type TrinityRequestedReasoningEffort = 'none' | 'low' | 'medium';
+export type TrinityRequestedReasoningEffort = 'none' | 'low' | 'medium' | 'high';
 export type TrinityProviderReasoningEffort =
   | TrinityRequestedReasoningEffort
   | 'minimal';
@@ -10,12 +10,11 @@ export type TrinityProviderReasoningEffort =
 // OpenAI 6.25.0 cannot type `max`, and no lane introduced here sends it.
 export type OpenAIModelReasoningEffort =
   | TrinityProviderReasoningEffort
-  | 'high'
   | 'xhigh';
 export type OpenAIModelApiReasoningEffort = OpenAIModelReasoningEffort | 'max';
 
 export interface OpenAIModelCapabilities {
-  family: 'gpt-5' | 'gpt-5.1' | 'gpt-5.6' | 'gpt-6-luna' | 'gpt-6.1-sol' | 'unknown';
+  family: 'gpt-5' | 'gpt-5.1' | 'gpt-5.6' | 'gpt-6-luna' | 'gpt-6.1-sol' | 'gpt-6.2-sol' | 'unknown';
   supportsDisabledReasoning: boolean;
   allowedReasoningEfforts: readonly OpenAIModelApiReasoningEffort[];
   structuredReasoning: 'supported' | 'unverified';
@@ -62,6 +61,12 @@ const GPT_61_SOL_CAPABILITIES: OpenAIModelCapabilities = {
   // https://developers.openai.com/api/docs/models/gpt-6.1-sol
   outputTokenPolicy: { ...COMMON_OUTPUT_TOKEN_POLICY, maximum: 128_000 },
 };
+// https://developers.openai.com/api/docs/models/gpt-6.2-sol
+// Only the documented alias is approved for this deployment.
+const GPT_62_SOL_CAPABILITIES: OpenAIModelCapabilities = {
+  ...GPT_61_SOL_CAPABILITIES, family: 'gpt-6.2-sol',
+  allowedReasoningEfforts: ['low', 'medium', 'high'],
+};
 const MODEL_CAPABILITIES: Readonly<Record<string, OpenAIModelCapabilities>> = {
   'gpt-5': GPT_5_CAPABILITIES,
   'gpt-5.1': GPT_51_CAPABILITIES,
@@ -80,9 +85,11 @@ const UNKNOWN_MODEL_CAPABILITIES: OpenAIModelCapabilities = {
 };
 
 export function resolveOpenAIModelCapabilities(model: string): OpenAIModelCapabilities {
-  const modelId = model.trim().toLowerCase().replace(/-\d{4}-\d{2}-\d{2}$/, '');
-  return Object.hasOwn(MODEL_CAPABILITIES, modelId)
-    ? MODEL_CAPABILITIES[modelId]
+  const modelId = model.trim().toLowerCase();
+  if (modelId === 'gpt-6.2-sol') return GPT_62_SOL_CAPABILITIES;
+  const family = modelId.replace(/-\d{4}-\d{2}-\d{2}$/, '');
+  return Object.hasOwn(MODEL_CAPABILITIES, family)
+    ? MODEL_CAPABILITIES[family]
     : UNKNOWN_MODEL_CAPABILITIES;
 }
 
@@ -109,8 +116,15 @@ export function normalizeOpenAIModelReasoningEffort(
 
 export interface TrinityReasoningProviderPolicy {
   maxOutputTokens: number;
+  requestedEffort: TrinityRequestedReasoningEffort;
   reasoningEffort: TrinityProviderReasoningEffort;
 }
+
+const GPT_62_PRIMARY_EFFORT = {
+  simple: 'low',
+  complex: 'medium',
+  critical: 'high',
+} as const;
 
 export function supportsDisabledReasoningEffort(model: string): boolean {
   return resolveOpenAIModelCapabilities(model).supportsDisabledReasoning;
@@ -152,18 +166,24 @@ export function resolveTrinityReasoningProviderPolicy({
   model,
   requestedEffort,
   configuredMaxOutputTokens,
+  tier,
 }: {
   model: string;
   requestedEffort: TrinityRequestedReasoningEffort;
   configuredMaxOutputTokens: string | undefined;
+  tier?: keyof typeof GPT_62_PRIMARY_EFFORT;
 }): TrinityReasoningProviderPolicy {
+  const selectedEffort = tier && resolveOpenAIModelCapabilities(model).family === 'gpt-6.2-sol'
+    ? GPT_62_PRIMARY_EFFORT[tier]
+    : requestedEffort;
   return {
     maxOutputTokens: resolveTrinityReasoningMaxOutputTokens(
       configuredMaxOutputTokens
     ),
+    requestedEffort: selectedEffort,
     reasoningEffort: normalizeTrinityReasoningEffort(
       model,
-      requestedEffort
+      selectedEffort
     ),
   };
 }

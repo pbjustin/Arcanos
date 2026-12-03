@@ -94,8 +94,8 @@ export function getGPT5Model(): string {
 }
 
 /** Dedicated model selector for Trinity's structured Responses reasoning stage. */
-export function getTrinityReasoningModel(): string {
-  return resolveGenerativeModel('reasoning');
+export function getTrinityReasoningModel(requestedModel?: string): string {
+  return resolveGenerativeModel('trinity-reasoning', requestedModel);
 }
 
 /** Lightweight intake is shared across backend modules. */

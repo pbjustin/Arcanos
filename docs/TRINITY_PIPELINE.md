@@ -275,20 +275,26 @@ Tier detection logic:
 - `complex`: prompt length >= 300 or at least 1 complexity keyword
 - `simple`: otherwise
 
-Structured reasoning effort:
-- `critical`: `medium`
-- `complex`: `low`
-- `simple`: requests `none`, normalized to `low` for the shared GPT-6.1 Sol reasoning role
+The primary structured stage maps each UTAL tier to the configured model's
+request and provider effort.
 
-Backend modules share the reusable generative role policy. Intake and routine
-audits use `gpt-6-luna`; structured reasoning and explicit internal audit
-escalation use `gpt-6.1-sol`. Normal, complex/critical, direct-answer, degraded and
-recovery finals resolve the executing service's configured fine-tune authority.
-Intake validation fallback retains the Luna role. Missing or non-fine-tuned
-authority fails safely before transport without substituting a helper.
+| UTAL tier | GPT-6.1 Sol request → provider | GPT-6.2 Sol request → provider |
+| --- | --- | --- |
+| Simple | `none` → `low` | `low` → `low` |
+| Complex | `low` → `low` | `medium` → `medium` |
+| Critical | `medium` → `medium` | `high` → `high` |
 
-Legacy lane/GPT5/fallback variables do not replace these roles. Trusted explicit
-model parameters must match the role's resolved model, including
+Backend modules share the generative role policy. Intake and routine CLEAR use
+`gpt-6-luna`. Explicit internal audit escalation and critical reflection use
+`gpt-6.1-sol`. Final, direct-answer, and recovery paths resolve the executing
+service's selected authority. This is the configured fine-tune by default or
+GPT-6.1 Sol with the behavioral profile when replacement authority is enabled.
+Intake validation fallback retains the Luna role. An unavailable authority
+rejects generation before transport.
+
+`TRINITY_PRIMARY_REASONING_MODEL` selects the primary reasoner. The backend
+controls all other role assignments and ignores the retired lane overrides.
+Trusted explicit model parameters must match the role's resolved model, including
 `directAnswerModelOverride`; conflicts reject before transport. Compatibility
 `setDefaultModel()` validates authority without caching a replacement. CLEAR and
 Gaming CLEAR retain the single-call internal escalation seam; automatic audit

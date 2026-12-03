@@ -34,6 +34,7 @@ function isolatedEnvironment(): NodeJS.ProcessEnv {
   for (const name of [
     ...authorityEnvironmentNames,
     'ARCANOS_GPT61_AUTHORITY_ENABLED', 'ARCANOS_GPT61_AUTHORITY_MODEL', 'ARCANOS_BEHAVIORAL_PROFILE_ID',
+    'TRINITY_PRIMARY_REASONING_MODEL',
     'ARCANOS_PROCESS_KIND',
     'OPENAI_API_KEY', 'RAILWAY_OPENAI_API_KEY', 'OPENAI_KEY', 'API_KEY',
     'OPENAI_BASE_URL', 'RAILWAY_OPENAI_BASE_URL',
@@ -741,6 +742,36 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
     expect(result.routingStages).toContain('ARCANOS-DIRECT-ANSWER');
     expect(result.routingStages).not.toContain('GPT5-REASONING');
     expect(summary?.operationCounts.responses_create).toBe(1);
+  });
+
+  it.each([
+    ['simple', simplePrompt, 'low'],
+    ['complex', 'Assess the race condition when two workers claim the same job.', 'medium'],
+    ['critical', 'Assess the supplied architecture and security constraints. '.repeat(10), 'high']
+  ] as const)('sends the GPT-6.2 %s effort through the installed SDK', async (tier, prompt, effort) => {
+    enableMigration();
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    enqueuePipeline(tier);
+
+    const { result, summary } = await run(prompt);
+    const requests = responseRequests();
+    const expectedModels = ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna'];
+    if (tier === 'critical') expectedModels.push('gpt-6.1-sol'); // Existing reflection.
+    expectedModels.push('gpt-6.1-sol');
+    expect(requests.map(request => request.model)).toEqual(expectedModels);
+    expect(requests[1].body).toMatchObject({
+      text: { format: { type: 'json_schema', strict: true } },
+      reasoning: { effort }, max_output_tokens: 8_000, service_tier: 'default',
+    });
+    for (const field of ['temperature', 'top_p', 'top_logprobs', 'previous_response_id', 'metadata.arcanos_behavioral_profile']) {
+      expect(requests[1].body).not.toHaveProperty(field);
+    }
+    expectProfile(requests.at(-1)!);
+    expect(result).toMatchObject({
+      activeModel: 'gpt-6.1-sol', fallbackFlag: false, tierInfo: { tier, reasoningEffort: effort },
+    });
+    expect(result.result).toContain(answer);
+    expect(summary?.operationCounts.responses_create).toBe(expectedModels.length);
   });
 
   it('retains a single CLEAR escalation hop and profiles the migrated final authority', async () => {

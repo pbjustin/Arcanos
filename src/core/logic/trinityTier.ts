@@ -39,6 +39,8 @@ const COMPLEXITY_KEYWORDS = [
   'multi-tenant'
 ];
 
+const CONCURRENCY_ANALYSIS_PATTERN = /\b(?:race conditions?|lock order inversions?|write skew)\b/;
+
 export function detectTier(prompt: string): Tier {
   const normalized = prompt.toLowerCase().replace(/\s+/g, ' ');
 
@@ -52,7 +54,9 @@ export function detectTier(prompt: string): Tier {
   const hitCount = COMPLEXITY_KEYWORDS.filter(k => normalized.includes(k)).length;
 
   if (normalized.length >= CRITICAL_LEN && hitCount >= 2) return 'critical';
-  if (normalized.length >= COMPLEX_LEN || hitCount >= 1) return 'complex';
+  if (normalized.length >= COMPLEX_LEN || hitCount >= 1 || CONCURRENCY_ANALYSIS_PATTERN.test(normalized)) {
+    return 'complex';
+  }
   return 'simple';
 }
 

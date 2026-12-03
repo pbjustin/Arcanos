@@ -69,7 +69,7 @@ describe('structured reasoning service wrapper', () => {
     'rejects caller-selected structured reasoning model %s before generic transport', async model => {
       await expect(runStructuredReasoning({} as never, model, 'Synthetic prompt',
         { startedAt: 0, hardDeadline: 60_000, watchdogLimit: 60_000, safetyBuffer: 0 }))
-        .rejects.toThrow('model override conflicts with reasoning role');
+        .rejects.toMatchObject({ code: 'MODEL_OVERRIDE_CONFLICT' });
       expect(runStructuredReasoningGenericMock).not.toHaveBeenCalled();
     }
   );

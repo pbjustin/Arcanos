@@ -20,6 +20,7 @@ describe('Trinity reasoning provider policy', () => {
     ['gpt-6-luna', 'none', 'none'],
     ['gpt-6.1-sol', 'none', 'low'],
     ['gpt-6.1-sol-2026-09-30', 'none', 'low'],
+    ['gpt-6.2-sol', 'none', 'low'],
     ['gpt-5-custom', 'none', 'none'],
     ['gpt-5', 'low', 'low'],
     ['gpt-5.6-terra', 'medium', 'medium'],
@@ -41,6 +42,7 @@ describe('Trinity reasoning provider policy', () => {
     ['gpt-6-luna', true],
     ['gpt-6-luna-2026-09-30', true],
     ['gpt-6.1-sol', false],
+    ['gpt-6.2-sol', false],
     ['gpt-5-custom', false],
   ] as const)(
     'reports disabled-reasoning support for %s',
@@ -83,6 +85,7 @@ describe('Trinity reasoning provider policy', () => {
       configuredMaxOutputTokens: '4000',
     })).toEqual({
       maxOutputTokens: 4_000,
+      requestedEffort: 'none',
       reasoningEffort: 'none',
     });
   });
@@ -93,6 +96,7 @@ describe('Trinity reasoning provider policy', () => {
     ['gpt-5.6-terra', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
     ['gpt-6-luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
     ['gpt-6.1-sol', ['low', 'medium', 'high', 'xhigh', 'max']],
+    ['gpt-6.2-sol', ['low', 'medium', 'high']],
   ])('resolves reviewed capabilities for %s', (model, allowedReasoningEfforts) => {
     expect(resolveOpenAIModelCapabilities(model as string)).toMatchObject({
       allowedReasoningEfforts,
@@ -116,7 +120,10 @@ describe('Trinity reasoning provider policy', () => {
       .toThrow('Reasoning effort max requires an OpenAI SDK update.');
   });
 
-  it.each(['gpt-6-luna-custom', 'gpt-6.1-sol-preview', 'gpt-6.1-luna', 'ft:gpt-6-luna:private', 'constructor', '__proto__']) (
+  it.each([
+    'gpt-6-luna-custom', 'gpt-6.1-sol-preview', 'gpt-6.1-luna',
+    'gpt-6.2-sol-pro', 'gpt-6.2-sol-2026-12-03', 'ft:gpt-6-luna:private', 'constructor', '__proto__',
+  ]) (
     'does not infer unreviewed capabilities for %s', model => {
       expect(resolveOpenAIModelCapabilities(model)).toMatchObject({
         family: 'unknown', structuredReasoning: 'unverified',
@@ -128,6 +135,27 @@ describe('Trinity reasoning provider policy', () => {
   it('retains the output cap while selecting Sol low for a disabled-reasoning request', () => {
     expect(resolveTrinityReasoningProviderPolicy({
       model: 'gpt-6.1-sol', requestedEffort: 'none', configuredMaxOutputTokens: '99999',
-    })).toEqual({ reasoningEffort: 'low', maxOutputTokens: 8_000 });
+    })).toEqual({ requestedEffort: 'none', reasoningEffort: 'low', maxOutputTokens: 8_000 });
+  });
+
+  it.each([
+    ['simple', 'none', 'low', 'low'],
+    ['complex', 'low', 'medium', 'low'],
+    ['critical', 'medium', 'high', 'medium'],
+  ] as const)('selects GPT-6.2 primary effort for tier %s and preserves rollback effort', (
+    tier, requestedEffort, expectedEffort, expectedRollbackEffort
+  ) => {
+    const options = { tier, requestedEffort, configuredMaxOutputTokens: '4000' };
+    expect(resolveTrinityReasoningProviderPolicy({ ...options, model: 'gpt-6.2-sol' })).toEqual({
+      requestedEffort: expectedEffort, reasoningEffort: expectedEffort, maxOutputTokens: 4_000,
+    });
+    expect(resolveTrinityReasoningProviderPolicy({ ...options, model: 'gpt-6.1-sol' })).toEqual({
+      requestedEffort, reasoningEffort: expectedRollbackEffort, maxOutputTokens: 4_000,
+    });
+  });
+
+  it('rejects unsupported higher workloads in the GPT-6.2 lane', () => {
+    expect(() => normalizeOpenAIModelReasoningEffort('gpt-6.2-sol', 'xhigh')).toThrow('Unsupported reasoning effort');
+    expect(() => normalizeOpenAIModelReasoningEffort('gpt-6.2-sol', 'max' as never)).toThrow();
   });
 });

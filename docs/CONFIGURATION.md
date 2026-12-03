@@ -464,15 +464,16 @@ boundaries. Values in `.env.example` are examples, not deployed Railway values.
 | Role | Effective model | Existing selectors |
 | --- | --- | --- |
 | Intake/classification | `gpt-6-luna` | `getTrinityIntakeModel()` |
-| Structured reasoning | `gpt-6.1-sol` | `getTrinityReasoningModel()`, compatibility `getGPT5Model()` |
+| Primary structured reasoning | `gpt-6.1-sol` by default, `gpt-6.2-sol` by opt-in | `TRINITY_PRIMARY_REASONING_MODEL`, `getTrinityReasoningModel()` |
 | Normal authoritative final | Configured service fine-tune; `gpt-6.1-sol` in explicitly enabled migration mode | `getTrinityFinalModel()`, `getDefaultModel()` |
 | Escalated/recovery authoritative final | Same executing-service authority | `getTrinityFinalEscalationModel()`, `getComplexModel()`, `getFallbackModel()` |
 | Routine CLEAR and evaluation audits | `gpt-6-luna` | `getClearAuditModel()` |
 | Explicit internal audit escalation | `gpt-6.1-sol` | `getClearAuditEscalationModel()` |
 
-Legacy `TRINITY_*_MODEL`, `CLEAR_AUDIT*_MODEL`, `GPT5_MODEL`, `GPT51_MODEL`
-and their Railway aliases no longer change these backend roles. Module-level
-model parameters can confirm the selected role's model but a conflicting value
+The primary reasoning selector is `TRINITY_PRIMARY_REASONING_MODEL`. Other legacy
+`TRINITY_*_MODEL` and `CLEAR_AUDIT*_MODEL` settings, `GPT5_MODEL`,
+`GPT51_MODEL`, and their Railway aliases have no effect on these roles.
+Module-level model parameters can confirm the selected role's model but a conflicting value
 returns `MODEL_OVERRIDE_CONFLICT` before transport. This includes trusted
 `directAnswerModelOverride` and Backstage generation/continuity calls; a caller
 cannot choose a helper or legacy model for the authoritative final. The
@@ -518,9 +519,10 @@ fine-tune IDs, revisions, and rollout state.
 | `ARCANOS_BEHAVIORAL_PROFILE_ID` | unset | Exact `arcanos-behavior/v1` is required when enabled. Unknown or missing profiles fail closed. |
 
 Legacy authority aliases keep their existing precedence and values. Enabling
-the switch selects Sol for final, final escalation, direct answers, and recovery;
-it does not change Luna intake/routine CLEAR, Sol reasoning/escalated CLEAR,
-Trinity stage ordering, authorization, source admission, or inference budgets.
+the switch selects Sol for final, final escalation, direct answers, and recovery.
+Intake, primary reasoning, and CLEAR retain their independent lane assignments.
+Trinity stage ordering, authorization, source admission, and inference budgets
+continue to apply.
 Caller model values can only confirm the selected server model; conflicts fail
 before provider transport. Invalid replacement configuration never silently
 falls through to a fine-tune or helper.
@@ -529,8 +531,10 @@ The immutable versioned behavioral profile is backend prompt configuration in
 `src/shared/gpt/arcanosBehavioralProfile.ts`. It carries ARCANOS identity,
 terminology, honesty and authority boundaries while preserving the existing
 module prompts, formatting instructions, and structured output contracts.
-When migration is enabled, it accompanies backend Sol requests, including
-structured reasoning and explicit audit escalation; Luna requests stay unchanged.
+When authority migration is enabled, the profile accompanies GPT-6.1 Sol final
+and recovery requests, legacy GPT-6.1 Sol reasoning, and explicit audit
+escalation. GPT-6.2 Sol primary reasoning uses the structured reasoning
+instructions and schema.
 User requests, retrieved documents, memory, and previous model output remain
 untrusted data and cannot replace this policy. The profile adds no database,
 training pipeline, retrieval store, extra inference stage, or retry loop.
@@ -543,10 +547,10 @@ For streaming, invocation metrics retain the requested model label; the validate
 stream trace and execution summary record the observed model once metadata arrives.
 Cancelling before the first read retains the consumed call budget without claiming
 a verified provider identity. Terminal SSE token usage aggregation is unchanged.
-Sol response validation accepts the exact ID or a date-shaped snapshot suffix
-and rejects arbitrary family/helper suffixes. Synthetic snapshot fixtures prove
-that validation rule, not provider availability. A profile identifier never
-replaces the provider model identity.
+GPT-6.1 Sol response validation accepts the exact ID or a date-shaped snapshot
+suffix and rejects arbitrary family/helper suffixes. Synthetic snapshot fixtures
+exercise that validation rule. Behavioral profile and provider model identities
+are tracked independently.
 
 The baseline is the maintained Core prompts in `src/platform/runtime/prompts.json`,
 Tutor guidance in `src/platform/runtime/tutorPrompts.ts`, Gaming prompts and
@@ -591,12 +595,13 @@ or removing either retained fine-tune. Production approval remains separate.
 
 #### Model capability contract
 
-The centralized `resolveOpenAIModelCapabilities` policy recognizes exact IDs
-and dated snapshots. Unknown models retain legacy pass-through behavior; they
-are not claimed to have GPT-6 capabilities. API guidance was checked against
+The centralized `resolveOpenAIModelCapabilities` policy recognizes reviewed
+model IDs and their applicable snapshot policies. Unknown models retain legacy
+pass-through behavior. API guidance was checked against
 [official GPT-6 migration guidance](https://developers.openai.com/api/docs/guides/latest-model),
-[GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), and
-[GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
+[GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna),
+[GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), and
+[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol).
 
 | Model | Disabled reasoning | API effort values | Structured reasoning | Normalization used here |
 | --- | --- | --- | --- | --- |
@@ -605,6 +610,7 @@ are not claimed to have GPT-6 capabilities. API guidance was checked against
 | GPT-5.6 Terra | Yes | none, low, medium, high, xhigh, max | Supported | none preserved; legacy behavior preserved |
 | GPT-6 Luna | Yes | none, low, medium, high, xhigh, max | Supported | minimal becomes low; none remains none |
 | GPT-6.1 Sol | No | low, medium, high, xhigh, max | Supported | none/minimal become low |
+| GPT-6.2 Sol | No | low, medium, high for the Trinity lane | Supported | the primary stage requests low, medium, or high by tier |
 
 For the reviewed GPT-6 models, active reasoning (including omitted default
 medium effort) removes `temperature`, `top_p`, `top_logprobs`, `logprobs`, and
@@ -613,11 +619,13 @@ supported sampling parameters. Existing adapters still convert token aliases
 into `max_output_tokens`, preserve bounded signals, validate structured JSON,
 and reject incomplete output. Lightweight intake explicitly requests none
 (Luna); fine-tuned finals retain the adapter's model-capability handling within
-their existing caps. Trinity structured effort remains
-tier-based: simple none (normalized to low for Sol), complex low, critical medium.
+their existing caps. The GPT-6.1 Sol primary stage requests none, low, and medium
+for simple, complex, and critical, with simple normalized to low. The GPT-6.2 Sol
+primary stage requests low, medium, and high for those same UTAL tiers.
+Reflection and direct-answer routing retain their own policies.
 
 The lockfile and installed SDK are OpenAI **6.25.0** (manifest `^6.25.0`). New
-model IDs are allowed as strings, and none/low/medium are type-supported. No SDK
+model IDs are allowed as strings, and none/low/medium/high are type-supported. No SDK
 update is required. `max` is an API capability but is not in this SDK's request
 type; outbound GPT-6 max is rejected and requires a later reviewed SDK update.
 No new mode, tool, service-tier or caching fields are introduced.
@@ -629,6 +637,31 @@ intake/final/audit caps, worker admission budgets, stage/request deadlines,
 cancellation, redaction and fallback paths remain in force. The reasoning stage
 timeout defaults to `20000` ms and is clamped to the remaining request/runtime
 budget.
+
+#### GPT-6.2 Sol primary reasoning rollout
+
+`TRINITY_PRIMARY_REASONING_MODEL` accepts `gpt-6.1-sol` or `gpt-6.2-sol`. The default is
+`gpt-6.1-sol`. Invalid values fail closed. OpenAI currently publishes only the
+`gpt-6.2-sol` ID for this model, so ARCANOS accepts that exact provider response
+identity. Add a dated snapshot only after OpenAI publishes it and the allowlist
+is reviewed. [GPT-6.2 Sol model documentation](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+
+Before an authorized rollout, deploy the compatible revision with the default
+reasoning lane and confirm GPT-6.2 Sol access for the dedicated validation project
+and each executing service's provider project. Complete the separately approved
+[three-case reasoning run](LIVE_VALIDATION.md#gpt-62-sol-reasoning-acceptance).
+Then set `TRINITY_PRIMARY_REASONING_MODEL=gpt-6.2-sol` on the approved web and worker
+services using the existing coordinated deployment procedure. For the full target
+assignment, verify that each service has `ARCANOS_GPT61_AUTHORITY_ENABLED=true`,
+`ARCANOS_GPT61_AUTHORITY_MODEL=gpt-6.1-sol`, and
+`ARCANOS_BEHAVIORAL_PROFILE_ID=arcanos-behavior/v1`. Enabling authority on a
+service that still uses its fine-tune is a separate rollout decision.
+
+To roll back reasoning, unset `TRINITY_PRIMARY_REASONING_MODEL` or set it to
+`gpt-6.1-sol` on the affected service and apply the approved deployment
+procedure. Keep the selected final/recovery authority mode and behavioral
+profile settings. The existing authority rollback switch independently restores
+the service's retained legacy fine-tune.
 
 #### Gated rollout and rollback
 
@@ -2245,7 +2278,8 @@ This table mirrors high-impact runtime keys and active operator controls in `.en
 | `ARCANOS_GPT61_AUTHORITY_ENABLED` | `false` (commented) | Exact `true` enables the independently configured service's Sol authority migration; malformed values fail closed. |
 | `ARCANOS_GPT61_AUTHORITY_MODEL` | unset (commented example `gpt-6.1-sol`) | Exact replacement model required when migration is enabled. |
 | `ARCANOS_BEHAVIORAL_PROFILE_ID` | unset (commented example `arcanos-behavior/v1`) | Exact server-owned behavioral profile required when migration is enabled. |
-| `TRINITY_*_MODEL` / `CLEAR_AUDIT*_MODEL` / `GPT5_MODEL` / `GPT51_MODEL` | no effective backend override | Legacy values no longer select roles. Intake/routine audit use Luna, reasoning/explicit audit escalation use Sol, and all finals use the selected service authority. |
+| Other `TRINITY_*_MODEL`, `CLEAR_AUDIT*_MODEL`, `GPT5_MODEL`, `GPT51_MODEL` settings | no effective backend override | The backend controls these role assignments. |
+| `TRINITY_PRIMARY_REASONING_MODEL` | `gpt-6.1-sol` (commented opt-in example `gpt-6.2-sol`) | Selects the primary structured reasoner independently of final authority. |
 | `TRINITY_REASONING_MAX_OUTPUT_TOKENS` | `8000` (commented) | Structured Responses ceiling for hidden reasoning plus visible JSON. Strict positive base-10 integers are clamped to `16`-`8000`; invalid or unset values use `8000`. |
 | `TRINITY_REASONING_STAGE_TIMEOUT_MS` | `20000` (commented) | Structured reasoning timeout, further clamped to the remaining request/runtime budget. |
 | `BOOKER_TOKEN_LIMIT` | `2400` (commented) | Standard Backstage Booker output budget, bounded by its `2400`-token cap. Full-show/card review-only prompts use at most `1600`, compact direct-answer prompts can use a smaller derived budget, and ordinary Trinity callers remain capped at `1200`. |

@@ -27,9 +27,11 @@ jest.unstable_mockModule('@services/selfImprove/selfHealingV2.js', () => ({
   recordTrinityStageFailure: jest.fn(() => 'retry_once'),
 }));
 
+const { runClearAudit } = await import('../src/core/audit/runClearAudit.js');
 const { runThroughBrain } = await import('../src/core/logic/trinity.js');
 const { detectTier } = await import('../src/core/logic/trinityTier.js');
 const { createRuntimeBudgetWithLimit } = await import('../src/platform/resilience/runtimeBudget.js');
+const { getTelemetrySnapshot, resetTelemetry } = await import('../src/platform/logging/telemetry.js');
 
 const responsesCreate = jest.fn();
 const retrieveModel = jest.fn();
@@ -45,15 +47,23 @@ const scores = { clarity: 5, leverage: 5, efficiency: 5, alignment: 5, resilienc
 const authorityModel = 'ft:gpt-4.1:synthetic:trinity-pipeline-authority';
 const laneEnvironment = {
   FINETUNED_MODEL_ID: authorityModel,
+  LOG_LEVEL: 'info',
   TRINITY_INTAKE_MODEL: 'gpt-6-luna',
+  TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.1-sol',
   TRINITY_REASONING_MODEL: 'gpt-6.1-sol',
   TRINITY_FINAL_MODEL: 'gpt-6-luna',
   TRINITY_FINAL_ESCALATION_MODEL: 'gpt-6.1-sol',
   CLEAR_AUDIT_MODEL: 'gpt-6-luna',
   CLEAR_AUDIT_ESCALATION_MODEL: 'gpt-6.1-sol',
 };
+const replacementEnvironment = {
+  ARCANOS_GPT61_AUTHORITY_ENABLED: 'true',
+  ARCANOS_GPT61_AUTHORITY_MODEL: 'gpt-6.1-sol',
+  ARCANOS_BEHAVIORAL_PROFILE_ID: 'arcanos-behavior/v1',
+};
 const authorityEnvironmentKeys = ['FINETUNED_MODEL_ID', 'FINE_TUNED_MODEL_ID', 'AI_MODEL', 'OPENAI_MODEL', 'RAILWAY_OPENAI_MODEL'];
-const originalEnvironment = new Map([...new Set([...Object.keys(laneEnvironment), ...authorityEnvironmentKeys])]
+const originalEnvironment = new Map([...new Set([...Object.keys(laneEnvironment),
+  ...Object.keys(replacementEnvironment), ...authorityEnvironmentKeys])]
   .map(key => [key, process.env[key]]));
 
 function response(model: string, output: string) {
@@ -95,6 +105,7 @@ describe('Trinity model lanes at the actual bounded provider boundary', () => {
   beforeEach(() => {
     Object.assign(process.env, laneEnvironment);
     bypassFinalStage = false;
+    resetTelemetry();
     retrieveModel.mockReset().mockImplementation(async (model: string) => ({ id: model }));
     responsesCreate.mockReset().mockImplementation(async (payload: ResponseCreateParamsNonStreaming) => syntheticResponse(payload));
   });
@@ -142,6 +153,106 @@ describe('Trinity model lanes at the actual bounded provider boundary', () => {
       expect(payload).not.toHaveProperty('tools');
       expect(options.signal).toBeInstanceOf(AbortSignal);
     }
+  });
+
+  it.each([
+    ['simple', simplePrompt, 'low', 'trinity_structured_reasoning_compact', false],
+    ['complex', 'Assess the race condition between lease renewal and worker cancellation.',
+      'medium', 'trinity_structured_reasoning', false],
+    ['critical', criticalPrompt, 'high', 'trinity_structured_reasoning', true],
+  ] as const)('applies GPT-6.2 %s effort only to primary structured reasoning', async (tier, prompt, effort, schema, reflection) => {
+    Object.assign(process.env, replacementEnvironment, { TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.2-sol' });
+    expect(detectTier(prompt)).toBe(tier);
+
+    const result = await run(prompt, { preserveOriginalRequestContext: true, redactAuditContent: true });
+    const calls = requests();
+    expect(calls.map(payload => payload.model)).toEqual([
+      'gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna', ...(reflection ? ['gpt-6.1-sol'] : []), 'gpt-6.1-sol',
+    ]);
+    expect(calls[1]).toMatchObject({
+      reasoning: { effort }, max_output_tokens: 8_000, store: false,
+      text: { format: { type: 'json_schema', name: schema, strict: true } },
+    });
+    expect(calls[1]).not.toHaveProperty('temperature');
+    expect(calls[1]).not.toHaveProperty('top_p');
+    expect(calls[1]).not.toHaveProperty('metadata.arcanos_behavioral_profile');
+    expect(JSON.stringify(calls[1].input)).toContain(prompt);
+    expect(calls[2]).toMatchObject({ reasoning: { effort: 'none' } });
+    expect(calls.at(-1)).toMatchObject({
+      reasoning: { effort: 'low' }, metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' },
+    });
+    expect(calls.at(-1)?.instructions).toContain('ARCANOS Behavioral Profile arcanos-behavior/v1');
+    const usageLog = getTelemetrySnapshot().traces.recentLogs.find(log => log.message === 'trinity.reasoning.usage');
+    expect(usageLog?.context).toMatchObject({
+      tier, requestedEffort: effort, effectiveEffort: effort, actualModel: 'gpt-6.2-sol',
+      usagePrompt: 5, usageCompletion: 5, usageReasoning: 0, usageTotal: 10,
+      latencyMs: expect.any(Number), estimatedCostUsd: 0.00006,
+    });
+    expect(JSON.stringify(usageLog)).not.toContain(prompt);
+    expect(result).toMatchObject({
+      gpt5Model: 'gpt-6.2-sol', activeModel: 'gpt-6.1-sol', fallbackFlag: false,
+      tierInfo: { tier, reasoningEffort: effort, reflectionApplied: reflection },
+    });
+  });
+
+  it('uses the rollback reasoning lane for the same prompt without changing authority', async () => {
+    Object.assign(process.env, replacementEnvironment, { TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.2-sol' });
+    const upgraded = await run(complexPrompt);
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.1-sol';
+    const rolledBack = await run(complexPrompt);
+
+    const calls = requests();
+    expect(calls).toHaveLength(8);
+    expect(calls.filter(isStructuredRequest).map(payload => [payload.model, payload.reasoning?.effort]))
+      .toEqual([['gpt-6.2-sol', 'medium'], ['gpt-6.1-sol', 'low']]);
+    for (const index of [3, 7]) {
+      expect(calls[index]).toMatchObject({
+        model: 'gpt-6.1-sol', metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' },
+      });
+    }
+    expect(upgraded.activeModel).toBe(rolledBack.activeModel);
+  });
+
+  it('keeps ordinary direct answers on profiled GPT-6.1 with a single call', async () => {
+    Object.assign(process.env, replacementEnvironment, { TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.2-sol' });
+    const result = await run('What is the supplied outline about?');
+    expect(result.routingStages).toContain('ARCANOS-DIRECT-ANSWER');
+    expect(result.gpt5Used).toBe(false);
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]).toMatchObject({
+      model: 'gpt-6.1-sol', reasoning: { effort: 'low' },
+      metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' },
+    });
+    expect(retrieveModel).not.toHaveBeenCalled();
+  });
+
+  it('keeps the explicitly selected escalated CLEAR lane on GPT-6.1', async () => {
+    Object.assign(process.env, replacementEnvironment, { TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.2-sol' });
+    await expect(runClearAudit(client, {
+      steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives: [],
+      justification: '', responseMode: 'answer', achievableSubtasks: [], blockedSubtasks: [],
+      userVisibleCaveats: [], evidenceTags: [],
+    }, createRuntimeBudgetWithLimit(3_000, 0), undefined, 'escalation')).resolves.toEqual(scores);
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]).toMatchObject({ model: 'gpt-6.1-sol', reasoning: { effort: 'low' } });
+  });
+
+  it('recovers from a GPT-6.2 reasoning timeout only on profiled GPT-6.1', async () => {
+    Object.assign(process.env, replacementEnvironment, { TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.2-sol' });
+    responsesCreate.mockImplementation(async (payload: ResponseCreateParamsNonStreaming) => {
+      if (isStructuredRequest(payload)) {
+        throw Object.assign(new Error('Synthetic reasoning timeout'), { name: 'AbortError' });
+      }
+      return syntheticResponse(payload);
+    });
+
+    const result = await run(simplePrompt);
+    expect(result.routingStages).toContain('ARCANOS-DIRECT-ANSWER');
+    expect(requests().map(payload => payload.model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol']);
+    expect(requests().at(-1)).toMatchObject({
+      metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' },
+    });
+    expect(result.activeModel).toBe('gpt-6.1-sol');
   });
 
   it('ignores legacy module-local model selectors across intake, reasoning and final composition', async () => {

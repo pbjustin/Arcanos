@@ -9,7 +9,7 @@ import type { EnvironmentSecuritySummary } from "@platform/runtime/environmentSe
 import { getConfig } from "@platform/runtime/unifiedConfig.js";
 import { getEnv } from "@platform/runtime/env.js";
 import { parseEnvBoolean } from "@platform/runtime/envParsers.js";
-import { getGenerativeAuthorityConfigurationError } from "@shared/gpt/generativeModelPolicyCore.js";
+import { getGenerativeAuthorityConfigurationError, getTrinityReasoningConfigurationError } from "@shared/gpt/generativeModelPolicyCore.js";
 import { getQueryFinetuneAttemptLatencyBudgetDiagnostics } from "@config/queryFinetune.js";
 import {
   JOB_READ_CAPABILITY_PREVIOUS_SECRET_ENV_NAME,
@@ -398,9 +398,13 @@ export function validateEnvironment(): ValidationResult {
     suggestions: []
   };
 
-  const authorityConfigurationError = getGenerativeAuthorityConfigurationError(getConfig());
-  if (authorityConfigurationError) {
-    result.errors.push(authorityConfigurationError);
+  const config = getConfig();
+  for (const error of [
+    getGenerativeAuthorityConfigurationError(config),
+    getTrinityReasoningConfigurationError(config.trinityReasoningModel)
+  ]) {
+    if (!error) continue;
+    result.errors.push(error);
     result.isValid = false;
   }
 

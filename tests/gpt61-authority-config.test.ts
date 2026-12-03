@@ -8,14 +8,16 @@ jest.unstable_mockModule('@platform/logging/telemetry.js', () => ({ recordTraceE
 
 const { getConfig, validateConfig } = await import('../src/platform/runtime/unifiedConfig.js');
 const { validateEnvironment } = await import('../src/platform/runtime/environmentValidation.js');
-const { resolveGenerativeModel, getDefaultModel, getFallbackModel } = await import('../src/services/openai/credentialProvider.js');
+const { resolveGenerativeModel, getDefaultModel, getFallbackModel, getTrinityReasoningModel, getGPT5Model } =
+  await import('../src/services/openai/credentialProvider.js');
 const { resolveGenerativeModelFromConfig } = await import('../src/shared/gpt/generativeModelPolicyCore.js');
 
 const originalEnvironment = process.env;
 const authorityKeys = [
   'FINETUNED_MODEL_ID', 'RAILWAY_FINETUNED_MODEL_ID', 'FINE_TUNED_MODEL_ID',
   'AI_MODEL', 'OPENAI_MODEL', 'RAILWAY_OPENAI_MODEL',
-  'ARCANOS_GPT61_AUTHORITY_ENABLED', 'ARCANOS_GPT61_AUTHORITY_MODEL', 'ARCANOS_BEHAVIORAL_PROFILE_ID'
+  'ARCANOS_GPT61_AUTHORITY_ENABLED', 'ARCANOS_GPT61_AUTHORITY_MODEL', 'ARCANOS_BEHAVIORAL_PROFILE_ID',
+  'TRINITY_PRIMARY_REASONING_MODEL'
 ];
 const webAuthority = 'ft:gpt-4.1:synthetic:web-authority';
 const workerAuthority = 'ft:gpt-4.1:synthetic:worker-authority';
@@ -148,4 +150,42 @@ describe('explicit GPT-6.1 Sol authority configuration', () => {
       expect.objectContaining({ code: 'FINAL_AUTHORITY_UNAVAILABLE' })
     );
   });
+
+  it('selects and rolls back GPT-6.2 primary reasoning independently of authority and helpers', () => {
+    enableReplacement();
+    const reasoningOnlyConfig = {
+      trinityIntakeModel: 'gpt-6-luna',
+      clearAuditModel: 'gpt-6-luna',
+      clearAuditEscalationModel: 'gpt-6.1-sol',
+      trinityFinalModel: 'gpt-6.1-sol',
+      trinityFinalEscalationModel: 'gpt-6.1-sol',
+      behavioralProfileId: 'arcanos-behavior/v1',
+    };
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    expect(getConfig()).toMatchObject(reasoningOnlyConfig);
+    expect(getTrinityReasoningModel()).toBe('gpt-6.2-sol');
+    expect(getGPT5Model()).toBe('gpt-6.1-sol');
+    expect(() => getTrinityReasoningModel('gpt-6.1-sol')).toThrow(expect.objectContaining({ code: 'MODEL_OVERRIDE_CONFLICT' }));
+    expect(() => resolveGenerativeModel('final', 'gpt-6.2-sol')).toThrow(expect.objectContaining({ code: 'MODEL_OVERRIDE_CONFLICT' }));
+
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.1-sol';
+    expect(getTrinityReasoningModel()).toBe('gpt-6.1-sol');
+    expect(getConfig()).toMatchObject(reasoningOnlyConfig);
+
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    process.env.ARCANOS_GPT61_AUTHORITY_ENABLED = 'false';
+    expect(getTrinityReasoningModel()).toBe('gpt-6.2-sol');
+    expect(getDefaultModel()).toBe(webAuthority);
+    expect(getFallbackModel()).toBe(webAuthority);
+  });
+
+  it.each(['gpt-6.2-sol-pro', 'gpt-6.2-sol-2026-12-03', 'gpt-6-luna', webAuthority])(
+    'rejects unapproved primary model %s', model => {
+      process.env.TRINITY_PRIMARY_REASONING_MODEL = model;
+      expect(() => getTrinityReasoningModel()).toThrow(expect.objectContaining({ code: 'REASONING_MODEL_UNAVAILABLE' }));
+      const error = 'TRINITY_PRIMARY_REASONING_MODEL must be gpt-6.1-sol or gpt-6.2-sol';
+      expect(validateConfig().errors).toContain(error);
+      expect(validateEnvironment().errors).toContain(error);
+    }
+  );
 });
