@@ -202,9 +202,10 @@ type AuthorityCandidate = keyof typeof AUTHORITY_RESULTS;
 const AUTHORITY_NAME = String.raw`\b(?:GPT[- ]?4\.1(?:[ \t]+fine[- ]tuned)?|(?:profiled[ \t]+)?(?:Sol|Luna))\b`;
 const AUTHORITY_COST_SUBJECT = new RegExp(`(?<name>${AUTHORITY_NAME})[ \t]+(?:costs?|is|was)[ \t]+`, 'giu');
 const AUTHORITY_PER_PASS = String.raw`(?:[ \t]+(?<perPass>per[ \t]+(?:passed|successful)[ \t]+(?:checks?|cases?|tests?)\b))?(?![ \t]+per\b)`;
+const AUTHORITY_PERCENT_SUFFIX = String.raw`(?:[ \t]*%|[ \t]+percent\b)`;
 const AUTHORITY_COST_COMPARISON = new RegExp(String.raw`(?:(?<quantity>(?:(?:about|approximately|roughly|around)[ \t]+)?`
   + String.raw`(?<sign>[+−-])?(?:(?<currency>${CURRENCY_CODE})[ \t]*)?(?<symbol>\p{Sc})?[ \t]*`
-  + String.raw`(?<amount>[+−-]?\d+(?:,\d{3})*(?:\.\d+)?)(?:(?<percent>%)|[ \t]+(?<suffix>${CURRENCY_CODE}))?)[ \t]+)?`
+  + String.raw`(?<amount>[+−-]?\d+(?:,\d{3})*(?:\.\d+)?)(?:(?<percent>${AUTHORITY_PERCENT_SUFFIX})|[ \t]+(?<suffix>${CURRENCY_CODE}))?)[ \t]+)?`
   + String.raw`(?<direction>less(?: expensive)?|lower|cheaper|more(?: expensive)?|higher)[ \t]+than[ \t]+`
   + String.raw`(?:the[ \t]+)?(?<reference>${AUTHORITY_NAME})(?:[ \t]+(?:run|model|authority|baseline)\b)?`
   + AUTHORITY_PER_PASS, 'diyu');
@@ -222,7 +223,8 @@ const AUTHORITY_SCORE_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t
   + String.raw`(?:[ \t]+(?<metric>price|cost|score|pass rate)\b)?` + AUTHORITY_PER_PASS, 'giu');
 const AUTHORITY_DENIED_TOP_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:did not tie|didn['’]t tie|was not tied|wasn['’]t tied)`
   + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?:first|top|highest)\b`, 'giu');
-const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})(?:[ \t]*%|[ \t]+percent\b)`, 'giu');
+const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})`
+  + AUTHORITY_PERCENT_SUFFIX, 'giu');
 
 function authorityCandidate(name: string): AuthorityCandidate {
   const label = name.toLowerCase();
