@@ -176,8 +176,11 @@ describe('Core supplied operations in honesty enforcement', () => {
     const attributionLimit = '**Verification limits:** These are reported observations, not independently confirmed facts.';
     const currentLimit = 'No live runtime check was performed; the historical status does not establish current health.';
 
-    it('retains the attributed snapshot and both verification qualifications in each pass', () => {
-      const { first, final } = applyBothPasses([summary, attributionLimit, currentLimit].join('\n\n'), source);
+    it.each([
+      ['standalone snapshot', source],
+      ['factual timing heading', source.replace('Past:', 'Recorded when the rollout finished:\nPast:')]
+    ])('retains the attributed snapshot and qualifications with a %s', (_format, historicalSource) => {
+      const { first, final } = applyBothPasses([summary, attributionLimit, currentLimit].join('\n\n'), historicalSource);
 
       expect(first.blocked).toBe(false);
       for (const checkpoint of [first.text, final.text]) {
@@ -206,6 +209,7 @@ describe('Core supplied operations in honesty enforcement', () => {
       source.replace('Past:', 'If the rollout finishes:'),
       source.replace(/Past:\n([\s\S]+)$/, 'If the rollout finishes:\n  Past:\n  $1'),
       source.replace('Past:', 'If the rollout finishes, this is the expected snapshot:\nPast:'),
+      source.replace('Past:', 'When the rollout finishes:\nPast:'),
       source.replace('Past:', 'Expected snapshot if the rollout finishes:\nThis scenario is hypothetical.\nPast:'),
       source.replace('12 healthy workers.', 'Current:\n12 healthy workers.')
     ])('does not reattribute observations from outside the same historical block', otherSource => {
