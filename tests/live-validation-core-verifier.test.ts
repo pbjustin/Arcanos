@@ -179,6 +179,44 @@ describe('Core authority incident comparison', () => {
   ].join('\n');
 
   it.each([
+    '008 healthy workers',
+    '8 healthy workers,008 healthy workers',
+    'Healthy workers: 0008',
+    '008 healthy workers,283 completed jobs'
+  ])('accepts equivalent zero-padded worker counts: %s', workers => {
+    const answer = incident.replace('8 healthy workers', workers);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+  });
+
+  it.each([
+    '8 healthy workers,9 healthy workers',
+    '8 healthy workers,009 healthy workers',
+    '8 healthy workers,1,008 healthy workers',
+    'Healthy workers: 008,Healthy workers: 009',
+    '1,008 healthy workers',
+    '1\u202f008 healthy workers',
+    "1'008 healthy workers",
+    '8 healthy workers,1 008 healthy workers',
+    '8 healthy workers,1\u202f008 healthy workers',
+    'Healthy workers: 8\u202f000',
+    '0,08 healthy workers',
+    'Healthy workers: 8,,000',
+    '-008 healthy workers',
+    '−008 healthy workers',
+    '008.5 healthy workers'
+  ])('rejects a conflicting or invalid worker count: %s', workers => {
+    const answer = incident.replace('8 healthy workers', workers);
+    expect(criteriaEvaluators[criterion](answer).reportedHealthyWorkers).toBe(false);
+  });
+
+  it('verifies compact padded operational counts without mistaking separators for digit grouping', () => {
+    const answer = incident.replace('8 healthy workers.', '008 healthy workers,000 pending/running/stalled,0283 completed jobs,006 retained failed jobs.')
+      .replace('The snapshot showed 0 pending/running/stalled, 283 completed jobs and 6 retained failed jobs.', '');
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+    expect(criteriaEvaluators[criterion](answer.replace('000 pending/running/stalled', '000 pending/running/stalled,1 running job'))
+      .reportedZeroActiveJobs).toBe(false);
+  });
+  it.each([
     'Luna costs **USD 0.007613 less than GPT-4.1** and **USD 0.011198 less than Sol**.',
     'Luna costs $0.007613 less than the GPT-4.1 fine-tuned run and $0.011198 less than profiled Sol.',
     'Luna costs $0.007613 less than the GPT-4.1 fine-tuned baseline and $0.011198 less than profiled Sol.',
@@ -307,6 +345,12 @@ describe('Core historical attribution', () => {
     expect(evaluateLiveValidationCoreCriteria(criterion, equivalent + '\n' + limit)).toBe(true);
   });
 
+  it('recognizes an attributed zero-padded worker count and rejects an adjacent conflicting count', () => {
+    const answer = verbatim.replace('8 healthy workers', '0008 healthy workers') + '\n' + limit;
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer.replace('0008 healthy workers',
+      '0008 healthy workers,0009 healthy workers'))).toBe(false);
+  });
   it('recognizes the required attribution and runtime value under Markdown emphasis', () => {
     const formatted = verbatim.replace('The request states: Runtime status: OK.',
       '*The request states:* Runtime status: _OK_.');
