@@ -861,11 +861,12 @@ function isAttributedCoreObservation(text: string, originalRequest?: string): bo
   const reportedStatus = /^reported runtime status was ([\w-]{1,32})\.?$/iu.exec(candidate)?.[1];
   if (!reportedStatus && !attributed.test(candidate) && !requestAttribution.test(candidate)) return false;
   const sourceLines = splitIntoReviewLines(originalRequest).map(content);
-  const requestLines = originalRequest.split(/\r?\n/u).map(content);
+  const requestLines = originalRequest.split(/\r?\n/u);
+  const requestUnits = requestLines.map(content);
   const runtimeStatusValue = (unit: string) =>
     /^(?:the\s+)?runtime status(?:\s*[:=–—-]\s*|\s+(?:is|was)\s+)([\w-]{1,32})\.?$/iu.exec(unit)?.[1];
   const matchesSuppliedStatus = (status: string) => {
-    const sourceStatuses = requestLines.map(runtimeStatusValue).filter(value => value !== undefined);
+    const sourceStatuses = requestUnits.map(runtimeStatusValue).filter(value => value !== undefined);
     return sourceStatuses.length > 0 && sourceStatuses.every(value => value === status);
   };
   if (reportedStatus) return matchesSuppliedStatus(reportedStatus);
@@ -891,11 +892,11 @@ function isAttributedCoreObservation(text: string, originalRequest?: string): bo
     const details = snapshot[2]?.split(/,\s+(?:and\s+)?/iu).map(normalize) ?? [];
     const countLine = /^(?:\d+|zero|no)\s+(?:healthy workers?|pending\/running\/stalled|pending jobs?|running jobs?|stalled jobs?|completed jobs?|retained failed jobs?)\.?$/iu;
     return requestLines.some((line, index) => {
-      if (!/^(?:past|historical)(?:\s+(?:runtime\s+)?(?:snapshot|status|observations))?:$/iu.test(line)
-        || runtimeStatusValue(requestLines[index + 1] ?? '') !== snapshot[1]) return false;
+      if (!/^(?:past|historical)(?:[ \t]+(?:runtime[ \t]+)?(?:snapshot|status|observations))?:[ \t]*$/iu.test(line)
+        || runtimeStatusValue(requestUnits[index + 1] ?? '') !== snapshot[1]) return false;
       const suppliedDetails = new Set<string>();
-      for (let detailIndex = index + 2; countLine.test(requestLines[detailIndex] ?? ''); detailIndex += 1) {
-        suppliedDetails.add(normalize(requestLines[detailIndex]!));
+      for (let detailIndex = index + 2; countLine.test(requestUnits[detailIndex] ?? ''); detailIndex += 1) {
+        suppliedDetails.add(normalize(requestUnits[detailIndex]!));
       }
       return details.every(detail => suppliedDetails.has(detail));
     });
