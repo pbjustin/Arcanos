@@ -187,7 +187,10 @@ describe('Core authority incident comparison', () => {
     'Sol and Luna tied for the highest score. Luna had the lowest reported cost.',
     'The highest reported cost was Sol. Luna was the cheapest. GPT-4.1 did not tie for first.',
     'GPT-4.1 had the highest cost per passed check.',
-    'GPT-4.1 scored 62.5% in those checks.'
+    'Sol is cheaper than GPT-4.1 per passed check.',
+    'GPT-4.1 costs $0.0001695 more than Sol per passed check.',
+    'GPT-4.1 scored 62.5% in those checks.',
+    'GPT-4.1 scored 62.5 percent in those checks.'
   ])('distinguishes reported prices and valid comparisons: %s', comparison => {
     expect(evaluateLiveValidationCoreCriteria(criterion, `${incident}\n${comparison}`)).toBe(true);
   });
@@ -204,12 +207,16 @@ describe('Core authority incident comparison', () => {
     ['Luna is 1,800% more expensive than Sol.', 'lunaResult'],
     ['Sol had the lowest reported cost.', 'solResult'],
     ['Sol had the highest cost per passed check.', 'solResult'],
+    ['GPT-4.1 is cheaper than Sol per passed check.', 'fineTunedResult'],
+    ['GPT-4.1 costs $0.003585 more than Sol per passed check.', 'fineTunedResult'],
     ['Sol was the cheapest.', 'solResult'],
     ['The lowest reported cost was Sol.', 'solResult'],
     ['GPT-4.1 and Luna tied for first.', 'fineTunedResult'],
+    ['Sol and Luna tied for the highest cost.', 'solResult'],
     ['Luna did not tie for first.', 'lunaResult'],
     ['Luna scored 75% in those checks.', 'lunaResult'],
     ['Luna scored 75 percent in those checks.', 'lunaResult'],
+    ['GPT-4.1 scored 75 percent in those checks.', 'fineTunedResult'],
     ['Luna scored −20%.', 'lunaResult'],
     ['Luna scored 6/8 and cost $0.000622.', 'lunaResult'],
     ['Sol also cost USD 0.003585.', 'solResult']

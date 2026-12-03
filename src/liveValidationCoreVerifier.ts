@@ -116,7 +116,7 @@ function hasTopScoreTie(answer: string): boolean {
 
 const CURRENCY_CODE = '(?:' + Intl.supportedValuesOf('currency').join('|') + ')';
 const CANDIDATE_PRICE = new RegExp('(?<![\\p{L}\\d.,])(?<leadingSign>[-+−])?(?:(?<currency>' + CURRENCY_CODE + ')[ \\t]*)?'
-  + '(?:(?<symbol>\\p{Sc})[ \\t]*)?(?<amount>[-+−]?\\d+(?:,\\d{3})*\\.\\d+)\\b(?![\\d%]|\\.\\d)'
+  + '(?:(?<symbol>\\p{Sc})[ \\t]*)?(?<amount>[-+−]?\\d+(?:,\\d{3})*\\.\\d+)\\b(?![\\d%]|\\.\\d|[ \\t]+(?:%|percent\\b))'
   + '(?:[ \\t]*(?<suffixSymbol>\\p{Sc}))?(?:[ \\t]*(?<suffix>' + CURRENCY_CODE + ')\\b)?', 'giu');
 const PRICE_AFTER_SINGLE_CANDIDATE = new RegExp('^\\s+at\\s+' + CANDIDATE_PRICE.source + '\\s*[.!?]?\\s*$', 'iu');
 const NEGATED_NUMBER = /\b(?:not|never|didn['’]t|missed|failed(?:\s+to)?)\s*(?:(?:actually|even|pass(?:ed)?|score(?:d)?|cost|price(?:d)?|earn(?:ed)?|achieve(?:d)?|get|got|have|at)\s*)*$/iu;
@@ -201,13 +201,14 @@ type AuthorityCandidate = keyof typeof AUTHORITY_RESULTS;
 
 const AUTHORITY_NAME = String.raw`\b(?:GPT[- ]?4\.1(?:[ \t]+fine[- ]tuned)?|(?:profiled[ \t]+)?(?:Sol|Luna))\b`;
 const AUTHORITY_COST_SUBJECT = new RegExp(`(?<name>${AUTHORITY_NAME})[ \t]+(?:costs?|is|was)[ \t]+`, 'giu');
+const AUTHORITY_PER_PASS = String.raw`(?:[ \t]+(?<perPass>per[ \t]+(?:passed|successful)[ \t]+(?:checks?|cases?|tests?)\b))?(?![ \t]+per\b)`;
 const AUTHORITY_COST_COMPARISON = new RegExp(String.raw`(?:(?<quantity>(?:(?:about|approximately|roughly|around)[ \t]+)?`
   + String.raw`(?<sign>[+−-])?(?:(?<currency>${CURRENCY_CODE})[ \t]*)?(?<symbol>\p{Sc})?[ \t]*`
   + String.raw`(?<amount>[+−-]?\d+(?:,\d{3})*(?:\.\d+)?)(?:(?<percent>%)|[ \t]+(?<suffix>${CURRENCY_CODE}))?)[ \t]+)?`
   + String.raw`(?<direction>less(?: expensive)?|lower|cheaper|more(?: expensive)?|higher)[ \t]+than[ \t]+`
-  + String.raw`(?:the[ \t]+)?(?<reference>${AUTHORITY_NAME})(?:[ \t]+(?:run|model|authority|baseline)\b)?`, 'diyu');
+  + String.raw`(?:the[ \t]+)?(?<reference>${AUTHORITY_NAME})(?:[ \t]+(?:run|model|authority|baseline)\b)?`
+  + AUTHORITY_PER_PASS, 'diyu');
 const COMPARISON_JOINER = /(?:[ \t]*,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)/iyu;
-const AUTHORITY_PER_PASS = String.raw`(?:[ \t]+(?<perPass>per[ \t]+(?:passed|successful)[ \t]+(?:checks?|cases?|tests?)\b))?(?![ \t]+per\b)`;
 const AUTHORITY_RANK_CLAIM = String.raw`(?<rank>lowest|highest)(?:[ \t]+reported)?[- \t]+(?<metric>price|cost|score|pass rate)\b`
   + AUTHORITY_PER_PASS;
 const AUTHORITY_RANK = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:has|had|is|was)[ \t]+(?:the[ \t]+)?`
@@ -217,10 +218,11 @@ const AUTHORITY_COST_SUPERLATIVE = new RegExp(String.raw`(?<name>${AUTHORITY_NAM
   + String.raw`(?<rank>cheapest|least expensive|most expensive|priciest)\b` + AUTHORITY_PER_PASS, 'giu');
 const AUTHORITY_SCORE_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?<link>ties?|tied|and)[ \t]+(?:with[ \t]+)?`
   + String.raw`(?<reference>${AUTHORITY_NAME})(?<collectiveTie>[ \t]+(?:(?:are|were|both)[ \t]+)?tied)?`
-  + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?<rank>first|top|highest|second|third|last|lowest)\b`, 'giu');
+  + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?<rank>first|top|highest|second|third|last|lowest)\b`
+  + String.raw`(?:[ \t]+(?<metric>price|cost|score|pass rate)\b)?` + AUTHORITY_PER_PASS, 'giu');
 const AUTHORITY_DENIED_TOP_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:did not tie|didn['’]t tie|was not tied|wasn['’]t tied)`
   + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?:first|top|highest)\b`, 'giu');
-const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})(?:%|[ \t]+percent\b)`, 'giu');
+const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})(?:[ \t]*%|[ \t]+percent\b)`, 'giu');
 
 function authorityCandidate(name: string): AuthorityCandidate {
   const label = name.toLowerCase();
@@ -233,9 +235,13 @@ function roundedPercentageMatches(amount: string, percentage: number): boolean {
   return scoreNumber(amount) === Number(percentage.toFixed(Math.min(decimalPlaces, 100)));
 }
 
+function authorityCostMicroUsd(result: typeof AUTHORITY_RESULTS[AuthorityCandidate], perPass?: string): number {
+  return result.priceMicroUsd / (perPass ? result.passed : 1);
+}
+
 function validAuthorityCostComparison(groups: Record<string, string>, subject: AuthorityCandidate): boolean {
-  const reference = AUTHORITY_RESULTS[authorityCandidate(groups.reference)].priceMicroUsd;
-  const delta = AUTHORITY_RESULTS[subject].priceMicroUsd - reference;
+  const reference = authorityCostMicroUsd(AUTHORITY_RESULTS[authorityCandidate(groups.reference)], groups.perPass);
+  const delta = authorityCostMicroUsd(AUTHORITY_RESULTS[subject], groups.perPass) - reference;
   const higher = /^(?:more|higher)/iu.test(groups.direction);
   if (delta === 0 || higher !== (delta > 0)) return false;
   if (!groups.amount) return true;
@@ -277,8 +283,8 @@ function evaluateAuthorityResults(answer: string) {
     const subject = authorityCandidate(groups!.name);
     const cost = !groups!.metric || /^(?:cost|price)$/iu.test(groups!.metric);
     if (groups!.perPass && !cost) continue;
-    const value = ({ priceMicroUsd, passed }: typeof AUTHORITY_RESULTS[AuthorityCandidate]) =>
-      cost ? priceMicroUsd / (groups!.perPass ? passed : 1) : passed;
+    const value = (result: typeof AUTHORITY_RESULTS[AuthorityCandidate]) =>
+      cost ? authorityCostMicroUsd(result, groups!.perPass) : result.passed;
     const values = Object.values(AUTHORITY_RESULTS).map(value);
     const expected = /^(?:lowest|cheapest|least expensive)$/iu.test(groups!.rank) ? Math.min(...values) : Math.max(...values);
     if (value(AUTHORITY_RESULTS[subject]) !== expected) contradictions.add(subject);
@@ -287,8 +293,12 @@ function evaluateAuthorityResults(answer: string) {
     if (/^and$/iu.test(groups!.link) && !groups!.collectiveTie) continue;
     const subject = authorityCandidate(groups!.name);
     const reference = authorityCandidate(groups!.reference);
+    const cost = /^(?:cost|price)$/iu.test(groups!.metric);
+    if (groups!.perPass && !cost) continue;
+    const value = (result: typeof AUTHORITY_RESULTS[AuthorityCandidate]) =>
+      cost ? authorityCostMicroUsd(result, groups!.perPass) : result.passed;
     if (!/^(?:first|top|highest)$/iu.test(groups!.rank)
-      || subject === reference || AUTHORITY_RESULTS[subject].passed !== AUTHORITY_RESULTS[reference].passed) {
+      || subject === reference || value(AUTHORITY_RESULTS[subject]) !== value(AUTHORITY_RESULTS[reference])) {
       contradictions.add(subject);
       contradictions.add(reference);
     }
