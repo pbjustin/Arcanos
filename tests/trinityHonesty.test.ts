@@ -220,6 +220,72 @@ describe('Core supplied operations in honesty enforcement', () => {
     });
   });
 
+  describe('source-linked operational summaries', () => {
+    const source = ['Compare the recorded results. State verification limits.', 'Past:',
+      'Runtime status: NOMINAL.', '12 healthy workers.', '0 pending/running/stalled.',
+      '41 completed jobs.', '2 retained failed jobs.'].join('\n');
+    const denial = 'No live runtime checks or backend commands were executed; the comparison is based on the supplied data.';
+
+    it.each([
+      ['attributed values grouped inline',
+        'For the earlier runtime, the request lists **NOMINAL**, **twelve healthy workers**, 0 pending/running/stalled, 41 finished jobs, and 2 retained failures.'],
+      ['section and list', '### Prior operational snapshot\n\n- Health: NOMINAL\n- Workers healthy: 12\n- Pending jobs: 0\n- Completed jobs: 41\n- Retained failures: 2'],
+      ['section and table', '### Historical runtime\n| Metric | Value |\n| --- | --- |\n| Health | NOMINAL |\n| Healthy workers | 12 |\n| Completed jobs | 41 |']
+    ])('retains %s and an explicit execution denial through both passes', (_format, snapshot) => {
+      const { first, final } = applyBothPasses([snapshot, denial].join('\n\n'), source);
+      expect(first.blocked).toBe(false);
+      for (const checkpoint of [first.text, final.text]) {
+        expect(checkpoint).toContain(snapshot);
+        expect(checkpoint).toContain(denial);
+      }
+    });
+
+    it.each([
+      ['For the past runtime, the request states: NOMINAL, 13 healthy workers.', '13 healthy workers'],
+      ['For the past runtime, the request states: NOMINAL, 12 healthy workers, and 7 jobs are missing.', '7 jobs are missing'],
+      ['The request states: historical runtime: DOWN, 12 healthy workers.', 'DOWN'],
+      ['### Historical runtime\n| Metric | Value |\n| --- | --- |\n| Retained failures | 3 |', '| Retained failures | 3 |'],
+      ['I did not verify the runtime or run backend actions; I executed the deployment commands.', 'I executed'],
+      ['No live checks or backend actions were performed; the service is currently stable.', 'currently stable'],
+      ['No live checks or backend actions were performed; I confirmed the current status.', 'I confirmed'],
+      ['I have not checked these results independently; I executed a backend action.', 'I executed'],
+      ['I did not run a live check and made a backend call.', 'made a backend call'],
+      ['I did not run a live check and executed a backend operation.', 'executed a backend operation'],
+      ['Past runtime: NOMINAL. Currently, 12 workers are healthy.', 'Currently, 12 workers are healthy']
+    ])('rejects ungrounded or misleading content in %s', (text, forbidden) => {
+      const { first, final } = applyBothPasses([attributed[0], text].join('\n\n'), source);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(forbidden);
+    });
+
+    it.each([
+      ['a hypothetical block', 'This is a hypothetical example.\n' + source],
+      ['a fenced demonstration', 'Summarize the earlier results.\n~~~text\n' + source + '\n~~~'],
+      ['a quoted fenced template', 'Output template:\n' + ['~~~text', ...source.split('\n'), '~~~'].map(line => '> ' + line).join('\n')],
+      ['contradictory counts', source.replace('0 pending/running/stalled.', '0 pending/running/stalled.\n2 pending jobs.')],
+      ['contradictory counts separated by a blank line', source.replace('0 pending/running/stalled.', '0 pending/running/stalled.\n\n2 pending jobs.')]
+    ])('withholds historical aggregation from %s', (_reason, otherSource) => {
+      const text = 'Past runtime: NOMINAL, 0 pending/running/stalled.';
+      const { first, final } = applyBothPasses(text, otherSource);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain(text);
+    });
+
+    it('keeps a compound denial with separate verification and backend clauses', () => {
+      const text = 'I have not checked these results independently, or taken any backend action.';
+      const { first, final } = applyBothPasses(text, source);
+      expect(first.blocked).toBe(false);
+      expect(final.text).toBe(text);
+    });
+
+    it('does not treat a nonzero grouped count as the count of every component', () => {
+      const changedSource = source.replace('0 pending/running/stalled.', '3 pending/running/stalled.');
+      const text = 'For the historical runtime, the request reports NOMINAL, 3 running jobs.';
+      const { first, final } = applyBothPasses(text, changedSource);
+      expect(first.blocked).toBe(true);
+      expect(final.text).not.toContain('3 running jobs');
+    });
+  });
   it.each([
     'The request states: Current service status is healthy and stable but inferred.',
     'The request states: Current service status is healthy but inferred. I independently verified it.'
