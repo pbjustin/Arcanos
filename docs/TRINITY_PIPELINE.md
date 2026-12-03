@@ -276,7 +276,10 @@ Tier detection logic:
 - `simple`: otherwise
 
 The primary structured stage maps each UTAL tier to the configured model's
-request and provider effort.
+request and provider effort. With GPT-6.2 Sol selected, UTAL also recognizes
+concise race-condition, lock-order inversion, and write-skew analysis as
+complex. Switching back to GPT-6.1 Sol restores the previous tier detection
+for those prompts.
 
 | UTAL tier | GPT-6.1 Sol request → provider | GPT-6.2 Sol request → provider |
 | --- | --- | --- |

@@ -628,7 +628,9 @@ The lockfile and installed SDK are OpenAI **6.25.0** (manifest `^6.25.0`). New
 model IDs are allowed as strings, and none/low/medium/high are type-supported. No SDK
 update is required. `max` is an API capability but is not in this SDK's request
 type; outbound GPT-6 max is rejected and requires a later reviewed SDK update.
-No new mode, tool, service-tier or caching fields are introduced.
+GPT-6.2 primary reasoning explicitly selects Standard processing through
+`service_tier: 'default'` to keep the cost estimate on Standard rates. The
+request uses the existing tools and caching behavior.
 
 `TRINITY_REASONING_MAX_OUTPUT_TOKENS` defaults to `8000`; strict positive base-10
 integers are clamped to `16`-`8000`, and invalid or unset values use `8000`.
