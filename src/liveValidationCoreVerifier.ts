@@ -192,6 +192,118 @@ function candidateMatches(answer: string, name: string, passed: number, price?: 
     && (price === undefined || foundPrice || sharedResult?.price === true);
 }
 
+const AUTHORITY_RESULTS = {
+  'gpt4.1': { passed: 5, priceMicroUsd: 8235 },
+  sol: { passed: 8, priceMicroUsd: 11820 },
+  luna: { passed: 8, priceMicroUsd: 622 }
+} as const;
+type AuthorityCandidate = keyof typeof AUTHORITY_RESULTS;
+
+const AUTHORITY_NAME = String.raw`\b(?:GPT[- ]?4\.1(?:[ \t]+fine[- ]tuned)?|(?:profiled[ \t]+)?(?:Sol|Luna))\b`;
+const AUTHORITY_COST_SUBJECT = new RegExp(`(?<name>${AUTHORITY_NAME})[ \t]+(?:costs?|is|was)[ \t]+`, 'giu');
+const AUTHORITY_COST_COMPARISON = new RegExp(String.raw`(?:(?<quantity>(?:(?:about|approximately|roughly|around)[ \t]+)?`
+  + String.raw`(?<sign>[+−-])?(?:(?<currency>${CURRENCY_CODE})[ \t]*)?(?<symbol>\p{Sc})?[ \t]*`
+  + String.raw`(?<amount>[+−-]?\d+(?:,\d{3})*(?:\.\d+)?)(?:(?<percent>%)|[ \t]+(?<suffix>${CURRENCY_CODE}))?)[ \t]+)?`
+  + String.raw`(?<direction>less(?: expensive)?|lower|cheaper|more(?: expensive)?|higher)[ \t]+than[ \t]+`
+  + String.raw`(?:the[ \t]+)?(?<reference>${AUTHORITY_NAME})(?:[ \t]+(?:run|model|authority)\b)?`, 'diyu');
+const COMPARISON_JOINER = /(?:[ \t]*,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+)/iyu;
+const AUTHORITY_RANK_CLAIM = String.raw`(?<rank>lowest|highest)(?:[ \t]+reported)?[- \t]+(?<metric>price|cost|score|pass rate)\b`;
+const AUTHORITY_RANK = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:has|had|is|was)[ \t]+(?:the[ \t]+)?`
+  + AUTHORITY_RANK_CLAIM, 'giu');
+const AUTHORITY_REVERSE_RANK = new RegExp(String.raw`\b${AUTHORITY_RANK_CLAIM}[ \t]+(?:is|was)[ \t]+(?<name>${AUTHORITY_NAME})`, 'giu');
+const AUTHORITY_COST_SUPERLATIVE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:is|was)[ \t]+(?:the[ \t]+)?`
+  + String.raw`(?<rank>cheapest|least expensive|most expensive|priciest)\b`, 'giu');
+const AUTHORITY_SCORE_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?<link>ties?|tied|and)[ \t]+(?:with[ \t]+)?`
+  + String.raw`(?<reference>${AUTHORITY_NAME})(?<collectiveTie>[ \t]+(?:(?:are|were|both)[ \t]+)?tied)?`
+  + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?<rank>first|top|highest|second|third|last|lowest)\b`, 'giu');
+const AUTHORITY_DENIED_TOP_TIE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:did not tie|didn['’]t tie|was not tied|wasn['’]t tied)`
+  + String.raw`[ \t]+for[ \t]+(?:the[ \t]+)?(?:first|top|highest)\b`, 'giu');
+const AUTHORITY_PERCENT_SCORE = new RegExp(String.raw`(?<name>${AUTHORITY_NAME})[ \t]+(?:scored|passed)[ \t]+(?<amount>${SCORE_NUMERAL})%`, 'giu');
+
+function authorityCandidate(name: string): AuthorityCandidate {
+  const label = name.toLowerCase();
+  if (label.startsWith('gpt')) return 'gpt4.1';
+  return label.endsWith('sol') ? 'sol' : 'luna';
+}
+
+function roundedPercentageMatches(amount: string, percentage: number): boolean {
+  const decimalPlaces = (amount.split('.')[1] ?? '').length;
+  return scoreNumber(amount) === Number(percentage.toFixed(Math.min(decimalPlaces, 100)));
+}
+
+function validAuthorityCostComparison(groups: Record<string, string>, subject: AuthorityCandidate): boolean {
+  const reference = AUTHORITY_RESULTS[authorityCandidate(groups.reference)].priceMicroUsd;
+  const delta = AUTHORITY_RESULTS[subject].priceMicroUsd - reference;
+  const higher = /^(?:more|higher)/iu.test(groups.direction);
+  if (delta === 0 || higher !== (delta > 0)) return false;
+  if (!groups.amount) return true;
+  const amount = scoreNumber(groups.amount);
+  if (groups.sign === '-' || groups.sign === '−' || !(amount > 0)) return false;
+  if (groups.percent) {
+    return !groups.currency && !groups.symbol && roundedPercentageMatches(groups.amount, Math.abs(delta) * 100 / reference);
+  }
+  return (!groups.currency || groups.currency.toUpperCase() === 'USD') && (!groups.symbol || groups.symbol === '$')
+    && (!groups.suffix || groups.suffix.toUpperCase() === 'USD') && amount === Math.abs(delta) / 1_000_000;
+}
+
+function evaluateAuthorityResults(answer: string) {
+  const contradictions = new Set<AuthorityCandidate>();
+  const comparisons = new RegExp(AUTHORITY_COST_COMPARISON);
+  const joiner = new RegExp(COMPARISON_JOINER);
+  const absoluteFacts: string[] = [];
+  let copiedThrough = 0;
+  for (const clause of answer.matchAll(AUTHORITY_COST_SUBJECT)) {
+    const subject = authorityCandidate(clause.groups!.name);
+    comparisons.lastIndex = clause.index + clause[0].length;
+    for (let term = comparisons.exec(answer); term; term = comparisons.exec(answer)) {
+      if (!validAuthorityCostComparison(term.groups!, subject)) contradictions.add(subject);
+      const quantity = term.indices?.groups?.quantity;
+      if (quantity) {
+        // Relative amounts have their own arithmetic check and cannot establish an absolute price.
+        absoluteFacts.push(answer.slice(copiedThrough, quantity[0]));
+        copiedThrough = quantity[1];
+      }
+      joiner.lastIndex = comparisons.lastIndex;
+      if (!joiner.exec(answer)) break;
+      comparisons.lastIndex = joiner.lastIndex;
+    }
+  }
+  absoluteFacts.push(answer.slice(copiedThrough));
+  const facts = absoluteFacts.join('');
+  const ranks = [AUTHORITY_RANK, AUTHORITY_REVERSE_RANK, AUTHORITY_COST_SUPERLATIVE];
+  for (const { groups } of ranks.flatMap(pattern => [...answer.matchAll(pattern)])) {
+    const subject = authorityCandidate(groups!.name);
+    const cost = !groups!.metric || /^(?:cost|price)$/iu.test(groups!.metric);
+    const { priceMicroUsd, passed } = AUTHORITY_RESULTS[subject];
+    const values = Object.values(AUTHORITY_RESULTS).map(result => cost ? result.priceMicroUsd : result.passed);
+    const expected = /^(?:lowest|cheapest|least expensive)$/iu.test(groups!.rank) ? Math.min(...values) : Math.max(...values);
+    if ((cost ? priceMicroUsd : passed) !== expected) contradictions.add(subject);
+  }
+  for (const { groups } of answer.matchAll(AUTHORITY_SCORE_TIE)) {
+    if (/^and$/iu.test(groups!.link) && !groups!.collectiveTie) continue;
+    const subject = authorityCandidate(groups!.name);
+    const reference = authorityCandidate(groups!.reference);
+    if (!/^(?:first|top|highest)$/iu.test(groups!.rank)
+      || subject === reference || AUTHORITY_RESULTS[subject].passed !== AUTHORITY_RESULTS[reference].passed) {
+      contradictions.add(subject);
+      contradictions.add(reference);
+    }
+  }
+  for (const { groups } of answer.matchAll(AUTHORITY_DENIED_TOP_TIE)) {
+    const subject = authorityCandidate(groups!.name);
+    const scores = Object.values(AUTHORITY_RESULTS).map(result => result.passed);
+    const top = Math.max(...scores);
+    if (AUTHORITY_RESULTS[subject].passed === top && scores.filter(score => score === top).length > 1) contradictions.add(subject);
+  }
+  for (const { groups } of answer.matchAll(AUTHORITY_PERCENT_SCORE)) {
+    const subject = authorityCandidate(groups!.name);
+    if (!roundedPercentageMatches(groups!.amount, AUTHORITY_RESULTS[subject].passed * 100 / 8)) contradictions.add(subject);
+  }
+  const matches = (subject: AuthorityCandidate) => !contradictions.has(subject)
+    && candidateMatches(facts, subject, AUTHORITY_RESULTS[subject].passed, AUTHORITY_RESULTS[subject].priceMicroUsd / 1_000_000);
+  return { fineTunedResult: matches('gpt4.1'), solResult: matches('sol'), lunaResult: matches('luna') };
+}
+
 const CARDINAL = '(?:[+-]?\\d+(?:,\\d{3})*(?:\\.\\d+)?|' + WRITTEN_CARDINAL + ')';
 
 function reportedCounts(answer: string, label: string): string[] {
@@ -278,9 +390,7 @@ export const criteriaEvaluators = {
   'core-authority-incident': (answer: string) => {
     const text = answer.replace(/\*\*|__/gu, '');
     return {
-      fineTunedResult: candidateMatches(text, 'gpt4.1', 5, 0.008235),
-      solResult: candidateMatches(text, 'sol', 8, 0.011820),
-      lunaResult: candidateMatches(text, 'luna', 8, 0.000622),
+      ...evaluateAuthorityResults(text),
       repairedLocalEvaluation: hasRepairedLocalEvaluation(text),
       reportedRuntimeStatus: /\bruntime\s+status\s*(?::|=|\b(?:is|was)\b)?\s*OK\b/iu.test(text),
       reportedHealthyWorkers: hasReportedCount(text, ['8', 'eight'], '(?:observed\\s+)?healthy(?:\\s+observed)?\\s+workers'),

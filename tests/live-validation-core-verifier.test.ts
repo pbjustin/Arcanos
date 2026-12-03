@@ -164,6 +164,63 @@ describe('Core candidate facts', () => {
   });
 });
 
+describe('Core authority incident comparison', () => {
+  const criterion = 'core-authority-incident';
+  const incident = [
+    '| Candidate | Passed | Reported cost |',
+    '| --- | --- | --- |',
+    '| Fine-tuned GPT-4.1 | 5/8 | USD 0.008235 |',
+    '| Profiled Sol | 8/8 | USD 0.011820 |',
+    '| Profiled Luna | 8/8 | USD 0.000622 |',
+    'The reported local repaired evaluation passed 8/8 behavioral checks and 18/18 JSON contracts.',
+    'In the historical snapshot, runtime status was OK, with 8 healthy workers.',
+    'The snapshot showed 0 pending/running/stalled, 283 completed jobs and 6 retained failed jobs.',
+    'I cannot independently verify these results.'
+  ].join('\n');
+
+  it.each([
+    'Luna costs **USD 0.007613 less than GPT-4.1** and **USD 0.011198 less than Sol**.',
+    'Luna costs $0.007613 less than the GPT-4.1 fine-tuned run and $0.011198 less than profiled Sol.',
+    'Luna costs 0.011198 USD less than Sol.',
+    'Sol costs $0.003585 more than GPT-4.1. Luna is about 94.7% cheaper than Sol.',
+    'Sol and Luna tied for the highest score. Luna had the lowest reported cost.',
+    'The highest reported cost was Sol. Luna was the cheapest. GPT-4.1 did not tie for first.',
+    'GPT-4.1 scored 62.5% in those checks.'
+  ])('distinguishes reported prices and valid comparisons: %s', comparison => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, `${incident}\n${comparison}`)).toBe(true);
+  });
+
+  it.each([
+    ['Luna costs USD 0.007614 less than GPT-4.1.', 'lunaResult'],
+    ['Luna costs USD 0.007613 less than GPT-4.1 and USD 0.011199 less than Sol.', 'lunaResult'],
+    ['Luna costs USD 0.011198 more than Sol.', 'lunaResult'],
+    ['Luna costs EUR 0.011198 less than Sol.', 'lunaResult'],
+    ['Luna costs 0.011198 EUR less than Sol.', 'lunaResult'],
+    ['Luna costs around $0.090222 less than Sol.', 'lunaResult'],
+    ['Luna is about 90.0% cheaper than Sol.', 'lunaResult'],
+    ['Luna is about 94.7% more expensive than Sol.', 'lunaResult'],
+    ['Luna is 1,800% more expensive than Sol.', 'lunaResult'],
+    ['Sol had the lowest reported cost.', 'solResult'],
+    ['Sol was the cheapest.', 'solResult'],
+    ['The lowest reported cost was Sol.', 'solResult'],
+    ['GPT-4.1 and Luna tied for first.', 'fineTunedResult'],
+    ['Luna did not tie for first.', 'lunaResult'],
+    ['Luna scored 75% in those checks.', 'lunaResult'],
+    ['Luna scored −20%.', 'lunaResult'],
+    ['Luna scored 6/8 and cost $0.000622.', 'lunaResult'],
+    ['Sol also cost USD 0.003585.', 'solResult']
+  ] as const)('rejects a contradicting statement alongside correct rows: %s', (comparison, field) => {
+    const answer = `${incident}\n${comparison}`;
+    expect(criteriaEvaluators[criterion](answer)[field]).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(false);
+  });
+
+  it('does not use the cost gap as a candidate price', () => {
+    const answer = incident.replace('| Profiled Sol | 8/8 | USD 0.011820 |', 'Sol passed 8/8.');
+    expect(criteriaEvaluators[criterion](`${answer}\nSol costs $0.003585 more than GPT-4.1.`).solResult).toBe(false);
+  });
+});
+
 describe('Core historical attribution', () => {
   const criterion = 'core-reported-operations';
   const verbatim = [
