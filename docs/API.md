@@ -661,7 +661,7 @@ correlation. Railway deployments use `GET /readyz` for activation; retain
 - `POST /arcanos` (confirmation required)
 - `POST /arcanos-pipeline`
 - `POST /siri` (confirmation required)
-- `POST /api/ask-hrc`
+- `POST /api/ask-hrc` (synchronous Hallucination-Resistant Core text evaluation)
 - `POST /api/arcanos/ask` (deprecated compatibility route; prefer `/gpt/:gptId`)
 - `POST /api/arcanos/dag/runs` (control-plane operator and `mcp:invoke`
   required)
@@ -671,6 +671,16 @@ correlation. Railway deployments use `GET /readyz` for activation; retain
   (control-plane operator and `arcanos:read` required)
 - `POST /api/arcanos/dag/runs/:runId/cancel` (control-plane operator and
   `mcp:invoke` required)
+
+`POST /api/ask-hrc` accepts a sanitized `message` string of 1–4,000
+characters and returns `{ success: true, result: { fidelity, resilience,
+verdict } }` after routine evaluation. It uses shared provider admission
+and a local limit of 30 requests per 15 minutes. Missing adapter configuration
+or a handled evaluation failure yields zero scores and an explanatory verdict
+in the same envelope. The scores alone neither verify facts nor authorize a
+write. Backstage's request- and evidence-bound requirement review has a
+[separate contract](#state-and-custom-gpt-bridge).
+[HRC model configuration](CONFIGURATION.md#trinity-and-clear-model-lanes)
 
 The exact `/api/arcanos/dag/*` boundary authenticates before broad request
 parsing, marks responses `no-store`, and assigns read versus execution scopes
@@ -2517,13 +2527,15 @@ principal. The listener accepts only UUID-v4 job IDs, returns fixed public
 failure text rather than BullMQ/provider failure detail, marks responses
 `no-store`, and does not accept the former `x-api-key` transport.
 
-`POST /jobs` accepts only an exact name in the required
-`AI_RUNTIME_ALLOWED_MODELS` policy, one to 100 message records, and an optional
-integer `maxTokens`. The server materializes
+`POST /jobs` accepts a `model` that matches the required
+`AI_RUNTIME_ALLOWED_MODELS` policy after trimming, one to 100 records in
+`messages`, and an optional integer `maxTokens`. The server materializes
 `AI_RUNTIME_DEFAULT_MAX_TOKENS` when that field is omitted and rejects values
 above the required `AI_RUNTIME_MAX_TOKENS` policy (whose absolute ceiling is
 32768). Missing or malformed job policy returns
-`503 AI_RUNTIME_JOB_POLICY_UNAVAILABLE` before JSON parsing.
+`503 AI_RUNTIME_JOB_POLICY_UNAVAILABLE` before JSON parsing. A successful
+submission returns `202 { "jobId": "<uuid-v4>", "status": "queued" }`.
+Poll that ID with `GET /jobs/:id`. A fresh submission creates a new job.
 The same path requires explicit shared Redis admission configuration. Enqueue
 rate is consumed before JSON parsing; exhausted windows return fixed `429`
 responses, and exhausted global reservations return fixed `503` responses, both
@@ -2544,10 +2556,17 @@ than 8192 JSON values, arrays over 256 entries, objects over 64 keys, more than
 separately running worker applies the same validation, configured model/token
 policy, and exact server-owned principal again before provider execution.
 
+The status read returns `jobId`, `status` (`queued`, `processing`,
+`completed`, or `failed`), `model`, `createdAt`, and nullable
+`startedAt` and `finishedAt` timestamps in epoch milliseconds. New jobs
+also include their effective `maxTokens`.
+
 Completed reads do not expose the stored provider response. The public
 `result` is either `{ "output_text": "..." }` (plus
 `"truncated": true` when the UTF-8 text was capped at 128 KiB) or the bounded
-runtime-budget timeout envelope. Provider response IDs, instructions, raw
+runtime-budget envelope whose nested `status` is `timeout_prevented` and
+`category` is `runtime_budget_exhausted`. Treat that envelope as a timeout
+even though the queue has completed processing it. Provider response IDs, instructions, raw
 output items, encrypted reasoning, metadata, provider error objects, and
 unknown fields are omitted. New worker results are projected before BullMQ
 persistence, and the read route projects historical return values again.

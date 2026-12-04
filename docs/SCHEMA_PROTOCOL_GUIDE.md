@@ -176,8 +176,10 @@ The original seven action schema files remain unchanged.
 The dedicated Backstage Booker Custom GPT OpenAPI contract is the canonical
 Builder-facing view of this module-action family, not another protocol family.
 Keep its closed payloads aligned with the catalog schemas. The tracked
-`contracts/backstage_booker.openapi.v1.json` is version `1.7.0`, and the live
-no-store contract endpoint serves it directly. Schema `1.7.0` exposes exactly
+`contracts/backstage_booker.openapi.v1.json` is version `1.7.0`. The backend
+registers the no-store `GET /contracts/backstage_booker.openapi.v1.json` route
+for that asset. Confirm the served version on the intended deployment before
+an authorized import. Schema `1.7.0` exposes exactly
 five operations: the four continuity-query/generation/simulation actions
 through Builder-authenticated `runBackstageBooker`; poll-only managed result
 retrieval through
@@ -209,15 +211,14 @@ pages. `complete_scope` supports an opaque continuation cursor and must preserve
 the exact query, scope kind, and mode across pages. The cursor is
 integrity-protected and bound to the request and active snapshot; the public
 nonretryable conflict tells callers to restart without it when that binding is
-no longer valid. Cursor version 2 is rejected after the schema `1.4.0` rollout.
+no longer valid. The current validator rejects cursor version 2.
 `queryContinuity` is synchronous-only and has no worker-queue representation.
 Every response exposes chunk coverage; only subtree responses additionally set
 `resolvedScope.scopeKind: "subtree"` and expose `scopePages`, `selectedPages`,
 and `omittedPages`; these count only pages with indexed chunks, not an empty
 anchor. Sanitized opaque source hashes never expose raw excerpts or
-Notion page IDs. Stop generation and drain legacy continuations before the
-backend/schema `1.6.0` maintenance cutover; remove old web replicas, deploy the
-backend, immediately re-import the live schema, and only then reopen generation.
+Notion page IDs. For rollout, use the current
+[Booker Builder cutover and rollback procedure](BACKSTAGE_BOOKER_CUSTOM_GPT.md#rotation-revocation-and-rollback).
 For configured universes, continuity
 queries and generation use the derived snapshot while the existing PostgreSQL
 read and canon-write operations return typed quarantine/read-only errors; keep

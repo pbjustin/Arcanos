@@ -30,7 +30,8 @@ Not applicable.
 Not applicable.
 
 ## Troubleshooting
-If a report is not acknowledged in a reasonable window, open a follow-up issue and request maintainer escalation.
+Follow up through the same reporting channel to request maintainer escalation
+if the report goes unacknowledged. Keep sensitive incident follow-ups private.
 
 ## References
 - Contributor Covenant: https://www.contributor-covenant.org/

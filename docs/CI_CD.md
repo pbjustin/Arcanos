@@ -40,6 +40,23 @@ This repository uses GitHub Actions workflows in `.github/workflows/` for build/
 
 Choose local checks from the canonical [validation matrix](../CONTRIBUTING.md#required-local-validation); this guide documents workflow ownership and evidence boundaries.
 
+### Required checks and advisory results
+
+The read-only branch response on December 4, 2026 listed `docs:check`
+and `All Checks Complete` as the required `main` contexts from GitHub
+Actions. The aggregate evaluates its exact direct `needs` set. Other PR
+checks can report independently, including a path-scoped Apple workflow,
+release-specific evidence, and opted-in preview checks. A green aggregate
+can coexist with an unsuccessful check outside that set. The full native
+review and bypass settings were inaccessible to the read-only connection.
+[Branch-protection evidence](../governance/README.md#branch-protection-and-human-approval)
+
+The self-improvement approval workflow checks eligible, independent human
+approval of the exact head when the applicable labels are present. Advisory
+AI analysis and CodeRabbit have separate review roles. A posted or skipped
+advisory check supplies neither the required CI context nor a human approval.
+[Approval workflow](../.github/workflows/require-approval.yml)
+
 ## Prerequisites
 - Exact Node.js 24.18.1 with its bundled npm 11.16.0 for local workflow parity. Every maintained `actions/setup-node` selector resolves to that exact version.
 - GitHub repository write access.
@@ -182,6 +199,11 @@ Environment separation guidance:
 - Keep production and development secrets separate in both Railway and GitHub.
 - Restrict deployment-triggering workflows to protected branches.
 
+The repository's regular Dependabot version updates have a zero PR limit
+for npm, pip, and GitHub Actions. Manual dependency PRs still use the
+reviewed manifest, lockfile, and audit workflow. GitHub's separate
+security-update setting remains unverified. [Dependency settings](../governance/README.md#dependency-and-security-settings)
+
 PR secret scanning keeps the existing Gitleaks action and adds a blocking scan
 of the immutable event base-to-head commit range. The additional scan covers
 PRs longer than the action's first 30-commit API page, validates both commit
@@ -206,6 +228,9 @@ Documentation automation boundaries:
   documentation-integrity status context required on `main`.
 - `.github/workflows/auto-update-documentation.yml` runs deterministic offline
   validation on matching `main` pushes and on manual dispatch. Its
+  push filter ignores Markdown and the two generated JSON indexes. Changes
+  to environment examples or other paths outside that ignore list can still
+  match a `main` push. Its
   `validate-offline` job needs Node, Git, and Linux Bubblewrap with working user
   and network namespaces. Isolation jobs use the supported `ubuntu-22.04` image
   and check namespace creation before validation; they never disable host
@@ -244,13 +269,21 @@ Documentation automation boundaries:
   install and build; the parent shell unsets it immediately after spawning the
   server so the analysis client cannot inherit it. The client bearer is a
   local fixture, and the workflow reads no production job-read signing secret.
+  The tracked generation job starts the localhost backend with
+  `NODE_ENV=production` but supplies neither a production Redis and admission
+  namespace configuration nor a selected final authority. Its registry health
+  probe cannot establish readiness for an admitted model call. The Core writing
+  request remains subject to the provider admission and authority gates, so the
+  dispatch confirmation and provider key alone cannot establish a working
+  generation lane. [Provider admission](ARCHITECTURE.md#dual-lane-routing) ·
+  [Authority configuration](CONFIGURATION.md#trinity-and-clear-model-lanes)
 - `.github/workflows/documentation-links.yml` runs a read-only external-link
   audit every Monday at 13:17 UTC and on manual dispatch. It writes only a job
   summary and a redacted workflow artifact.
 
 Release automation boundaries:
 
-- `.github/workflows/arcanos-release.yml` accepts only an exact SemVer tag whose
+- Manual dispatch of `.github/workflows/arcanos-release.yml` accepts only an exact SemVer tag whose
   commit is reachable from the repository's default branch. The workflow
   resolves and records both the tag object and commit, then rechecks both in a
   fresh checkout and against the live remote immediately before publication.
@@ -792,14 +825,14 @@ contained graph at that reviewed source without depending on ignored build
 output. An exact package-manifest assertion pins the public subpath, and a
 content-pinned post-alias build gate verifies both emitted preview imports and
 their bindings resolve to `packages/arcanos-runtime/dist/requestAbort.js`, whose
-comment-normalized semantic digest must match the reviewed compiled runtime. Both
-required PR workflows run that contract suite. A live run requires both
+comment-normalized semantic digest must match the reviewed compiled runtime. The
+main CI pipeline and the separate PR CI workflow run that contract suite. A live run requires both
 `--execute --allow-network`, exact independently confirmed web/worker preview
 origins, the PR number, a clean tracked/untracked worktree, the canonical
 Arcanos `origin`, and the local HEAD commit. Its result is served-identity
-evidence, not Railway control-plane provenance. The current fixed 137-request
-plan is the
-original 69-request matrix plus seven public Gaming requests, 28 Gaming-source
+evidence, not Railway control-plane provenance. Use the runner's dry-run
+report for the current request count. The original 69-request matrix and
+its initial extensions cover seven public Gaming requests, 28 Gaming-source
 requests (eight true unauthenticated checks, including auth-first `OPTIONS` and
 encoded-status cases, and 20 labeled `simulatedAuth` fixtures), two worker-role
 Gaming denials, six sealed predictive/reactive self-heal approval cases, and one
@@ -1126,4 +1159,6 @@ deployment behavior.
 - [Railway deployment guide](RAILWAY_DEPLOYMENT.md)
 
 ## Workflow and npm script alignment
-- Ensure that any npm scripts referenced in `.github/workflows/ci-cd.yml` (for example, `npm run audit:sdk-compliance`) are defined in `package.json`, or update the workflow to remove or replace them.
+The Convergence Gate runs `npm run converge:ci`. Verify workflow commands
+against [the workflow](../.github/workflows/ci-cd.yml) and [package scripts](../package.json).
+An existing local script name alone does not identify the hosted gate.

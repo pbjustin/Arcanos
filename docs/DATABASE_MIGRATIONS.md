@@ -78,6 +78,23 @@ races, revocation, expiry during a row lock, database grant constraints, and
 rollback. CI includes it in `test:postgres-fencing` with the required-database
 sentinel; no production credential is required.
 
+## Private Core persistence
+
+The private Core MCP resource uses the existing `job_data` and `memory`
+tables. It does not require a Core-specific schema migration or a legacy
+transcript backfill. Queued prompts and answers are encrypted in the job
+rows. Confirmed notes use a protected memory namespace and conditional
+revisioned writes. Core retrieves prior turns from retained, completed jobs
+bound to the exact owner and session. The web and worker must share the
+database and the [Core storage key](CONFIGURATION.md#optional-private-chatgpt-core-resource).
+
+The [guarded PostgreSQL 18 test](../tests/integration/chatgpt-core.pg18.integration.test.ts)
+uses `JOB_CLAIM_FENCING_TEST_DATABASE_URL`, disposable schema state, and a
+synthetic model. It exercises the actual repositories for ownership, concurrent
+idempotent admission, confirmation, encrypted persistence, and session
+isolation. See the [Core MCP contract](ARCANOS_MCP_SERVER.md#private-core-resource)
+for the supported read and continuation surfaces.
+
 ## Prerequisites
 - PostgreSQL access for migration development or validation.
 - Gaming source identity lookup uses the built-in `pg_catalog.pg_c_utf8`
@@ -188,10 +205,9 @@ connection failure.
 For local access to a Railway Postgres proxy, set `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD` as shown in `.env.example`.
 
 ## Setup
-Copy the backend env template and set a database connection:
-```bash
-cp .env.example .env
-```
+
+Create `.env` from the [backend template](../.env.example) if it is absent.
+Set the database connection in the existing file when present.
 
 ## Migration Workflow
 1. Add an idempotent SQL migration under `migrations/`.
@@ -200,11 +216,11 @@ cp .env.example .env
 4. Update `docs/API.md`, `docs/CONFIGURATION.md`, or worker docs when response shapes or operational behavior change.
 5. Run focused tests for the changed repository/route and full validation before deploy.
 
-Recommended validation:
+Recommended validation. Replace the path pattern with the affected suite:
 ```bash
 npm run build:packages
 npm run type-check
-node scripts/run-jest.mjs --testPathPatterns=<db-or-route-pattern> --coverage=false
+node scripts/run-jest.mjs --testPathPatterns='db-client' --coverage=false
 npm run validate:railway
 ```
 

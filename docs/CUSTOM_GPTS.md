@@ -489,7 +489,9 @@ success_response:
 
 **Protected Custom GPT workflow:** Import `/gpt-access/openapi.json`, keep Bearer authentication in the GPT Action configuration, call `createAiJob` with `gptId: "arcanos-core"` and the complete user request in `task`, then poll `getJobResult` with the returned `jobId`. Runtime, worker, queue, MCP, diagnostics, and job-result operations must use their dedicated `/gpt-access/*` operations, never `/gpt/<gpt-id>`.
 
-Use the same authorized GPT Access principal for continuation. Legacy memory,
+Use the same authorized GPT Access connection for continuation. This shared
+credential grants operator-level result reads for eligible gateway jobs.
+Legacy memory,
 productivity and operator writes keep their existing scope and confirmation
 rules. The private Core plugin has independent OAuth, job and session ownership
 and one-use note confirmation. See [Core MCP](ARCANOS_MCP_SERVER.md#private-core-resource)

@@ -3,9 +3,10 @@
 ## Purpose
 This guide covers the deployment-wide memory plane, including saves, retrieval,
 and semantic search. The private Core plugin has its own OAuth principal-bound
-sessions, encrypted history, and confirmation-gated notes. Its memory contract
-and continuation tools are documented in [MCP server](ARCANOS_MCP_SERVER.md) and
-the [Core migration record](chatgpt-migration/core/README.md).
+sessions and confirmation-gated notes. Its history comes from retained,
+encrypted Core job records. Use the [Core MCP tools](ARCANOS_MCP_SERVER.md#private-core-resource)
+for that memory and continuation contract and the
+[Core migration record](chatgpt-migration/core/README.md) for acceptance scope.
 
 It covers:
 - data flow and storage model

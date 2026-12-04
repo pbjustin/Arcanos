@@ -107,7 +107,8 @@ may still inspect a requested date.
 
 ## Identity and route isolation
 
-Productivity tenancy comes only from server-controlled GPT Access configuration:
+For GPT Access capability calls, the server resolves productivity tenancy
+from this configuration:
 
 ```text
 ARCANOS_GPT_ACCESS_PRINCIPAL_ID
@@ -115,6 +116,9 @@ ARCANOS_GPT_ACCESS_WORKSPACE_ID
 ```
 
 Caller payloads cannot select a principal, owner, or workspace. The module rejects tenancy aliases recursively.
+The [private Core read tool](ARCANOS_MCP_SERVER.md#private-core-resource)
+uses its own configured `CHATGPT_CORE_PRODUCTIVITY_PRINCIPAL_ID` and
+`CHATGPT_CORE_PRODUCTIVITY_WORKSPACE_ID` mapping.
 
 The module is marked `gptAccessOnly: true` and `exposeLegacyRoute: false`. It is callable through:
 

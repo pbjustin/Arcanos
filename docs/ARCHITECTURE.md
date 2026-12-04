@@ -230,7 +230,9 @@ Redis or OpenAI. Both processes require the same explicit deployment-scoped
 queue name. The API exposes separate liveness and Redis-readiness probes, while
 the shared admission ledger bounds enqueue rate and outstanding executable work.
 Startup is readiness-gated and both processes use bounded, idempotent shutdown
-coordination.
+coordination. The worker executes the queue's allowlisted model under the
+standalone runtime budget and exposes bounded public results through its HTTP
+reader. [Standalone configuration](CONFIGURATION.md#standalone-bullmqredis-ai-runtime)
 
 The root database-backed worker loads the immutable module registry after its
 database and autonomy bootstrap but before emitting

@@ -26,8 +26,9 @@ which can create missing local Git hooks/editor tooling. Inspect that setup
 before running it in an existing workspace. Documentation checks below use
 already-installed tooling and need no service startup.
 
-Set minimum backend values:
-Set `PORT` to `3000` and set `OPENAI_API_KEY` to your local key in `.env`.
+Set `PORT` to `3000`. For live generation, set `OPENAI_API_KEY` and select
+the [service's final authority](CONFIGURATION.md#trinity-and-clear-model-lanes)
+in `.env`.
 
 `PORT=3000` matches `.env.example` and the direct local server default. Railway injects `PORT`, and the Railway launcher also validates `ARCANOS_PROCESS_KIND`.
 
@@ -97,14 +98,15 @@ their invocation paths.
 Validation:
 ```bash
 curl http://localhost:3000/healthz
-curl http://localhost:3000/health
+curl http://localhost:3000/readyz
 curl http://localhost:3000/api/test
 ```
 
 These requests inspect a deliberately started local service; they are not
 offline tests. `/healthz` and `/health` report public registry/lifecycle
-snapshots in the normal app; their success does not establish queue-slot
-readiness, synchronized Notion authority, or protected-generation eligibility.
+snapshots in the normal app. `/readyz` reports activation readiness. Check
+queue-slot readiness, synchronized Notion authority, and protected-generation
+eligibility through their respective operational surfaces.
 Application and worker startup can initialize schema and persistent state; use
 an intentionally selected local/test database, never an inherited remote target.
 

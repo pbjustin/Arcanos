@@ -165,8 +165,9 @@ with `self-heal:decide` may explicitly set `aiDiagnosis: true` for a live
 observation, including while automatic predictive healing is disabled. This
 request still needs an actionable candidate and passes the same provider,
 cooldown, concurrency, and budget gates. Simulation remains provider-free even
-with `aiDiagnosis: true`. The request authorization and inference skip/admission
-outcomes are audited. Active provider-health probes retain their separate
+with `aiDiagnosis: true`. The server overlays supplied fields on a live
+observation and still records decision and telemetry evidence. Active
+provider-health probes retain their separate
 `arcanos:read` plus `self-heal:probe` authorization and admission purpose.
 
 Diagnosis attempts use a dedicated Redis record shared by Worker and web
@@ -551,6 +552,10 @@ Content-Type: application/json
 
 ## Example Response
 
+This excerpt shows a supported scale recommendation after sufficient rising
+latency observations, with no higher-priority candidate or active cooldown.
+The request leaves `execute` unset, so the decision remains recommendation-only.
+
 ```json
 {
   "status": "ok",
@@ -558,11 +563,11 @@ Content-Type: application/json
     "decision": {
       "action": "scale_workers_up",
       "matchedRule": "latency_rising_scale_up",
-      "confidence": 0.82
+      "confidence": 0.8
     },
     "execution": {
-      "status": "dry_run",
-      "mode": "dry_run"
+      "status": "skipped",
+      "mode": "recommend_only"
     }
   }
 }

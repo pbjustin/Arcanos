@@ -304,6 +304,13 @@ never source excerpts or raw Notion page IDs.
 never enters the worker job queue. The worker maintains retrieval snapshots;
 it does not answer or resume continuity queries.
 
+A continuity read can return a labeled `last_known_good` answer when the
+retained snapshot and freshness notice meet the read policy. Preserve that
+label when quoting the result. Protected booking requires `current_complete`
+authority, independently of continuity-read success. See the
+[snapshot admission](../src/services/backstageNotionRag.ts) and
+[continuity freshness notice](../src/shared/backstage/backstageContinuityQueryCore.ts).
+
 #### Send a Notion continuity query to the backend
 
 Use this wire-level guide for a direct backend client or when verifying what the
@@ -667,6 +674,7 @@ to page; page scope may use sectionPath for one exact heading subtree. Use
 scopeKind subtree only for the exact parent plus all descendant pages; it
 excludes siblings, supports blank navigation parents, and rejects sectionPath.
 Never send or request a raw Notion page ID or URL.
+Report a last-known-good answer as older verified continuity.
 
 Use relevant for a bounded best-match answer. Use complete_scope for the full
 scope. Start without cursor and,

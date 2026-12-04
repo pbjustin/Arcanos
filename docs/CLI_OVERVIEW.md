@@ -48,14 +48,25 @@ public aggregate endpoints. See the [API guide](API.md) for route requirements.
 
 ```bash
 arcanos ask "Draft a contributor welcome message"
-arcanos generate --gpt arcanos-core --prompt "Generate a prompt for a launch email" --mode fast
-arcanos query --gpt arcanos-core --prompt "Create the writing job and return its id"
-arcanos query-and-wait --gpt arcanos-core --prompt "Generate a Seth Rollins promo prompt"
-arcanos generate-and-wait --gpt arcanos-core --prompt "Generate a Seth Rollins promo prompt"
 ```
 
-- Sends your prompt as a protocol `task.create` request.
-- The CLI routes this to the backend GPT endpoint (`/gpt/{gptId}`) and returns text output in human-readable mode.
+- Builds a `task.create` protocol request and adapts it to a writing call at
+  `/gpt/{gptId}`. The CLI prints backend text when available.
+
+### Submit or wait for a writing job
+
+```bash
+arcanos query --gpt arcanos-core --prompt "Draft a contributor welcome message"
+arcanos query-and-wait --gpt arcanos-core --prompt "Draft a contributor welcome message"
+arcanos generate-and-wait --gpt arcanos-core --prompt "Draft a contributor welcome message"
+```
+
+- `query` sends the `query` action. Capture the original response with `--json`
+  when you need a job-read capability for a later invocation.
+- `query-and-wait` sends the `query_and_wait` action. Core runs it inline.
+  Non-Core routes can return a pending job after a bounded server wait.
+- `generate-and-wait` requests asynchronous execution with a bounded server
+  wait. Continue any accepted generic job using its original ID and read capability.
 
 ### Fast prompt generation (`generate`)
 
@@ -65,9 +76,12 @@ arcanos generate --gpt arcanos-core --prompt "Generate a large prompt pack" --mo
 arcanos generate --gpt arcanos-core --prompt "Generate a prompt for a launch email" --mode fast --json
 ```
 
-- `--mode fast` sends `executionMode: "fast"` and expects inline prompt-generation output.
+- `--mode fast` sends `executionMode: "fast"` and requests an inline response.
+  The backend determines eligibility and can route through orchestration.
 - `--mode orchestrated` sends `executionMode: "async"` and preserves queue/orchestration behavior.
 - Output includes local latency and route-decision details; JSON mode places them under `diagnostics`.
+- Keep queued response output private. The response envelope can contain the
+  capability required for a later job read.
 
 ### 2) Generate implementation plans (`plan`)
 

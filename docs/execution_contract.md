@@ -9,14 +9,21 @@ in-memory `exec.start` scaffold a real executor. See
 [Local Agent bridge](LOCAL_AGENT_CAPABILITY_BRIDGE.md) for those distinct paths.
 
 ## Authority
-- Backend decides intent, policy, confirmations.
-- CLI routes, enforces, and degrades trust.
-- Local models simulate only; never mutate authoritative state.
+
+- The backend owns its operation authorization and confirmations.
+- The CLI selects the conversation route and enforces local action policy.
+- Local inference can propose an action. Execution still requires the action's
+  policy and authorization checks.
 
 ## Trust States
-- **FULL**: backend reachable, registry fresh.
-- **DEGRADED**: backend partial/unavailable or registry stale.
-- **UNSAFE**: confirmation-required action while backend unavailable.
+
+- **FULL** requires a configured backend client and a valid, fresh cache from
+  the authenticated daemon registry. The cache can remain fresh during a
+  transient transport failure.
+- **DEGRADED** applies when there is no backend client or the registry cache
+  is missing, invalid, or stale.
+- **UNSAFE** records a denied backend confirmation attempt when recomputation
+  cannot establish `FULL` trust.
 
 ## Invariant
 - No confirmation-required action may execute outside FULL trust.

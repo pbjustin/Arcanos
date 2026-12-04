@@ -35,6 +35,8 @@ reviews, use `queryContinuity` with the full question in `query`. Use the exact
 Default page scope can select an exact `sectionPath` heading subtree. Subtree
 scope selects the exact parent plus descendants, excludes siblings, supports
 blank navigation parents and rejects sectionPath. Never send raw Notion IDs/URLs.
+If the answer is labeled last-known-good, report it as older verified
+continuity. Protected booking requires current-complete authority.
 
 Use `relevant` for bounded best-match answers and `complete_scope` for a full
 scope. Begin without cursor. While `coverage.hasMore` is true, retain every

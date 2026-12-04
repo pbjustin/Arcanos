@@ -230,6 +230,10 @@ in the repository.
 | `REDIS_HOST` | Yes unless `AI_RUNTIME_REDIS_URL` is set | none | Legacy standalone BullMQ Redis host. This is not the root backend's `REDIS_URL` lifecycle. |
 | `REDIS_PORT` | No | `6379` | Legacy standalone BullMQ Redis port; ignored when `AI_RUNTIME_REDIS_URL` is set. |
 | `OPENAI_API_KEY` | Yes for the standalone worker; not read by the HTTP process | none | Worker-owned provider credential. Worker startup fails before creating Redis/BullMQ resources when it is missing. Do not configure it on the standalone HTTP process. |
+| `OPENAI_STORE` | No | `false` | Shared Responses helper stores only when the trimmed value is `1`, `true`, `yes`, or `on`, case-insensitively. Set on the worker before startup. |
+| `WATCHDOG_LIMIT_MS` | No | `120000` | Shared runtime budget for one worker job attempt. Use a positive integer and keep it consistent across the HTTP admission and worker processes. |
+| `SAFETY_BUFFER_MS` | No | `2000` | Nonnegative budget reserve subtracted from request time available to the provider. |
+| `BUDGET_DISABLED` | No | `false` | Shared compatibility switch for bypassing elapsed-budget checks. Keep disabled for bounded operation. The provider call still has a transport timeout. |
 | `AI_RUNTIME_SHUTDOWN_TIMEOUT_MS` | No | `10000` | Shared graceful-shutdown deadline for the standalone HTTP and worker processes; integer 1000–300000 ms. Size the worker value against the provider watchdog and the deployment platform's termination grace. A deadline force-closes owned connections and terminates with a nonzero exit. |
 | `AI_RUNTIME_WORKER_STARTUP_TIMEOUT_MS` | No | `30000` | Deadline for the standalone worker to establish both Queue and Worker Redis readiness before processing begins; integer 1000–300000 ms. Expiry emits only the fixed startup-failure event, closes owned BullMQ/Redis resources through the shutdown coordinator, and exits nonzero so the process cannot remain live but inert. |
 | `AI_RUNTIME_JOB_RETENTION_SECONDS` | No | `3600` | Age limit for completed and failed jobs; 60–604800 seconds. It does not bound queued backlog. |
@@ -256,6 +260,12 @@ authenticated enqueue request fails closed before JSON parsing when the model
 or token policy is missing or malformed. The worker binds to the exact
 configured principal, model allowlist, default output limit, and hard output
 limit before it accepts persisted queue data.
+The live worker executes the submitted allowlisted model through the shared
+Responses helper and maps `maxTokens` to `max_output_tokens`. The runtime
+uses one execution pass with bounded transport retries. Its internal optional
+refinement policy is unused by the queue entry point. Trinity roles, UTAL
+tiers, backend authority flags, and private Core capacity do not govern this
+workspace. [Standalone API and result contract](API.md#standalone-arcanos-ai-runtime-api)
 Completed results are reduced before persistence and again on read to bounded
 output text or the existing timeout envelope; raw provider response metadata,
 encrypted reasoning, errors, and unknown future fields are not public API.
@@ -471,7 +481,7 @@ boundaries. Values in `.env.example` are examples, not deployed Railway values.
 | Critical-tier reflection and generic reasoning helper | `gpt-6.1-sol` | `getGPT5Model()` |
 | Normal authoritative final | Configured service fine-tune; `gpt-6.1-sol` in explicitly enabled migration mode | `getTrinityFinalModel()`, `getDefaultModel()` |
 | Escalated/recovery authoritative final | Same executing-service authority | `getTrinityFinalEscalationModel()`, `getComplexModel()`, `getFallbackModel()` |
-| Routine CLEAR and evaluation audits | `gpt-6-luna` | `getClearAuditModel()` |
+| Routine CLEAR and evaluation audits, including HRC | `gpt-6-luna` | `getClearAuditModel()`; optional `HRC_MODEL` may only confirm that model |
 | Explicit internal audit escalation | `gpt-6.1-sol` | `getClearAuditEscalationModel()` |
 
 The primary reasoning selector is `TRINITY_PRIMARY_REASONING_MODEL`. Other legacy

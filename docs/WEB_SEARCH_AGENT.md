@@ -61,10 +61,23 @@ and `traversalLinkLimit` 1–8. Invalid input returns `400`; throttling returns
 `429`. `synthesize` defaults to `false`, while `includePageContent` defaults
 to `true`. Examples that enable synthesis can incur provider calls.
 
+The default request provider is `auto`. In that mode, a configured
+`WEB_SEARCH_PROVIDER` preference takes priority. For an unavailable
+preference, the service chooses the first configured provider from Brave,
+Tavily, SerpAPI, SearXNG, then DuckDuckGo Lite. A selected provider's failed
+search returns the route error above. Defaults for `limit`, `fetchPages`,
+and `pageMaxChars` are 5, 3, and 9,000, respectively.
+[Provider and traversal settings](CONFIGURATION.md#selected-environment-variable-reference)
+
 Omit `synthesisModel` to use the configured authority. If supplied, its value
 must match that authority under the [shared model policy](CONFIGURATION.md#trinity-and-clear-model-lanes).
 A conflicting value fails synthesis before model transport. The service can
 still return retrieved packets with `answer: null`.
+
+A successful response includes the requested and actual providers, raw search
+results, fetched source packets, optional answer, CLEAR score, and notes.
+Synthesis instructs the model to cite the fetched packets by number.
+The packet data remains available for checking those claims.
 
 `WEB_SEARCH_TIMEOUT_MS` bounds each search-provider HTTP request, not the
 entire workflow. Sequential page retrieval and optional Trinity synthesis use
