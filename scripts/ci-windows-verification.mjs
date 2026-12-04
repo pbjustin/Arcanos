@@ -69,8 +69,8 @@ export function validateWindowsJest(name, summary) {
     || summary.numTotalTestSuites !== selected.length || summary.numPassedTestSuites !== selected.length) {
     errors.push('JEST_COUNTS_MISMATCH');
   }
-  // Retiring arcanos-deploy.yml removes one case from each real YAML parser.
-  if (name === 'yaml' && assertions.length !== 121) errors.push('YAML_REQUIRED_CASES_MISSING');
+  // The automation signal and target workflows each add a case to both real YAML parsers.
+  if (name === 'yaml' && assertions.length !== 125) errors.push('YAML_REQUIRED_CASES_MISSING');
   return errors;
 }
 
