@@ -1,6 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { parseNaturalLanguageJobLookup } from '../src/shared/gpt/naturalLanguageJobLookup.js';
 
 const JOB_ID = 'a2548326-e697-4185-b369-071143d8104c';
 
@@ -299,18 +300,22 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     expect(mockRouteGptRequest).not.toHaveBeenCalled();
   });
 
-  it('rejects lookup prompts that omit a concrete job id', async () => {
+  it.each([
+    ['Fetch result for job please.', 'result_lookup'],
+    ['Look up job', 'status_lookup'],
+    ['Fetch job please.', 'status_lookup'],
+    ['Retrieve my latest job', 'status_lookup'],
+    ['Poll job', 'status_lookup'],
+  ])('rejects %s as a lookup missing its job ID', async (prompt, action) => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
-      .send({
-        prompt: 'Fetch result for job please.'
-      });
+      .send({ prompt });
 
     expect(response.status).toBe(400);
     expect(response.headers['x-response-bytes']).toBeTruthy();
     expect(response.body).toEqual(expect.objectContaining({
       ok: false,
-      action: 'result_lookup',
+      action,
       gptId: 'arcanos-core',
       route: '/gpt/:gptId',
       traceId: expect.any(String),
@@ -325,7 +330,7 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
       _route: expect.objectContaining({
         gptId: 'arcanos-core',
         route: 'job_lookup_guard',
-        action: 'result_lookup'
+        action
       })
     }));
     expect(getJobByIdMock).not.toHaveBeenCalled();
@@ -333,5 +338,14 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     expect(planAutonomousWorkerJobMock).not.toHaveBeenCalled();
     expect(waitForQueuedGptJobCompletionMock).not.toHaveBeenCalled();
     expect(mockRouteGptRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Inspect job records to understand the state of learning.',
+    'Retrieve job descriptions for a careers guide.',
+    'Explain how to look up a job.',
+    'Explain how ARCANOS learns from jobs and can inspect training-job records to describe the state of learning.',
+  ])('keeps ordinary discussion of jobs out of the lookup guard (%s)', (prompt) => {
+    expect(parseNaturalLanguageJobLookup(prompt)).toBeNull();
   });
 });

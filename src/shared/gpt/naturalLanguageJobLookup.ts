@@ -75,8 +75,9 @@ function parseLookupClause(clause: string): NaturalLanguageJobLookupIntent | nul
   const suffixOutcome = suffix.match(OUTCOME_AFTER_ID)?.groups?.outcome;
   const outcome = request.outcome ?? suffixOutcome;
   const kind = resolveLookupKind(outcome);
+  const expectsIdentifier = outcome || request.verb;
 
-  if (jobId && (outcome || request.verb)) {
+  if (jobId && expectsIdentifier) {
     return { ok: true, kind, jobId, source: 'natural_language' };
   }
 
@@ -84,9 +85,8 @@ function parseLookupClause(clause: string): NaturalLanguageJobLookupIntent | nul
   // words after "job" may be part of a noun phrase and are never coordinates.
   const hasMissingIdentifier = !request.target.trim() || Boolean(!rawJobId && suffixOutcome)
     || /^\s+please\s*$/i.test(request.target);
-  const expectsIdentifier = outcome || request.verb?.toLowerCase() === 'poll';
   const hasExplicitIdentifier = reference?.groups?.label && (suffixOutcome || /^\s*(?:please\s*)?$/i.test(suffix));
-  if ((hasExplicitIdentifier && (outcome || request.verb)) || (expectsIdentifier && hasMissingIdentifier)) {
+  if (expectsIdentifier && (hasExplicitIdentifier || hasMissingIdentifier)) {
     return { ok: false, kind, error: 'missing_job_id', source: 'natural_language' };
   }
 
