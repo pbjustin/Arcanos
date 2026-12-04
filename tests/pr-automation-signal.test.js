@@ -7,7 +7,7 @@ const workflow = path => yaml.load(readFileSync('.github/workflows/' + path, 'ut
 const signal = workflow('pr-automation-signal.yml');
 const resolver = workflow('pr-automation-target.yml');
 const script = resolver.jobs.resolve.steps[0].with.script;
-const repository = { id: 1017714023, full_name: 'pbjustin/Arcanos', default_branch: 'main' };
+const repository = { id: 1017714023, full_name: 'pbjustin/Arcanos' };
 const branch = 'fix/core-learning-diagnostics';
 const headSha = 'a'.repeat(40);
 const pull = {

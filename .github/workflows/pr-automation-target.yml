@@ -33,7 +33,7 @@ jobs:
             const { action, repository, workflow_run: run } = context.payload;
             if (context.eventName !== 'workflow_run' || action !== 'completed'
               || context.ref !== 'refs/heads/main'
-              || repository?.full_name !== 'pbjustin/Arcanos' || repository.default_branch !== 'main'
+              || repository?.full_name !== 'pbjustin/Arcanos'
               || !run || run.repository?.id !== repository.id
               || run.path !== '.github/workflows/pr-automation-signal.yml'
               || run.conclusion !== 'success'
