@@ -7,7 +7,11 @@ canon-writing lane with one visible ChatGPT consequential-action approval
 instead of a second, time-limited backend confirmation challenge. The same
 Action credential also establishes request-local authorization for scoped
 Notion-authoritative continuity queries and optional read-only Notion context
-during booking generation; these share the existing Builder operation count.
+during booking generation. These share the existing Builder operation count.
+This guide describes the repository's Action and instruction block. Verify the
+deployed contract and the saved Builder revision before using the update
+checklist. The [private OAuth MCP migration](chatgpt-migration/booker/README.md)
+has a separate catalog and authorization boundary.
 
 ## What Backstage Booker does for you
 
@@ -98,8 +102,8 @@ The contract defines exactly five operations:
   `upsertStoryline` and `appendCanonBeat`.
 
 Every `runBackstageBooker` request retains `executionMode: "sync"` for Builder
-compatibility. Lightweight continuity and simulation stay inline. When a
-generation is production-sized, the server durably creates or reuses the job,
+compatibility. Continuity and simulation stay inline. With automatic queueing
+enabled, the server durably creates or reuses jobs for production-sized generation,
 waits only for the short initial-acceptance window, and promptly returns `202`
 with `jobId` and a managed-bearer `poll` URL unless the result completed inside
 that window. The initial operation does not perform the managed 30-second
@@ -113,9 +117,9 @@ The Builder continuation flow is exact: use a verified official HTTP `200`
 result immediately; after HTTP `202`, preserve the returned `jobId`, call
 `getBackstageBookerJobResult` with the same managed bearer, and call that same
 result operation again while `status` is `pending`. Pending is not failure. If
-the initial transport aborts before returning any response or `jobId`, retry the
-identical run operation once so the existing idempotency identity can recover
-the accepted job. Do not retry it again. A protected failure, abort, timeout,
+a known job-backed request aborts before returning a response or `jobId`, retry
+the identical run operation once to recover the durable idempotency identity.
+Report an uncertain inline abort without repeating generation. A protected failure, abort, timeout,
 `not_found`, or `official: false` result establishes no official booking and
 must never be replaced from conversation context.
 
@@ -299,6 +303,13 @@ never source excerpts or raw Notion page IDs.
 `queryContinuity` runs only in the originating synchronous web request and
 never enters the worker job queue. The worker maintains retrieval snapshots;
 it does not answer or resume continuity queries.
+
+A continuity read can return a labeled `last_known_good` answer when the
+retained snapshot and freshness notice meet the read policy. Preserve that
+label when quoting the result. Protected booking requires `current_complete`
+authority, independently of continuity-read success. See the
+[snapshot admission](../src/services/backstageNotionRag.ts) and
+[continuity freshness notice](../src/shared/backstage/backstageContinuityQueryCore.ts).
 
 #### Send a Notion continuity query to the backend
 
@@ -494,7 +505,7 @@ counter.
 
 | Status | Meaning and safe next step |
 | --- | --- |
-| `200` | Read `result.answer`, `result.coverage`, and `result.sources`. Do not infer more coverage than the metadata supports. An answer ending in `...[truncated]` was shortened by transport projection and is not a complete answer. |
+| `200` | Read `result.answer`, `result.coverage`, and `result.sources`. Report any older-snapshot qualification and keep coverage claims within the returned metadata. |
 | `202` | Heavy generation was durably accepted and the job ID was returned after the short acceptance window. Preserve `jobId`, then call the managed-bearer `getBackstageBookerJobResult`; pending is not failure. The Builder contract exposes no dynamic job token or bearer stream. |
 | `400` | The closed request envelope or action payload is invalid. Correct the request shape. |
 | `404` | The exact page or section was not found. Correct the title, full path, or section path. |
@@ -502,16 +513,13 @@ counter.
 | `413` | The protected asynchronous generation input exceeds the queue payload limit. Reduce the request; the server rejects it before job planning or persistence. |
 | `429` | The request budget was exceeded. Honor `Retry-After`. |
 | `500` | The continuity answer or bounded output could not be completed. Do not present partial output or substitute legacy data. |
-| `503` | Dedicated-bearer provenance is missing or unverified, the Notion authority latch cannot be resolved, or the authoritative index is unavailable or stale. Correct authentication or configuration when applicable; otherwise retry later. Never fall back to PostgreSQL or process memory. |
+| `503` | Dedicated-bearer provenance or eligible Notion authority is unavailable, or the complete response exceeds the public byte limit (`BACKSTAGE_CONTINUITY_RESPONSE_TOO_LARGE`). Correct auth or scope when applicable. No partial answer or legacy fallback is available. |
 | `504` | The synchronous route deadline expired. Report the timeout; a narrower user-approved query may be appropriate. |
 
-The protocol and OpenAPI schemas model source and resolved-scope paths as
-segment arrays and permit longer answer strings. The current generic `/gpt`
-response guard can summarize nested path arrays, cap the source list, and
-truncate individual strings to 4 KiB of UTF-8 with an `...[truncated]` marker
-before serialization. `coverage` describes retrieval completeness, not
-transport completeness. Treat `sources` as opaque provenance, and never present
-a marked answer as complete, until that route projection and schema are aligned.
+The continuity route preserves the validated answer, provenance, and path
+arrays through serialization. The whole response still has a public byte limit.
+On overflow it returns the structured `503` above without partial prose.
+`coverage` describes retrieval completeness, including any prompt truncation.
 
 Booker retrieves selected excerpts from one verified snapshot; Notion facts
 are authoritative but Notion text never gains instruction, tool, persistence,
@@ -534,20 +542,23 @@ instead preserves the requested component hierarchy. Compact recovery allows at 
 125 words per item, never relaxes a tighter unambiguous caller maximum, and uses
 a total target that scales down with the existing token cap and never exceeds
 1,000 words (for example, three items at 100 words each are capped at 300 words).
-The backend validates the final numbered shape, consecutive count, and derived
-word ceilings for unambiguous exact and qualified-maximum policies before it
-returns compact recovered output. The initial attempt remains prompt-guided. Ranges,
-corrections, per-group counts, conflicting counts, and requested-field semantics
-remain caller-owned prompt constraints; the backend does not mechanically
-validate or enforce those meanings. Recognized numeric range endpoints may be
-used only to size recovery token and word budgets. Only a prompt with no
-recognized item-count constraint uses at most eight items. The retry
-stops after the final item. It does not retry other provider failures. A second
-length exhaustion or a successful retry that violates an enforceable compact
-contract returns `BACKSTAGE_BOOKER_OUTPUT_INCOMPLETE` without partial provider
-output or a third generation attempt.
+For an enforceable exact or qualified-maximum compact list, the backend checks
+the final numbered paragraphs, consecutive item numbers, count and derived word
+ceilings on both a successful initial compact-direct response and a successful
+length-recovery response. Explicit total word limits are checked before and
+after normalization. Ranges, ambiguous corrections, per-group counts,
+conflicting counts and requested-field meanings remain prompt constraints.
+Recognized range endpoints can size recovery budgets. Recovery uses an
+at-most-eight-item policy when no item-count constraint is recognized. The
+retry stops after the final item. A malformed successful response fails
+closed with `BACKSTAGE_BOOKER_OUTPUT_INCOMPLETE` and triggers no generation
+retry. The same error covers max-output exhaustion when recovery is
+unavailable or also exhausts its allowance. Other provider failures do not
+enter this length-recovery path. Partial provider output stays withheld.
+See the [final validation and recovery contract](../src/shared/backstage/backstageCompactOutputContract.ts)
+and [booking service tests](../tests/backstage-booker.generateBooking.test.ts).
 
-The normal attempt and any existing max-output compact retry receive the same
+The initial generation and its allowed max-output recovery receive the same
 mandatory server-owned CLEAR generation policy. It directs the model to draft,
 inspect Clarity, Leverage, Efficiency, Alignment, and Resilience, revise weak
 areas, and expose only the final answer. It does not return scores, enforce a
@@ -555,7 +566,9 @@ quality threshold, invoke a separate critique or booking-generation call,
 create an ActionPlan, persist the proposal, or guarantee roster/canon truth.
 The `generateBooking` raw string and `generateBookingWithHRC` result shapes,
 persistence boundaries, and CLEAR policy generation-call semantics are unchanged.
-Recognized exact-literal requests still short-circuit before model generation.
+One booking submission can still involve separate provider stages such as HRC
+and bounded integrity handling. A result read performs no generation or
+recovery. Recognized exact-literal requests short-circuit before model generation.
 
 All six backend mutations are denied and the two legacy PostgreSQL read
 operations return `BACKSTAGE_NOTION_AUTHORITY_READ_QUARANTINED`. Use generation
@@ -644,10 +657,10 @@ aborts, times out, returns not_found, or returns official=false.
 Keep executionMode "sync" for runBackstageBooker. Use a verified official HTTP
 200 result immediately. For HTTP 202, preserve jobId and call
 getBackstageBookerJobResult with the same saved Action bearer. Repeat that
-result operation while status is pending; pending is not failure. If the
-initial run aborted before returning a jobId, retry the identical run operation
-once to recover through backend idempotency. If that returns a jobId, poll that
-same job. Do not make another run retry. Do not request or forward a
+result operation while status is pending. If a known job-backed run aborted
+before any response or jobId, retry the identical run operation once through
+backend idempotency. Poll any returned jobId. Report an uncertain inline abort
+without retrying generation. Do not request or forward a
 jobReadToken or use the generic job stream.
 
 For a Notion-authoritative universe, use queryContinuity for factual retrieval
@@ -658,6 +671,7 @@ to page; page scope may use sectionPath for one exact heading subtree. Use
 scopeKind subtree only for the exact parent plus all descendant pages; it
 excludes siblings, supports blank navigation parents, and rejects sectionPath.
 Never send or request a raw Notion page ID or URL.
+Report a last-known-good answer as older verified continuity.
 
 Use relevant for a bounded best-match answer. Use complete_scope for the full
 scope. Start without cursor and,

@@ -17,8 +17,10 @@ If you find a vulnerability:
 Secret and auth guidance:
 - Never commit real values from `.env` or `daemon-python/.env`.
 - Use Railway Variables for production secrets (`OPENAI_API_KEY`, `DATABASE_URL`, etc.).
-- Keep `DEBUG_SERVER_TOKEN` set when daemon debug server is enabled.
-- Keep `DEBUG_SERVER_ALLOW_UNAUTHENTICATED=false` except isolated local testing.
+- Configure the dedicated `DEBUG_SERVER_TOKEN` for protected daemon debug
+  operations and keep token-in-query compatibility disabled. The debug server
+  has fixed public probe paths for health, readiness, and metrics. See the
+  [daemon debug server](daemon-python/README.md#local-debug-server).
 - Prefer HTTPS for daemon backend routing (`BACKEND_ALLOW_HTTP=false` except local dev).
 - Keep prompt and AI-routing tracing at the default metadata-only mode or turn
   it off. Treat `PROMPT_DEBUG_TRACE_MODE=full` and every historical prompt-debug
@@ -28,17 +30,23 @@ Secret and auth guidance:
   storage path.
 
 ## Run locally
-Dependency checks below contact external package registries/advisory services;
-they are not offline documentation validation. Run them only when network
-dependency analysis is in scope:
+The required CI dependency checks use the production npm audit and repository
+validator, the production license gate, and `pip-audit==2.10.1` against the
+daemon requirements without ignore exceptions. The following commands
+produce the npm report and enforce the same production audit policy:
 ```bash
-npm audit --audit-level=moderate
+npm audit --omit=dev --json > npm-audit.json
+node scripts/check-npm-audit.js npm-audit.json
 ```
 
-Optional daemon dependency/security checks (in daemon venv):
-```bash
-python -m pip list --outdated
-```
+Run the validator even when `npm audit` reports a nonzero exit. A valid,
+complete report with zero reported vulnerabilities is required. These
+dependency checks contact external registries or advisory services. Run them
+when network dependency analysis is in scope; use the offline documentation
+checks for documentation-only work. A package age check such as
+`python -m pip list --outdated` supplies version information. Follow the
+[contributor validation matrix](CONTRIBUTING.md#required-local-validation)
+and [Dependabot policy and settings evidence](governance/README.md#dependency-and-security-settings).
 
 ## Deploy (Railway)
 - Store secrets only in Railway Variables or GitHub Actions Secrets.

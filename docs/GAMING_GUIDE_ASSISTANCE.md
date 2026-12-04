@@ -27,12 +27,14 @@ integrity. When required evidence is unavailable, the workflow requests
 permitted discovery or reports what could be verified. It never switches to a
 conversational answer after a failure. V1 and v2 queries without the opt-in use
 the existing grounded workflow. See the
-[proposed skill update](gpt/arcanos-gaming-semantic-assistance.instructions.md).
+[semantic assistance instructions](gpt/arcanos-gaming-semantic-assistance.instructions.md).
 
-For the grounded workflow, ChatGPT/the frontend discovers public
-guide URLs. ARCANOS does not search the web in that workflow: it reads its
-existing corpus, grants bounded candidate submissions, and evaluates the URLs
-actually submitted. A URL-only candidate is sufficient input:
+The grounded workflow reads the existing ARCANOS corpus and grants bounded
+candidate submissions when more evidence is needed. By default, ChatGPT or
+another frontend discovers public guide URLs on that grant. An opt-in backend
+adapter can supply gameplay candidates within the same bounds. A URL-only
+candidate is sufficient input. Use the latest returned revision, shown here as
+`0`:
 
 ```json
 {
@@ -254,9 +256,11 @@ the pipeline down; an exhausted envelope stops before Trinity dispatch. Guide
 retains its 24-second intake cap; build/meta retain their 12-second intake caps.
 The runtime safety buffer remains 500 ms. Reasoning and final
 model stages use the remaining safe generation budget described below, with
-existing request-deadline clamping and session/global provider limits. Ordinary
+existing request-deadline clamping and session/global provider limits. Grounded
 guide requests retain the full Trinity sequence even when the question asks to
-"answer directly". The pre-existing exact-literal compatibility shortcut remains;
+"answer directly". Source-independent conversational requests admitted through
+semantic assistance use Trinity's direct-answer lane with Gaming CLEAR
+presentation. The pre-existing exact-literal compatibility shortcut remains;
 the existing self-heal final-stage bypass remains a fallback and cannot become a
 completed grounded guide answer. Optional pattern storage and raw audit content are disabled
 for this request-scoped guide policy. Non-Gaming behavior remains on its existing

@@ -109,9 +109,10 @@ scope or confirmation requirements.
 
 ### Backstage Booker protected Actions
 
-The reviewed Backstage Booker Builder configuration imports
-`/contracts/backstage_booker.openapi.v1.json` and stores a separate credential
-as ChatGPT Builder API Key/Bearer authentication:
+The repository's Backstage Booker Builder workflow uses
+`/contracts/backstage_booker.openapi.v1.json` and a separate credential in
+ChatGPT Builder API Key/Bearer authentication. Verify the current saved Action
+and deployed version during authorized acceptance.
 
 ```bash
 Authorization: Bearer <ARCANOS_BACKSTAGE_BOOKER_ACCESS_TOKEN>
@@ -140,8 +141,8 @@ and generation, a verified copy establishes request-local authorization for
 private Notion context; it never authorizes a mutation. Non-authoritative direct
 callers keep the existing public non-Notion generation behavior, while
 authority-mode queries and generation fail closed without verified provenance.
-The tracked `contracts/backstage_booker.openapi.v1.json` is the canonical
-Builder `1.7.0` contract, and the live no-store endpoint serves it directly.
+The backend serves the canonical Builder `1.7.0` contract from the tracked
+`contracts/backstage_booker.openapi.v1.json` through its no-store endpoint.
 Generic job clients use the separate job-result/status capability contracts.
 
 The legacy supplement requires separate outbound
@@ -151,17 +152,20 @@ dedicated worker for queued heavy generation. It reads at most three fixed
 Notion page UUIDs, fails open
 to the already-loaded PostgreSQL context, and never writes or becomes canon.
 The Notion token is a provider credential, not Builder authentication; never
-send it inbound. Schema `1.7.0` has five operations and must be re-imported
-because it moves async-result polling to the managed-bearer namespace while
-retaining the nested public payload fields and authority-specific errors.
+send it inbound. Schema `1.7.0` has five operations and retains the
+managed-bearer async-result route introduced in `1.6.0`. Follow the
+[Booker Builder update checklist](BACKSTAGE_BOOKER_GPT_BUILDER_INSTRUCTIONS.md)
+to synchronize the Action with a deployed contract revision.
 
 Notion-authority mode is separate. Configure the exact closed
 `ARCANOS_BACKSTAGE_NOTION_AUTHORITY_ROOTS_JSON` value on web and worker and put
 the read-content Notion token on the worker only. The worker recursively
 captures the fixed hierarchy, rejects incomplete or unsupported candidates,
 embeds immutable chunks, and atomically advances one active snapshot. Web
-`queryContinuity` and generation retrieve only bounded chunks from that fresh
-snapshot and make no request-time Notion call. A scoped query names exact
+`queryContinuity` and generation retrieve bounded chunks from the active index
+without a request-time Notion call. Continuity can report previously verified
+`last_known_good` evidence when usable. Protected generation requires
+`current_complete`. A scoped query names exact
 `pageTitle` and optionally adds `pagePath`. Omitted/default `scopeKind: "page"`
 selects only the exact page and may add `sectionPath`; explicit
 `scopeKind: "subtree"` includes that parent and all descendants but no sibling,
@@ -170,8 +174,10 @@ subtree reads are diversified bounded samples; `complete_scope` uses cursor
 pagination. All results report chunk coverage. Only subtree results also set
 `resolvedScope.scopeKind: "subtree"` and report `scopePages`, `selectedPages`,
 and `omittedPages`. Public sources contain sanitized opaque hashes and paths,
-never excerpts or raw page IDs. Answer generation makes one
-compact retry only for max-output exhaustion. All legacy writes return
+never excerpts or raw page IDs. Answer generation permits at most one bounded
+retry for provider max-output exhaustion. Booking validates enforceable compact
+item counts on the initial or recovered result. [Booking output contract](API.md#state-and-custom-gpt-bridge)
+All legacy writes return
 `BACKSTAGE_NOTION_AUTHORITY_READ_ONLY`; both legacy PostgreSQL reads return
 `BACKSTAGE_NOTION_AUTHORITY_READ_QUARANTINED`; an unavailable authority index
 returns retryable `BACKSTAGE_NOTION_INDEX_UNAVAILABLE` without legacy fallback.
@@ -181,14 +187,10 @@ bound to the exact request, scope kind, and active snapshot. Invalid, stale, or
 differently bound cursors return nonretryable
 `409 BACKSTAGE_NOTION_CURSOR_INVALID` and must be replaced by restarting the
 scoped read without a cursor. Version-2 cursors are invalid after the 1.4.0
-rollout. Use a generation maintenance window for schema 1.6.0: stop all new
-generation, drain legacy continuations, remove old web replicas, deploy the
-backend, immediately re-import the live schema, and reopen generation only
-after both sides are verified. The old Builder and new backend cannot continue
-the same queued response, and the new Builder cannot poll an old backend.
-Snapshots that
-predate the current heading index also fail closed until the worker rebuilds
-and activates a compatible snapshot.
+rollout. The [`1.5.0` to `1.6.0` cutover](BACKSTAGE_BOOKER_CUSTOM_GPT.md#rotation-revocation-and-rollback)
+required a maintenance window to drain dynamic-capability jobs before switching
+to managed-bearer polling. Snapshots that predate the current heading index
+fail closed until the worker activates a compatible snapshot.
 
 The lane may bypass the generic `ARCANOS_GPT_ACCESS_SCOPES`
 `capabilities.run` grant and the backend confirmation challenge, but stable
@@ -222,12 +224,12 @@ setup step for this lane. See
 [BACKSTAGE_BOOKER_CUSTOM_GPT.md](BACKSTAGE_BOOKER_CUSTOM_GPT.md) for Builder,
 rotation, revocation, rollback, and security-tradeoff guidance. See
 [GPT_CLIENT_IDENTITY.md](GPT_CLIENT_IDENTITY.md) for the registered-client,
-runtime-model, durable-provenance, and future OAuth boundaries.
+runtime-model, durable-provenance, and separate MCP OAuth boundaries.
 
 ### Gaming source lifecycle Actions
 
-The three source lifecycle operations in the Arcanos Gaming schema use only a
-dedicated Web-service credential:
+The six source and hybrid operations in the Arcanos Gaming schema use a
+dedicated web-service credential:
 
 ```bash
 Authorization: Bearer <ARCANOS_GAMING_SOURCE_ACCESS_TOKEN>
@@ -239,8 +241,12 @@ visible-ASCII non-placeholder secret with no whitespace and distinct from every
 other purpose-bound application credential. Configure it only on the web
 service and in the Arcanos Gaming Custom GPT Action authentication field. Do
 not configure it on workers, in the generic GPT Access Action, or in a bridge.
-It grants access only to `POST /gpt-access/gaming/sources/ingestions`, `POST
-/gpt-access/gaming/sources/refreshes`, and `GET /gpt-access/gaming/sources/ingestions/{ingestionId}`.
+It grants access to the purpose-bound source operations under
+`/gpt-access/gaming/sources`: `POST /ingestions`, `POST /refreshes`,
+`GET /ingestions/{ingestionId}`, and `POST` to `/hybrid/query`,
+`/hybrid/candidates`, and `/hybrid/ingestions`. See the
+[Gaming Builder Action contract](ARCANOS_GAMING_CUSTOM_GPT.md) for their inputs,
+confirmation boundaries and continuation.
 
 There is no generic-token fallback: `ARCANOS_GPT_ACCESS_TOKEN` and its scopes
 are rejected on those source routes, while the Gaming source credential is
@@ -335,14 +341,17 @@ $env:ARCANOS_GPT_ACCESS_SCOPES = "runtime.read,workers.read,queue.read,jobs.crea
 npm run dev
 ```
 
-For live async Trinity execution, also configure a database, OpenAI key and fine-tune authority in the API and worker environments:
-
-Set `OPENAI_API_KEY`, `DATABASE_URL` and one valid [fine-tune authority alias](CONFIGURATION.md#default-model-resolution-order) in each runtime environment. Each service retains its own configured authority identity.
+For live async Trinity execution, point the API and worker at the same
+database and configure an OpenAI key on the executing service. Configure the
+worker's selected final and recovery authority through a legacy fine-tune
+alias or the explicit GPT-6.1 Sol replacement settings. A web service serving
+synchronous model requests resolves its authority independently.
+[Model and key configuration](CONFIGURATION.md#openai-api-key-resolution)
 
 Use placeholders in docs. Store real values only in local `.env` files, deployment variables, or secret managers.
 
 ## Natural-language Dispatch
-`POST /gpt-access/dispatch/run` accepts an operator utterance, resolves it to a strict `DispatchPlan`, validates the selected action against the registered GPT Access capability catalog, evaluates scope/risk policy, then uses the existing confirmation gate and runner. ARCANOS AI routes explicit backend-operator language such as worker, queue, runtime, and diagnostics requests through this same path instead of sending protected backend work through the writing pipeline. Advisory, recommendation, review, explanation, planning, architecture, and writing prompts stay on the normal generation path unless they contain explicit inspect/status/diagnose/control intent.
+`POST /gpt-access/dispatch/run` accepts an operator utterance, resolves it to a strict `DispatchPlan`, validates the selected action against the registered GPT Access capability catalog, evaluates scope/risk policy, then uses the existing confirmation gate and runner. Send authorized worker, queue, runtime, and diagnostics requests to this control-plane endpoint or their dedicated endpoints. Advisory, recommendation, review, explanation, planning, architecture, and writing prompts remain eligible for generation.
 
 The optional LLM resolver is a semantic planner only. It never calls backend routes, tools, MCP, shell, SQL, URLs, or module actions. It can only propose one registered action plus a sanitized JSON-object payload. The gateway still rejects unregistered actions, unsafe payload fields, low confidence, denied scopes, prohibited action names, and privileged actions without confirmation. Dispatch confidence thresholds are fixed code policy, not environment variables: readonly actions require `0.65`, privileged actions require `0.78`, and destructive actions require `0.90` before destructive/prohibited protections are evaluated. Clarification bands are `0.55-<0.65` for readonly and `0.70-<0.78` for privileged.
 
@@ -386,7 +395,8 @@ The protected Trinity job path is:
 7. The worker stores the terminal output.
 8. The protected caller polls `POST /gpt-access/jobs/result`.
 
-This path intentionally avoids an HTTP hop through `/gpt/:gptId` for protected backend operations.
+The worker dispatches in process. Private ChatGPT Core uses its own OAuth
+resource and `getCoreJobResult` continuation. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
 `createAiJob` is stateless with respect to conversation history. Its closed
 request shape accepts `gptId`, `task`, `input`, `context`, `maxOutputTokens`, and
@@ -460,9 +470,11 @@ reconcile an expired job's durable lifecycle before returning. Shared-operator
 reads are not a per-user authorization boundary; paired-device reads additionally
 require the server-owned device, principal, and workspace to match on every
 job state. Result polling is not a strictly read-only database probe.
-Dedicated Booker results and generic HTTP job capabilities have their
-own separate checks. MCP `jobs.status`/`jobs.result` do not inherit them; see
-the unresolved MCP authorization gap in [API.md](API.md#daemon-debug-and-registry-paths).
+Dedicated Booker results and generic HTTP job capabilities have separate checks.
+This gateway conceals private Core MCP jobs as `status: "not_found"` with
+`result: null`. Private Core callers continue with `getCoreJobResult`;
+operator MCP job tools also conceal these jobs and Local Agent jobs.
+[MCP job access](API.md#daemon-debug-and-registry-paths)
 
 ## Wiring Verification
 Build and focused tests:
@@ -495,7 +507,7 @@ curl -sS "$ARCANOS_BASE_URL/gpt-access/openapi.json"
 Expected signals:
 - Authenticated gateway probes return JSON.
 - Unauthenticated protected probes return `401 UNAUTHORIZED_GPT_ACCESS`.
-- `/gpt-access/openapi.json` returns importable metadata without auth and advertises bearer auth for protected operations.
+- `/gpt-access/openapi.json` returns OpenAPI metadata without auth and advertises bearer auth for protected operations. Verify import and saved auth in the intended Builder separately.
 - `/gpt-access/queue/inspect` returns queue state, or a clear degraded/unavailable JSON error if the queue backend is unavailable.
 - `/gpt-access/self-heal/status` returns self-heal status plus self-reflection persistence status; disabled, unavailable, or disconnected subsystems are reported explicitly instead of failing through `/gpt/:gptId`.
 - `/gpt-access/jobs/create` returns `202` with a UUID-like `jobId`.
@@ -521,7 +533,6 @@ GATEWAY_CREDENTIAL="$(openssl rand -base64 48)"
 printf "%s" "$GATEWAY_CREDENTIAL" | railway variable set ARCANOS_GPT_ACCESS_TOKEN --stdin --skip-deploys --service "$SERVICE" --environment "$ENVIRONMENT"
 railway variable set "ARCANOS_GPT_ACCESS_BASE_URL=https://<public-web-origin>" --skip-deploys --service "$SERVICE" --environment "$ENVIRONMENT"
 railway variable set "ARCANOS_GPT_ACCESS_SCOPES=runtime.read,workers.read,queue.read,jobs.create,jobs.result,logs.read_sanitized,db.explain_approved,mcp.approved_readonly,diagnostics.read" --skip-deploys --service "$SERVICE" --environment "$ENVIRONMENT"
-railway variable list --service "$SERVICE" --environment "$ENVIRONMENT"
 ```
 
 For the Arcanos Gaming source lifecycle, configure a different credential on
@@ -573,7 +584,6 @@ $gatewayCredential = [Convert]::ToBase64String($bytes)
 $gatewayCredential | railway variable set ARCANOS_GPT_ACCESS_TOKEN --stdin --skip-deploys --service $SERVICE --environment $ENVIRONMENT
 railway variable set "ARCANOS_GPT_ACCESS_BASE_URL=https://<public-web-origin>" --skip-deploys --service $SERVICE --environment $ENVIRONMENT
 railway variable set "ARCANOS_GPT_ACCESS_SCOPES=runtime.read,workers.read,queue.read,jobs.create,jobs.result,logs.read_sanitized,db.explain_approved,mcp.approved_readonly,diagnostics.read" --skip-deploys --service $SERVICE --environment $ENVIRONMENT
-railway variable list --service $SERVICE --environment $ENVIRONMENT
 ```
 
 Deploy only after validation:

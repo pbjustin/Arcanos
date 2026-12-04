@@ -1,9 +1,11 @@
 # Backstage Booker GPT Builder 1.7.0 instruction replacement checklist
 
 This is the canonical manual instruction update for the private Backstage
-Booker Custom GPT. Repository code cannot edit the live GPT. Apply this patch
-only after the backend revision that serves Builder contract `1.7.0` has been
-deployed and verified.
+Booker Custom GPT. Repository code cannot edit the live GPT. Verify the
+current published Builder revision in
+the owner account. Apply this patch only after the backend revision that serves
+Builder contract `1.7.0` is deployed and verified. The private MCP resource uses
+the separate [Booker skill and tool contract](chatgpt-migration/booker/README.md).
 
 ## Re-import the Action contract
 
@@ -44,17 +46,17 @@ or an earlier draft as a replacement when runBackstageBooker or
 getBackstageBookerJobResult fails, aborts, times out, returns not_found, or
 returns official=false.
 
-Production-sized protected generation is accepted into the durable queue.
-runBackstageBooker returns the accepted jobId promptly and does not wait for the
-complete booking. Preserve that exact jobId. Use getBackstageBookerJobResult,
+With automatic queueing enabled, production-sized protected generation enters
+the durable queue. If the short initial wait returns a jobId, preserve it.
+Use getBackstageBookerJobResult,
 authenticated by the same saved Action bearer, for long-poll continuation.
 Pending is not failure. While status is pending, continue polling the same job;
 do not submit another booking request.
 
-If the initial run transport aborts before any response or jobId is received,
-retry the identical run operation once so backend idempotency can recover the
-accepted job. Do not make more than that one recovery retry. If the retry
-returns a jobId, preserve it and continue polling that same job.
+If a known job-backed run aborts before any response or jobId is received,
+retry the identical run operation once through backend idempotency. Preserve
+any returned jobId and poll that same job. For an uncertain inline abort,
+report the failure without repeating generation.
 
 On any protected failure or abort, do not answer the booking request from
 conversation context, do not reconstruct a plausible card, do not present a

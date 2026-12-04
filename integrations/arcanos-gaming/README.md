@@ -6,10 +6,47 @@ local composition from the approved baseline. Its historical connection record
 does not configure the installed plugin or report current OAuth, tool discovery,
 or gameplay acceptance.
 
-The published GPT remains unchanged. Raw configuration, instructions, knowledge
-files, composition output, and future saved archives belong exclusively in
+The [Custom GPT Action guide](../../docs/ARCANOS_GAMING_CUSTOM_GPT.md) covers the
+separate Builder surface. Its captured baseline is dated, and current saved
+Builder parity is unverified. Raw configuration, instructions, knowledge files,
+composition output, and future saved archives belong exclusively in
 `.local-migration/arcanos-gaming/`, which is ignored and rejected by the commit
 guard. Never put credentials in those files either.
+
+## Current repository contract
+
+The private Gaming app connects to the approved HTTPS origin at
+`/chatgpt/gaming/mcp`. It discovers OAuth requirements at
+`/.well-known/oauth-protected-resource/chatgpt/gaming/mcp`. The resource is
+disabled by default. See the [configuration reference](../../docs/CONFIGURATION.md)
+and [MCP tool catalog](../../docs/API.md#private-chatgpt-gaming-resource) for
+service configuration, tool effects and error behavior. The [registered tool definitions](../../src/shared/chatgpt/gamingMcpContract.ts)
+and [canonical schemas](../../packages/protocol/schemas/v1/tools/arcanos-gaming/contract.schema.json)
+define the exact descriptions and allowed fields. The server identifies itself
+as `arcanos-gaming-private` version `1.1.0` over stateless Streamable HTTP. The
+MCP protocol version is negotiated during initialization. The SDK integration
+test requests `2025-03-26`.
+
+Use `arcanos_gaming_hybrid_query` for normal gameplay. The served instructions
+select `gaming-hybrid-v2` with `gaming-semantic-v1` assistance for routing
+between conversational and grounded requests. Generation completes within a
+tool call. A grounded workflow may ask for clarification or grant search and
+another call. It keeps the validated request and optional context under the
+same actor and revision for up to ten minutes. Without semantic assistance,
+v2 remains grounded, as does explicit v1. Present conversational
+`model_knowledge` results without citations. Preserve accepted citations and
+qualifications in grounded answers. Relay unavailable or incomplete results
+without supplying a replacement answer. See [Gaming guide assistance](../../docs/GAMING_GUIDE_ASSISTANCE.md#request-flow).
+
+OAuth verifies the configured issuer, Gaming resource audience and owner
+subject. The issuer and subject bind workflow, candidate and ingestion
+ownership across token renewal. Query, canary, candidate evaluation and status
+use `arcanos:gaming:query`. The three durable source operations also require
+`arcanos:gaming:sources:write`, an eligible storage policy and explicit client
+confirmation with `confirmStore: true`. They return a source-ingestion handle
+for bounded `arcanos_gaming_ingestion_status` reads. Gameplay context remains
+request-scoped. The resource exposes no conversation memory, generic jobs or
+operator tools, and legacy Action-bearer workflows do not transfer to OAuth.
 
 ## Migration record
 
@@ -92,20 +129,17 @@ preserved; content approval does not establish live or installed behavior.
 
 ## Semantic assistance candidate
 
-The [proposed skill update](../../docs/gpt/arcanos-gaming-semantic-assistance.instructions.md)
-documents the v2 opt-in, the retained grounded workflow, and the release
-order. The composer still uses the released baseline.
-Compose any new private candidate separately from its approved exact bytes
-and review the resulting complete candidate hash before any installation.
+The [semantic assistance instructions](../../docs/gpt/arcanos-gaming-semantic-assistance.instructions.md)
+cover the v2 opt-in and presentation rules. The composer uses the released v2
+workflow text. Review the complete private candidate, including any semantic
+assistance instructions and its exact hash, before installation.
 
 ## Package boundary
 
-The package pairs one Gaming skill with one separately registered private app.
-The app discovers its tool schemas from the Gaming MCP endpoint. Skill content
-guides tool use and presentation. After rolling out a contract change, use
-**Refresh tools** on the existing app to update that discovered catalog, then
-confirm the new fields in a fresh chat. This step preserves the app binding and
-OAuth connection. See [OpenAI metadata refresh](https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata).
+The private package pairs one Gaming skill with one separately registered app.
+The repository supplies composition tooling and safe evidence rather than a
+tracked installable Gaming archive or manifest. Keep the approved private app
+mapping, plugin identity, visibility and connection when preparing an update.
 
 Composition must bind the owner-approved baseline fingerprint, preserve its
 hybrid-first state machine, replace fixed Action names with fixed Gaming MCP
@@ -113,11 +147,35 @@ names, and include reviewed integration safeguards. Do not append a second
 copy of canonical hybrid instructions. Preserve original source and produce
 the composed skill as a separate private artifact for owner review.
 
-The next package phase must validate the portable manifest against the existing
-pinned Agent Plugins schema, enforce exact Gaming mapping and approved member
-inventory, hash every archive member, and bind the saved release identity.
-Tutor's optional-app rule, pedagogy matrix and release validator do not apply.
-Local preparation can succeed with blocked backend acceptance, but must never
-produce release success or falsely label an unregistered package ready. Account,
-authenticated MCP, installed behavior, actual archive and release evidence stay
-pending until their distinct requirements are met.
+Package acceptance requires the pinned Agent Plugins schema, the exact Gaming
+app mapping, the reviewed member inventory, archive hashes and the saved
+release identity. Current installed archive and release parity are unverified.
+
+## Connection and catalog verification
+
+Use the approved account's existing private connection with the resource and
+scopes above. If authorization expires or a new scope must be consented to,
+use the supported sign-in flow for that connection. OAuth restoration and tool
+metadata refresh are separate. Never paste a credential into a prompt or use an
+operator credential on the Gaming resource.
+
+The [October production receipt](../../docs/audits/2026-10-09/gaming-live-source-validation/README.md)
+records a Gaming MCP query and two candidate submissions that stopped without
+selected evidence or a gameplay answer.
+[PR #1607](https://github.com/pbjustin/Arcanos/pull/1607) records that a later
+**Refresh tools** request reached the OAuth-protected production resource,
+returned a catalog-sized response and showed an update error while retaining
+the earlier tool definitions. The record does not isolate the cause of the
+client rejection. The merged source bounds catalog size and serializes input
+patterns for clients that use whole-string matching. Its
+[contract tests](../../tests/chatgpt-gaming-contract.test.ts) and signed SDK
+transport fixtures cover local compatibility with synthetic provider and
+source responses. They establish neither a successful installed refresh nor
+the current deployed revision.
+
+After an authorized rollout, use [Refresh tools](https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata)
+on the existing connection and confirm the advertised semantic fields in a
+fresh chat before enabling the reviewed instructions. If refresh fails, keep
+the earlier compatible skill/schema and record the client result. Current OAuth
+renewal, installed catalog parity, effective configuration and full gameplay
+acceptance remain unverified.

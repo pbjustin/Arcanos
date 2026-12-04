@@ -24,21 +24,14 @@ cd Arcanos
 npm install
 cp .env.example .env
 
-# Python daemon (optional — needed for CLI work)
-cd daemon-python
-python -m venv venv
-# Windows PowerShell:  .\venv\Scripts\Activate.ps1
-# macOS/Linux:         source venv/bin/activate
-python -m pip install -e ".[dev]"
-cp .env.example .env
-cd ..
-
 # Build and verify
 npm run build
 npm test
 ```
 
-If you only work on the TypeScript backend, skip the Python steps above.
+For Python daemon development or TypeScript CLI commands using its Python
+transport, follow the [daemon installation steps](daemon-python/README.md#install).
+Run the npm commands from the repository root.
 
 Use `npm install` for local development. CI and Railway use reproducible `npm ci` installs. The Docker image uses the install sequence declared in `Dockerfile`, which currently combines `npm ci --omit=dev` with a later development-dependency install for the build stage.
 
@@ -48,25 +41,6 @@ Inspect those effects before installing into a checkout with existing tooling.
 Installation requires package-registry access. Do not overwrite an existing
 `.env`; the copy examples are for a new checkout. In PowerShell, use
 `Copy-Item .env.example .env` instead of the shell-specific `cp` spelling.
-
-## Setup (Step by Step)
-```bash
-git clone https://github.com/pbjustin/Arcanos.git
-cd Arcanos
-npm install
-cp .env.example .env
-```
-
-Optional daemon setup:
-```bash
-cd daemon-python
-python -m venv venv
-# Windows PowerShell
-.\venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-cp .env.example .env
-cd ..
-```
 
 ## Run locally
 Backend:
@@ -78,13 +52,14 @@ npm start
 Daemon (optional):
 ```bash
 cd daemon-python
-arcanos
+python -m arcanos.cli
 ```
 
 ## Configuration
 - Backend minimum:
   - `PORT=3000`
   - `OPENAI_API_KEY=your-openai-api-key-here` (optional for mock-mode tests)
+  - For authoritative generation, select the [service's authority](docs/CONFIGURATION.md#trinity-and-clear-model-lanes).
 - Daemon minimum:
   - `OPENAI_API_KEY=your-openai-api-key-here`
 - Keep secrets out of git. Use placeholders in all `*.env.example` files.
@@ -215,7 +190,8 @@ Workflow definitions and configured branch protection are separate evidence:
 
 Required CI behavior:
 - Mock-only OpenAI required checks (`OPENAI_API_KEY=mock-api-key`)
-- `npm run guard:commit` gate
+- `npm run guard:commit` runs in CI. The staged local check remains necessary
+  because a clean CI checkout has no staged additions to inspect.
 - Windows Python CLI unit/offline validation job
 
 ## OpenAI and Env Rules

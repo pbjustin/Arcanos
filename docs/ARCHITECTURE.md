@@ -230,7 +230,9 @@ Redis or OpenAI. Both processes require the same explicit deployment-scoped
 queue name. The API exposes separate liveness and Redis-readiness probes, while
 the shared admission ledger bounds enqueue rate and outstanding executable work.
 Startup is readiness-gated and both processes use bounded, idempotent shutdown
-coordination.
+coordination. The worker executes the queue's allowlisted model under the
+standalone runtime budget and exposes bounded public results through its HTTP
+reader. [Standalone configuration](CONFIGURATION.md#standalone-bullmqredis-ai-runtime)
 
 The root database-backed worker loads the immutable module registry after its
 database and autonomy bootstrap but before emitting
@@ -351,9 +353,9 @@ only execution-mode precedence to the pure
 persistence, logging, and response emission remain in the router.
 
 Agent-safe retrieval rules:
-- Retrieval must remain structured-only through direct `/jobs/*` endpoints and include the job-specific `x-arcanos-job-read-token` bearer capability. Tokens are path-bound, never accepted from URLs or bodies, and must not be logged.
+- Public writing and bridge job retrieval uses structured `/jobs/*` requests with the job-specific `x-arcanos-job-read-token` capability. Tokens are path-bound, accepted only in that header, and must stay out of logs.
 - Natural-language job retrieval through `prompt` text remains blocked on `/gpt/:gptId`.
-- MCP follows the same lane split: writing tools create work, while `jobs.status` and `jobs.result` stay on the control plane.
+- GPT Access and private Core continue jobs on their own authenticated surfaces. Operator MCP's `jobs.status` and `jobs.result` conceal private Core and Local Agent jobs. [Job authorization boundaries](ARCANOS_MCP_SERVER.md)
 
 Persistence and dedupe:
 - Durable dedupe metadata lives on `job_data`, not in process memory.
@@ -395,11 +397,12 @@ eligibility. Those remain capability-specific checks; see
 [startup resilience](STARTUP_RESILIENCE.md),
 [Backstage Booker](BACKSTAGE_BOOKER_CUSTOM_GPT.md), and
 [Gaming](ARCANOS_GAMING_CUSTOM_GPT.md).
-## Authenticated Tutor connection foundation
+## Private ChatGPT OAuth resources
 
-`/chatgpt/mcp` is a separate, default-disabled OAuth resource mounted before
-general body parsing. It authorizes one stateless Tutor query with verified
-resource-bound credentials and reuses the existing Tutor/Trinity/HRC services.
-The [decision record](chatgpt-migration/ARCHITECTURE.md) describes the isolation
-policy, package registration dependencies and deferred conversation/job ownership.
-The existing operator MCP and GPT Actions keep their current boundaries.
+The web app mounts separate, default-disabled resources for Core, Gaming,
+Tutor, and Backstage Booker before general body parsing. Each validates its
+own resource-bound credential and scopes before tool dispatch. Tutor's
+`/chatgpt/mcp` stays synchronous and stateless. Core's
+`/chatgpt/core/mcp` supports principal-owned queued work and encrypted
+session continuity. Gaming and Booker apply their own source or universe
+authorization. [Resource paths and lifecycle](CUSTOM_GPTS.md)

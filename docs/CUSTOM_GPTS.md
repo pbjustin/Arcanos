@@ -3,6 +3,22 @@
 ## Overview
 Arcanos routes Custom GPT requests through the `/gpt/:gptId` gateway. This gateway is the writing plane: it resolves a GPT ID to a backend module, forwards generative work to the matched module, and returns route metadata describing the matched module/action set. The routing table is built from definitions in the explicit module catalog (including their `gptIds`), with optional overrides via environment configuration. The canonical Custom GPT contract is path-based: call `/gpt/<gpt-id>` with either a prompt-first generative request or the typed GPT bridge actions `query` and `query_and_wait`. The fixed `/gpt/arcanos-gaming/canary` route is a narrow public-protocol exception that never enters the writing plane. Use direct control endpoints for job status/results, DAG traces, runtime diagnostics, and MCP tools. Legacy `get_status` and `get_result` aliases are reserved and rejected by `/gpt/:gptId` so control-plane reads do not enter the writing route. (`src/routes/gptRouter.ts`) (`src/platform/runtime/gptRouterConfig.ts`) (`src/services/moduleCatalog.ts`) (`src/services/moduleLoader.ts`) (`src/services/moduleRegistry.ts`)
 
+## Integration inventory
+
+| Integration | Custom GPT or Action surface | Plugin or MCP surface | Lifecycle evidence |
+| --- | --- | --- | --- |
+| ARCANOS / Core | Original private GPT uses [GPT Access Actions](gpt-access-gateway.md), including `createAiJob` and `getJobResult`. Direct module IDs are `arcanos-core`, `core`, and `arcanos-daemon`. | [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource) at `/chatgpt/core/mcp`. The portable Core package and the `ARCANOS Core Renewal Preview` host binding are described in the [Core migration record](chatgpt-migration/core/README.md). | Coexistence. Dated Work execution and isolated provider and renewal receipts cover specific versions and cases. Current Builder and installation parity, production enablement, and retirement approval remain unverified. |
+| Arcanos Gaming | [Dedicated Builder Action](ARCANOS_GAMING_CUSTOM_GPT.md) at `/gpt/arcanos-gaming` plus canary and scoped source operations. Repository profiles include hybrid-first, hybrid v2 and semantic-assistance instructions. | `/chatgpt/gaming/mcp`, with separate source-write authorization. The [Gaming integration inventory](../integrations/arcanos-gaming/README.md) links the private migration and preview records. | Private migration with legacy Actions retained. Historical production MCP calls cover bounded source workflows. ChatGPT rejected a catalog refresh and retained the prior definitions. Current Builder, connection and package parity require fresh evidence. |
+| ARCANOS TUTOR | Legacy Tutor writing at `/gpt/arcanos-tutor` or `/gpt/tutor`. Repository runtime prompts and action handling are separate from published Builder instructions. | [Tutor package](../integrations/arcanos-tutor/README.md) is skill-first with optional `arcanos_tutor` at `/chatgpt/mcp`. [Tutor pilot staging](../integrations/tutor-pilot/README.md) is the earlier packaging checkpoint. | Existing private package and dated installed teaching evidence. Backend acceptance and exact published Builder-to-installed parity remain separate, open criteria in the [Tutor handoff](chatgpt-migration/TUTOR_MIGRATION.md). |
+| Backstage Booker | [Builder Action](BACKSTAGE_BOOKER_CUSTOM_GPT.md) at `/gpt/backstage-booker` plus protected result, exact reads and separately approved canon writes. | [Private Booker resource](chatgpt-migration/booker/README.md) at `/chatgpt/booker/mcp`, with a repository skill and exact-universe tool scopes. | Existing Action contract and merged migration boundary. Isolated discovery and synthetic preview receipts are available. Current Builder and installed package parity, live positive tool execution and production activation remain unverified. |
+| GPT Access Actions and generic bridge | `/gpt-access/openapi.json` publishes credential-scoped writing, job and control surfaces. The [canonical route contract](../contracts/custom_gpt_route.openapi.v1.json) and [authenticated bridge contract](../openapi/custom-gpt-bridge.yaml) cover compatible callers. | The generic [operator MCP](ARCANOS_MCP_SERVER.md) and the separate [`arcanos_core.consult` stdio advisory bridge](security/arcanos-core-advisory-bridge.md) have independent credentials and execution boundaries. | Supported backend contracts. Installed Action selection and public Builder status depend on the caller. The operator transports are separate from ChatGPT plugin packages. |
+
+Other public GPT IDs in the [module catalog](../src/services/moduleCatalog.ts)
+are backend route bindings, including Audit, Build, Guide, Research, Sim,
+Tracker, Write and HRC. The tracked catalog does not establish a published
+Builder integration for each ID. See the [dated foundation inventory](chatgpt-migration/INVENTORY.md)
+for the original per-operation migration assessment.
+
 ## Why We Use Custom GPTs
 Custom GPTs let Arcanos ship specialized assistants (Backstage Booker, Arcanos Gaming, Tutor) that:
 - **Map cleanly to backend modules** so each assistant uses its own action surface (book events, run tutoring flows, etc.). The GPT router and service-level module registry enforce this boundary and keep action lists explicit per module. (`src/routes/gptRouter.ts`) (`src/services/moduleRegistry.ts`)
@@ -66,8 +82,8 @@ Rules:
 - Omit `action` by default so the backend can infer intent from the GPT/module binding.
 - Use `executionMode: "fast"` for small prompt-generation requests that should return inline without queueing.
 - Use `executionMode: "async"` or `executionMode: "orchestrated"` when the caller wants durable/orchestrated behavior even for prompt-generation text.
-- Use `action: "query"` with a non-empty `prompt` when the caller wants a durable writing job immediately and will poll later.
-- Use `action: "query_and_wait"` with a non-empty `prompt` when the caller wants the core GPT to complete synchronously through the lightweight direct action lane. The route returns a typed error if direct execution fails or times out; it does not synthesize bounded fallback content for latency guard events. Non-core GPT IDs keep the durable job plus bounded wait behavior.
+- Use `action: "query"` with a non-empty `prompt` for a durable generic writing job. Use a dedicated Action contract for Gaming and Booker. Gaming `query` enters the module directly and Booker uses its own action names and protected result path.
+- Use `action: "query_and_wait"` with a non-empty `prompt` for the direct Core action lane when eligible. It returns a typed error on direct failure or timeout. Job-backed execution uses a bounded wait. Gaming Builder uses the dedicated `queryArcanosGaming` operation and rejects operational `query_and_wait` prompts.
 - Body `action` is canonical. The router also accepts `?action=query_and_wait` and operation-style aliases such as `operationId: "requestQueryAndWait"` for generated GPT Action clients that separate operation metadata from body arguments.
 - Use `GET /jobs/:id`, `GET /jobs/:id/result`, or `POST /gpt-access/jobs/result` when you need to fetch canonical async GPT job state without creating new work. For a generic job read, retain `jobReadToken` from creation and send it only in the returned `jobReadTokenHeader` (`x-arcanos-job-read-token`).
 - Use direct control endpoints instead of `/gpt/:gptId` for runtime inspection, DAG tracing/execution, and MCP tool calls.
@@ -82,13 +98,18 @@ The machine-readable contract lives at [contracts/custom_gpt_route.openapi.v1.js
 For live integrations, prefer the backend-served contract URL instead of a manually copied local file:
 - `https://<your-backend>/contracts/custom_gpt_route.openapi.v1.json`
 
-The Arcanos Gaming builder uses the dedicated `1.5.0` fixed-path schema with eight Action operations and an opt-in `gaming-hybrid-v1` backend-first workflow; the five legacy operations retain their shapes:
+The repository's Arcanos Gaming Builder contract is the dedicated `1.5.0`
+fixed-path schema with eight Action operations. Its predecessor introduced
+eight Action operations and an opt-in `gaming-hybrid-v1` backend-first workflow.
+The current contract advertises `gaming-hybrid-v2` and retains explicit v1
+compatibility. Use the [Gaming Builder guide](ARCANOS_GAMING_CUSTOM_GPT.md) to
+select the profile supported by the deployed backend and configured Action:
 
 - `https://<your-backend>/contracts/arcanos_gaming.openapi.v1.json`
 - [ARCANOS_GAMING_CUSTOM_GPT.md](ARCANOS_GAMING_CUSTOM_GPT.md)
 
-The Backstage Booker builder uses the canonical `1.7.0` contract, served
-directly by its live no-store endpoint. It exposes one
+The repository's Backstage Booker Builder contract is `1.7.0`. The backend
+serves its canonical file from a no-store endpoint. It exposes one
 Builder-authenticated continuity-query/generation/simulation operation, one
 poll-only managed queued-result read, two protected non-consequential exact
 domain reads, and one consequential canon-write operation without exposing
@@ -139,7 +160,7 @@ Canonical response guidance:
 - Completed job-backed `query_and_wait`: `{ "ok": true, "action": "query_and_wait", "jobId": "job_123", "status": "completed", "jobReadToken": "v1.<job-specific-signature>", "jobReadTokenHeader": "x-arcanos-job-read-token", "result": "..." }`
 - Completed synchronous core `query_and_wait`: `{ "ok": true, "action": "query_and_wait", "status": "completed", "result": "..." }` (no job or read capability is created).
 - Status/result read: use the canonical direct job endpoints; `/gpt/:gptId` rejects `get_status` and `get_result`.
-- Generic status, result, and stream reads expose only `gpt` and `ask` jobs, require the matching token header, and are `no-store`. Missing or invalid capabilities are non-disclosing; they appear as not found.
+- Generic status, result, and stream reads expose eligible `gpt` and `ask` jobs, require the matching token header, and are `no-store`. Private Core, managed Booker, and Local Agent clients use their dedicated result contracts. Missing or invalid capabilities are non-disclosing and appear as not found.
 - Repository unavailable after job acceptance: HTTP `503` with `error.code: "ASYNC_GPT_JOBS_UNAVAILABLE"` and canonical `jobId`, `poll`, `stream`, `jobReadToken`, and `jobReadTokenHeader` recovery fields. Keep the job ID and token and retry polling; do not submit replacement work.
 - The authenticated `/api/bridge/gpt` surface reports queue-persistence outages as HTTP `503` with `status: "queue_error"`, `error.source: "queue"`, and the stable message `Durable GPT job persistence is unavailable.` A wait-phase failure includes the accepted job id and its read capability.
 - Job-backed creation requires a distinct valid `ARCANOS_JOB_READ_CAPABILITY_SECRET`. Missing or invalid current configuration fails before enqueueing with HTTP `503` and `JOB_READ_AUTH_UNAVAILABLE`. During rotation, new tokens use the current key while verification may also accept the distinct optional `ARCANOS_JOB_READ_CAPABILITY_PREVIOUS_SECRET`; remove the previous key after the retained-job window drains. Rotating without that overlap invalidates outstanding generic read tokens immediately.
@@ -468,6 +489,14 @@ success_response:
 
 **Protected Custom GPT workflow:** Import `/gpt-access/openapi.json`, keep Bearer authentication in the GPT Action configuration, call `createAiJob` with `gptId: "arcanos-core"` and the complete user request in `task`, then poll `getJobResult` with the returned `jobId`. Runtime, worker, queue, MCP, diagnostics, and job-result operations must use their dedicated `/gpt-access/*` operations, never `/gpt/<gpt-id>`.
 
+Use the same authorized GPT Access connection for continuation. This shared
+credential grants operator-level result reads for eligible gateway jobs.
+Legacy memory,
+productivity and operator writes keep their existing scope and confirmation
+rules. The private Core plugin has independent OAuth, job and session ownership
+and one-use note confirmation. See [Core MCP](ARCANOS_MCP_SERVER.md#private-core-resource)
+and [model selection](CONFIGURATION.md#trinity-and-clear-model-lanes).
+
 The direct `/gpt/<gpt-id>` `query` action remains the canonical writing-plane integration for module-bound and non-protected callers; it is not the main Custom GPT's protected backend job path.
 
 **Direct-answer output contract:** Trinity direct-answer mode returns a user-visible text string inside the route JSON envelope. Plain strings such as `OK` or `OBSERVABILITY_SMOKE_TEST_OK` are valid inner `result` values when the caller requested an exact literal, but callers should not expect the entire HTTP response body to be raw text. Exact-literal smoke prompts should use compact phrasing such as `Return exactly OBSERVABILITY_SMOKE_TEST_OK.` so the deterministic literal shortcut can bypass generative formatting while preserving the normal route envelope.
@@ -499,6 +528,12 @@ success_response:
 - `query`
 (`src/services/arcanos-tutor.ts`)
 
+Explicit Tutor HTTP `action: "query"` goes through the generic durable GPT job
+path. Follow the original job using its authorized result contract. The
+optional Tutor MCP tool is a synchronous prompt-only call with no job,
+conversation-memory or domain-selector interface. See the
+[Tutor handoff](chatgpt-migration/TUTOR_MIGRATION.md).
+
 **Spec sheet example:**
 ```yaml
 name: Arcanos Tutor
@@ -522,20 +557,3 @@ success_response:
 - **Failed async job inspection:** Query `/gpt-access/jobs/timeline` with the job id to inspect lifecycle events, and `/gpt-access/logs/query` for sanitized operational logs. `MODULE_ERROR` validation failures should expose safe fields such as validator name and issue codes, not prompts, completions, provider payloads, headers, or secrets.
 - **Fast path:** Confirm `executionMode: "fast"` for a prompt-generation request returns `200`, `routeDecision.path: "fast_path"`, `x-gpt-fast-path-queue-bypassed: true`, and `x-gpt-queue-bypassed: true`.
 - **Guardrail:** Confirm prompt-based and action-shaped job retrieval is rejected and callers are pointed at direct `/jobs/*` or protected GPT Access result operations.
-## ARCANOS TUTOR migration candidate
-
-Existing ARCANOS TUTOR Custom GPT remains operational until retirement.
-Existing Custom GPT Actions remain unchanged. The authenticated Tutor MCP
-connection has separate deployment, discovery and prior live-call evidence;
-that does not establish migrated skill or knowledge parity.
-
-The [standalone Tutor package](../integrations/arcanos-tutor/README.md) and
-[account-side migration handoff](chatgpt-migration/TUTOR_MIGRATION.md) track each
-gate separately. The latest published Builder export and actual migration
-artifacts are still missing. Do not perform the irreversible migration or call
-the replacement fully migrated until the stated reconciliation and parity gates
-pass. Gaming, Booker and Core remain outside this Tutor migration.
-
-The [four-GPT inventory](chatgpt-migration/INVENTORY.md) remains the dated
-foundation inventory. Current Tutor-only platform findings are in the
-[platform reconciliation](chatgpt-migration/TUTOR_PLATFORM_RECONCILIATION.md).

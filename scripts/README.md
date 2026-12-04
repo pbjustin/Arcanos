@@ -74,7 +74,8 @@ The live GPT job hardening validator requires both network flags and an explicit
 The native PR probe is credential-free and never reads target URLs, tokens, or
 fixture IDs from environment variables. Its dry run validates local HEAD, exact
 HTTPS PR origins, the canonical Arcanos `origin`, a fully clean tracked and
-untracked worktree, limits, and the fixed 137-request plan without network access.
+untracked worktree, limits, and the request plan derived from the current
+runner without network access. The dry-run report provides the request count.
 For an authorized live preview, append both `--execute --allow-network`. The
 runner performs sequential no-redirect requests with per-response, aggregate,
 request-count, and time limits; it sends no bearer, capability, confirmation,
@@ -97,18 +98,18 @@ and contract from the default-branch checkout even though the controller deploys
 the exact PR SHA. A separate credential-free job uses a clean PR-head checkout
 only as exact-SHA Git evidence. When a PR adds a selector, the trusted run cannot
 exercise that new selector until the verifier reaches the default branch. After
-the lifecycle reports the exact preview hosts, run the current 137-request probe
+the lifecycle reports the exact preview hosts, run the current native PR probe
 from a separate, clean checkout of the exact PR head to obtain explicit
 supplemental evidence for all PR-head selectors and worker denials. That run is
 credential-free and does not replace the lifecycle's Railway ownership,
 exact-deployment, or cleanup checks.
 
-The 69 checks retain the original 50 health/readiness and synthetic generic-job
-cases, add eleven server-owned Research web contract fixtures and four Backstage
+The original 69-case group includes 50 health/readiness and synthetic generic-job
+cases, eleven server-owned Research web contract fixtures, four Backstage
 storyline web requests (two `lifecycle-exact` requests plus
-`phase-one-universe-binding` and `payload-over`), add
-one sealed MCP body-cap web fixture, and prove the worker role denies all three
-contract paths. Each fixture request body
+`phase-one-universe-binding` and `payload-over`), and one sealed MCP body-cap
+web fixture. The other three check that the worker role denies those contract
+paths. Each fixture request body
 contains only
 `{ "fixture": "<sealed-name>" }`; no raw URL or credential is
 sent. For the Research fixtures, the contained application imports only the

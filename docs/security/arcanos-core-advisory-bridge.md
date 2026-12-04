@@ -4,6 +4,10 @@
 
 `arcanos_core.consult` is a standalone stdio MCP tool for bounded architecture and security review by the existing `arcanos-core` backend AI. It does not import or start the ARCANOS application server, broad MCP registry, workers, database clients, Redis clients, or a local OpenAI client.
 
+The server identifies itself as `arcanos-core-advisory` version `1.0.0`. It is
+an operator and CI entrypoint. Installed ChatGPT clients use the separate
+[private Core OAuth resource](../ARCANOS_MCP_SERVER.md#private-core-resource).
+
 The bridge is locally observational, but it is not a read-only remote operation: each new consultation creates a durable GPT Access job. The MCP tool therefore intentionally has no `readOnlyHint`. It is marked non-destructive and idempotent because equivalent requests use a versioned SHA-256 request fingerprint.
 
 ## Fixed boundary
@@ -13,9 +17,18 @@ The bridge is locally observational, but it is not a read-only remote operation:
 - Result operation: `POST /gpt-access/jobs/result`
 - Transport: an exact configured HTTPS origin; redirects are rejected
 - Authentication: bearer credential supplied only through the bridge process environment
-- Tool input: `task`, optional `context`, and optional bounded `maxOutputTokens`
+- Tool input includes a required trimmed `task` (1–8,000 UTF-16 code units),
+  optional trimmed `context` (up to 12,000), and optional integer
+  `maxOutputTokens` (1–4,096, default 2,048). The object rejects unknown fields.
 
 The caller cannot provide a host, endpoint, token, headers, GPT identity, transport, or proxy. The bridge rejects credential-shaped prompt content before network access. It accepts only JSON responses, streams them through a byte cap, applies request timeouts and bounded polling, and returns fixed public errors without remote exception details.
+
+The backend accepts asynchronous work and the bridge polls the exact returned
+job internally. A completed MCP response returns `ok: true`, `gptId`, `jobId`,
+an optional safe `traceId`, and the sanitized `result`. A failed, expired, or
+missing job or an exhausted polling budget returns an MCP error with
+`ok: false` and a bounded `error` containing `code` and `message`. The tool
+returns these objects as structured content and JSON text.
 
 ## Configuration and startup
 

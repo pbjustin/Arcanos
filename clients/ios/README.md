@@ -51,9 +51,9 @@ interaction; device unlock alone does not approve an action.
 Developing on Windows without a Mac is supported by the prepared
 [cloud build and TestFlight runbook](PHASE3C_CLOUD_RUNBOOK.md). GitHub macOS
 compilation, Simulator execution, protected signing, authorized upload and
-physical observations remain separate milestones. The workflows must be
-published through an authorized repository change before they can test this
-revision; local preparation is not cloud or device execution.
+physical observations remain separate milestones. The cloud workflows are on
+`main`. Match each run's checkout SHA to the revision under review and use the
+run's own evidence to establish what executed.
 
 Phase 3C uses the same `ArcanosVoice` target and shipping session, recovery and
 App Intent paths. Select the `ArcanosVoice-HardwareValidation` scheme only for

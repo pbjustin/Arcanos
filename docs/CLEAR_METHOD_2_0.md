@@ -93,10 +93,15 @@ grant execution authority. A score or plan approval alone does not bypass the
 
 ## How CLEAR is used in the Trinity pipeline
 
-The Trinity pipeline itself does not call the CLEAR 2.0 scorer directly. Trinity focuses on three-stage AI processing, audit-safe constraints, and telemetry. CLEAR is integrated at the **workflow boundary** where Trinity-produced intent can become ActionPlans and then be policy-gated by CLEAR 2.0 routes/stores. (`src/core/logic/trinity.ts`) (`src/routes/plans.ts`)
+Trinity can run a separate model-based CLEAR review of the structured reasoning
+ledger before reflection and final synthesis. A low routine score can escalate
+one complex run to critical within its time budget. This review has no
+ActionPlan decision or execution authority. ActionPlan routes apply the
+deterministic CLEAR 2.0 scorer at their own workflow boundary.
+[Trinity stages](TRINITY_PIPELINE.md#tiering-and-guardrails)
 
 Operationally, this separation provides:
-- **Reasoning and synthesis in Trinity** (intake → GPT reasoning → finalization).
+- **Reasoning and synthesis in Trinity** (intake → structured reasoning → applicable CLEAR and reflection → authority synthesis).
 - **Execution-governance in CLEAR** (score, threshold decision, approval/block enforcement).
 - **Audit traceability in reinforcement endpoints** (`/audit`) for post-execution feedback loops. (`src/core/logic/trinity.ts`) (`src/routes/reinforcement.ts`)
 

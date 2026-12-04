@@ -6,8 +6,8 @@
 ## Overview
 Arcanos is a TypeScript/Express backend for module-bound AI requests, durable
 jobs, and protected control-plane capabilities. Its product modules include
-Gaming guidance and Backstage Booker continuity/generation. An optional Python
-daemon provides a local client.
+Core, Gaming, Tutor, and Backstage Booker. An optional Python daemon provides
+a local client.
 
 Key characteristics:
 - **Responses-first OpenAI integration** (tool calling + continuation via `previous_response_id`)
@@ -115,18 +115,26 @@ the dedicated worker, offline documentation checks, and troubleshooting.
 - [Railway deployment](docs/RAILWAY_DEPLOYMENT.md)
 - [CI/CD](docs/CI_CD.md)
 
-## Custom GPT + GPT ID API Bridge
-Custom GPT Actions should call the HTTP bridge, not Railway CLI. The runtime path is:
-`Custom GPT Action -> POST /api/bridge/gpt -> direct or queued GPT execution -> capability-bound /jobs/* async polling`.
+## Custom GPTs and ChatGPT plugins
 
-`POST /gpt/:gptId` remains the writing plane for module-bound generative work. Job-result lookups, runtime diagnostics, queue inspection, worker status, and MCP diagnostics must use direct control endpoints or `/gpt-access/*`, not prompt-shaped requests through `/gpt/:gptId`.
+Use the [integration inventory](docs/CUSTOM_GPTS.md) to find each Custom GPT or
+plugin's backend entry point. The original ARCANOS Custom GPT uses GPT Access
+Actions. The optional private Core plugin uses its own OAuth MCP resource and
+principal-bound job continuation. See the [Core migration record](docs/chatgpt-migration/core/README.md)
+for available acceptance evidence, rollout gates, and retirement criteria.
+
+`POST /gpt/:gptId` serves module-bound generation. Use the authenticated control
+endpoints for job results, runtime diagnostics, queue inspection, and worker
+status. The private Core resource provides its dedicated continuation and
+aggregate diagnostic tools. [MCP contracts](docs/ARCANOS_MCP_SERVER.md)
 
 See [GPT Access](docs/gpt-access-gateway.md) for protected gateway auth/scopes,
 natural-language dispatch, fallback semantics, and safety notes. The bridge is
 documented in [API](docs/API.md) and
 [its OpenAPI contract](openapi/custom-gpt-bridge.yaml).
 
-The bridge authenticates with `OPENAI_ACTION_SHARED_SECRET` and needs a distinct
+The shared compatibility bridge at `POST /api/bridge/gpt` authenticates with
+`OPENAI_ACTION_SHARED_SECRET` and needs a distinct
 server-side `ARCANOS_JOB_READ_CAPABILITY_SECRET` for job-backed responses.
 The response returns a job-specific token for exactly one
 `x-arcanos-job-read-token` header on `/jobs/*` reads. Keep signing keys
@@ -155,6 +163,12 @@ backend adapter is `src/core/adapters/openai.adapter.ts`. Request construction
 and execution are staged under `src/services/openai/`. The
 [OpenAI guide](docs/OPENAI_RESPONSES_TOOLS.md) maps the worker and Python
 boundaries, model precedence, parsing, tool continuation, and retention.
+
+For generation, see the [Trinity pipeline](docs/TRINITY_PIPELINE.md) and
+[model lane configuration](docs/CONFIGURATION.md#trinity-and-clear-model-lanes).
+They cover original-request preservation in private Core, the GPT-6.1 Sol
+authority migration, opt-in GPT-6.2 Sol reasoning, and the final provider
+output allowance for explained queued Core jobs.
 
 ## Health endpoints
 - Public health: `GET /healthz` and `GET /health` use the same handler in the

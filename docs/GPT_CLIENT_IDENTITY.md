@@ -9,7 +9,7 @@ backend contract; it is not a public client-discovery API.
 | Term | Meaning | Current authority |
 | --- | --- | --- |
 | Authenticated client | The ARCANOS registration whose configured authentication method succeeded. | Server-owned registry plus the existing purpose-bound authenticator. |
-| Authenticated user | An optional future OAuth subject, OAuth client ID, and bounded scopes. | A future trusted OAuth verifier; no such verifier exists in this release. |
+| Authenticated user | A verified OAuth subject, configured OAuth client ID and bounded scopes for an OAuth registration. | The dedicated Booker MCP verifier and request adapter establish this evidence for the plugin identity. |
 | Registered model profile | Optional configuration metadata bound to a client registration, such as `pro`, `thinking`, or `instant`. | Server-owned registration only. It does not identify an actual runtime model. |
 | Caller runtime model | The model that ChatGPT actually used to invoke the Action. | Unknown unless OpenAI supplies a documented integrity-protected attestation. |
 | Provider model | A model that ARCANOS itself calls while executing the request. | ARCANOS provider execution metadata. It is not caller identity. |
@@ -111,9 +111,13 @@ encrypted creative input rather than being hidden inside the prompt.
 
 The snapshot excludes bearer material, credential fingerprints, owner actor
 keys, prompt or Notion content, generated output, and provider-model metadata.
-OAuth provenance can later include only the verified subject, configured OAuth
-client ID, and bounded scopes; access tokens and refresh tokens remain
-excluded.
+Booker MCP queues work under the separate OAuth registration
+`backstage-booker-plugin` and records `authenticatedUser` with the verified
+subject, configured OAuth client ID and bounded scopes. Access and refresh
+tokens remain excluded. The actor and exact universe are authorized separately
+from this descriptive provenance. See the
+[request adapter](../src/chatgpt/bookerRequestAuth.ts) and
+[Booker real-chain regression](../tests/chatgpt-booker.real-chain.test.ts).
 
 Public or otherwise unauthenticated Backstage jobs do not receive a registered
 client snapshot, even if their request JSON claims a known `clientId`.
@@ -165,7 +169,7 @@ or authenticator, PostgreSQL, a queue, an active worker, a provider, Notion, or
 any protected effect. Focused assembled-route tests remain authoritative for
 the production middleware and queue-submission composition.
 
-## OAuth readiness and deferral
+## OAuth and Action boundaries
 
 OpenAI's current [GPT Action authentication
 documentation](https://developers.openai.com/api/docs/actions/authentication)
@@ -175,14 +179,13 @@ token endpoints and sends it in `Authorization`. OpenAI's [production
 notes](https://developers.openai.com/api/docs/actions/production) also state
 that custom headers are not supported.
 
-The repository has no reusable OAuth/OIDC authorization server, production
-user-authentication middleware, consent flow, authorization-code store,
-refresh-token lifecycle, or client registration store. Building those systems
-would not be a narrow extension, so full OAuth is deferred.
+The dedicated [Booker MCP resource](chatgpt-migration/booker/README.md)
+validates resource-bound access tokens issued by its configured external
+provider. The provider and ChatGPT handle sign-in, consent and token renewal.
+The existing Builder Action remains a managed API-key client.
 
-The registry is nevertheless OAuth-ready through a discriminated
-authentication type. A future OAuth registration binds one configured OAuth
-client ID. Only a trusted OAuth verifier may supply the optional user identity:
+An OAuth registry definition binds one configured OAuth client ID. The internal
+adapter supplies the following identity only from verified authorization:
 
 ```json
 {
@@ -194,14 +197,12 @@ client ID. Only a trusted OAuth verifier may supply the optional user identity:
 
 Managed API-key evidence cannot resolve an OAuth registration, OAuth evidence
 cannot resolve a managed API-key registration, and a mismatched OAuth client
-ID fails closed. The current change does not add authorization or token
-endpoints, login or consent UI, refresh-token storage, sessions, new secrets,
-or new credential configuration.
+ID fails closed. The fixed Booker adapter binds the verified identity to the
+specific request, action and universe before it enters the shared route.
 
-OAuth would authenticate the user/account represented by ARCANOS's trusted
-issuer or identity provider. It still would not attest which ChatGPT runtime
-model invoked the Action. OpenAI currently documents no signed or otherwise
-integrity-protected Action request claim for that model identity.
+OAuth authenticates the user represented by the trusted issuer. The runtime
+model field remains `null` because the signed access token provides account
+and client authorization without runtime model attestation.
 
 ## Compatibility and operating boundaries
 

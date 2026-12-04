@@ -58,8 +58,11 @@ resolved redacted command without running Railway.
 Tokens must stay in local environment variables and must never be copied into
 prompts, examples, reports, or tickets. `RAILWAY_TOKEN`,
 `RAILWAY_API_TOKEN`, `OPENAI_API_KEY`, `DATABASE_URL`, bearer tokens, cookies,
-and credential-bearing URLs are redacted. Use Railway CLI scoping flags such as
-`--service`, `--environment`, and `--json` where supported.
+and credential-bearing URLs are redacted using known values and patterns.
+`railway.variables.list` can read variable values. Its output is still
+sensitive because redaction does not restrict the result to approved fields.
+Keep the output in the approved local operator context. Use Railway CLI scoping
+flags such as `--service`, `--environment`, and `--json` where supported.
 
 Safe logs dry-run:
 

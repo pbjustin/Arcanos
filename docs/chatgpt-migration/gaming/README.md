@@ -1,5 +1,11 @@
 # Gaming migration checkpoint
 
+The September 2026 checkpoint below preserves its original review and rollout
+observations. [PR #1514](https://github.com/pbjustin/Arcanos/pull/1514) subsequently
+merged on October 2, 2026. For the current source contract, later installed-client
+receipt and catalog refresh limitations, see the
+[Gaming integration guide](../../../integrations/arcanos-gaming/README.md).
+
 Arcanos Gaming is a private, single-owner migration. The initial fetched main
 baseline was `8f31f3eb5c95af1919e5a36e780cfb75e011a7a9`, including PR #1509.
 The migration branch is `codex/arcanos-gaming-plugin-migration`.
