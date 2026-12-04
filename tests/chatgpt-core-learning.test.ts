@@ -8,6 +8,7 @@ const profile = 'arcanos-behavior/v1';
 
 let signal: AbortSignal | undefined;
 let config: GenerativeModelRoleConfig;
+let reinforcementMode: string;
 
 const query = jest.fn<(sql: string) => Promise<{ rows: Record<string, unknown>[] }>>();
 const transaction = jest.fn(async (read: (client: { query: typeof query }) => Promise<unknown>) => read({ query }));
@@ -19,7 +20,10 @@ jest.unstable_mockModule('@platform/runtime/unifiedConfig.js', () => ({
   getStableWorkerRuntimeMode: () => ({ processKind: 'web', railwayServiceName: PRIVATE_VALUE }),
 }));
 jest.unstable_mockModule('@services/contextualReinforcement.js', () => ({
-  getReinforcementHealth: () => ({ mode: 'reinforcement', storedContexts: 17, audits: 4, summary: PRIVATE_VALUE }),
+  getReinforcementHealth: () => ({
+    status: reinforcementMode === 'reinforcement' ? 'ok' : 'disabled',
+    mode: reinforcementMode, storedContexts: 17, audits: 4, summary: PRIVATE_VALUE,
+  }),
 }));
 jest.unstable_mockModule('@services/judgedResponseFeedback.js', () => ({
   getJudgedFeedbackRuntimeTelemetry: () => ({ attempts: 6, persistedWrites: 99, rawFeedback: PRIVATE_VALUE }),
@@ -44,6 +48,7 @@ function memoryEntry(key: string, moduleId: string): MemoryEntry {
 
 beforeEach(() => {
   signal = undefined;
+  reinforcementMode = 'reinforcement';
   memoryState.loaded = false;
   memoryState.index = [];
   config = {
@@ -112,6 +117,16 @@ describe('Core learning observations', () => {
     expect(query).toHaveBeenNthCalledWith(3, expect.stringContaining('count(*) FROM gptoss_training_candidates'));
     expect(query).toHaveBeenNthCalledWith(3, expect.stringContaining('count(*) FROM gptoss_approved_training_examples'));
     expect(memoryState.index.every(({ accessCount }) => accessCount === 0)).toBe(true);
+  });
+
+  it.each(['off', 'OFF', 'REINFORCEMENT', 'disabled'])('reports the effective off mode for %s', async (mode) => {
+    reinforcementMode = mode;
+    query.mockResolvedValue({ rows: [] });
+
+    const learning = await inspectChatGptCoreLearning();
+
+    expect(learning.reinforcement.mode).toBe('off');
+    expect(isCoreMcpOutput('inspectCoreDiagnostics', { ok: true, area: 'learning', learning })).toBe(true);
   });
 
   it('distinguishes a measured zero from inaccessible stores and an unloaded memory index', async () => {

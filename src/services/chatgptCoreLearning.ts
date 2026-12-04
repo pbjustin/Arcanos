@@ -46,12 +46,12 @@ export async function inspectChatGptCoreLearning() {
     return null;
   });
   signal?.throwIfAborted();
-  const { mode, storedContexts, audits } = getReinforcementHealth();
+  const { status, storedContexts, audits } = getReinforcementHealth();
   const { attempts } = getJudgedFeedbackRuntimeTelemetry();
   return {
     reinforcement: {
       source: 'current_process',
-      mode,
+      mode: status === 'ok' ? 'reinforcement' : 'off',
       retainedContexts: storedContexts,
       retainedAudits: audits,
       judgedAttempts: attempts,
