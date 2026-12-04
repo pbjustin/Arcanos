@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import { readFileSync } from 'node:fs';
 import { startGenerativeModelPolicyProvider } from './fixtures/generative-model-policy-provider.js';
 import type { RedisLifecycleClient } from '../src/platform/runtime/redisLifecycle.js';
-import { CORE_GPT_JOB_PATH } from '../src/shared/chatgpt/coreJob.js';
+import { CORE_GPT_ID, CORE_GPT_JOB_PATH, CORE_GPT_JOB_REASON } from '../src/shared/chatgpt/coreJob.js';
 import {
   BACKSTAGE_HEAVY_OPENAI_FIXTURE_MODEL_ID, SELF_HEAL_PREVIEW_OPENAI_FIXTURE_SDK_KEY,
   startSelfHealPreviewOpenAIFixture,
@@ -18,6 +18,11 @@ const authorityEnvironmentNames = [
 ];
 const simplePrompt = 'Assess the supplied launch outline and its stated limitations.';
 const complexPrompt = 'Explain the architecture of the supplied launch outline.';
+const solReasoningCases = [
+  ['simple', simplePrompt, 'low', 1_000],
+  ['complex', 'Assess the race condition when two workers claim the same job.', 'medium', 4_096],
+  ['critical', 'Assess the supplied architecture and security constraints. '.repeat(10), 'high', 4_096]
+] as const;
 const answer = 'The supplied outline describes a staged release.';
 const reasoningDraft = 'Synthetic internal reasoning draft.';
 const scores = { clarity: 5, leverage: 5, efficiency: 5, alignment: 5, resilience: 5, overall: 5 };
@@ -318,6 +323,38 @@ async function runCore(
     )
   );
   return { result, usage };
+}
+
+function runQueuedCore(prompt: string, {
+  answerMode = 'explained', maxTotalTokens, maxOutputTokens, maxWords,
+}: {
+  answerMode?: 'direct' | 'explained';
+  maxTotalTokens?: number;
+  maxOutputTokens?: number;
+  maxWords?: number;
+} = {}) {
+  const context = execution.createAiExecutionContext({
+    sourceType: 'job',
+    sourceName: 'gpt',
+    budget: { maxCalls: 24, maxTotalTokens },
+  });
+  return execution.runWithAiExecutionContext(context, () => core.runArcanosCoreQuery({
+    client: adapter.getOpenAIAdapter().getClient(),
+    gptId: CORE_GPT_ID,
+    moduleId: 'ARCANOS:CORE',
+    requestedAction: 'query',
+    prompt,
+    sourceEndpoint: CORE_GPT_JOB_PATH,
+    maxOutputTokens,
+    executionModeOverride: 'background',
+    executionModeReason: CORE_GPT_JOB_REASON,
+    allowTimeoutFallback: false,
+    runOptions: {
+      answerMode, maxWords, queuedCoreFinalOutputCapacity: true,
+      preserveOriginalRequestContext: true, disableMemoryAccess: true,
+      disableOptionalSideEffects: true, redactAuditContent: true,
+    },
+  }));
 }
 
 function privilegedProviderText(body: Record<string, unknown>): string {
@@ -744,11 +781,7 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
     expect(summary?.operationCounts.responses_create).toBe(1);
   });
 
-  it.each([
-    ['simple', simplePrompt, 'low'],
-    ['complex', 'Assess the race condition when two workers claim the same job.', 'medium'],
-    ['critical', 'Assess the supplied architecture and security constraints. '.repeat(10), 'high']
-  ] as const)('sends the GPT-6.2 %s effort through the installed SDK', async (tier, prompt, effort) => {
+  it.each(solReasoningCases)('sends the GPT-6.2 %s effort through the ordinary writing facade', async (tier, prompt, effort) => {
     enableMigration();
     process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
     enqueuePipeline(tier);
@@ -767,6 +800,7 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
       expect(requests[1].body).not.toHaveProperty(field);
     }
     expectProfile(requests.at(-1)!);
+    expect(requests.at(-1)!.body.max_output_tokens).toBe(1_000);
     expect(result).toMatchObject({
       activeModel: 'gpt-6.1-sol', fallbackFlag: false, tierInfo: { tier, reasoningEffort: effort },
     });
@@ -774,17 +808,100 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
     expect(summary?.operationCounts.responses_create).toBe(expectedModels.length);
   });
 
-  it('retains a single CLEAR escalation hop and profiles the migrated final authority', async () => {
-    enableMigration();
+  it.each(solReasoningCases)('sends the queued Core %s explained final capacity through the installed SDK', async (
+    tier, prompt, effort, finalCapacity,
+  ) => {
+    enableMigration('worker');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    enqueuePipeline(tier);
+
+    const result = await runQueuedCore(prompt);
+    const requests = responseRequests();
+    const expectedModels = ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna'];
+    if (tier === 'critical') expectedModels.push('gpt-6.1-sol'); // Reflection.
+    expectedModels.push('gpt-6.1-sol');
+    expect(requests.map(request => request.model)).toEqual(expectedModels);
+    expect(requests[1].body).toMatchObject({
+      text: { format: { type: 'json_schema', strict: true } },
+      reasoning: { effort }, max_output_tokens: 8_000, service_tier: 'default',
+    });
+    const authority = requests.at(-1)!;
+    expectProfile(authority, 'worker');
+    expect(authority.body).toMatchObject({
+      reasoning: { effort: 'low' }, max_output_tokens: finalCapacity,
+    });
+    expect(result).toMatchObject({
+      activeModel: 'gpt-6.1-sol', fallbackFlag: false, clearAudit: scores,
+      tierInfo: { tier, reasoningEffort: effort }, outputControls: { answerMode: 'explained' },
+    });
+    expect(result.result).toContain(answer);
+    expect(result.result).not.toContain(reasoningDraft);
+  });
+
+  it('keeps the queued Core direct answer on its existing single-call capacity', async () => {
+    enableMigration('worker');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    fixture.enqueue({ kind: 'completion', text: answer });
+
+    const result = await runQueuedCore(complexPrompt, { answerMode: 'direct' });
+    const requests = responseRequests();
+    expect(requests.map(request => request.model)).toEqual(['gpt-6.1-sol']);
+    expectProfile(requests[0], 'worker');
+    expect(requests[0].body.max_output_tokens).toBe(1_000);
+    expect(result.routingStages).toContain('ARCANOS-DIRECT-ANSWER');
+    expect(result.result).toContain(answer);
+  });
+
+  it('keeps user-visible limits separate from the queued Core final provider capacity', async () => {
+    enableMigration('worker');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    enqueuePipeline('complex', scores, false);
+    fixture.enqueue({ kind: 'completion', text: `${answer} The supplied outline also sets out the launch sequence.` });
+
+    const result = await runQueuedCore(complexPrompt, { maxWords: 7, maxOutputTokens: 64 });
+    expect(responseRequests().at(-1)!.body.max_output_tokens).toBe(4_096);
+    expect(result).toMatchObject({ outputControls: { maxWords: 7 }, meta: { outputLimit: 64 } });
+    expect(result.result).toBe(answer);
+  });
+
+  it('withholds incomplete queued Core final output without retrying or substituting the authority', async () => {
+    enableMigration('worker');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    enqueuePipeline('complex', scores, false);
+    fixture.enqueue({ kind: 'completion', status: 'incomplete', text: answer });
+
+    await expect(runQueuedCore(complexPrompt)).rejects.toMatchObject({
+      code: 'OPENAI_COMPLETION_INCOMPLETE', incompleteReason: 'max_output_tokens',
+    });
+    const requests = responseRequests();
+    expect(requests.map(request => request.model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna', 'gpt-6.1-sol']);
+    expect(requests[3].body.max_output_tokens).toBe(4_096);
+  });
+
+  it('denies queued Core final transport when the existing job token budget is exhausted', async () => {
+    enableMigration('worker');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    enqueuePipeline('complex', scores, false);
+    const maxTotalTokens = stageUsage.slice(0, 3).reduce(
+      (total, stage) => total + stage.inputTokens + stage.outputTokens, 0,
+    );
+
+    await expect(runQueuedCore(complexPrompt, { maxTotalTokens })).rejects.toThrow(/AI total-token budget exceeded/u);
+    expect(responseRequests().map(request => request.model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna']);
+  });
+
+  it('retains a single CLEAR escalation hop and profiles the widened queued Core final authority', async () => {
+    enableMigration('worker');
     enqueuePipeline('complex', { clarity: 0, leverage: 0, efficiency: 0, alignment: 0, resilience: 0, overall: 0 }, false);
     enqueuePipeline('critical');
-    const { result } = await run(complexPrompt);
+    const result = await runQueuedCore(complexPrompt);
     const requests = responseRequests();
     expect(requests.map(request => request.model)).toEqual([
       'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna',
       'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-sol'
     ]);
-    expectProfile(requests[7]);
+    expectProfile(requests[7], 'worker');
+    expect(requests[7].body.max_output_tokens).toBe(4_096);
     expect(result.tierInfo).toMatchObject({ tier: 'critical', escalated: true, escalationReason: 'low_clear_score' });
     expect(result.activeModel).toBe('gpt-6.1-sol');
     expect(result.fallbackFlag).toBe(false);

@@ -160,7 +160,8 @@ describe('private Core canonical execution', () => {
     expect(runArcanosCoreQuery).toHaveBeenCalledWith(expect.objectContaining({
       gptId: 'arcanos-core', requestedAction: 'query', allowTimeoutFallback: false,
       runOptions: expect.objectContaining({
-        answerMode: 'explained', preserveOriginalRequestContext: true, disableMemoryAccess: true, redactAuditContent: true
+        answerMode: 'explained', queuedCoreFinalOutputCapacity: true,
+        preserveOriginalRequestContext: true, disableMemoryAccess: true, redactAuditContent: true
       }),
     }));
     await expect(executeCoreMcp(owner, 'coreAsk', { ...args, prompt: 'Different prompt.' }))
