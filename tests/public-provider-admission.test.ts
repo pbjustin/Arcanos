@@ -291,6 +291,8 @@ describe('public provider admission policy', () => {
       { body: { action: 'get_status' } },
       { body: { action: 'system_state' } },
       { body: { prompt: 'Pull result for job job-123.' } },
+      { body: { prompt: 'Can you check whether job a2548326-e697-4185-b369-071143d8104c has a result?' } },
+      { body: { prompt: 'Please use GET /jobs/a2548326-e697-4185-b369-071143d8104c/result to get the answer.' } },
     ];
 
     for (const candidate of candidates) {

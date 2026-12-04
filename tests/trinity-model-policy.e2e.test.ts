@@ -857,6 +857,9 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
   it.each([
     'Look up job ID a2548326-e697-4185-b369-071143d8104c and return its result.',
     'I have an unrelated explanation request. Then, check status for job a2548326-e697-4185-b369-071143d8104c.',
+    'Can you check whether job a2548326-e697-4185-b369-071143d8104c has a result?',
+    'Please use GET /jobs/a2548326-e697-4185-b369-071143d8104c/result to get the answer.',
+    'Explain the workflow, then look up job ID a2548326-e697-4185-b369-071143d8104c and return its result.',
   ])('keeps job retrieval out of queued Core writing and provider transport (%s)', async (prompt) => {
     await expect(runQueuedCore(prompt))
       .rejects.toMatchObject({ code: 'TRINITY_CONTROL_LEAK' });

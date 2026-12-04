@@ -5,9 +5,23 @@ const OUTCOME = String.raw`(?:answer|completion|output|progress|response|result|
 const JOB = String.raw`(?:(?:the|my|this|that)\s+)?(?:(?:current|last|latest|previous)\s+)?job\b(?!-)`;
 const JOB_ROUTE_LOOKUP_RE = new RegExp(
   String.raw`${LOOKUP_REQUEST}(?:(?:${LOOKUP_VERB}|call|${LOOKUP_QUESTION})\s+(?:the\s+)?` +
-    String.raw`(?:(?<outcome>${OUTCOME})\s+(?:at|for|from)\s+)?)?` +
+    String.raw`(?:(?<outcome>${OUTCOME})\s+(?:at|for|from)\s+)?|(?<useGet>use)\s+(?=[\x60"'<]?GET\s))?` +
     String.raw`[\x60"'<]?(?:GET\s+[\x60"'<]?)?(?:https?://[^/\s]+)?/jobs/(?<jobId>[^/\s?#\x60"'<>]+)` +
-    String.raw`(?:/(?<routeKind>result|stream)\b)?/?(?=$|[\s?#\x60"'<>),])`,
+    String.raw`(?:/(?<routeKind>result|stream)\b)?/?(?:[?#][^\s\x60"'<>),]*)?(?=$|[\s\x60"'<>),])`,
+  'i'
+);
+const USE_GET_PURPOSE_RE = new RegExp(
+  String.raw`^[\x60"'>]?\s*(?:please|to\s+${LOOKUP_VERB}\s+(?:(?:the|its)\s+)?(?<outcome>${OUTCOME})(?:\s+please)?)?\s*$`,
+  'i'
+);
+const CONDITIONAL_LOOKUP_RE = new RegExp(
+  String.raw`${LOOKUP_REQUEST}(?:check|inspect)\s+(?:if|whether)\s+${JOB}(?<target>.*)$`,
+  'i'
+);
+const JOB_CONDITION_RE = new RegExp(
+  String.raw`^[\x60"'’>)]?\s+(?:has\s+(?:(?:an?|the|its)\s+)?(?<outcome>${OUTCOME})|` +
+    String.raw`(?:has|is)\s+(?:not\s+)?(?:cancelled|canceled|completed?|done|expired|failed|finished|pending|queued|running|succeeded))` +
+    String.raw`(?:\s+(?:yet|now|please))?\s*$`,
   'i'
 );
 const OUTCOME_FIRST_LOOKUP_RE = new RegExp(
@@ -28,7 +42,15 @@ const OUTCOME_AFTER_ID = new RegExp(
 );
 // Matches the identifier shape admitted by the canonical /jobs/:id routes.
 const JOB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JOB_NUMBER_RE = /^job-\d+$/i;
 const JOB_RESULT_CUE_RE = /^(?:answer|completion|output|response|result)$/i;
+const CLAUSE_BREAK = String.raw`[.!?;](?=\s|$)\s*|\r?\n\s*`;
+const CLAUSE_BREAK_RE = new RegExp(CLAUSE_BREAK);
+const CONTINUATION_TOKEN_RE = new RegExp(
+  String.raw`\\.|(?<quote>\x60+|"|“|”|‘|’(?!\w)|(?<!\w)'|'(?!\w))|(?<break>${CLAUSE_BREAK})|` +
+    String.raw`(?<continuation>,[ \t]*(?=then[,\s]))`,
+  'gi'
+);
 
 export type NaturalLanguageJobLookupIntent =
   | {
@@ -54,13 +76,36 @@ function normalizeLookupJobId(rawJobId: string | undefined): string | null {
 }
 
 function parseLookupClause(clause: string): NaturalLanguageJobLookupIntent | null {
-  const route = clause.match(JOB_ROUTE_LOOKUP_RE)?.groups;
-  if (route) {
+  const routeMatch = clause.match(JOB_ROUTE_LOOKUP_RE);
+  const route = routeMatch?.groups;
+  if (routeMatch && route) {
+    const purpose = route.useGet ? clause.slice(routeMatch[0].length).match(USE_GET_PURPOSE_RE) : null;
+    if (route.useGet && !purpose) {
+      return null;
+    }
     const jobId = normalizeLookupJobId(route.jobId);
-    const kind = resolveLookupKind(route.routeKind ?? route.outcome);
+    const kind = resolveLookupKind(route.routeKind ?? route.outcome ?? purpose?.groups?.outcome);
     return jobId
       ? { ok: true, kind, jobId, source: 'jobs_route' }
       : { ok: false, kind, error: 'missing_job_id', source: 'jobs_route' };
+  }
+
+  const conditional = clause.match(CONDITIONAL_LOOKUP_RE)?.groups;
+  if (conditional) {
+    const reference = conditional.target.match(JOB_REFERENCE_RE);
+    const rawJobId = reference?.groups?.jobId;
+    const jobId = normalizeLookupJobId(rawJobId);
+    const predicate = conditional.target.slice(reference?.[0].length ?? 0).match(JOB_CONDITION_RE);
+    if (!predicate) {
+      return null;
+    }
+    const kind = resolveLookupKind(predicate.groups?.outcome);
+    if (jobId) {
+      return { ok: true, kind, jobId, source: 'natural_language' };
+    }
+    return reference?.groups?.label || JOB_NUMBER_RE.test(rawJobId ?? '')
+      ? { ok: false, kind, error: 'missing_job_id', source: 'natural_language' }
+      : null;
   }
 
   const request = clause.match(OUTCOME_FIRST_LOOKUP_RE)?.groups ?? clause.match(JOB_FIRST_LOOKUP_RE)?.groups;
@@ -85,7 +130,8 @@ function parseLookupClause(clause: string): NaturalLanguageJobLookupIntent | nul
   // words after "job" may be part of a noun phrase and are never coordinates.
   const hasMissingIdentifier = !request.target.trim() || Boolean(!rawJobId && suffixOutcome)
     || /^\s+please\s*$/i.test(request.target);
-  const hasExplicitIdentifier = reference?.groups?.label && (suffixOutcome || /^\s*(?:please\s*)?$/i.test(suffix));
+  const hasExplicitIdentifier = (reference?.groups?.label || JOB_NUMBER_RE.test(rawJobId ?? ''))
+    && (suffixOutcome || /^[\x60"'’>)]?\s*(?:please\s*)?$/i.test(suffix));
   if (expectsIdentifier && (hasExplicitIdentifier || hasMissingIdentifier)) {
     return { ok: false, kind, error: 'missing_job_id', source: 'natural_language' };
   }
@@ -100,11 +146,39 @@ export function parseNaturalLanguageJobLookup(promptText: string | null): Natura
   }
 
   // Match a request against its own words, never across sentences or lines.
-  for (const clause of normalizedPrompt.split(/[.!?;](?=\s|$)\s*|\r?\n\s*/)) {
+  for (const clause of normalizedPrompt.split(CLAUSE_BREAK_RE)) {
     const lookup = parseLookupClause(clause);
     if (lookup) {
       return lookup;
     }
   }
-  return null;
+
+  // A comma-then continuation adds a control request only with a concrete ID.
+  // Track quoted spans without rescanning the remainder for a closing quote.
+  let continuationStart: number | undefined;
+  let closingQuote: string | undefined;
+  for (const token of normalizedPrompt.matchAll(CONTINUATION_TOKEN_RE)) {
+    const quote = token.groups?.quote;
+    if (quote) {
+      if (closingQuote === quote && (quote !== "'" || !/\w/.test(normalizedPrompt[token.index + 1] ?? ''))) {
+        closingQuote = undefined;
+      } else if (!closingQuote && quote !== '”' && quote !== '’'
+        && (quote !== "'" || !/\w/.test(normalizedPrompt[token.index - 1] ?? ''))) {
+        closingQuote = quote === '“' ? '”' : quote === '‘' ? '’' : quote;
+      }
+      continue;
+    }
+    if (closingQuote || (!token.groups?.break && !token.groups?.continuation)) {
+      continue;
+    }
+    if (continuationStart !== undefined) {
+      const lookup = parseLookupClause(normalizedPrompt.slice(continuationStart, token.index));
+      if (lookup?.ok) {
+        return lookup;
+      }
+    }
+    continuationStart = token.groups.continuation ? token.index + token[0].length : undefined;
+  }
+  const lookup = continuationStart === undefined ? null : parseLookupClause(normalizedPrompt.slice(continuationStart));
+  return lookup?.ok ? lookup : null;
 }

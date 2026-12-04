@@ -271,7 +271,15 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     [`/jobs/${JOB_ID}`, 'status_lookup'],
     [`GET /jobs/${JOB_ID}/stream/`, 'status_lookup'],
     [`\`GET /jobs/${JOB_ID}/result?waitForResultMs=100\``, 'result_lookup'],
-  ])('recognizes %s as a direct control-plane lookup', async (prompt, action) => {
+    [`Can you check whether job ${JOB_ID} has a result?`, 'result_lookup'],
+    [`Can you check whether job ${JOB_ID} has a result yet?`, 'result_lookup'],
+    [`Inspect if job ${JOB_ID} has finished.`, 'status_lookup'],
+    [`Please use GET /jobs/${JOB_ID}/result to get the answer.`, 'result_lookup'],
+    [`Please use \`GET /jobs/${JOB_ID}/result\` to get the answer.`, 'result_lookup'],
+    [`Please use \`GET /jobs/${JOB_ID}/result?waitForResultMs=100\` to get the answer.`, 'result_lookup'],
+    [`Explain the workflow, then look up job ID ${JOB_ID} and return its result.`, 'result_lookup'],
+    [`Explain how learning works, then check whether job ${JOB_ID} has a result.`, 'result_lookup'],
+  ])('recognizes %s as a control-plane lookup', async (prompt, action) => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
       .send({ prompt });
@@ -286,10 +294,15 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     expect(mockRouteGptRequest).not.toHaveBeenCalled();
   });
 
-  it('reports an invalid explicitly supplied ID without constructing a jobs link', async () => {
+  it.each([
+    'Check status for job ID records.',
+    'Pull result for job job-123.',
+    'Pull result for job (job-123).',
+    'Can you check whether job job-123 has a result?',
+  ])('reports an invalid ID without constructing a jobs link (%s)', async (prompt) => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
-      .send({ prompt: 'Check status for job ID records.' });
+      .send({ prompt });
 
     expect(response.status).toBe(400);
     expect(response.body).toMatchObject({
@@ -297,6 +310,7 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
       canonical: { poll: null, result: null },
     });
     expect(getJobByIdMock).not.toHaveBeenCalled();
+    expect(findOrCreateGptJobMock).not.toHaveBeenCalled();
     expect(mockRouteGptRequest).not.toHaveBeenCalled();
   });
 
@@ -342,9 +356,19 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
 
   it.each([
     'Inspect job records to understand the state of learning.',
+    'Inspect job job-123 hiring plan.',
     'Retrieve job descriptions for a careers guide.',
     'Explain how to look up a job.',
     'Explain how ARCANOS learns from jobs and can inspect training-job records to describe the state of learning.',
+    `Explain how to check whether job ${JOB_ID} has a result.`,
+    `Explain when to use GET /jobs/${JOB_ID}/result.`,
+    `Use GET /jobs/${JOB_ID}/result as an example in the docs.`,
+    `Use GET /jobs/${JOB_ID}/result to show the result schema in the docs.`,
+    `Check whether job ${JOB_ID} is a valid sample identifier for the docs.`,
+    `Check whether job ${JOB_ID} has a result field in the sample JSON.`,
+    `Explain how learning works, then explain when to use GET /jobs/${JOB_ID}/result.`,
+    `Explain the example "Wait, then look up job ID ${JOB_ID} and return its result."`,
+    `Don't check whether job ${JOB_ID} has a result.`,
   ])('keeps ordinary discussion of jobs out of the lookup guard (%s)', (prompt) => {
     expect(parseNaturalLanguageJobLookup(prompt)).toBeNull();
   });
