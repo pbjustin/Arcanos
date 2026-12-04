@@ -2,12 +2,9 @@
 
 ## Overview
 
-Private ChatGPT Booker has a separate, default-disabled
-[`/chatgpt/booker/mcp` resource](API.md#private-chatgpt-booker-resource).
-It exposes seven Booker tools with independent OAuth and exact-universe
-authorization. It does not inherit the operator catalog described below.
-See [Booker migration](chatgpt-migration/booker/README.md) for parity and
-connection gates.
+This guide covers the generic operator server and the dedicated private Core
+resource. For the other independent ChatGPT resources and their installation
+status, see the [integration inventory](chatgpt-migration/INVENTORY.md).
 
 Arcanos exposes Model Context Protocol (MCP) over two transports:
 
@@ -23,12 +20,21 @@ Routing boundary:
 - `gpt.generate`, `trinity.query`, `arcanos.run`, and `trinity.query_finetune` are MCP tools that intentionally enter writing capabilities.
 - `jobs.status` and `jobs.result` read existing GPT job state by `jobId`; they do not enter Trinity or create writing work.
 
-The job-tool boundary differs from public `/jobs/*` HTTP reads. In
-`src/mcp/server/jobTools.ts:registerJobMcpTools`, the handlers read by ID and
-exclude `local-agent` jobs; they do not check the public job-read capability or
-a per-job requester owner. This is a separate authorization gap, not a tenant
-isolation guarantee. Keep broad MCP access within its operator trust boundary;
-the scoped Local Agent result flow uses `/gpt-access/jobs/result`.
+The operator job handlers accept a nonblank `jobId` and read eligible jobs by
+ID under the operator transport's credentials. They enforce neither the
+public `/jobs/*` read capability nor a per-job requester check. Keep this
+catalog within the operator trust boundary. Both tools conceal protected
+`local-agent` and private Core jobs with the same `ERR_NOT_FOUND` returned for
+an unknown ID. Local Agent continuation uses the authenticated
+[`/gpt-access/jobs/result`](gpt-access-gateway.md) flow. Private Core
+continuation uses [`getCoreJobResult`](#private-core-resource). See
+[job handlers](../src/mcp/server/jobTools.ts) and
+[job access tests](../tests/mcp-job-tools.test.ts).
+
+These operator reads can expose lifecycle metadata for other retained jobs.
+The generic projection withholds unmaterialized protected Booker output. Use
+the [dedicated Booker result tool](chatgpt-migration/booker/README.md#resource-and-tool-contract)
+for that OAuth workflow. See the [shared result projection](../src/shared/gpt/gptJobResult.ts).
 
 ## HTTP request flow
 
@@ -144,6 +150,10 @@ Except for the conditional HTTP-only ActionPlan tools described above, the serve
 - `trinity.query`
 - `arcanos.run`
 - `trinity.query_finetune`
+
+`trinity.query_finetune` retains its compatibility name and description. Its
+handler resolves the executing service's selected final authority through
+the [shared model policy](CONFIGURATION.md#trinity-and-clear-model-lanes).
 
 ### Policy, jobs, and control plane
 
@@ -318,13 +328,80 @@ curl -X POST http://localhost:3000/mcp \
 
 ## Async bridge guidance
 
-For agent-safe asynchronous GPT retrieval over MCP:
+Use `jobs.status` and `jobs.result` only with an existing eligible job ID at
+the operator boundary. An inline `trinity.query` response can contain an
+answer directly. For an asynchronous caller, use the creation and result pair
+from the same [integration](chatgpt-migration/INVENTORY.md). Keep job IDs out
+of writing prompts used for retrieval.
 
-1. Create writing work with a writing tool such as `trinity.query`.
-2. Read lifecycle state with `jobs.status`.
-3. Read terminal output with `jobs.result`.
+## Private Core resource
 
-Do not attempt prompt-based job retrieval through a writing tool; retrieval must remain structured by `jobId`.
+The opt-in `/chatgpt/core/mcp` resource is a separate stateless Streamable HTTP
+JSON-RPC service (`arcanos-core-private`, server version `1.0.0`). It accepts
+authenticated POST without transport session IDs and uses the MCP SDK's
+supported protocol versions. The SDK regression fixture covers `2025-11-25`.
+Inputs are closed, a request carries one call, and JSON bodies are bounded to
+192 KiB of uncompressed UTF-8. A `sessionId` below is a backend conversation
+handle owned by the verified principal.
+
+Discover the exact HTTPS resource, issuer and scopes at
+`/.well-known/oauth-protected-resource/chatgpt/core/mcp`. Use an OAuth access
+token for that exact scalar audience, issuer, client and configured owner.
+The base scope is `arcanos:core:query`. The tool list is filtered by verified
+permissions. Legacy Action, operator and job-read bearer credentials grant no
+Core access. The route authenticates before parsing and declines a foreign
+`Origin`. Disabled or misconfigured resources return `404` or `503`,
+respectively. Invalid or missing credentials return `401` and insufficient
+base scope returns `403` with an OAuth challenge. Tool-level scope failures
+return `CORE_PERMISSION_DENIED` with `mcp/www_authenticate` metadata. See
+[deployment settings](CONFIGURATION.md#optional-private-chatgpt-core-resource)
+and the [Core migration record](chatgpt-migration/core/README.md) for packaging,
+consent and renewal.
+
+| Tool | Input | Scope beyond `arcanos:core:query` | Result and effects |
+| --- | --- | --- | --- |
+| `coreAsk` | `prompt`, `idempotencyKey`; optional `sessionId`, `answerMode` (`direct` or `explained`), `maxOutputTokens` (integer 1–4096) | Both `arcanos:core:memory:read` and `arcanos:core:memory:write` when using a session | Submits one durable job through provider admission, then waits at most one second for its result. |
+| `getCoreJobResult` | `jobId` | `arcanos:core:memory:read` for a session-bound job | Read-only, bounded wait up to 20 seconds. Requires the original owner and verifies private job provenance. |
+| `startCoreSession` | `idempotencyKey` | `arcanos:core:memory:write` | Creates or replays an empty owned session and returns its `sessionId`. |
+| `readCoreMemory` | `sessionId` | `arcanos:core:memory:read` | Returns the explicit notes in the exact owned session, up to 16. |
+| `writeCoreMemory` | `sessionId`, `text`, `idempotencyKey`; optional `confirmationToken` | `arcanos:core:memory:write` | First call returns `CORE_CONFIRMATION_REQUIRED` plus a short-lived token and expiration. Retry the exact approved write with that one-use token. A successful write returns `sessionId`. |
+| `inspectCoreDiagnostics` | `area` (`runtime`, `workers`, `queue` or `overview`) | `arcanos:core:diagnostics` | Reads bounded status and aggregate counters for the requested area. |
+| `readCoreProductivity` | `view` (`summary` or `focus`) | `arcanos:core:productivity:read` | Reads a bounded projection through an approved exact owner-to-workspace mapping. |
+
+The schema requires lowercase UUIDs for job IDs and confirmation tokens and
+64 lowercase hexadecimal characters for session IDs. Idempotency keys have
+8–128 ASCII characters and start with a letter or digit. The remaining
+characters may also include `.`, `_`, `:`, and `-`. Prompts and notes must be
+nonblank and are bounded to 12,000 and 4,000 characters, respectively. For exact
+descriptions, validation and structured fields, use the
+[registered contract](../src/shared/chatgpt/coreMcpContract.ts) and
+[protocol v1 schemas](../packages/protocol/schemas/v1/tools/arcanos-core/contract.schema.json).
+
+Core accepts `maxOutputTokens` as request metadata and includes it in the job
+fingerprint. The final provider allowance follows the server's
+[Trinity lane and workload policy](TRINITY_PIPELINE.md).
+
+Keep one key for the exact logical generation request. If submission is
+uncertain and no response or job ID was received, the portable skill permits
+one retry with identical inputs and key. Changing the request with the
+same key can return `CORE_IDEMPOTENCY_CONFLICT`. After acceptance, continue
+only with `getCoreJobResult` and the same `jobId` under the same OAuth owner.
+The skill makes up to three result calls in a turn and preserves the handle
+when the result is still pending. A result read never starts inference.
+
+Both job tools return structured `{ok: true, status, jobId, ...}` with
+`pending` or `completed`. Only `completed` includes an `answer` and can include
+`sessionId` and `continuitySaved`. Unknown, foreign, expired, legacy and
+inaccessible session-bound jobs return `CORE_JOB_NOT_FOUND`. Other business
+failures are structured `{ok: false, error: {code, message}}` with MCP
+`isError: true`. Router-level failures such as `CORE_INPUT_INVALID`,
+`CORE_TOOL_UNAVAILABLE` and `CORE_OUTPUT_INVALID` return a sanitized MCP tool
+error. The write confirmation token appears only in `structuredContent`.
+Check the result status before presenting an answer. See the
+[MCP route](../src/routes/chatgptCoreMcp.ts),
+[owned job implementation](../src/services/chatgptCoreJobs.ts) and
+[execution tests](../tests/chatgpt-core-execution.test.ts).
+
 ## Separate ChatGPT pilot resource
 
 The optional `/chatgpt/mcp` resource is separate from this operator catalog.

@@ -1,38 +1,31 @@
 # GPT-OSS Local Runtime
 
-GPT-OSS is a local-only runtime in this checkout. Railway remains responsible for
-the web service, workers, and control plane. Local WSL or an external GPU host
-handles GPT-OSS model execution.
+This repository provides a local GPT-OSS runtime and opt-in operator tooling.
+The canonical Railway web, worker, and control-plane processes do not launch
+GPT-OSS serving. Local WSL or a separately configured GPU host can execute the
+model for operator comparisons.
 
 Do not point Railway `OPENAI_BASE_URL` at `http://127.0.0.1`, `localhost`, or a
 WSL-only address. In Railway, `127.0.0.1` is the Railway container itself, not
 the local GPU runtime.
 
-Use `OPENAI_BASE_URL` only for OpenAI-compatible provider overrides. If GPT-OSS
-is exposed through a cloud endpoint, keep that separate with
-`GPTOSS_API_BASE_URL`.
+Use `OPENAI_BASE_URL` for the backend's OpenAI-compatible provider override.
+The separate operator comparison uses `GPTOSS_API_BASE_URL` and
+`GPTOSS_MODEL`, defaulting to `http://127.0.0.1:8000/v1` and
+`openai/gpt-oss-20b`.
 
 Example local-only variables:
 
 ```dotenv
-# Local-only GPT-OSS runtime. Do not set these in Railway.
-# GPTOSS_LOCAL_ENABLED=false
+# Optional fallbacks for the endpoint health check when GPTOSS_API_BASE_URL
+# and GPTOSS_MODEL are absent.
 # GPTOSS_LOCAL_API_BASE_URL=http://127.0.0.1:11434/v1
 # GPTOSS_LOCAL_MODEL=gpt-oss
 # GPTOSS_LOCAL_HEALTH_TIMEOUT_MS=5000
-# ARCANOS_LOCAL_GPU_DYNAMIC=true
-# ARCANOS_VRAM_MIN_FREE_MB=10500
-# ARCANOS_VRAM_BALANCED_FREE_MB=12500
-# ARCANOS_VRAM_PERFORMANCE_FREE_MB=14500
-# ARCANOS_TRAINING_ALLOW_SWAP=false
-# ARCANOS_CAPTURE_OPENAI_OUTPUT=false
-# ARCANOS_USE_OPENAI_OUTPUT_FOR_TRAINING=false
-# ARCANOS_REFERENCE_OUTPUT_TTL_SECONDS=0
-# ARCANOS_TRAINING_DATA_SOURCE=owned_specs_only
-# ARCANOS_REQUIRE_HUMAN_DATASET_APPROVAL=true
 
-# Cloud-hosted GPT-OSS endpoint, when one exists.
-# GPTOSS_API_BASE_URL=https://your-gptoss-gateway.example/v1
+# Optional comparison target settings for an approved operator run.
+# GPTOSS_API_BASE_URL=http://127.0.0.1:8000/v1
+# GPTOSS_MODEL=openai/gpt-oss-20b
 ```
 
 ## Local Commands
@@ -107,8 +100,12 @@ npm run gptoss:bridge:health
 Preview the same endpoint configuration without network I/O:
 
 ```bash
-npm run gptoss:bridge:dry
+npm run gptoss:bridge:health -- --dry-run
 ```
+
+The live health check reports endpoint reachability and exact model availability
+separately. It rejects a non-loopback host unless the operator explicitly passes
+`--allow-non-local`.
 
 Run a dry-run bridge comparison report without network I/O:
 
@@ -146,8 +143,9 @@ in `docs/GPTOSS_DB_GOVERNANCE.md`.
 Live governance setup uses the guarded `npm run gptoss:db:schema:apply`
 command only after explicit approval.
 
-Run a live local GPT-OSS comparison. This contacts only the configured local
-OpenAI-compatible GPT-OSS endpoint unless reference mode is explicitly enabled:
+The live comparison sends its evaluation prompt to the endpoint selected by
+`GPTOSS_API_BASE_URL`. The default is loopback. A configured remote URL
+receives the same prompt, so verify the target before running it:
 
 ```bash
 npm run gptoss:bridge:compare
@@ -157,9 +155,9 @@ The bridge commands are local operator tools. They do not start Trinity, do not
 change Railway variables, and do not route system operations through the GPT
 writing pipeline.
 
-OpenAI reference calls are disabled unless the bridge is invoked with explicit
-network and reference flags. OpenAI raw output is not persisted by default and is
-never accepted as GPT-OSS training labels.
+OpenAI reference calls require separate explicit network and reference flags.
+The bridge returns reference metadata without raw OpenAI output. The dataset
+gate rejects OpenAI output as training labels.
 
 ## Profiles
 

@@ -13,6 +13,7 @@ service solely to validate documentation.
 
 - [ ] `npm run docs:check` and `npm run docs:links -- --local-only` (documentation changes)
 - [ ] `git diff --check`
+- [ ] `npm run guard:commit` against staged changes before committing
 - [ ] `npm run type-check`
 - [ ] `npm run lint`
 - [ ] `npm test`

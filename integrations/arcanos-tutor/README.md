@@ -1,12 +1,12 @@
 # ARCANOS plugin migration infrastructure — Tutor pilot
 
 Tutor exercised the repository infrastructure for future Custom GPT migrations.
-The existing private 0.8.5 artifact is a pilot, not the final Tutor design; the
-owner plans to redesign Tutor later, directly as a plugin. PR #1509 now seeks
-infrastructure-scope merge review. `MIGRATION_INFRASTRUCTURE_READY` and
-`TUTOR_PRODUCT_RELEASE_READY` are separate conclusions: the first may be VERIFIED
-while the second remains BLOCKED. This scope decision accepts no Tutor behavior
-or parity difference and changes no product-release gate.
+[PR #1509](https://github.com/pbjustin/Arcanos/pull/1509) merged that
+infrastructure on September 28, 2026. The reviewed private 0.8.5 artifact is a
+pilot. The retained evidence marks `MIGRATION_INFRASTRUCTURE_READY` verified and
+`TUTOR_PRODUCT_RELEASE_READY` blocked. The old Builder baseline was captured
+privately, and its instructions and saved settings are outside the tracked
+template. Current Builder parity and current installed parity are unverified.
 
 Repository merge does not approve Tutor release, update its installed skill,
 restore its account connection, or certify its backend. See the
@@ -35,7 +35,37 @@ The source uses the current OpenAI optional-app representation, separately
 validated because the portable schema leaves extension semantics opaque. See
 [platform evidence](../../docs/chatgpt-migration/TUTOR_SKILL_FIRST_PLATFORM_20260925.md)
 for pinned official sources and supported-surface limitations. Availability on
-web, desktop, and mobile is not inferred from manifest validity.
+web, desktop, and mobile requires client-specific verification.
+
+## Optional backend connection
+
+The skill-first template teaches directly in the current ChatGPT conversation.
+Only an explicit request for ARCANOS backend execution calls the optional app.
+Connect through the approved account's existing app and use the supported
+sign-in flow if authorization expires. See the dated
+[connection recovery evidence](../../docs/chatgpt-migration/TUTOR_RUNTIME_ACCEPTANCE.md#existing-connection-recovery-and-refresh)
+for observed client behavior. App installation, OAuth consent, backend
+execution and skill-only teaching each have separate acceptance evidence.
+
+The backend uses the configured HTTPS origin at `/chatgpt/mcp` and publishes
+discovery metadata at `/.well-known/oauth-protected-resource/chatgpt/mcp`.
+It verifies the token against its configured issuer and resource audience and
+requires `arcanos:tutor`. The verified issuer and subject identify the caller.
+This stateless Streamable HTTP server identifies itself as `arcanos-tutor-pilot`
+version `1.0.0`; the MCP protocol version is negotiated on initialization.
+See [Tutor configuration](../../docs/CONFIGURATION.md#optional-chatgpt-tutor-pilot)
+and the [API reference](../../docs/API.md#scoped-chatgpt-tutor-resource).
+
+`arcanos_tutor` accepts only `prompt` and returns `answer` and public metadata.
+It runs synchronously and has no continuation, job handles, storage, backend
+memory, references or administrative tools. Forward only relevant active-chat
+context in the prompt. Its isolated model path uses Trinity with direct answer
+mode and Tutor instructional verification. Present `mock` and deterministic
+`shortcut` metadata explicitly, and relay failed or incomplete calls without
+automatic retry. Direct tutoring can still help when the app is unavailable,
+with the failed backend operation reported separately. The
+[portable skill](package/skills/arcanos-tutor/SKILL.md) documents invocation and
+failure handling.
 
 ## Local composition and verification
 
@@ -62,8 +92,8 @@ is claimed. Tutor must use only tools actually available in the current session.
 
 The owner approved the unchanged composed skill on 2026-09-26T01:03:47Z.
 TUTOR_SKILL_RECONCILED is VERIFIED for that exact private candidate only.
-Actual migration and zero-reference reconciliation are VERIFIED. The existing
-PRIVATE plugin is now version 0.8.5 with a narrow diagnostic safeguard and
+Actual migration and zero-reference reconciliation were VERIFIED. The captured
+PRIVATE plugin was version 0.8.5 with a narrow diagnostic safeguard and
 one optional existing backend app. Removing both authorized insertions in reverse
 recovers the historical approved skill exactly. All eighteen actual submitted
 installed teaching cases pass content review, with zero visible ARCANOS calls.

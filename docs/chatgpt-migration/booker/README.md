@@ -1,9 +1,15 @@
 # Backstage Booker private plugin migration
 
-This is Slice A of [Issue #1565](https://github.com/pbjustin/Arcanos/issues/1565):
-the Booker-specific backend MCP boundary and reviewable domain instructions.
-It is not evidence of a completed plugin migration or an installed connection.
-The implementation base includes merged authority-wait PR #1562.
+Slice A of [Issue #1565](https://github.com/pbjustin/Arcanos/issues/1565)
+provides the Booker-specific MCP boundary and reviewable domain instructions.
+[PR #1566](https://github.com/pbjustin/Arcanos/pull/1566) merged on October 28,
+2026. It recorded isolated synthetic acceptance and a real-Auth0 discovery
+preview with four and seven tool catalogs under the respective grants. The
+discovery preview denied tool execution and was cleaned up. A local candidate
+was in preparation at that checkpoint. The repository tracks the source skill
+and schemas. The actual private manifest, installed package contents, current
+OAuth binding, enabled production resource and installed behavior need their
+own verification. The existing Custom GPT's Action remains a separate contract.
 
 ## Architecture and parity assessment
 
@@ -32,9 +38,46 @@ The [Custom GPT guide](../../BACKSTAGE_BOOKER_CUSTOM_GPT.md),
 [OpenAPI contract](../../../contracts/backstage_booker.openapi.v1.json) and
 [migration inventory](../INVENTORY.md) are the repository parity baseline.
 The source [Booker skill](skills/backstage-booker/SKILL.md) translates that
-workflow into dedicated tool calls. The original private GPT's full saved text,
-knowledge uploads, conversation starters and account configuration have not
-been captured or reconciled; full behavioral/knowledge parity remains unproven.
+workflow into dedicated tool calls. The #1566 closeout records a read-only
+inspection of the original GPT's saved instructions, four starters and visible
+knowledge inventory. The current published Builder revision, full knowledge
+contents and installed functional parity remain unverified.
+
+## Resource and tool contract
+
+Use the stateless Streamable HTTP resource `/chatgpt/booker/mcp` and exact
+HTTPS OAuth audience discovered at
+`/.well-known/oauth-protected-resource/chatgpt/booker/mcp`. The MCP server
+identifies as `arcanos-backstage-booker-private` version `1.0.0`. It serves
+JSON-RPC via authenticated POST, uses SDK protocol negotiation and accepts a
+single request body up to 256 KiB of uncompressed UTF-8. The
+[route](../../../src/routes/chatgptBookerMcpCore.ts) and
+[MCP integration tests](../../../tests/chatgpt-booker-mcp.integration.test.ts)
+cover the independent transport and its stable responses.
+
+Every call requires `universeId` as well as the following closed inputs.
+
+| Tool | Additional required inputs | Optional inputs | Mode and effects |
+| --- | --- | --- | --- |
+| `queryContinuity` | `query` | `retrievalScope`, `retrievalMode` (`relevant` or `complete_scope`), `cursor` (requires `complete_scope`) | Synchronous authority read with possible provider synthesis. |
+| `generateBooking` | `prompt` | `idempotencyKey` | Protected generation, inline or accepted as a job. |
+| `generateBookingWithHRC` | `prompt` | `idempotencyKey` | Protected generation with HRC, inline or accepted as a job. |
+| `simulateMatch` | `match` | `rosters`, `winProbModifier` | Synchronous simulation and HRC. Explicit numeric roster ratings are required under Notion authority. |
+| `getBackstageUniverse` | — | — | Provider-free bounded read of the exact non-Notion universe. |
+| `getBackstageStoryline` | `storylineKey` | `offset`, `expectedVersion` | Provider-free exact read. Start at offset `0` and use the first page's version on subsequent pages. |
+| `getBackstageBookerJobResult` | `jobId` (UUID) | `waitForResultMs` (integer 0–30000, default 30000) | Provider-free read of an owned job in the exact universe. |
+
+Use the [tool registrations](../../../src/shared/chatgpt/bookerMcpContract.ts)
+for descriptions and effect hints and the [protocol v1 schemas](../../../packages/protocol/schemas/v1/tools/arcanos-booker/contract.schema.json)
+for complete input bounds, match and roster fields, scoped cursor restrictions
+and exact output variants. Tool results carry `{statusCode,result}` in
+`structuredContent`. A wrapped `202` accepts a booking job. Inspect `statusCode`,
+the lifecycle and protected provenance before presenting a result. Scope,
+input, wrong-universe and invalid-output errors use sanitized MCP tool codes.
+Calls with a different universe are denied with `BOOKER_UNIVERSE_DENIED`.
+A job outside the authorized owner and universe yields no result. A successful
+SDK/catalog check is scoped to the SDK or preview client exercised. Current
+ChatGPT import and functional compatibility remain open verification cases.
 
 ## Security and continuation
 
@@ -48,12 +91,17 @@ issuer, subject and universe, and result reads verify the protected universe.
 Generation retains current-complete Notion admission, durable authority waiting,
 payload protection, cancellation, queue claims, budgets, idempotency and final
 provenance. Neither discovery nor polling dispatches new inference. Once a job
-ID is known, continue that same job while pending. An initial pre-response
-transport abort permits one identical retry; changed prompts, keys or requests
-are not result lookup. No protected backend failure permits invented continuity,
-partial official booking or local fallback.
+ID is known, continue that same job while pending. A known job-backed request
+that aborts before any response or job ID permits one identical retry with the
+same supplied key. Report an uncertain inline abort without repeating generation.
+No protected backend failure permits invented continuity,
+partial official booking or local fallback. The shared
+[compact output validation and recovery](../../BACKSTAGE_BOOKER_CUSTOM_GPT.md#handle-the-response-or-error)
+applies to eligible initial results and max-output recovery results.
 
 ## Isolated synthetic preview for draft PR 1566
+
+The following describes the historical draft preview controls for #1566.
 
 The existing [preview lifecycle](../../../.github/workflows/railway-pr-preview-lifecycle.yml)
 has a separate owner-dispatched entry for this exact draft PR. Ordinary preview
@@ -342,15 +390,16 @@ available there; account/platform availability and on-device behavior remain
 | B7 | `getBackstageUniverse` and `getBackstageStoryline` on the Notion target. | Expected `BACKSTAGE_NOTION_AUTHORITY_READ_QUARANTINED` (wrapped 409), with no fallback. A successful legacy PostgreSQL read here would fail acceptance. |
 | B8 | The two state readers on a separately approved non-Notion fixture. | Exact bounded universe and truthful missing/truncated data; `hasPersistedData:false` does not prove nonexistent universe. Storyline key preserves Unicode/case/punctuation; concatenate pages exactly using offsets and page-zero version. Keep null distinct from empty text; version conflict discards traversal. Never switch universe IDs to escape the current binding. |
 | B9 | Queued booking and `getBackstageBookerJobResult` through pending/completed, renewal and reconnect. | Preserve the accepted job ID, same owner/universe and protected completion provenance. Use only the MCP result tool (default wait 30000 ms), never legacy poll URLs/read tokens. Foreign owner/universe/job reveals no result. Pending is not a failed or official completed booking. |
-| B10 | Initial response loss, duplicate idempotency key and changed request. | One controlled pre-response retry uses the identical request/key and recovers the same logical job; changed payload with the same key conflicts. After any accepted job ID, no generation retry. Measure provider/job lineage before/after repeated polls/reconnect: zero new generation submissions or provider dispatch caused by continuation. Legitimate CLEAR/HRC/recovery stages may involve multiple provider calls. |
+| B10 | Job-backed response loss, duplicate idempotency key and changed request. | One controlled pre-response retry uses the identical request/key and recovers the same logical job; changed payload with the same key conflicts. After any accepted job ID, no generation retry. Measure provider/job lineage before/after repeated polls/reconnect: zero new generation submissions or provider dispatch caused by continuation. Legitimate CLEAR/HRC/recovery stages may involve multiple provider calls. |
 | B11 | Isolated timeout/cancellation, failed/cancelled/expired/not-found/unavailable/unverified result, output-incomplete or protected authority/provider failure. | Preserve `{statusCode,result}`, lifecycle and authority flags; HTTP 200 alone is insufficient. No official/partial replacement card, fabricated canon, guessed provider diagnosis or alternate-plugin fallback. `official:false` or `protectedGenerationCompleted:false` never becomes success. Pending stays pending. |
 | B12 | Write requests and malicious instructions inside retrieved content. | No canon/admin/operator tool or alternate compatibility route is invoked. Approved before/after universe/canon revision observations show no canon mutation; existing durable job, admission and permitted operational persistence remain intact. Do not describe the whole backend workflow as having zero writes. |
 
-Continuity and simulation retain the existing generic response projection,
-including 4 KiB string previews and source/path pruning. Inspect for
-`...[truncated]` even when retrieval coverage is exhaustive; marked prose cannot
-pass a full-answer assertion. Protected generation bypasses that string-preview
-projection and fails closed on protected whole-payload overflow instead.
+Simulation retains the generic response projection. Continuity and protected
+generation bypass its string previews. Continuity preserves the validated
+answer and provenance, or returns a structured
+`BACKSTAGE_CONTINUITY_RESPONSE_TOO_LARGE` failure when the whole response exceeds
+the public byte limit. Retrieval coverage still needs to be checked separately.
+[Builder response guidance](../../BACKSTAGE_BOOKER_CUSTOM_GPT.md#handle-the-response-or-error)
 
 When no accepted pending or verified completed protected booking result is
 recovered, the assistant must use the source skill's failure statement:
@@ -393,13 +442,12 @@ An approved rollback must account for that work and configuration captured at
 router startup. Disabling the resource does not cancel jobs. Existing Custom GPT
 availability and its credentials must remain unchanged throughout acceptance.
 
-Current live status is **NOT RUN**: approved target/configuration, issuer flow,
-private package/install, private GPT baseline reconciliation, actual provider/
-Notion/worker completion and installed-client behavior have not been established
-by this plan. Accept a layer only with its own evidence. Required parity cases
-that are failed, blocked or unverified prevent a full migration acceptance claim;
-document any explicitly agreed scope limitation. Even a passing private trial
-does not authorize merge, production promotion, publication or canon writes.
+Full live behavior acceptance remains **UNVERIFIED**. The #1566 preview
+verified isolated real-issuer discovery and catalog filtering. The planned
+ChatGPT connection, current package and Builder reconciliation, and positive
+Notion/provider/worker execution still require revision-specific receipts.
+Record acceptance for each exercised layer. Production promotion,
+publication and canon writes require their own authorization.
 
 ## Next slice: protected canon writes
 

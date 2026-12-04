@@ -8,6 +8,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 
 ### Added
 
+- Added an opt-in private Core ChatGPT MCP resource with OAuth-bound jobs and
+  sessions, result-only continuation, confirmation-gated memory writes,
+  aggregate diagnostics, and mapped productivity reads. The original Custom
+  GPT retains its GPT Access entry point. See the [migration record](docs/chatgpt-migration/core/README.md)
+  for acceptance evidence and promotion gates. ([#1608](https://github.com/pbjustin/Arcanos/pull/1608),
+  [#1609](https://github.com/pbjustin/Arcanos/pull/1609))
+- Added opt-in GPT-6.2 Sol structured reasoning with UTAL-based effort. Final
+  and recovery output use the executing service's selected authority. See
+  [model lane configuration](docs/CONFIGURATION.md#trinity-and-clear-model-lanes).
+  ([#1612](https://github.com/pbjustin/Arcanos/pull/1612))
 - Gaming owner ingestion reports storage classification independently of answer
   eligibility. Explicitly confirmed reference and incomplete material can be
   retained without becoming authoritative gameplay evidence.
@@ -50,6 +60,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 
 ### Changed
 
+- Protected Core jobs carry the complete audit-safe original request through
+  reasoning and final reconciliation. Honesty enforcement preserves attributed
+  historical observations. The authority migration replay used GPT-6.1 Sol
+  with `arcanos-behavior/v1`. ([#1610](https://github.com/pbjustin/Arcanos/pull/1610),
+  [#1611](https://github.com/pbjustin/Arcanos/pull/1611))
+- Protected queued Core jobs in explained mode can use up to 4,096 final
+  provider output tokens for complex or critical requests. The simple path
+  uses 1,000. Caller-visible answer limits and incomplete-output rejection
+  still apply. ([#1613](https://github.com/pbjustin/Arcanos/pull/1613))
 - Scoped the trusted worker-diagnostics cleanup credential to the pinned
   Railway workspace and replaced account-level CLI linking with direct,
   fail-closed GraphQL environment cleanup.

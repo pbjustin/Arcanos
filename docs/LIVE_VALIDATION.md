@@ -62,9 +62,12 @@ real validation environment/service IDs, public HTTPS origin, existing Gaming
 model identities and reviewed conservative per-model input/output price ceilings.
 These nonsecret model/pricing values require verification; they are not inferred
 from a redacted production credential or a successful request. Missing IDs or pricing
-fail closed. The fine-tuned authority remains the application's real authority;
-helper models preserve their existing roles. A convenient base model cannot be
-substituted to manufacture acceptance.
+fail closed. This isolated target profile requires one approved fine-tuned
+authority plus its two fixed helper models, as enforced by the
+[target validator](../scripts/live-validation-target.mjs). The normal backend's
+service-selected authority and reasoning options are documented in
+[Configuration](CONFIGURATION.md#trinity-and-clear-model-lanes). Treat results
+from the isolated profile as evidence for the tested model configuration only.
 
 Bind these service-specific variables outside Git:
 

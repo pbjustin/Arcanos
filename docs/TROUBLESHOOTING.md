@@ -56,8 +56,17 @@ If failing, inspect Railway build/deploy logs first.
 
 ## Troubleshooting
 - `ARCANOS_PROCESS_KIND is required`: set `ARCANOS_PROCESS_KIND=web` on the API service or `ARCANOS_PROCESS_KIND=worker` on the worker service, then redeploy.
-- Web service starts as the wrong role: run `railway variable list --service <service> --environment production` and verify `ARCANOS_PROCESS_KIND`.
-- Worker health is green but jobs stay queued: confirm `DATABASE_URL`, `OPENAI_API_KEY`, worker logs, and `GET /worker-helper/health`.
+- Web service starts as the wrong role: verify only `ARCANOS_PROCESS_KIND` in
+  the selected web service's Railway Variables view. Avoid dumping the full
+  variable set into terminal output or diagnostics.
+- Worker health is green but jobs stay queued: check the worker's `/readyz`,
+  the web service's bounded `GET /worker-helper/health` summary, and sanitized
+  worker logs.
+  Verify database and OpenAI configuration without printing credential values.
+  `/healthz` establishes worker launcher liveness. Worker `/readyz` checks
+  bootstrap and queue-slot acceptance, which can degrade independently because
+  of dependency failure, rolling budgets, or memory pressure. See the
+  [worker readiness contract](RAILWAY_DEPLOYMENT.md#configuration).
 - Local port confusion: use `PORT=3000` in `.env`; Railway probes the injected `PORT` and `/readyz` during deployment activation.
 - Production startup fails OpenAI configuration validation: verify that a real `OPENAI_API_KEY` is present without printing its value. Mock fallback is for explicit non-production/test paths and is not the normal production behavior.
 - Control-plane 401: send the dedicated `ARCANOS_CONTROL_PLANE_ACCESS_TOKEN` bearer credential; confirmation and approval values are not authentication.
@@ -114,21 +123,20 @@ If failing, inspect Railway build/deploy logs first.
   original `jobId`. Do not resubmit the generation while polling.
 - Backstage Booker `BACKSTAGE_NOTION_INDEX_UNAVAILABLE`: for an authoritative
   universe this is deliberately fail-closed. Verify the identical authority
-  root mapping is present on web and worker, the Notion token is present only
-  on worker, the fixed root is shared with read-content access, the worker
-  completed a full crawl, and `last_verified_at` is within the configured
-  staleness limit. After a heading-index format rollout, this error can also
-  mean the active snapshot predates heading indexing. The new worker remains
-  unready until all configured inventories expose the current page-level
-  index/heading marker; it performs one synchronous rebuild when needed, and a
-  `lease-busy`, failed/omitted result, or still-old database reload fails that
-  deployment before web promotion. Resolve the competing lease or sanitized
-  sync failure and let a fresh worker attempt complete the rebuild. Do not patch
-  legacy rows or
-  treat missing heading metadata as an empty path. Inspect only sanitized
-  counts/status. Do not print page
-  bodies, page IDs, embeddings, tokens, or provider errors, and do not remove
-  the authority mapping to make legacy fallback work.
+  root mapping is present on web and worker, the authority-sync token is on the
+  worker, and the fixed root is shared with read-content access. Worker startup
+  validates the authority configuration before readiness and schedules the
+  crawl in the background. A busy lease, failed refresh, absent snapshot, or
+  incompatible heading-index version can keep protected generation unavailable
+  even with healthy process and dependency probes. Inspect the bounded
+  `GET /api/backstage/notion-partitions/:universeId/authority-status` with the
+  operator bearer and `backstage:notion-sync` scope for monolith status and
+  freshness. Use the corresponding `diagnostics` route for partition evidence.
+  Protected generation requires `current_complete` authority and must still
+  satisfy the request's retrieval and execution checks. Correct the indicated
+  configuration or synchronization issue and let a subsequent background cycle
+  finish. Limit diagnostics to sanitized counts and status. Preserve the
+  authority mapping and the active snapshot while investigating.
 - Backstage Booker `BACKSTAGE_NOTION_SCOPE_UNRESOLVED`: a `404` means the exact
   `retrievalScope.pageTitle` or `sectionPath` was not found; a `409` means the
   page title matched more than one page or the exact section path matched
@@ -167,8 +175,9 @@ If failing, inspect Railway build/deploy logs first.
   Partition cursors are additionally pinned to one immutable manifest version;
   a cursor from another active or rolled-back generation fails closed rather
   than continuing across shard generations.
-- Backstage Booker `BACKSTAGE_BOOKER_OUTPUT_INCOMPLETE`: the original attempt
-  exhausted the provider output limit. The backend permits at most one compact
+- Backstage Booker `BACKSTAGE_BOOKER_OUTPUT_INCOMPLETE`: the provider exhausted
+  its output limit or the completed output failed an enforceable requirement.
+  For provider length exhaustion, the backend permits at most one compact
   retry only when its finite runtime and output recovery budgets remain
   available; otherwise telemetry records
   `compact_retry_skipped_insufficient_budget`. An executed retry reuses the same
@@ -185,12 +194,13 @@ If failing, inspect Railway build/deploy logs first.
   maximums; ranges, corrections, per-group counts, and conflicting counts
   preserve the caller's constraints instead of inventing an exact count. The
   backend validates final numbered shape, consecutive count, and derived word
-  ceilings for unambiguous exact and qualified-maximum policies after the retry;
-  the initial attempt remains prompt-guided. Ambiguous
+  ceilings for enforceable exact and qualified-maximum policies on both the
+  initial compact-direct result and the compact recovery result. A successful
+  provider finish followed by validation failure is terminal. Ambiguous
   count semantics and requested-field contents remain prompt-guided. Only a
   prompt with no recognized item-count constraint uses at most eight items. The
-  retry stops after the final item. Other provider failures are not retried, and
-  a malformed compact retry does not start a third attempt. Report the sanitized failure
+  retry stops after the final item. Other provider failures do not trigger this
+  compact retry, and a malformed compact retry ends generation. Report the sanitized failure
   without exposing or presenting partial provider text, and do not
   automatically retry, decompose the request, or fan it out into replacement
   generation calls. A client must send one generation call per requested card

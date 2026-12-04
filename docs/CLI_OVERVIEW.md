@@ -22,6 +22,24 @@ python -m arcanos.cli
 
 The Python interactive-agent behavior is documented in the [daemon guide](../daemon-python/README.md).
 
+## Backend connection and credentials
+
+Set `--base-url` or `ARCANOS_BACKEND_URL` when the backend is outside the
+default `http://127.0.0.1:3000`. Use a trusted HTTPS origin for a remote backend.
+The TypeScript CLI reads the following credentials from its process environment.
+
+| Command | Credential |
+| --- | --- |
+| `diagnostics`, with or without `--root` | `ARCANOS_GPT_ACCESS_TOKEN` with `diagnostics.read` |
+| `logs --recent` | `ARCANOS_GPT_ACCESS_TOKEN` with `logs.read_sanitized` |
+| `inspect self-heal` | `ARCANOS_CONTROL_PLANE_ACCESS_TOKEN` with `arcanos:read` |
+| `job-status`, `job-result` | `ARCANOS_JOB_READ_TOKEN` set to the capability issued for that job |
+
+Writing commands use the configured `/gpt/:gptId` route. The CLI's writing
+commands send no environment-sourced bearer; use an approved authenticated
+client if the target write route requires one. `status` and `workers` use
+public aggregate endpoints. See the [API guide](API.md) for route requirements.
+
 ---
 
 ## What it can do
@@ -30,14 +48,25 @@ The Python interactive-agent behavior is documented in the [daemon guide](../dae
 
 ```bash
 arcanos ask "Draft a contributor welcome message"
-arcanos generate --gpt arcanos-core --prompt "Generate a prompt for a launch email" --mode fast
-arcanos query --gpt arcanos-core --prompt "Create the writing job and return its id"
-arcanos query-and-wait --gpt arcanos-core --prompt "Generate a Seth Rollins promo prompt"
-arcanos generate-and-wait --gpt arcanos-core --prompt "Generate a Seth Rollins promo prompt"
 ```
 
-- Sends your prompt as a protocol `task.create` request.
-- The CLI routes this to the backend GPT endpoint (`/gpt/{gptId}`) and returns text output in human-readable mode.
+- Builds a `task.create` protocol request and adapts it to a writing call at
+  `/gpt/{gptId}`. The CLI prints backend text when available.
+
+### Submit or wait for a writing job
+
+```bash
+arcanos query --gpt arcanos-core --prompt "Draft a contributor welcome message"
+arcanos query-and-wait --gpt arcanos-core --prompt "Draft a contributor welcome message"
+arcanos generate-and-wait --gpt arcanos-core --prompt "Draft a contributor welcome message"
+```
+
+- `query` sends the `query` action. Capture the original response with `--json`
+  when you need a job-read capability for a later invocation.
+- `query-and-wait` sends the `query_and_wait` action. Core runs it inline.
+  Non-Core routes can return a pending job after a bounded server wait.
+- `generate-and-wait` requests asynchronous execution with a bounded server
+  wait. Continue any accepted generic job using its original ID and read capability.
 
 ### Fast prompt generation (`generate`)
 
@@ -47,9 +76,12 @@ arcanos generate --gpt arcanos-core --prompt "Generate a large prompt pack" --mo
 arcanos generate --gpt arcanos-core --prompt "Generate a prompt for a launch email" --mode fast --json
 ```
 
-- `--mode fast` sends `executionMode: "fast"` and expects inline prompt-generation output.
+- `--mode fast` sends `executionMode: "fast"` and requests an inline response.
+  The backend determines eligibility and can route through orchestration.
 - `--mode orchestrated` sends `executionMode: "async"` and preserves queue/orchestration behavior.
 - Output includes local latency and route-decision details; JSON mode places them under `diagnostics`.
+- Keep queued response output private. The response envelope can contain the
+  capability required for a later job read.
 
 ### 2) Generate implementation plans (`plan`)
 
@@ -105,8 +137,8 @@ arcanos diagnostics --gpt arcanos-core
 arcanos diagnostics --gpt arcanos-core --root --json
 ```
 
-- Calls GPT diagnostics actions through the backend HTTP client.
-- `--root` requests root deep diagnostics and requires the configured backend authorization path.
+- Both forms call `POST /gpt-access/diagnostics/deep`. `--root` changes the
+  report focus; both forms require the scoped GPT Access bearer.
 
 ### 7) Read async job state (`job-status`, `job-result`)
 
@@ -123,8 +155,9 @@ arcanos job-result <job-id>
 - The higher-level query client preserves the returned token automatically
   while it polls the same job. Do not put a token in the job URL, command
   history, logs, or a shared backend environment.
-- Generic reads are `no-store` and expose only `gpt` and `ask` jobs. A missing
-  or invalid token is deliberately indistinguishable from a missing job.
+- Generic reads are `no-store` and cover eligible `gpt` and `ask` jobs. A missing
+  or invalid token is deliberately indistinguishable from a missing job. Private
+  Core MCP jobs use the [owned Core result tool](ARCANOS_MCP_SERVER.md).
 
 ### 8) Read recent self-heal/runtime events (`logs --recent`)
 

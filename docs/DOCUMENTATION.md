@@ -1,6 +1,6 @@
 # Documentation maintenance
 
-> Last reviewed: 2026-07-23
+> Maintenance process reviewed 2026-12-04 against `188d0bf95fe558c078f29150291fee649d78ac19` in [PR #1614](https://github.com/pbjustin/Arcanos/pull/1614).
 
 Arcanos keeps durable documentation with the code it describes. The current
 source, executable configuration, tests, and required CI workflows remain more
@@ -57,6 +57,7 @@ document; formatting-only edits do not.
 | Public protocol and schemas | [SCHEMA_PROTOCOL_GUIDE.md](SCHEMA_PROTOCOL_GUIDE.md) | Command, schema, catalog, validator, or TypeScript-Python contract change | 90 days |
 | Database and migrations | [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md) | Schema, migration, repository, initialization, or validation change | 90 days |
 | GPT access and memory | [gpt-access-gateway.md](gpt-access-gateway.md) and [MEMORY_BACKEND_USAGE.md](MEMORY_BACKEND_USAGE.md) | Gateway, scope, confirmation, persistence, retrieval, or authorization-boundary change | 90 days |
+| Custom GPTs, plugins, and MCP | [Integration inventory](CUSTOM_GPTS.md#integration-inventory), [MCP guide](ARCANOS_MCP_SERVER.md), and [product migration records](README.md#chatgpt-migration-records) | Action schema, tool contract, Builder instructions, portable skill, frontend capability, backend authorization, package compatibility, OAuth, migration, or retirement change | 90 days for maintained contract guidance |
 | TypeScript CLI behavior | [CLI_OVERVIEW.md](CLI_OVERVIEW.md) | Command, flag, transport, output, or packaging change | 90 days |
 | Python daemon behavior | [../daemon-python/README.md](../daemon-python/README.md) | Command, daemon API, protocol consumer, install, or packaging change | 90 days |
 | Documentation governance and navigation | This document and [README.md](README.md) | Canonical-owner, lifecycle, naming, generated-index, or checker change | 180 days |
@@ -65,6 +66,23 @@ document; formatting-only edits do not.
 Security contracts, GPT-OSS validators, and migration-local READMEs may have
 additional fixed-path requirements. Check nearby tests and validation scripts
 before moving, merging, or renaming them.
+
+For integration changes, compare repository Builder instructions, Action
+schemas, and portable skills with the registered routes, tool definitions,
+validators, and ownership and confirmation checks. Review the caller's success,
+failure, and continuation paths, including any client-side retrieval or
+fallback. Keep pinned artifacts and prior acceptance receipts with their
+original revision. Record the date, repository revision, examined surfaces,
+findings, and disposition for each reviewed guide. The review date above applies
+to this policy. A documentation-wide scan or link check alone does not reset
+another guide's review interval.
+
+Repository review establishes the source contract. Installed compatibility,
+published Builder instructions, app bindings, OAuth renewal, and retirement
+approval require their own authorized, version-specific observations. Record the
+actual platform, artifact revision, and exercised capabilities, and mark evidence
+unavailable where the live surface was not inspected. Retain those observations
+in the existing product migration record.
 
 ## Generated documentation
 

@@ -111,17 +111,14 @@ Apply the operational approval gate below before changing project or repository 
 
 ## Configuration
 
-Backend final authority defaults to each executing service's existing fine-tune.
-The disabled-by-default [GPT-6.1 Sol authority migration](CONFIGURATION.md#gpt-61-sol-authority-migration)
-requires the exact `ARCANOS_GPT61_AUTHORITY_ENABLED=true`,
-`ARCANOS_GPT61_AUTHORITY_MODEL=gpt-6.1-sol`, and
-`ARCANOS_BEHAVIORAL_PROFILE_ID=arcanos-behavior/v1` settings on the chosen service.
-Preserve each service's original fine-tune alias for rollback; web and worker
-settings and deployed revisions must be verified independently. Turning the
-switch back to `false` restores the retained legacy selection on a compatible
-revision. Follow the linked migration gates and existing approved drain and
-activation procedure; implementation and synthetic validation do not authorize
-variable changes, restarts, deployment, or paid-provider evaluation.
+Final generation and recovery use the executing service's configured authority.
+The shared policy defaults to legacy fine-tune selection and supports the
+opt-in [GPT-6.1 Sol authority with its behavioral profile](CONFIGURATION.md#gpt-61-sol-authority-migration).
+Use the linked configuration and rollback procedure for each web and worker
+service independently. Verify the deployed revision and effective settings for
+each role before drawing deployment conclusions. Merged support and synthetic
+validation establish source behavior. Variable changes, restarts, and paid
+evaluation each require their existing operational approval.
 
 The [GPT-6.2 Sol primary reasoning rollout](CONFIGURATION.md#gpt-62-sol-primary-reasoning-rollout)
 uses `TRINITY_PRIMARY_REASONING_MODEL` on each executing service and has an
@@ -1029,9 +1026,9 @@ Launcher behavior:
   `dependency_failure`, `paused_rss`, `paused_budget`, then `accepting_claims`.
   `/readyz` returns `503` whenever any slot cannot accept its configured queue
   role. Rolling job/AI-budget pauses and RSS pressure are degraded, recoverable
-  states; dependency failure is unhealthy. The worker launcher's `/healthz`
-  remains process liveness; it is separate from the normal web app's
-  registry/lifecycle health projection.
+  states; dependency failure is unhealthy. The worker's `/healthz` reports
+  launcher liveness. The normal web app serves its own registry and lifecycle
+  health projection.
   Window expiry, RSS reduction, or a successful dependency probe produces a new
   `accepting_claims` transition and can restore readiness once all other gates pass.
   When a final allowed claim or provider attempt consumes the last rolling-window
@@ -1134,7 +1131,7 @@ Environment variables:
 | `GPT_ACCESS_DISPATCH_LLM_TIMEOUT_MS` | Optional | Defaults to `5000` and caps at `10000`; timeout/failure never executes an LLM plan and can only fall back through deterministic rules and policy checks. |
 | `ARC_LOG_PATH` | Optional | Defaults to `/tmp/arc/log`. |
 | `GPT_FAST_PATH_ENABLED` | Optional | Defaults to `true`; disables inline prompt-generation fast path when set to `false`. |
-| `GPT_FAST_PATH_MODEL` | Ignored | Fast-path configuration no longer reads this setting. Inline authoritative output uses the executing service's configured fine-tune through the shared model policy; classifier eligibility rules remain unchanged. |
+| `GPT_FAST_PATH_MODEL` | Ignored | Inline authoritative output uses the executing service's selected [final authority](CONFIGURATION.md#trinity-and-clear-model-lanes). The helper classifier's eligibility rules remain unchanged. |
 | `GPT_FAST_PATH_TIMEOUT_MS` | Optional | Defaults to `8000`; inline model timeout for fast-path requests. |
 | `GPT_FAST_PATH_GPT_ALLOWLIST` | Optional | Comma-separated GPT IDs allowed to use fast path; empty means all GPT IDs. |
 
@@ -1154,7 +1151,9 @@ unavailable for a missing token or any invalid/conflicting URL alias, and the
 token is re-resolved immediately before fetch. Remote repair responses are
 limited to 64 KiB of JSON and projected into an allowlisted result with a
 locally generated message rather than forwarding target-controlled text or the
-target response wholesale.
+target response wholesale. A remote helper target must serve
+`POST /worker-helper/heal` through the application router. The dedicated
+Railway worker health listener exposes only health and readiness.
 
 Environment separation:
 - `railway.json` defines `production` and `development` variable blocks.
@@ -2553,21 +2552,13 @@ part of inspection.
 ### Decoupled Notion authority rollout
 
 A cold authority synchronization does not require manual preactivation. Keep
-automatic promotion held while first-class database-container root support and
-the readiness-decoupling follow-up are reviewed. This code-rollout sequence
-assumes that the reviewed phase-two web authority guard and root mapping above
-are already active, or that no new authority universe is being converted. It
-does not replace the one-way phase-two activation sequence: for a new universe,
-stage and verify the compatible web guard and mapping first, then enable the
-worker token and synchronization exactly as described above. Never use a
-worker-first code rollout to bypass that authority cutover.
-
-For the subsequent code upgrade, after explicit merge and deployment
-authorization, merge the root-support change first and the readiness-decoupling
-follow-up second without promoting production between them. Select the resulting
-combined main SHA, verify the effective `/railway.json` command, `/readyz`,
-300-second timeout, and 60-second drain, then promote that exact SHA to the
-worker before the web service.
+the approved release hold until the exact deployment revision and effective
+service settings are confirmed. For a new authority universe, follow the
+one-way phase-two sequence above. Stage and verify the compatible web guard and
+root mapping first, then enable worker synchronization. For a code upgrade of
+already guarded universes, use the approved worker-first promotion and verify
+the canonical command, `/readyz` activation path, 300-second timeout, and
+60-second drain for each role.
 
 The replacement worker becomes Railway-ready after core database, bootstrap,
 and queue-slot invariants pass. Its existing coordinator then starts or retries
@@ -2592,7 +2583,7 @@ Unrelated traffic must fit in the remaining capacity. Exhausted capacity can
 delay readiness and expiry processing; it never resets the twelve-minute
 deadline or permits generation from an expired wait.
 
-After the worker and web roles report the same combined SHA, observe the
+After the worker and web roles report the same approved SHA, observe the
 authenticated, bounded monolith-authority status rather than triggering a
 manual sync. Verify protected generation fails before current activation and
 succeeds afterward without restarting either role. A later failed refresh may

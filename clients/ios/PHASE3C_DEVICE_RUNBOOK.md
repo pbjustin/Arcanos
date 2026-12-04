@@ -615,7 +615,7 @@ Report these separately after each run, with supporting evidence records:
 The next operator action is to use either an authorized local Mac or the
 [no-Mac cloud path](PHASE3C_CLOUD_RUNBOOK.md), verify the current fixture scheme
 and build settings, and obtain actual Apple build/runtime evidence before
-installing only the isolated fixture configuration. The cloud path requires
-authorized workflow publication and separately protected TestFlight upload;
-unpublished code cannot be tested by an existing remote workflow. Hardware or
-live gaps prevent a claim that Phase 3C is fully complete.
+installing only the isolated fixture configuration. For the cloud path, match
+the workflow run to the reviewed revision and obtain separate authorization
+for any protected TestFlight upload. Hardware or live gaps prevent a claim
+that Phase 3C is fully complete.

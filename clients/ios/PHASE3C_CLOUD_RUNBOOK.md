@@ -16,17 +16,13 @@ those services.
 
 ## Revision and publication boundaries
 
-The Phase 3C tooling began at merged Phase 3B commit
-`4f3652ed4397e8b7de8891696ea6160d4cd51af2`. Record current HEAD, source hashes and
-working-tree status; this historical baseline is not proof that a later overlay
-is committed or that GitHub has it. A local commit does not publish a workflow.
-
-Before any cloud run, the reviewed code and workflow must be published through
-an explicitly authorized repository change. This runbook does not authorize a
-push, PR, merge, Apple account mutation, signing-secret installation or upload.
-Do not dispatch the existing workflow and attribute its result to unpublished
-local changes. GitHub manual workflows must exist on the default branch before
-dispatch: [manual workflow requirements](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+Both the [Apple validation workflow](../../.github/workflows/ios-phase3c.yml)
+and the [hardware distribution workflow](../../.github/workflows/ios-hardware-distribution.yml)
+are on `main`. Record the reviewed SHA, source hashes, and working-tree status.
+Match any run to its actual checkout SHA. A local overlay needs its own evidence
+until it is published through an authorized repository change. GitHub requires
+the manual workflow definition on the default branch for dispatch. See the
+[manual workflow requirements](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
 The distribution workflow further restricts dispatch to `main` and requires the
 full 40-character SHA to equal the selected workflow revision. This prevents
@@ -34,11 +30,10 @@ signing an arbitrary PR ref. If `main` advances, use the newly reviewed revision
 and rerun validation; do not change the workflow to execute unreviewed code with
 signing secrets.
 
-Read-only repository metadata inspected during 2026-09-12 UTC preparation found
-the existing iOS Client workflow, but no configured iOS/signing/TestFlight
-environments. No environment or signing secret was created. The new workflow
-files in the local overlay must still pass review and authorized publication;
-their presence on disk does not make them dispatchable on GitHub.
+Workflow availability establishes a path for validation. Verify signing
+environment access, credential setup, and TestFlight processing separately for
+the authorized run. See the [dated preparation record](../../docs/audits/ios-phase3c/2026-09-12/README.md)
+for the original checkout and evidence limits.
 
 ## Reused target, isolation and toolchain
 
@@ -79,8 +74,8 @@ exceptions to solve signing or runtime problems.
 
 ## Secretless cloud validation
 
-Use [ios-phase3c.yml](../../.github/workflows/ios-phase3c.yml) after authorized
-publication. It is also reused as the prerequisite of the protected distribution
+Use [ios-phase3c.yml](../../.github/workflows/ios-phase3c.yml) for the reviewed
+revision. It is also reused as the prerequisite of the protected distribution
 workflow. PR validation has read-only repository permission, no signing
 environment and no Apple credentials. It must not use `pull_request_target`,
 inherit environment secrets, deploy a backend or run a live integration proof.
@@ -137,7 +132,10 @@ archive result while recording upload failure independently.
 
 Review sanitized JSON evidence and bounded build/test diagnostics. Record a
 missing runtime as **BLOCKED**, an attempted build/runtime assertion violation
-as **FAIL**, and any unattempted later stage as **NOT RUN**. A locally signed
+as **FAIL**, and any unattempted later stage as **NOT RUN**. A failed `launch-*`
+command before the first stage receipt means the scenario failed before an app
+assertion was observed. The runner reports executable unavailability and a
+bounded subprocess timeout under the same diagnostic. A locally signed
 Simulator app cannot be installed on an iPhone or distributed through TestFlight.
 Use `cloud-summary.json` for the expanded A-K cloud/device matrix. The older
 `cloud-apple/report.json` retains the device runbook's A-G schema, while
@@ -417,9 +415,8 @@ raw private device diagnostics stay outside commits. Cleanup is restricted to
 the approved synthetic credential action and authorized run-owned artifacts.
 Preserve unrelated state. Any rejected cleanup is recorded and left alone.
 
-The first operator action after local preparation is to authorize publication of
-the reviewed workflow revision. Once available on GitHub, obtain A/B/C evidence
-without signing secrets. Configure protected Apple signing only after that
+Obtain A/B/C evidence for the reviewed revision without signing secrets.
+Configure protected Apple signing only after that
 evidence passes. TestFlight publication requires its own explicit authorization.
 Live validation remains a later shipping-build milestone described in the
 [device runbook's live section](PHASE3C_DEVICE_RUNBOOK.md#g-separately-authorized-live-milestone-do-not-execute-now);

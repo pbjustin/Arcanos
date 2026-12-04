@@ -33,6 +33,12 @@ Mutation responses distinguish saved changes from reads or replays with `persist
 Replay and no-op responses keep the original machine outcome while their
 human-readable effect states that the item was already in the requested state.
 
+The private Core MCP resource exposes only the `summary` and `focus` views
+through `readCoreProductivity`. It requires a productivity read grant and an
+explicit server-side mapping to a productivity actor and workspace. Core notes
+use the separate confirmation-gated Core memory tools. See the
+[Core capability inventory](chatgpt-migration/core/README.md#capability-inventory).
+
 ## Capability catalog
 
 Read-only capabilities execute without confirmation only when their module metadata explicitly classifies them as `readonly`:
@@ -101,7 +107,8 @@ may still inspect a requested date.
 
 ## Identity and route isolation
 
-Productivity tenancy comes only from server-controlled GPT Access configuration:
+For GPT Access capability calls, the server resolves productivity tenancy
+from this configuration:
 
 ```text
 ARCANOS_GPT_ACCESS_PRINCIPAL_ID
@@ -109,6 +116,9 @@ ARCANOS_GPT_ACCESS_WORKSPACE_ID
 ```
 
 Caller payloads cannot select a principal, owner, or workspace. The module rejects tenancy aliases recursively.
+The [private Core read tool](ARCANOS_MCP_SERVER.md#private-core-resource)
+uses its own configured `CHATGPT_CORE_PRODUCTIVITY_PRINCIPAL_ID` and
+`CHATGPT_CORE_PRODUCTIVITY_WORKSPACE_ID` mapping.
 
 The module is marked `gptAccessOnly: true` and `exposeLegacyRoute: false`. It is callable through:
 

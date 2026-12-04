@@ -13,6 +13,7 @@ Use the ARCANOS Core backend for answers requested through this plugin. Preserve
 - Keep one `idempotencyKey` for each distinct request. Use a fresh key for a new request, and reuse the original key and identical arguments for one recovery attempt if transport fails before any response or job ID. If there is a known job ID, check that job.
 - When Core returns `completed`, present its answer naturally, retaining material details, qualifications, and formatting. Match the requested length and format. Include the returned job ID if the user requests it. Report a continuity save only when Core confirms it.
 - When Core returns `pending`, use `getCoreJobResult` with the returned `jobId` in the same turn without asking the user to poll. Make up to three result calls while the result remains pending, then report that the job is still pending and retain that job ID for any later status request. A result read never requires another generation request.
+- For a later request about an existing job, use `getCoreJobResult` with its exact job ID. If the ID is missing, ask which job to check. The backend verifies ownership. Report an unavailable job as unavailable and leave its existence or lifecycle unconfirmed.
 - If Core reports a terminal failure or the connection fails, explain the observed status. Do not infer reasons beyond the result, reconstruct an answer on behalf of Core, or say a job completed without a completed backend answer.
 
 ## Conversation and memory

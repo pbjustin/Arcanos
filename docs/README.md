@@ -27,6 +27,7 @@ ownership, lifecycle, consolidation, and validation rules.
 | Install and run locally | [Local runbook](RUN_LOCAL.md) |
 | Configure the backend | [Configuration](CONFIGURATION.md) |
 | Find a supported HTTP surface | [API](API.md) |
+| Find a Custom GPT or ChatGPT plugin | [Integration inventory](CUSTOM_GPTS.md) |
 | Work across packages | [Workspace packages](WORKSPACE_PACKAGES.md) |
 | Change a protocol or schema | [Schema and protocol guide](SCHEMA_PROTOCOL_GUIDE.md) |
 | Work on PostgreSQL or migrations | [Database and migrations](DATABASE_MIGRATIONS.md) |
@@ -76,13 +77,13 @@ ownership, lifecycle, consolidation, and validation rules.
 | [CEF hardening controls](cef-hardening-controls.md) | Companion | CEF dispatch and validation controls. |
 | [CLEAR 2.0](CLEAR_METHOD_2_0.md) | Companion | ActionPlan CLEAR scoring/decision behavior and the separate Backstage Booker generation policy. |
 | [TypeScript CLI overview](CLI_OVERVIEW.md) | Canonical | `@arcanos/cli` commands and transports. |
-| [Custom GPTs](CUSTOM_GPTS.md) | Companion | Module-bound GPT behavior and builder workflows. |
+| [Custom GPTs and ChatGPT plugins](CUSTOM_GPTS.md) | Canonical | Integration entry points, lifecycle, and Builder workflows. |
 | [Execution contract](execution_contract.md) | Companion | Compact execution invariants. |
 | [Fine tuning](FINE_TUNING.md) | Companion | Dataset and checkpoint workflow. |
-| [Async documentation workflow](GPT_ASYNC_DOCUMENTATION_WORKFLOW.md) | Generated | Output target for the CLI documentation generator; verify against API and source. |
+| [Async documentation workflow](GPT_ASYNC_DOCUMENTATION_WORKFLOW.md) | Companion | Maintained job and diagnostics baseline, also the allowlisted target for CLI-generated proposals. |
 | [GPT fast path](GPT_FAST_PATH.md) | Companion | Inline prompt-generation behavior and fallback. |
 | [GPT Access gateway](gpt-access-gateway.md) | Canonical | Protected control-plane API, dispatch, scopes, and safety. |
-| [GPT client identity registry](GPT_CLIENT_IDENTITY.md) | Canonical | Registered authenticated clients, model-identity assurance, durable queue provenance, telemetry, and future OAuth boundaries. |
+| [GPT client identity registry](GPT_CLIENT_IDENTITY.md) | Canonical | Registered authenticated clients, model-identity assurance, durable queue provenance, telemetry, and the Booker OAuth adapter. |
 | [Local-agent capability bridge](LOCAL_AGENT_CAPABILITY_BRIDGE.md) | Canonical | Protected TypeScript-to-Python execution protocol, local setup, and preview verification. |
 | [iPhone voice client](../clients/ios/README.md) | Canonical | Swift edge client, Siri/App Intents, local inference, Gateway contract derivation, confirmation, and pairing prerequisite. |
 | [Memory backend](MEMORY_BACKEND_USAGE.md) | Canonical | Persistence semantics and safe usage. |
@@ -90,12 +91,24 @@ ownership, lifecycle, consolidation, and validation rules.
 | [Productivity system](PRODUCTIVITY_SYSTEM.md) | Canonical | Conversational productivity capability contracts, lifecycle rules, and persistence. |
 | [Self reflections](SELF_REFLECTIONS.md) | Companion | Reflection and feedback persistence. |
 | [Solo operator runtime](SOLO_OPERATOR_RUNTIME_GUIDE.md) | Canonical | Operator-facing runtime and authentication guide. |
-| [Trinity pipeline](TRINITY_PIPELINE.md) | Companion | Writing-plane generation pipeline. |
+| [Trinity pipeline](TRINITY_PIPELINE.md) | Companion | Writing-plane generation, context preservation, model lanes, and final output budgets. |
 | [Web search agent](WEB_SEARCH_AGENT.md) | Companion | Retrieval and evidence handling. |
 
 The Python daemon has its own canonical
 [README](../daemon-python/README.md). The TypeScript and Python executables can
 both be installed as `arcanos`; their guides explain unambiguous invocation.
+
+### ChatGPT migration records
+
+- [Private Core plugin](chatgpt-migration/core/README.md) — original GPT
+  coexistence, hosted and Work receipts, OAuth renewal, promotion and retirement.
+- [Gaming](chatgpt-migration/gaming/README.md), [Tutor](chatgpt-migration/TUTOR_MIGRATION.md),
+  and [Booker](chatgpt-migration/booker/README.md) — product-specific contracts
+  and acceptance evidence.
+- [Four-GPT foundation inventory](chatgpt-migration/INVENTORY.md),
+  [connection decision](chatgpt-migration/ARCHITECTURE.md),
+  [authentication](chatgpt-migration/AUTHENTICATION.md), and
+  [platform/client evidence](chatgpt-migration/PLATFORM.md).
 
 ## Operations and resilience
 
@@ -110,7 +123,7 @@ both be installed as `arcanos`; their guides explain unambiguous invocation.
 | [Railway Redis lifecycle preview](RAILWAY_REDIS_LIFECYCLE_PREVIEW.md) | Design-only / approval-gated | Isolated preview proof procedure; not routine validation or deployment authority. |
 | [Railway stacked draft preview](RAILWAY_STACKED_DRAFT_PREVIEW.md) | Disabled / owner-gated | Immutable Gaming draft-stack admission, isolated sealed services, threat model, and activation prerequisites. |
 | [Gaming scoped preview](RAILWAY_GAMING_SCOPED_PREVIEW.md) | Offline / hosted disabled and owner-gated | Frozen Gaming's fixed 84-case offline scope; trusted artifact provenance, kernel egress boundary and verified hosted cleanup prerequisites. |
-| [Live PR validation](LIVE_VALIDATION.md) | Companion / deployment-gated | Single isolated Railway service, exact-SHA build/readiness proof, transient Gaming, mandatory answer audit, bounded paid calls and one-time validation key binding. |
+| [Live PR validation](LIVE_VALIDATION.md) | Companion / deployment-gated | Single isolated Railway service, exact-SHA build/readiness proof, versioned Gaming acceptance, bounded paid calls and one-time validation key binding. |
 | [PR 1528 simplification audit](LIVE_VALIDATION_PR1528_AUDIT.md) | Audit | Complete original-diff classification, deliberately removed supervisor/mTLS path, preserved controls and redacted historical scanner triage. |
 
 Operational prose does not authorize live probes, deployments, restarts,
@@ -206,8 +219,3 @@ Migration-local implementation notes live beside their artifacts under
 - [OpenAI Python SDK](https://github.com/openai/openai-python)
 - [Railway documentation](https://docs.railway.com/)
 - [Railway CLI documentation](https://docs.railway.com/develop/cli)
-Migration companions: [four-GPT operation inventory](chatgpt-migration/INVENTORY.md),
-[Booker private MCP migration](chatgpt-migration/booker/README.md),
-[connection decision](chatgpt-migration/ARCHITECTURE.md),
-[authentication](chatgpt-migration/AUTHENTICATION.md), and
-[platform/client evidence](chatgpt-migration/PLATFORM.md).

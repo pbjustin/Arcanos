@@ -9,13 +9,12 @@ or cost improved.
 
 ## Implemented tooling and configuration
 
-- `src/platform/runtime/unifiedConfig.ts` gives `FINETUNED_MODEL_ID` and
-  `FINE_TUNED_MODEL_ID` precedence over the general default-model selectors.
-  Fine-tuned IDs can also supply the fallback when no explicit fallback is
-  configured. See [model precedence](CONFIGURATION.md#default-model-resolution-order).
-  `src/services/openai/credentialProvider.ts` keeps Trinity's structured
-  reasoning selector separate; a fine-tuned default does not replace every
-  model used by the pipeline.
+- In legacy authority mode, `src/platform/runtime/unifiedConfig.ts` resolves
+  the executing service's configured fine-tune from the ordered aliases.
+  Final and recovery stages both use that identity. The opt-in replacement
+  mode uses GPT-6.1 Sol with `arcanos-behavior/v1`.
+  Backend reasoning and audit lanes have separate selections.
+  [Model precedence and fallback policy](CONFIGURATION.md#default-model-resolution-order)
 - `npm run dataset:build:fine-tune -- --zip <approved-export.zip> --output-dir <private-output-directory>`
   runs `scripts/build-openai-finetune-dataset.ts` from the repository root.
   With dependencies already installed, it reads local `conversations*.json`
@@ -88,8 +87,8 @@ a record that it passed in the current checkout.
 ## Governance, Evaluation, and Rollback
 - Before release, evaluate baseline prompts and critical workflows, including
   conversation-disjoint cases where dataset overlap would bias results.
-- Prepare an authorized model-configuration rollback. The selectors make model
-  replacement possible; they do not establish a tested deployment rollback.
+- Record each service's legacy authority so an authorized rollback can restore
+  it. [Authority migration and rollback](CONFIGURATION.md#gpt-61-sol-authority-migration)
 - Re-evaluate when data, prompts, models, or policies change. This guide records
   review criteria, not a completed or scheduled evaluation program.
 

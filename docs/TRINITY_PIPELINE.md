@@ -4,18 +4,19 @@
 The Trinity pipeline is the main AI writing path in this codebase. It accepts prompt-shaped writing work, rejects control-plane leakage, runs the multi-stage ARCANOS reasoning flow, and returns a structured `TrinityResult`.
 
 Current entrypoints:
+- Private ChatGPT Core: `coreAsk` on `POST /chatgpt/core/mcp`, with owned continuation through `getCoreJobResult`.
 - Protected GPT Action gateway: `POST /gpt-access/jobs/create` in `src/routes/gpt-access.ts`
 - Canonical writing plane: `POST /gpt/:gptId` in `src/routes/gptRouter.ts`
 - Canonical generation facade: `src/core/logic/trinityGenerationFacade.ts` (`runTrinityGenerationFacade`)
 - Backward-compatible writing facade: `src/core/logic/trinityWritingPipeline.ts` (`runTrinityWritingPipeline`)
 - Low-level engine: `src/core/logic/trinity.ts` (`runThroughBrain`)
 
-Use `/gpt-access/*` for protected backend calls from Custom GPTs and operator integrations. Do not route job result lookup, worker status, queue inspection, MCP diagnostics, or runtime inspection through `/gpt/:gptId`.
+Use the integration's [documented backend surface](CUSTOM_GPTS.md) for protected calls. Use the [GPT Access control plane](gpt-access-gateway.md) for its authenticated job, runtime, worker, and queue operations. Private Core offers its own scoped aggregate tool, `inspectCoreDiagnostics`. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
-ARCANOS AI treats explicit backend-operator language as control-plane work. When `ARCANOS:CORE` receives commands such as "what is wrong with the backend?", "check on the workers", or "what is going on with the queue?", it routes them through GPT Access natural-language dispatch before Trinity writing. Advisory, recommendation, review, explanation, planning, architecture, design, and "how should I..." prompts remain in the Trinity writing path unless they contain explicit inspect/status/diagnose/control intent. The dispatch path produces a strict `DispatchPlan`, applies registered-action validation, risk-aware confidence policy, scopes, allowlists, and confirmation gates, then runs only existing `/gpt-access/*` runners. Privileged plans return confirmation state instead of executing from the writing path.
+Send operator utterances such as "check on the workers" to authenticated `POST /gpt-access/dispatch/run`. The gateway validates the `DispatchPlan` against registered actions, applies confidence and scope policy, and requires confirmation where applicable. The public writing route rejects control-plane requests. Advisory, review, explanation, and planning requests remain eligible for writing. [GPT Access dispatch](gpt-access-gateway.md#natural-language-dispatch)
 
 ## Final Execution Flow
-Protected async Trinity execution follows this path:
+Generic GPT Access async Trinity execution follows this path:
 
 1. A protected caller sends `POST /gpt-access/jobs/create` with bearer auth.
    - Required scope: `jobs.create`.
@@ -41,7 +42,7 @@ Protected async Trinity execution follows this path:
 5. `ARCANOS:CORE` invokes the Trinity writing facade.
    - `runArcanosCoreQuery(...)` normalizes prompt/session options, applies route and pipeline timeouts, and calls `runTrinityWritingPipeline(...)`.
    - Background jobs use the background timeout profile and pass `__arcanosExecutionMode: "background"` internally.
-   - If the primary pipeline times out, the core module may try a bounded degraded direct-answer path and then a static timeout fallback. Those fallbacks are marked in the returned `TrinityResult`.
+   - Where enabled for this compatibility path, Core can try a bounded degraded authority call after a pipeline timeout and mark a static timeout response as fallback.
 
 6. `runTrinityWritingPipeline(...)` enforces the writing-plane boundary.
    - It classifies input with `classifyWritingPlaneInput(...)`.
@@ -49,18 +50,22 @@ Protected async Trinity execution follows this path:
    - Valid writing requests are logged with `sourceEndpoint` and passed to `runThroughBrain(...)`.
    - Successful writing results are stamped with `meta.pipeline: "trinity"`, `meta.bypass: false`, `meta.sourceEndpoint`, and `meta.classification: "writing"`.
 
-7. `runThroughBrain(...)` runs the Trinity stages.
-   - Pre-flight: request ID, tier detection, audit-safe config, memory context, guardrails, and runtime budget.
-   - Stage 1: ARCANOS intake.
-   - Stage 2: GPT reasoning. Private Core MCP jobs supply the audit-safe original request alongside the intake framing. The original request supplies the user’s facts and constraints. Intake helps organize the task.
-   - Stage 2.5: critical-tier reflection when applicable.
-   - Stage 3: ARCANOS final synthesis. For private Core MCP jobs, the authority checks proposed limitations against the original request and distinguishes reported evidence from independent verification. Output enforcement can preserve a grouped historical status when the status and every observation match the same historical block in the submitted request. It also preserves explicit verification limits about the supplied observations and current state.
-   - Post-processing: mid-layer cleanup, audit-safe validation, memory pattern storage, lineage logging, token accounting, and telemetry.
+7. `runThroughBrain(...)` selects a direct answer or runs intake, structured reasoning, applicable CLEAR and reflection, and final synthesis. See [stage routing](#tiering-and-guardrails).
 
 8. The worker stores the terminal job output.
    - A completed job records a stored terminal answer. Semantic acceptance requires checking the answer against the request and its evidence.
    - Protected callers read it with `POST /gpt-access/jobs/result`.
-   - Internal/non-protected clients may also use the canonical jobs API when appropriate.
+   - Public writing jobs and supported bridge jobs use the separate [capability-bound jobs API](API.md#gpt-async-contract).
+
+Private Core MCP queues a separate principal-bound job and runs the Core writing
+pipeline on the worker after decrypting the request and resolving any owned
+session context. Reasoning receives the complete audit-safe original request
+alongside the intake framing. Final synthesis reconciles limitations against
+that request. Both honesty passes can preserve a status and observations
+attributed to the same submitted historical snapshot, along with bounded
+verification limits. The worker rejects timeout, dry-run, fallback, blank, and
+oversized results before sealing the terminal answer. Clients continue the
+accepted job only through `getCoreJobResult`. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
 ## Required Environment
 Use placeholders in docs, scripts, and tickets. Never paste real bearer tokens, OpenAI keys, Railway tokens, cookies, database URLs, or passwords.
@@ -70,7 +75,7 @@ Use placeholders in docs, scripts, and tickets. Never paste real bearer tokens, 
 | `ARCANOS_GPT_ACCESS_TOKEN` | Generic protected `/gpt-access/*` operations | Store only in the runtime environment or generic GPT Action auth field. Public OpenAPI metadata needs no bearer; dedicated Booker, Gaming source, and local-agent executor operations use their own credentials. |
 | `ARCANOS_GPT_ACCESS_SCOPES` | `/gpt-access/jobs/create` | Must explicitly include `jobs.create`; include `jobs.result` for result polling. |
 | `OPENAI_API_KEY` | Live Trinity output and worker execution | The config layer also supports fallback key names documented in `CONFIGURATION.md`, but `OPENAI_API_KEY` is the preferred operator setting. |
-| One fine-tune authority alias | Every authoritative final/recovery call | Existing alias order is `FINETUNED_MODEL_ID`, `RAILWAY_FINETUNED_MODEL_ID`, `FINE_TUNED_MODEL_ID`, `AI_MODEL`, `OPENAI_MODEL`, `RAILWAY_OPENAI_MODEL`. Retain each executing service's configured identity; missing or non-`ft:` authority fails safely. |
+| Executing service's selected authority | Authoritative final and recovery calls | Configure a valid legacy fine-tune alias or explicitly enable GPT-6.1 Sol with `arcanos-behavior/v1`. See [model configuration and precedence](CONFIGURATION.md#default-model-resolution-order). |
 | `DATABASE_URL` or complete `PG*` set | Durable GPT jobs and worker queue | Web and worker services must point at the same database. |
 | `ARCANOS_PROCESS_KIND` | Railway launcher | Set `web` on the API service and `worker` on the worker service. Omit for direct local `npm start` / `npm run start:worker`. |
 | `PORT` | Local API process | Railway injects `PORT`; do not hard-code it in Railway Variables. |
@@ -110,7 +115,7 @@ curl -sS -X POST "$ARCANOS_BASE_URL/gpt-access/jobs/result" \
   -d '{"jobId":"<job-id-from-create-response>"}'
 ```
 
-Internal writing-plane flow:
+Public writing-plane flow:
 
 ```bash
 curl -sS -X POST "$ARCANOS_BASE_URL/gpt/arcanos-core" \
@@ -118,7 +123,10 @@ curl -sS -X POST "$ARCANOS_BASE_URL/gpt/arcanos-core" \
   -d '{"action":"query","prompt":"Draft a concise release note."}'
 ```
 
-Use the internal flow only for the public writing plane. Protected backend diagnostics, async job creation, worker status, queue inspection, and job-result reads belong under `/gpt-access/*` or direct control endpoints.
+Use the public flow for module-bound writing. Use the scoped GPT Access routes
+for operator diagnostics and GPT Access job continuation. Private Core uses
+`coreAsk` and `getCoreJobResult` on its own MCP resource.
+[Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
 ## Isolated Tutor instructional verification
 
@@ -161,6 +169,10 @@ they are not captured production pre-filter provider text or live acceptance.
 Fresh authenticated acceptance remains necessary after an approved deployment.
 
 ## Tutor caveat admission after PR #1511
+
+This section records the historical post-#1511 observation and repair. The
+[Tutor handoff](chatgpt-migration/TUTOR_MIGRATION.md) records the later
+infrastructure merge and remaining product acceptance gates.
 
 The post-#1511 production evidence separates four raw MCP attempts: A failed
 with AUTH before execution; B passed with an actual newline; C timed out without
@@ -228,17 +240,14 @@ The generic topic-based request predicate also retains ambiguous cues such as
 the captured production D request. Auth recurrence and the timeout are separate
 reliability observations, outside this repair.
 
-No live Tutor calls, deployment, OAuth changes or migration occurred for this
-repair. After review and CI, the next separate approval is merge plus a controlled
-code-only worker-first production rollout, freshly reconfirming compatible
-rollback baselines and the deployed revision. Stop on rollout failure; do not
-retry automatically. Then authorize one raw MCP A/C/D attempt and one ChatGPT
-A/C/D attempt (maximum six Tutor invocations, no retries), preserving each raw
-payload separately from its same-invocation displayed answer. Do not retest B
-unless schema/input handling changes.
-Follow the maintained [Railway deployment procedures](RAILWAY_DEPLOYMENT.md).
-[Migration PR #1509](https://github.com/pbjustin/Arcanos/pull/1509) remains separate
-and blocked; baseline capture may continue, and migration needs owner approval.
+The repair ran without live Tutor calls, deployment, OAuth changes, or
+migration. At that checkpoint, the proposed next approval covered a controlled
+worker-first code rollout and one raw MCP and one ChatGPT attempt for each of
+A, C, and D. The proposed test preserved raw payloads separately from their
+same-invocation displayed answers and left B outside the retest unless schema
+or input handling changed. That proposal described a validation plan at the
+time. Current operations use the [Railway deployment procedures](RAILWAY_DEPLOYMENT.md)
+and [Tutor product acceptance gates](chatgpt-migration/TUTOR_MIGRATION.md#retained-tutor-product-follow-ups).
 
 ## Verification
 Focused test suites:
@@ -270,7 +279,7 @@ Expected signals:
 ## Tiering and Guardrails
 Tier detection is implemented in `src/core/logic/trinityTier.ts`.
 
-Tier detection logic:
+Tier detection uses the lowercased prompt with whitespace collapsed:
 - `critical`: prompt length >= 500 and at least 2 complexity keywords
 - `complex`: prompt length >= 300 or at least 1 complexity keyword
 - `simple`: otherwise
@@ -287,27 +296,41 @@ for those prompts.
 | Complex | `low` → `low` | `medium` → `medium` |
 | Critical | `medium` → `medium` | `high` → `high` |
 
-Backend modules share the generative role policy. Intake and routine CLEAR use
-`gpt-6-luna`. Explicit internal audit escalation and critical reflection use
-`gpt-6.1-sol`. Final, direct-answer, and recovery paths resolve the executing
-service's selected authority. This is the configured fine-tune by default or
-GPT-6.1 Sol with the behavioral profile when replacement authority is enabled.
-Intake validation fallback retains the Luna role. An unavailable authority
-rejects generation before transport.
+The [model configuration](CONFIGURATION.md#trinity-and-clear-model-lanes) owns
+the selectors, validation, behavioral profile, and rollback controls.
 
-`TRINITY_PRIMARY_REASONING_MODEL` selects the primary reasoner. The backend
-controls all other role assignments and ignores the retired lane overrides.
-Trusted explicit model parameters must match the role's resolved model, including
-`directAnswerModelOverride`; conflicts reject before transport. Compatibility
-`setDefaultModel()` validates authority without caching a replacement. CLEAR and
-Gaming CLEAR retain the single-call internal escalation seam; automatic audit
-escalation stays disabled. See [model policy and rollout gates](CONFIGURATION.md#trinity-and-clear-model-lanes).
+1. Preflight establishes the audit-safe request, context, UTAL tier, runtime
+   budget, and output controls. Eligible direct-answer requests use the
+   selected authority without intake, structured reasoning, CLEAR, or
+   reflection. Direct routing can follow an explicit preference, a short
+   eligible informational prompt, or trusted caller/runtime policy.
+2. Full execution starts with Luna intake. The intake frame organizes the task.
+   Intake validation fallback retains the Luna role. The primary reasoner
+   returns schema-validated structured output with the tier's effort.
+3. When a reasoning ledger is available, routine CLEAR normally reviews it
+   before critical-tier reflection. A low score can rerun a complex job once
+   as critical if time remains. This rerun still uses routine CLEAR. Explicit
+   internal audit escalation selects Sol for that audit call. Gaming's
+   server-owned presentation path skips the separate answer audit.
+4. Critical-tier reflection uses the GPT-6.1 Sol reasoning helper. A returned
+   critique is passed into final synthesis.
+5. The final stage uses the executing service's selected authority. Complex
+   and critical tiers or an upstream fallback flag select the final-escalation
+   role, which resolves to the same authority. Bounded timeout recovery and
+   eligible structural continuation also retain that authority.
+6. Trinity checks provider completion before output can be delivered, then
+   applies the caller's structured validator or presentation and honesty
+   controls. These controls enforce evidence and capability boundaries, remove
+   unsupported claims, and preserve relevant qualifications. Token accounting,
+   audit-safe checks, lineage, and any permitted memory or telemetry effects
+   follow the pipeline.
 
-All existing caps, schema validators, cancellation and runtime/stage budgets
-remain in force. Web and worker fine-tune identities remain service-configured
-and may differ. This source policy does not change Railway values or authorize
-provider calls; PR1517 deployment remains held, with drain/migration and runtime
-configuration reconciliation separate from code readiness.
+The 4,096-token [final provider allowance](CONFIGURATION.md#model-capability-contract)
+applies only to the full final stage of a complex or critical explained private
+Core MCP job. Simple finals use 1,000. Direct-answer and recovery calls retain
+their own limits. Caller-visible output controls, deadlines, and
+[provider admission](ARCHITECTURE.md#dual-lane-routing) still apply. An incomplete
+final cannot become a completed answer.
 
 Injection guard:
 - If prompt includes forbidden phrases such as `set tier to`, tier is forced to `simple`.
@@ -315,7 +338,7 @@ Injection guard:
 Core guardrails:
 - Per-tier semaphore in `src/core/logic/trinityGuards.ts`
 - Watchdog timeout
-- Visible/direct-answer hard token cap (`TRINITY_HARD_TOKEN_CAP`)
+- Baseline direct-answer provider cap of 1,200 tokens (`TRINITY_HARD_TOKEN_CAP`), with bounded caller-specific overrides from trusted code
 - Structured reasoning Responses cap (`TRINITY_REASONING_MAX_OUTPUT_TOKENS`, strict positive base-10 integers clamped to `16`-`8000`, default `8000`, including hidden reasoning tokens)
 - Structured reasoning stage timeout (`TRINITY_REASONING_STAGE_TIMEOUT_MS`, default `20000`, clamped to remaining request/runtime budget)
 - Session token auditor
@@ -369,6 +392,7 @@ The invariant is applied by `applyTrinityGenerationInvariant(...)` in `src/core/
 
 ## Writing and Control Boundaries
 Writing/generation requests must enter the generation facade. Current writing-plane callers include:
+- Private Core `coreAsk` queued execution via the protected Core worker path
 - `/gpt-access/jobs/create` queued GPT execution via `src/workers/jobRunner.ts`
 - `/gpt/:gptId` module dispatch, fast path, and direct `query_and_wait`
 - `/brain` legacy ask-compatible generation paths when `ASK_ROUTE_MODE=compat`
@@ -377,7 +401,7 @@ Writing/generation requests must enter the generation facade. Current writing-pl
 - Research/web search/RAG synthesis, secure reasoning, tutor/gaming/booker generation, CEF AI prompt execution, image prompt enhancement, reusable-code generation, AFOL, GPT sync, and simulation completion
 
 These control-plane routes must not enter Trinity:
-- `/mcp`
+- Generic MCP job/status and control tools under `/mcp`, and private Core diagnostics and job-result tools under `/chatgpt/core/mcp`
 - `/status`
 - `/healthz`
 - `/workers/status`

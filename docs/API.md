@@ -20,8 +20,11 @@ and the scopes for the requested tool.
 
 Pending work returns an owned job ID for continued polling. Polling a
 session-bound job without the memory read grant returns `CORE_JOB_NOT_FOUND`.
+Use `getCoreJobResult` on the same OAuth resource. Generic HTTP, GPT Access,
+and operator MCP job routes conceal private Core jobs.
 The same semantic request and idempotency key reuse the job. Scope checks,
-memory ownership and confirmation are enforced by the server. See
+memory ownership and confirmation are enforced by the server. See the
+[MCP tool contracts](ARCANOS_MCP_SERVER.md#private-core-resource) and
 [Core migration evidence](chatgpt-migration/core/README.md).
 
 Call `inspectCoreDiagnostics` with `{ "area": "learning" }` to inspect the
@@ -475,11 +478,12 @@ Job status routes:
 - If persistence is unavailable before an SSE stream opens, `/jobs/:id/stream` returns the same JSON `503`. If it becomes unavailable after streaming begins, the route emits `event: error` with `{ "code": "JOB_REPOSITORY_UNAVAILABLE", "jobId": "..." }` and closes.
 - These generic reads and cancellation expose `ask` jobs plus only those `gpt`
   jobs whose persisted server-owned provenance identifies `/gpt/:gptId` or the
-  custom GPT bridge. GPT Access-created jobs and every other job type are
+  custom GPT bridge. GPT Access-created and private Core MCP jobs, along
+  with every other job type, are
   returned exactly like missing jobs, even if a caller presents a
-  mathematically valid generic capability; intended operator detail remains
-  available through authenticated, protected deployment surfaces such as
-  `POST /gpt-access/jobs/result`.
+  mathematically valid generic capability. GPT Access clients continue the job
+  through `POST /gpt-access/jobs/result`. Private Core MCP clients continue
+  through `getCoreJobResult` on the private resource.
 - GPT idempotency scopes are creation-surface namespaced. Public GPT, custom
   bridge, and GPT Access requests cannot dedupe onto one another. The first
   deployment of this isolation intentionally does not reuse pre-deployment
@@ -667,7 +671,7 @@ correlation. Railway deployments use `GET /readyz` for activation; retain
 - `POST /arcanos` (confirmation required)
 - `POST /arcanos-pipeline`
 - `POST /siri` (confirmation required)
-- `POST /api/ask-hrc`
+- `POST /api/ask-hrc` (synchronous Hallucination-Resistant Core text evaluation)
 - `POST /api/arcanos/ask` (deprecated compatibility route; prefer `/gpt/:gptId`)
 - `POST /api/arcanos/dag/runs` (control-plane operator and `mcp:invoke`
   required)
@@ -677,6 +681,16 @@ correlation. Railway deployments use `GET /readyz` for activation; retain
   (control-plane operator and `arcanos:read` required)
 - `POST /api/arcanos/dag/runs/:runId/cancel` (control-plane operator and
   `mcp:invoke` required)
+
+`POST /api/ask-hrc` accepts a sanitized `message` string of 1–4,000
+characters and returns `{ success: true, result: { fidelity, resilience,
+verdict } }` after routine evaluation. It uses shared provider admission
+and a local limit of 30 requests per 15 minutes. Missing adapter configuration
+or a handled evaluation failure yields zero scores and an explanatory verdict
+in the same envelope. The scores alone neither verify facts nor authorize a
+write. Backstage's request- and evidence-bound requirement review has a
+[separate contract](#state-and-custom-gpt-bridge).
+[HRC model configuration](CONFIGURATION.md#trinity-and-clear-model-lanes)
 
 The exact `/api/arcanos/dag/*` boundary authenticates before broad request
 parsing, marks responses `no-store`, and assigns read versus execution scopes
@@ -937,11 +951,13 @@ queries and generation embed the caller query and rank only chunks from that
 active snapshot; `complete_scope` continuity reads instead page through the
 resolved scope in deterministic source order without a query embedding. Both
 paths supply provenance-framed excerpts as facts with zero instruction
-authority and require the valid dedicated Backstage bearer and a recently
-verified snapshot. No request-time Notion call occurs on web, and missing auth,
-stale/missing index, model mismatch, or retrieval failure returns
-`BACKSTAGE_NOTION_INDEX_UNAVAILABLE` without consulting legacy PostgreSQL or
-process memory.
+authority and require verified, route-appropriate Backstage authorization.
+Protected booking requires `current_complete`. Continuity can admit a readable
+`last_known_good` snapshot when the freshness metadata supports the required
+older-snapshot notice. No request-time Notion call occurs on web. When an
+eligible snapshot is unavailable, retrieval fails closed without consulting
+legacy PostgreSQL or process memory.
+[Continuity response contract](BACKSTAGE_BOOKER_CUSTOM_GPT.md#handle-the-response-or-error)
 
 With the existing protected async-generation lane enabled, `generateBooking`,
 `generateBookingWithHRC`, and Notion-controlled exact-literal booking requests
@@ -1004,9 +1020,11 @@ weak areas, and return only the final booking or review; source inspection
 does not prove those internal model steps occurred. This policy adds no score or
 threshold gate, no extra booking-generation call, and no ActionPlan CLEAR 2.0
 guarantee. The raw-string `generateBooking` contract, HRC response contract,
-token and timeout budgets, max-output-only compact retry, and non-persistent
-generation boundary remain unchanged. Exact-literal shortcuts still return
-before model generation and therefore bypass this policy.
+token and timeout budgets and non-persistent generation boundary still apply.
+The server validates enforceable exact or maximum compact item counts on the
+final text from the initial attempt or from the one bounded, max-output-only recovery.
+Shape failure returns `BACKSTAGE_BOOKER_OUTPUT_INCOMPLETE` without another
+generation attempt. Exact-literal shortcuts return before model generation.
 
 Dedicated `generateBookingWithHRC` evaluates the delivered creative text against
 the original request and the same selected continuity evidence used to generate
@@ -1555,14 +1573,16 @@ Successful `POST /api/vision` answers also include the server-owned top-level
 `"presentation": "public-answer-v1"` format state described above. Failure
 responses do not carry this marker.
 
-Provider-backed prompt, vision, and fine-tune queries use the service's
-configured fine-tune for authoritative output. The optional `model` on
+Provider-backed prompt and vision answers and the `/query-finetune`
+compatibility route use the executing service's selected authority. The
+default mode uses the configured fine-tune. The opt-in replacement mode uses
+GPT-6.1 Sol with `arcanos-behavior/v1`. The optional `model` on
 `/api/openai/prompt` and `/api/vision` may confirm that identity; a conflicting
-model returns HTTP `400` before provider execution. An unavailable or
-non-fine-tuned authority returns HTTP `503`. Vision provider failures retain
+model returns HTTP `400` before provider execution. An unavailable authority
+returns HTTP `503`. Vision provider failures retain
 the normal processing error response without switching to a helper model.
 The `trinity.query_finetune` MCP tool uses the same configured authority within
-its existing tool authorization boundary. See [model role configuration](CONFIGURATION.md).
+its existing tool authorization boundary. [Model role configuration](CONFIGURATION.md#trinity-and-clear-model-lanes)
 
 ### Memory, codebase, and reusable code
 
@@ -1881,13 +1901,11 @@ checks remain authoritative.
 - `POST /modules/:moduleRoute` (legacy catalog-backed route for exposed definitions only)
 - `POST /gpt/:gptId` (writing plane; control compatibility actions are intercepted before write dispatch)
 
-MCP job tools are a separate authorization surface from the generic HTTP
-`/jobs/*` routes. In `src/mcp/server/jobTools.ts`, `jobs.status` and
-`jobs.result` call `getJobById` and conceal `local-agent` jobs, but do not
-check the generic job-read capability, creation-surface provenance, or a
-per-job owner. The transport bearer does not establish those missing checks.
-This is an unresolved authorization-parity gap requiring separate code review;
-do not represent MCP job reads as providing the generic HTTP ownership guarantees.
+Operator MCP job tools use transport-level authorization. `jobs.status` and
+`jobs.result` conceal `local-agent` and private Core MCP jobs with
+`ERR_NOT_FOUND`. For other eligible jobs, the tools look up the ID directly.
+Per-job capability and ownership checks apply on their respective public HTTP
+and private continuation surfaces. [MCP job access](ARCANOS_MCP_SERVER.md)
 
 The source-owned catalog contains 15 definitions. `ARCANOS:CLI`,
 `ARCANOS:LOCAL_AGENT`, and `ARCANOS:PRODUCTIVITY` are GPT Access-only and are
@@ -2521,13 +2539,15 @@ principal. The listener accepts only UUID-v4 job IDs, returns fixed public
 failure text rather than BullMQ/provider failure detail, marks responses
 `no-store`, and does not accept the former `x-api-key` transport.
 
-`POST /jobs` accepts only an exact name in the required
-`AI_RUNTIME_ALLOWED_MODELS` policy, one to 100 message records, and an optional
-integer `maxTokens`. The server materializes
+`POST /jobs` accepts a `model` that matches the required
+`AI_RUNTIME_ALLOWED_MODELS` policy after trimming, one to 100 records in
+`messages`, and an optional integer `maxTokens`. The server materializes
 `AI_RUNTIME_DEFAULT_MAX_TOKENS` when that field is omitted and rejects values
 above the required `AI_RUNTIME_MAX_TOKENS` policy (whose absolute ceiling is
 32768). Missing or malformed job policy returns
-`503 AI_RUNTIME_JOB_POLICY_UNAVAILABLE` before JSON parsing.
+`503 AI_RUNTIME_JOB_POLICY_UNAVAILABLE` before JSON parsing. A successful
+submission returns `202 { "jobId": "<uuid-v4>", "status": "queued" }`.
+Poll that ID with `GET /jobs/:id`. A fresh submission creates a new job.
 The same path requires explicit shared Redis admission configuration. Enqueue
 rate is consumed before JSON parsing; exhausted windows return fixed `429`
 responses, and exhausted global reservations return fixed `503` responses, both
@@ -2548,10 +2568,17 @@ than 8192 JSON values, arrays over 256 entries, objects over 64 keys, more than
 separately running worker applies the same validation, configured model/token
 policy, and exact server-owned principal again before provider execution.
 
+The status read returns `jobId`, `status` (`queued`, `processing`,
+`completed`, or `failed`), `model`, `createdAt`, and nullable
+`startedAt` and `finishedAt` timestamps in epoch milliseconds. New jobs
+also include their effective `maxTokens`.
+
 Completed reads do not expose the stored provider response. The public
 `result` is either `{ "output_text": "..." }` (plus
 `"truncated": true` when the UTF-8 text was capped at 128 KiB) or the bounded
-runtime-budget timeout envelope. Provider response IDs, instructions, raw
+runtime-budget envelope whose nested `status` is `timeout_prevented` and
+`category` is `runtime_budget_exhausted`. Treat that envelope as a timeout
+even though the queue has completed processing it. Provider response IDs, instructions, raw
 output items, encrypted reasoning, metadata, provider error objects, and
 unknown fields are omitted. New worker results are projected before BullMQ
 persistence, and the read route projects historical return values again.
@@ -2604,24 +2631,32 @@ Notes:
 `POST /chatgpt/gaming/mcp` is a separate, disabled-by-default single-owner OAuth
 resource. Its public discovery document is
 `GET /.well-known/oauth-protected-resource/chatgpt/gaming/mcp`. It authenticates
-before its 32 KiB JSON parser, verifies the exact configured issuer/audience and
-owner subject, and accepts only `arcanos:gaming:query` plus the separately granted
-`arcanos:gaming:sources:write`. It shares JWT/JWKS verification mechanics with
+before its 32 KiB uncompressed JSON parser and verifies the configured issuer,
+resource audience and owner subject. Its only usable grants are
+`arcanos:gaming:query` and the separately granted
+`arcanos:gaming:sources:write`. Disabled and misconfigured resources respond
+with 404 and 503 respectively. It shares JWT/JWKS verification mechanics with
 Tutor but uses a distinct resource, scopes, app registration and owner gate.
 It exposes no general dispatcher, jobs, database or operator tools.
 
 | Tool | Fixed service reused | Effect and timeout |
 | --- | --- | --- |
-| `arcanos_gaming_query` | `ArcanosGaming.actions.query`; canonical public query validation | Gameplay generation, retrieval/public sources; no source storage; 60 s |
+| `arcanos_gaming_query` | `ArcanosGaming.actions.query` with canonical public query validation | One-shot gameplay generation and retrieval, with no source storage |
 | `arcanos_gaming_canary` | `executePublicGamingCanary` | Bundled public-pipeline fixture only; no provider/database; 5 s |
-| `arcanos_gaming_hybrid_query` | `gamingHybridWorkflow.query` | Stored retrieval/generation and temporary owned workflow; 38 s |
-| `arcanos_gaming_submit_candidates` | `gamingHybridWorkflow.candidates` | Up to three bounded public candidates; temporary artifacts/currentness continuation; 38 s |
+| `arcanos_gaming_hybrid_query` | `gamingHybridWorkflow.query` | Conversational generation or grounded workflow using stored evidence and temporary owned state |
+| `arcanos_gaming_submit_candidates` | `gamingHybridWorkflow.candidates` | Up to three public candidates per submission, with temporary artifacts and currentness continuation |
 | `arcanos_gaming_ingestion_status` | `getGamingSourceIngestionStatus` | Sanitized owned job status; 10 s |
 | `arcanos_gaming_ingest_sources` | `createGamingSourceIngestion` | Durable worker ingestion of up to four explicit URLs; 20 s admission |
 | `arcanos_gaming_refresh_sources` | `refreshGamingSources` | Durable refresh of up to four known source IDs; 20 s admission |
 | `arcanos_gaming_ingest_candidates` | `gamingHybridWorkflow.ingest` | Durable ingestion of up to three approved candidate IDs; 38 s admission |
 
-Schemas live in `packages/protocol/schemas/v1/tools/arcanos-gaming/contract.schema.json`.
+The three provider-capable MCP tools share the Gaming module deadline, capped
+at 60 seconds and shortened by the remaining caller deadline. They also share
+the public-provider admission policy. The parallel HTTP hybrid routes have a
+38-second operation deadline. See [Gaming execution budgets](GAMING_GUIDE_ASSISTANCE.md#intake-completion-and-budgets).
+
+The [canonical tool schemas](../packages/protocol/schemas/v1/tools/arcanos-gaming/contract.schema.json)
+define the closed input and output contracts.
 Query input is the existing Gaming query payload, canary input is `{}`, status
 input is `{ingestionId}`, and hybrid inputs preserve `gaming-hybrid-v1` shapes
 alongside the normal released `gaming-hybrid-v2` workflow. V2 uses the same dedicated
@@ -2632,10 +2667,10 @@ generic invocation path, scope or model selector. The
 select v2 for normal guide/build/meta traffic. Send
 `semanticAssistance: { "version": "gaming-semantic-v1" }` for ordinary
 conversation. V2 without this opt-in retains the grounded default. The
-authenticated `tools/list` response includes complete input and output schemas
-and is served with `Cache-Control: no-store`. After an authorized rollout,
-refresh tools in the existing app, verify that the semantic fields appear, and
-test from a new chat.
+authenticated `tools/list` response includes self-contained input and output
+schemas and is served with `Cache-Control: no-store`. See the
+[existing connection and catalog evidence](../integrations/arcanos-gaming/README.md#connection-and-catalog-verification)
+for schema refresh and installed-client limits.
 Direct ingestion/refresh inputs are their existing payloads plus required
 `idempotencyKey`, `storagePolicy`, and literal `confirmStore: true`. Candidate
 ingestion likewise requires affirmative confirmation. Outputs are
@@ -2678,8 +2713,11 @@ inputs fail. A timed-out durable admission may have enqueued work: never retry
 with a new key, and poll owned status when an ID is known. Durable job replay
 is persisted; hybrid replay, budgets and candidates are process-local with a
 maximum ten-minute lifetime and fail closed across expiry/restart/replica misses.
-Discovery remains one gameplay round and one currentness round; poll at most
-three times per interaction. Sealed preview does not verify OAuth, installed
+V1 allows one gameplay discovery round. V2 allows an initial round and one
+backend-granted recovery round, up to three URLs per round and six distinct
+gameplay URLs in all. Both versions retain one separate official-currentness
+round. Poll owned ingestion status at most three times per interaction.
+Sealed preview does not verify OAuth, installed
 ChatGPT behavior, production storage, workers or real providers.
 
 After the maintained native preview verifier passes against the trusted exact
@@ -2710,11 +2748,18 @@ operator access. Disabled returns 404; enabled with incomplete configuration
 returns 503 on this resource only. Unsupported methods return 405 after auth.
 
 The pilot synchronously reuses Tutor with a 60-second aggregate timeout and
-disconnect cancellation. It exposes no conversation, memory, job or execution
-identifier. Fixed error codes do not contain internal exceptions; callers must
-not automatically retry generation after timeouts. See the
-[migration decision](chatgpt-migration/ARCHITECTURE.md) and
-[authentication contract](chatgpt-migration/AUTHENTICATION.md).
+disconnect cancellation. The closed [input schema](../packages/protocol/schemas/v1/tools/arcanos-tutor.input.schema.json)
+accepts only a nonblank `prompt`. The [output schema](../packages/protocol/schemas/v1/tools/arcanos-tutor.output.schema.json)
+returns `answer` and `metadata` in `structuredContent` and a matching JSON text
+block. Metadata includes `module: ARCANOS:TUTOR`, `execution: synchronous`,
+`memory: unavailable` and `generation` (`model`, `mock` or `shortcut`). Tutor
+does not expose conversation, memory, job or execution identifiers. A failed
+provider execution does not turn into mock success. Errors use fixed sanitized
+codes, including `TUTOR_INPUT_INVALID`, `TUTOR_REQUEST_UNSUPPORTED`,
+`TUTOR_TOOL_UNAVAILABLE`, `TUTOR_PERMISSION_DENIED`, `TUTOR_UNAVAILABLE`,
+`TUTOR_TIMEOUT` and `TUTOR_CANCELLED`. Repeat backend execution only on an
+explicit learner request. See the [Tutor package guide](../integrations/arcanos-tutor/README.md)
+and [authentication contract](chatgpt-migration/AUTHENTICATION.md).
 
 ## Isolated live validation endpoints
 

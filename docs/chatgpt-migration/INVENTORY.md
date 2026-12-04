@@ -1,5 +1,10 @@
 # Four-GPT migration inventory
 
+The [current integration inventory](../CUSTOM_GPTS.md#integration-inventory)
+lists each supported source surface and the available lifecycle evidence.
+The operation counts and dispositions below are the September 22 foundation
+snapshot.
+
 For the current Core capability inventory, Builder reconciliation and private package, use the
 [ARCANOS Core migration record](core/README.md). The dated tables below
 retain the original foundation dispositions.

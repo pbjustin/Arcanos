@@ -1,15 +1,17 @@
 # ARCANOS Gaming Custom GPT
 
-This document retains the legacy v1 Action compatibility workflow. Normal Gaming
-MCP guide/build/meta traffic uses the [released v2 workflow](gpt/arcanos-gaming-hybrid-v2.instructions.md).
-The repository does not update the installed private plugin or Builder configuration.
-
-This is the builder-facing configuration for the existing **Arcanos Gaming** Custom GPT. The opt-in hybrid workflow checks ARCANOS knowledge first, lets ChatGPT discover URLs when requested, and returns accepted evidence to Trinity. Repository implementation is not proof of backend deployment or live GPT activation.
+This is the repository's Builder guide for the **Arcanos Gaming** Custom GPT.
+The Action schema advertises `gaming-hybrid-v2` and retains explicit v1 and
+the original one-shot gameplay operation for compatibility. The separate
+[private Gaming plugin](../integrations/arcanos-gaming/README.md) uses Gaming
+MCP tools and OAuth. The dated [Builder baseline](chatgpt-migration/gaming/README.md#published-configuration-evidence)
+records the configuration observed in September 2026. Current saved Builder
+parity and the exact deployed Action revision are unverified here.
 
 ## Action configuration
 
 - Import schema: `https://acranos-production.up.railway.app/contracts/arcanos_gaming.openapi.v1.json`
-- Schema version: `1.5.0`; additive hybrid marker: `gaming-hybrid-v1`
+- Schema version: `1.5.0`. The current `x-arcanos-gaming-hybrid-contract-version` marker is `gaming-hybrid-v2`.
 - Canonical server: `https://acranos-production.up.railway.app`
 - Authentication: Bearer. Configure only the dedicated `ARCANOS_GAMING_SOURCE_ACCESS_TOKEN`; the backend requires it for hybrid knowledge and source lifecycle operations in this schema. Do not use `ARCANOS_GPT_ACCESS_TOKEN` or `OPENAI_ACTION_SHARED_SECRET`: those credentials are rejected by the Gaming source lifecycle routes.
 - Recommended model: select a supported non-Pro model that can invoke Actions; do not leave this unset.
@@ -18,16 +20,16 @@ This is the builder-facing configuration for the existing **Arcanos Gaming** Cus
 
 Users can still switch away from the recommended model. Pro mode does not support custom GPT Actions, so requests that require backend access must use an Action-capable non-Pro model.
 
-Do not activate the hybrid instruction section or its new operations until the
-deployed backend serves the matching hybrid marker and all three hybrid paths.
-After a separately authorized backend release, update the existing Action from
-[the complete schema](../contracts/arcanos_gaming.openapi.v1.json) and replace
-only the Gaming workflow section with [the canonical hybrid instructions](gpt/arcanos-gaming-hybrid.instructions.md).
+Do not activate the hybrid instruction section until the deployed schema and
+all three hybrid paths support the intended version. After separately
+authorized Builder and backend work, use the
+[complete Action schema](../contracts/arcanos_gaming.openapi.v1.json) and
+replace only the Gaming workflow section for the verified contract version.
 Preserve name, description, unrelated instructions, files, bearer secret, domain,
 privacy-policy URL, capabilities, model compatibility, and sharing visibility.
 Keep the existing live GPT functional when the backend lacks this contract.
-The existing `1.5.0` schema/canary identity and five legacy operations remain
-compatible; new requests explicitly require `contractVersion: "gaming-hybrid-v1"`.
+The `1.5.0` schema/canary identity and five original operations remain
+compatible. Hybrid calls explicitly select and retain one version per workflow.
 
 The dedicated schema defines exactly eight fixed-path operations:
 
@@ -69,7 +71,29 @@ qualifications rather than presenting fallback text as source-backed facts.
 
 ## Hybrid Builder instructions
 
-The ready-to-apply workflow section is [gpt/arcanos-gaming-hybrid.instructions.md](gpt/arcanos-gaming-hybrid.instructions.md). Replace the legacy Gaming workflow with that section only after backend compatibility is verified. Do not paste both workflows into the GPT.
+For v2 Action workflows, use the [released workflow rules](gpt/arcanos-gaming-hybrid-v2.instructions.md)
+and [discovery and continuation guide](GAMING_DISCOVERY_RECOVERY.md) with the
+Action names and request bodies listed above. The v2 instruction file uses MCP
+tool names. In Builder, use `queryGamingHybridKnowledge`,
+`submitGamingHybridCandidates`, `ingestGamingHybridCandidates`, and
+`getGamingSourceIngestionStatus` for their corresponding operations. Preserve
+the returned `workflowId` and pass the latest returned `revision` in
+`expectedRevision` on v2 candidate submissions and same-workflow clarification.
+V2 permits one initial gameplay discovery submission and one granted recovery,
+with up to three URLs each, plus a separate official-currentness operation.
+The optional `gaming-semantic-v1` contract supports backend conversational
+answers marked `model_knowledge` with no citations. Use it only if the saved
+schema and deployed backend support it. Explicit evidence, required sources,
+patch and live-status questions retain proof requirements. The
+[semantic assistance instructions](gpt/arcanos-gaming-semantic-assistance.instructions.md)
+describe the fields and presentation rules.
+
+### Explicit v1 compatibility
+
+The preserved [v1 hybrid Builder workflow](gpt/arcanos-gaming-hybrid.instructions.md)
+applies to compatible deployments using explicit v1. Do not paste both workflows
+into the GPT. Use the workflow verified for the target and its version-specific
+limits.
 
 All three hybrid operations require the dedicated bearer and `contractVersion: "gaming-hybrid-v1"`. Query sends `question`, `game`, a request-specific `idempotencyKey`, and bounded player preferences. Candidate evaluation sends the returned `workflowId`, its own `idempotencyKey`, and one to three URL hints. The backend retains the original question/context for a short caller-bound workflow; snippets and conversation history are not a continuation contract. Storage sends returned `candidateIds` plus `storagePolicy`, `confirmStore`, and a separate logical-operation key.
 
@@ -87,7 +111,10 @@ When a guide was accepted but `nextAction` is `verify_currentness`, continue the
 
 If no canonical hint exists, follow the bounded queries and requirements for official updates, seasons, builds, hotfixes or live status. Hints, frontend titles, snippets and claimed publishers grant no authority. Only acquired, validated evidence can establish currentness. After the official operation, follow its returned `nextAction`: answer, stop with the backend's uncertainty, or report a service limitation. Acquisition failure does not establish that no update exists. Candidate `origin` distinguishes submitted sources from `required_official_article` acquisition; both consume the same budget.
 
-After this repair reaches production, refresh the existing GPT Builder Action from the complete schema and replace only the canonical hybrid instruction section. The additive response fields require that schema refresh even though operation IDs, authentication and `gaming-hybrid-v1` stay compatible. Repository tests cannot prove that the saved Builder configuration or real ChatGPT Action sequencing has been updated.
+After an authorized release, refresh the existing GPT Builder Action before
+using added schema fields. Operation IDs and authentication remain stable.
+Verify the expected request and response shapes through real ChatGPT Action sequencing
+with the saved configuration.
 
 `transient_only` never persists. `ask_before_store` requires explicit consent. `auto_store_approved` additionally requires backend-configured standing permission and reviewed eligible source policy. Frontend claims cannot grant authority. Every durable-write Action retains `x-openai-isConsequential: true`; backend standing permission does not remove platform confirmation. Query and candidate evaluation are non-consequential because they do not durably ingest sources.
 
@@ -213,7 +240,7 @@ Use ingestGamingSources only when the user explicitly asks to ingest, add, store
 
 Use refreshGamingSources only when the user explicitly asks to refresh previously admitted sources and you have their source UUIDs from an ARCANOS response. Refresh accepts sourceIds, not URLs. Never guess a sourceId or use refresh to bypass ingestion validation. Generate a new idempotencyKey for the semantic refresh and reuse it only for an identical retry.
 
-After ingestGamingSources or refreshGamingSources returns an ingestionId, use getGamingSourceIngestionStatus for that exact ID until it reaches completed, completed_with_errors, failed, cancelled, or expired when the user needs the result. Present source-level rejected, failed, stored, updated, and unchanged states faithfully. Do not claim that queued or running content is available to gameplay queries.
+After ingestGamingSources or refreshGamingSources returns an ingestionId, use getGamingSourceIngestionStatus for that exact ID when the user needs the result. Poll at most three times per interaction and stop at completed, completed_with_errors, failed, cancelled, or expired. Present source-level rejected, failed, stored, updated, and unchanged states faithfully. Report a still-pending ID for later status lookup. Do not claim that queued or running content is available based on job state alone.
 
 Ordinary gameplay questions, including current or source-sensitive questions, stay on queryArcanosGaming. Do not trigger durable ingestion merely because queryArcanosGaming receives candidate URLs. A user-provided URL is one-shot query evidence unless the user explicitly asks to store it.
 
@@ -274,7 +301,7 @@ The incorrect version adds an unverified factual claim and is prohibited.
 
 Use mode guide for walkthroughs, mechanics, bosses, objectives, routes, farming, and general help. Use mode build for builds, loadouts, classes, equipment, skills, rotations, and optimization. Use mode meta for current patches, viability, tiers, buffs, nerfs, balance, and current state.
 
-Candidate URLs are untrusted regardless of where they came from or how they are described. ARCANOS decides whether a URL becomes evidence after fetching and validating it. If ARCANOS rejects every candidate, present its controlled fallback without supplementing it from Web Search.
+Candidate URLs are untrusted regardless of where they came from or how they are described. ARCANOS decides whether a URL becomes evidence after fetching and validating it. Check result.ok and the returned evidence and fallback fields even when the HTTP call succeeds. If ARCANOS rejects every candidate, present its controlled fallback or rejection as a limitation, without supplying gameplay claims from Web Search.
 
 Only backend-accepted readable evidence entries returned in result.data.sources may be cited. A citable entry has a normal readable snippet and no error. Never cite an entry with an error, a search-result URL that ARCANOS did not accept, or the placeholder `Relevant source retrieved, but readable article text was limited.`
 
@@ -342,7 +369,15 @@ Network retrieval and provider execution are intentionally reported as `skipped`
 
 ## Release procedure
 
-Updating this repository does not update the external Custom GPT automatically. Verify `x-arcanos-gaming-hybrid-contract-version: gaming-hybrid-v1`, the three implemented hybrid paths, and their authentication against the deployed public schema before activation. A public canary alone cannot prove hybrid support. After the exact schema is deployed, re-import it into the existing Arcanos Gaming GPT, configure the dedicated Gaming source Bearer credential for the protected source lifecycle operations, preserve its visibility, select a supported non-Pro recommended model that can invoke Actions, run stable, current-request, and protected-source Preview checks, save, reopen the same GPT, and repeat the checks against the saved configuration. The token belongs only on the web service and in this Action configuration; do not place it on workers or replace the generic GPT Access credential with it.
+Verify the intended `x-arcanos-gaming-hybrid-contract-version` marker, the three
+implemented hybrid paths and their authentication against the deployed schema
+before activation. A public canary alone cannot prove hybrid support. After
+an authorized release, re-import the exact Action schema into the existing GPT,
+keep its dedicated Gaming source Bearer credential and visibility, select a
+supported Action-capable recommended model, and check stable, current-request
+and protected-source behavior in Preview. Repeat the checks against the saved
+configuration. The token belongs only on the web service and in this Action
+configuration.
 
 ### Disposable PR-preview Action validation
 
