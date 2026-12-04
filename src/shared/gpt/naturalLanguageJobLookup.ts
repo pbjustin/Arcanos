@@ -1,35 +1,34 @@
-const JOB_ROUTE_LOOKUP_RE = /\/jobs\/(?<jobId>[^/\s?#]+)(?:\/(?<routeKind>result))?/i;
-const JOB_TEXT_ID_RE = /\bjob(?:\s+id)?\s*(?::|#|=|\bis\b)?\s*(?<jobId>[A-Za-z0-9][A-Za-z0-9._:-]{2,})\b/i;
-const JOB_LOOKUP_VERB_RE = /\b(check|fetch|get|inspect|look\s+up|lookup|poll|pull|read|retrieve|show)\b/i;
-const JOB_RESULT_CUE_RE = /\b(answer|completion|output|response|result)\b/i;
-const JOB_STATUS_CUE_RE = /\b(poll|progress|state|status)\b/i;
-const JOB_CUE_RE = /\bjobs?\b|\/jobs\//i;
-const JOB_LOOKUP_PHRASE_RE =
-  /\b(?:answer|completion|output|response|result|poll|progress|state|status)\b\s+(?:for|of)\s+job(?:\s+id)?\b/i;
-const JOB_LOOKUP_QUESTION_RE =
-  /\bwhat(?:'s|\s+is)?\b[^.?!]{0,80}\b(?:answer|completion|output|response|result|poll|progress|state|status)\b[^.?!]{0,80}\bjob(?:\s+id)?\b/i;
-const RESERVED_JOB_ID_TOKENS = new Set([
-  'a',
-  'an',
-  'answer',
-  'for',
-  'it',
-  'job',
-  'jobs',
-  'of',
-  'output',
-  'please',
-  'poll',
-  'progress',
-  'response',
-  'result',
-  'state',
-  'status',
-  'that',
-  'the',
-  'this',
-  'to'
-]);
+const LOOKUP_REQUEST = String.raw`^(?:(?:then|also)[,\s]+|(?:first|next),\s+)?(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?`;
+const LOOKUP_VERB = String.raw`(?:check(?:\s+on)?|fetch|get|inspect|look\s+up|lookup|poll|pull|read|retrieve|show)`;
+const LOOKUP_QUESTION = String.raw`(?:what['’]s|what\s+is)`;
+const OUTCOME = String.raw`(?:answer|completion|output|progress|response|result|state|status)`;
+const JOB = String.raw`(?:(?:the|my|this|that)\s+)?(?:(?:current|last|latest|previous)\s+)?job\b(?!-)`;
+const JOB_ROUTE_LOOKUP_RE = new RegExp(
+  String.raw`${LOOKUP_REQUEST}(?:(?:${LOOKUP_VERB}|call|${LOOKUP_QUESTION})\s+(?:the\s+)?` +
+    String.raw`(?:(?<outcome>${OUTCOME})\s+(?:at|for|from)\s+)?)?` +
+    String.raw`[\x60"'<]?(?:GET\s+[\x60"'<]?)?(?:https?://[^/\s]+)?/jobs/(?<jobId>[^/\s?#\x60"'<>]+)` +
+    String.raw`(?:/(?<routeKind>result|stream)\b)?/?(?=$|[\s?#\x60"'<>),])`,
+  'i'
+);
+const OUTCOME_FIRST_LOOKUP_RE = new RegExp(
+  String.raw`${LOOKUP_REQUEST}(?:(?:${LOOKUP_VERB}(?:\s+me)?|${LOOKUP_QUESTION})\s+)?(?:the\s+)?` +
+    String.raw`(?<outcome>${OUTCOME})\s+(?:for|of|from)\s+${JOB}(?<target>.*)$`,
+  'i'
+);
+const JOB_FIRST_LOOKUP_RE = new RegExp(
+  String.raw`${LOOKUP_REQUEST}(?:(?<verb>${LOOKUP_VERB})(?:\s+me)?\s+|${LOOKUP_QUESTION}\s+)?${JOB}` +
+    String.raw`(?:\s+(?<outcome>${OUTCOME})\b(?:\s+(?:for|of)(?:\s+${JOB})?)?)?(?<target>.*)$`,
+  'i'
+);
+const JOB_REFERENCE_RE = /^\s*(?<label>(?:with\s+)?id\b(?!-)(?:\s+is\b)?\s*[:#=]?|[:#=])?\s*[\x60"'<(]?(?<jobId>[^\s\x60"'’<>()\[\],;!?]+)?/i;
+const OUTCOME_AFTER_ID = new RegExp(
+  String.raw`^(?:[\x60"'>)]|['’]s)?\s*(?:and\s+(?:return|show|tell\s+me|give\s+me)\s+(?:(?:its|the)\s+)?)?` +
+    String.raw`(?<outcome>${OUTCOME})\b`,
+  'i'
+);
+// Matches the identifier shape admitted by the canonical /jobs/:id routes.
+const JOB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JOB_RESULT_CUE_RE = /^(?:answer|completion|output|response|result)$/i;
 
 export type NaturalLanguageJobLookupIntent =
   | {
@@ -45,25 +44,53 @@ export type NaturalLanguageJobLookupIntent =
       source: 'jobs_route' | 'natural_language';
     };
 
-function resolveLookupKind(message: string, routeKind?: string | null): 'result' | 'status' {
-  if (routeKind?.trim().toLowerCase() === 'result') {
-    return 'result';
-  }
-
-  return JOB_RESULT_CUE_RE.test(message) ? 'result' : 'status';
+function resolveLookupKind(outcome: string | undefined): 'result' | 'status' {
+  return outcome && JOB_RESULT_CUE_RE.test(outcome) ? 'result' : 'status';
 }
 
 function normalizeLookupJobId(rawJobId: string | undefined): string | null {
-  const normalizedJobId = rawJobId?.trim().replace(/[.,:;)\]}>\"']+$/g, '') ?? '';
-  if (!normalizedJobId) {
+  const jobId = rawJobId?.replace(/[.,:;)]+$/g, '') ?? '';
+  return JOB_UUID_RE.test(jobId) ? jobId : null;
+}
+
+function parseLookupClause(clause: string): NaturalLanguageJobLookupIntent | null {
+  const route = clause.match(JOB_ROUTE_LOOKUP_RE)?.groups;
+  if (route) {
+    const jobId = normalizeLookupJobId(route.jobId);
+    const kind = resolveLookupKind(route.routeKind ?? route.outcome);
+    return jobId
+      ? { ok: true, kind, jobId, source: 'jobs_route' }
+      : { ok: false, kind, error: 'missing_job_id', source: 'jobs_route' };
+  }
+
+  const request = clause.match(OUTCOME_FIRST_LOOKUP_RE)?.groups ?? clause.match(JOB_FIRST_LOOKUP_RE)?.groups;
+  if (!request) {
     return null;
   }
 
-  if (RESERVED_JOB_ID_TOKENS.has(normalizedJobId.toLowerCase())) {
-    return null;
+  const reference = request.target.match(JOB_REFERENCE_RE);
+  const rawJobId = reference?.groups?.jobId;
+  const jobId = normalizeLookupJobId(rawJobId);
+  const suffix = request.target.slice(reference?.[0].length ?? 0);
+  const suffixOutcome = suffix.match(OUTCOME_AFTER_ID)?.groups?.outcome;
+  const outcome = request.outcome ?? suffixOutcome;
+  const kind = resolveLookupKind(outcome);
+
+  if (jobId && (outcome || request.verb)) {
+    return { ok: true, kind, jobId, source: 'natural_language' };
   }
 
-  return normalizedJobId;
+  // A missing coordinate still identifies an explicit retrieval request. Ordinary
+  // words after "job" may be part of a noun phrase and are never coordinates.
+  const hasMissingIdentifier = !request.target.trim() || Boolean(!rawJobId && suffixOutcome)
+    || /^\s+please\s*$/i.test(request.target);
+  const expectsIdentifier = outcome || request.verb?.toLowerCase() === 'poll';
+  const hasExplicitIdentifier = reference?.groups?.label && (suffixOutcome || /^\s*(?:please\s*)?$/i.test(suffix));
+  if ((hasExplicitIdentifier && (outcome || request.verb)) || (expectsIdentifier && hasMissingIdentifier)) {
+    return { ok: false, kind, error: 'missing_job_id', source: 'natural_language' };
+  }
+
+  return null;
 }
 
 export function parseNaturalLanguageJobLookup(promptText: string | null): NaturalLanguageJobLookupIntent | null {
@@ -72,36 +99,12 @@ export function parseNaturalLanguageJobLookup(promptText: string | null): Natura
     return null;
   }
 
-  const routeMatch = normalizedPrompt.match(JOB_ROUTE_LOOKUP_RE);
-  if (routeMatch?.groups?.jobId) {
-    const kind = resolveLookupKind(normalizedPrompt, routeMatch.groups.routeKind);
-    const jobId = normalizeLookupJobId(routeMatch.groups.jobId);
-    return jobId
-      ? { ok: true, kind, jobId, source: 'jobs_route' }
-      : { ok: false, kind, error: 'missing_job_id', source: 'jobs_route' };
+  // Match a request against its own words, never across sentences or lines.
+  for (const clause of normalizedPrompt.split(/[.!?;](?=\s|$)\s*|\r?\n\s*/)) {
+    const lookup = parseLookupClause(clause);
+    if (lookup) {
+      return lookup;
+    }
   }
-
-  const hasJobCue = JOB_CUE_RE.test(normalizedPrompt);
-  const hasLookupVerb = JOB_LOOKUP_VERB_RE.test(normalizedPrompt);
-  const hasResultCue = JOB_RESULT_CUE_RE.test(normalizedPrompt);
-  const hasStatusCue = JOB_STATUS_CUE_RE.test(normalizedPrompt);
-  const naturalLanguageJobId = normalizeLookupJobId(normalizedPrompt.match(JOB_TEXT_ID_RE)?.groups?.jobId);
-  const hasQuestionStyleLookup =
-    naturalLanguageJobId !== null &&
-    (JOB_LOOKUP_PHRASE_RE.test(normalizedPrompt) || JOB_LOOKUP_QUESTION_RE.test(normalizedPrompt));
-  const explicitLookupRequest =
-    hasJobCue &&
-    (hasLookupVerb || normalizedPrompt.toLowerCase().startsWith('job ') || hasQuestionStyleLookup) &&
-    (hasResultCue || hasStatusCue);
-
-  if (!explicitLookupRequest) {
-    return null;
-  }
-
-  const kind: 'result' | 'status' = hasResultCue ? 'result' : 'status';
-  const jobId = naturalLanguageJobId;
-
-  return jobId
-    ? { ok: true, kind, jobId, source: 'natural_language' }
-    : { ok: false, kind, error: 'missing_job_id', source: 'natural_language' };
+  return null;
 }

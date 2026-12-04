@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T14:50:30.446Z",
+  "generatedAt": "2026-12-04T15:34:20.481Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -549,6 +549,9 @@
         },
         {
           "relativePath": "src/core/db/repositories/jobRepository.ts"
+        },
+        {
+          "relativePath": "src/core/db/repositories/learningDiagnosticsRepository.ts"
         },
         {
           "relativePath": "src/core/db/repositories/localAgentJobRepository.ts"
@@ -1776,6 +1779,9 @@
         },
         {
           "relativePath": "src/services/chatgptCoreJobs.ts"
+        },
+        {
+          "relativePath": "src/services/chatgptCoreLearning.ts"
         },
         {
           "relativePath": "src/services/chatgptCorePrivacy.ts"
@@ -4193,6 +4199,9 @@
         },
         {
           "relativePath": "tests/chatgpt-core-execution.test.ts"
+        },
+        {
+          "relativePath": "tests/chatgpt-core-learning.test.ts"
         },
         {
           "relativePath": "tests/chatgpt-core-mcp.integration.test.ts"

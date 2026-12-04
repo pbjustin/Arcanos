@@ -1,7 +1,7 @@
 import contract from '../schemas/v1/tools/arcanos-core/contract.schema.json' with { type: 'json' };
 
 export type CoreMcpToolName = keyof typeof contract.tools;
-export type CoreDiagnosticArea = 'runtime' | 'workers' | 'queue' | 'overview';
+export type CoreDiagnosticArea = 'runtime' | 'workers' | 'queue' | 'overview' | 'learning';
 
 export interface CoreMcpInputs {
   coreAsk: {

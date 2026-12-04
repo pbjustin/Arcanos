@@ -2,6 +2,8 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+const JOB_ID = 'a2548326-e697-4185-b369-071143d8104c';
+
 const mockRouteGptRequest = jest.fn();
 const mockResolveGptRouting = jest.fn();
 const findOrCreateGptJobMock = jest.fn();
@@ -123,7 +125,7 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
       .send({
-        prompt: 'Pull result for job job-123.'
+        prompt: `Pull result for job ${JOB_ID}.`
       });
 
     expect(response.status).toBe(400);
@@ -139,8 +141,8 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
         message: 'Job retrieval requests must use the jobs API with the jobReadToken returned by creation in x-arcanos-job-read-token. Do not send result or status lookups through POST /gpt/{gptId}.'
       },
       canonical: {
-        poll: '/jobs/job-123/result',
-        result: '/jobs/job-123/result'
+        poll: `/jobs/${JOB_ID}/result`,
+        result: `/jobs/${JOB_ID}/result`
       },
       _route: expect.objectContaining({
         gptId: 'arcanos-core',
@@ -159,7 +161,7 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
       .send({
-        prompt: 'Look up job id job-123 and return its result.'
+        prompt: `Look up job id ${JOB_ID} and return its result.`
       });
 
     expect(response.status).toBe(400);
@@ -175,8 +177,8 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
         message: 'Job retrieval requests must use the jobs API with the jobReadToken returned by creation in x-arcanos-job-read-token. Do not send result or status lookups through POST /gpt/{gptId}.'
       },
       canonical: {
-        poll: '/jobs/job-123/result',
-        result: '/jobs/job-123/result'
+        poll: `/jobs/${JOB_ID}/result`,
+        result: `/jobs/${JOB_ID}/result`
       },
       _route: expect.objectContaining({
         gptId: 'arcanos-core',
@@ -195,7 +197,7 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
       .send({
-        prompt: 'Check status for job job-456'
+        prompt: `Check status for job ${JOB_ID}`
       });
 
     expect(response.status).toBe(400);
@@ -211,8 +213,8 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
         message: 'Job retrieval requests must use the jobs API with the jobReadToken returned by creation in x-arcanos-job-read-token. Do not send result or status lookups through POST /gpt/{gptId}.'
       },
       canonical: {
-        poll: '/jobs/job-456/result',
-        result: '/jobs/job-456/result'
+        poll: `/jobs/${JOB_ID}/result`,
+        result: `/jobs/${JOB_ID}/result`
       },
       _route: expect.objectContaining({
         gptId: 'arcanos-core',
@@ -231,7 +233,7 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
       .send({
-        prompt: 'What is the status of job job-789?'
+        prompt: `What is the status of job ${JOB_ID}?`
       });
 
     expect(response.status).toBe(400);
@@ -247,8 +249,8 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
         message: 'Job retrieval requests must use the jobs API with the jobReadToken returned by creation in x-arcanos-job-read-token. Do not send result or status lookups through POST /gpt/{gptId}.'
       },
       canonical: {
-        poll: '/jobs/job-789/result',
-        result: '/jobs/job-789/result'
+        poll: `/jobs/${JOB_ID}/result`,
+        result: `/jobs/${JOB_ID}/result`
       },
       _route: expect.objectContaining({
         gptId: 'arcanos-core',
@@ -260,6 +262,40 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     expect(findOrCreateGptJobMock).not.toHaveBeenCalled();
     expect(planAutonomousWorkerJobMock).not.toHaveBeenCalled();
     expect(waitForQueuedGptJobCompletionMock).not.toHaveBeenCalled();
+    expect(mockRouteGptRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [`GET /jobs/${JOB_ID}/result`, 'result_lookup'],
+    [`/jobs/${JOB_ID}`, 'status_lookup'],
+    [`GET /jobs/${JOB_ID}/stream/`, 'status_lookup'],
+    [`\`GET /jobs/${JOB_ID}/result?waitForResultMs=100\``, 'result_lookup'],
+  ])('recognizes %s as a direct control-plane lookup', async (prompt, action) => {
+    const response = await request(buildApp())
+      .post('/gpt/arcanos-core')
+      .send({ prompt });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      error: { code: 'JOB_LOOKUP_REQUIRES_JOBS_API' },
+      action,
+      canonical: { poll: `/jobs/${JOB_ID}/result`, result: `/jobs/${JOB_ID}/result` },
+    });
+    expect(getJobByIdMock).not.toHaveBeenCalled();
+    expect(mockRouteGptRequest).not.toHaveBeenCalled();
+  });
+
+  it('reports an invalid explicitly supplied ID without constructing a jobs link', async () => {
+    const response = await request(buildApp())
+      .post('/gpt/arcanos-core')
+      .send({ prompt: 'Check status for job ID records.' });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      error: { code: 'JOB_ID_REQUIRED' },
+      canonical: { poll: null, result: null },
+    });
+    expect(getJobByIdMock).not.toHaveBeenCalled();
     expect(mockRouteGptRequest).not.toHaveBeenCalled();
   });
 

@@ -94,7 +94,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["area"],
-        "properties": { "area": { "enum": ["runtime", "workers", "queue", "overview"] } }
+        "properties": { "area": { "enum": ["runtime", "workers", "queue", "overview", "learning"] } }
       },
       "output": {
         "oneOf": [
@@ -138,6 +138,16 @@
               "runtime": { "$ref": "#/$defs/Runtime" },
               "workers": { "$ref": "#/$defs/Workers" },
               "queue": { "$ref": "#/$defs/Queue" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ok", "area", "learning"],
+            "properties": {
+              "ok": { "const": true },
+              "area": { "const": "learning" },
+              "learning": { "$ref": "#/$defs/Learning" }
             }
           },
           { "$ref": "#/$defs/Failure" }
@@ -278,6 +288,104 @@
           }
         }
       ]
+    },
+    "LearningUnavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "const": "unavailable" },
+        "reason": {
+          "enum": ["memory_index_not_loaded", "storage_unavailable", "no_execution_evidence", "no_training_job_registry", "no_adaptive_update_evidence"]
+        }
+      }
+    },
+    "LearningCount": {
+      "type": "object",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "count"],
+          "properties": {
+            "status": { "const": "available" },
+            "count": { "$ref": "#/$defs/Count" }
+          }
+        },
+        { "$ref": "#/$defs/LearningUnavailable" }
+      ]
+    },
+    "Learning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reinforcement", "datasets", "inference", "adaptiveUpdates", "fineTuning", "trainedModelAssignments"],
+      "properties": {
+        "reinforcement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "mode", "retainedContexts", "retainedAudits", "judgedAttempts", "persistedJudgments"],
+          "properties": {
+            "source": { "const": "current_process" },
+            "mode": { "enum": ["off", "reinforcement"] },
+            "retainedContexts": { "$ref": "#/$defs/Count" },
+            "retainedAudits": { "$ref": "#/$defs/Count" },
+            "judgedAttempts": { "$ref": "#/$defs/Count" },
+            "persistedJudgments": { "$ref": "#/$defs/LearningCount" }
+          }
+        },
+        "datasets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["harvestedReferences", "trainingCandidates", "approvedTrainingExamples"],
+          "properties": {
+            "harvestedReferences": { "$ref": "#/$defs/LearningCount" },
+            "trainingCandidates": { "$ref": "#/$defs/LearningCount" },
+            "approvedTrainingExamples": { "$ref": "#/$defs/LearningCount" }
+          }
+        },
+        "inference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["privateCoreDatasetContext", "sessionScopedReferenceRetrieval", "observedDatasetInfluence"],
+          "properties": {
+            "privateCoreDatasetContext": { "const": "disabled" },
+            "sessionScopedReferenceRetrieval": { "const": "supported" },
+            "observedDatasetInfluence": { "$ref": "#/$defs/LearningUnavailable" }
+          }
+        },
+        "adaptiveUpdates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["feedbackDrivenPolicyUpdates", "behavioralProfile"],
+          "properties": {
+            "feedbackDrivenPolicyUpdates": { "$ref": "#/$defs/LearningUnavailable" },
+            "behavioralProfile": { "enum": ["configured", "disabled", "unavailable"] }
+          }
+        },
+        "fineTuning": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["localDatasetPreparation", "backendAutomaticSubmission", "submission", "completion"],
+          "properties": {
+            "localDatasetPreparation": { "const": "supported" },
+            "backendAutomaticSubmission": { "const": "unsupported" },
+            "submission": { "$ref": "#/$defs/LearningUnavailable" },
+            "completion": { "$ref": "#/$defs/LearningUnavailable" }
+          }
+        },
+        "trainedModelAssignments": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "processKind", "final", "finalEscalation", "observedExecution"],
+          "properties": {
+            "source": { "const": "current_process_configuration" },
+            "processKind": { "enum": ["web", "worker", "unknown"] },
+            "final": { "enum": ["fine_tuned", "base_model", "unavailable"] },
+            "finalEscalation": { "enum": ["fine_tuned", "base_model", "unavailable"] },
+            "observedExecution": { "$ref": "#/$defs/LearningUnavailable" }
+          }
+        }
+      }
     },
     "ProductivitySummary": {
       "type": "object",

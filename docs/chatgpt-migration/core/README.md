@@ -20,6 +20,7 @@ production promotion and Custom GPT retirement remain blocked.
 | Request replay and conflict handling | REUSE | Reuse the existing durable idempotency mechanism with an owner-scoped key and an exact request. Follow-up reads use the existing job ID. |
 | Session hydration, conversation persistence, memory recall and save | WRAP | The connection uses its own session authorization. `startCoreSession`, `readCoreMemory` and `writeCoreMemory` are purpose-bound. An explicit save requires a confirmation challenge bound to the requested write. |
 | `getRuntimeStatus`, `getWorkersStatus`, and `inspectQueue` | WRAP | `inspectCoreDiagnostics` offers a closed area choice and aggregate fields. Existing runtime, worker and queue services supply the observations. |
+| Learning and training status | WRAP | The dedicated `learning` area reads bounded backend observations and reports gaps explicitly. |
 | `arcanosAccessHealth`, `getWorkerHelperHealth`, `getSelfHealStatus`, `queryJobEventTimeline`, `runDeepDiagnostics`, `explainApprovedQuery`, and `queryBackendLogs` | DEFER | Keep their existing separately authorized GPT Access surfaces. The plugin provides only the scoped aggregate diagnostics. |
 | `ARCANOS:PRODUCTIVITY` summary and focus reads | WRAP | `readCoreProductivity` offers two bounded views through the existing service. The backend requires the productivity read scope and an explicit owner mapping to a trusted productivity principal and workspace. |
 | Other productivity operations, including inbox capture, project and task changes, knowledge, and reviews | DEFER | The existing GPT Access service retains the authorized workspace and its operator confirmation requirements. |
@@ -89,6 +90,35 @@ Verify an intended release against the account's installed version, its app
 binding and the exact web and worker revisions before running host acceptance.
 The portable manifest, the private package and the installed host record
 provide different evidence about the release.
+
+## Learning diagnostics
+
+Use `inspectCoreDiagnostics` with `area: "learning"` for backend status about
+reinforcement, dataset activity, inference influence, adaptive updates,
+fine-tuning and trained models. The result distinguishes backend observations,
+runtime configuration and unavailable evidence. The `overview` area covers
+runtime, workers and queue.
+
+Reinforcement counts describe the current serving process or retained database
+records as labeled. Dataset observations count available storage records and
+references. Core's queued query path disables dataset-context retrieval. The
+diagnostic reports observed dataset influence and feedback-driven policy changes
+as unavailable. Fine-tuning submission and completion are unavailable because
+the backend has no training-job registry. The final and escalation assignment
+fields identify the configured model type for the serving process. Execution
+by a separate worker or the provider requires execution evidence.
+
+The server requires the existing signed owner and client binding and both
+`arcanos:core:query` and `arcanos:core:diagnostics`. A connection already
+granted both scopes needs no additional OAuth consent for this area.
+
+After authorized deployment, use **Refresh** under **Information** on the
+existing production App and verify that its `inspectCoreDiagnostics` metadata
+advertises `learning`. Apply the learning routing instructions to the
+current release of the existing private ARCANOS plugin, preserving its
+other instructions and App binding. In a new chat, ask for learning status and
+verify that ARCANOS calls `inspectCoreDiagnostics` and uses its returned
+observations. [Existing App refresh precedent](../TUTOR_RUNTIME_ACCEPTANCE.md)
 
 ## Owned continuity and confirmation
 

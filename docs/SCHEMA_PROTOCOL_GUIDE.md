@@ -6,6 +6,9 @@ and registers its named tool schemas in the protocol catalog. It publishes
 closed tool inputs for one fixed Core resource. The backend separately verifies
 OAuth scopes, job and session ownership, and confirmation. Existing GPT Access,
 daemon commands and Python contracts continue to use their established schemas.
+`inspectCoreDiagnostics` includes a closed `learning` area for provider-free,
+aggregate observations. Its result schema distinguishes available counts from
+unavailable evidence and limits learning details to enumerated states and counts.
 See [Core resource behavior](API.md#private-chatgpt-core-resource).
 
 The private Gaming MCP schemas are in
