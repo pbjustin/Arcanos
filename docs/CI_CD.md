@@ -131,8 +131,10 @@ Python CLI/offline checks and the receipt/publishing fixtures, and also verifies
 an exact Node 24.18.1/npm 11.16.0 locked installation, type-check and full build.
 Focused canonical Jest selections cover YAML security and real consumers,
 workflow authorization/deployment holds, artifact junction rejection, and both
-PowerShell projector stop/ack cases that skip on Linux. Normal selections use
-two workers; four mocked Gaming suites run as an explicitly serial diagnostic.
+PowerShell projector stop/ack cases that skip on Linux. The native PowerShell
+and junction selection runs in band with PowerShell telemetry and update checks
+disabled. The four mocked Gaming suites also run in band. The YAML and workflow
+selections use two workers.
 An owned temporary fixture records file-URL/ESM import, junction traversal and
 Windows read-only attribute behavior, then verifies cleanup without requiring
 administrator access. Installed consumer receipts require YAML 4.3.2/3.15.2.

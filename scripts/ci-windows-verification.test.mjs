@@ -136,6 +136,7 @@ for (const [name, mutate] of [
 // The real command runner executes only this owned synthetic child and Git repository.
 // No mocked production validator or installed application is involved.
 function runCommandFixture(options = {}) {
+  const selection = options.selection ?? 'yaml';
   const root = mkdtempSync(path.join(tmpdir(), 'arcanos-native-command-'));
   const previousDirectory = process.cwd();
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -145,10 +146,13 @@ function runCommandFixture(options = {}) {
     mkdirSync('evidence');
     writeFileSync('tracked.txt', 'owned fixture\n');
     writeFileSync('scripts/run-jest.mjs', `
+      import assert from 'node:assert/strict';
       import { appendFileSync, writeFileSync } from 'node:fs';
       import { execFileSync } from 'node:child_process';
       const result = process.argv.find(arg => arg.startsWith('--outputFile=')).slice('--outputFile='.length);
-      ${options.missingReport ? '' : `writeFileSync(result, ${JSON.stringify(options.reportText ?? JSON.stringify(passingJest()))});`}
+      ${selection === 'windows' ? `assert.equal(process.env.POWERSHELL_TELEMETRY_OPTOUT, '1');
+      assert.equal(process.env.POWERSHELL_UPDATECHECK, 'Off');` : ''}
+      ${options.missingReport ? '' : `writeFileSync(result, ${JSON.stringify(options.reportText ?? JSON.stringify(passingJest(selection)))});`}
       ${options.sourceChange === 'dirty' ? "appendFileSync('tracked.txt', 'changed\\n');" : ''}
       ${options.sourceChange === 'commit' ? "execFileSync('git', ['commit', '--quiet', '--allow-empty', '-m', 'same tree different commit']);" : ''}
       ${options.sourceChange === 'tree' ? "appendFileSync('tracked.txt', 'changed\\n'); execFileSync('git', ['commit', '--quiet', '-am', 'different tree']);" : ''}
@@ -168,9 +172,10 @@ function runCommandFixture(options = {}) {
     if (options.changeBefore) git(['commit', '--quiet', '--allow-empty', '-m', 'changed before command']);
     let exitCode;
     let error;
-    try { exitCode = runCommand(path.join(root, 'evidence'), 'yaml'); } catch (failure) { error = failure; }
-    return { exitCode, error, record, receipt: existsSync('evidence/yaml-receipt.json')
-      ? JSON.parse(readFileSync('evidence/yaml-receipt.json', 'utf8')) : null };
+    try { exitCode = runCommand(path.join(root, 'evidence'), selection); } catch (failure) { error = failure; }
+    const receiptPath = path.join('evidence', `${selection}-receipt.json`);
+    return { exitCode, error, record, receipt: existsSync(receiptPath)
+      ? JSON.parse(readFileSync(receiptPath, 'utf8')) : null };
   } finally {
     process.chdir(previousDirectory);
     rmSync(root, { recursive: true, force: true });
@@ -185,6 +190,17 @@ test('real command receipts bind successful execution to exact source before and
   assert.equal(result.receipt.processExitCode, 0);
   assert.deepEqual(validateWindowsSource(result.record, result.receipt.sourceBefore), []);
   assert.deepEqual(validateWindowsSource(result.record, result.receipt.sourceAfter), []);
+});
+
+test('native PowerShell and junction contracts run all selected suites in band', () => {
+  const result = runCommandFixture({ selection: 'windows' });
+  assert.equal(result.error, undefined);
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(result.receipt.command.slice(1, -1), [
+    'scripts/run-jest.mjs', '--runTestsByPath', ...windowsSelections.windows, '--coverage=false',
+    '--runInBand', '--json'
+  ]);
+  assert.equal(result.receipt.execution, 'serial focused contracts');
 });
 
 test('a different commit before execution is rejected even with an unchanged tree', () => {
