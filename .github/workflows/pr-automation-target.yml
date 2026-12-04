@@ -1,0 +1,101 @@
+name: Resolve Pull Request Automation Target
+
+on:
+  workflow_call:
+    outputs:
+      pr_number:
+        value: ${{ jobs.resolve.outputs.pr_number }}
+      head_sha:
+        value: ${{ jobs.resolve.outputs.head_sha }}
+      preview_action:
+        value: ${{ jobs.resolve.outputs.preview_action }}
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Resolve the current pull request from GitHub metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      pr_number: ${{ steps.target.outputs.pr_number }}
+      head_sha: ${{ steps.target.outputs.head_sha }}
+      preview_action: ${{ steps.target.outputs.preview_action }}
+    steps:
+      - name: Bind the wakeup to a single current pull request
+        id: target
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { action, repository, workflow_run: run } = context.payload;
+            if (context.eventName !== 'workflow_run' || action !== 'completed'
+              || context.ref !== 'refs/heads/main'
+              || repository?.full_name !== 'pbjustin/Arcanos' || repository.default_branch !== 'main'
+              || !run || run.repository?.id !== repository.id
+              || run.path !== '.github/workflows/pr-automation-signal.yml'
+              || run.conclusion !== 'success'
+              || !['pull_request', 'pull_request_review'].includes(run.event)) {
+              core.info('Ignoring a run outside the pull request signal contract.');
+              return;
+            }
+
+            const head = run.head_repository;
+            const ref = run.head_branch;
+            const sha = run.head_sha;
+            const isId = value => Number.isSafeInteger(value) && value > 0;
+            if (!isId(repository.id) || !isId(run.id) || !isId(run.run_attempt) || !isId(head?.id)
+              || typeof ref !== 'string' || !/^[^\x00-\x20\x7f:]{1,1024}$/u.test(ref)
+              || typeof sha !== 'string' || !/^[0-9a-f]{40}$/u.test(sha)
+              || !Array.isArray(run.pull_requests)) {
+              core.info('Ignoring signal with incomplete GitHub run metadata.');
+              return;
+            }
+
+            const matches = pr => isId(pr.number) && pr.base?.repo?.id === repository.id
+              && pr.head?.repo?.id === head.id && pr.head.ref === ref && pr.head.sha === sha;
+            let candidates = run.pull_requests.filter(matches);
+            if (run.pull_requests.length === 0 && /^[A-Za-z0-9-]{1,39}$/u.test(head.owner?.login ?? '')) {
+              // Run-to-PR links can be absent for fork runs. Do not broaden beyond the exact head.
+              const page = await github.rest.pulls.list({
+                ...context.repo, state: 'all', head: head.owner.login + ':' + ref, per_page: 100
+              });
+              if (page.data.length === 100 || /rel="next"/u.test(page.headers?.link ?? '')) {
+                core.info('Ignoring a signal with an incomplete pull request search.');
+                return;
+              }
+              candidates = page.data.filter(matches);
+            }
+            if (candidates.length !== 1) {
+              core.info('Ignoring a signal without a unique matching pull request.');
+              return;
+            }
+
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: candidates[0].number
+            });
+            if (pr.number !== candidates[0].number || !matches(pr)
+              || !['open', 'closed'].includes(pr.state)) {
+              core.info('Ignoring a signal for a superseded pull request head.');
+              return;
+            }
+            core.setOutput('pr_number', pr.number);
+            core.setOutput('head_sha', sha);
+
+            if (run.event !== 'pull_request' || head.id !== repository.id) return;
+            const optedIn = pr.labels.some(label => label.name === 'railway-preview');
+            if (pr.state === 'open' && pr.draft === false && pr.base.ref === 'main' && optedIn) {
+              core.setOutput('preview_action', 'synchronize');
+              return;
+            }
+
+            // The marker only requests cleanup of an ineligible PR. It grants no
+            // deploy authority. The trusted lifecycle controller rechecks ownership.
+            const { data: jobPage } = await github.rest.actions.listJobsForWorkflowRunAttempt({
+              ...context.repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100
+            });
+            const teardown = jobPage.jobs.some(job =>
+              job.name === 'Signal Railway preview teardown' && job.conclusion === 'success');
+            if (teardown) core.setOutput('preview_action', 'manual');
