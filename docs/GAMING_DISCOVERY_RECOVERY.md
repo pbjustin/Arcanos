@@ -370,11 +370,11 @@ served MCP fixture acquires three initial sources and one granted replacement,
 returns the four-source grounded answer, and performs zero durable writes.
 
 [The released v2 MCP workflow](gpt/arcanos-gaming-hybrid-v2.instructions.md)
-uses the actual installed-tool names `arcanos_gaming_hybrid_query` and
+uses the registered tool names `arcanos_gaming_hybrid_query` and
 `arcanos_gaming_submit_candidates`. The
 [pinned v1 workflow](gpt/arcanos-gaming-hybrid.instructions.md) remains legacy
-Action documentation; its names are not the installed MCP mapping. The
-existing eight-tool catalog and query/write scopes remain unchanged.
+Action documentation. For the shared catalog, semantic opt-in and prior client
+schema-refresh error, see the [Gaming package guide](../integrations/arcanos-gaming/README.md).
 
 [`gamingRecoveryCompositionPatch()`](../scripts/compose-gaming-skill.mjs)
 provides the exact public replacement workflow and explicit before/after
@@ -407,7 +407,7 @@ private composition must use the untouched canonical recipe and independently
 verified historical bytes. Complete candidate review remains a separate owner
 checkpoint.
 
-Local application of that canonical recipe to the verified historical baseline
+Earlier local application of the recipe at the reviewed revision to the verified historical baseline
 produced a complete private candidate with exactly nine replacements. Repeating
 application produced identical candidate bytes/hash, all unrelated byte slices
 were preserved, and reversing the recorded ranges recovered the original
@@ -437,9 +437,10 @@ Rollout requires separate authorization, in this order:
    plugin with the owner-approved bytes through the guarded in-place update.
    Preserve its private identity and unrelated configuration; do not create
    another plugin or repeat migration.
-5. Establish a fresh authorized linked Gaming account/connection and verify its
-   installed tool discovery. Distinguish connection/authentication failures from
-   backend, source and provider failures; stale client discovery is insufficient.
+5. Verify tool discovery through the existing authorized Gaming connection.
+   After a schema change, confirm the refresh result in a fresh chat. Use the
+   supported sign-in flow if the connection needs authorization. Distinguish
+   connection/authentication failures from backend, source and provider failures.
 6. Run bounded installed-client discovery with separately authorized live
    boundaries: send the original question/context first, actually use available
    Web Search under a backend discovery grant, submit at most three initial and

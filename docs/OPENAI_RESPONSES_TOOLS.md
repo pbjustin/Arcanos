@@ -18,6 +18,11 @@ Arcanos uses the OpenAI Responses API as its primary backend integration surface
 
 The workspace package provides portable helpers; it does not replace backend-specific telemetry, circuit-breaker, credential, or route orchestration. See `WORKSPACE_PACKAGES.md` for cross-runtime ownership.
 
+The backend assigns each invocation a server-owned model role. Final,
+escalated, direct-answer, and recovery requests use the executing service's
+selected authority. The structured reasoning model and protected Core final
+provider allowance have their own controls. [Model and stage configuration](CONFIGURATION.md#trinity-and-clear-model-lanes)
+
 ## Developer instructions
 
 System-level application guidance is normalized into a Responses `developer` message in:
@@ -41,6 +46,10 @@ Continuation has two storage modes:
 - When storage is disabled (the default), Arcanos does not reference a remote prior response. It replays the accumulated local response/tool transcript as the next `input` and sends `store: false`.
 
 This branch is implemented in `src/routes/ask/toolLoop.ts`. Callers in both `daemonTools.ts` and `toolRuntime.ts` retain the returned local transcript between loop iterations.
+
+Private Core MCP continues an owned durable application job through
+`getCoreJobResult`. Its continuation uses the accepted job ID and OAuth
+principal independently of Responses API storage. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
 ### Legacy ChatCompletion compatibility
 

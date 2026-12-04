@@ -5,8 +5,29 @@ The private plugin uses the backend binding `arcanos-core` → `ARCANOS:CORE`.
 `58727b20c1eed3723f3f1e9acda541c8de9a8c52` with the same Git tree as its reviewed
 head `323f265e09e42e3d908cbf681ff5bda17030683f`. The original Custom GPT,
 GPT Access Actions and stdio advisory bridge remain available on their existing
-entry points. Core MCP is opt-in. Preview acceptance is in progress and
-production promotion and Custom GPT retirement remain blocked.
+entry points. Core MCP is opt-in. Production rollout acceptance and Custom GPT
+retirement approval remain open.
+
+## Source changes and rollout evidence
+
+| Merged change | Implemented behavior | Verification boundary |
+| --- | --- | --- |
+| [#1608](https://github.com/pbjustin/Arcanos/pull/1608), [#1609](https://github.com/pbjustin/Arcanos/pull/1609) | Private Core resource, owned sessions and continuation, encrypted storage, confirmation-gated notes, and the receipt-presentation skill correction. | Transport and database fixtures plus the dated preview, hosted completion and Work observations below. The open acceptance cases still apply. |
+| [#1610](https://github.com/pbjustin/Arcanos/pull/1610) | Protected queued Core gives structured reasoning the audit-safe original request alongside intake. The final lane reconciles the answer and caveats against that request. Both honesty passes preserve exact attributed observations and reject unsupported independent verification or execution. | Local SDK/provider fixtures and a PostgreSQL fixture. Historical Railway ingress and worker completion on #1609 covered the stage sequence with stage payloads unavailable. The five-case post-fix live retest was blocked before execution. |
+| [#1611](https://github.com/pbjustin/Arcanos/pull/1611) | The Core honesty and verifier follow-up preserves the exact historical observations and evaluates derived comparisons separately from absolute claims. The proposed authority migration selects `gpt-6.1-sol` with `arcanos-behavior/v1` when explicitly enabled on the executing service. | Protected replay with mocked provider transport. The proposed production settings require a separate rollout and effective-role verification. |
+| [#1612](https://github.com/pbjustin/Arcanos/pull/1612) | `TRINITY_PRIMARY_REASONING_MODEL=gpt-6.2-sol` opts into dynamic reasoning effort by UTAL tier. Unset the selector or choose `gpt-6.1-sol` to roll back reasoning independently of authority. | Provider-free regression and preview-fixture evidence. The PR recorded the retained fine-tune authority under the then-current production controls and made no production setting changes. |
+| [#1613](https://github.com/pbjustin/Arcanos/pull/1613) | The protected queued Core `explained` path allows up to 4,096 final-provider output tokens for complex or critical tiers, while simple uses 1,000. Caller-visible limits, admission, deadlines and rejection of incomplete output still apply. | Local real-SDK fixtures and one bounded isolated provider retest recorded in the PR. The retest delivered output above the former provider allowance. |
+
+Read-only Railway records observed on December 4, 2026 showed successful
+production web and worker deployments at
+`f57ee15389927b4f98ca0a2009e6a3a8fea0f01a` (#1612). The isolated preview worker
+record showed `58727b20c1eed3723f3f1e9acda541c8de9a8c52` (#1608). The preview
+web record was image-backed and supplied no source SHA. Those records identify
+deployment revisions where present. Effective Core enablement, authority and
+reasoning selection, current preview package behavior, and production live
+acceptance remain unverified. Follow the [model settings](../../CONFIGURATION.md#trinity-and-clear-model-lanes)
+and [Trinity execution guide](../../TRINITY_PIPELINE.md) for the executable
+policy and rollback settings.
 
 ## Capability inventory
 
@@ -37,8 +58,8 @@ Baseline sources include the [Core module](../../../src/services/arcanos-core.ts
 
 ## Custom GPT parity
 
-The original is the private `ARCANOS` Custom GPT. The authenticated Builder
-inventory recorded its saved instructions, one Bearer-authenticated GPT Access
+The original is the private `ARCANOS` Custom GPT. The Builder inventory in
+the #1609 acceptance record captured its saved instructions, one Bearer-authenticated GPT Access
 Gateway 1.0.0 Action with 20 operations, zero uploads, five starters, enabled
 web search, image generation and code interpreter, and disabled Apps. Keep
 the owner-only Builder capture and installed receipts in the ignored
@@ -62,12 +83,14 @@ the owner-only Builder capture and installed receipts in the ignored
 
 The repository has a portable Agent Plugins 1.0
 [manifest](../../../integrations/arcanos-core/plugin.json) and
-[tool-routing skill](../../../integrations/arcanos-core/skills/arcanos-core/SKILL.md).
-The deployed Streamable HTTP path is `/chatgpt/core/mcp`.
-OAuth discovery uses `/.well-known/oauth-protected-resource/chatgpt/core/mcp`.
+[tool-routing skill](../../../integrations/arcanos-core/skills/arcanos-core/SKILL.md)
+under `integrations/arcanos-core/`. The portable manifest identifies
+`arcanos-core` version `0.1.0` and displays `ARCANOS`. Release packaging must
+bind a registered private MCP app to the exact approved HTTPS resource. See
+the [tool and discovery contract](../../ARCANOS_MCP_SERVER.md#private-core-resource).
 
-The two private host records each use their existing registered MCP app.
-The original remains on version 0.1.1. The renewal preview was updated to
+The two private host records captured for #1609 each used their existing
+registered MCP app. The original was on version 0.1.1. The renewal preview was updated to
 version 0.1.2 with the repository routing skill and the same private plugin
 and registered app binding. Both inventories contain host app-binding
 metadata, manifests and the Core skill. The renewal preview binding uses the exact
@@ -77,6 +100,13 @@ and the host-bound archive carries the registered app reference. Keep those
 artifacts private and record their fingerprints alongside the host release
 and deployment identifiers.
 
+On December 4, 2026, the owner's private saved-release metadata listed
+`arcanos-core` at version `0.1.3` and the renewal preview at `0.1.2`. Each saved
+release listed the portable manifest, compatibility manifest, app binding and
+one Core skill. This read-only package inventory identifies the saved releases.
+Which version a Work conversation loads, the current connection state and the
+effective behavior of those releases still need client evidence.
+
 OAuth uses authorization code with PKCE S256. Core requires
 `arcanos:core:query`. Independent grants cover memory read, memory write,
 diagnostics and productivity read. Session-backed queries require both
@@ -85,10 +115,12 @@ issuer, configured owner and client. The renewed connection requested query,
 memory read and write, diagnostics, and `offline_access`. Productivity was
 outside that grant. [OpenAI plugin packaging](https://developers.openai.com/plugins/build/plugins) · [OpenAI authentication](https://developers.openai.com/plugins/build/auth)
 
-Verify an intended release against the account's installed version, its app
-binding and the exact web and worker revisions before running host acceptance.
-The portable manifest, the private package and the installed host record
-provide different evidence about the release.
+For an intended release, verify the account's installed version, app binding
+and exact web and worker revisions. Use sign-in or reconnect on the existing
+registered connection when consent or its refresh family expires. The #1609
+receipts cover the two captured Work bindings. Local SDK schema validation
+establishes server compatibility with that fixture. Current host import,
+installed behavior and published Builder parity require direct evidence.
 
 ## Owned continuity and confirmation
 
@@ -98,9 +130,12 @@ Explicit saves reuse the existing process-local confirmation challenge, bound to
 
 ## Acceptance and evidence
 
+The observations below describe the #1609 acceptance window. They record
+which behavior was exercised at the time and the cases left open.
+
 ### Existing Railway preview
 
-The dedicated Core preview serves the merged implementation on its existing
+The dedicated Core preview served the merged implementation on its existing
 web and worker services. Railway reported both deployments successful and
 healthy at `58727b20c1eed3723f3f1e9acda541c8de9a8c52`. The public proxy health
 and protected-resource discovery return HTTP 200. A credential-free MCP
@@ -120,10 +155,10 @@ and authenticated calls to the same renewal connection.
 | --- | --- |
 | Natural-language Core questions | The named `ARCANOS` entry returned two complete backend answers to ordinary questions without requiring the user to supply job identifiers. The host displayed identifiers in the presentation. That conversation used independent questions, so it does not verify durable memory. |
 | Automatic continuation | In the named `ARCANOS` entry, an ordinary dice question triggered generation, then a result check and a completed answer in the same Work turn. The user supplied no job identifier or polling instruction. A separate queued case confirmed one generation and result-only calls through completion. |
-| Real OAuth consent and automatic access-token renewal | Consent and authenticated calls succeeded. The original `ARCANOS` binding lacked `offline_access`, and its connection now shows reconnect required. The existing `ARCANOS Core Renewal Preview` binding refreshed twice without reconnect, as observed in Auth0 and the Railway MCP responses. It remains connected. |
+| Real OAuth consent and automatic access-token renewal | Consent and authenticated calls succeeded. The original `ARCANOS` binding lacked `offline_access` and showed reconnect required. The `ARCANOS Core Renewal Preview` binding refreshed twice without reconnect and was connected at closeout, as observed in Auth0 and the Railway MCP responses. |
 | Provider-generated response after renewal | The renewal preview answered an ordinary explanatory prompt. The installed result matched a completed Railway job and one successful hosted worker provider response using `gpt-6.1-sol`. Historical responses continue to count for this path. |
 | Runtime, workers and queue | An installed Work overview used the Core diagnostics tool and returned runtime status, the observed worker count and available queue aggregates. |
-| Productivity | Local tests verify both projections and reject missing or insufficient grants. The installed app exposes six tools. The preview OAuth grant omits `arcanos:core:productivity:read`, and the web service has no `CHATGPT_CORE_PRODUCTIVITY_PRINCIPAL_ID` or `CHATGPT_CORE_PRODUCTIVITY_WORKSPACE_ID` mapping. An owner must approve the exact scope, principal and workspace before configuring the mapping and renewing consent. |
+| Productivity | Local tests verify both projections and reject missing or insufficient grants. The installed app exposed six tools. The observed preview grant omitted `arcanos:core:productivity:read`, and the web service lacked the owner-to-workspace mapping. An owner must approve the exact scope, principal and workspace before configuring the mapping and renewing consent. |
 | Session creation and confirmation | The installed renewal entry created a fresh preview session and returned a challenge for an exact synthetic save. With approval withheld, a separate backend memory read in the same conversation returned zero saved notes. |
 | Sustained conversation | On November 29, 2026, the authenticated renewal connection created two owned preview sessions. Only the seeded session recalled the prior committed turn when both sessions received the same follow-up without the original fact. All three jobs had matching Railway worker completions. The connector calls establish backend hydration without ChatGPT transcript context. Work chat routing of a session-backed follow-up and a human-approved save remain separate checks. |
 
@@ -219,15 +254,15 @@ relay and the preview grant do not establish production credential validity.
    the writer drain, one uninterrupted hour of quiet and two ordered
    passes through all six phases. The hold was active at the reviewed
    base. The #1608 merge workflow skipped production inspection and
-   deployment. At closeout the configured sources for both production
-   services preceded Core MCP. Verify the running deployment SHAs during
-   authorized promotion.
+   deployment. At that closeout the configured sources for both production
+   services preceded Core MCP. Verify the latest running deployment SHAs and
+   effective settings during authorized promotion.
    [Merge deployment run](https://github.com/pbjustin/Arcanos/actions/runs/46107243069)
 3. Before Core admission, verify the production OAuth resource, issuer, PKCE,
    exact registered client and owner, minimum scope grants, and supported
    binding of the existing private identity to the approved production
-   resource. Both production services lack the Core opt-in configuration and
-   shared Core storage key. Verify the existing OpenAI project credential's
+   resource. Verify Core opt-in and shared production storage-key configuration
+   on the compatible pair. Verify the existing OpenAI project credential's
    ownership and required provider permissions or authorize a dedicated
    project service-account credential. Configure the same production-only
    Core storage key on the compatible pair. Preserve the preview setup and

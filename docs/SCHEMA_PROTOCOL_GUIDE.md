@@ -6,7 +6,8 @@ and registers its named tool schemas in the protocol catalog. It publishes
 closed tool inputs for one fixed Core resource. The backend separately verifies
 OAuth scopes, job and session ownership, and confirmation. Existing GPT Access,
 daemon commands and Python contracts continue to use their established schemas.
-See [Core resource behavior](API.md#private-chatgpt-core-resource).
+Private Core results are read through the scoped `getCoreJobResult`
+tool with the owning principal. See [Core resource behavior](API.md#private-chatgpt-core-resource).
 
 The private Gaming MCP schemas are in
 [`packages/protocol/schemas/v1/tools/arcanos-gaming/contract.schema.json`](../packages/protocol/schemas/v1/tools/arcanos-gaming/contract.schema.json),
@@ -95,8 +96,9 @@ reachable input definitions. This keeps ordinary queries, names, paths and
 prompts compatible with connector clients that match the complete string.
 Required fields, length bounds, closed objects and existing anchored patterns
 remain intact. Canonical module/OpenAPI schemas and MCP output schemas are
-unchanged. Refresh the existing connection's tool catalog after deployment to
-pick up the advertised input patterns; no new plugin or OAuth flow is needed.
+unchanged. Refresh the connected tool catalog after deploying a schema revision.
+See the [Booker migration guide](chatgpt-migration/booker/README.md) for
+installation evidence and consent requirements.
 
 Arcanos is schema-first at its public protocol boundary. TypeScript owns the public protocol surface in `packages/protocol/`; Python daemon code consumes that surface through the protocol runtime and backend clients.
 

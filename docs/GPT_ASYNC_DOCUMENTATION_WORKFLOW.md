@@ -36,10 +36,12 @@ because there is no safe canonical job to poll. All job-backed creation and
 generic read responses are `no-store`; the SSE stream also uses `no-cache` and
 `no-transform`.
 
-Generic reads expose only `gpt` and `ask` job types. Missing, malformed,
-duplicated, incorrect, and cross-job capabilities are concealed like an absent
-job: status and stream return `404`, while result retains its compatible HTTP
-`200` `status: "not_found"` envelope.
+Generic reads expose eligible `gpt` and `ask` jobs. Private Core MCP jobs,
+protected Booker jobs, and local-agent jobs have their own result boundaries.
+Use the [MCP guide](ARCANOS_MCP_SERVER.md) for private Core continuation.
+Reads with missing, malformed, duplicated, incorrect, or cross-job capabilities
+match the response for an absent job. Status and stream return `404`. Result
+retains the compatible HTTP `200` envelope with `status: "not_found"`.
 
 Repository-unavailable HTTP `503` responses are not `not_found`. Retain any
 accepted `jobId`, `poll`, `stream`, `jobReadToken`, and
@@ -63,7 +65,8 @@ requires confirmation and authenticated actor ownership. Never treat a token
 as sufficient mutation authority.
 
 ## Degraded Pipeline Fallback
-ARCANOS core can return a completed job that is degraded fallback output after a pipeline timeout. Documentation generation must not treat that output as usable.
+On the generic jobs surface, Core timeout fallback can appear in a completed
+job. Documentation generation discards these degraded results.
 
 Detect fallback when any of these fields are present on the envelope or nested result:
 ```ts
@@ -93,15 +96,15 @@ Each section is one pollable ARCANOS job. Prompts must avoid full repository ana
 Priority routing and fast-path eligibility do not guarantee inline completion. Priority GPT clients still need to handle `queued`, `running`, and `timedOut` responses and poll the canonical jobs API.
 
 ## Queue Diagnostics
-Use direct control surfaces for queue state:
+Use the direct aggregate endpoints for public worker health:
 
 - `GET /workers/status`
 - `GET /worker-helper/health`
-- `GET /api/arcanos/workers/status`
-- `GET /api/arcanos/workers/queue`
-- explicit `queue.inspect` or `workers.status` control actions when the GPT compatibility dispatcher is the only available integration point
 
-Do not prompt `/gpt/:gptId` to inspect the queue.
+Use `GET /gpt-access/workers/status` with `workers.read` for authenticated
+worker detail and `GET /gpt-access/queue/inspect` with `queue.read` for queue
+inspection. See the [GPT Access gateway](gpt-access-gateway.md) for the bearer
+and scope requirements.
 
 ## DAG Tracing
 DAG execution and trace retrieval are control-plane operations. Use:

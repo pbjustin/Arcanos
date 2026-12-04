@@ -1,9 +1,11 @@
 # Backstage Booker GPT Builder 1.7.0 instruction replacement checklist
 
 This is the canonical manual instruction update for the private Backstage
-Booker Custom GPT. Repository code cannot edit the live GPT. Apply this patch
-only after the backend revision that serves Builder contract `1.7.0` has been
-deployed and verified.
+Booker Custom GPT. Repository code cannot edit the live GPT. Verify the
+current published Builder revision in
+the owner account. Apply this patch only after the backend revision that serves
+Builder contract `1.7.0` is deployed and verified. The private MCP resource uses
+the separate [Booker skill and tool contract](chatgpt-migration/booker/README.md).
 
 ## Re-import the Action contract
 

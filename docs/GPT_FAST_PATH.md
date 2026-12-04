@@ -28,7 +28,7 @@ Configuration:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `GPT_FAST_PATH_ENABLED` | `true` | Set `false` to route all requests through existing orchestration. |
-| `GPT_FAST_PATH_MODEL` | ignored | No longer read by `resolveGptFastPathConfig`. Inline authoritative output uses the service's configured fine-tune through the [shared model policy](CONFIGURATION.md#default-model-resolution-order); classifier eligibility rules remain unchanged. |
+| `GPT_FAST_PATH_MODEL` | ignored | Inline authoritative output uses the web service's selected authority. See the [shared model policy](CONFIGURATION.md#default-model-resolution-order). |
 | `GPT_FAST_PATH_TIMEOUT_MS` | `8000` | Inline model timeout, clamped from 500ms to 20000ms. |
 | `GPT_FAST_PATH_MAX_PROMPT_CHARS` | `900` | Maximum prompt size for automatic fast-path classification. |
 | `GPT_FAST_PATH_MAX_MESSAGE_COUNT` | `3` | Maximum `messages[]` count. |
@@ -105,7 +105,7 @@ node packages/cli/dist/index.js generate \
   --base-url http://localhost:3000
 ```
 
-The command prints the generated text plus local latency and route details. Add `--json` for deterministic scripting output.
+The command prints the generated text plus local latency and route details. Add `--json` for deterministic scripting output. See the [CLI credential prerequisites](CLI_OVERVIEW.md#backend-connection-and-credentials).
 
 ## MCP Usage
 The MCP server exposes `gpt.generate` for fast-path prompt generation. HTTP transport example:
@@ -127,61 +127,13 @@ npm run mcp:stdio
 Use the MCP client’s normal `tools/list` flow to discover `gpt.generate`.
 
 ## Railway CLI Workflow
-These commands are operational examples, not documentation checks. Linking,
-changing variables, deployment, and provider probes require authorization for
-the exact target. `railway run ... npm run dev` starts application behavior
-with the selected environment's credentials and can access its services.
 
-The tracked Railway configuration uses the protected-digest startup wrapper from `railway.json`, which invokes `scripts/start-railway-service.mjs` only after all configured runtime-owned pins match. Railway CLI 4.x supports browser login via `railway login`, environment linking through `railway env`, local command execution with Railway variables through `railway run`, deployments with `railway up`, logs with `railway logs`, and variables through `railway variable` (`variables`, `vars`, and `var` are aliases).
-
-Interactive setup:
-
-```bash
-railway login
-railway link
-railway status
-railway env production
-railway variable list --service <web-service> --environment production
-```
-
-Set fast-path variables when needed:
-
-```bash
-railway variable set GPT_FAST_PATH_ENABLED=true --service <web-service> --environment production
-railway variable set GPT_FAST_PATH_TIMEOUT_MS=8000 --service <web-service> --environment production
-```
-
-Run locally with Railway-provided variables:
-
-```bash
-railway run --service <web-service> --environment production npm run dev
-```
-
-Deploy and watch logs:
-
-```bash
-npm run build
-npm test -- --runTestsByPath tests/gpt-fast-path-classification.test.ts tests/gpt-fast-path.route.test.ts --coverage=false
-railway up --service <web-service> --environment production
-railway logs --service <web-service> --environment production
-```
-
-Smoke test after deploy:
-
-```bash
-railway run --service <web-service> --environment production npm run railway:probe:fast-path
-npm run railway:probe:fast-path -- --base-url https://<your-service>.up.railway.app --gpt-id arcanos-core
-npm run railway:probe:async -- --base-url https://<your-service>.up.railway.app --gpt-id arcanos-core
-```
-
-Use a project token for non-interactive CI by setting `RAILWAY_TOKEN`. Use `RAILWAY_API_TOKEN` only for account/workspace-level automation.
-
-Railway references:
-- [Railway CLI](https://docs.railway.com/cli)
-- [Deploying with the CLI](https://docs.railway.com/cli/deploying)
-- [railway up](https://docs.railway.com/cli/up)
-- [railway variable](https://docs.railway.com/cli/variable)
-- [railway login](https://docs.railway.com/cli/login)
+Follow the [Railway deployment guide](RAILWAY_DEPLOYMENT.md#deploy-railway)
+for authorized changes to fast-path variables and the web service. The
+`railway:probe:fast-path` and `railway:probe:async` scripts submit live
+generation requests, and the async probe can create a durable job. Use them
+only with target-specific authorization and an explicit approved
+`--base-url`. [Railway command safety](RAILWAY_DEPLOYMENT.md#railway-command-safety)
 
 ## Observability
 Every GPT route response includes route-decision headers once the request reaches the writing plane:
@@ -221,6 +173,6 @@ If a request unexpectedly falls back to async, check:
 - Whether the request has `action`, non-empty `payload`, `tools`, `dag`, `files`, `research`, or other heavy fields.
 - Whether an `Idempotency-Key` header was provided.
 - Whether `GPT_FAST_PATH_ENABLED=false` or `GPT_FAST_PATH_GPT_ALLOWLIST` excludes the GPT ID.
-- Which configured fine-tune the returned Trinity metadata identifies. Inline authoritative output requires the executing service's configured authority; `GPT_FAST_PATH_MODEL` is ignored.
+- Which authority the returned Trinity metadata identifies. Check it against the executing web service's selected authority.
 - Whether prompt size, message count, or `maxWords` exceeds configured limits.
 - Whether logs show `gpt.request.fast_path_fallback`, which means the classifier selected fast path but inline execution failed and the request continued through the existing orchestrated path.

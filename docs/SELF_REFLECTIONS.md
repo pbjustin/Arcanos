@@ -16,7 +16,9 @@ Primary entrypoints:
 - `createImprovementQueue(priorities, options)`
 
 Execution flow:
-1. Resolve model/runtime options (model, token limits, temperature, prompt, cache).
+1. Resolve the shared GPT-6.1 Sol reasoning helper and runtime options
+   (token limit, temperature, prompt, cache). `AI_REFLECTION_MODEL` and a
+   trusted explicit model can only confirm that helper.
 2. Build reflection prompt with controlled fields (`priority`, `category`, memory mode).
 3. Call OpenAI via `callOpenAI(...)`.
 4. Build `PatchSet` output.
@@ -24,7 +26,8 @@ Execution flow:
 6. If generation fails, return deterministic fallback content from template helpers.
 
 Behavior guarantees:
-- `buildPatchSet` always returns a `PatchSet`.
+- A conflicting model selection or a worker provider-budget denial propagates
+  to the caller. Ordinary recoverable provider failures return a fallback `PatchSet`.
 - `useMemory=false` intentionally skips DB persistence (stateless mode).
 - Persistence errors are logged and not re-thrown to caller.
 

@@ -97,30 +97,14 @@ Behavior:
   registry entries can return `503` independently of Redis. The generic health
   router's separate `/health` handler is shadowed by earlier app registration.
 
-### What changed in ask-style routing
-The legacy ask-style implementation now lives behind `/brain` and defaults to
-`ASK_ROUTE_MODE=gone`. Canonical daemon and GPT traffic should use
-`/gpt/:gptId`; direct `/jobs/*` reads require the job-specific capability
-returned at creation, public worker routes expose only aggregate health, and
-detailed worker control remains behind the documented operator boundaries.
+### Writing and control routes
 
-Relevant code:
-- `src/routes/ask/workerTools.ts`
-- `src/routes/ask/daemonTools.ts`
-- `src/services/openai/functionTools.ts`
-
-The important fix was tool schema normalization.
-
-Before this fix, the backend could send Chat Completions style function tools into the Responses API. That breaks because the Responses API expects top-level tool fields like `name`, not nested `function.name`.
-
-That mismatch caused errors like:
-- `400 Missing required parameter: 'tools[0].name'`
-
-Now Arcanos builds one canonical tool definition and emits:
-- Chat Completions format when using `chat.completions.create`
-- Responses API format when using `responses.create`
-
-This is why the remaining ask-style compatibility code builds tool payloads correctly when temporarily enabled, while new callers should use canonical GPT and control-plane routes.
+Use `/gpt/:gptId` for GPT and daemon writing requests. The legacy `/brain`
+endpoint defaults to `ASK_ROUTE_MODE=gone`. For runtime inspection, queue and
+worker diagnostics, job reads, and privileged operations, use the dedicated
+surfaces below. Standard direct `/jobs/*` reads require the job-specific
+capability issued at creation. Private Core jobs use `getCoreJobResult` with
+the owning OAuth connection. See the [job-access boundaries](ARCANOS_MCP_SERVER.md).
 
 ### Worker/operator auth boundaries
 Worker privilege requirements are assigned per route, while credential verification is shared.
@@ -179,10 +163,7 @@ Relevant code:
 ## What This Means For The End User
 For the end user, the main visible changes are operational, not UI-facing.
 
-### 1. Worker-backed requests are more reliable
-When a prompt needs worker inspection or worker actions, canonical GPT and compatibility routes can reach the tool layer instead of failing early on malformed tool payloads.
-
-### 2. Background jobs are observable
+### 1. Background jobs are observable
 The system can report:
 - worker runtime state
 - queue totals
@@ -191,10 +172,10 @@ The system can report:
 
 That makes async behavior explainable instead of opaque.
 
-### 3. Health routes are more honest
+### 2. Dependency failures are visible in health checks
 If Redis is configured but broken, the app now says so through health endpoints. The user gets a truer picture of system health instead of a false green state.
 
-### 4. Redis is still not the user-facing source of truth
+### 3. Postgres holds durable user-visible state
 A user generally "sees" Postgres-backed application state because the app reads durable records from the database and returns them through normal APIs.
 
 Redis does not usually "pop up" directly on the user side unless the app explicitly reads Redis and sends that value back in a response. In this runtime, Redis mostly changes backend behavior:
@@ -225,6 +206,23 @@ decisions remain in the authority/retrieval path. Worker queue-slot readiness
 and ongoing synchronization are described in
 [the deployment guide](RAILWAY_DEPLOYMENT.md#configuration).
 
+### Authenticated diagnostics
+
+| Operation | Authorized surface |
+| --- | --- |
+| Runtime status | `GET /gpt-access/status` with `runtime.read` |
+| Worker status or helper health | `GET /gpt-access/workers/status` or `GET /gpt-access/worker-helper/health` with `workers.read` |
+| Queue inspection | `GET /gpt-access/queue/inspect` with `queue.read` |
+| Bounded deep diagnostics or job-event timeline | `POST /gpt-access/diagnostics/deep` or `POST /gpt-access/jobs/timeline` with `diagnostics.read` |
+| Private Core aggregate inspection | `inspectCoreDiagnostics` on the Core MCP resource with both `arcanos:core:query` and `arcanos:core:diagnostics`. Choose `runtime`, `workers`, `queue`, or `overview`. |
+
+Use [GPT Access authentication](gpt-access-gateway.md) for the `/gpt-access/*`
+rows and [Core OAuth](chatgpt-migration/core/README.md) for the Core tool.
+The Core tool is read-only and returns aggregate observations. For privileged
+operator tasks use the documented [direct control-plane operations](API.md)
+or worker-specific endpoints below, with the operation's credential, scope,
+and any required confirmation.
+
 ### Worker helper routes
 Use the bounded status routes for summary inspection:
 - `GET /worker-helper/status`
@@ -242,9 +240,10 @@ The summary routes return the same `no-store`, allowlist-based worker-health
 projection: normalized states, aggregate counts, and timestamps only. Worker
 and job identifiers, recent prompts/results/errors, and raw worker snapshots
 remain available only through authenticated operator surfaces. Filesystem paths
-are omitted from the public projection. Job detail, failed-job listing, and
-mutation routes do not bypass authentication merely because the deployment has
-one operator.
+are omitted from the public projection. The helper job detail, latest, and
+failed-job routes exclude private Core and local-agent jobs. Call worker-helper
+routes on the API service that mounts the helper router. The standard Railway
+worker listener serves only its health and readiness paths.
 
 ### CLI helper
 Use:
@@ -270,12 +269,16 @@ and removes exact credential reflections before printing the result.
 
 ### Remote worker repair actuator
 
-Remote self-healing uses `SELF_HEAL_WORKER_SERVICE_URL`; compatibility aliases
+The remote worker-helper actuator uses `SELF_HEAL_WORKER_SERVICE_URL`. Its compatibility aliases
 are `WORKER_HELPER_BASE_URL`, `RAILWAY_SERVICE_ARCANOS_WORKER_URL`, and
 `ARCANOS_WORKER_PUBLIC_URL`. Every configured alias must be valid and normalize
 to the same exact HTTPS origin, with exact loopback HTTP as the only exception.
 The actuator reports itself unavailable when URL aliases are invalid or
 conflicting, or when the caller lacks a valid `ARCANOS_WORKER_HELPER_TOKEN`.
+The target must mount `POST /worker-helper/heal`. The dedicated Railway worker
+health listener cannot receive that operation. The repair resolver considers
+local runtime repair and configured Railway service redeployment before the
+remote helper mode.
 
 The caller and target must hold the identical token. The actuator re-resolves it
 immediately before fetch, sends only the custom worker-helper header, and rejects
@@ -375,8 +378,8 @@ If the queue worker is down:
 - `GET /readyz` includes a Redis check
 - `GET /health` includes `dependencies.redis`
 - `GET /worker-helper/status` returns only aggregate worker-health states, counts, and timestamps
-- canonical GPT/compatibility worker prompts no longer fail with `tools[0].name`
-- queued jobs appear in Postgres-backed worker job inspection routes
+- authorized worker and queue diagnostics report bounded observations through the control plane
+- authorized job reads retrieve the existing job from its supported result surface
 
 ## Summary
 Technically, this work turned the runtime into a clearer split between:

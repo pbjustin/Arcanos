@@ -139,6 +139,23 @@ Copy-Item .env.example .env
 
 On macOS/Linux, activate with `source venv/bin/activate` and copy the environment template with `cp .env.example .env`.
 
+### Installed package first run
+
+The installed Python package includes `arcanos/assets/env.example`. On first
+normal CLI launch, credential setup seeds a missing user `.env` from that asset
+when writable. The usual paths are `%LOCALAPPDATA%\ARCANOS\.env` on Windows
+(`APPDATA`, then `USERPROFILE`, are fallbacks),
+`~/Library/Application Support/ARCANOS/.env` on macOS, and
+`~/.local/share/ARCANOS/.env` on Linux. Source installs use the project template
+and copy step above.
+
+The CLI prompts for a missing OpenAI key and persists the supplied value. Edit
+the seeded file before the next launch to replace the example backend URL or
+omit it for local-only operation, and supply the applicable backend credentials.
+The daemon loads its settings at startup. Process variables take precedence
+over the primary and fallback `.env` files. An existing file named by
+`ARCANOS_ENV_PATH` loads last and can override them.
+
 ## Minimal backend-routed configuration
 
 ```env
@@ -150,8 +167,11 @@ ARCANOS_DAEMON_ACCESS_TOKEN=one-distinct-32-plus-character-value
 BACKEND_ALLOW_GPT_ID_AUTH=false
 ```
 
-`BACKEND_TOKEN` is the preferred generic credential for non-daemon backend and
-GPT routes. `ARCANOS_DAEMON_ACCESS_TOKEN` is separate and required for registry,
+Supply a deployment-issued `BACKEND_TOKEN` for generic backend requests,
+including GPT chat. The client uses the first nonblank value from
+`BACKEND_TOKEN`, `ARCANOS_API_KEY`, and `ADMIN_KEY`, in that order. Credential setup
+does not obtain or renew a backend token. `ARCANOS_DAEMON_ACCESS_TOKEN` is
+separate and required for registry,
 heartbeat, polling, acknowledgements, results, and confirmations under
 `/api/daemon/*`; configure the exact same distinct value on the backend. Those
 requests send only `x-arcanos-daemon-token`, never `Authorization` or
@@ -188,11 +208,10 @@ The three credentials serve independent purposes:
 | --- | --- | --- |
 | `ARCANOS_DAEMON_ACCESS_TOKEN` | `x-arcanos-daemon-token` on `/api/daemon/*` | Control-plane or GPT access |
 | `BACKEND_TOKEN` / configured GPT credential | Generic backend/GPT conversation traffic | Daemon registry trust |
-| `ARCANOS_CONTROL_PLANE_ACCESS_TOKEN` | Authenticated `GET /system-state` for status/intent reads | Daemon registry trust or measured dependency health |
+| `ARCANOS_CONTROL_PLANE_ACCESS_TOKEN` | Authenticated `GET /system-state` for status/intent reads and explicit, scope- and confirmation-gated `POST /system-state` | Daemon registry trust or measured dependency health |
 
-After merging the source repair, treat production activation as
-`PRODUCTION_CONFIGURATION_PENDING` until the dedicated daemon credential is
-configured and verified. An authorized operator must:
+Verify each deployment's daemon configuration before relying on registry trust.
+An authorized operator must:
 
 1. Provision one valid, distinct daemon-purpose value through protected secret
    configuration on the **ARCANOS V2 web service** and in the installed daemon's
@@ -218,14 +237,10 @@ read; its displayed evidence, speech, and terminal audit use that same observati
 This observation does not authorize a later sensitive action.
 
 See the [configuration reference](../docs/CONFIGURATION.md) for backend and
-daemon routing settings. Template assignments are explicit choices, not always
-the defaults used when a variable is absent: `arcanos/config.py` defaults
-`OPENAI_MODEL` to `gpt-4.1-mini` and `MAX_TOKENS` to `2048`, while this package's
-`.env.example` assigns `gpt-4o-mini` and `500`. Its default comments need a
-separate template cleanup. The example also advertises
-`DEBUG_SERVER_ALLOW_UNAUTHENTICATED`, but `arcanos/debug_server.py` does not
-consult that parsed setting when authenticating requests; do not rely on it
-to change the debug server's access rules.
+daemon routing settings. Both daemon templates select `gpt-4o-mini` for local
+conversation and `500` for the local response token setting. Omitting those two
+assignments uses the Python defaults `gpt-4.1-mini` and `2048`. These settings
+apply to local inference. The selected backend service owns its generation policy.
 
 ### Agentic coding features
 
@@ -458,6 +473,9 @@ Python clients use structured writing and control-plane operations:
 - `BackendApiClient.request_gpt_job_result(...)`
 
 The query methods create writing work through the GPT route. Status and result methods read the job through direct control-plane endpoints. These wrappers normalize fields such as `ok`, `action`, `jobId`, `status`, and `result`/`output` when available. Flat job payloads retain object, scalar, and null outputs exactly; only explicitly identified compatibility envelopes are unwrapped. Requests carrying bearer, GPT-ID, daemon, cookie, or job-read capability headers do not follow redirects.
+
+This flow reads generic jobs issued with a `jobReadToken`. Private Core MCP
+requests continue through the [principal-bound Core resource](../docs/ARCANOS_MCP_SERVER.md).
 
 Interactive chat requires a completed answer. HTTP 200 answers follow the normal
 presentation path. HTTP 202 remains pending: the CLI records an unconfirmed audit

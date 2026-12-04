@@ -60,6 +60,11 @@ classification codes. Connection strings, raw database/provider exceptions,
 OpenAI configuration, and arbitrary checker metadata are never part of this
 public projection.
 
+The dedicated Railway worker has its own liveness and queue-readiness
+listener. See [worker readiness and background Notion synchronization](RAILWAY_DEPLOYMENT.md#configuration)
+for its startup and dependency gates. Check Notion authority completeness and
+protected-generation eligibility separately from either role's `/readyz`.
+
 ## Dependency and Redis lifecycles
 
 `src/platform/runtime/dependencyLifecycle.ts` provides the reusable single-

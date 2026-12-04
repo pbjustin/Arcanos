@@ -1,8 +1,8 @@
-# Proposed Gaming semantic assistance instructions
+# Gaming semantic assistance instructions for private skill review
 
-Review this addendum with the complete private Gaming skill after the backend
-supports the new schema. It changes the first query and how to present a
-conversational result. Keep the released v2 rules for candidate acquisition,
+The repository implements this optional v2 contract. Apply these rules to a
+private skill candidate for review after verifying the deployed schema and the
+client's advertised tools. Keep the released v2 rules for candidate acquisition,
 currentness, recovery, authentication, and explicit storage consent.
 
 ## Starting a gameplay request
@@ -14,7 +14,7 @@ currentness, recovery, authentication, and explicit storage consent.
   that could materially change the answer.
 - Include `semanticAssistance: { version: "gaming-semantic-v1" }` on the first
   call so ARCANOS can select the path before acquiring evidence. Add
-  `interpretation` only when it contributes a short reading of the player's
+  `interpretation` of at most 400 Unicode code points only when it contributes a short reading of the player's
   intent or identifies a referent established in the conversation. Keep all
   parts of the question and any conditions. For “How do I make this thing hit
   harder?” after the user names a weapon, identify that weapon in the hint.
@@ -70,7 +70,8 @@ general knowledge after evidence, provider, transport, or authorization failure.
    query and answer presentation rules, preserving all other safeguards.
    Review the complete private diff and its exact candidate hash with the owner.
 3. After owner approval and separate authorization to install or activate,
-   refresh the existing connection's advertised tools and update the same
-   private skill. Keep the existing plugin identity, OAuth scopes, connection
-   and storage policy. An older backend rejects the extra field, so activate
-   the instructions only after verifying deployed schema support.
+   verify that the existing connection accepts the schema refresh and advertises
+   the new fields in a fresh chat before updating the same private skill. Keep
+   the existing plugin identity, OAuth scopes, connection and storage policy.
+   Older contracts reject the extra field. See the
+   [connection and catalog evidence](../../integrations/arcanos-gaming/README.md#connection-and-catalog-verification).

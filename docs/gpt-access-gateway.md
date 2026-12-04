@@ -170,8 +170,10 @@ subtree reads are diversified bounded samples; `complete_scope` uses cursor
 pagination. All results report chunk coverage. Only subtree results also set
 `resolvedScope.scopeKind: "subtree"` and report `scopePages`, `selectedPages`,
 and `omittedPages`. Public sources contain sanitized opaque hashes and paths,
-never excerpts or raw page IDs. Answer generation makes one
-compact retry only for max-output exhaustion. All legacy writes return
+never excerpts or raw page IDs. Answer generation permits at most one bounded
+retry for provider max-output exhaustion. Booking validates enforceable compact
+item counts on the initial or recovered result. [Booking output contract](API.md#state-and-custom-gpt-bridge)
+All legacy writes return
 `BACKSTAGE_NOTION_AUTHORITY_READ_ONLY`; both legacy PostgreSQL reads return
 `BACKSTAGE_NOTION_AUTHORITY_READ_QUARANTINED`; an unavailable authority index
 returns retryable `BACKSTAGE_NOTION_INDEX_UNAVAILABLE` without legacy fallback.
@@ -335,14 +337,17 @@ $env:ARCANOS_GPT_ACCESS_SCOPES = "runtime.read,workers.read,queue.read,jobs.crea
 npm run dev
 ```
 
-For live async Trinity execution, also configure a database, OpenAI key and fine-tune authority in the API and worker environments:
-
-Set `OPENAI_API_KEY`, `DATABASE_URL` and one valid [fine-tune authority alias](CONFIGURATION.md#default-model-resolution-order) in each runtime environment. Each service retains its own configured authority identity.
+For live async Trinity execution, point the API and worker at the same
+database and configure an OpenAI key on the executing service. Configure the
+worker's selected final and recovery authority through a legacy fine-tune
+alias or the explicit GPT-6.1 Sol replacement settings. A web service serving
+synchronous model requests resolves its authority independently.
+[Model and key configuration](CONFIGURATION.md#openai-api-key-resolution)
 
 Use placeholders in docs. Store real values only in local `.env` files, deployment variables, or secret managers.
 
 ## Natural-language Dispatch
-`POST /gpt-access/dispatch/run` accepts an operator utterance, resolves it to a strict `DispatchPlan`, validates the selected action against the registered GPT Access capability catalog, evaluates scope/risk policy, then uses the existing confirmation gate and runner. ARCANOS AI routes explicit backend-operator language such as worker, queue, runtime, and diagnostics requests through this same path instead of sending protected backend work through the writing pipeline. Advisory, recommendation, review, explanation, planning, architecture, and writing prompts stay on the normal generation path unless they contain explicit inspect/status/diagnose/control intent.
+`POST /gpt-access/dispatch/run` accepts an operator utterance, resolves it to a strict `DispatchPlan`, validates the selected action against the registered GPT Access capability catalog, evaluates scope/risk policy, then uses the existing confirmation gate and runner. Send authorized worker, queue, runtime, and diagnostics requests to this control-plane endpoint or their dedicated endpoints. Advisory, recommendation, review, explanation, planning, architecture, and writing prompts remain eligible for generation.
 
 The optional LLM resolver is a semantic planner only. It never calls backend routes, tools, MCP, shell, SQL, URLs, or module actions. It can only propose one registered action plus a sanitized JSON-object payload. The gateway still rejects unregistered actions, unsafe payload fields, low confidence, denied scopes, prohibited action names, and privileged actions without confirmation. Dispatch confidence thresholds are fixed code policy, not environment variables: readonly actions require `0.65`, privileged actions require `0.78`, and destructive actions require `0.90` before destructive/prohibited protections are evaluated. Clarification bands are `0.55-<0.65` for readonly and `0.70-<0.78` for privileged.
 
@@ -386,7 +391,8 @@ The protected Trinity job path is:
 7. The worker stores the terminal output.
 8. The protected caller polls `POST /gpt-access/jobs/result`.
 
-This path intentionally avoids an HTTP hop through `/gpt/:gptId` for protected backend operations.
+The worker dispatches in process. Private ChatGPT Core uses its own OAuth
+resource and `getCoreJobResult` continuation. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
 `createAiJob` is stateless with respect to conversation history. Its closed
 request shape accepts `gptId`, `task`, `input`, `context`, `maxOutputTokens`, and
@@ -460,9 +466,11 @@ reconcile an expired job's durable lifecycle before returning. Shared-operator
 reads are not a per-user authorization boundary; paired-device reads additionally
 require the server-owned device, principal, and workspace to match on every
 job state. Result polling is not a strictly read-only database probe.
-Dedicated Booker results and generic HTTP job capabilities have their
-own separate checks. MCP `jobs.status`/`jobs.result` do not inherit them; see
-the unresolved MCP authorization gap in [API.md](API.md#daemon-debug-and-registry-paths).
+Dedicated Booker results and generic HTTP job capabilities have separate checks.
+This gateway conceals private Core MCP jobs as `status: "not_found"` with
+`result: null`. Private Core callers continue with `getCoreJobResult`;
+operator MCP job tools also conceal these jobs and Local Agent jobs.
+[MCP job access](API.md#daemon-debug-and-registry-paths)
 
 ## Wiring Verification
 Build and focused tests:

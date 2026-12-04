@@ -22,6 +22,24 @@ python -m arcanos.cli
 
 The Python interactive-agent behavior is documented in the [daemon guide](../daemon-python/README.md).
 
+## Backend connection and credentials
+
+Set `--base-url` or `ARCANOS_BACKEND_URL` when the backend is outside the
+default `http://127.0.0.1:3000`. Use a trusted HTTPS origin for a remote backend.
+The TypeScript CLI reads the following credentials from its process environment.
+
+| Command | Credential |
+| --- | --- |
+| `diagnostics`, with or without `--root` | `ARCANOS_GPT_ACCESS_TOKEN` with `diagnostics.read` |
+| `logs --recent` | `ARCANOS_GPT_ACCESS_TOKEN` with `logs.read_sanitized` |
+| `inspect self-heal` | `ARCANOS_CONTROL_PLANE_ACCESS_TOKEN` with `arcanos:read` |
+| `job-status`, `job-result` | `ARCANOS_JOB_READ_TOKEN` set to the capability issued for that job |
+
+Writing commands use the configured `/gpt/:gptId` route. The CLI's writing
+commands send no environment-sourced bearer; use an approved authenticated
+client if the target write route requires one. `status` and `workers` use
+public aggregate endpoints. See the [API guide](API.md) for route requirements.
+
 ---
 
 ## What it can do
@@ -105,8 +123,8 @@ arcanos diagnostics --gpt arcanos-core
 arcanos diagnostics --gpt arcanos-core --root --json
 ```
 
-- Calls GPT diagnostics actions through the backend HTTP client.
-- `--root` requests root deep diagnostics and requires the configured backend authorization path.
+- Both forms call `POST /gpt-access/diagnostics/deep`. `--root` changes the
+  report focus; both forms require the scoped GPT Access bearer.
 
 ### 7) Read async job state (`job-status`, `job-result`)
 
@@ -123,8 +141,9 @@ arcanos job-result <job-id>
 - The higher-level query client preserves the returned token automatically
   while it polls the same job. Do not put a token in the job URL, command
   history, logs, or a shared backend environment.
-- Generic reads are `no-store` and expose only `gpt` and `ask` jobs. A missing
-  or invalid token is deliberately indistinguishable from a missing job.
+- Generic reads are `no-store` and cover eligible `gpt` and `ask` jobs. A missing
+  or invalid token is deliberately indistinguishable from a missing job. Private
+  Core MCP jobs use the [owned Core result tool](ARCANOS_MCP_SERVER.md).
 
 ### 8) Read recent self-heal/runtime events (`logs --recent`)
 

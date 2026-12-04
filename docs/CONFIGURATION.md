@@ -87,6 +87,8 @@ outbound call.
 | `OPENAI_API_KEY` | No for explicit local/test mock paths; yes by default in production/Railway and for live AI | none | Default production/Railway startup validation rejects a missing or placeholder key. |
 | `OPENAI_BASE_URL` | No | none | Optional OpenAI endpoint override. |
 | `OPENAI_MODEL` | One authority alias is required for legacy authoritative generation | none | Lower-precedence alias for this service's configured fine-tune authority; a missing or non-`ft:` legacy selection fails safely. The explicit Sol migration uses separate settings below. |
+| `OPENAI_DEFAULT_TEMPERATURE` | No | `0.7` | Default sampling preference in the OpenAI request builder. Explicit stage parameters and model capability rules can override or omit it. |
+| `OPENAI_DEFAULT_MAX_TOKENS` | No | `256` | Backend prompt route's default token budget. Trinity stages select their own provider limits. |
 | `DATABASE_URL` | No | none | Primary PostgreSQL connection string; alternatively provide all five `PGUSER`, `PGPASSWORD`, `PGHOST`, `PGPORT`, and `PGDATABASE` fields. |
 | `DATABASE_PRIVATE_URL` / `DATABASE_PUBLIC_URL` | No | none | Additional database candidates, considered only when `DATABASE_URL` or the complete five-field `PG*` set is also present. See the current alias-only limitation below. |
 | `REDIS_URL` | No | none | Preferred `redis://` or TLS `rediss://` connection string; discrete `REDISHOST`/`REDISPORT`/`REDISUSER`/`REDISPASSWORD` are fallback inputs. Without a valid discrete fallback, a malformed non-empty value is treated as configured but unavailable. |
@@ -421,7 +423,8 @@ The OpenAI client resolves keys in this order:
 
 ### Default model resolution order
 
-The default for authoritative final and recovery calls resolves in this order:
+In default legacy mode, the executing service resolves its authoritative final
+and recovery model in this order:
 
 1. `FINETUNED_MODEL_ID`
 2. `RAILWAY_FINETUNED_MODEL_ID`
@@ -465,6 +468,7 @@ boundaries. Values in `.env.example` are examples, not deployed Railway values.
 | --- | --- | --- |
 | Intake/classification | `gpt-6-luna` | `getTrinityIntakeModel()` |
 | Primary structured reasoning | `gpt-6.1-sol` by default, `gpt-6.2-sol` by opt-in | `TRINITY_PRIMARY_REASONING_MODEL`, `getTrinityReasoningModel()` |
+| Critical-tier reflection and generic reasoning helper | `gpt-6.1-sol` | `getGPT5Model()` |
 | Normal authoritative final | Configured service fine-tune; `gpt-6.1-sol` in explicitly enabled migration mode | `getTrinityFinalModel()`, `getDefaultModel()` |
 | Escalated/recovery authoritative final | Same executing-service authority | `getTrinityFinalEscalationModel()`, `getComplexModel()`, `getFallbackModel()` |
 | Routine CLEAR and evaluation audits | `gpt-6-luna` | `getClearAuditModel()` |
@@ -490,8 +494,10 @@ service's selected final authority.
 
 Both audit functions default to the routine lane. Their optional trusted internal
 `modelLane='escalation'` selects the escalation model for the same single call.
-No public request field or environment switch enables automatic escalation.
-General CLEAR retains its existing timeout and unavailable-result behavior.
+Only trusted code can select that audit model. A low routine CLEAR score can
+escalate a complex Trinity run to critical once when time remains. The rerun
+still uses routine CLEAR. General CLEAR retains its existing timeout and
+unavailable-result behavior.
 Gaming applies its server-owned presentation policy during Trinity generation.
 It uses no separate answer scoring or audit dispatch. Source and evidence
 admission continue to use their deterministic policies.
@@ -499,7 +505,7 @@ GPT-6 audit requests explicitly use Luna none or Sol low reasoning within the
 existing output caps.
 
 Embeddings, image generation and transcription keep separate model selection.
-Backend vision text answers require the configured final authority. The
+Backend vision text answers require the selected final authority. The
 standalone `workers/` and `arcanos-ai-runtime/` packages, portable
 `src/runtime/`, and Python transport clients retain their documented transport
 contracts; this backend policy change does not alter their independent model
@@ -514,9 +520,11 @@ fine-tune IDs, revisions, and rollout state.
 
 | Variable | Default | Migration requirement |
 | --- | --- | --- |
-| `ARCANOS_GPT61_AUTHORITY_ENABLED` | unset / `false` | Only exact `true` enables replacement authority. Malformed values fail closed. |
-| `ARCANOS_GPT61_AUTHORITY_MODEL` | unset | Exact `gpt-6.1-sol` is required when enabled. No helper or arbitrary replacement is accepted. |
-| `ARCANOS_BEHAVIORAL_PROFILE_ID` | unset | Exact `arcanos-behavior/v1` is required when enabled. Unknown or missing profiles fail closed. |
+| `ARCANOS_GPT61_AUTHORITY_ENABLED` | unset / `false` | Set case-sensitive `true` to enable replacement authority. Unset, blank, or `false` selects legacy mode. Other values fail closed. |
+| `ARCANOS_GPT61_AUTHORITY_MODEL` | unset | Required when enabled. Set `gpt-6.1-sol`. |
+| `ARCANOS_BEHAVIORAL_PROFILE_ID` | unset | Required when enabled. Set `arcanos-behavior/v1`. |
+
+The runtime trims surrounding whitespace before checking these values.
 
 Legacy authority aliases keep their existing precedence and values. Enabling
 the switch selects Sol for final, final escalation, direct answers, and recovery.
@@ -638,16 +646,30 @@ This includes hidden reasoning tokens plus visible JSON. The reasoning stage
 timeout defaults to `20000` ms and is clamped to the remaining request/runtime
 budget.
 
-For an owned Core job using explained mode, Trinity allows up to 4,096 output
-tokens in the complex or critical final-authority Responses call. A simple job
-uses the 1,000-token final allowance. This provider capacity includes any final
-reasoning tokens. The visible-answer policy, runtime deadlines, and call budgets
-apply independently. Incomplete responses still fail closed.
+Base stage timeouts are 4 s for model validation, 6 s for intake, 3 s for
+routine CLEAR and reflection, 4 s for final, 12 s for direct answers, and 8 s
+for direct-answer recovery. The respective selectors are
+`TRINITY_MODEL_VALIDATION_TIMEOUT_MS`, `TRINITY_INTAKE_STAGE_TIMEOUT_MS`,
+`TRINITY_CLEAR_AUDIT_TIMEOUT_MS`, `TRINITY_REFLECTION_STAGE_TIMEOUT_MS`,
+`TRINITY_FINAL_STAGE_TIMEOUT_MS`, `TRINITY_DIRECT_ANSWER_STAGE_TIMEOUT_MS`, and
+`TRINITY_DIRECT_ANSWER_RECOVERY_TIMEOUT_MS`. Trusted caller allocations or the
+remaining deadline can change the effective timeout.
+
+For a protected queued private Core MCP job that reaches the full final stage
+in explained mode, Trinity sends `max_output_tokens: 4096` on the final
+authority's Responses request at complex or critical tier, including after a
+CLEAR tier escalation. A simple final uses 1,000. The allowance includes
+provider reasoning tokens. Direct answers, recovery calls, other stages, and
+other surfaces use their own budgets. Caller-visible word and presentation
+controls, Core's response size bound, provider admission, and deadlines apply
+independently. The optional Core `maxOutputTokens` input is carried as internal
+output-limit metadata. It does not set the final provider cap or guarantee a
+returned token count. An incomplete provider response is withheld.
 
 #### GPT-6.2 Sol primary reasoning rollout
 
-`TRINITY_PRIMARY_REASONING_MODEL` accepts `gpt-6.1-sol` or `gpt-6.2-sol`. The default is
-`gpt-6.1-sol`. Invalid values fail closed. OpenAI currently publishes only the
+`TRINITY_PRIMARY_REASONING_MODEL` accepts `gpt-6.1-sol` or `gpt-6.2-sol` after trimming.
+Unset or blank selects `gpt-6.1-sol`. Invalid values fail closed. OpenAI currently publishes only the
 `gpt-6.2-sol` ID for this model, so ARCANOS accepts that exact provider response
 identity. Add a dated snapshot only after OpenAI publishes it and the allowlist
 is reviewed. [GPT-6.2 Sol model documentation](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
@@ -671,18 +693,12 @@ the service's retained legacy fine-tune.
 
 #### Gated rollout and rollback
 
-This follow-up prepares code and offline regression evidence for a separate
-draft PR. Deployment of merged PR1517 remains held; code readiness is not a
-release or provider-availability claim. This change does not deploy, merge,
-change Railway variables/secrets, drain queues, migrate data or enable provider
-calls. Coordinated-drain/migration work and runtime-setting reconciliation remain
-separate rollout gates.
-
-A later authorized rollout must verify each executing service's configured
-fine-tune source and preserve distinct service identities. Live model acceptance
-and paid API comparisons require separate approval. Legacy lane or fallback
-variables cannot roll back this policy. Any release rollback needs a separately
-reviewed code/deployment plan that preserves authority and production safeguards.
+Confirm the deployed revision, effective selectors, and provider access on each
+authorized target service before recording model activation or live acceptance.
+Use the [Railway deployment procedure](RAILWAY_DEPLOYMENT.md) and the independent
+authority and reasoning rollback procedures above. Review the
+[Core migration evidence](chatgpt-migration/core/README.md) for observed acceptance
+and release gates.
 
 #### Synthetic model comparison
 
@@ -1274,12 +1290,12 @@ or raw Notion page IDs. Use the generation maintenance and legacy-continuation
 drain described above before deploying and re-importing schema 1.7.0 into the
 existing Builder Action. Continuity and booking answer generation make at most
 one bounded output-length recovery attempt only for provider max-output
-exhaustion when finite recovery budget remains available, reuse the same
-retrieval and budget, do not retry other provider failures, and return a
-sanitized incomplete-output error after a second length exhaustion or an
-enforceable exact/maximum compact-contract violation. Compact recovery retains
-the numbered item contract; structured complete-container recovery retains
-component hierarchy.
+exhaustion when finite recovery budget remains available. Recovery reuses the
+retrieval and output budget. For booking, an enforceable exact or maximum
+compact item contract applies to both initial and recovered output. A violation
+or exhausted length recovery returns a sanitized incomplete-output error.
+Compact recovery retains the numbered item contract, and structured
+complete-container recovery retains component hierarchy.
 
 Reinforcement HTTP limits are also fixed rather than environment settings.
 `POST /reinforce` accepts a strict object JSON body up to 32 KiB;
@@ -2186,8 +2202,10 @@ The semantic planner can only propose one registered action plus a JSON-object p
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OPENAI_API_KEY` | none | Required by the current daemon startup validator, including backend and hybrid routing modes. |
-| `BACKEND_URL` | none | Backend routing target (recommended for `arcanos-daemon`). |
-| `BACKEND_TOKEN` | none | Optional generic bearer token for non-daemon backend routes. It is never sent to `/api/daemon/*`. |
+| `OPENAI_MODEL` | `gpt-4.1-mini` | Local OpenAI model. The daemon templates assign `gpt-4o-mini` as an example. |
+| `MAX_TOKENS` | `2048` | Local OpenAI output budget. The daemon templates assign `500` as an example. |
+| `ARCANOS_BACKEND_URL`, `SERVER_URL`, `BACKEND_URL` | none | Python selects the first configured backend URL in this order. |
+| `BACKEND_TOKEN`, `ARCANOS_API_KEY`, `ADMIN_KEY` | none | Python uses the first nonblank generic bearer value in this order. The generic client requires a credential by default. Daemon and [control-plane operations](#http-control-plane-authentication) have their own credentials. |
 | `ARCANOS_DAEMON_ACCESS_TOKEN` | none | Required for generic daemon heartbeat and command threads and every `/api/daemon/*` request. The Python client sends it only as `x-arcanos-daemon-token`, with no `BACKEND_TOKEN`/API-key/admin-key fallback. |
 | `BACKEND_GPT_ID` | `arcanos-daemon` | GPT routing identifier and optional caller-supplied `x-gpt-id` metadata; it is not authenticated daemon identity. |
 | `BACKEND_ALLOW_GPT_ID_AUTH` | `false` | Compatibility client flag that permits requests without a generic bearer and adds `x-gpt-id` in `daemon-python/arcanos/backend_client/__init__.py`. It does not authenticate current protected backend routes or replace `ARCANOS_DAEMON_ACCESS_TOKEN`. |
@@ -2205,7 +2223,8 @@ The semantic planner can only propose one registered action plus a JSON-object p
 | `PATCH_TOKEN_START` | `---patch.start---` | Optional explicit patch block delimiter recognized by the CLI. |
 | `PATCH_TOKEN_END` | `---patch.end---` | Optional explicit patch block delimiter recognized by the CLI. |
 | `AUTOMATIONS_FILE` | `automations.toml` | TOML file containing local automation recipes (`/auto`). |
-| `DEBUG_SERVER_TOKEN` | none | Strongly recommended when debug server enabled. |
+| `DEBUG_SERVER_TOKEN` | none | Purpose-bound credential for protected Python debug routes. Where enabled, an approved automation or one-use confirmation credential can also authorize a protected request. `/debug/health`, `/debug/ready`, and `/debug/metrics` are credential-free on the debug server's loopback binding. |
+| `DEBUG_SERVER_ALLOW_UNAUTHENTICATED` | `false` | Parsed compatibility setting with no effect on debug authentication. |
 | `IDE_AGENT_DEBUG` / `DEBUG_SERVER_ENABLED` | `false` | Enables local debug server. |
 
 ## Run locally
@@ -2279,9 +2298,9 @@ This table mirrors high-impact runtime keys and active operator controls in `.en
 | `PORT` | `3000` | HTTP port the server binds to. |
 | `NODE_ENV` | `development` | Runtime mode. |
 | `OPENAI_API_KEY` | `your-openai-api-key-here` | OpenAI API key used by server/runtime. |
-| `OPENAI_MODEL` | empty placeholder | Lower-precedence service fine-tune authority alias; no helper-model fallback. Set one valid authority alias before authoritative generation. |
+| `OPENAI_MODEL` | empty placeholder | Lower-precedence alias in legacy authority mode. See [authority selection](#default-model-resolution-order). |
 | `FINETUNED_MODEL_ID` / `FINE_TUNED_MODEL_ID` / `AI_MODEL` | empty (commented) | Existing fine-tune authority aliases in the documented precedence order; retain each service's configured identity. |
-| `ARCANOS_GPT61_AUTHORITY_ENABLED` | `false` (commented) | Exact `true` enables the independently configured service's Sol authority migration; malformed values fail closed. |
+| `ARCANOS_GPT61_AUTHORITY_ENABLED` | `false` (commented) | Case-sensitive `true` enables the service's Sol authority migration after trimming. See [authority configuration](#gpt-61-sol-authority-migration). |
 | `ARCANOS_GPT61_AUTHORITY_MODEL` | unset (commented example `gpt-6.1-sol`) | Exact replacement model required when migration is enabled. |
 | `ARCANOS_BEHAVIORAL_PROFILE_ID` | unset (commented example `arcanos-behavior/v1`) | Exact server-owned behavioral profile required when migration is enabled. |
 | Other `TRINITY_*_MODEL`, `CLEAR_AUDIT*_MODEL`, `GPT5_MODEL`, `GPT51_MODEL` settings | no effective backend override | The backend controls these role assignments. |

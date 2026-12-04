@@ -170,8 +170,11 @@ POST /gpt-access/jobs/result
 
 The generated OpenAPI capability metadata includes both the input and output
 schemas and the full execution metadata. The run operation returns a durable
-`jobId`; the GPT polls the existing job-result operation until the job is
-completed, failed, expired, or cancelled.
+`jobId`. Continue it through `POST /gpt-access/jobs/result` with `jobs.result`
+and the original principal and workspace. The backend checks job provenance
+and ownership before returning status or results. Generic `/jobs/*` and the
+operator MCP [job tools](ARCANOS_MCP_SERVER.md#policy-jobs-and-control-plane)
+exclude local-agent jobs.
 
 Example read request:
 

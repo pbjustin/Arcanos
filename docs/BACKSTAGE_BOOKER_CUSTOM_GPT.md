@@ -7,7 +7,11 @@ canon-writing lane with one visible ChatGPT consequential-action approval
 instead of a second, time-limited backend confirmation challenge. The same
 Action credential also establishes request-local authorization for scoped
 Notion-authoritative continuity queries and optional read-only Notion context
-during booking generation; these share the existing Builder operation count.
+during booking generation. These share the existing Builder operation count.
+This guide describes the repository's Action and instruction block. Verify the
+deployed contract and the saved Builder revision before using the update
+checklist. The [private OAuth MCP migration](chatgpt-migration/booker/README.md)
+has a separate catalog and authorization boundary.
 
 ## What Backstage Booker does for you
 
@@ -534,20 +538,23 @@ instead preserves the requested component hierarchy. Compact recovery allows at 
 125 words per item, never relaxes a tighter unambiguous caller maximum, and uses
 a total target that scales down with the existing token cap and never exceeds
 1,000 words (for example, three items at 100 words each are capped at 300 words).
-The backend validates the final numbered shape, consecutive count, and derived
-word ceilings for unambiguous exact and qualified-maximum policies before it
-returns compact recovered output. The initial attempt remains prompt-guided. Ranges,
-corrections, per-group counts, conflicting counts, and requested-field semantics
-remain caller-owned prompt constraints; the backend does not mechanically
-validate or enforce those meanings. Recognized numeric range endpoints may be
-used only to size recovery token and word budgets. Only a prompt with no
-recognized item-count constraint uses at most eight items. The retry
-stops after the final item. It does not retry other provider failures. A second
-length exhaustion or a successful retry that violates an enforceable compact
-contract returns `BACKSTAGE_BOOKER_OUTPUT_INCOMPLETE` without partial provider
-output or a third generation attempt.
+For an enforceable exact or qualified-maximum compact list, the backend checks
+the final numbered paragraphs, consecutive item numbers, count and derived word
+ceilings on both a successful initial compact-direct response and a successful
+length-recovery response. Explicit total word limits are checked before and
+after normalization. Ranges, ambiguous corrections, per-group counts,
+conflicting counts and requested-field meanings remain prompt constraints.
+Recognized range endpoints can size recovery budgets. Recovery uses an
+at-most-eight-item policy when no item-count constraint is recognized. The
+retry stops after the final item. A malformed successful response fails
+closed with `BACKSTAGE_BOOKER_OUTPUT_INCOMPLETE` and triggers no generation
+retry. The same error covers max-output exhaustion when recovery is
+unavailable or also exhausts its allowance. Other provider failures do not
+enter this length-recovery path. Partial provider output stays withheld.
+See the [final validation and recovery contract](../src/shared/backstage/backstageCompactOutputContract.ts)
+and [booking service tests](../tests/backstage-booker.generateBooking.test.ts).
 
-The normal attempt and any existing max-output compact retry receive the same
+The initial generation and its allowed max-output recovery receive the same
 mandatory server-owned CLEAR generation policy. It directs the model to draft,
 inspect Clarity, Leverage, Efficiency, Alignment, and Resilience, revise weak
 areas, and expose only the final answer. It does not return scores, enforce a
@@ -555,7 +562,9 @@ quality threshold, invoke a separate critique or booking-generation call,
 create an ActionPlan, persist the proposal, or guarantee roster/canon truth.
 The `generateBooking` raw string and `generateBookingWithHRC` result shapes,
 persistence boundaries, and CLEAR policy generation-call semantics are unchanged.
-Recognized exact-literal requests still short-circuit before model generation.
+One booking submission can still involve separate provider stages such as HRC
+and bounded integrity handling. A result read performs no generation or
+recovery. Recognized exact-literal requests short-circuit before model generation.
 
 All six backend mutations are denied and the two legacy PostgreSQL read
 operations return `BACKSTAGE_NOTION_AUTHORITY_READ_QUARANTINED`. Use generation

@@ -1,7 +1,11 @@
 # Memory Backend Usage Guide
 
 ## Purpose
-This guide explains how Arcanos saves, retrieves, and semantically searches conversation memory in the backend, including how users should phrase commands to the AI.
+This guide covers the deployment-wide memory plane, including saves, retrieval,
+and semantic search. The private Core plugin has its own OAuth principal-bound
+sessions, encrypted history, and confirmation-gated notes. Its memory contract
+and continuation tools are documented in [MCP server](ARCANOS_MCP_SERVER.md) and
+the [Core migration record](chatgpt-migration/core/README.md).
 
 It covers:
 - data flow and storage model

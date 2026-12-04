@@ -17,8 +17,10 @@ If you find a vulnerability:
 Secret and auth guidance:
 - Never commit real values from `.env` or `daemon-python/.env`.
 - Use Railway Variables for production secrets (`OPENAI_API_KEY`, `DATABASE_URL`, etc.).
-- Keep `DEBUG_SERVER_TOKEN` set when daemon debug server is enabled.
-- Keep `DEBUG_SERVER_ALLOW_UNAUTHENTICATED=false` except isolated local testing.
+- Configure the dedicated `DEBUG_SERVER_TOKEN` for protected daemon debug
+  operations and keep token-in-query compatibility disabled. The debug server
+  has fixed public probe paths for health, readiness, and metrics. See the
+  [daemon debug server](daemon-python/README.md#local-debug-server).
 - Prefer HTTPS for daemon backend routing (`BACKEND_ALLOW_HTTP=false` except local dev).
 - Keep prompt and AI-routing tracing at the default metadata-only mode or turn
   it off. Treat `PROMPT_DEBUG_TRACE_MODE=full` and every historical prompt-debug

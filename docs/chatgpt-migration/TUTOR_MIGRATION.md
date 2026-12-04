@@ -2,10 +2,12 @@
 
 ## Infrastructure acceptance
 
-Owner scope decision, 2026-09-27: Tutor was the infrastructure pilot for future
-Custom GPT migrations. The existing private 0.8.5 artifact is a pilot, not the
-final Tutor design. The owner plans a later redesign directly as a plugin.
-The current merge decision concerns repository infrastructure, not Tutor release.
+The September 27, 2026 owner decision scoped Tutor as an infrastructure pilot
+for future Custom GPT migrations. [PR #1509](https://github.com/pbjustin/Arcanos/pull/1509)
+merged that infrastructure on September 28. The reviewed private 0.8.5 artifact
+remains pilot release evidence. See the
+[Tutor package guide](../../integrations/arcanos-tutor/README.md) for the current
+repository contract and retained product acceptance limits.
 
 | Conclusion | Acceptance boundary |
 | --- | --- |

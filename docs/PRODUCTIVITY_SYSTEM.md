@@ -33,6 +33,12 @@ Mutation responses distinguish saved changes from reads or replays with `persist
 Replay and no-op responses keep the original machine outcome while their
 human-readable effect states that the item was already in the requested state.
 
+The private Core MCP resource exposes only the `summary` and `focus` views
+through `readCoreProductivity`. It requires a productivity read grant and an
+explicit server-side mapping to a productivity actor and workspace. Core notes
+use the separate confirmation-gated Core memory tools. See the
+[Core capability inventory](chatgpt-migration/core/README.md#capability-inventory).
+
 ## Capability catalog
 
 Read-only capabilities execute without confirmation only when their module metadata explicitly classifies them as `readonly`:
