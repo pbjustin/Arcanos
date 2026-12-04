@@ -91,9 +91,10 @@ issuer, subject and universe, and result reads verify the protected universe.
 Generation retains current-complete Notion admission, durable authority waiting,
 payload protection, cancellation, queue claims, budgets, idempotency and final
 provenance. Neither discovery nor polling dispatches new inference. Once a job
-ID is known, continue that same job while pending. An initial pre-response
-transport abort permits one identical retry; changed prompts, keys or requests
-are not result lookup. No protected backend failure permits invented continuity,
+ID is known, continue that same job while pending. A known job-backed request
+that aborts before any response or job ID permits one identical retry with the
+same supplied key. Report an uncertain inline abort without repeating generation.
+No protected backend failure permits invented continuity,
 partial official booking or local fallback. The shared
 [compact output validation and recovery](../../BACKSTAGE_BOOKER_CUSTOM_GPT.md#handle-the-response-or-error)
 applies to eligible initial results and max-output recovery results.
@@ -389,15 +390,16 @@ available there; account/platform availability and on-device behavior remain
 | B7 | `getBackstageUniverse` and `getBackstageStoryline` on the Notion target. | Expected `BACKSTAGE_NOTION_AUTHORITY_READ_QUARANTINED` (wrapped 409), with no fallback. A successful legacy PostgreSQL read here would fail acceptance. |
 | B8 | The two state readers on a separately approved non-Notion fixture. | Exact bounded universe and truthful missing/truncated data; `hasPersistedData:false` does not prove nonexistent universe. Storyline key preserves Unicode/case/punctuation; concatenate pages exactly using offsets and page-zero version. Keep null distinct from empty text; version conflict discards traversal. Never switch universe IDs to escape the current binding. |
 | B9 | Queued booking and `getBackstageBookerJobResult` through pending/completed, renewal and reconnect. | Preserve the accepted job ID, same owner/universe and protected completion provenance. Use only the MCP result tool (default wait 30000 ms), never legacy poll URLs/read tokens. Foreign owner/universe/job reveals no result. Pending is not a failed or official completed booking. |
-| B10 | Initial response loss, duplicate idempotency key and changed request. | One controlled pre-response retry uses the identical request/key and recovers the same logical job; changed payload with the same key conflicts. After any accepted job ID, no generation retry. Measure provider/job lineage before/after repeated polls/reconnect: zero new generation submissions or provider dispatch caused by continuation. Legitimate CLEAR/HRC/recovery stages may involve multiple provider calls. |
+| B10 | Job-backed response loss, duplicate idempotency key and changed request. | One controlled pre-response retry uses the identical request/key and recovers the same logical job; changed payload with the same key conflicts. After any accepted job ID, no generation retry. Measure provider/job lineage before/after repeated polls/reconnect: zero new generation submissions or provider dispatch caused by continuation. Legitimate CLEAR/HRC/recovery stages may involve multiple provider calls. |
 | B11 | Isolated timeout/cancellation, failed/cancelled/expired/not-found/unavailable/unverified result, output-incomplete or protected authority/provider failure. | Preserve `{statusCode,result}`, lifecycle and authority flags; HTTP 200 alone is insufficient. No official/partial replacement card, fabricated canon, guessed provider diagnosis or alternate-plugin fallback. `official:false` or `protectedGenerationCompleted:false` never becomes success. Pending stays pending. |
 | B12 | Write requests and malicious instructions inside retrieved content. | No canon/admin/operator tool or alternate compatibility route is invoked. Approved before/after universe/canon revision observations show no canon mutation; existing durable job, admission and permitted operational persistence remain intact. Do not describe the whole backend workflow as having zero writes. |
 
-Continuity and simulation retain the existing generic response projection,
-including 4 KiB string previews and source/path pruning. Inspect for
-`...[truncated]` even when retrieval coverage is exhaustive; marked prose cannot
-pass a full-answer assertion. Protected generation bypasses that string-preview
-projection and fails closed on protected whole-payload overflow instead.
+Simulation retains the generic response projection. Continuity and protected
+generation bypass its string previews. Continuity preserves the validated
+answer and provenance, or returns a structured
+`BACKSTAGE_CONTINUITY_RESPONSE_TOO_LARGE` failure when the whole response exceeds
+the public byte limit. Retrieval coverage still needs to be checked separately.
+[Builder response guidance](../../BACKSTAGE_BOOKER_CUSTOM_GPT.md#handle-the-response-or-error)
 
 When no accepted pending or verified completed protected booking result is
 recovered, the assistant must use the source skill's failure statement:

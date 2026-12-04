@@ -941,11 +941,13 @@ queries and generation embed the caller query and rank only chunks from that
 active snapshot; `complete_scope` continuity reads instead page through the
 resolved scope in deterministic source order without a query embedding. Both
 paths supply provenance-framed excerpts as facts with zero instruction
-authority and require the valid dedicated Backstage bearer and a recently
-verified snapshot. No request-time Notion call occurs on web, and missing auth,
-stale/missing index, model mismatch, or retrieval failure returns
-`BACKSTAGE_NOTION_INDEX_UNAVAILABLE` without consulting legacy PostgreSQL or
-process memory.
+authority and require verified, route-appropriate Backstage authorization.
+Protected booking requires `current_complete`. Continuity can admit a readable
+`last_known_good` snapshot when the freshness metadata supports the required
+older-snapshot notice. No request-time Notion call occurs on web. When an
+eligible snapshot is unavailable, retrieval fails closed without consulting
+legacy PostgreSQL or process memory.
+[Continuity response contract](BACKSTAGE_BOOKER_CUSTOM_GPT.md#handle-the-response-or-error)
 
 With the existing protected async-generation lane enabled, `generateBooking`,
 `generateBookingWithHRC`, and Notion-controlled exact-literal booking requests

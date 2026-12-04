@@ -132,7 +132,10 @@ archive result while recording upload failure independently.
 
 Review sanitized JSON evidence and bounded build/test diagnostics. Record a
 missing runtime as **BLOCKED**, an attempted build/runtime assertion violation
-as **FAIL**, and any unattempted later stage as **NOT RUN**. A locally signed
+as **FAIL**, and any unattempted later stage as **NOT RUN**. A failed `launch-*`
+command before the first stage receipt means the scenario failed before an app
+assertion was observed. The runner reports executable unavailability and a
+bounded subprocess timeout under the same diagnostic. A locally signed
 Simulator app cannot be installed on an iPhone or distributed through TestFlight.
 Use `cloud-summary.json` for the expanded A-K cloud/device matrix. The older
 `cloud-apple/report.json` retains the device runbook's A-G schema, while

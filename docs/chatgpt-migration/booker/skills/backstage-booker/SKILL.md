@@ -77,10 +77,10 @@ Preserve `{statusCode,result}` and all protected authority/provenance fields.
 For 202 preserve jobId and call `getBackstageBookerJobResult` with the same
 universe and jobId. Pending is not failure. Continue the same result operation;
 never submit another booking while continuing. Do not request or forward a job
-read token, stream URL, actor or session ID. If initial transport aborts before
-any response/jobId, retry the identical generation request once with the same
-idempotencyKey if supplied. After recovery, poll its exact job. No further
-recovery generation is permitted.
+read token, stream URL, actor or session ID. If a known job-backed request
+aborts before any response or jobId, retry the identical request once with the
+same idempotencyKey if supplied. Poll any returned jobId. Report an uncertain
+inline abort without repeating generation.
 
 Protected authority is mandatory. On failure, abort, timeout, not_found,
 unavailable, cancelled, expired, unverified completion, `official:false` or
