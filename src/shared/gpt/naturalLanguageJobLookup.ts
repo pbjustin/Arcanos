@@ -42,7 +42,8 @@ const OUTCOME_AFTER_ID = new RegExp(
 );
 // Matches the identifier shape admitted by the canonical /jobs/:id routes.
 const JOB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const JOB_NUMBER_RE = /^job-\d+$/i;
+// Keep identifier-shaped input on the lookup guard even when it is not a UUID.
+const JOB_IDENTIFIER_RE = /^(?=[a-z0-9._:-]*\d)[a-z0-9][a-z0-9._:-]*$/i;
 const JOB_RESULT_CUE_RE = /^(?:answer|completion|output|response|result)$/i;
 const CLAUSE_BREAK = String.raw`[.!?;](?=\s|$)\s*|\r?\n\s*`;
 const CLAUSE_TOKEN_RE = new RegExp(
@@ -112,7 +113,7 @@ function parseLookupClause(clause: string): NaturalLanguageJobLookupIntent | nul
     if (jobId) {
       return { ok: true, kind, jobId, source: 'natural_language' };
     }
-    return reference?.groups?.label || JOB_NUMBER_RE.test(rawJobId ?? '')
+    return reference?.groups?.label || JOB_IDENTIFIER_RE.test(rawJobId ?? '')
       ? { ok: false, kind, error: 'missing_job_id', source: 'natural_language' }
       : null;
   }
@@ -139,7 +140,7 @@ function parseLookupClause(clause: string): NaturalLanguageJobLookupIntent | nul
   // words after "job" may be part of a noun phrase and are never coordinates.
   const hasMissingIdentifier = !request.target.trim() || Boolean(!rawJobId && suffixOutcome)
     || /^\s+please\s*$/i.test(request.target);
-  const hasExplicitIdentifier = (reference?.groups?.label || JOB_NUMBER_RE.test(rawJobId ?? ''))
+  const hasExplicitIdentifier = (reference?.groups?.label || JOB_IDENTIFIER_RE.test(rawJobId ?? ''))
     && (suffixOutcome || /^[\x60"'’>)]?\s*(?:please\s*)?$/i.test(suffix));
   if (expectsIdentifier && (hasExplicitIdentifier || hasMissingIdentifier)) {
     return { ok: false, kind, error: 'missing_job_id', source: 'natural_language' };

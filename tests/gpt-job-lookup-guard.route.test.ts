@@ -303,6 +303,10 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
 
   it.each([
     'Check status for job ID records.',
+    'Check status for job abc123',
+    'Pull result for job "abc-123".',
+    `Check status for job ${JOB_ID.slice(0, -1)}.`,
+    'Can you inspect if job abc123 has finished?',
     'Pull result for job job-123.',
     'Pull result for job (job-123).',
     'Can you check whether job job-123 has a result?',
@@ -364,6 +368,8 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
   it.each([
     'Inspect job records to understand the state of learning.',
     'Inspect job job-123 hiring plan.',
+    'Inspect job abc123 hiring plan.',
+    'Check whether job abc123 is a valid sample identifier for the docs.',
     'Retrieve job descriptions for a careers guide.',
     'Explain how to look up a job.',
     'Explain how ARCANOS learns from jobs and can inspect training-job records to describe the state of learning.',
