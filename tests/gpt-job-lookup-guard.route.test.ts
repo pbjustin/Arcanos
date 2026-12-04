@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { parseNaturalLanguageJobLookup } from '../src/shared/gpt/naturalLanguageJobLookup.js';
 
 const JOB_ID = 'a2548326-e697-4185-b369-071143d8104c';
+const EXAMPLE_JOB_ID = 'b0206176-49f9-40d9-88e2-9a4038d8d2fc';
 
 const mockRouteGptRequest = jest.fn();
 const mockResolveGptRouting = jest.fn();
@@ -271,14 +272,20 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     [`/jobs/${JOB_ID}`, 'status_lookup'],
     [`GET /jobs/${JOB_ID}/stream/`, 'status_lookup'],
     [`\`GET /jobs/${JOB_ID}/result?waitForResultMs=100\``, 'result_lookup'],
+    [`"GET /jobs/${JOB_ID}/result"`, 'result_lookup'],
     [`Can you check whether job ${JOB_ID} has a result?`, 'result_lookup'],
     [`Can you check whether job ${JOB_ID} has a result yet?`, 'result_lookup'],
     [`Inspect if job ${JOB_ID} has finished.`, 'status_lookup'],
     [`Please use GET /jobs/${JOB_ID}/result to get the answer.`, 'result_lookup'],
     [`Please use \`GET /jobs/${JOB_ID}/result\` to get the answer.`, 'result_lookup'],
     [`Please use \`GET /jobs/${JOB_ID}/result?waitForResultMs=100\` to get the answer.`, 'result_lookup'],
+    [`Please use "GET /jobs/${JOB_ID}/result" to get the answer.`, 'result_lookup'],
     [`Explain the workflow, then look up job ID ${JOB_ID} and return its result.`, 'result_lookup'],
     [`Explain how learning works, then check whether job ${JOB_ID} has a result.`, 'result_lookup'],
+    [`Explain this example:\n\`\`\`http\nGET /jobs/${EXAMPLE_JOB_ID}/result\n\`\`\`\nThen, check status for job ${JOB_ID}.`, 'status_lookup'],
+    [`Explain the example “Wait. GET /jobs/${EXAMPLE_JOB_ID}/result.”\nThen, check status for job ${JOB_ID}.`, 'status_lookup'],
+    [`Explain the jobs' workflow.\nGET /jobs/${JOB_ID}/result`, 'result_lookup'],
+    [`Explain the 6" screen.\nGET /jobs/${JOB_ID}/result`, 'result_lookup'],
   ])('recognizes %s as a control-plane lookup', async (prompt, action) => {
     const response = await request(buildApp())
       .post('/gpt/arcanos-core')
@@ -368,6 +375,14 @@ describe('natural-language job lookup guard on /gpt/:gptId', () => {
     `Check whether job ${JOB_ID} has a result field in the sample JSON.`,
     `Explain how learning works, then explain when to use GET /jobs/${JOB_ID}/result.`,
     `Explain the example "Wait, then look up job ID ${JOB_ID} and return its result."`,
+    `Explain this API example:\r\n\`\`\`http\r\nGET /jobs/${JOB_ID}/result\r\n\`\`\``,
+    `Explain this API example:\n~~~http\nGET /jobs/${JOB_ID}/result\n~~~`,
+    `Explain this API example:\n\`\`\`http\nGET /jobs/${JOB_ID}/result`,
+    `Explain the example "Wait.\nGET /jobs/${JOB_ID}/result\nThen describe the response."`,
+    `Explain the example "The word \\"wait\\" is a cue.\nGET /jobs/${JOB_ID}/result\nThen describe the response."`,
+    `Explain the example “Wait. GET /jobs/${JOB_ID}/result. Then describe the response.”`,
+    `Explain this API example:\n"GET /jobs/${JOB_ID}/result\nThen describe the response."`,
+    `Explain this API example:\n'GET /jobs/${JOB_ID}/result is the example. Then describe the response.'`,
     `Don't check whether job ${JOB_ID} has a result.`,
   ])('keeps ordinary discussion of jobs out of the lookup guard (%s)', (prompt) => {
     expect(parseNaturalLanguageJobLookup(prompt)).toBeNull();

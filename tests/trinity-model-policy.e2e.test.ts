@@ -843,6 +843,7 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
     'Explain how ARCANOS learns from completed jobs and whether it can inspect training-job records to describe the state of learning.',
     'Explain how to read the result for job a2548326-e697-4185-b369-071143d8104c using the jobs API.',
     'Explain what GET /jobs/a2548326-e697-4185-b369-071143d8104c/result returns.',
+    'Explain this API example.\n```http\nGET /jobs/a2548326-e697-4185-b369-071143d8104c/result\n```',
   ])('admits explanatory discussion of jobs to queued Core writing (%s)', async (prompt) => {
     fixture.enqueue({ kind: 'completion', text: 'Collecting examples and updating model weights are separate steps.' });
     const result = await runQueuedCore(prompt, { answerMode: 'direct' });
