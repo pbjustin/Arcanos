@@ -634,11 +634,15 @@ request uses the existing tools and caching behavior.
 
 `TRINITY_REASONING_MAX_OUTPUT_TOKENS` defaults to `8000`; strict positive base-10
 integers are clamped to `16`-`8000`, and invalid or unset values use `8000`.
-This includes hidden reasoning tokens plus visible JSON. All other existing
-intake/final/audit caps, worker admission budgets, stage/request deadlines,
-cancellation, redaction and fallback paths remain in force. The reasoning stage
+This includes hidden reasoning tokens plus visible JSON. The reasoning stage
 timeout defaults to `20000` ms and is clamped to the remaining request/runtime
 budget.
+
+For an owned Core job using explained mode, Trinity allows up to 4,096 output
+tokens in the complex or critical final-authority Responses call. A simple job
+uses the 1,000-token final allowance. This provider capacity includes any final
+reasoning tokens. The visible-answer policy, runtime deadlines, and call budgets
+apply independently. Incomplete responses still fail closed.
 
 #### GPT-6.2 Sol primary reasoning rollout
 

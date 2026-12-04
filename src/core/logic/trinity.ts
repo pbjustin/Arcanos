@@ -65,7 +65,7 @@ import {
   buildDryRunPreview,
   buildAuditLogEntry
 } from './trinityStages.js';
-import { TRINITY_HARD_TOKEN_CAP } from './trinityConstants.js';
+import { QUEUED_CORE_FINAL_OUTPUT_TOKEN_LIMIT, TRINITY_HARD_TOKEN_CAP } from './trinityConstants.js';
 import { type Tier, detectTier, buildReasoningConfig, getInvocationBudget, runReflection, resolveReflectionTimeoutMs, recordLatency, detectLatencyDrift } from './trinityTier.js';
 import {
   acquireTierSlot,
@@ -2150,6 +2150,10 @@ export async function runThroughBrain(
 
     logArcanosRouting('FINAL_FILTERING', actualModel, 'Processing GPT-5 reasoning output through ARCANOS');
     routingStages.push('ARCANOS-FINAL');
+    const useQueuedCoreFinalOutputCapacity = options.queuedCoreFinalOutputCapacity === true
+      && outputControls.answerMode === 'explained'
+      && tier !== 'simple'
+      && !selfHealingMitigation.bypassFinalStage;
     let finalRecoveryAction: TrinitySelfHealingAction | null = selfHealingMitigation.bypassFinalStage
       ? 'bypass_final_stage'
       : null;
@@ -2230,7 +2234,8 @@ export async function runThroughBrain(
                 ? 'escalation' : 'routine',
               gamingPresentationSystemPrompt,
               options.redactAuditContent,
-              preserveOriginalRequestContext
+              preserveOriginalRequestContext,
+              useQueuedCoreFinalOutputCapacity
             )
         });
       } catch (error) {
@@ -2499,7 +2504,8 @@ export async function runThroughBrain(
       remainingBudgetMs: getSafeRemainingMs(runtimeBudget),
       tierSoftCap,
       effectiveLimit,
-      tokenCapApplied: TRINITY_HARD_TOKEN_CAP,
+      tokenCapApplied: useQueuedCoreFinalOutputCapacity
+        ? QUEUED_CORE_FINAL_OUTPUT_TOKEN_LIMIT : TRINITY_HARD_TOKEN_CAP,
       sessionTokensUsed: effectiveTokenAuditSessionId ? getSessionTokenUsage(effectiveTokenAuditSessionId) : undefined,
       downgradeDetected,
       latencyMs,

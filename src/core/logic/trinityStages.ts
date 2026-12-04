@@ -50,7 +50,12 @@ import type {
 } from './trinityTypes.js';
 import type { CognitiveDomain } from "@shared/types/cognitiveDomain.js";
 import type { PreviewAskChaosHook } from '@shared/ask/previewChaos.js';
-import { TRINITY_INTAKE_TOKEN_LIMIT, TRINITY_STAGE_TEMPERATURE, TRINITY_PREVIEW_SNIPPET_LENGTH } from './trinityConstants.js';
+import {
+  QUEUED_CORE_FINAL_OUTPUT_TOKEN_LIMIT,
+  TRINITY_INTAKE_TOKEN_LIMIT,
+  TRINITY_STAGE_TEMPERATURE,
+  TRINITY_PREVIEW_SNIPPET_LENGTH
+} from './trinityConstants.js';
 import {
   enforceDirectAnswerTokenCap,
   enforceTokenCap,
@@ -746,13 +751,16 @@ export async function runFinalStage(
   generationSystemPolicy?: string,
   redactSensitiveDiagnostics?: boolean,
   preserveOriginalRequestContext = false,
+  useQueuedCoreFinalOutputCapacity = false,
 ): Promise<TrinityFinalOutput> {
   if (runtimeBudget) assertBudgetAvailable(runtimeBudget);
 
   const complexModel = finalLane === 'escalation'
     ? getTrinityFinalEscalationModel()
     : getTrinityFinalModel();
-  const cappedLimit = enforceTokenCap(APPLICATION_CONSTANTS.DEFAULT_TOKEN_LIMIT);
+  const cappedLimit = useQueuedCoreFinalOutputCapacity
+    ? QUEUED_CORE_FINAL_OUTPUT_TOKEN_LIMIT
+    : enforceTokenCap(APPLICATION_CONSTANTS.DEFAULT_TOKEN_LIMIT);
   const finalTokenParams = getTokenParameter(complexModel, cappedLimit);
   const temperature = resolveTemperature(cognitiveDomain);
   const finalResponse = await createSingleChatCompletion(client, {

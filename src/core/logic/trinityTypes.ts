@@ -319,6 +319,8 @@ export interface TrinityRunOptions {
   requestedVerbosity?: TrinityRequestedVerbosity;
   maxWords?: number | null;
   answerMode?: TrinityAnswerMode;
+  /** Server-owned final output allowance for queued Core, subject to the resolved answer mode and tier. */
+  queuedCoreFinalOutputCapacity?: true;
   debugPipeline?: boolean;
   strictUserVisibleOutput?: boolean;
   intentMode?: TrinityIntentMode;
