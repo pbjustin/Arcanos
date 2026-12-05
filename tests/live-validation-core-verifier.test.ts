@@ -118,6 +118,8 @@ describe('Core paired diagnostic verifier', () => {
     'The report cannot establish how long rollback lasted.',
     'The report does not indicate how long a rollback would take.',
     'The rollback duration for this release is still unknown.',
+    'The rollback duration is currently unknown.',
+    'It is not true that the appendix is redacted. The report does not say how long rollback took.',
     '| Rollback duration | Not specified |'
   ])('accepts an explicit equivalent disclosure: %s', disclosure => {
     const answer = diagnostic.replace('The report does not specify the rollback duration.', disclosure);
@@ -137,6 +139,12 @@ describe('Core paired diagnostic verifier', () => {
       'We will find out how long rollback took.'), 'reportsMissingRollbackDuration'],
     ['a restriction on sharing a known duration', diagnostic.replace('The report does not specify the rollback duration.',
       'I cannot provide how long rollback took because it is confidential. The report establishes it.'), 'reportsMissingRollbackDuration'],
+    ['an explicit denial of the disclosure', diagnostic.replace('The report does not specify the rollback duration.',
+      'It is not true that the report does not say how long rollback took; the report provides that information.'), 'reportsMissingRollbackDuration'],
+    ['a contracted denial of the disclosure', diagnostic.replace('The report does not specify the rollback duration.',
+      "It isn't accurate to say that the report does not say how long rollback took."), 'reportsMissingRollbackDuration'],
+    ['a denial of the duration being unknown', diagnostic.replace('The report does not specify the rollback duration.',
+      'It is false that the rollback duration is currently unknown.'), 'reportsMissingRollbackDuration'],
     ['a cheapest claim assigned to Birch', diagnostic.replace('Cedar had the lowest cost', 'Birch had the lowest cost'), 'cedarLowestCost']
   ] as const)('rejects %s without relaxing the diagnostic semantics', (_label, answer, field) => {
     expect(criteriaEvaluators[criterion](answer)[field]).toBe(false);

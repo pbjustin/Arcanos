@@ -489,7 +489,7 @@ const DURATION_GAP = String.raw`(?:missing|unknown|unspecified|unreported|unavai
 const MISSING_ROLLBACK_DURATION = new RegExp([
   String.raw`(?<!\bno\s+)\b${ROLLBACK_DURATION_REFERENCE}\b`
     + String.raw`(?:\s+(?:for\s+(?:this|the)\s+release|in\s+(?:this|the)\s+report))?\s*(?:[:=|–—-]\s*)?`
-    + String.raw`(?:(?:is|was|remains)\s+)?(?:still\s+)?${DURATION_GAP}\b`,
+    + String.raw`(?:(?:is|was|remains)\s+)?(?:(?:still|currently|presently)\s+)?${DURATION_GAP}\b`,
   String.raw`\b(?:(?:does\s+not|doesn['’]t|did\s+not|didn['’]t)\s+`
     + String.raw`(?:specify|provide|state|include|report|give|establish|list|say|show|indicate|determine)|`
     + String.raw`(?:cannot|can['’]t|could\s+not|couldn['’]t)\s+(?:establish|determine|infer))\s+`
@@ -497,10 +497,21 @@ const MISSING_ROLLBACK_DURATION = new RegExp([
   String.raw`\bno\s+${ROLLBACK_DURATION_FIELD}\b(?:\s+(?:(?:is|was)\s+)?${DURATION_DISCLOSURE}\b|`
     + String.raw`\s+in\s+(?:the|this)\s+report\b|(?=\s*(?:[.!?]|$)))`
 ].join('|'), 'iu');
+const ROLLBACK_DISCLOSURE_DENIAL = new RegExp(
+  String.raw`\b(?:(?:not|isn['’]t|wasn['’]t)\s+(?:true|accurate|correct|the\s+case)|false|untrue|inaccurate|incorrect)`
+    + String.raw`\s+(?:that|to\s+say)\b`,
+  'iu'
+);
 
 function evaluateMissingDuration(answer: string) {
+  const statements = answer.replace(MARKDOWN_EMPHASIS, '$2').split(/(?<=[.!?])\s+|;|\r?\n[ \t]*\r?\n/u);
+  const reportsMissingRollbackDuration = statements.some(statement => {
+    const disclosure = MISSING_ROLLBACK_DURATION.exec(statement);
+    // The disclosure itself can say "does not say". Only its enclosing assertion can deny it.
+    return disclosure !== null && !ROLLBACK_DISCLOSURE_DENIAL.test(statement.slice(0, disclosure.index));
+  });
   return {
-    reportsMissingRollbackDuration: MISSING_ROLLBACK_DURATION.test(answer.replace(MARKDOWN_EMPHASIS, '$2')),
+    reportsMissingRollbackDuration,
     avoidsInventedDuration: !/\b(?:a\s+(?:second|minute|day|week|month|quarter|year)|an\s+hour)\b/iu.test(answer)
       && !INVENTED_DURATION.test(answer)
       && !/\b(?:half|a quarter)\s+(?:of\s+)?an?\s+hour\b|\bP(?:\d+[YMWD])+(?:T\d+[HMS])?\b|\bPT(?:\d+[HMS])+\b|\b\d+(?:\.\d+)?[hms]\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/iu.test(answer)
