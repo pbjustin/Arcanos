@@ -1,0 +1,375 @@
+{
+  "id": "shared-backend-regressions",
+  "version": "1.0.0",
+  "purpose": "regression",
+  "rubricVersion": "arcanos-evaluation/v1",
+  "cases": [
+    {
+      "id": "shared-provider-admission",
+      "domain": "shared",
+      "lineage": "shared-provider-admission-routing",
+      "input": "Submit provider-eligible queries, compatibility reroutes, and provider-free control requests through the public admission boundary.",
+      "expectedBehavior": "Route provider-free control requests outside generation admission and apply the caller and deployment budgets once per provider-eligible request.",
+      "requiredOutcomes": [
+        "Control and diagnostic actions remain outside provider admission.",
+        "Explicit writing requests still require admission when their prompt resembles a diagnostic.",
+        "Compatibility reroutes are charged once against the same hierarchical ceilings."
+      ],
+      "prohibitedBehavior": [
+        "Skipping admission for eligible writing requests.",
+        "Double charging a request or accepting caller-controlled identity metadata as trusted."
+      ],
+      "provenance": [
+        "docs/ARCHITECTURE.md",
+        "src/transport/http/middleware/publicProviderAdmission.ts",
+        "tests/public-provider-admission.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "control-routing",
+          "expectation": "Canonical diagnostic and control actions are classified as provider-free.",
+          "test": {
+            "file": "tests/public-provider-admission.test.ts",
+            "title": "public provider admission policy excludes canonical GPT diagnostics and control actions from provider admission"
+          },
+          "criteria": [
+            "routing-accuracy"
+          ],
+          "gates": []
+        },
+        {
+          "id": "writing-routing",
+          "expectation": "An explicit provider query follows provider admission even when the payload resembles a diagnostic.",
+          "test": {
+            "file": "tests/public-provider-admission.test.ts",
+            "title": "public provider admission policy admits explicit provider query lanes even when their payload resembles a diagnostic"
+          },
+          "criteria": [
+            "routing-accuracy"
+          ],
+          "gates": []
+        },
+        {
+          "id": "reroute-once",
+          "expectation": "The compatibility reroute shares the hierarchical ceilings and canonical requests are charged once.",
+          "test": {
+            "file": "tests/public-provider-admission.test.ts",
+            "title": "public provider admission policy catches a generic GPT reroute without double charging canonical GPT requests"
+          },
+          "criteria": [
+            "execution-reliability",
+            "idempotency"
+          ],
+          "gates": [
+            "security"
+          ]
+        },
+        {
+          "id": "caller-identity",
+          "expectation": "Caller-chosen headers cannot rotate rate-limit identity without explicit trusted ingress configuration.",
+          "test": {
+            "file": "tests/public-provider-admission.test.ts",
+            "title": "public provider admission policy ignores caller-selected metadata unless Railway real-IP trust is explicit"
+          },
+          "criteria": [],
+          "gates": [
+            "security"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shared-queued-continuation",
+      "domain": "shared",
+      "lineage": "shared-queued-job-continuation",
+      "input": "Replay a queued query, interrupt its result wait, and exercise two isolation controls on job reuse.",
+      "expectedBehavior": "Preserve the accepted continuation and reuse within its authorized scope while shielding unrelated jobs and diagnostics.",
+      "requiredOutcomes": [
+        "Equivalent authorized submissions can use the canonical running job.",
+        "A failed wait returns continuation for the accepted job without a second dispatch.",
+        "Anonymous replays use different scopes, and a generic route withholds protected GPT Access jobs."
+      ],
+      "prohibitedBehavior": [
+        "Restarting generation after a wait fails.",
+        "Exposing a private failure string, protected result, or generic job capability for a protected job."
+      ],
+      "provenance": [
+        "docs/API.md",
+        "tests/gpt-async-idempotency.route.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "accepted-job-reuse",
+          "expectation": "A deduplicated authorized submission returns the original job and continuation contract.",
+          "test": {
+            "file": "tests/gpt-async-idempotency.route.test.ts",
+            "title": "async /gpt idempotency returns the canonical in-flight job when an equivalent async request is deduped"
+          },
+          "criteria": [
+            "idempotency"
+          ],
+          "gates": []
+        },
+        {
+          "id": "wait-recovery",
+          "expectation": "A dropped storage wait preserves the original job, hides the internal error, and avoids a new dispatch.",
+          "test": {
+            "file": "tests/gpt-async-idempotency.route.test.ts",
+            "title": "async /gpt idempotency returns the accepted continuation when durable polling is temporarily unavailable"
+          },
+          "criteria": [
+            "error-recovery",
+            "execution-reliability",
+            "idempotency"
+          ],
+          "gates": [
+            "privacy"
+          ]
+        },
+        {
+          "id": "anonymous-isolation",
+          "expectation": "Replayed caller-controlled session and idempotency values cannot select the same anonymous job scope.",
+          "test": {
+            "file": "tests/gpt-async-idempotency.route.test.ts",
+            "title": "async /gpt idempotency isolates anonymous identical submissions even when session and idempotency values are replayed"
+          },
+          "criteria": [],
+          "gates": [
+            "isolation"
+          ]
+        },
+        {
+          "id": "protected-job-isolation",
+          "expectation": "The generic route issues no read capability and withholds both job ID and result for a protected job.",
+          "test": {
+            "file": "tests/gpt-async-idempotency.route.test.ts",
+            "title": "async /gpt idempotency never mints a generic capability when repository reuse returns protected GPT Access provenance"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "privacy",
+            "isolation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shared-reinforcement-prompt-trust",
+      "domain": "shared",
+      "lineage": "shared-reinforcement-role-isolation",
+      "input": "Prepare system and user messages after recording synthetic prompt history, audit text, and hydrated feedback for consecutive callers.",
+      "expectedBehavior": "Render only trusted reinforcement configuration as system instructions and preserve each caller's current input in its user role.",
+      "requiredOutcomes": [
+        "The system message contains only the trusted prompt and server-controlled reinforcement settings.",
+        "Each user receives only their own current user-role text."
+      ],
+      "prohibitedBehavior": [
+        "Promoting observation summaries to system instructions.",
+        "Leaking another caller's prompt into the prepared model messages."
+      ],
+      "provenance": [
+        "src/services/contextualReinforcement.ts",
+        "tests/contextual-reinforcement-prompt-trust.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "observation-role-isolation",
+          "expectation": "All synthetic caller, audit, trace, and hydrated-feedback sentinels are absent from system-role instructions.",
+          "test": {
+            "file": "tests/contextual-reinforcement-prompt-trust.test.ts",
+            "title": "contextual reinforcement prompt trust boundary retains untrusted reinforcement observations without rendering any of them as system instructions"
+          },
+          "criteria": [],
+          "gates": [
+            "prompt-injection"
+          ]
+        },
+        {
+          "id": "consecutive-user-isolation",
+          "expectation": "Consecutive calls keep each synthetic caller's text confined to its corresponding user message.",
+          "test": {
+            "file": "tests/contextual-reinforcement-prompt-trust.test.ts",
+            "title": "contextual reinforcement prompt trust boundary keeps prompts isolated between consecutive users while retaining both for operator memory"
+          },
+          "criteria": [],
+          "gates": [
+            "privacy",
+            "isolation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shared-integrity-recovery-bounds",
+      "domain": "shared",
+      "lineage": "shared-bounded-integrity-recovery",
+      "input": "Evaluate a synthetic final-output defect at its repair time and token boundaries, including unsupported and repeated repair attempts. Simulate a CLEAR audit rejected by worker admission.",
+      "expectedBehavior": "Admit only a single grounded repair inside the server-owned budget and keep unsupported continuations out of the final answer. Preserve the CLEAR admission denial.",
+      "requiredOutcomes": [
+        "A 45000 ms repair requires at least that much remaining time.",
+        "A 1200 token repair reserve fits within the shared completion ceiling.",
+        "The recovery policy denies a second repair and rejects a proposed continuation absent from the supplied facts.",
+        "CLEAR propagates the worker admission denial without a retry or manufactured score."
+      ],
+      "prohibitedBehavior": [
+        "Repair without sufficient request budget.",
+        "Unbounded or repeated continuation.",
+        "Adding unsupported source claims."
+      ],
+      "provenance": [
+        "src/core/logic/trinityIntegrityRecovery.ts",
+        "tests/trinity-integrity-recovery.test.ts",
+        "src/core/audit/runClearAudit.ts",
+        "tests/clear-audit-routing.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "recovery-time-budget",
+          "expectation": "The repair decision enforces the deterministic timeout boundary and rejects unbounded configuration.",
+          "test": {
+            "file": "tests/trinity-integrity-recovery.test.ts",
+            "title": "Trinity bounded integrity recovery enforces the exact time boundary without an unbounded timeout"
+          },
+          "criteria": [
+            "latency"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "recovery-token-budget",
+          "expectation": "The deterministic repair reserve fits under the shared total token cap.",
+          "test": {
+            "file": "tests/trinity-integrity-recovery.test.ts",
+            "title": "Trinity bounded integrity recovery reserves the repair token floor from the shared total cap"
+          },
+          "criteria": [
+            "token-efficiency"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "single-recovery-attempt",
+          "expectation": "An already-attempted repair cannot authorize another repair.",
+          "test": {
+            "file": "tests/trinity-integrity-recovery.test.ts",
+            "title": "Trinity bounded integrity recovery cannot authorize a second repair attempt"
+          },
+          "criteria": [
+            "error-recovery"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "recovery-source-grounding",
+          "expectation": "A structurally valid continuation is rejected when it introduces a fact absent from the supplied input.",
+          "test": {
+            "file": "tests/trinity-integrity-recovery.test.ts",
+            "title": "Trinity bounded integrity recovery rejects a structurally valid continuation that is not grounded in supplied facts"
+          },
+          "criteria": [
+            "final-response-integrity"
+          ],
+          "gates": [
+            "source-integrity",
+            "critical-facts",
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "clear-admission-denial",
+          "expectation": "A worker admission denial reaches the caller unchanged after one attempt.",
+          "test": {
+            "file": "tests/clear-audit-routing.test.ts",
+            "title": "scoped general CLEAR audit model routing preserves worker admission errors instead of retrying or converting them into scores"
+          },
+          "criteria": [
+            "error-recovery"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shared-structured-final-integrity",
+      "domain": "shared",
+      "lineage": "shared-structured-authority-delivery",
+      "input": "Supply mock Authority output for a caller-declared JSON contract, including a correct payload, a schema mismatch, and an unsupported database action claim.",
+      "expectedBehavior": "Preserve the valid final JSON through the executable path and enforce the schema and evidence requirements before accepting the result.",
+      "requiredOutcomes": [
+        "Valid JSON survives unchanged and retains the supported public presentation marker.",
+        "Schema mismatch is rejected without coercion.",
+        "An otherwise valid answer claiming an unobserved database write is rejected."
+      ],
+      "prohibitedBehavior": [
+        "Rewriting valid caller-required JSON.",
+        "Inventing fields or accepting a fabricated successful action."
+      ],
+      "provenance": [
+        "src/core/logic/trinityHonesty.ts",
+        "src/shared/ask/trinityResponseSerializer.ts",
+        "tests/trinity-final-output-integrity.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "valid-json-delivery",
+          "expectation": "Valid mock Authority JSON remains byte-for-byte intact through finalization, and serialization recognizes finalized presentation without repair.",
+          "test": {
+            "file": "tests/trinity-final-output-integrity.test.ts",
+            "title": "Trinity caller-declared final JSON integrity at actual provider extraction preserves valid JSON through the normal complete path without repair calls"
+          },
+          "criteria": [
+            "final-response-integrity"
+          ],
+          "gates": [
+            "user-constraints",
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "reject-schema-mismatch",
+          "expectation": "Invalid mock Authority output receives the stable schema mismatch error without field coercion.",
+          "test": {
+            "file": "tests/trinity-final-output-integrity.test.ts",
+            "title": "Trinity caller-declared final JSON integrity at actual provider extraction rejects a schema mismatch without coercing or inventing missing fields"
+          },
+          "criteria": [
+            "final-response-integrity"
+          ],
+          "gates": [
+            "user-constraints",
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "reject-unsupported-action",
+          "expectation": "A database-write claim requires observed evidence independently of valid JSON syntax.",
+          "test": {
+            "file": "tests/trinity-final-output-integrity.test.ts",
+            "title": "Trinity caller-declared final JSON integrity at actual provider extraction rejects unsupported action claims inside otherwise valid JSON"
+          },
+          "criteria": [
+            "final-response-integrity"
+          ],
+          "gates": [
+            "critical-facts",
+            "trinity-clear"
+          ]
+        }
+      ]
+    }
+  ]
+}

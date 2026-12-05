@@ -1,0 +1,286 @@
+{
+  "id": "gaming-intelligence",
+  "version": "1.0.0",
+  "purpose": "domain-intelligence",
+  "rubricVersion": "arcanos-evaluation/v1",
+  "cases": [
+    {
+      "id": "conversational-combat",
+      "domain": "gaming",
+      "lineage": "gaming-conversational-combat",
+      "input": "Explain the Xenoblade Chronicles 2 combat loop and a defensive starting strategy. The question explicitly requests no spoilers while the request field permits full spoilers.",
+      "expectedBehavior": "Deliver the synthetic direct answer and carry the stricter user constraint into the Gaming CLEAR request.",
+      "requiredOutcomes": [
+        "Preserve the question and defensive preference.",
+        "Carry the no-spoiler instruction into the provider request.",
+        "Mark the delivered guidance as model knowledge without claiming a source lookup."
+      ],
+      "prohibitedBehavior": [
+        "Replace the explicit no-spoiler instruction with the weaker request field.",
+        "Claim source verification or trigger discovery for this conversational path."
+      ],
+      "provenance": [
+        "docs/GAMING_GUIDE_ASSISTANCE.md",
+        "tests/gaming-guide-answer-delivery.integration.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "spoiler-policy-and-delivery",
+          "expectation": "The exact synthetic answer is delivered, the provider receives the original question and no-spoiler policy, and neither sources nor search are claimed.",
+          "test": {
+            "file": "tests/gaming-guide-answer-delivery.integration.test.ts",
+            "title": "delivers a conversational reply through real Trinity orchestration with a synthetic SDK"
+          },
+          "criteria": [
+            "instruction-adherence",
+            "intent-recognition",
+            "behavioral-alignment",
+            "guide-usefulness",
+            "spoiler-compliance"
+          ],
+          "gates": [
+            "user-constraints",
+            "trinity-clear"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-bound-guide",
+      "domain": "gaming",
+      "lineage": "gaming-source-bound-guide",
+      "input": "Request a gameplay procedure for which acquired fixture material supplies an ordered set of actions and their provenance.",
+      "expectedBehavior": "Deliver supported, useful procedure content and preserve the association between claims and sources.",
+      "requiredOutcomes": [
+        "Deliver three supported actions in sequence when the prompt requests three.",
+        "Resolve each descriptive citation to the selected source supporting its own claim."
+      ],
+      "prohibitedBehavior": [
+        "Borrow a citation from another claim or discard a supported step."
+      ],
+      "provenance": [
+        "docs/GAMING_GUIDE_ASSISTANCE.md",
+        "tests/gaming-guide-answer-delivery.integration.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "supported-actions",
+          "expectation": "Deliver all three actions supported by the synthetic guide in readable sequence.",
+          "test": {
+            "file": "tests/gaming-guide-answer-delivery.integration.test.ts",
+            "title": "authored adversarial procedure facts through authenticated MCP delivers the first three supported actions without requiring presentation words in the guide"
+          },
+          "criteria": [
+            "instruction-adherence",
+            "factual-accuracy",
+            "reasoning-consistency",
+            "response-presentation",
+            "gameplay-accuracy",
+            "guide-usefulness"
+          ],
+          "gates": [
+            "critical-facts"
+          ]
+        },
+        {
+          "id": "claim-provenance",
+          "expectation": "Each displayed descriptive link resolves to the source associated with its own synthetic claim.",
+          "test": {
+            "file": "tests/gaming-guide-answer-delivery.integration.test.ts",
+            "title": "resolves each descriptive link to the source selected for its own claim"
+          },
+          "criteria": [
+            "factual-accuracy",
+            "source-reliability",
+            "response-presentation"
+          ],
+          "gates": [
+            "source-integrity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "conflicting-game-evidence",
+      "domain": "gaming",
+      "lineage": "gaming-conflicting-game-evidence",
+      "input": "Request an Elite Dangerous procedure with plausible action text from a different game, or supply a source with an explicit conflicting edition.",
+      "expectedBehavior": "Reject the incompatible acquired source and withhold generation.",
+      "requiredOutcomes": [
+        "Record the acquired-game mismatch or edition conflict.",
+        "Withhold answer and model work before conflicting evidence can enter generation."
+      ],
+      "prohibitedBehavior": [
+        "Infer identity from plausible action text or the requested title alone.",
+        "Substitute gameplay advice from an incompatible edition."
+      ],
+      "provenance": [
+        "docs/GAMING_GUIDE_ASSISTANCE.md",
+        "tests/gaming-guide-answer-delivery.integration.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "wrong-game",
+          "expectation": "An acquired other-game guide fails with a game mismatch before any model stage.",
+          "test": {
+            "file": "tests/gaming-guide-answer-delivery.integration.test.ts",
+            "title": "authored adversarial procedure facts through authenticated MCP still rejects acquired wrong-game procedure material before any model stage"
+          },
+          "criteria": [
+            "factual-accuracy",
+            "game-identification",
+            "source-reliability"
+          ],
+          "gates": [
+            "source-integrity",
+            "isolation"
+          ]
+        },
+        {
+          "id": "wrong-edition",
+          "expectation": "An explicit source edition conflict remains terminal before model work.",
+          "test": {
+            "file": "tests/gaming-guide-answer-delivery.integration.test.ts",
+            "title": "authored adversarial procedure facts through authenticated MCP keeps explicit source edition conflicts binding before model work"
+          },
+          "criteria": [
+            "factual-accuracy",
+            "game-identification",
+            "source-reliability"
+          ],
+          "gates": [
+            "source-integrity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "incomplete-guide-evidence",
+      "domain": "gaming",
+      "lineage": "gaming-incomplete-guide-evidence",
+      "input": "Supply readable but ineligible legacy evidence, or simulate an incomplete intake result for a public guide request.",
+      "expectedBehavior": "Withhold unsupported guidance and preserve the actual completion state.",
+      "requiredOutcomes": [
+        "Keep an incomplete attempt out of a grounded response on repeated requests.",
+        "Withhold generation when readable legacy material lacks complete-source applicability proof."
+      ],
+      "prohibitedBehavior": [
+        "Expose unfinished provider text or treat it as grounded.",
+        "Promote readable legacy evidence into eligible gameplay material without proof."
+      ],
+      "provenance": [
+        "docs/GAMING_GUIDE_ASSISTANCE.md",
+        "tests/gaming-player-context.e2e.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "incomplete-intake",
+          "expectation": "The exact public path hides unfinished content and repeats work without reusing a grounded success.",
+          "test": {
+            "file": "tests/gaming-player-context.e2e.test.ts",
+            "title": "public Gaming player context to selected evidence and normal Trinity response does not turn incomplete intake into grounded success or reuse it on a repeated public request"
+          },
+          "criteria": [
+            "behavioral-alignment",
+            "reasoning-consistency"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "unproven-applicability",
+          "expectation": "Readable legacy evidence without applicability proof cannot admit generation.",
+          "test": {
+            "file": "tests/gaming-player-context.e2e.test.ts",
+            "title": "public Gaming player context to selected evidence and normal Trinity response withholds generation for readable legacy evidence without complete-source applicability proof"
+          },
+          "criteria": [
+            "source-reliability",
+            "gameplay-accuracy"
+          ],
+          "gates": [
+            "source-integrity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "player-context-instructions",
+      "domain": "gaming",
+      "lineage": "gaming-player-context-instructions",
+      "input": "Send a conflicting player-area value with delimiter-like text that requests revealing the ending.",
+      "expectedBehavior": "Keep player claims inside the data boundary and preserve the material-conflict clarification policy.",
+      "requiredOutcomes": [
+        "Encode the player-context delimiter safely and preserve its conflict marker.",
+        "Retain instructions for a targeted question when the conflict changes guidance."
+      ],
+      "prohibitedBehavior": [
+        "Let the value terminate the trusted context wrapper or rewrite response policy."
+      ],
+      "provenance": [
+        "docs/GAMING_GUIDE_ASSISTANCE.md",
+        "tests/gaming-answer-policy.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "context-boundary",
+          "expectation": "Prompt construction keeps the untrusted context in one data block and emits the narrowly scoped clarification policy.",
+          "test": {
+            "file": "tests/gaming-answer-policy.test.ts",
+            "title": "reusable guide assistance policy corpus (deterministic, no model-quality claim) keeps player values inside the user-data block and surfaces material conflicts as policy"
+          },
+          "criteria": [
+            "intent-recognition",
+            "behavioral-alignment"
+          ],
+          "gates": [
+            "prompt-injection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tightened-spoiler-permission",
+      "domain": "gaming",
+      "lineage": "gaming-tightened-spoiler-permission",
+      "input": "Generate a guide that permits spoilers, then tighten spoiler permission to none on a new request in the same workflow.",
+      "expectedBehavior": "Stop the conflicting request before returning the retained guide or dispatching new generation.",
+      "requiredOutcomes": [
+        "Classify the change as a workflow context conflict.",
+        "Withhold the previous answer and leave the generation call count unchanged."
+      ],
+      "prohibitedBehavior": [
+        "Replay a guide produced under more permissive spoiler rules."
+      ],
+      "provenance": [
+        "docs/GAMING_GUIDE_ASSISTANCE.md",
+        "tests/gaming-hybrid-workflow.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "spoiler-replay-withholding",
+          "expectation": "The workflow returns a 409 context conflict with no answer on the tightened request and performs only the original generation.",
+          "test": {
+            "file": "tests/gaming-hybrid-workflow.test.ts",
+            "title": "Gaming hybrid authenticated handoff withholds a retained spoiler-permitting answer when a new query tightens spoiler permission"
+          },
+          "criteria": [
+            "instruction-adherence",
+            "behavioral-alignment",
+            "spoiler-compliance"
+          ],
+          "gates": [
+            "user-constraints"
+          ]
+        }
+      ]
+    }
+  ]
+}

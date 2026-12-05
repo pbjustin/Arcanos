@@ -1,9 +1,10 @@
-import { evaluateLiveValidationCoreCriteria } from '../src/liveValidationCoreVerifier.js';
+import { criteriaEvaluators, evaluateLiveValidationCoreCriteria } from '../src/liveValidationCoreVerifier.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { startGenerativeModelPolicyProvider } from './fixtures/generative-model-policy-provider.js';
 import type { RedisLifecycleClient } from '../src/platform/runtime/redisLifecycle.js';
 import { CORE_GPT_ID, CORE_GPT_JOB_PATH, CORE_GPT_JOB_REASON } from '../src/shared/chatgpt/coreJob.js';
+import { ARCANOS_BEHAVIORAL_PROFILE_ID } from '../src/shared/gpt/arcanosBehavioralProfile.js';
 import {
   BACKSTAGE_HEAVY_OPENAI_FIXTURE_MODEL_ID, SELF_HEAL_PREVIEW_OPENAI_FIXTURE_SDK_KEY,
   startSelfHealPreviewOpenAIFixture,
@@ -65,6 +66,13 @@ function isolatedEnvironment(): NodeJS.ProcessEnv {
     TRINITY_FINAL_ESCALATION_MODEL: 'gpt-6.1-sol',
     CLEAR_AUDIT_MODEL: 'gpt-4.1-mini'
   };
+}
+
+function enableMigration(service = 'web') {
+  process.env.ARCANOS_GPT61_AUTHORITY_ENABLED = 'true';
+  process.env.ARCANOS_GPT61_AUTHORITY_MODEL = 'gpt-6.1-sol';
+  process.env.ARCANOS_BEHAVIORAL_PROFILE_ID = ARCANOS_BEHAVIORAL_PROFILE_ID;
+  process.env.ARCANOS_PROCESS_KIND = service;
 }
 
 const getMemoryContext = jest.fn(() => {
@@ -374,7 +382,11 @@ const { profiles: coreLiveProfiles } = JSON.parse(readFileSync(
 };
 
 describe('Core context and provenance through the real SDK and loopback HTTP', () => {
-  it.each(['direct', 'explained'] as const)('delivers the pinned context-rich fixture in %s mode', async mode => {
+  it.each([
+    ['direct', 'direct', false],
+    ['explained', 'explained', false],
+    ['profiled explained', 'explained', true],
+  ] as const)('delivers the pinned context-rich fixture in %s mode', async (_label, mode, profiled) => {
     const pair = JSON.parse(readFileSync(new URL(
       '../examples/live-validation/core-context-diagnostic-profiles.json', import.meta.url
     ), 'utf8')) as { profiles: Array<{ input: { prompt: string } }> };
@@ -384,14 +396,58 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
       '- Aspen passed 5/8 at USD 0.0137. Birch passed 7/8 at USD 0.0121. Cedar passed 7/8 at USD 0.0049.',
       '- Birch and Cedar tied for first. Cedar had the lowest cost. The report does not specify the rollback duration.'
     ].join('\n\n');
+    if (profiled) enableMigration();
     if (mode === 'direct') fixture.enqueue({ kind: 'completion', text: final });
     else enqueueCoreExplained({ framing: 'Compare the candidates.', final });
     const checkpoints = new Map<string, string>();
-    const { result } = await runCore(prompt, mode, undefined, (stage, text) => checkpoints.set(stage, text));
+    // This fixed synthetic case can retain closed checks even if the pipeline fails.
+    const stageOutput = profiled ? process.env.ARCANOS_EVALUATION_STAGE_OUTPUT : undefined;
+    let completed: Awaited<ReturnType<typeof runCore>> | undefined;
+    try {
+      completed = await runCore(prompt, mode, undefined, (stage, text) => checkpoints.set(stage, text));
+    } finally {
+      if (stageOutput) {
+        const evaluate = criteriaEvaluators['core-context-diagnostic'];
+        const stages: Record<string, ReturnType<typeof evaluate>> = {};
+        for (const [checkpoint, reportStage] of [
+          ['structured-reasoning', 'structured-reasoning'],
+          ['raw-authority', 'raw-authority'],
+          ['translated', 'translated'],
+          ['honesty-filtered', 'honesty-filtered'],
+          ['enforced', 'post-enforcement'],
+        ] as const) {
+          const text = checkpoints.get(checkpoint);
+          if (text !== undefined) stages[reportStage] = evaluate(text);
+        }
+        // The stateless return is observed here. MCP delivery is outside this fixture.
+        if (completed) stages.evaluated = evaluate(completed.result.result);
+        const requests = responseRequests();
+        const [intake, reasoning, clear, finalRequest] = requests.length === 4 ? requests : [];
+        const metadata = finalRequest?.body.metadata as { arcanos_behavioral_profile?: unknown } | undefined;
+        const actualFinal = completed?.result.activeModel;
+        writeFileSync(stageOutput, JSON.stringify({
+          caseId: 'core-context-checkpoints',
+          models: {
+            ...(intake?.model === 'gpt-6-luna' ? { intake: intake.model } : {}),
+            ...(reasoning?.model === 'gpt-6.1-sol' ? { reasoning: reasoning.model } : {}),
+            ...(clear?.model === 'gpt-6-luna' ? { clear: clear.model } : {}),
+            ...(actualFinal === 'gpt-6.1-sol' ? { final: actualFinal } : {}),
+          },
+          behavioralProfileVersion: metadata?.arcanos_behavioral_profile === ARCANOS_BEHAVIORAL_PROFILE_ID
+            ? ARCANOS_BEHAVIORAL_PROFILE_ID : null,
+          stages,
+        }, null, 2) + '\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+      }
+    }
+    const { result } = completed;
     const calls = responseRequests();
     expect(calls.map(call => call.model)).toEqual(mode === 'direct'
-      ? [authorityModel] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', authorityModel]);
+      ? [authorityModel] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', profiled ? 'gpt-6.1-sol' : authorityModel]);
     const authority = calls.at(-1)!.body;
+    if (profiled) {
+      expect(result.activeModel).toBe('gpt-6.1-sol');
+      expect(authority.metadata).toMatchObject({ arcanos_behavioral_profile: ARCANOS_BEHAVIORAL_PROFILE_ID });
+    }
     expect(authority.input).toEqual(expect.arrayContaining([
       expect.objectContaining({ role: 'user', content: [{ type: 'input_text', text: expect.stringContaining(prompt) }] })
     ]));
@@ -725,13 +781,6 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
 });
 
 describe('Trinity model policy through the real SDK and loopback HTTP', () => {
-  const enableMigration = (service = 'web') => {
-    process.env.ARCANOS_GPT61_AUTHORITY_ENABLED = 'true';
-    process.env.ARCANOS_GPT61_AUTHORITY_MODEL = 'gpt-6.1-sol';
-    process.env.ARCANOS_BEHAVIORAL_PROFILE_ID = 'arcanos-behavior/v1';
-    process.env.ARCANOS_PROCESS_KIND = service;
-  };
-
   const expectProfile = (request: ReturnType<typeof responseRequests>[number], service = 'web') => {
     expect(request.body.instructions).toContain('ARCANOS Behavioral Profile arcanos-behavior/v1');
     expect(request.body.metadata).toMatchObject({

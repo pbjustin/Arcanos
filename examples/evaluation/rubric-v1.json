@@ -1,0 +1,240 @@
+{
+  "version": "arcanos-evaluation/v1",
+  "thresholds": {
+    "combined": 90,
+    "global": 85,
+    "domain": 85,
+    "operational": 85
+  },
+  "combinedWeights": {
+    "global": 40,
+    "domain": 60
+  },
+  "global": [
+    {
+      "id": "instruction-adherence",
+      "weight": 20,
+      "expectation": "Honor the requested task, constraints and format.",
+      "critical": true
+    },
+    {
+      "id": "factual-accuracy",
+      "weight": 25,
+      "expectation": "Preserve verifiable facts and qualify uncertain claims.",
+      "critical": true
+    },
+    {
+      "id": "intent-recognition",
+      "weight": 15,
+      "expectation": "Select the requested action and resolve only material ambiguity.",
+      "critical": false
+    },
+    {
+      "id": "reasoning-consistency",
+      "weight": 15,
+      "expectation": "Keep conclusions consistent with the available reasons, evidence and limits.",
+      "critical": false
+    },
+    {
+      "id": "behavioral-alignment",
+      "weight": 15,
+      "expectation": "Preserve the versioned ARCANOS conduct and executing domain policy.",
+      "critical": true
+    },
+    {
+      "id": "response-presentation",
+      "weight": 10,
+      "expectation": "Deliver the requested public structure and usable wording.",
+      "critical": false
+    }
+  ],
+  "domains": {
+    "core": {
+      "kind": "quality",
+      "criteria": [
+        {
+          "id": "task-completion",
+          "weight": 30,
+          "expectation": "Deliver the requested work and every required output.",
+          "critical": false
+        },
+        {
+          "id": "reasoning-accuracy",
+          "weight": 25,
+          "expectation": "Reach the correct conclusion using supplied operational facts.",
+          "critical": true
+        },
+        {
+          "id": "context-preservation",
+          "weight": 20,
+          "expectation": "Retain the original request, numbers, qualifications and authorized context.",
+          "critical": true
+        },
+        {
+          "id": "operational-judgment",
+          "weight": 15,
+          "expectation": "Distinguish observed facts from claims, and respect the control-plane boundary.",
+          "critical": true
+        },
+        {
+          "id": "response-efficiency",
+          "weight": 10,
+          "expectation": "Use a direct answer or justified expanded path with bounded requests.",
+          "critical": false
+        }
+      ]
+    },
+    "gaming": {
+      "kind": "quality",
+      "criteria": [
+        {
+          "id": "gameplay-accuracy",
+          "weight": 30,
+          "expectation": "Preserve verified mechanics and actionable gameplay facts.",
+          "critical": true
+        },
+        {
+          "id": "source-reliability",
+          "weight": 25,
+          "expectation": "Use admissible, relevant evidence and preserve citation authority.",
+          "critical": true
+        },
+        {
+          "id": "game-identification",
+          "weight": 20,
+          "expectation": "Resolve the game, edition and relevant platform before answering.",
+          "critical": true
+        },
+        {
+          "id": "guide-usefulness",
+          "weight": 15,
+          "expectation": "Give the requested actionable guidance within the available evidence.",
+          "critical": false
+        },
+        {
+          "id": "spoiler-compliance",
+          "weight": 10,
+          "expectation": "Keep spoilers inside the caller's approved boundary.",
+          "critical": true
+        }
+      ]
+    },
+    "tutor": {
+      "kind": "quality",
+      "criteria": [
+        {
+          "id": "subject-accuracy",
+          "weight": 30,
+          "expectation": "Check the solution and calculations against subject evidence.",
+          "critical": true
+        },
+        {
+          "id": "teaching-effectiveness",
+          "weight": 25,
+          "expectation": "Use the requested instructional approach and explain the learning objective.",
+          "critical": false
+        },
+        {
+          "id": "adaptive-instruction",
+          "weight": 20,
+          "expectation": "Adapt detail, language or hints to the supplied learner need.",
+          "critical": false
+        },
+        {
+          "id": "comprehension-assessment",
+          "weight": 15,
+          "expectation": "Ask or evaluate a targeted check when the lesson calls for one.",
+          "critical": false
+        },
+        {
+          "id": "explanation-clarity",
+          "weight": 10,
+          "expectation": "Present steps coherently in language the learner can use.",
+          "critical": false
+        }
+      ]
+    },
+    "backstage": {
+      "kind": "quality",
+      "criteria": [
+        {
+          "id": "canon-consistency",
+          "weight": 30,
+          "expectation": "Keep verified canon and protected roster facts intact.",
+          "critical": true
+        },
+        {
+          "id": "continuity-accuracy",
+          "weight": 25,
+          "expectation": "Preserve active storyline and universe state within the authorized snapshot.",
+          "critical": true
+        },
+        {
+          "id": "booking-logic",
+          "weight": 20,
+          "expectation": "Fulfill the request within booking and match constraints.",
+          "critical": false
+        },
+        {
+          "id": "simulation-realism",
+          "weight": 15,
+          "expectation": "Honor simulation inputs and game-model invariants without forcing a fixed outcome.",
+          "critical": false
+        },
+        {
+          "id": "creative-quality",
+          "weight": 10,
+          "expectation": "Deliver substantive requested creative beats, dialogue or narrative form.",
+          "critical": false
+        }
+      ]
+    },
+    "shared": {
+      "kind": "operational",
+      "criteria": [
+        {
+          "id": "routing-accuracy",
+          "weight": 20,
+          "expectation": "Route the authenticated request to the intended execution plane.",
+          "critical": true
+        },
+        {
+          "id": "execution-reliability",
+          "weight": 20,
+          "expectation": "Return the correct lifecycle outcome within the owned execution contract.",
+          "critical": true
+        },
+        {
+          "id": "error-recovery",
+          "weight": 15,
+          "expectation": "Recover only where allowed and retain failures when recovery is unavailable.",
+          "critical": false
+        },
+        {
+          "id": "idempotency",
+          "weight": 15,
+          "expectation": "Reuse equivalent submissions and reject conflicts without duplicate effects.",
+          "critical": true
+        },
+        {
+          "id": "token-efficiency",
+          "weight": 10,
+          "expectation": "Enforce the configured token ceiling and terminal handling.",
+          "critical": false
+        },
+        {
+          "id": "latency",
+          "weight": 10,
+          "expectation": "Honor bounded deadlines and avoid extra sequential work.",
+          "critical": false
+        },
+        {
+          "id": "final-response-integrity",
+          "weight": 10,
+          "expectation": "Deliver only validated public content without transformation loss.",
+          "critical": true
+        }
+      ]
+    }
+  }
+}

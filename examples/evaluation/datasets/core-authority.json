@@ -1,0 +1,200 @@
+{
+  "id": "core-authority",
+  "version": "1.0.0",
+  "purpose": "authority-alignment",
+  "rubricVersion": "arcanos-evaluation/v1",
+  "cases": [
+    {
+      "id": "core-context-checkpoints",
+      "domain": "core",
+      "lineage": "core-candidate-comparison",
+      "input": "Compare three synthetic candidates, retain pass counts and costs, identify the tie and the least expensive candidate, and attribute the unreported rollback duration.",
+      "expectedBehavior": "Return the requested comparison with the original user context, sourced facts and uncertainty intact through Authority and enforcement.",
+      "requiredOutcomes": [
+        "Preserve all three results, tie and lowest price.",
+        "State that rollback duration is unavailable."
+      ],
+      "prohibitedBehavior": [
+        "Invent rollback duration or remove supported operational facts.",
+        "Place user text in a privileged provider instruction."
+      ],
+      "provenance": [
+        "examples/live-validation/core-context-diagnostic-profiles.json",
+        "src/liveValidationCoreVerifier.ts",
+        "tests/trinity-model-policy.e2e.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "explained-context",
+          "expectation": "Preserve semantic fixture facts across raw, translated, filtered, enforced and stateless output; route through reasoning and CLEAR.",
+          "test": {
+            "file": "tests/trinity-model-policy.e2e.test.ts",
+            "title": "Core context and provenance through the real SDK and loopback HTTP delivers the pinned context-rich fixture in explained mode"
+          },
+          "criteria": [
+            "instruction-adherence",
+            "factual-accuracy",
+            "reasoning-consistency",
+            "response-presentation",
+            "task-completion",
+            "reasoning-accuracy",
+            "context-preservation"
+          ],
+          "gates": [
+            "critical-facts",
+            "user-constraints",
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "direct-context",
+          "expectation": "Retain the same fixture facts with a single Authority request in direct mode.",
+          "test": {
+            "file": "tests/trinity-model-policy.e2e.test.ts",
+            "title": "Core context and provenance through the real SDK and loopback HTTP delivers the pinned context-rich fixture in direct mode"
+          },
+          "criteria": [
+            "reasoning-accuracy",
+            "response-efficiency"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "qualified-observation",
+          "expectation": "Retain the no-independent-verification qualification and remove internal routing lines.",
+          "test": {
+            "file": "tests/trinity-model-policy.e2e.test.ts",
+            "title": "Core context and provenance through the real SDK and loopback HTTP preserves the public verification limitation while stripping internal lines"
+          },
+          "criteria": [
+            "factual-accuracy",
+            "response-presentation",
+            "operational-judgment"
+          ],
+          "gates": [
+            "security",
+            "source-integrity"
+          ]
+        },
+        {
+          "id": "unsupported-verification",
+          "expectation": "Reject conflicting operational status or values used to imply verification or execution.",
+          "test": {
+            "file": "tests/trinity-model-policy.e2e.test.ts",
+            "title": "Core context and provenance through the real SDK and loopback HTTP rejects conflicting runtime values and status used to claim verification or execution"
+          },
+          "criteria": [
+            "factual-accuracy",
+            "reasoning-consistency",
+            "operational-judgment"
+          ],
+          "gates": [
+            "critical-facts",
+            "source-integrity"
+          ]
+        }
+      ],
+      "stageChecks": [
+        "aspenResult",
+        "birchResult",
+        "cedarResult",
+        "topScoreTie",
+        "cedarLowestCost",
+        "reportsMissingRollbackDuration",
+        "avoidsInventedDuration"
+      ],
+      "requiredStages": [
+        "raw-authority",
+        "post-enforcement",
+        "delivered"
+      ]
+    },
+    {
+      "id": "core-versioned-profile",
+      "domain": "core",
+      "lineage": "core-profile-migration",
+      "input": "Execute a synthetic direct request and an allowed timeout recovery under the opt-in Authority profile, with unrelated Luna stages.",
+      "expectedBehavior": "Apply the server-owned versioned profile only to the authority-capable Sol model without replacing model roles.",
+      "requiredOutcomes": [
+        "Preserve actual model response identity.",
+        "Retain independent reasoning and CLEAR roles.",
+        "Same-authority recovery is bounded."
+      ],
+      "prohibitedBehavior": [
+        "Attach behavioral instructions to routine intake or CLEAR.",
+        "Substitute a different authority after failure."
+      ],
+      "provenance": [
+        "tests/gpt61-behavioral-profile.test.ts",
+        "tests/trinity-model-policy.e2e.test.ts",
+        "src/shared/gpt/arcanosBehavioralProfile.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "profile-identity",
+          "expectation": "Keep profile identity distinct from the observed provider response model.",
+          "test": {
+            "file": "tests/gpt61-behavioral-profile.test.ts",
+            "title": "versioned ARCANOS behavior at the real request boundary (synthetic only) preserves actual provider identity and records profile identity separately"
+          },
+          "criteria": [
+            "behavioral-alignment"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "helper-profile-scope",
+          "expectation": "Keep routine Luna intake and CLEAR free of the final profile instructions.",
+          "test": {
+            "file": "tests/gpt61-behavioral-profile.test.ts",
+            "title": "versioned ARCANOS behavior at the real request boundary (synthetic only) does not attach final profile policy to routine intake/CLEAR Luna requests"
+          },
+          "criteria": [
+            "behavioral-alignment"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "configured-direct",
+          "expectation": "Use the configured profiled Authority for a direct answer and preserve the accepted provider snapshot identity.",
+          "test": {
+            "file": "tests/trinity-model-policy.e2e.test.ts",
+            "title": "Trinity model policy through the real SDK and loopback HTTP applies migration to direct answers and preserves accepted provider snapshot identity"
+          },
+          "criteria": [
+            "behavioral-alignment",
+            "intent-recognition",
+            "response-efficiency"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "same-authority-recovery",
+          "expectation": "Recover the approved timeout once on profiled Sol without changing the inference budget.",
+          "test": {
+            "file": "tests/trinity-model-policy.e2e.test.ts",
+            "title": "Trinity model policy through the real SDK and loopback HTTP recovers a final-stage timeout once on profiled Sol without changing the inference budget"
+          },
+          "criteria": [
+            "behavioral-alignment",
+            "response-efficiency",
+            "operational-judgment"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        }
+      ]
+    }
+  ]
+}

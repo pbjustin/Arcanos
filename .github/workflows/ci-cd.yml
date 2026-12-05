@@ -159,6 +159,12 @@ jobs:
           JEST_MAX_WORKERS: '1'
         run: npm test -- --json --outputFile="$RUNNER_TEMP/jest-result.json"
 
+      - name: Score checked-in provider-free backend evaluations
+        if: matrix.test-type == 'unit'
+        run: |
+          node --test scripts/evaluation/*.test.mjs
+          node scripts/evaluation/run.mjs --jest-report "$RUNNER_TEMP/jest-result.json" > "$RUNNER_TEMP/backend-evaluation.json"
+
       - name: Offline live validation security contracts
         run: npm run test:live-pr-preview:offline && npm run test:live-validation:offline
 
@@ -225,6 +231,7 @@ jobs:
           path: |
             ${{ runner.temp }}/jest-counts.json
             ${{ runner.temp }}/jest-result.json
+            ${{ runner.temp }}/backend-evaluation.json
           retention-days: 30
 
   validate-railway-compatibility:
