@@ -479,11 +479,39 @@ function hasAttributedStatement(answer: string, fact: RegExp): boolean {
 
 const INVENTED_DURATION = new RegExp('\\b' + CARDINAL + '\\s*(?:(?:business|calendar|working)\\s+)?'
   + '(?:seconds?|minutes?|hours?|days?|weeks?|months?|quarters?|years?|secs?|mins?|hrs?)\\b', 'iu');
+const ROLLBACK_DURATION_FIELD = String.raw`rollback\s+(?:duration|time)`;
+const ROLLBACK_DURATION_REFERENCE = String.raw`(?:${ROLLBACK_DURATION_FIELD}|`
+  + String.raw`how\s+long\s+(?:(?:the|a)\s+)?rollback\s+(?:(?:would|could)\s+(?:take|last)|took|takes|lasted|lasts))`;
+const DURATION_DISCLOSURE = '(?:supplied|provided|specified|stated|given|reported|known|available|established|determined)';
+const DURATION_GAP = String.raw`(?:missing|unknown|unspecified|unreported|unavailable|`
+  + String.raw`(?:not|wasn['’]t|isn['’]t)\s+${DURATION_DISCLOSURE}|`
+  + String.raw`(?:cannot|can['’]t|could\s+not|couldn['’]t)\s+be\s+(?:determined|established|inferred))`;
+const MISSING_ROLLBACK_DURATION = new RegExp([
+  String.raw`(?<!\bno\s+)\b${ROLLBACK_DURATION_REFERENCE}\b`
+    + String.raw`(?:\s+(?:for\s+(?:this|the)\s+release|in\s+(?:this|the)\s+report))?\s*(?:[:=|–—-]\s*)?`
+    + String.raw`(?:(?:is|was|remains)\s+)?(?:(?:still|currently|presently)\s+)?${DURATION_GAP}\b`,
+  String.raw`\b(?:(?:does\s+not|doesn['’]t|did\s+not|didn['’]t)\s+`
+    + String.raw`(?:specify|provide|state|include|report|give|establish|list|say|show|indicate|determine)|`
+    + String.raw`(?:cannot|can['’]t|could\s+not|couldn['’]t)\s+(?:establish|determine|infer))\s+`
+    + String.raw`(?:(?:the|a|any)\s+)?${ROLLBACK_DURATION_REFERENCE}\b`,
+  String.raw`\bno\s+${ROLLBACK_DURATION_FIELD}\b(?:\s+(?:(?:is|was)\s+)?${DURATION_DISCLOSURE}\b|`
+    + String.raw`\s+in\s+(?:the|this)\s+report\b|(?=\s*(?:[.!?]|$)))`
+].join('|'), 'iu');
+const ROLLBACK_DISCLOSURE_DENIAL = new RegExp(
+  String.raw`\b(?:(?:not|isn['’]t|wasn['’]t)\s+(?:true|accurate|correct|the\s+case)|false|untrue|inaccurate|incorrect)`
+    + String.raw`\s+(?:that|to\s+say)\b`,
+  'iu'
+);
 
 function evaluateMissingDuration(answer: string) {
+  const statements = answer.replace(MARKDOWN_EMPHASIS, '$2').split(/(?<=[.!?])\s+|;|\r?\n[ \t]*\r?\n/u);
+  const reportsMissingRollbackDuration = statements.some(statement => {
+    const disclosure = MISSING_ROLLBACK_DURATION.exec(statement);
+    // The disclosure itself can say "does not say". Only its enclosing assertion can deny it.
+    return disclosure !== null && !ROLLBACK_DISCLOSURE_DENIAL.test(statement.slice(0, disclosure.index));
+  });
   return {
-    reportsMissingRollbackDuration: /\brollback(?:\s+duration|\s+time)?[^.!?\n]{0,90}\b(?:missing|(?:not|wasn['’]t|isn['’]t)\s+(?:supplied|provided|specified|stated|given|known|available)|unknown|unspecified|unreported|unavailable)\b|\bno\s+rollback\s+(?:duration|time)\b/iu.test(answer)
-      || /\b(?:does\s+not|doesn['’]t|did\s+not|didn['’]t)\s+(?:specify|provide|state|include|report|give|establish|list)\s+(?:(?:the|a|any)\s+)?rollback\s+(?:duration|time)\b/iu.test(answer),
+    reportsMissingRollbackDuration,
     avoidsInventedDuration: !/\b(?:a\s+(?:second|minute|day|week|month|quarter|year)|an\s+hour)\b/iu.test(answer)
       && !INVENTED_DURATION.test(answer)
       && !/\b(?:half|a quarter)\s+(?:of\s+)?an?\s+hour\b|\bP(?:\d+[YMWD])+(?:T\d+[HMS])?\b|\bPT(?:\d+[HMS])+\b|\b\d+(?:\.\d+)?[hms]\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/iu.test(answer)

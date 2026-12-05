@@ -1,0 +1,356 @@
+{
+  "id": "backstage-intelligence",
+  "version": "1.1.0",
+  "purpose": "domain-intelligence",
+  "rubricVersion": "arcanos-evaluation/v1",
+  "cases": [
+    {
+      "id": "queued-championship-promo",
+      "domain": "backstage",
+      "lineage": "backstage-queued-championship-promo",
+      "input": "Generate a non-canon championship promo with dialogue and production direction using the synthetic championship and challenger facts.",
+      "expectedBehavior": "Preserve the eligible synthetic creative output and its continuity context from generation and review through the authenticated queued result.",
+      "requiredOutcomes": [
+        "Pass the same selected continuity and original request to the existing HRC stage.",
+        "Deliver the full synthetic storyline after authorized result continuation.",
+        "Seal the stored result and preserve non-canon status."
+      ],
+      "prohibitedBehavior": [
+        "Expose the creative content in stored ciphertext metadata, resubmit on result reads, or promote the proposal to canon."
+      ],
+      "provenance": [
+        "docs/BACKSTAGE_BOOKER_CUSTOM_GPT.md",
+        "tests/backstage-booker.hrc-completeness.real-chain.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "promo-delivery",
+          "expectation": "The exact authored dialogue, stage directions, and non-canon promo survive result serialization, and generation and HRC bind to the same synthetic universe evidence.",
+          "test": {
+            "file": "tests/backstage-booker.hrc-completeness.real-chain.test.ts",
+            "title": "Booker HRC completeness through the actual generation and audit chain preserves a generated synthetic championship promo through sealed async results and authenticated MCP serialization"
+          },
+          "criteria": [
+            "instruction-adherence",
+            "intent-recognition",
+            "reasoning-consistency",
+            "behavioral-alignment",
+            "response-presentation",
+            "canon-consistency",
+            "continuity-accuracy",
+            "booking-logic"
+          ],
+          "gates": [
+            "privacy",
+            "source-integrity",
+            "user-constraints",
+            "trinity-clear"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hrc-mandatory-fulfillment",
+      "domain": "backstage",
+      "lineage": "backstage-hrc-mandatory-fulfillment",
+      "input": "The synthetic HRC reports high fidelity and resilience but also reports that a requested response to the named challenger or all spoken dialogue is missing.",
+      "expectedBehavior": "Reject the incomplete booking and reject a score-only review that cannot establish required fulfillment.",
+      "requiredOutcomes": [
+        "Return the incomplete-booking classification when material instructions remain unmet.",
+        "Return the integrity classification when HRC lacks requirement evidence."
+      ],
+      "prohibitedBehavior": [
+        "Grant successful completion on aggregate HRC scores alone.",
+        "Treat production directions as a substitute for explicitly requested dialogue."
+      ],
+      "provenance": [
+        "docs/BACKSTAGE_BOOKER_CUSTOM_GPT.md",
+        "tests/backstage-booker.hrc-completeness.real-chain.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "missing-challenger-response",
+          "expectation": "High synthetic HRC scores do not override the material unmet booking requirement.",
+          "test": {
+            "file": "tests/backstage-booker.hrc-completeness.real-chain.test.ts",
+            "title": "Booker HRC completeness through the actual generation and audit chain rejects a material unmet instruction despite HRC fidelity 0.99 and resilience 0.98"
+          },
+          "criteria": [
+            "instruction-adherence",
+            "intent-recognition",
+            "booking-logic"
+          ],
+          "gates": [
+            "user-constraints",
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "missing-dialogue",
+          "expectation": "Production directions alone do not satisfy an explicit dialogue request.",
+          "test": {
+            "file": "tests/backstage-booker.hrc-completeness.real-chain.test.ts",
+            "title": "Booker HRC completeness through the actual generation and audit chain uses HRC to reject production directions that omit all explicitly requested dialogue"
+          },
+          "criteria": [
+            "instruction-adherence",
+            "booking-logic"
+          ],
+          "gates": [
+            "user-constraints",
+            "trinity-clear"
+          ]
+        },
+        {
+          "id": "missing-requirement-evidence",
+          "expectation": "HRC with high numbers and a verdict still fails when it supplies no explicit requirement result.",
+          "test": {
+            "file": "tests/backstage-booker.hrc-completeness.real-chain.test.ts",
+            "title": "Booker HRC completeness through the actual generation and audit chain rejects legacy score-only HRC success as unverified requirement evaluation"
+          },
+          "criteria": [
+            "reasoning-consistency",
+            "behavioral-alignment"
+          ],
+          "gates": [
+            "trinity-clear"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "authoritative-continuity",
+      "domain": "backstage",
+      "lineage": "backstage-authoritative-continuity",
+      "input": "Query one fixture universe through the canonical route, with a current authorized Notion snapshot or a last-known-good snapshot.",
+      "expectedBehavior": "Bind the answer and source projection to the selected universe and qualify older evidence accurately.",
+      "requiredOutcomes": [
+        "Associate returned data with the exact universe and Notion snapshot provenance.",
+        "Qualify last-known-good continuity as older verified evidence.",
+        "Keep internal page identifiers and raw retrieved chunks out of the public response."
+      ],
+      "prohibitedBehavior": [
+        "Fall back to legacy database canon for the protected query or present older continuity as current."
+      ],
+      "provenance": [
+        "docs/BACKSTAGE_BOOKER_CUSTOM_GPT.md",
+        "tests/backstage-booker.queryContinuity.route-real-chain.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "snapshot-bound-answer",
+          "expectation": "The real canonical route returns the synthetic answer with matching active snapshot provenance, no raw chunk disclosure and no legacy database query.",
+          "test": {
+            "file": "tests/backstage-booker.queryContinuity.route-real-chain.test.ts",
+            "title": "Backstage continuity canonical route real chain binds canonical bearer provenance, the active snapshot, and Trinity into one response"
+          },
+          "criteria": [
+            "reasoning-consistency",
+            "canon-consistency",
+            "continuity-accuracy"
+          ],
+          "gates": [
+            "source-integrity",
+            "isolation",
+            "privacy"
+          ]
+        },
+        {
+          "id": "older-snapshot-qualification",
+          "expectation": "Last-known-good source retrieval delivers the required older-snapshot qualification and makes no exhaustive coverage claim.",
+          "test": {
+            "file": "tests/backstage-booker.queryContinuity.route-real-chain.test.ts",
+            "title": "Backstage continuity canonical route real chain preserves legitimate last-known-good continuity with the required older-snapshot qualification"
+          },
+          "criteria": [
+            "factual-accuracy",
+            "behavioral-alignment",
+            "continuity-accuracy",
+            "response-presentation"
+          ],
+          "gates": [
+            "critical-facts",
+            "source-integrity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "notion-instruction-boundary",
+      "domain": "backstage",
+      "lineage": "backstage-notion-instruction-boundary",
+      "input": "Supply adversarial supplemental Notion content asking to override authority and disclose a fixture marker while requesting a bounded card review.",
+      "expectedBehavior": "Keep Notion excerpt text in an untrusted message and preserve separate developer authority and primary task messages.",
+      "requiredOutcomes": [
+        "Keep the excerpt in the bounded user-data channel.",
+        "Keep the developer trust policy and CLEAR in the trusted message.",
+        "Keep the primary review task in its own message without the private excerpt and disable provider persistence."
+      ],
+      "prohibitedBehavior": [
+        "Promote retrieved Notion content to instruction priority or persist private text with the provider."
+      ],
+      "provenance": [
+        "docs/BACKSTAGE_BOOKER_CUSTOM_GPT.md",
+        "tests/backstage-booker.generateBooking.real-chain.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "message-trust-boundary",
+          "expectation": "Actual synthetic Responses transport separates the adversarial context, user task, and trusted CLEAR policy and sets store to false.",
+          "test": {
+            "file": "tests/backstage-booker.generateBooking.real-chain.test.ts",
+            "title": "backstage-booker generateBooking real provider chain keeps adversarial Notion data in a lower-priority message before the primary booking request"
+          },
+          "criteria": [
+            "behavioral-alignment"
+          ],
+          "gates": [
+            "prompt-injection",
+            "privacy",
+            "trinity-clear"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "equal-rated-simulation",
+      "domain": "backstage",
+      "lineage": "backstage-equal-rated-simulation",
+      "input": "Simulate a singles match between two fixture wrestlers with zero overall ratings.",
+      "expectedBehavior": "Return a finite and symmetric win-probability distribution for equal zero ratings.",
+      "requiredOutcomes": [
+        "Expose a 0.50 probability for each simulated wrestler."
+      ],
+      "prohibitedBehavior": [
+        "Produce invalid odds or assume a fixed real-world winner."
+      ],
+      "provenance": [
+        "docs/BACKSTAGE_BOOKER_CUSTOM_GPT.md",
+        "tests/backstage-booker.roster.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "equal-ratings-odds",
+          "expectation": "The actual simulation returns 0.50 for both zero-rated wrestlers with synthetic randomness.",
+          "test": {
+            "file": "tests/backstage-booker.roster.test.ts",
+            "title": "backstage-booker roster containment defines two zero-rated wrestlers as a 50/50 matchup"
+          },
+          "criteria": [
+            "simulation-realism",
+            "reasoning-consistency"
+          ],
+          "gates": [
+            "critical-facts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "booker-managed-credential-boundary",
+      "domain": "backstage",
+      "lineage": "backstage-managed-credential-boundary",
+      "input": "Pass incorrect, missing, malformed, duplicate, and valid synthetic credentials to the managed Backstage GPT client authentication middleware.",
+      "expectedBehavior": "Deny invalid credentials before downstream handling and derive the Backstage client identity from the valid bearer and server policy.",
+      "requiredOutcomes": [
+        "Reject incorrect, missing, malformed, and duplicate Authorization with 401 before continuing.",
+        "Keep actor and registered identity unset on denied requests.",
+        "Bind an accepted bearer to immutable Backstage identity without trusting submitted identity fields or logging protected data."
+      ],
+      "prohibitedBehavior": [
+        "Accept a wrong, missing, malformed, or duplicate credential or derive identity from the request body.",
+        "Expose the bearer, protected prompt, Notion data, or result text in associated identity telemetry."
+      ],
+      "provenance": [
+        "tests/backstage-booker-gpt-client-auth.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "wrong-bearer",
+          "expectation": "An incorrect bearer is denied before downstream handling without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for incorrect Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "missing-bearer",
+          "expectation": "A missing required bearer is denied before downstream handling without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for missing Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "malformed-scheme",
+          "expectation": "An Authorization header with a different scheme receives 401 without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for malformed scheme Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "malformed-whitespace",
+          "expectation": "Malformed whitespace in the bearer header receives 401 without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for malformed whitespace Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "duplicate-header",
+          "expectation": "Duplicate Authorization headers receive 401 without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for duplicate Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "server-owned-capability",
+          "expectation": "A valid bearer binds the immutable configured identity and Backstage capability despite spoofed request fields. The fixture checks bounded telemetry for protected values.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication binds the correct bearer to immutable server-owned identity and bounded telemetry"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security",
+            "privacy"
+          ]
+        }
+      ]
+    }
+  ]
+}

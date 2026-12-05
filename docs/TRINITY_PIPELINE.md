@@ -60,11 +60,14 @@ Generic GPT Access async Trinity execution follows this path:
 Private Core MCP queues a separate principal-bound job and runs the Core writing
 pipeline on the worker after decrypting the request and resolving any owned
 session context. Reasoning receives the complete audit-safe original request
-alongside the intake framing. Final synthesis reconciles limitations against
-that request. Both honesty passes can preserve a status and observations
-attributed to the same submitted historical snapshot, along with bounded
-verification limits. The worker rejects timeout, dry-run, fallback, blank, and
-oversized results before sealing the terminal answer. Clients continue the
+alongside the intake framing. When CLEAR runs, it reviews the draft and ledger
+against that request. The compact ledger omits detailed reasoning fields.
+Final synthesis is instructed to answer each material question and identify
+requested facts the supplied evidence leaves unresolved. Both honesty passes
+can preserve a status and observations attributed to the same submitted
+historical snapshot, along with bounded verification limits. The worker rejects
+timeout, dry-run, fallback, blank, and oversized results before sealing the
+terminal answer. Clients continue the
 accepted job only through `getCoreJobResult`. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
 ## Required Environment

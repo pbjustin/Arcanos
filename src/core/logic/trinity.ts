@@ -2033,6 +2033,14 @@ export async function runThroughBrain(
     // --- CLEAR Audit & Escalation Logic ---
     let clearAudit: ClearAuditResult | undefined = undefined;
     if (reasoningLedger && !selfHealingMitigation.bypassFinalStage && !gamingPresentationPolicy) {
+      const clearRequestContext = gamingGuideIntakePolicy ? { originalGamingRequest: auditSafePrompt }
+        : coreOriginalRequest !== undefined ? {
+          originalCoreRequest: auditSafePrompt,
+          reasoningDraft: gpt5Output,
+          ledgerSchema: tier === 'simple' ? 'compact' : 'full'
+        } as const : undefined;
+      const requireValidClearScores = observeCoreFixtureStage !== undefined
+        && options.requireValidCoreFixtureClearScores === true;
       checkWatchdog();
       try {
         clearAudit = await runLoggedStage({
@@ -2048,7 +2056,7 @@ export async function runThroughBrain(
             runtimeBudget
           ),
           operation: () => runClearAudit(client, reasoningLedger, runtimeBudget,
-            gamingGuideIntakePolicy ? auditSafePrompt : undefined, 'routine', options.redactAuditContent)
+            clearRequestContext, 'routine', options.redactAuditContent, requireValidClearScores)
         });
       } catch (error) {
         throwIfRequestAborted();
@@ -2056,6 +2064,7 @@ export async function runThroughBrain(
         if (classifyWorkerAiBudgetError(normalizedWorkerBudgetError)) {
           throw normalizedWorkerBudgetError;
         }
+        if (requireValidClearScores) throw error;
         logger.warn('[core] clear-audit skipped', {
           module: 'ARCANOS:CORE',
           requestId,
