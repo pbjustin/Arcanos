@@ -159,11 +159,16 @@ jobs:
           JEST_MAX_WORKERS: '1'
         run: npm test -- --json --outputFile="$RUNNER_TEMP/jest-result.json"
 
-      - name: Score checked-in provider-free backend evaluations
+      - name: Test the provider-free backend evaluator
         if: matrix.test-type == 'unit'
+        run: node --test scripts/evaluation/*.test.mjs
+
+      - name: Score checked-in provider-free backend evaluations
+        if: ${{ !cancelled() && matrix.test-type == 'unit' }}
         run: |
-          node --test scripts/evaluation/*.test.mjs
-          node scripts/evaluation/run.mjs --jest-report "$RUNNER_TEMP/jest-result.json" > "$RUNNER_TEMP/backend-evaluation.json"
+          if [ -f "$RUNNER_TEMP/jest-result.json" ]; then
+            node scripts/evaluation/run.mjs --jest-report "$RUNNER_TEMP/jest-result.json" > "$RUNNER_TEMP/backend-evaluation.json"
+          fi
 
       - name: Offline live validation security contracts
         run: npm run test:live-pr-preview:offline && npm run test:live-validation:offline
