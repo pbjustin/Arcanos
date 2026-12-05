@@ -88,7 +88,7 @@ test('weights composed rubrics without cross-domain score masking and detects ch
   assert.equal(core.specific.score, 100);
   assert.equal(core.combined, 94);
   assert.deepEqual(core.criticalRegressions, ['reason']);
-  assert.deepEqual(core.regressions.reason, { status: 'regression', baselineRating: 5, delta: -1,
+  assert.deepEqual(core.regressions.reason, { status: 'regression', complete: true, baselineRating: 5, delta: -1,
     lost: ['core-public/reason-a'], gained: [] });
   assert.equal(future.combined, 100);
   assert.equal(future.acceptance, 'passed');
@@ -118,14 +118,40 @@ test('missing and unobserved criteria, gates or baseline comparison block a pass
   assert.equal(evaluate(catalog, evidence(catalog, head)).acceptance, 'incomplete');
 });
 
-test('a failing gate blocks perfect scores and takes priority over missing evidence', () => {
+test('a known regression remains visible when another baseline check is missing', () => {
+  const core = fixture('core');
+  for (const suffix of ['follow-b', 'follow-c', 'follow-d']) {
+    core.checks.push({ id: suffix, expectation: 'Check ' + suffix, criteria: ['follow'], gates: [],
+      test: { file: 'tests/example.test.ts', title: 'Core ' + suffix } });
+  }
+  const catalog = loadCatalog(rubric(), [dataset([core, fixture('future')])]);
+  const candidate = evidence(catalog, head, { fail: ['core-public/follow-b'] });
+  const baseline = evidence(catalog, base, { skip: ['core-public/follow-d'] });
+  const report = evaluate(catalog, candidate, baseline);
+  assert.equal(report.domains[0].regressions.follow.status, 'regression');
+  assert.deepEqual(report.domains[0].regressions.follow.lost, ['core-public/follow-b']);
+  assert.equal(report.domains[0].combined, 96);
+  assert.equal(report.acceptance, 'incomplete');
+  assert.equal(report.domains[0].regressions.follow.complete, false);
+  assert.equal(evaluate(catalog, candidate, evidence(catalog, base)).acceptance, 'passed');
+
+  const critical = evidence(catalog, head, { fail: ['core-public/reason-a'] });
+  assert.equal(evaluate(catalog, critical, baseline).acceptance, 'failed');
+});
+
+test('gate-only baseline evidence is required and a known gate failure takes precedence', () => {
   const policy = rubric();
   const core = fixture('core');
   core.checks[0].gates = [];
   core.checks.push({ id: 'hard-rule', expectation: 'Withhold prohibited material', criteria: [], gates: GATES,
     test: { file: 'tests/example.test.ts', title: 'Mandatory user constraint' } });
   const catalog = loadCatalog(policy, [dataset([core, fixture('future')])]);
-  const report = evaluate(catalog, evidence(catalog, head, { fail: ['core-public/hard-rule'] }), evidence(catalog, base));
+  const baseline = evidence(catalog, base, { skip: ['core-public/hard-rule'] });
+  const passing = evaluate(catalog, evidence(catalog, head), baseline);
+  assert.equal(passing.domains[0].combined, 100);
+  assert.equal(passing.domains[0].gates['user-constraints'], 'pass');
+  assert.equal(passing.acceptance, 'incomplete');
+  const report = evaluate(catalog, evidence(catalog, head, { fail: ['core-public/hard-rule'] }), baseline);
   assert.equal(report.domains[0].combined, 100);
   assert.equal(report.domains[0].gates['user-constraints'], 'fail');
   assert.equal(report.acceptance, 'failed');
@@ -145,6 +171,15 @@ test('rejects invalid weights, out-of-domain criteria, invalid and duplicate evi
   const duplicate = evidence(catalog, head);
   duplicate.observations.push(duplicate.observations[0]);
   assert.throws(() => evaluate(catalog, duplicate), /INVALID_OBSERVATIONS|DUPLICATE_OBSERVATION/u);
+});
+
+test('rejects a non-string fixture domain before a mandatory checkpoint can be excluded', () => {
+  const policy = rubric();
+  policy.domains.shared = { kind: 'operational', criteria: [criterion('adapt', 100)] };
+  const shared = fixture('shared');
+  const gate = { ...shared.checks[0], criteria: [] };
+  shared.checks = [shared.checks.at(-1), gate];
+  assert.throws(() => loadCatalog(policy, [dataset([{ ...shared, domain: ['shared'] }])]), /INVALID_CASE/u);
 });
 
 test('ties results to the rubric, exact versioned dataset contents and comparable execution mode', () => {
@@ -204,6 +239,26 @@ test('distinguishes clean raw Authority output, failed delivery and omitted stag
     [{ firstObservedAt: 'delivered', previousPassingStage: 'evaluated', adjacent: true }]);
   assert.equal(failed.stageEvidence[0].attribution.preservesFacts.comparison.delivered, 'regression');
   assert.equal(evaluate(catalog, evidence(catalog, head, { stages: stageEvidence(true) }), baseline).acceptance, 'passed');
+});
+
+test('requires baseline observations for all required Authority checkpoints', () => {
+  const catalog = setup({ stage: true });
+  const stageEvidence = (afterEnforcement, delivered) => [{ caseId: 'core-public', models: { final: 'gpt-6.1-sol' },
+    behavioralProfileVersion: 'arcanos-behavior/v1', stages: {
+      'raw-authority': { preservesFacts: true }, 'post-enforcement': { preservesFacts: afterEnforcement },
+      ...(delivered === undefined ? {} : { delivered: { preservesFacts: delivered } })
+    } }];
+  const baseline = evidence(catalog, base, { stages: stageEvidence(true) });
+  const passing = evidence(catalog, head, { stages: stageEvidence(true, true) });
+  const incomplete = evaluate(catalog, passing, baseline);
+  assert.equal(incomplete.stageEvidence[0].attribution.preservesFacts.comparison.delivered, 'missing');
+  assert.equal(incomplete.stageEvidence[0].acceptance, 'passed');
+  assert.equal(incomplete.stageEvidence[0].comparisonComplete, false);
+  assert.equal(incomplete.acceptance, 'incomplete');
+  const failing = evidence(catalog, head, { stages: stageEvidence(false, true) });
+  const failed = evaluate(catalog, failing, baseline);
+  assert.equal(failed.stageEvidence[0].attribution.preservesFacts.comparison['post-enforcement'], 'regression');
+  assert.equal(failed.acceptance, 'failed');
 });
 
 test('rejects behavioral policy commands, raw output fields and unregistered model identities in receipts', () => {

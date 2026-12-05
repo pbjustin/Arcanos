@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { GATES, loadCatalog, makeEvidence } from './evaluation.mjs';
+
+const rubricVersion = 'arcanos-evaluation/v1';
+const criterion = id => ({ id, weight: 100, expectation: 'Verify ' + id, critical: false });
+const rubric = {
+  version: rubricVersion, thresholds: { combined: 90, global: 85, domain: 85, operational: 85 },
+  combinedWeights: { global: 40, domain: 60 }, global: [criterion('instruction-adherence')],
+  domains: { shared: { kind: 'operational', criteria: [criterion('execution-reliability')] } }
+};
+const review = 'independent-review-v1';
+
+function dataset(holdout) {
+  const id = holdout ? 'independent' : 'development';
+  const file = 'tests/' + id + '.test.js';
+  return {
+    id: id + '-dataset', version: '1.0.0', rubricVersion, purpose: holdout ? 'holdout' : 'regression',
+    ...(holdout ? { independentReview: review } : {}),
+    cases: [{
+      id, domain: 'shared', lineage: id, input: 'Review ' + id, expectedBehavior: 'Return a reliable result.',
+      requiredOutcomes: ['Reliable result'], prohibitedBehavior: ['Unavailable result'],
+      provenance: [file], eligibility: 'evaluation-only',
+      checks: [{ id: 'reliable', expectation: 'Verify the result.', test: { file, title: id },
+        criteria: ['execution-reliability'], gates: GATES }]
+    }]
+  };
+}
+
+const observation = caseId => ({ caseId, checkId: 'reliable', result: 'pass' });
+
+function setup(t) {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'arcanos-evaluation-cli-test-')));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const checkout = join(directory, 'source');
+  mkdirSync(checkout);
+  const writeJson = (path, content) => writeFileSync(path, JSON.stringify(content));
+  const git = (...args) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  for (const path of ['scripts/evaluation', 'examples/evaluation/datasets', 'tests', 'node_modules/jest/bin']) {
+    mkdirSync(join(checkout, path), { recursive: true });
+  }
+  for (const script of ['scripts/evaluation/run.mjs', 'scripts/evaluation/evaluation.mjs', 'scripts/run-jest.mjs']) {
+    copyFileSync(new URL('../../' + script, import.meta.url), join(checkout, script));
+  }
+  writeFileSync(join(checkout, 'scripts/test-env.mjs'), '');
+  writeFileSync(join(checkout, 'tests/development.test.js'), '// development\n');
+  writeFileSync(join(checkout, 'tests/independent.test.js'), '// independent\n');
+  // Produce the real Jest JSON shape from the exact paths and names requested by the evaluator.
+  writeFileSync(join(checkout, 'node_modules/jest/bin/jest.js'), `
+const { readFileSync, writeFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+const args = process.argv.slice(2);
+const names = new RegExp(args[args.indexOf('--testNamePattern') + 1]);
+const testResults = args.slice(args.indexOf('--runTestsByPath') + 1).map(file => {
+  const fullName = readFileSync(file, 'utf8').trim().slice(3);
+  return { name: resolve(file), assertionResults: [{ fullName, status: names.test(fullName) ? 'passed' : 'pending' }] };
+});
+writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResults }));
+`);
+  const development = dataset(false);
+  const independent = dataset(true);
+  const holdout = join(directory, 'holdout.json');
+  const baseline = join(directory, 'baseline.json');
+  const baselineHoldout = join(directory, 'baseline-holdout.json');
+  const devCatalog = loadCatalog(rubric, [development]);
+  const catalog = loadCatalog(rubric, [development], [independent]);
+  const baseRevision = 'a'.repeat(40);
+  writeJson(join(checkout, 'examples/evaluation/rubric-v1.json'), rubric);
+  writeJson(join(checkout, 'examples/evaluation/datasets/development.json'), development);
+  writeJson(holdout, independent);
+  writeJson(baseline, makeEvidence(devCatalog, baseRevision, 'provider-free', [observation('development')]));
+  writeJson(baselineHoldout, makeEvidence(catalog, baseRevision, 'provider-free', [observation('independent')]));
+  git('init', '--quiet');
+  git('add', '--', 'scripts', 'examples', 'tests');
+  git('-c', 'core.hooksPath=' + join(directory, 'no-hooks'), '-c', 'user.name=Test',
+    '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Fixture');
+  const revision = git('rev-parse', 'HEAD');
+  const execute = (...args) => {
+    const run = spawnSync(process.execPath, ['scripts/evaluation/run.mjs', '--baseline', baseline, ...args], {
+      cwd: checkout, encoding: 'utf8', timeout: 15_000, windowsHide: true
+    });
+    assert.ifError(run.error);
+    return { ...run, report: run.stdout && JSON.parse(run.stdout) };
+  };
+  return { directory, checkout, holdout, baselineHoldout, revision, catalog, devCatalog, execute, writeJson };
+}
+
+test('explicit scoped holdout capture saves separate reviewable evidence and passes', t => {
+  const { directory, holdout, baselineHoldout, revision, catalog, devCatalog, execute } = setup(t);
+  const savedDev = join(directory, 'saved-dev.json');
+  const savedHoldout = join(directory, 'saved-holdout.json');
+  const run = execute('--holdout', holdout, '--require-holdout', '--require-acceptance',
+    '--baseline-holdout-evidence', baselineHoldout, '--save-evidence', savedDev, '--save-holdout-evidence', savedHoldout);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.report.acceptance, 'passed');
+  assert.equal(run.report.holdout.status, 'passed');
+  assert.equal(run.report.holdout.runner.source, 'scoped-jest-run');
+  assert.equal(run.report.domains[0].specific.criteria[0].checks, 1);
+  assert.deepEqual(JSON.parse(readFileSync(savedDev, 'utf8')),
+    makeEvidence(devCatalog, revision, 'provider-free', [observation('development')]));
+  assert.deepEqual(JSON.parse(readFileSync(savedHoldout, 'utf8')),
+    makeEvidence(catalog, revision, 'provider-free', [observation('independent')]));
+  const replay = execute('--evidence', savedDev, '--holdout', holdout, '--holdout-evidence', savedHoldout,
+    '--baseline-holdout-evidence', baselineHoldout, '--require-holdout', '--require-acceptance');
+  assert.equal(replay.status, 0, replay.stderr);
+  assert.equal(replay.report.acceptance, 'passed');
+});
+
+test('a reviewed holdout Jest report imports only for the bound revision, catalog and review', t => {
+  const { directory, checkout, holdout, baselineHoldout, revision, catalog, execute, writeJson } = setup(t);
+  const input = join(directory, 'reviewed.json');
+  const receipt = {
+    revision, rubricDigest: catalog.rubricDigest, catalogDigest: catalog.catalogDigest, independentReview: review,
+    jestReport: { testResults: [{ name: join(checkout, 'tests/independent.test.js'),
+      assertionResults: [{ fullName: 'independent', status: 'passed' }] }] }
+  };
+  const args = ['--holdout', holdout, '--holdout-jest-report', input, '--baseline-holdout-evidence', baselineHoldout,
+    '--require-holdout', '--require-acceptance'];
+  writeJson(input, receipt);
+  const run = execute(...args);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.report.holdout.runner.source, 'reviewed-holdout-jest-report');
+  assert.equal(run.report.acceptance, 'passed');
+  for (const field of ['revision', 'rubricDigest', 'catalogDigest', 'independentReview']) {
+    writeJson(input, { ...receipt, [field]: 'mismatch' });
+    const rejected = execute(...args);
+    assert.equal(rejected.status, 2);
+    assert.match(rejected.stderr, /EVALUATION_HOLDOUT_JEST_RECEIPT_MISMATCH/u);
+  }
+});
+
+test('a development receipt stays reviewable when optional holdout storage goes away', t => {
+  const { directory, holdout, execute } = setup(t);
+  const saved = join(directory, 'development.json');
+  const capture = execute('--holdout', holdout, '--save-evidence', saved);
+  assert.equal(capture.status, 0, capture.stderr);
+  rmSync(holdout);
+  const review = execute('--evidence', saved, '--holdout', holdout, '--require-acceptance');
+  assert.equal(review.status, 0, review.stderr);
+  assert.equal(review.report.acceptance, 'passed');
+  assert.equal(review.report.holdout.storage, 'unavailable');
+  assert.deepEqual(review.report.domains, capture.report.domains);
+});
+
+test('a required holdout without observations leaves acceptance incomplete', t => {
+  const { directory, holdout, baselineHoldout, execute } = setup(t);
+  const args = ['--holdout', holdout, '--baseline-holdout-evidence', baselineHoldout,
+    '--require-holdout', '--require-acceptance'];
+  const unavailable = join(directory, 'unavailable.json');
+  for (const input of [[], ['--holdout-evidence', unavailable], ['--holdout-jest-report', unavailable]]) {
+    const run = execute(...args, ...input);
+    assert.equal(run.status, 1, run.stderr);
+    assert.equal(run.report.domains[0].acceptance, 'passed');
+    assert.equal(run.report.holdout.status, 'incomplete');
+    assert.equal(run.report.acceptance, 'incomplete');
+  }
+});

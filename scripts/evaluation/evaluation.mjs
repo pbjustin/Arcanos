@@ -105,7 +105,8 @@ export function loadCatalog(rubric, development, holdout = []) {
         provenance, eligibility, checks, stageChecks = [], requiredStages = [] } = fixture;
       requireValue(hasOnlyKeys(fixture, ['id', 'domain', 'lineage', 'input', 'expectedBehavior',
         'requiredOutcomes', 'prohibitedBehavior', 'provenance', 'eligibility', 'checks', 'stageChecks', 'requiredStages'])
-        && bounded(id, 100) && isId(id) && !caseIds.has(id) && Object.hasOwn(rubric.domains, domain)
+        && bounded(id, 100) && isId(id) && !caseIds.has(id)
+        && isId(domain) && Object.hasOwn(rubric.domains, domain)
         && bounded(lineage, 100) && isId(lineage) && bounded(input, 2000) && bounded(expectedBehavior, 2000)
         && listOf(requiredOutcomes, value => bounded(value, 500)) && listOf(prohibitedBehavior, value => bounded(value, 500))
         && listOf(provenance, safeRelative) && eligibility === 'evaluation-only'
@@ -140,6 +141,7 @@ export function loadCatalog(rubric, development, holdout = []) {
   }
   return {
     rubric, cases, rubricDigest: digest(rubric), catalogDigest: digest(datasets),
+    developmentCatalogDigest: digest(development),
     datasets: datasets.map(({ id, version, purpose, cases, independentReview }) => ({
       id, version, purpose, digest: digest(datasets.find(item => item.id === id)), cases: cases.length,
       ...(independentReview ? { independentReview } : {})
@@ -152,20 +154,23 @@ export function makeEvidence(catalog, revision, mode, observations, stages = [])
     catalogDigest: catalog.catalogDigest, observations, stages };
 }
 
-function indexEvidence(catalog, evidence) {
+function indexEvidence(catalog, evidence, holdoutOnly = false) {
+  const developmentOnly = !holdoutOnly && evidence?.catalogDigest === catalog.developmentCatalogDigest;
   requireValue(hasOnlyKeys(evidence, ['version', 'revision', 'mode', 'rubricDigest', 'catalogDigest',
     'observations', 'stages'])
     && evidence.version === EVIDENCE_VERSION && typeof evidence.revision === 'string' && SHA.test(evidence.revision)
     && ['provider-free', 'live'].includes(evidence.mode) && evidence.rubricDigest === catalog.rubricDigest
-    && evidence.catalogDigest === catalog.catalogDigest, 'EVALUATION_EVIDENCE_MISMATCH');
-  const keys = new Set(catalog.cases.flatMap(fixture => fixture.checks.map(check => keyFor(fixture.id, check.id))));
+    && (developmentOnly || evidence.catalogDigest === catalog.catalogDigest), 'EVALUATION_EVIDENCE_MISMATCH');
+  const cases = catalog.cases.filter(fixture => holdoutOnly ? fixture.purpose === 'holdout'
+    : !developmentOnly || fixture.purpose !== 'holdout');
+  const keys = new Set(cases.flatMap(fixture => fixture.checks.map(check => keyFor(fixture.id, check.id))));
   requireValue(listOf(evidence.observations, row => hasOnlyKeys(row, ['caseId', 'checkId', 'result'])
     && isId(row.caseId) && isId(row.checkId) && keys.has(keyFor(row.caseId, row.checkId))
     && STATUS.includes(row.result), 0, keys.size),
   'EVALUATION_INVALID_OBSERVATIONS');
   const statuses = new Map(evidence.observations.map(row => [keyFor(row.caseId, row.checkId), row.result]));
   requireValue(statuses.size === evidence.observations.length, 'EVALUATION_DUPLICATE_OBSERVATION');
-  const stageCases = new Map(catalog.cases.filter(fixture => fixture.stageChecks.length)
+  const stageCases = new Map(cases.filter(fixture => fixture.stageChecks.length)
     .map(fixture => [fixture.id, fixture.stageChecks]));
   requireValue(listOf(evidence.stages, row => {
     if (!hasOnlyKeys(row, ['caseId', 'models', 'behavioralProfileVersion', 'stages']) || !stageCases.has(row.caseId)
@@ -178,6 +183,18 @@ function indexEvidence(catalog, evidence) {
       && Object.keys(checks).length > 0 && Object.values(checks).every(value => typeof value === 'boolean'));
   }, 0, stageCases.size) && unique(evidence.stages.map(row => row.caseId)), 'EVALUATION_INVALID_STAGE_EVIDENCE');
   return statuses;
+}
+
+function combineEvidence(catalog, primary, independent) {
+  const statuses = indexEvidence(catalog, primary);
+  if (independent === undefined) return { statuses, stages: primary.stages };
+  requireValue(primary.revision === independent?.revision && primary.mode === independent.mode,
+    'EVALUATION_HOLDOUT_EVIDENCE_MISMATCH');
+  const holdoutStatuses = indexEvidence(catalog, independent, true);
+  requireValue([...holdoutStatuses.keys()].every(key => !statuses.has(key))
+    && independent.stages.every(row => !primary.stages.some(stage => stage.caseId === row.caseId)),
+  'EVALUATION_DUPLICATE_HOLDOUT_EVIDENCE');
+  return { statuses: new Map([...statuses, ...holdoutStatuses]), stages: [...primary.stages, ...independent.stages] };
 }
 
 // The criterion's authored checks are the scoring anchors. A rating requires every check.
@@ -209,14 +226,13 @@ function scoreGates(checks) {
 }
 
 function compareCriterion(row, current, baseline) {
-  if (!baseline) return { status: 'no-baseline', baselineRating: null, delta: null, lost: [], gained: [] };
+  if (!baseline) return { status: 'no-baseline', complete: false, baselineRating: null, delta: null, lost: [], gained: [] };
   const { rating: baselineRating } = scoreCriterion(row, current.map(check => ({ result: baseline.get(check.key) })));
   const lost = current.filter(check => baseline.get(check.key) === 'pass' && check.result === 'fail').map(check => check.key);
   const gained = current.filter(check => baseline.get(check.key) === 'fail' && check.result === 'pass').map(check => check.key);
-  const complete = row.rating !== null && current.every(check => baseline.has(check.key));
+  const complete = row.rating !== null && baselineRating !== null;
   const status = lost.length ? 'regression' : !complete ? 'missing' : gained.length ? 'improvement' : 'unchanged';
-  return { status, baselineRating, delta: row.rating === null || baselineRating === null ? null : row.rating - baselineRating,
-    lost, gained };
+  return { status, complete, baselineRating, delta: complete ? row.rating - baselineRating : null, lost, gained };
 }
 
 function scoreSplit(catalog, cases, statuses, baseline) {
@@ -238,8 +254,9 @@ function scoreSplit(catalog, cases, statuses, baseline) {
     const criticalRegressions = criteria.filter(row => row.critical && regressions[row.id].status === 'regression')
       .map(row => row.id);
     const gateFailures = Object.values(gates).some(status => status === 'fail');
-    const missing = Object.values(gates).includes('missing') || criteria.some(row => row.rating === null)
-      || Object.values(regressions).some(row => ['no-baseline', 'missing'].includes(row.status));
+    const missingGateBaseline = checks.some(check => check.gates.length > 0 && !baseline?.has(check.key));
+    const missing = Object.values(gates).includes('missing') || missingGateBaseline
+      || Object.values(regressions).some(row => !row.complete);
     const limits = rubric.thresholds;
     const below = definition.kind === 'quality'
       ? [[combined, limits.combined], [global.score, limits.global], [specific.score, limits.domain]]
@@ -256,9 +273,13 @@ function describeStages(fixtures, evidence = [], baseline = null) {
     const row = evidence.find(item => item.caseId === fixture.id);
     const stages = Object.fromEntries(STAGES.map(stage => [stage, row?.stages[stage] ?? null]));
     const base = baseline?.find(item => item.caseId === fixture.id)?.stages;
-    const required = fixture.requiredStages.flatMap(stage => fixture.stageChecks.map(check => stages[stage]?.[check]));
-    const acceptance = required.includes(false) ? 'failed' : required.length && required.every(value => value === true)
-      ? 'passed' : 'incomplete';
+    const required = fixture.requiredStages.flatMap(stage => fixture.stageChecks.map(check => ({
+      result: stages[stage]?.[check], baselineResult: base?.[stage]?.[check]
+    })));
+    const comparisonComplete = required.length > 0 && required.every(({ result, baselineResult }) =>
+      typeof result === 'boolean' && typeof baselineResult === 'boolean');
+    const acceptance = required.some(({ result }) => result === false) ? 'failed'
+      : required.length > 0 && required.every(({ result }) => result === true) ? 'passed' : 'incomplete';
     const attribution = Object.fromEntries(fixture.stageChecks.map(check => {
       const observed = STAGES.filter(stage => typeof stages[stage]?.[check] === 'boolean');
       const originatingFailures = observed.filter((stage, index) => stages[stage][check] === false
@@ -279,7 +300,7 @@ function describeStages(fixtures, evidence = [], baseline = null) {
     }));
     return { caseId: fixture.id, domain: fixture.domain, models: row?.models ?? {},
       behavioralProfileVersion: row?.behavioralProfileVersion ?? null,
-      stages, attribution, requiredStages: fixture.requiredStages, acceptance };
+      stages, attribution, requiredStages: fixture.requiredStages, acceptance, comparisonComplete };
   });
 }
 
@@ -287,27 +308,30 @@ function applyStageRequirements(rows, stageRows) {
   return rows.map(row => {
     const required = stageRows.filter(stage => stage.domain === row.domain && stage.requiredStages.length);
     const acceptance = row.acceptance === 'failed' || required.some(stage => stage.acceptance === 'failed') ? 'failed'
-      : required.some(stage => stage.acceptance === 'incomplete') ? 'incomplete' : row.acceptance;
+      : required.some(stage => !stage.comparisonComplete) ? 'incomplete' : row.acceptance;
     return { ...row, acceptance };
   });
 }
 
-export function evaluate(catalog, candidate, baseline = null, { requireHoldout = false, holdoutStorage } = {}) {
-  const candidateStatuses = indexEvidence(catalog, candidate);
-  const baselineStatuses = baseline ? indexEvidence(catalog, baseline) : null;
+export function evaluate(catalog, candidate, baseline = null,
+  { requireHoldout = false, holdoutStorage, holdoutEvidence, baselineHoldoutEvidence } = {}) {
+  const observed = combineEvidence(catalog, candidate, holdoutEvidence);
+  const previous = baseline ? combineEvidence(catalog, baseline, baselineHoldoutEvidence) : null;
+  const candidateStatuses = observed.statuses;
+  const baselineStatuses = previous?.statuses ?? null;
   requireValue(!baseline || candidate.mode === baseline.mode, 'EVALUATION_BASELINE_MODE_MISMATCH');
   const developmentCases = catalog.cases.filter(fixture => fixture.purpose !== 'holdout');
   const holdoutCases = catalog.cases.filter(fixture => fixture.purpose === 'holdout');
   const storage = holdoutStorage ?? (holdoutCases.length ? 'available' : 'not-requested');
   requireValue(['available', 'unavailable', 'not-requested'].includes(storage)
     && (storage === 'available') === (holdoutCases.length > 0), 'EVALUATION_HOLDOUT_STORAGE_MISMATCH');
-  const stageEvidence = describeStages(developmentCases, candidate.stages, baseline?.stages);
-  const holdoutStageEvidence = describeStages(holdoutCases, candidate.stages, baseline?.stages);
+  const stageEvidence = describeStages(developmentCases, observed.stages, previous?.stages);
+  const holdoutStageEvidence = describeStages(holdoutCases, observed.stages, previous?.stages);
   const domains = applyStageRequirements(scoreSplit(catalog, developmentCases, candidateStatuses, baselineStatuses), stageEvidence);
   const holdoutDomains = holdoutCases.length ? applyStageRequirements(
     scoreSplit(catalog, holdoutCases, candidateStatuses, baselineStatuses), holdoutStageEvidence)
     .filter(row => requireHoldout || holdoutCases.some(fixture => fixture.domain === row.domain)) : [];
-  const baselineStageEvidence = baseline ? describeStages(developmentCases, baseline.stages) : null;
+  const baselineStageEvidence = previous ? describeStages(developmentCases, previous.stages) : null;
   const base = baselineStatuses ? applyStageRequirements(
     scoreSplit(catalog, developmentCases, baselineStatuses, null), baselineStageEvidence) : null;
   const assess = rows => rows.some(row => row.acceptance === 'failed') ? 'failed'

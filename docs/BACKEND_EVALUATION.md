@@ -187,14 +187,10 @@ node scripts/evaluation/run.mjs --checkout path/to/candidate --baseline local_ar
 node scripts/evaluation/run.mjs --evidence local_artifacts/evaluation-candidate.json --baseline local_artifacts/evaluation-base.json --format markdown
 ```
 
-Pass a private holdout manifest with `--holdout path/to/holdout.json` and use
-`--require-holdout` when independent evidence is required for that change. Keep
-the catalog identical in capture and reporting. Use `--require-acceptance` to make a failed or incomplete
-report affect the command's exit status. A named Jest result that cannot be
-found or was skipped contributes missing evidence. The runner can report
-provider-free fixture observations and import previously reviewed evidence.
-Live provider checks use a separately authorized workflow with the exact target
-revision, cases, assignments, and request budget.
+Use `--require-acceptance` to make a failed or incomplete report affect the
+command's exit status. A named Jest result that cannot be found or was skipped
+contributes missing evidence. Live provider checks use a separately authorized
+workflow with the exact target revision, cases, assignments, and request budget.
 [Live validation workflow](LIVE_VALIDATION.md)
 
 The report includes revisions, evidence mode, dataset and rubric versions and
@@ -205,7 +201,46 @@ both sides of a comparison. Unit CI projects the existing Jest report into a
 JSON scorecard alongside its Jest evidence. Importing a standalone Jest report
 cannot bind it to the checkout revision, so this path provides diagnostics
 without a reusable comparison receipt. Use the scoped runner for a
-revision-bound comparison and optional stage or holdout evidence.
+revision-bound development comparison.
+
+### Capture and import independent holdout evidence
+
+The independent reviewer runs the following commands after freezing both
+revisions and the private manifest. Keep the manifest and holdout receipts in
+private storage. `--holdout` loads the manifest. `--save-holdout-evidence` runs
+its tracked Jest assertions separately and saves a receipt bound to the full
+catalog and checked-out revision. Add `--require-holdout` and
+`--require-acceptance` to enforce a passing independent comparison.
+
+```text
+node scripts/evaluation/run.mjs --checkout path/to/baseline --holdout path/to/private/holdout.json --save-evidence local_artifacts/evaluation-base.json --save-holdout-evidence path/to/private/holdout-base.json
+node scripts/evaluation/run.mjs --checkout path/to/candidate --holdout path/to/private/holdout.json --baseline local_artifacts/evaluation-base.json --baseline-holdout-evidence path/to/private/holdout-base.json --save-evidence local_artifacts/evaluation-candidate.json --save-holdout-evidence path/to/private/holdout-candidate.json --require-holdout --require-acceptance
+node scripts/evaluation/run.mjs --evidence local_artifacts/evaluation-candidate.json --baseline local_artifacts/evaluation-base.json --holdout path/to/private/holdout.json --holdout-evidence path/to/private/holdout-candidate.json --baseline-holdout-evidence path/to/private/holdout-base.json --require-holdout --format markdown
+```
+
+Use fresh output paths for capture. Development receipts contain only
+development observations and stay reviewable when the optional holdout
+manifest becomes unavailable. A report then records unavailable holdout
+storage. If the holdout is required, missing storage or missing observations
+leave acceptance incomplete unless a known failure already blocks it.
+
+For independently executed Jest assertions, the reviewer can import a private
+JSON object containing `revision` (the full checked-out Git SHA),
+`rubricDigest` and `catalogDigest` from the evaluation report generated with the
+same manifest, `independentReview` from that manifest, and `jestReport` (the Jest
+JSON object with suite paths rooted at the target checkout). The reviewer
+attests these metadata against their run before import. The CLI checks the
+binding and projects only the private manifest's named results.
+
+```text
+node scripts/evaluation/run.mjs --checkout path/to/candidate --evidence local_artifacts/evaluation-candidate.json --holdout path/to/private/holdout.json --holdout-jest-report path/to/private/reviewed-candidate-jest.json --save-holdout-evidence path/to/private/imported-holdout-candidate.json --baseline local_artifacts/evaluation-base.json --baseline-holdout-evidence path/to/private/holdout-base.json --require-holdout --require-acceptance
+```
+
+Use the same import command with the baseline checkout and receipt when its
+holdout assertions also ran separately. The first baseline capture or import
+can save evidence before there is a comparison. For non-Jest holdout checks,
+use `--holdout-evidence` with independently reviewed check and stage observations
+in the same digest-bound evidence format.
 
 ## Authority checkpoints and learning
 

@@ -5,6 +5,7 @@ import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runScopedJest } from '../run-jest.mjs';
 import { evaluate, loadCatalog, makeEvidence, testKey } from './evaluation.mjs';
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
@@ -24,11 +25,14 @@ const environmentKeys = new Set([
 const usage = [
   'Usage: node scripts/evaluation/run.mjs [--checkout <worktree>] [--baseline <receipt.json>]',
   '[--evidence <receipt.json> | --jest-report <jest.json>] [--save-evidence <file.json>] [--format json|markdown]',
-  '[--holdout <dataset.json>] [--require-holdout] [--require-acceptance] [--observe-core-stages] [--allow-dirty]'
+  '[--holdout <dataset.json>] [--holdout-evidence <receipt.json> | --holdout-jest-report <reviewed.json>]',
+  '[--save-holdout-evidence <file.json>] [--baseline-holdout-evidence <receipt.json>]',
+  '[--require-holdout] [--require-acceptance] [--observe-core-stages] [--allow-dirty]'
 ].join('\n');
 
 function parseOptions(argv) {
-  const paths = new Set(['checkout', 'baseline', 'evidence', 'save-evidence', 'holdout', 'jest-report']);
+  const paths = new Set(['checkout', 'baseline', 'evidence', 'save-evidence', 'holdout', 'jest-report',
+    'holdout-evidence', 'holdout-jest-report', 'save-holdout-evidence', 'baseline-holdout-evidence']);
   const switches = new Set(['allow-dirty', 'observe-core-stages', 'require-holdout', 'require-acceptance']);
   const options = Object.create(null);
   for (let index = 0; index < argv.length; index++) {
@@ -47,9 +51,16 @@ function parseOptions(argv) {
     index++;
   }
   options.format ??= 'json';
+  const holdoutInputs = ['holdout-evidence', 'holdout-jest-report', 'save-holdout-evidence', 'baseline-holdout-evidence'];
   if (!['json', 'markdown'].includes(options.format)
     || (options.evidence && (options['observe-core-stages'] || options['allow-dirty'] || options['jest-report']))
-    || ((options['allow-dirty'] || options['jest-report']) && options['save-evidence'])) throw new Error('EVALUATION_INVALID_ARGUMENTS');
+    || ((options['allow-dirty'] || options['jest-report']) && options['save-evidence'])
+    || (holdoutInputs.some(key => options[key]) && !options.holdout)
+    || (options['holdout-evidence'] && (options['holdout-jest-report'] || options['save-holdout-evidence']))
+    || (options['baseline-holdout-evidence'] && !options.baseline)
+    || (options['allow-dirty'] && (options['holdout-jest-report'] || options['save-holdout-evidence']))) {
+    throw new Error('EVALUATION_INVALID_ARGUMENTS');
+  }
   return options;
 }
 
@@ -87,14 +98,20 @@ function readJson(path, label, limit = inputLimit) {
   }
 }
 
-function readHoldout(path) {
-  if (!path) return { datasets: [], storage: 'not-requested' };
+function readOptionalHoldout(path, label, limit) {
+  if (!path) return undefined;
   try {
-    return { datasets: [readJson(path, 'HOLDOUT_DATASET')], storage: 'available' };
+    return readJson(path, label, limit);
   } catch (error) {
     if (typeof error.code !== 'string') throw error;
-    return { datasets: [], storage: 'unavailable' };
+    return undefined;
   }
+}
+
+function readHoldout(path) {
+  const dataset = readOptionalHoldout(path, 'HOLDOUT_DATASET');
+  return dataset === undefined ? { datasets: [], storage: path ? 'unavailable' : 'not-requested' }
+    : { datasets: [dataset], storage: 'available' };
 }
 
 function loadEvaluationCatalog(holdout) {
@@ -104,6 +121,16 @@ function loadEvaluationCatalog(holdout) {
     .map(entry => entry.name).sort()
     .map(file => readJson(join(datasetDirectory, file), 'DATASET'));
   return loadCatalog(readJson(join(evaluationExamples, 'rubric-v1.json'), 'RUBRIC'), development, holdout.datasets);
+}
+
+function reviewedHoldoutReport(receipt, catalog, revision) {
+  const dataset = catalog.datasets.find(item => item.purpose === 'holdout');
+  if (receipt?.revision !== revision || receipt.rubricDigest !== catalog.rubricDigest
+    || receipt.catalogDigest !== catalog.catalogDigest || receipt.independentReview !== dataset.independentReview
+    || !Array.isArray(receipt.jestReport?.testResults)) {
+    throw new Error('EVALUATION_HOLDOUT_JEST_RECEIPT_MISMATCH');
+  }
+  return receipt.jestReport;
 }
 
 function guardLocalEnvironment(checkout) {
@@ -160,15 +187,17 @@ function projectAssertions(receipt, checkout, selected) {
   return statuses;
 }
 
-function runChecks(catalog, start, observeStages, jestReportPath) {
+function runChecks(catalog, start, { observeStages, jestReportPath, holdout = false, reviewedHoldout } = {}) {
   const { checkout, revision } = start;
+  const imported = Boolean(jestReportPath || reviewedHoldout !== undefined);
   const tracked = new Set(git(checkout, 'ls-files', '--stage', '-z', '--', 'tests').split('\0')
     .filter(entry => /^100(?:644|755) [0-9a-f]{40} 0\t/u.test(entry))
     .map(entry => entry.slice(entry.indexOf('\t') + 1)));
   const hasTest = file => tracked.has(file) && lstatSync(join(checkout, file), { throwIfNoEntry: false })?.isFile();
-  const checks = catalog.cases.filter(fixture => fixture.purpose !== 'holdout')
+  const checks = catalog.cases.filter(fixture => (fixture.purpose === 'holdout') === holdout)
     .flatMap(fixture => fixture.checks.filter(check => check.test).map(check => ({ caseId: fixture.id, check })));
-  const selected = new Map(checks.filter(({ check }) => hasTest(check.test.file))
+  // An independently reviewed receipt can describe private tests outside the tracked development checkout.
+  const selected = new Map(checks.filter(({ check }) => (holdout && imported) || hasTest(check.test.file))
     .map(({ check }) => [testKey(check.test), check.test]));
   const stageAvailable = Boolean(observeStages && catalog.cases.some(item => item.id === stageCaseId && item.stageChecks.length)
     && hasTest(stageTest.file) && readFileSync(join(checkout, stageTest.file), 'utf8').includes(stageVariable));
@@ -177,16 +206,17 @@ function runChecks(catalog, start, observeStages, jestReportPath) {
   const statuses = new Map();
   const stages = [];
   const errors = new Set();
-  if (jestReportPath) {
+  const reviewedReceipt = reviewedHoldout === undefined ? null : reviewedHoldoutReport(reviewedHoldout, catalog, revision);
+  if (imported) {
     try {
-      const receipt = readJson(jestReportPath, 'JEST_RECEIPT', jestReceiptLimit);
+      const receipt = reviewedReceipt ?? readJson(jestReportPath, 'JEST_RECEIPT', jestReceiptLimit);
       for (const [key, result] of projectAssertions(receipt, checkout, [...selected.values()])) statuses.set(key, result);
       if (receipt.numRuntimeErrorTestSuites > 0) errors.add('EVALUATION_JEST_RUN_FAILED');
     } catch {
       errors.add('EVALUATION_JEST_RECEIPT_UNAVAILABLE');
     }
   }
-  const batches = jestReportPath ? (stageAvailable ? [[stageTest]] : []) : planBatches(selected.values());
+  const batches = imported ? (stageAvailable ? [[stageTest]] : []) : planBatches(selected.values());
   if (batches.length) guardLocalEnvironment(checkout);
   const directory = batches.length ? mkdtempSync(join(tmpdir(), 'arcanos-evaluation-')) : null;
   const stageOutput = directory ? join(directory, 'stage-evidence.json') : null;
@@ -198,13 +228,9 @@ function runChecks(catalog, start, observeStages, jestReportPath) {
       const titles = [...new Set(batch.map(test => escapedTitle(test.title)))];
       const pattern = '^(?:' + titles.join('|') + ')$';
       const files = [...new Set(batch.map(test => test.file))];
-      const child = spawnSync(process.execPath, [
-        'scripts/run-jest.mjs', '--coverage=false', '--runInBand', '--json',
-        '--outputFile', output, '--testNamePattern', pattern, '--runTestsByPath', ...files
-      ], {
-        cwd: checkout, env: { ...isolatedEnvironment(), ...(observeBatch ? { [stageVariable]: stageOutput } : {}) },
-        windowsHide: true, stdio: 'ignore', timeout: 240_000
-      });
+      const child = runScopedJest(checkout, [
+        '--coverage=false', '--json', '--outputFile', output, '--testNamePattern', pattern, '--runTestsByPath', ...files
+      ], { ...isolatedEnvironment(), ...(observeBatch ? { [stageVariable]: stageOutput } : {}) });
       let failedAssertions = false;
       try {
         const receipt = readJson(output, 'JEST_RECEIPT', jestReceiptLimit);
@@ -246,13 +272,14 @@ function runChecks(catalog, start, observeStages, jestReportPath) {
   });
   const runner = {
     status: errors.size ? 'failed' : 'completed',
-    source: jestReportPath ? 'imported-jest-report' : 'scoped-jest-run',
+    source: imported ? (holdout ? 'reviewed-holdout-jest-report' : 'imported-jest-report') : 'scoped-jest-run',
     selectedTests: selected.size, observedTests: statuses.size,
     failedTests: [...statuses.values()].filter(result => result === 'fail').length,
     stageObservation: observeStages ? (stages.length ? 'observed' : 'unavailable') : 'not-requested',
     errors: [...errors]
   };
-  return { evidence: makeEvidence(catalog, revision, 'provider-free', observations, stages), runner };
+  const receiptCatalog = holdout ? catalog : { ...catalog, catalogDigest: catalog.developmentCatalogDigest };
+  return { evidence: makeEvidence(receiptCatalog, revision, 'provider-free', observations, stages), runner };
 }
 
 const showed = value => value ?? 'missing';
@@ -270,9 +297,11 @@ function formatScores(rows, baseline = []) {
       '| --- | ---: | --- | ---: | ---: | ---: | --- |');
     for (const criterion of criterionRows(row)) {
       const previous = base ? criterionRows(base).find(item => item.id === criterion.id) : undefined;
+      const comparison = row.regressions[criterion.id];
+      const status = comparison.status === 'regression' && !comparison.complete ? 'regression (incomplete)' : comparison.status;
       lines.push('| ' + [criterion.id, criterion.weight + '%',
         [criterion.passed, criterion.evaluated, criterion.checks].join('/'), showed(criterion.rating),
-        showed(criterion.normalized), showed(previous?.rating), row.regressions[criterion.id].status].join(' | ') + ' |');
+        showed(criterion.normalized), showed(previous?.rating), status].join(' | ') + ' |');
     }
     lines.push('', 'Gates', '', ...Object.entries(row.gates).map(([gate, state]) => '- ' + gate + ' — ' + state));
   }
@@ -318,6 +347,8 @@ function markdown(report) {
       '- Optional Core stage observation — ' + report.runner.stageObservation,
     ] : []),
     '- Holdout — ' + report.holdout.status + ' (storage ' + report.holdout.storage + ')',
+    ...(report.holdout.runner ? ['- Holdout runner — ' + report.holdout.runner.status
+      + ' (' + report.holdout.runner.source + ')', ...report.holdout.runner.errors.map(error => '- ' + error)] : []),
     '', '## Datasets', '',
     ...report.datasets.map(dataset => '- ' + dataset.id + ' ' + dataset.version + ' (' + dataset.purpose + ', ' + dataset.cases + ' cases)'),
     '', '## Development ratings',
@@ -348,27 +379,43 @@ function main(argv) {
   const baseline = options.baseline ? readJson(options.baseline, 'BASELINE_RECEIPT') : null;
   const input = options.evidence ? readJson(options.evidence, 'EVIDENCE_RECEIPT') : null;
   if (options.baseline && !baseline?.revision) throw new Error('EVALUATION_INVALID_BASELINE_RECEIPT');
-  const start = !options.evidence || options.checkout ? inspectCheckout(options.checkout ?? repository) : null;
+  const readPrivate = (key, label, limit) => holdout.storage === 'available'
+    ? readOptionalHoldout(options[key], label, limit) : undefined;
+  const reviewedHoldout = readPrivate('holdout-jest-report', 'HOLDOUT_JEST_RECEIPT', jestReceiptLimit);
+  const runHoldout = reviewedHoldout !== undefined
+    || (holdout.storage === 'available' && options['save-holdout-evidence'] && !options['holdout-jest-report']);
+  const start = !options.evidence || options.checkout || runHoldout ? inspectCheckout(options.checkout ?? repository) : null;
   const dirty = Boolean(start?.changes);
   if (dirty && !options['allow-dirty']) throw new Error('EVALUATION_CHECKOUT_DIRTY');
   if (options.evidence && start && input?.revision !== start.revision) throw new Error('EVALUATION_CHECKOUT_EVIDENCE_MISMATCH');
   const { evidence, runner } = options.evidence ? {
     evidence: input, runner: { status: 'receipt', errors: [] }
-  } : runChecks(catalog, start, options['observe-core-stages'], options['jest-report']);
+  } : runChecks(catalog, start, { observeStages: options['observe-core-stages'], jestReportPath: options['jest-report'] });
+  const independent = runHoldout
+    ? runChecks(catalog, start, { holdout: true, reviewedHoldout }) : null;
+  const holdoutEvidence = independent?.evidence
+    ?? readPrivate('holdout-evidence', 'HOLDOUT_EVIDENCE_RECEIPT');
+  const baselineHoldoutEvidence = readPrivate('baseline-holdout-evidence', 'BASELINE_HOLDOUT_EVIDENCE_RECEIPT');
   const report = evaluate(catalog, evidence, baseline, {
-    requireHoldout: options['require-holdout'], holdoutStorage: holdout.storage
+    requireHoldout: options['require-holdout'], holdoutStorage: holdout.storage, holdoutEvidence, baselineHoldoutEvidence
   });
   report.checkoutState = dirty ? 'dirty-local' : options['jest-report'] ? 'imported-jest-unbound'
     : start ? 'tracked-clean' : 'receipt';
   report.runner = runner;
-  if ((dirty || options['jest-report'] || runner.status === 'failed') && report.acceptance === 'passed') {
+  if (independent) report.holdout.runner = independent.runner;
+  const runnerFailed = runner.status === 'failed' || independent?.runner.status === 'failed';
+  if ((dirty || options['jest-report'] || runnerFailed) && report.acceptance === 'passed') {
     report.acceptance = 'incomplete';
   }
   if (options['save-evidence'] && runner.status !== 'failed') {
     writeFileSync(options['save-evidence'], JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   }
+  if (options['save-holdout-evidence'] && independent?.runner.status === 'completed') {
+    writeFileSync(options['save-holdout-evidence'], JSON.stringify(independent.evidence, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  }
   process.stdout.write(options.format === 'json' ? JSON.stringify(report, null, 2) + '\n' : markdown(report));
-  if (runner.status === 'failed' || runner.failedTests > 0 || evidence.observations.some(item => item.result === 'fail')
+  if (runnerFailed || runner.failedTests > 0 || evidence.observations.some(item => item.result === 'fail')
+    || holdoutEvidence?.observations.some(item => item.result === 'fail')
     || report.acceptance === 'failed' || (options['require-acceptance'] && report.acceptance !== 'passed')) process.exitCode = 1;
 }
 
