@@ -218,11 +218,13 @@ node scripts/evaluation/run.mjs --checkout path/to/candidate --holdout path/to/p
 node scripts/evaluation/run.mjs --evidence local_artifacts/evaluation-candidate.json --baseline local_artifacts/evaluation-base.json --holdout path/to/private/holdout.json --holdout-evidence path/to/private/holdout-candidate.json --baseline-holdout-evidence path/to/private/holdout-base.json --require-holdout --format markdown
 ```
 
-Use fresh output paths for capture. Development receipts contain only
-development observations and stay reviewable when the optional holdout
-manifest becomes unavailable. A report then records unavailable holdout
-storage. If the holdout is required, missing storage or missing observations
-leave acceptance incomplete unless a known failure already blocks it.
+Use fresh output paths for capture. The evaluator rejects holdout observations
+and checkpoints in primary candidate and baseline receipts, including receipts
+bound to the full catalog. Development receipts saved by the scoped runner stay
+reviewable when the optional holdout manifest becomes unavailable. A report then
+records unavailable holdout storage. If the holdout is required, missing storage
+or missing observations leave acceptance incomplete unless a known failure
+already blocks it.
 
 For independently executed Jest assertions, the reviewer can import a private
 JSON object containing `revision` (the full checked-out Git SHA),

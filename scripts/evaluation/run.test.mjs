@@ -86,7 +86,7 @@ writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResul
     assert.ifError(run.error);
     return { ...run, report: run.stdout && JSON.parse(run.stdout) };
   };
-  return { directory, checkout, holdout, baselineHoldout, revision, catalog, devCatalog, execute, writeJson };
+  return { directory, checkout, holdout, baseline, baselineHoldout, revision, catalog, devCatalog, execute, writeJson };
 }
 
 test('explicit scoped holdout capture saves separate reviewable evidence and passes', t => {
@@ -158,4 +158,15 @@ test('a required holdout without observations leaves acceptance incomplete', t =
     assert.equal(run.report.holdout.status, 'incomplete');
     assert.equal(run.report.acceptance, 'incomplete');
   }
+});
+
+test('a primary receipt with the full digest cannot pass required holdout acceptance', t => {
+  const { directory, holdout, baseline, revision, catalog, execute, writeJson } = setup(t);
+  const input = join(directory, 'combined.json');
+  const observations = [observation('development'), observation('independent')];
+  writeJson(input, makeEvidence(catalog, revision, 'provider-free', observations));
+  writeJson(baseline, makeEvidence(catalog, 'a'.repeat(40), 'provider-free', observations));
+  const run = execute('--evidence', input, '--holdout', holdout, '--require-holdout', '--require-acceptance');
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /EVALUATION_INVALID_OBSERVATIONS/u);
 });

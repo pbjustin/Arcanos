@@ -47,8 +47,9 @@ function setup(options = {}) {
   return loadCatalog(rubric(), development, holdout);
 }
 
-function evidence(catalog, revision, { fail = [], skip = [], stages = [], mode = 'provider-free' } = {}) {
-  const observations = catalog.cases.flatMap(({ id, checks }) => checks
+function evidence(catalog, revision, { fail = [], skip = [], stages = [], mode = 'provider-free', holdoutOnly = false } = {}) {
+  const cases = holdoutOnly ? catalog.cases.filter(item => item.purpose === 'holdout') : catalog.cases;
+  const observations = cases.flatMap(({ id, checks }) => checks
     .filter(check => !skip.includes(id + '/' + check.id))
     .map(check => ({ caseId: id, checkId: check.id, result: fail.includes(id + '/' + check.id) ? 'fail' : 'pass' })));
   return makeEvidence(catalog, revision, mode, observations, stages);
@@ -208,18 +209,36 @@ test('holdouts cannot overlap lineage, normalized input or the same case-folded 
 
 test('holds out evidence from development scores and reports unavailable optional storage', () => {
   const catalog = setup({ private: true });
-  const fail = evidence(catalog, head, { fail: ['core-private/constraints'] });
-  const report = evaluate(catalog, fail, evidence(catalog, base));
+  const dev = setup();
+  const run = evidence(dev, head);
+  const baseline = evidence(dev, base);
+  const fail = evidence(catalog, head, { holdoutOnly: true, fail: ['core-private/constraints'] });
+  const report = evaluate(catalog, run, baseline, {
+    holdoutEvidence: fail, baselineHoldoutEvidence: evidence(catalog, base, { holdoutOnly: true })
+  });
   assert.equal(report.domains[0].combined, 100);
   assert.equal(report.holdout.status, 'failed');
   assert.equal(report.acceptance, 'failed');
-  const dev = setup();
-  const run = evidence(dev, head);
-  assert.equal(evaluate(dev, run, evidence(dev, base), { holdoutStorage: 'unavailable' }).acceptance, 'passed');
-  assert.equal(evaluate(dev, run, evidence(dev, base), { requireHoldout: true, holdoutStorage: 'unavailable' }).acceptance,
+  assert.equal(evaluate(dev, run, baseline, { holdoutStorage: 'unavailable' }).acceptance, 'passed');
+  assert.equal(evaluate(dev, run, baseline, { requireHoldout: true, holdoutStorage: 'unavailable' }).acceptance,
     'incomplete');
-  assert.throws(() => evaluate(catalog, fail, evidence(catalog, base), { holdoutStorage: 'unavailable' }),
+  assert.throws(() => evaluate(catalog, run, baseline, { holdoutStorage: 'unavailable' }),
     /HOLDOUT_STORAGE_MISMATCH/u);
+});
+
+test('primary candidate and baseline receipts cannot supply holdout observations or checkpoints', () => {
+  const development = dataset([fixture('core')]);
+  const privateCases = dataset([fixture('core', { holdout: true, stage: true })], true);
+  const catalog = loadCatalog(rubric(), [development], [privateCases]);
+  const devCatalog = loadCatalog(rubric(), [development]);
+  const candidate = evidence(devCatalog, head);
+  const baseline = evidence(devCatalog, base);
+  assert.throws(() => evaluate(catalog, evidence(catalog, head), baseline, { requireHoldout: true }), /INVALID_OBSERVATIONS/u);
+  assert.throws(() => evaluate(catalog, candidate, evidence(catalog, base), { requireHoldout: true }), /INVALID_OBSERVATIONS/u);
+  const stages = [{ caseId: 'core-private', models: {}, behavioralProfileVersion: null,
+    stages: { delivered: { preservesFacts: true } } }];
+  const withPrivateStage = makeEvidence(catalog, head, 'provider-free', candidate.observations, stages);
+  assert.throws(() => evaluate(catalog, withPrivateStage, baseline), /INVALID_STAGE_EVIDENCE/u);
 });
 
 test('distinguishes clean raw Authority output, failed delivery and omitted stages', () => {

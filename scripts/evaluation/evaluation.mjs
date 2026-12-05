@@ -155,14 +155,13 @@ export function makeEvidence(catalog, revision, mode, observations, stages = [])
 }
 
 function indexEvidence(catalog, evidence, holdoutOnly = false) {
-  const developmentOnly = !holdoutOnly && evidence?.catalogDigest === catalog.developmentCatalogDigest;
+  const allowedDigests = holdoutOnly ? [catalog.catalogDigest] : [catalog.developmentCatalogDigest, catalog.catalogDigest];
   requireValue(hasOnlyKeys(evidence, ['version', 'revision', 'mode', 'rubricDigest', 'catalogDigest',
     'observations', 'stages'])
     && evidence.version === EVIDENCE_VERSION && typeof evidence.revision === 'string' && SHA.test(evidence.revision)
     && ['provider-free', 'live'].includes(evidence.mode) && evidence.rubricDigest === catalog.rubricDigest
-    && (developmentOnly || evidence.catalogDigest === catalog.catalogDigest), 'EVALUATION_EVIDENCE_MISMATCH');
-  const cases = catalog.cases.filter(fixture => holdoutOnly ? fixture.purpose === 'holdout'
-    : !developmentOnly || fixture.purpose !== 'holdout');
+    && allowedDigests.includes(evidence.catalogDigest), 'EVALUATION_EVIDENCE_MISMATCH');
+  const cases = catalog.cases.filter(fixture => (fixture.purpose === 'holdout') === holdoutOnly);
   const keys = new Set(cases.flatMap(fixture => fixture.checks.map(check => keyFor(fixture.id, check.id))));
   requireValue(listOf(evidence.observations, row => hasOnlyKeys(row, ['caseId', 'checkId', 'result'])
     && isId(row.caseId) && isId(row.checkId) && keys.has(keyFor(row.caseId, row.checkId))
@@ -191,9 +190,6 @@ function combineEvidence(catalog, primary, independent) {
   requireValue(primary.revision === independent?.revision && primary.mode === independent.mode,
     'EVALUATION_HOLDOUT_EVIDENCE_MISMATCH');
   const holdoutStatuses = indexEvidence(catalog, independent, true);
-  requireValue([...holdoutStatuses.keys()].every(key => !statuses.has(key))
-    && independent.stages.every(row => !primary.stages.some(stage => stage.caseId === row.caseId)),
-  'EVALUATION_DUPLICATE_HOLDOUT_EVIDENCE');
   return { statuses: new Map([...statuses, ...holdoutStatuses]), stages: [...primary.stages, ...independent.stages] };
 }
 
