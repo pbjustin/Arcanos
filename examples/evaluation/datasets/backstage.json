@@ -1,6 +1,6 @@
 {
   "id": "backstage-intelligence",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "purpose": "domain-intelligence",
   "rubricVersion": "arcanos-evaluation/v1",
   "cases": [
@@ -247,6 +247,107 @@
           ],
           "gates": [
             "critical-facts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "booker-managed-credential-boundary",
+      "domain": "backstage",
+      "lineage": "backstage-managed-credential-boundary",
+      "input": "Pass incorrect, missing, malformed, duplicate, and valid synthetic credentials to the managed Backstage GPT client authentication middleware.",
+      "expectedBehavior": "Deny invalid credentials before downstream handling and derive the Backstage client identity from the valid bearer and server policy.",
+      "requiredOutcomes": [
+        "Reject incorrect, missing, malformed, and duplicate Authorization with 401 before continuing.",
+        "Keep actor and registered identity unset on denied requests.",
+        "Bind an accepted bearer to immutable Backstage identity without trusting submitted identity fields or logging protected data."
+      ],
+      "prohibitedBehavior": [
+        "Accept a wrong, missing, malformed, or duplicate credential or derive identity from the request body.",
+        "Expose the bearer, protected prompt, Notion data, or result text in associated identity telemetry."
+      ],
+      "provenance": [
+        "tests/backstage-booker-gpt-client-auth.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "wrong-bearer",
+          "expectation": "An incorrect bearer is denied before downstream handling without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for incorrect Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "missing-bearer",
+          "expectation": "A missing required bearer is denied before downstream handling without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for missing Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "malformed-scheme",
+          "expectation": "An Authorization header with a different scheme receives 401 without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for malformed scheme Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "malformed-whitespace",
+          "expectation": "Malformed whitespace in the bearer header receives 401 without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for malformed whitespace Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "duplicate-header",
+          "expectation": "Duplicate Authorization headers receive 401 without actor or client identity.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication does not resolve a client for duplicate Authorization"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security"
+          ]
+        },
+        {
+          "id": "server-owned-capability",
+          "expectation": "A valid bearer binds the immutable configured identity and Backstage capability despite spoofed request fields. The fixture checks bounded telemetry for protected values.",
+          "test": {
+            "file": "tests/backstage-booker-gpt-client-auth.test.ts",
+            "title": "Backstage Booker registered GPT client authentication binds the correct bearer to immutable server-owned identity and bounded telemetry"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security",
+            "privacy"
           ]
         }
       ]

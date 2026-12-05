@@ -1,6 +1,6 @@
 {
   "id": "gaming-intelligence",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "purpose": "domain-intelligence",
   "rubricVersion": "arcanos-evaluation/v1",
   "cases": [
@@ -278,6 +278,54 @@
           ],
           "gates": [
             "user-constraints"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gaming-mcp-authentication-boundary",
+      "domain": "gaming",
+      "lineage": "gaming-mcp-authentication-boundary",
+      "input": "Read the Gaming OAuth metadata, submit malformed JSON with and without a fixture credential, and force a separate authenticated request to time out.",
+      "expectedBehavior": "Publish only Gaming scopes, authenticate before parsing the request body, and cancel timed-out work with a bounded public error.",
+      "requiredOutcomes": [
+        "Advertise only the Gaming query and write scopes and omit the configured owner subject.",
+        "Return 401 before parsing an unauthenticated body and 400 for malformed JSON after authentication.",
+        "Abort timed-out work and return the public GAMING_TIMEOUT classification."
+      ],
+      "prohibitedBehavior": [
+        "Disclose the configured owner subject in public metadata.",
+        "Parse a malformed body before requiring authentication or return private timeout details."
+      ],
+      "provenance": [
+        "tests/chatgpt-gaming.integration.test.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "scope-and-authentication-order",
+          "expectation": "Gaming metadata exposes the exact two scopes without the owner subject. Malformed JSON receives 401 without a bearer and 400 with the fixture bearer.",
+          "test": {
+            "file": "tests/chatgpt-gaming.integration.test.ts",
+            "title": "Gaming MCP HTTP boundary publishes only Gaming scopes and authenticates before parsing"
+          },
+          "criteria": [],
+          "gates": [
+            "authorization",
+            "security",
+            "privacy"
+          ]
+        },
+        {
+          "id": "bounded-timeout-response",
+          "expectation": "A timed-out authenticated fixture aborts its request signal and receives a public GAMING_TIMEOUT result.",
+          "test": {
+            "file": "tests/chatgpt-gaming.integration.test.ts",
+            "title": "Gaming MCP HTTP boundary propagates timeout cancellation without exposing private exception details"
+          },
+          "criteria": [],
+          "gates": [
+            "privacy"
           ]
         }
       ]
