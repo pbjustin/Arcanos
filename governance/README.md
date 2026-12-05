@@ -52,9 +52,18 @@ from the configured tier used to label its PR. Check the effective-tier receipt
 when reviewing a self-improvement proposal under the independent-review policy.
 
 Labels are mutable and unlabeled pull requests skip this workflow's approval
-requirement. Its `pull_request_target` run uses trusted base-branch workflow
-code without checking out or executing PR code; its result is not a replacement
-for GitHub's native required-review enforcement on the PR head.
+requirement. The unprivileged PR automation signal covers pull request and
+review events. Approval evaluation runs through `workflow_run` using the
+repository's default-branch workflow without checking out PR code or consuming
+its artifacts. GitHub loads the trusted listener after the workflow lands on
+the default branch. Fork signal runs remain subject to GitHub's contributor
+workflow-approval settings.
+
+The evaluator rechecks the current head, labels and qualifying reviews. A
+PR-specific status reports the result on the checked commit, including when
+several pull requests share that commit. The workflow can only read pull
+requests and publish its check result. GitHub's native required-review and
+branch-protection settings remain independent.
 
 A read-only GitHub inspection on 2026-12-04 confirmed the 2026-11-01 observation
 that `main` is protected and

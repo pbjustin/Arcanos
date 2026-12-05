@@ -15,7 +15,7 @@ and the scopes for the requested tool.
 | `startCoreSession` | Creates or reuses a private Core conversation session. | `arcanos:core:memory:write` |
 | `readCoreMemory` | Reads bounded memory from a session owned by that principal. | `arcanos:core:memory:read` |
 | `writeCoreMemory` | Saves an explicit note after a one-use challenge bound to the same owner, session and request. | `arcanos:core:memory:write` |
-| `inspectCoreDiagnostics` | Returns bounded runtime, worker and queue aggregates. | `arcanos:core:diagnostics` |
+| `inspectCoreDiagnostics` | Returns bounded runtime, worker, queue, or learning and training observations. | `arcanos:core:diagnostics` |
 | `readCoreProductivity` | Reads the canonical focus or summary view for the configured owner tenancy. | `arcanos:core:productivity:read` |
 
 Pending work returns an owned job ID for continued polling. Polling a
@@ -26,6 +26,16 @@ The same semantic request and idempotency key reuse the job. Scope checks,
 memory ownership and confirmation are enforced by the server. See the
 [MCP tool contracts](ARCANOS_MCP_SERVER.md#private-core-resource) and
 [Core migration evidence](chatgpt-migration/core/README.md).
+
+Call `inspectCoreDiagnostics` with `{ "area": "learning" }` to inspect the
+current backend. The result reports reinforcement activity, available aggregate
+dataset counts, and the evidence available for inference use, behavioral
+updates, fine-tuning, and trained-model assignment. Treat observed activity,
+configured capabilities, and unavailable evidence as distinct signals. The
+`overview` area still combines runtime, workers and queue. Learning inspection
+uses the existing read-only diagnostics grant and does not invoke generation,
+submit training, or change configuration. See the
+[existing App refresh steps](chatgpt-migration/core/README.md#learning-diagnostics).
 
 ## Private ChatGPT Booker resource
 

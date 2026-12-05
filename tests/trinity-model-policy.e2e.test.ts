@@ -838,6 +838,35 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
     expect(result.result).not.toContain(reasoningDraft);
   });
 
+  it.each([
+    // Reconstructed from the incident description. This is not the production prompt.
+    'Explain how ARCANOS learns from completed jobs and whether it can inspect training-job records to describe the state of learning.',
+    'Explain how to read the result for job a2548326-e697-4185-b369-071143d8104c using the jobs API.',
+    'Explain what GET /jobs/a2548326-e697-4185-b369-071143d8104c/result returns.',
+    'Explain this API example.\n```http\nGET /jobs/a2548326-e697-4185-b369-071143d8104c/result\n```',
+  ])('admits explanatory discussion of jobs to queued Core writing (%s)', async (prompt) => {
+    fixture.enqueue({ kind: 'completion', text: 'Collecting examples and updating model weights are separate steps.' });
+    const result = await runQueuedCore(prompt, { answerMode: 'direct' });
+
+    expect(result.fallbackFlag).toBe(false);
+    expect(responseRequests()).toHaveLength(1);
+    expect(responseRequests()[0].body.input).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: 'user', content: [{ type: 'input_text', text: expect.stringContaining(prompt) }] }),
+    ]));
+  });
+
+  it.each([
+    'Look up job ID a2548326-e697-4185-b369-071143d8104c and return its result.',
+    'I have an unrelated explanation request. Then, check status for job a2548326-e697-4185-b369-071143d8104c.',
+    'Can you check whether job a2548326-e697-4185-b369-071143d8104c has a result?',
+    'Please use GET /jobs/a2548326-e697-4185-b369-071143d8104c/result to get the answer.',
+    'Explain the workflow, then look up job ID a2548326-e697-4185-b369-071143d8104c and return its result.',
+  ])('keeps job retrieval out of queued Core writing and provider transport (%s)', async (prompt) => {
+    await expect(runQueuedCore(prompt))
+      .rejects.toMatchObject({ code: 'TRINITY_CONTROL_LEAK' });
+    expect(responseRequests()).toHaveLength(0);
+  });
+
   it('keeps the queued Core direct answer on its existing single-call capacity', async () => {
     enableMigration('worker');
     process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';

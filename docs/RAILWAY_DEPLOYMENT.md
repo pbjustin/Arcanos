@@ -812,11 +812,16 @@ Launcher behavior:
   `railway-preview` label. The opt-in prevents repository-wide preview creation
   for unrelated Gaming, GPT-OSS, or other work. It accepts only a
   same-repository PR targeting `main`, skips drafts until `ready_for_review`,
-  and treats every admitted PR event as a wakeup to converge current state.
-  Retargeting an owned preview away from `main` is an explicit teardown wakeup.
-  A fixed `repository_dispatch` event provides an on-demand default-branch
-  recovery path, while a six-hour sweep covers missed creation and teardown
-  events using only open opt-in PRs and controller-owned environment names.
+  and converges current state after the **Pull Request Automation Signal**
+  completes. The signal has no Railway secret and checks out no code. The
+  trusted `workflow_run` on `main` resolves its target from GitHub metadata and
+  a fresh PR read without using artifacts from the signal. The controller then
+  rechecks current eligibility. Closing a PR, converting it to draft, removing
+  the label, or retargeting it away from `main` requests teardown of its owned
+  preview. A fixed `repository_dispatch` event provides on-demand recovery.
+  The six-hour sweep covers missed wakeups for open opt-in PRs and
+  controller-owned environment names, including merge conflicts and incomplete
+  event metadata. Forked PRs remain ineligible.
   Dispatch recovery with a numeric payload, for example `gh api --method POST
   repos/pbjustin/Arcanos/dispatches -f
   event_type=railway_pr_preview_reconcile -F
@@ -828,8 +833,9 @@ Launcher behavior:
   controller additionally pins every operation to the exact project, base, and
   service IDs. Store the token only as a secret on the
   `railway-pr-preview-lifecycle` GitHub Environment and restrict that
-  environment to protected branch `main`; event and scheduled calls use the
-  same trusted reusable workflow. It attests the exact credential-empty base, creates only the
+  environment to protected branch `main` for standard previews. Signal,
+  dispatch and scheduled calls use the same trusted reusable workflow. It
+  attests the exact credential-empty base, creates only the
   reserved `pr-676861-<N>` namespace with `ephemeral=true`, skipped initial deploys,
   and disabled staged/background apply, removes and twice verifies cloned
   GitHub triggers, then deploys the exact PR SHA worker-first through Railway's
@@ -941,9 +947,8 @@ Launcher behavior:
   children only after exact ownership review; the controller deliberately never
   adopts or deletes that older namespace. Finally, prove one disposable labeled
   PR through open/ready, synchronize, and close. The PR that introduces the
-  workflow cannot exercise its own trusted
-  lifecycle because unmerged `pull_request_target` code is not present on the
-  default branch.
+  workflow cannot exercise its own trusted lifecycle. GitHub only runs the
+  `workflow_run` handler from the default branch after the changes reach it.
 - A production-shaped worker-diagnostics E2E must not activate or reuse that
   native environment. Use an empty custom
   `worker-diagnostics-pr-<PR_NUMBER>-e2e` environment with environment-scoped

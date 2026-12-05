@@ -69,8 +69,8 @@ export function validateWindowsJest(name, summary) {
     || summary.numTotalTestSuites !== selected.length || summary.numPassedTestSuites !== selected.length) {
     errors.push('JEST_COUNTS_MISMATCH');
   }
-  // Retiring arcanos-deploy.yml removes one case from each real YAML parser.
-  if (name === 'yaml' && assertions.length !== 121) errors.push('YAML_REQUIRED_CASES_MISSING');
+  // The automation signal and target workflows each add a case to both real YAML parsers.
+  if (name === 'yaml' && assertions.length !== 125) errors.push('YAML_REQUIRED_CASES_MISSING');
   return errors;
 }
 
@@ -213,17 +213,23 @@ export function runCommand(directory, name) {
     throw new Error('EXACT_SOURCE_NOT_VERIFIED');
   }
   const selected = windowsSelections[name];
+  // The projector suites start PowerShell subprocesses and compile C# fixtures.
+  const serial = name === 'windows' || name === 'gaming';
   const resultPath = path.join(directory, `${name}-jest.json`);
   const args = selected ? ['scripts/run-jest.mjs', '--runTestsByPath', ...selected,
-    '--coverage=false', ...(name === 'gaming' ? ['--runInBand']
+    '--coverage=false', ...(serial ? ['--runInBand']
       : ['--maxWorkers=2', '--workerIdleMemoryLimit=768MB']), '--json', `--outputFile=${resultPath}`]
     : [npmCli(), ...(name === 'install' ? ['ci'] : ['run', name])];
+  const env = name === 'windows'
+    ? { ...process.env, POWERSHELL_TELEMETRY_OPTOUT: '1', POWERSHELL_UPDATECHECK: 'Off' }
+    : process.env;
   const startedAt = new Date().toISOString();
-  const child = spawnSync(process.execPath, args, { stdio: 'inherit', windowsHide: true });
+  const child = spawnSync(process.execPath, args, { stdio: 'inherit', windowsHide: true, env });
   const receipt = { name, command: [process.execPath, ...args], startedAt, finishedAt: new Date().toISOString(), sourceBefore,
     processExitCode: child.status, exitCode: child.status, validationErrors: [],
     signal: child.signal, errorCode: child.error?.code ?? null,
-    execution: name === 'gaming' ? 'serial focused diagnostic' : selected ? 'two Jest workers' : 'canonical npm script',
+    execution: name === 'windows' ? 'serial focused contracts'
+      : name === 'gaming' ? 'serial focused diagnostic' : selected ? 'two Jest workers' : 'canonical npm script',
     resultAvailable: selected ? existsSync(resultPath) : null };
   // Retain the actual child outcome even if parsing or provenance collection fails.
   writeJson(directory, `${name}-receipt.json`, receipt);

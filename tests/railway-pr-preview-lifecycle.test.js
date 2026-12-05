@@ -298,21 +298,7 @@ describe('Railway PR preview lifecycle workflow', () => {
     .replaceAll('\r\n', '\n');
   const reusable = yaml.load(reusableWorkflow);
 
-  it('uses a trusted event workflow with an exact opt-in and per-PR non-cancelling lock', () => {
-    expect(workflow).toContain('pull_request_target:');
-    for (const event of [
-      'opened',
-      'reopened',
-      'ready_for_review',
-      'synchronize',
-      'labeled',
-      'unlabeled',
-      'converted_to_draft',
-      'edited',
-      'closed',
-    ]) {
-      expect(workflow).toContain(`- ${event}`);
-    }
+  it('keeps the scoped dispatch and scheduled convergence paths', () => {
     expect(workflow).toContain('repository_dispatch:');
     expect(parsed.on.workflow_dispatch.inputs.authorization_json.required).toBe(true);
     expect(workflow).toContain('railway_pr_preview_reconcile');
@@ -321,9 +307,18 @@ describe('Railway PR preview lifecycle workflow', () => {
     expect(parsed.concurrency['cancel-in-progress']).toBe(false);
     expect(parsed.concurrency.group).toContain('railway-pr-preview-lifecycle-');
     const eventLifecycle = parsed.jobs['run-event-preview-lifecycle'];
+    expect(eventLifecycle.if).toBe(
+      "github.repository == 'pbjustin/Arcanos' && github.event_name == 'repository_dispatch'"
+    );
     expect(eventLifecycle.uses).toBe(
       './.github/workflows/railway-pr-preview-run.yml'
     );
+    expect(eventLifecycle.with).toEqual({
+      pr_number: '${{ github.event.client_payload.pr_number }}',
+      event_action: 'manual',
+      event_label_name: '',
+      event_head_sha: '',
+    });
     expect(eventLifecycle.secrets).toEqual({
       [LIFECYCLE_SECRET_NAME]: '${{ secrets.RAILWAY_PR_PREVIEW_LIFECYCLE_API_TOKEN }}',
     });
@@ -339,6 +334,54 @@ describe('Railway PR preview lifecycle workflow', () => {
       required: true,
     });
     expect(workflow).not.toContain('secrets: inherit');
+  });
+
+  it('admits a trusted completion through the read-only resolver before taking the shared preview lock', () => {
+    expect(parsed.on.pull_request_target).toBeUndefined();
+    expect(parsed.on.pull_request).toBeUndefined();
+    expect(parsed.on.workflow_run).toEqual({
+      workflows: ['Pull Request Automation Signal'],
+      types: ['completed'],
+    });
+    expect(parsed.concurrency.group).toContain("format('signal-{0}', github.run_id)");
+    expect(parsed.concurrency.group).toContain('github.event.client_payload.pr_number');
+    expect(parsed.concurrency.group).not.toContain('needs.');
+
+    const resolver = parsed.jobs['resolve-preview-target'];
+    expect(resolver.uses).toBe('./.github/workflows/pr-automation-target.yml');
+    expect(resolver.if).toBe([
+      "github.repository == 'pbjustin/Arcanos'",
+      "&& github.ref == 'refs/heads/main'",
+      "&& github.event_name == 'workflow_run'",
+      "&& github.event.workflow_run.event == 'pull_request'",
+      "&& github.event.workflow_run.conclusion == 'success'",
+    ].join(' '));
+    expect(resolver.permissions).toEqual({ actions: 'read', 'pull-requests': 'read' });
+    expect(resolver.secrets).toBeUndefined();
+    expect(resolver.environment).toBeUndefined();
+
+    const signal = parsed.jobs['run-signal-preview-lifecycle'];
+    expect(signal.needs).toBe('resolve-preview-target');
+    expect(signal.if).toBe([
+      "needs.resolve-preview-target.result == 'success'",
+      "&& needs.resolve-preview-target.outputs.pr_number != ''",
+      "&& needs.resolve-preview-target.outputs.head_sha != ''",
+      "&& (needs.resolve-preview-target.outputs.preview_action == 'synchronize'",
+      "|| needs.resolve-preview-target.outputs.preview_action == 'manual')",
+    ].join(' '));
+    expect(signal.concurrency).toEqual({
+      group: 'railway-pr-preview-lifecycle-${{ needs.resolve-preview-target.outputs.pr_number }}',
+      'cancel-in-progress': false,
+    });
+    expect(signal.uses).toBe(parsed.jobs['run-event-preview-lifecycle'].uses);
+    expect(signal.permissions).toEqual(parsed.jobs['run-event-preview-lifecycle'].permissions);
+    expect(signal.secrets).toEqual(parsed.jobs['run-event-preview-lifecycle'].secrets);
+    expect(signal.with).toEqual({
+      pr_number: "${{ fromJSON(needs.resolve-preview-target.outputs.pr_number || '0') }}",
+      event_action: '${{ needs.resolve-preview-target.outputs.preview_action }}',
+      event_label_name: '',
+      event_head_sha: '${{ needs.resolve-preview-target.outputs.head_sha }}',
+    });
   });
 
   it('keeps PR code away from the dedicated Railway credential', () => {

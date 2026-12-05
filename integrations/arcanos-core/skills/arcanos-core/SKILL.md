@@ -1,6 +1,6 @@
 ---
 name: arcanos-core
-description: Use ARCANOS Core for general questions, reasoning, writing, and reviews in the ARCANOS plugin, for the user’s own backend conversation and memory, and for authorized Core runtime, worker, queue, and productivity status.
+description: Use ARCANOS Core for general questions, reasoning, writing, and reviews in the ARCANOS plugin, for the user’s own backend conversation and memory, and for authorized Core runtime, worker, queue, learning, training, and productivity status.
 ---
 
 # ARCANOS
@@ -26,6 +26,8 @@ Use the ARCANOS Core backend for answers requested through this plugin. Preserve
 ## Operational requests
 
 Use `inspectCoreDiagnostics` for authorized runtime, worker, or queue status. Select `runtime`, `workers`, or `queue` for the corresponding question, or `overview` when the user asks for a combined view. Explain the scope and any unavailable checks using the returned evidence.
+
+Select `learning` in `inspectCoreDiagnostics` when asked to inspect the actual backend's learning, reinforcement, datasets, adaptive behavior, fine-tuning, or trained-model assignments. Report observed activity and configured capabilities separately. Treat unavailable evidence as unresolved and use the diagnostic result as the sole basis for backend status claims.
 
 Use `readCoreProductivity` for questions about the user’s authorized workspace. Choose `focus` for what to focus on today and `summary` for a broader productivity snapshot. Report the returned evidence and disclose missing access or unavailable data.
 

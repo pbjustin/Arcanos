@@ -7,17 +7,9 @@ on:
         description: Expiring owner authorization for exact PR 1566 Booker preview acceptance
         required: true
         type: string
-  pull_request_target:
-    types:
-      - opened
-      - reopened
-      - ready_for_review
-      - synchronize
-      - labeled
-      - unlabeled
-      - converted_to_draft
-      - edited
-      - closed
+  workflow_run:
+    workflows: [Pull Request Automation Signal]
+    types: [completed]
   repository_dispatch:
     types:
       - railway_pr_preview_reconcile
@@ -27,7 +19,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: railway-pr-preview-lifecycle-${{ github.event.pull_request.number || github.event.client_payload.pr_number || (github.event_name == 'workflow_dispatch' && '1566') || 'scheduled-scan' }}
+  # The signal's PR number is resolved in a job. Its workflow lock must not
+  # reuse the per-PR job lock taken after resolution.
+  group: railway-pr-preview-lifecycle-${{ (github.event_name == 'workflow_run' && format('signal-{0}', github.run_id)) || github.event.client_payload.pr_number || (github.event_name == 'workflow_dispatch' && '1566') || 'scheduled-scan' }}
   cancel-in-progress: false
 
 jobs:
@@ -219,27 +213,56 @@ jobs:
           retention-days: 10
 
   run-event-preview-lifecycle:
-    name: Converge event preview lifecycle
-    if: >-
-      github.repository == 'pbjustin/Arcanos'
-      && (
-        github.event_name == 'repository_dispatch'
-        || (
-          github.event_name == 'pull_request_target'
-          && github.event.pull_request.base.repo.full_name == github.repository
-          && github.event.pull_request.head.repo.full_name == github.repository
-        )
-      )
+    name: Converge dispatched preview lifecycle
+    if: github.repository == 'pbjustin/Arcanos' && github.event_name == 'repository_dispatch'
     permissions:
       contents: read
       pull-requests: read
       statuses: write
     uses: ./.github/workflows/railway-pr-preview-run.yml
     with:
-      pr_number: ${{ github.event.pull_request.number || github.event.client_payload.pr_number }}
-      event_action: ${{ github.event_name == 'repository_dispatch' && 'manual' || github.event.action }}
-      event_label_name: ${{ github.event.label.name || '' }}
-      event_head_sha: ${{ github.event.pull_request.head.sha || '' }}
+      pr_number: ${{ github.event.client_payload.pr_number }}
+      event_action: manual
+      event_label_name: ''
+      event_head_sha: ''
+    secrets:
+      RAILWAY_PR_PREVIEW_LIFECYCLE_API_TOKEN: ${{ secrets.RAILWAY_PR_PREVIEW_LIFECYCLE_API_TOKEN }}
+
+  resolve-preview-target:
+    name: Resolve preview PR from GitHub metadata
+    if: >-
+      github.repository == 'pbjustin/Arcanos'
+      && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-automation-target.yml
+
+  run-signal-preview-lifecycle:
+    name: Converge signaled preview lifecycle
+    needs: resolve-preview-target
+    if: >-
+      needs.resolve-preview-target.result == 'success'
+      && needs.resolve-preview-target.outputs.pr_number != ''
+      && needs.resolve-preview-target.outputs.head_sha != ''
+      && (needs.resolve-preview-target.outputs.preview_action == 'synchronize'
+      || needs.resolve-preview-target.outputs.preview_action == 'manual')
+    concurrency:
+      group: railway-pr-preview-lifecycle-${{ needs.resolve-preview-target.outputs.pr_number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    uses: ./.github/workflows/railway-pr-preview-run.yml
+    with:
+      pr_number: ${{ fromJSON(needs.resolve-preview-target.outputs.pr_number || '0') }}
+      event_action: ${{ needs.resolve-preview-target.outputs.preview_action }}
+      event_label_name: ''
+      event_head_sha: ${{ needs.resolve-preview-target.outputs.head_sha }}
     secrets:
       RAILWAY_PR_PREVIEW_LIFECYCLE_API_TOKEN: ${{ secrets.RAILWAY_PR_PREVIEW_LIFECYCLE_API_TOKEN }}
 

@@ -191,7 +191,7 @@ describe('private Core MCP transport', () => {
       ['readCoreMemory', { sessionId }],
       ['writeCoreMemory', write],
       ['startCoreSession', { idempotencyKey: 'fixture-start' }],
-      ['inspectCoreDiagnostics', { area: 'queue' }],
+      ['inspectCoreDiagnostics', { area: 'learning' }],
       ['readCoreProductivity', { view: 'focus' }],
       ['coreAsk', { ...query, sessionId }],
     ] as const) {
@@ -215,6 +215,13 @@ describe('private Core MCP transport', () => {
     ['getCoreJobResult', { jobId, owner: 'injected' }, 'CORE_INPUT_INVALID'],
     ['writeCoreMemory', { ...write, confirmGate: true }, 'CORE_INPUT_INVALID'],
     ['inspectCoreDiagnostics', { area: 'queue', filters: { includePayload: true } }, 'CORE_INPUT_INVALID'],
+    ['inspectCoreDiagnostics', { area: 'learning', sql: 'SELECT * FROM private_table' }, 'CORE_INPUT_INVALID'],
+    ['inspectCoreDiagnostics', { area: 'learning', command: 'ls' }, 'CORE_INPUT_INVALID'],
+    ['inspectCoreDiagnostics', { area: 'learning', includeRecords: true }, 'CORE_INPUT_INVALID'],
+    ['inspectCoreDiagnostics', { area: 'learning', submit: true }, 'CORE_INPUT_INVALID'],
+    ['inspectCoreDiagnostics', { area: 'training-submit' }, 'CORE_INPUT_INVALID'],
+    ['submitCoreTraining', {}, 'CORE_TOOL_UNAVAILABLE'],
+    ['assignCoreTrainedModel', {}, 'CORE_TOOL_UNAVAILABLE'],
     ['readCoreProductivity', { view: 'summary', workspaceId: 'somewhere' }, 'CORE_INPUT_INVALID'],
     ['execute_action_plan', {}, 'CORE_TOOL_UNAVAILABLE'],
     ['constructor', {}, 'CORE_TOOL_UNAVAILABLE'],
@@ -222,6 +229,48 @@ describe('private Core MCP transport', () => {
     const result = (await post(await token()).send(call(name, input)).expect(200)).body.result;
     expect(result).toEqual({ isError: true, content: [{ type: 'text', text: code }] });
     expect(execute).not.toHaveBeenCalled();
+    expect(admit).not.toHaveBeenCalled();
+  });
+
+  it('rejects anonymous and non-owner learning inspection before execution', async () => {
+    const diagnostic = call('inspectCoreDiagnostics', { area: 'learning' });
+    await post().send(diagnostic).expect(401, { error: 'CORE_AUTHORIZATION_REQUIRED' });
+    await post(await token({ sub: 'different-owner' })).send(diagnostic)
+      .expect(401, { error: 'CORE_AUTHORIZATION_REQUIRED' });
+    expect(execute).not.toHaveBeenCalled();
+    expect(admit).not.toHaveBeenCalled();
+  });
+
+  it('rejects private keys from learning diagnostic output at the MCP boundary', async () => {
+    const bearer = await token({ scope: `${CORE_QUERY_SCOPE} ${CORE_DIAGNOSTICS_SCOPE}` });
+    const output = {
+      ok: true, area: 'learning', learning: {
+        reinforcement: { source: 'current_process', mode: 'off', retainedContexts: 0, retainedAudits: 0,
+          judgedAttempts: 0, persistedJudgments: { status: 'available', count: 2, payload: 'fixture-secret-dataset' } },
+        datasets: { harvestedReferences: { status: 'unavailable', reason: 'memory_index_not_loaded' },
+          trainingCandidates: { status: 'available', count: 0 }, approvedTrainingExamples: { status: 'available', count: 0 } },
+        inference: { privateCoreDatasetContext: 'disabled', sessionScopedReferenceRetrieval: 'supported',
+          observedDatasetInfluence: { status: 'unavailable', reason: 'no_execution_evidence' } },
+        adaptiveUpdates: { behavioralProfile: 'disabled',
+          feedbackDrivenPolicyUpdates: { status: 'unavailable', reason: 'no_adaptive_update_evidence' } },
+        fineTuning: { localDatasetPreparation: 'supported', backendAutomaticSubmission: 'unsupported',
+          submission: { status: 'unavailable', reason: 'no_training_job_registry' },
+          completion: { status: 'unavailable', reason: 'no_training_job_registry' } },
+        trainedModelAssignments: { source: 'current_process_configuration', processKind: 'web',
+          final: 'fine_tuned', finalEscalation: 'unavailable',
+          observedExecution: { status: 'unavailable', reason: 'no_execution_evidence' } },
+      },
+    } as const;
+    const { payload: _privatePayload, ...judgments } = output.learning.reinforcement.persistedJudgments;
+    const projected = { ...output, learning: { ...output.learning,
+      reinforcement: { ...output.learning.reinforcement, persistedJudgments: judgments } } };
+    execute.mockResolvedValueOnce(projected).mockResolvedValueOnce(output);
+    const diagnostic = call('inspectCoreDiagnostics', { area: 'learning' });
+    const valid = await post(bearer).send(diagnostic).expect(200);
+    expect(valid.body.result.structuredContent).toEqual(projected);
+    const invalid = await post(bearer).send(diagnostic).expect(200);
+    expect(invalid.body.result).toEqual({ isError: true, content: [{ type: 'text', text: 'CORE_OUTPUT_INVALID' }] });
+    expect(invalid.text).not.toContain('fixture-secret-dataset');
     expect(admit).not.toHaveBeenCalled();
   });
 

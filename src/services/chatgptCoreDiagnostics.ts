@@ -1,8 +1,8 @@
 import { getJobQueueSummary, type JobQueueSummary } from '@core/db/repositories/jobRepository.js';
+import type { CoreDiagnosticArea } from '@shared/chatgpt/coreMcpContract.js';
+import { inspectChatGptCoreLearning } from '@services/chatgptCoreLearning.js';
 import { runtimeDiagnosticsService } from '@services/runtimeDiagnosticsService.js';
 import { getWorkerAutonomyHealthReport } from '@services/workerAutonomyService.js';
-
-export type CoreDiagnosticArea = 'runtime' | 'workers' | 'queue' | 'overview';
 
 function projectQueue(summary: JobQueueSummary | null) {
   if (!summary) return { status: 'unavailable' } as const;
@@ -23,8 +23,9 @@ function readRuntime() {
   return { status, uptimeSeconds: uptime };
 }
 
-/** Project aggregate operational health at the private Core MCP boundary. */
+/** Project the requested operational or learning observations at the private Core MCP boundary. */
 export async function inspectChatGptCoreDiagnostics(area: CoreDiagnosticArea) {
+  if (area === 'learning') return { area, learning: await inspectChatGptCoreLearning() };
   if (area === 'runtime') return { area, runtime: readRuntime() };
   if (area === 'queue') return { area, queue: projectQueue(await getJobQueueSummary()) };
 

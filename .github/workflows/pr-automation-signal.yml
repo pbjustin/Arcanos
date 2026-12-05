@@ -1,0 +1,43 @@
+name: Pull Request Automation Signal
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - synchronize
+      - labeled
+      - unlabeled
+      - converted_to_draft
+      - edited
+      - closed
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions: {}
+
+# Consumers use GitHub's run metadata as a wakeup and authorize from current PR state.
+jobs:
+  signal:
+    name: Signal pull request automation
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Pull request automation wakeup'
+
+  preview-teardown:
+    name: Signal Railway preview teardown
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (
+        github.event.action == 'closed'
+        || github.event.action == 'converted_to_draft'
+        || (github.event.action == 'edited' && github.event.pull_request.base.ref != 'main')
+        || (github.event.action == 'unlabeled' && github.event.label.name == 'railway-preview')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Railway preview teardown wakeup'

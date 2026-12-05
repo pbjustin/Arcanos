@@ -1,77 +1,116 @@
 name: Require Human Approval (Self-Improve)
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
-  pull_request_review:
-    types: [submitted, edited, dismissed]
+  workflow_run:
+    workflows: [Pull Request Automation Signal]
+    types: [completed]
 
-permissions:
-  pull-requests: read
-
-concurrency:
-  group: require-approval-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+permissions: {}
 
 jobs:
+  resolve-target:
+    permissions:
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-automation-target.yml
+
   require-approval:
+    needs: resolve-target
+    if: needs.resolve-target.outputs.pr_number != '' && needs.resolve-target.outputs.head_sha != ''
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      statuses: write
+    concurrency:
+      group: require-approval-${{ needs.resolve-target.outputs.pr_number }}
+      cancel-in-progress: false
     steps:
       - name: Check required approvals
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ needs.resolve-target.outputs.head_sha }}
         with:
           script: |
-            const pr = (await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number
-            })).data;
+            const { owner, repo } = context.repo;
+            const pullNumber = Number(process.env.PR_NUMBER);
+            const expectedHead = process.env.EXPECTED_HEAD_SHA ?? '';
+            if (!Number.isSafeInteger(pullNumber) || pullNumber < 1 || !/^[a-f0-9]{40}$/.test(expectedHead)) {
+              throw new Error('Invalid trusted approval target.');
+            }
 
-            const labels = (pr.labels || []).map(l => (typeof l === 'string' ? l : l.name));
-            const needsApproval = labels.includes('requires-human-approval') || labels.some(l => /^autonomy-(2|3)$/.test(l));
-
-            core.info(`PR labels: ${labels.join(', ')}`);
-            core.info(`needsApproval: ${needsApproval}`);
-
-            if (!needsApproval) {
-              core.info('No label-based approval required; branch protection remains independent.');
+            const target = { owner, repo, pull_number: pullNumber };
+            const readPr = async () => (await github.rest.pulls.get(target)).data;
+            const isCurrent = pr => pr.number === pullNumber && pr.state === 'open' && pr.head.sha === expectedHead;
+            const needsApproval = pr => (pr.labels || []).some(label => {
+              const name = typeof label === 'string' ? label : label.name;
+              return name === 'requires-human-approval' || /^autonomy-(2|3)$/.test(name);
+            });
+            const pr = await readPr();
+            if (!isCurrent(pr)) {
+              core.info('Approval target changed or closed. No status published.');
               return;
             }
 
-            const reviews = await github.paginate(github.rest.pulls.listReviews, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: pr.number,
-              per_page: 100
-            });
-
-            // Comments do not revoke a submitted approval. Decisive reviews do.
-            const latestByUser = new Map();
-            for (const review of reviews) {
-              if (review.user?.type !== 'User' || review.user.login === pr.user.login) continue;
-              if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) {
-                latestByUser.set(review.user.login, review);
+            const needsHumanReview = needsApproval(pr);
+            async function currentApprovalCandidates() {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { ...target, per_page: 100 });
+              // Comments do not revoke an approval. Later decisive reviews do.
+              const latestByUser = new Map();
+              for (const review of reviews) {
+                if (review.user?.type !== 'User' || review.user.login === pr.user.login) continue;
+                if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) {
+                  latestByUser.set(review.user.login, review);
+                }
               }
+              return [...latestByUser.values()]
+                .filter(review => review.state === 'APPROVED' && review.commit_id === expectedHead)
+                .map(review => review.user.login)
+                .sort();
             }
 
-            const approvers = [];
-            for (const [login, review] of latestByUser.entries()) {
-              if (review.state !== 'APPROVED' || review.commit_id !== pr.head.sha) continue;
+            let state = 'success';
+            let description = 'No label-based approval required.';
+            let evaluationError;
+            if (needsHumanReview) {
               try {
-                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  username: login
-                });
-                if (['write', 'maintain', 'admin'].includes(data.permission)) approvers.push(login);
+                const candidates = await currentApprovalCandidates();
+                let approved = false;
+                for (const username of candidates) {
+                  try {
+                    const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username });
+                    if (['write', 'maintain', 'admin'].includes(data.permission)) approved = true;
+                  } catch (error) {
+                    if (error.status !== 404) throw error;
+                  }
+                }
+                const freshCandidates = await currentApprovalCandidates();
+                if (JSON.stringify(candidates) !== JSON.stringify(freshCandidates)) {
+                  core.info('Approval candidates changed. No status published.');
+                  return;
+                }
+                state = approved ? 'success' : 'failure';
+                description = approved ? 'Independent human approval verified.' : 'Current-head independent human approval required.';
               } catch (error) {
-                // Non-collaborators are ineligible; other API failures remain fatal.
-                if (error.status !== 404) throw error;
+                evaluationError = error;
+                state = 'error';
+                description = 'Unable to verify independent human approval.';
               }
             }
 
-            core.info(`Approvers (excluding author): ${approvers.join(', ')}`);
+            const current = await readPr();
+            if (!isCurrent(current) || needsApproval(current) !== needsHumanReview || current.user.login !== pr.user.login) {
+              core.info('Approval policy input changed. No status published.');
+              if (evaluationError) throw evaluationError;
+              return;
+            }
 
-            if (approvers.length < 1) {
+            await github.rest.repos.createCommitStatus({
+              owner, repo, sha: expectedHead, state, description,
+              context: `Require Human Approval / PR #${pullNumber}`,
+              target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`
+            });
+            if (evaluationError) throw evaluationError;
+            if (state === 'failure') {
               core.setFailed('This labeled PR requires an independent human approval of the current head from a reviewer with write access.');
             }

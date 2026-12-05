@@ -10,29 +10,46 @@ const review = (state = 'APPROVED', overrides = {}) => ({
   state, commit_id: head, user: { login: 'reviewer', type: 'User' }, ...overrides
 });
 
-async function evaluate(reviews, { labels = ['autonomy-2'], permission = 'write', permissionErrors = {} } = {}) {
+async function evaluate(reviews, {
+  labels = ['autonomy-2'],
+  permission = 'write',
+  permissionErrors = {},
+  freshReviews = reviews,
+  initialPr = {},
+  currentPr = {},
+  pullNumber = 42,
+  createStatus = jest.fn(async () => undefined),
+} = {}) {
   const failed = jest.fn();
-  const paginate = jest.fn(async () => reviews);
+  const paginate = jest.fn(async () => freshReviews).mockResolvedValueOnce(reviews);
   const getPermission = jest.fn(async ({ username }) => {
     if (Object.hasOwn(permissionErrors, username)) {
       throw Object.assign(new Error('Permission lookup failed'), { status: permissionErrors[username] });
     }
     return { data: { permission } };
   });
-  const getPr = jest.fn(async () => ({ data: {
-    number: 42, labels: labels.map(name => ({ name })),
+  const pr = {
+    number: pullNumber, state: 'open', labels: labels.map(name => ({ name })),
     user: { login: 'author' }, head: { sha: head }
-  } }));
+  };
+  const getPr = jest.fn(async () => ({ data: { ...pr, ...currentPr } }))
+    .mockResolvedValueOnce({ data: { ...pr, ...initialPr } });
   await vm.runInNewContext(`(async () => { ${script} })()`, {
-    context: { payload: { pull_request: { number: 42 } }, repo: { owner: 'owner', repo: 'repo' } },
+    process: { env: { PR_NUMBER: String(pullNumber), EXPECTED_HEAD_SHA: head } },
+    context: {
+      repo: { owner: 'owner', repo: 'repo' }, runId: 1001, serverUrl: 'https://github.example.test',
+      payload: { workflow_run: { head_sha: 'b'.repeat(40), pull_requests: [{ number: 99 }] } },
+    },
     core: { info: jest.fn(), setFailed: failed },
     github: {
       paginate,
-      rest: { pulls: { get: getPr, listReviews: jest.fn() },
-        repos: { getCollaboratorPermissionLevel: getPermission } }
-    }
+      rest: {
+        pulls: { get: getPr, listReviews: jest.fn() },
+        repos: { getCollaboratorPermissionLevel: getPermission, createCommitStatus: createStatus },
+      },
+    },
   });
-  return { failed, paginate, getPermission, getPr };
+  return { failed, paginate, getPermission, getPr, createStatus };
 }
 
 describe('label-based independent human approval', () => {
@@ -72,15 +89,17 @@ describe('label-based independent human approval', () => {
   });
 
   it.each([403, 429, 500])('keeps permission lookup error %s fatal even after a valid approval', async status => {
-    const outsider = review('APPROVED', { user: { login: 'outsider', type: 'User' } });
-    await expect(evaluate([review(), outsider], { permissionErrors: { outsider: status } }))
+    const outsider = review('APPROVED', { user: { login: 'z-outsider', type: 'User' } });
+    const createStatus = jest.fn();
+    await expect(evaluate([review(), outsider], { permissionErrors: { 'z-outsider': status }, createStatus }))
       .rejects.toMatchObject({ status });
+    expect(createStatus).toHaveBeenCalledWith(expect.objectContaining({ sha: head, state: 'error' }));
   });
 
   it('paginates all reviews and fetches current labels/head rather than using event snapshots', async () => {
     const result = await evaluate([...Array(100).fill(review('COMMENTED')), review()]);
     expect(result.failed).not.toHaveBeenCalled();
-    expect(result.paginate).toHaveBeenCalledTimes(1);
+    expect(result.paginate).toHaveBeenCalledTimes(2);
     expect(result.getPr).toHaveBeenCalledWith({ owner: 'owner', repo: 'repo', pull_number: 42 });
   });
 
@@ -88,13 +107,75 @@ describe('label-based independent human approval', () => {
     const result = await evaluate([], { labels: [] });
     expect(result.failed).not.toHaveBeenCalled();
     expect(result.paginate).not.toHaveBeenCalled();
+    expect(result.createStatus).toHaveBeenCalledWith(expect.objectContaining({
+      sha: head, state: 'success', description: 'No label-based approval required.',
+    }));
   });
 
-  it('runs only trusted inline policy with read-only permissions and a pinned action', () => {
-    expect(approval.permissions).toEqual({ 'pull-requests': 'read' });
-    expect(approval.jobs['require-approval'].steps).toHaveLength(1);
-    expect(approval.jobs['require-approval'].steps[0].uses).toMatch(/^actions\/github-script@[a-f0-9]{40}$/u);
-    expect(approval.concurrency['cancel-in-progress']).toBe(true);
+  it.each(['requires-human-approval', 'autonomy-2', 'autonomy-3'])(
+    'checks the current fork head when the %s label is present',
+    async label => {
+      const fork = { head: { sha: head, repo: { id: 200, fork: true } } };
+      const options = { labels: [label], initialPr: fork, currentPr: fork };
+      const stale = await evaluate([review('APPROVED', { commit_id: 'b'.repeat(40) })], options);
+      expect(stale.failed).toHaveBeenCalledTimes(1);
+      expect(stale.createStatus).toHaveBeenCalledWith(expect.objectContaining({ sha: head, state: 'failure' }));
+
+      const current = await evaluate([review()], options);
+      expect(current.failed).not.toHaveBeenCalled();
+      expect(current.createStatus).toHaveBeenCalledWith(expect.objectContaining({
+        sha: head, state: 'success', context: 'Require Human Approval / PR #42',
+        target_url: 'https://github.example.test/owner/repo/actions/runs/1001',
+      }));
+    }
+  );
+
+  it.each([
+    ['head changed', { head: { sha: 'b'.repeat(40) } }],
+    ['PR closed', { state: 'closed' }],
+    ['approval label removed', { labels: [] }],
+    ['PR author changed', { user: { login: 'different-author' } }],
+  ])('withholds the status if %s during evaluation', async (_scenario, currentPr) => {
+    const result = await evaluate([review()], { currentPr });
+    expect(result.createStatus).not.toHaveBeenCalled();
+  });
+
+  it('withholds the status if a current-head approval is revoked during evaluation', async () => {
+    const result = await evaluate([review()], { freshReviews: [review(), review('DISMISSED')] });
+    expect(result.createStatus).not.toHaveBeenCalled();
+  });
+
+  it('rechecks mutable labels on repeat signals and keeps same-head PR contexts independent', async () => {
+    const approved = await evaluate([review()]);
+    const revoked = await evaluate([review(), review('CHANGES_REQUESTED')]);
+    const independent = await evaluate([], { pullNumber: 43, labels: [] });
+    expect(approved.createStatus).toHaveBeenCalledWith(expect.objectContaining({
+      sha: head, state: 'success', context: 'Require Human Approval / PR #42',
+    }));
+    expect(revoked.createStatus).toHaveBeenCalledWith(expect.objectContaining({
+      sha: head, state: 'failure', context: 'Require Human Approval / PR #42',
+    }));
+    expect(independent.createStatus).toHaveBeenCalledWith(expect.objectContaining({
+      sha: head, state: 'success', context: 'Require Human Approval / PR #43',
+    }));
+  });
+
+  it('runs the pinned inline policy from the trusted signal with only target and status permissions', () => {
+    expect(approval.on).toEqual({
+      workflow_run: { workflows: ['Pull Request Automation Signal'], types: ['completed'] },
+    });
+    expect(approval.permissions).toEqual({});
+    expect(approval.jobs['resolve-target'].uses).toBe('./.github/workflows/pr-automation-target.yml');
+    const publisher = approval.jobs['require-approval'];
+    expect(publisher.permissions).toEqual({ 'pull-requests': 'read', statuses: 'write' });
+    expect(publisher.steps).toHaveLength(1);
+    expect(publisher.steps[0].uses).toMatch(/^actions\/github-script@[a-f0-9]{40}$/u);
+    expect(Object.keys(publisher.steps[0].with)).toEqual(['script']);
+    expect(publisher.concurrency).toEqual({
+      group: 'require-approval-${{ needs.resolve-target.outputs.pr_number }}',
+      'cancel-in-progress': false,
+    });
+    expect(JSON.stringify(approval)).not.toMatch(/secrets\./u);
   });
 });
 

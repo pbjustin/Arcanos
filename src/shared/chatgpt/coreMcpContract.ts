@@ -53,7 +53,7 @@ const tools = {
   },
   inspectCoreDiagnostics: {
     title: 'Inspect Core diagnostics',
-    description: 'Read bounded status and aggregate counters for the Core runtime, workers and queue. Diagnostic details depend on the selected area and current backend availability.',
+    description: 'Read bounded backend observations for the Core runtime, workers, queue or learning and training status. Use learning for current reinforcement, datasets and training evidence. Results describe which evidence is unavailable.',
     scope: CORE_DIAGNOSTICS_SCOPE,
     readOnly: true,
     openWorld: false,

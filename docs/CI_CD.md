@@ -148,8 +148,10 @@ Python CLI/offline checks and the receipt/publishing fixtures, and also verifies
 an exact Node 24.18.1/npm 11.16.0 locked installation, type-check and full build.
 Focused canonical Jest selections cover YAML security and real consumers,
 workflow authorization/deployment holds, artifact junction rejection, and both
-PowerShell projector stop/ack cases that skip on Linux. Normal selections use
-two workers; four mocked Gaming suites run as an explicitly serial diagnostic.
+PowerShell projector stop/ack cases that skip on Linux. The native PowerShell
+and junction selection runs in band with PowerShell telemetry and update checks
+disabled. The four mocked Gaming suites also run in band. The YAML and workflow
+selections use two workers.
 An owned temporary fixture records file-URL/ESM import, junction traversal and
 Windows read-only attribute behavior, then verifies cleanup without requiring
 administrator access. Installed consumer receipts require YAML 4.3.2/3.15.2.
@@ -160,7 +162,7 @@ toolchain, or a tested commit or tree that differs from the exact PR source.
 It verifies source identity and tracked cleanliness before and after commands
 and when assembling the final report. Required selections must contain every
 expected suite, consistent counts and only passing cases; the YAML selection
-requires all 121 security and consumer cases with no skips.
+requires all 125 security and consumer cases with no skips.
 The Windows job explicitly checks out the PR head (or the event SHA for pushes),
 so advancing main does not invalidate this receipt. Other CI jobs retain their
 existing synthetic-merge checkout behavior.
@@ -911,13 +913,19 @@ workflow replaces reliance on Railway's GitHub PR lifecycle for explicitly
 opted-in previews. Only same-repository, `main`-targeted PRs carrying the exact
 `railway-preview` label are eligible; drafts wait for `ready_for_review`, and
 label removal, conversion to draft, retargeting away from `main`, or close
-requests teardown. This opt-in is
-also the scope boundary that keeps unrelated Gaming and GPT-OSS work out of the
-controller. A fixed `repository_dispatch` recovery event always executes the
-default-branch controller, and a six-hour scheduled sweep discovers only open
-opt-in PRs plus environments carrying the controller-reserved name prefix. Every
-wakeup converges current GitHub state, so replaced or stale event runs do not
-replay obsolete lifecycle intent.
+requests teardown. This opt-in keeps unrelated Gaming and GPT-OSS work out of
+the controller. The **Pull Request Automation Signal** workflow records PR
+activity without checking out code or receiving Railway credentials. Its
+completion wakes the preview workflow on `main`. A read-only resolver uses
+GitHub workflow metadata and a fresh PR read to select an eligible preview or
+a teardown request. The preview controller rechecks current state before any
+mutation. Signal runs share the per-PR lock used by the other preview paths.
+
+The six-hour scheduled sweep covers missed wakeups, including merge-conflicted
+PRs and merged PRs with incomplete event metadata. It discovers open opt-in PRs
+plus environments carrying the controller-reserved name prefix. Forked PRs
+remain ineligible. The fixed `repository_dispatch` recovery event runs the same
+default-branch controller on demand.
 
 For an on-demand recovery, send the fixed event type with a JSON-number payload,
 for example `gh api --method POST repos/pbjustin/Arcanos/dispatches -f
@@ -925,7 +933,7 @@ event_type=railway_pr_preview_reconcile -F client_payload[pr_number]=1435`.
 Quoted or non-canonical PR numbers fail input validation and cannot create a
 second concurrency identity.
 
-The `pull_request_target` lifecycle job checks out `github.workflow_sha`, uses
+The trusted lifecycle job checks out `github.workflow_sha`, uses
 immutable checkout/setup actions, and receives the dedicated
 `RAILWAY_PR_PREVIEW_LIFECYCLE_API_TOKEN` only in the controller step. It rejects
 account-wide tokens, requires the pinned workspace and project to be visible,
@@ -933,8 +941,8 @@ and constrains every operation to fixed project resources. The credential is
 workspace-scoped at Railway, so it must still be treated as workspace authority.
 PR-head code is neither installed nor executed with that credential. Store the
 token as a secret on the `railway-pr-preview-lifecycle` GitHub Environment, and
-restrict that environment to the protected `main` branch; both the event and
-scheduled paths call the same trusted reusable three-job workflow.
+restrict that environment to the protected `main` branch for standard previews.
+Signal, dispatch and scheduled paths call the same trusted reusable workflow.
 The controller verifies the credential-empty two-role base and complete project
 visibility, creates an exact ephemeral `pr-676861-<N>` child with initial
 deploys and staged/background apply disabled, removes cloned triggers to a
@@ -953,9 +961,8 @@ weaken its own verdict. A PR that adds a selector must therefore run its
 exact-head verifier separately against the lifecycle-created hosts; until the
 change reaches the default branch, the trusted verifier may have the preceding
 request count. A final trusted, no-Railway-authority job revalidates that head and
-publishes `Railway PR Preview E2E` as an informational commit
-status, because an ordinary `pull_request_target` job result belongs to the
-trusted workflow SHA rather than the PR head. The workflow writes `pending`
+publishes `Railway PR Preview E2E` as an informational status on the PR head.
+The `workflow_run` job itself runs on the trusted default-branch SHA. The workflow writes `pending`
 before reconciliation and a terminal result afterward. Do not make this
 label-opt-in status globally required: unrelated unlabeled PRs are intentionally
 not preview-gated. Creating the `railway-preview` label and provisioning the

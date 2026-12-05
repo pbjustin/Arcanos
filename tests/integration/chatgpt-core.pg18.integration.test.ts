@@ -77,7 +77,7 @@ afterAll(async () => {
   await admin?.end();
 });
 
-withDatabase('enforces ownership, exact confirmation and session-isolated continuity through real PostgreSQL', async () => {
+withDatabase('serves learning aggregates and enforces ownership, confirmation and continuity through PostgreSQL', async () => {
   const issuer = 'https://core-issuer.example.test/';
   const resource = `https://arcanos.example.test${CORE_MCP_PATH}`;
   const oauthClientId = 'core-fixture-client';
@@ -105,6 +105,32 @@ withDatabase('enforces ownership, exact confirmation and session-isolated contin
 
   const core = await makeClient('fixture-owner');
   const other = await makeClient('fixture-other-owner');
+  const unavailable = { status: 'unavailable', reason: 'storage_unavailable' };
+  expect(await core('inspectCoreDiagnostics', { area: 'learning' })).toMatchObject({
+    ok: true, area: 'learning', learning: {
+      reinforcement: { persistedJudgments: unavailable },
+      datasets: { trainingCandidates: unavailable, approvedTrainingExamples: unavailable },
+    },
+  });
+  const privateData = 'fixture-private-learning-content';
+  await admin!.query(`CREATE TABLE self_reflections (category text, content text);
+    CREATE TABLE gptoss_training_candidates (raw_input_summary text);
+    CREATE TABLE gptoss_approved_training_examples (messages jsonb)`);
+  await admin!.query(`INSERT INTO self_reflections (category, content)
+    VALUES ('judged-response', $1), ('judged-response', $1), ('other-reflection', $1)`, [privateData]);
+  await admin!.query('INSERT INTO gptoss_training_candidates (raw_input_summary) VALUES ($1)', [privateData]);
+
+  const learning = await core('inspectCoreDiagnostics', { area: 'learning' });
+  expect(learning).toMatchObject({
+    ok: true, area: 'learning', learning: {
+      reinforcement: { persistedJudgments: { status: 'available', count: 2 } },
+      datasets: { trainingCandidates: { status: 'available', count: 1 }, approvedTrainingExamples: { status: 'available', count: 0 } },
+      fineTuning: { completion: { status: 'unavailable', reason: 'no_training_job_registry' } },
+    },
+  });
+  expect(JSON.stringify(learning)).not.toContain(privateData);
+  expect(model).not.toHaveBeenCalled();
+
   const { sessionId } = await core('startCoreSession', { idempotencyKey: 'core-fixture-session' });
   expect(sessionId).toMatch(/^[a-f0-9]{64}$/);
   expect(await other('readCoreMemory', { sessionId })).toMatchObject({ ok: false, error: { code: 'CORE_SESSION_NOT_FOUND' } });
