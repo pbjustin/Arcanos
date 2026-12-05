@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
 import { isLiveValidationCoreDiagnosticProfile, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE,
-  liveValidationCoreCaseBounds, liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
+  liveValidationCoreCaseBounds, liveValidationCoreCaseIds, matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX,
   LIVE_VALIDATION_RESPONSES_URL, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
 
@@ -267,10 +267,12 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       } else {
         requireProvider(body && typeof body === 'object', 'LIVE_VALIDATION_PROVIDER_FAILED');
         try { actualModel = responseModelIdentity ? responseModelIdentity(body, request.model)
-          : body.model === request.model ? body.model : undefined; }
+          : replacement || body.model === request.model ? body.model : undefined; }
         catch { throw new LiveValidationProviderError('LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH'); }
         requireProvider(typeof actualModel === 'string' && MODEL.test(actualModel) && typeof body.model === 'string'
-          && actualModel === body.model.trim(), 'LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH');
+          && actualModel === body.model.trim()
+          && (!replacement || matchesLiveValidationCoreProviderModel(request.model, actualModel, target.profile)),
+        'LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH');
         requireProvider(body.usage && integer(body.usage.input_tokens) && integer(body.usage.output_tokens)
           && integer(body.usage.total_tokens) && body.usage.total_tokens === body.usage.input_tokens + body.usage.output_tokens,
         'LIVE_VALIDATION_USAGE_INVALID');

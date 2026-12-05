@@ -57,7 +57,7 @@ interface CoreFixtureStageEvidence {
   length: number;
   containsOriginalRequest: boolean;
   criteriaChecks: ReturnType<typeof criteriaEvaluators['core-context-diagnostic']> | null;
-  clear?: { overall: number; escalated: boolean };
+  clear?: { overall: number; escalated: boolean } | (NonNullable<TrinityResult['clearAudit']> & { escalated: boolean });
   visibleText?: string;
 }
 
@@ -215,6 +215,7 @@ export function createLiveValidationCoreAdapter(
           runOptions: {
             answerMode, preserveOriginalRequestContext: true, disableMemoryAccess: true,
             disableOptionalSideEffects: true, redactAuditContent: true,
+            ...(replacementAuthority ? { requireValidCoreFixtureClearScores: true } : {}),
             ...(diagnosticEvidence || failureEvidence ? { observeCoreFixtureStage: observe } : {})
           }
         }));
@@ -244,9 +245,11 @@ export function createLiveValidationCoreAdapter(
       observation.criteriaChecks = criteriaEvaluators[expected.criteria](answer);
       observation.checks[expected.criteria] = Object.values(observation.criteriaChecks).every(Boolean);
       if (diagnosticEvidence && result.clearAudit) {
-        observe('clear-outcome', JSON.stringify(result.clearAudit), {
-          overall: result.clearAudit.overall, escalated: result.tierInfo?.escalated === true
-        });
+        const { clarity, leverage, efficiency, alignment, resilience, overall } = result.clearAudit;
+        const escalated = result.tierInfo?.escalated === true;
+        observe('clear-outcome', JSON.stringify(result.clearAudit), replacementAuthority
+          ? { clarity, leverage, efficiency, alignment, resilience, overall, escalated }
+          : { overall, escalated });
       }
       observe('evaluated', answer);
       const approvedEvidence = diagnosticEvidence && observation.checks.authorityModel

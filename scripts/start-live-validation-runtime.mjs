@@ -221,7 +221,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         const pairCompleted = diagnostic && (profilePassed || completedSemanticRejection);
         const diagnosticEvidence = pairCompleted && diagnosticWireStages
           ? projectLiveValidationCoreDiagnostic(moduleResult.diagnosticEvidence, profile, observation, diagnosticWireStages,
-            { checkOnly }) : null;
+            { checkOnly, requireClearDimensions: checkOnly }) : null;
         if ((diagnostic && moduleResult.privateAnswer !== undefined)
           || (!diagnostic && moduleResult.diagnosticEvidence !== undefined) || (pairCompleted && !diagnosticEvidence)) {
           admitted.provider.close();

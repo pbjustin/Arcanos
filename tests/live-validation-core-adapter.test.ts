@@ -316,6 +316,21 @@ describe('isolated Core replacement Authority evidence', () => {
     expect(JSON.stringify(outcome)).not.toMatch(/visibleText|privateAnswer|Aspen 5\/8|report does not specify/iu);
   });
 
+  it('requires strict CLEAR scores in the replacement fixture and projects all five dimensions', async () => {
+    const explained = pairedProfiles[1];
+    const clearAudit = { clarity: 4.5, leverage: 4, efficiency: 3.5, alignment: 4, resilience: 4, overall: 4 };
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async () => result({
+      activeModel: replacement, result: answer, clearAudit,
+      routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL']
+    }));
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel: replacement, replacementAuthority: true });
+    const outcome = await adapter.execute(explained.input, explained.expected, options);
+    expect(runCore.mock.calls[0]?.[0].runOptions?.requireValidCoreFixtureClearScores).toBe(true);
+    expect(outcome).toMatchObject({ accepted: true, diagnosticEvidence: { stages: {
+      'clear-outcome': { criteriaChecks: null, clear: { ...clearAudit, escalated: false } }
+    } } });
+  });
+
   it('rejects legacy mode, text capture, and unexpected provider identities at the replacement boundary', async () => {
     const runCore = jest.fn<LiveValidationCoreExecutor>(async () =>
       result({ activeModel: 'gpt-6.1-sol-unexpected', result: answer }));

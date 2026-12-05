@@ -66,6 +66,10 @@ test('replacement controller binds the approved exact-head operator-only selecti
     { code: 'LIVE_VALIDATION_CORE_FAILURE_CAPTURE_NOT_AUTHORIZED' });
 });
 
+function clearOutcome(score) {
+  return { clarity: score, leverage: score, efficiency: score, alignment: score, resilience: score, overall: score, escalated: false };
+}
+
 function projectedFixture(entry) {
   const criteria = entry.expected.criteria;
   const criteriaChecks = Object.fromEntries(liveValidationCoreCriteriaCheckNames(criteria).map(name => [name, true]));
@@ -77,7 +81,7 @@ function projectedFixture(entry) {
   const checkpoints = Object.fromEntries(stageNames.map(name => [
     name, { sha256: digest(name), length: name.length, containsOriginalRequest: name.endsWith('-input'),
       criteriaChecks: name.endsWith('-input') || name === 'clear-outcome' ? null : { ...criteriaChecks },
-      ...(name === 'clear-outcome' ? { clear: { overall: 4, escalated: false } } : {}) }
+      ...(name === 'clear-outcome' ? { clear: clearOutcome(4) } : {}) }
   ]));
   const providerStages = entry.expected.requiredModelStages.map(name => {
     const model = assignedModels[name];
@@ -149,11 +153,11 @@ test('replacement receipts cannot accept altered model identities or evaluated w
 
 test('replacement receipts distinguish evaluated criteria failure and low CLEAR from earlier content preservation', () => {
   const { response, options, checkpoints } = projectedFixture(suite.profiles[1]);
-  checkpoints['clear-outcome'].clear.overall = 3.39;
+  checkpoints['clear-outcome'].clear = clearOutcome(3.39);
   const lowClear = projectLiveValidationCoreCase(response, options);
   assert.equal(lowClear.diagnosticContextPassed, true);
   assert.equal(lowClear.replacementClearPassed, false);
-  checkpoints['clear-outcome'].clear.overall = 3.4;
+  checkpoints['clear-outcome'].clear = clearOutcome(3.4);
   assert.equal(projectLiveValidationCoreCase(response, options).replacementClearPassed, true);
   checkpoints['clear-outcome'].clear.escalated = true;
   assert.equal(projectLiveValidationCoreCase(response, options).replacementClearPassed, false);
@@ -167,4 +171,13 @@ test('replacement receipts distinguish evaluated criteria failure and low CLEAR 
   const failedEvaluation = projectLiveValidationCoreCase(response, options);
   assert.equal(failedEvaluation.diagnosticContextPassed, false);
   assert.equal(failedEvaluation.replacementClearPassed, true);
+});
+
+test('replacement acceptance rejects incomplete, invalid, and inconsistent CLEAR scores', () => {
+  const { response, options, checkpoints } = projectedFixture(suite.profiles[1]);
+  for (const clear of [{ overall: 5, escalated: false }, { ...clearOutcome(4), clarity: '4' },
+    { ...clearOutcome(4), efficiency: Infinity }, { ...clearOutcome(4), leverage: 6 }, { ...clearOutcome(1), overall: 5 }]) {
+    checkpoints['clear-outcome'].clear = clear;
+    assert.throws(() => projectLiveValidationCoreCase(response, options), { code: 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID' });
+  }
 });

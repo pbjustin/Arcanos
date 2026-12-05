@@ -828,7 +828,8 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
     && privateAnswer.length <= 64_000 && !publicEvidenceContainsSession(privateAnswer, secrets)
     : privateAnswer === undefined, 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID');
   const diagnosticEvidence = diagnostic
-    ? projectLiveValidationCoreDiagnostic(response.diagnosticEvidence, entry, observation, undefined, { checkOnly: replacement })
+    ? projectLiveValidationCoreDiagnostic(response.diagnosticEvidence, entry, observation, undefined,
+      { checkOnly: replacement, requireClearDimensions: replacement })
     : null;
   requireController(diagnostic ? diagnosticEvidence && !publicEvidenceContainsSession(diagnosticEvidence, secrets)
     : response.diagnosticEvidence === undefined, 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID');

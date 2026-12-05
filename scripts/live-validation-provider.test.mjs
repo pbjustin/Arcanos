@@ -78,6 +78,59 @@ test('replacement Authority rejects stage, context, and profile drift before res
   }
 });
 
+test('replacement model identity is checked before returning results or admitting later requests', async context => {
+  const target = { profile: LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, limits: LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
+    models: LIVE_VALIDATION_CORE_REPLACEMENT_MODELS };
+  const instructions = 'ARCANOS Behavioral Profile arcanos-behavior/v1\nSynthetic policy fixture.';
+  const prompt = 'Evaluate the exact synthetic report.';
+  const luna = { model: 'gpt-6-luna', input: prompt, reasoning: { effort: 'none' } };
+  const sol = { model: 'gpt-6.1-sol', input: prompt, instructions, reasoning: { effort: 'low' },
+    metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' } };
+  const requests = [luna,
+    { ...sol, text: { format: { type: 'json_schema', strict: true, name: 'trinity_structured_reasoning',
+      schema: { type: 'object', properties: {}, required: [], additionalProperties: false } } } },
+    { ...luna, instructions: 'Evaluate the following Reasoning Ledger based on the CLEAR principles.' }, sol];
+  const actualModels = ['gpt-6-luna-2026-10-01', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol-2026-10-01'];
+  for (const rejectedModel of ['gpt-6-luna-preview', 'gpt-6-luna-2026-02-30', null]) {
+    let dispatched = 0;
+    const { provider } = fixture(context, { target, replacementProfileInstructions: instructions,
+      observation: () => ({ moduleId: 'core', stage: 'generation' }),
+      // The ordinary runtime identity callback can accept a wider helper family.
+      responseModelIdentity: response => response.model,
+      fetchImplementation: async () => {
+        const index = dispatched++;
+        const model = index === 0 ? sol.model : index === 1 && rejectedModel ? rejectedModel : actualModels[index - 1];
+        return Response.json({ ...responseBody, model });
+      } });
+    provider.beginWorkflow(LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[0], prompt);
+    await invoke(provider, sol);
+    provider.endWorkflow();
+    const before = provider.snapshot();
+    provider.beginWorkflow(LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[1], prompt);
+    if (rejectedModel) {
+      await assert.rejects(invoke(provider, requests[0]), code('LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH'));
+      const failed = provider.snapshot();
+      assert.equal(failed.usage.requests, 2);
+      assert.equal(failed.usage.observedSpendMicroUsd, before.usage.observedSpendMicroUsd);
+      assert.ok(failed.usage.reservedSpendMicroUsd > before.usage.reservedSpendMicroUsd);
+      assert.equal(failed.counts.pendingRequests, 1);
+      assert.equal(failed.stages.at(-1).outcome, 'failed');
+      await assert.rejects(invoke(provider, requests[1]), code('LIVE_VALIDATION_RUN_CLOSED'));
+      assert.equal(dispatched, 2);
+      assert.equal(provider.snapshot().usage.reservedSpendMicroUsd, failed.usage.reservedSpendMicroUsd);
+      continue;
+    }
+    for (const [index, request] of requests.entries()) {
+      const response = await invoke(provider, request);
+      assert.equal((await response.json()).model, actualModels[index]);
+    }
+    provider.endWorkflow();
+    assert.equal(dispatched, 5);
+    assert.equal(provider.snapshot().closed, false);
+    assert.equal(provider.snapshot().counts.pendingRequests, 0);
+  }
+});
+
 test('presentation profile completes generation and denies audit requests before reserving spend', async context => {
   const success = fixture(context, { generationOnly: true });
   success.provider.beginWorkflow('gaming-guide-positive');

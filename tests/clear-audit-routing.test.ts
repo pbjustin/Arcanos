@@ -67,6 +67,28 @@ describe('scoped general CLEAR audit model routing', () => {
     expect(createGPT5Reasoning).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['overall only', '{"overall":5}'],
+    ['nonnumeric dimension', JSON.stringify({ ...scores, clarity: '4' })],
+    ['nonfinite dimension', '{"clarity":1e999,"leverage":4,"efficiency":4,"alignment":4,"resilience":4,"overall":4}'],
+    ['out-of-range dimension', JSON.stringify({ ...scores, leverage: 6 })],
+    ['inflated aggregate', JSON.stringify({ clarity: 1, leverage: 1, efficiency: 1, alignment: 1, resilience: 1, overall: 5 })]
+  ])('rejects %s before normalizing isolated replacement CLEAR evidence', async (_name, content) => {
+    createGPT5Reasoning.mockResolvedValue({ content });
+    await expect(runClearAudit({} as never, ledger, undefined, undefined, 'routine', true, true))
+      .rejects.toThrow('Valid CLEAR audit score evidence is unavailable.');
+    expect(createGPT5Reasoning).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts the raw arithmetic mean for replacement fixtures while preserving legacy score normalization', async () => {
+    const valid = { ...scores, clarity: 4.1, resilience: 4.2, overall: 4.06 };
+    createGPT5Reasoning.mockResolvedValueOnce({ content: JSON.stringify(valid) })
+      .mockResolvedValueOnce({ content: '{"clarity":"4","overall":5}' });
+    await expect(runClearAudit({} as never, ledger, undefined, undefined, 'routine', true, true)).resolves.toEqual(valid);
+    expect(createGPT5Reasoning.mock.calls[0][2]).toContain('unrounded mean of the five principle scores');
+    await expect(runClearAudit({} as never, ledger)).resolves.toEqual({ ...unavailable, clarity: 4, overall: 5 });
+  });
+
   it('preserves worker admission errors instead of retrying or converting them into scores', async () => {
     const error = Object.assign(new Error('synthetic worker budget error'), { code: 'worker_ai_call_budget_exceeded' });
     createGPT5Reasoning.mockRejectedValue(error);

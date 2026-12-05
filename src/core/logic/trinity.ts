@@ -2048,7 +2048,8 @@ export async function runThroughBrain(
             runtimeBudget
           ),
           operation: () => runClearAudit(client, reasoningLedger, runtimeBudget,
-            gamingGuideIntakePolicy ? auditSafePrompt : undefined, 'routine', options.redactAuditContent)
+            gamingGuideIntakePolicy ? auditSafePrompt : undefined, 'routine', options.redactAuditContent,
+            observeCoreFixtureStage !== undefined && options.requireValidCoreFixtureClearScores === true)
         });
       } catch (error) {
         throwIfRequestAborted();

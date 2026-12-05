@@ -210,6 +210,20 @@ const DIAGNOSTIC_DIRECT_STAGES = Object.freeze([
 const DIAGNOSTIC_EXPLAINED_STAGES = Object.freeze([
   'intake-framing', 'reasoning-input', 'structured-reasoning', 'clear-outcome', ...DIAGNOSTIC_DIRECT_STAGES
 ]);
+const CLEAR_DIMENSIONS = Object.freeze(['clarity', 'leverage', 'efficiency', 'alignment', 'resilience']);
+
+function validClearScore(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 5;
+}
+
+function validDiagnosticClear(value, requireClearDimensions) {
+  const keys = requireClearDimensions ? ['overall', 'escalated', ...CLEAR_DIMENSIONS] : ['overall', 'escalated'];
+  if (!hasExactKeys(value, keys) || !validClearScore(value.overall) || typeof value.escalated !== 'boolean') return false;
+  if (!requireClearDimensions) return true;
+  const scores = CLEAR_DIMENSIONS.map(dimension => value[dimension]);
+  return scores.every(validClearScore)
+    && Math.abs(value.overall - scores.reduce((sum, score) => sum + score, 0) / scores.length) <= 1e-9;
+}
 
 function validDiagnosticPoint(value) {
   return typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/u.test(value.sha256)
@@ -217,7 +231,9 @@ function validDiagnosticPoint(value) {
 }
 
 /** Export reviewed fixture diagnostics without retaining any request or stage text. */
-export function projectLiveValidationCoreDiagnostic(value, entry, observation, wireStages, { checkOnly = false } = {}) {
+export function projectLiveValidationCoreDiagnostic(value, entry, observation, wireStages, {
+  checkOnly = false, requireClearDimensions = false
+} = {}) {
   const position = LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS.indexOf(entry?.id);
   if (position < 0 || entry.expected?.criteria !== LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE
     || entry.input?.answerMode !== (position === 0 ? 'direct' : 'explained')
@@ -248,9 +264,7 @@ export function projectLiveValidationCoreDiagnostic(value, entry, observation, w
     if (containsText && (typeof point.visibleText !== 'string' || point.visibleText.length === 0
       || point.visibleText.length > 4_096 || point.visibleText.length !== point.length
       || createHash('sha256').update(point.visibleText).digest('hex') !== point.sha256)) return null;
-    if (key === 'clear-outcome' && (!hasExactKeys(point.clear, ['overall', 'escalated'])
-      || typeof point.clear.overall !== 'number' || !Number.isFinite(point.clear.overall)
-      || point.clear.overall < 0 || point.clear.overall > 5 || typeof point.clear.escalated !== 'boolean')) return null;
+    if (key === 'clear-outcome' && !validDiagnosticClear(point.clear, requireClearDimensions)) return null;
     const criteriaChecks = point.criteriaChecks === null ? null : projectChecks(point.criteriaChecks, checkNames);
     if ((point.criteriaChecks !== null && (criteriaChecks === null || wirePoint))
       || (key === 'evaluated' && (!criteriaChecks || !observation?.criteriaChecks
