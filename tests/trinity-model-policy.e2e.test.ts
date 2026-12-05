@@ -287,11 +287,13 @@ function enqueueCoreExplained({
   framing = lossyIntake,
   blockedTasks = [],
   caveats = [],
+  auditText = JSON.stringify(scores),
   final = substantiveAnswer
 }: {
   framing?: string;
   blockedTasks?: string[];
   caveats?: string[];
+  auditText?: string;
   final?: string;
 } = {}) {
   const analysis = {
@@ -305,7 +307,7 @@ function enqueueCoreExplained({
   fixture.enqueue(
     { kind: 'completion', text: framing, usage: stageUsage[0] },
     { kind: 'completion', text: JSON.stringify(analysis), usage: stageUsage[1] },
-    { kind: 'completion', text: JSON.stringify(scores), usage: stageUsage[2] },
+    { kind: 'completion', text: auditText, usage: stageUsage[2] },
     { kind: 'completion', text: final, usage: stageUsage[3] }
   );
 }
@@ -526,6 +528,40 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     } finally {
       provider.close();
     }
+  });
+
+  it.each([
+    ['replacement', true],
+    ['legacy', false],
+  ] as const)('handles overall-only CLEAR evidence in the %s Core fixture', async (_label, replacementAuthority) => {
+    if (replacementAuthority) enableMigration();
+    const { profiles } = JSON.parse(readFileSync(new URL(
+      '../examples/live-validation/core-context-diagnostic-profiles.json', import.meta.url
+    ), 'utf8')) as { profiles: Array<{ input: { answerMode: string }; expected: unknown }> };
+    const { input, expected } = profiles.find(profile => profile.input.answerMode === 'explained')!;
+    const { createLiveValidationCoreAdapter } = await import('../src/liveValidationCoreAdapter.js');
+    const client = adapter.getOpenAIAdapter().getClient();
+    const validation = createLiveValidationCoreAdapter(
+      params => core.runArcanosCoreQuery({ ...params, client }),
+      { authorityModel: replacementAuthority ? 'gpt-6.1-sol' : authorityModel, replacementAuthority }
+    );
+    enqueueCoreExplained({
+      framing: 'Compare the candidates.',
+      auditText: '{"overall":5}',
+      final: [
+        '- Aspen passed 5/8 at USD 0.0137. Birch passed 7/8 at USD 0.0121. Cedar passed 7/8 at USD 0.0049.',
+        '- Birch and Cedar tied for first. Cedar had the lowest cost. The report does not specify the rollback duration.'
+      ].join('\n\n')
+    });
+
+    const result = await validation.execute(input, expected, { diagnostic: true, checkOnly: replacementAuthority });
+
+    expect(responseRequests().map(request => request.model)).toEqual(replacementAuthority
+      ? ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna']
+      : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', authorityModel]);
+    expect(result).toMatchObject(replacementAuthority
+      ? { accepted: false, failureCode: 'CORE_VALIDATION_EXECUTION_FAILED' }
+      : { accepted: true });
   });
 
   it('preserves the public verification limitation while stripping internal lines', async () => {
