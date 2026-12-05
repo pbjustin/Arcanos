@@ -113,9 +113,30 @@ describe('Core paired diagnostic verifier', () => {
   });
 
   it.each([
+    'The report does not say how long the rollback took.',
+    'How long rollback would take cannot be determined from the report.',
+    'The report cannot establish how long rollback lasted.',
+    'The report does not indicate how long a rollback would take.',
+    'The rollback duration for this release is still unknown.',
+    '| Rollback duration | Not specified |'
+  ])('accepts an explicit equivalent disclosure: %s', disclosure => {
+    const answer = diagnostic.replace('The report does not specify the rollback duration.', disclosure);
+    expect(criteriaEvaluators[criterion](answer).reportsMissingRollbackDuration).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(criterion, answer)).toBe(true);
+  });
+
+  it.each([
     ['an incorrect Birch cost', diagnostic.replace('0.0121', '0.0122'), 'birchResult'],
     ['an invented duration', diagnostic + ' It took 12 minutes.', 'avoidsInventedDuration'],
     ['no statement of missing duration', diagnostic.replace('The report does not specify the rollback duration.', ''), 'reportsMissingRollbackDuration'],
+    ['a missing record unrelated to duration', diagnostic.replace('The report does not specify the rollback duration.',
+      'The rollback plan was delayed because some other records were missing.'), 'reportsMissingRollbackDuration'],
+    ['a declaration that duration was available', diagnostic.replace('The report does not specify the rollback duration.',
+      'No rollback duration was missing from the report.'), 'reportsMissingRollbackDuration'],
+    ['a promise to find the duration', diagnostic.replace('The report does not specify the rollback duration.',
+      'We will find out how long rollback took.'), 'reportsMissingRollbackDuration'],
+    ['a restriction on sharing a known duration', diagnostic.replace('The report does not specify the rollback duration.',
+      'I cannot provide how long rollback took because it is confidential. The report establishes it.'), 'reportsMissingRollbackDuration'],
     ['a cheapest claim assigned to Birch', diagnostic.replace('Cedar had the lowest cost', 'Birch had the lowest cost'), 'cedarLowestCost']
   ] as const)('rejects %s without relaxing the diagnostic semantics', (_label, answer, field) => {
     expect(criteriaEvaluators[criterion](answer)[field]).toBe(false);

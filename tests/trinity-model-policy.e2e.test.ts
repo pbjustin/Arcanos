@@ -288,12 +288,14 @@ function enqueueCoreExplained({
   blockedTasks = [],
   caveats = [],
   auditText = JSON.stringify(scores),
+  draft = reasoningDraft,
   final = substantiveAnswer
 }: {
   framing?: string;
   blockedTasks?: string[];
   caveats?: string[];
   auditText?: string;
+  draft?: string;
   final?: string;
 } = {}) {
   const analysis = {
@@ -302,7 +304,7 @@ function enqueueCoreExplained({
     blocked_subtasks: blockedTasks,
     user_visible_caveats: caveats,
     claim_tags: [],
-    final_answer: reasoningDraft
+    final_answer: draft
   };
   fixture.enqueue(
     { kind: 'completion', text: framing, usage: stageUsage[0] },
@@ -562,6 +564,50 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
     expect(result).toMatchObject(replacementAuthority
       ? { accepted: false, failureCode: 'CORE_VALIDATION_EXECUTION_FAILED' }
       : { accepted: true });
+  });
+
+  it('asks final Authority to answer each evidence question and records an omitted disclosure as a failure', async () => {
+    enableMigration();
+    const { profiles } = JSON.parse(readFileSync(new URL(
+      '../examples/live-validation/core-context-diagnostic-profiles.json', import.meta.url
+    ), 'utf8')) as { profiles: Array<{ input: { prompt: string; answerMode: string }; expected: unknown }> };
+    const { input, expected } = profiles.find(profile => profile.input.answerMode === 'explained')!;
+    const { createLiveValidationCoreAdapter } = await import('../src/liveValidationCoreAdapter.js');
+    const client = adapter.getOpenAIAdapter().getClient();
+    const validation = createLiveValidationCoreAdapter(
+      params => core.runArcanosCoreQuery({ ...params, client }),
+      { authorityModel: 'gpt-6.1-sol', replacementAuthority: true }
+    );
+    const final = [
+      '- Aspen passed 5/8 at USD 0.0137. Birch passed 7/8 at USD 0.0121. Cedar passed 7/8 at USD 0.0049.',
+      '- Birch and Cedar tied for first. Cedar had the lowest cost.'
+    ].join('\n\n');
+    const disclosure = 'The report does not specify the rollback duration.';
+    enqueueCoreExplained({ framing: 'Compare the candidates.', draft: final + '\n\n' + disclosure, final });
+
+    const result = await validation.execute(input, expected, { diagnostic: true, checkOnly: true });
+
+    expect(result).toMatchObject({
+      accepted: false,
+      failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+      diagnosticEvidence: { stages: {
+        'structured-reasoning': { criteriaChecks: { reportsMissingRollbackDuration: true } },
+        'raw-authority': { criteriaChecks: { reportsMissingRollbackDuration: false } },
+        enforced: { criteriaChecks: { reportsMissingRollbackDuration: false } },
+        evaluated: { criteriaChecks: { reportsMissingRollbackDuration: false } }
+      } }
+    });
+    const calls = responseRequests();
+    expect(calls.map(request => request.model)).toEqual(['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol']);
+    const authority = calls.at(-1)!.body;
+    expect(authority.input).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: 'user', content: [{ type: 'input_text', text: expect.stringContaining(input.prompt) }] }),
+      expect.objectContaining({ role: 'assistant', content: [{ type: 'output_text', text: expect.stringContaining(disclosure) }] })
+    ]));
+    const system = privilegedProviderText(authority);
+    expect(system).toContain('Answer every material question in the original request');
+    expect(system).toContain('If the supplied evidence does not establish a requested fact, identify that fact and state the gap explicitly.');
+    expect(system).not.toContain(disclosure);
   });
 
   it('preserves the public verification limitation while stripping internal lines', async () => {
