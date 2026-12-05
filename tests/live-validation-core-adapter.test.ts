@@ -6,6 +6,8 @@ import {
   type LiveValidationCoreExecutor, type LiveValidationCoreExpected, type LiveValidationCoreInput
 } from '../src/liveValidationCoreAdapter.js';
 import { readSessionContext, runWithSessionContext } from '../src/platform/runtime/sessionContext.js';
+import { ARCANOS_BEHAVIORAL_PROFILE_ID } from '../src/shared/gpt/arcanosBehavioralProfile.js';
+import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
 
 const authorityModel = 'ft:gpt-4.1:synthetic:core-preview';
 const directInput = { prompt: 'How many days are there in a week?', answerMode: 'direct' } as const;
@@ -264,6 +266,71 @@ describe('stateless Core live validation adapter', () => {
       expect(outcome).toMatchObject({ accepted: false, failureCode, observation: { criteriaChecks: null } });
       expect(JSON.stringify(outcome)).not.toMatch(/PRIVATE KEY|Private transport|privateAnswer/u);
     }
+  });
+});
+
+describe('isolated Core replacement Authority evidence', () => {
+  const replacement = 'gpt-6.1-sol';
+  const { profiles: pairedProfiles } = JSON.parse(readFileSync(
+    new URL('../examples/live-validation/core-context-diagnostic-profiles.json', import.meta.url), 'utf8'
+  )) as { profiles: Array<{ input: LiveValidationCoreInput; expected: LiveValidationCoreExpected }> };
+  const [{ input, expected }] = pairedProfiles;
+  const answer = namesAnswer + '\nThe report does not specify the rollback duration.';
+  const options = { diagnostic: true, checkOnly: true };
+
+  it('sets only the isolated process replacement switches and keeps the legacy helper settings intact', () => {
+    const write = jest.fn();
+    configureLiveValidationModelRuntime(replacement, write, ARCANOS_BEHAVIORAL_PROFILE_ID);
+    expect(Object.fromEntries(write.mock.calls)).toEqual({
+      ARCANOS_GPT61_AUTHORITY_MODEL: replacement,
+      ARCANOS_BEHAVIORAL_PROFILE_ID,
+      TRINITY_PRIMARY_REASONING_MODEL: replacement,
+      ARCANOS_GPT61_AUTHORITY_ENABLED: 'true',
+      TRINITY_REASONING_MAX_OUTPUT_TOKENS: '4096',
+    });
+    write.mockClear();
+    configureLiveValidationModelRuntime(authorityModel, write);
+    expect(Object.fromEntries(write.mock.calls)).toEqual({
+      AI_MODEL: authorityModel,
+      TRINITY_REASONING_MAX_OUTPUT_TOKENS: '4096',
+    });
+  });
+
+  it.each([replacement, 'gpt-6.1-sol-2026-10-01'])('reports actual validated model %s and closed checks without checkpoint text', async activeModel => {
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async ({ runOptions }) => {
+      runOptions?.observeCoreFixtureStage?.('raw-authority', answer);
+      runOptions?.observeCoreFixtureStage?.('enforced', answer);
+      return result({ activeModel, result: answer });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel: replacement, replacementAuthority: true });
+    const outcome = await adapter.execute(input, expected, options);
+    expect(outcome).toMatchObject({
+      accepted: true,
+      observation: { model: activeModel, checks: { authorityModel: true, requiredModelStages: true } },
+      diagnosticEvidence: { stages: {
+        'raw-authority': { criteriaChecks: { aspenResult: true, avoidsInventedDuration: true } },
+        enforced: { criteriaChecks: { cedarLowestCost: true } },
+        evaluated: { criteriaChecks: { reportsMissingRollbackDuration: true } },
+      } },
+    });
+    expect(JSON.stringify(outcome)).not.toMatch(/visibleText|privateAnswer|Aspen 5\/8|report does not specify/iu);
+  });
+
+  it('rejects legacy mode, text capture, and unexpected provider identities at the replacement boundary', async () => {
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async () =>
+      result({ activeModel: 'gpt-6.1-sol-unexpected', result: answer }));
+    expect(() => createLiveValidationCoreAdapter(runCore, { authorityModel: replacement })).toThrow(TypeError);
+    expect(() => createLiveValidationCoreAdapter(runCore, { authorityModel, replacementAuthority: true })).toThrow(TypeError);
+    const adapter = createLiveValidationCoreAdapter(runCore, { authorityModel: replacement, replacementAuthority: true });
+    for (const invalidOptions of [{ diagnostic: true }, { checkOnly: true }, { ...options, captureCoreFailures: true }]) {
+      await expect(adapter.execute(input, expected, invalidOptions)).resolves.toMatchObject({
+        accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID',
+      });
+    }
+    expect(runCore).not.toHaveBeenCalled();
+    const rejected = await adapter.execute(input, expected, options);
+    expect(rejected).toMatchObject({ accepted: false, observation: { model: null, checks: { authorityModel: false } } });
+    expect(JSON.stringify(rejected)).not.toMatch(/unexpected|diagnosticEvidence|privateAnswer/u);
   });
 });
 

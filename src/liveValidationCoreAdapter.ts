@@ -8,6 +8,8 @@ import { sanitizeCoreText } from './services/chatgptCorePrivacy.js';
 import { MidLayerTranslator } from './services/midLayerTranslator.js';
 import { CORE_GPT_ID, CORE_GPT_JOB_PATH, CORE_GPT_JOB_REASON } from './shared/chatgpt/coreJob.js';
 import { isCoreMcpInput } from './shared/chatgpt/coreMcpContract.js';
+import { APPLICATION_CONSTANTS } from './shared/constants.js';
+import { assertGenerativeModelResponseIdentity } from './shared/gpt/generativeModelPolicyCore.js';
 import {
   criteriaEvaluators, isCriteria, MAX_ANSWER_CHARS,
   type LiveValidationCoreCriteria, type LiveValidationCoreCriteriaChecks
@@ -124,9 +126,15 @@ function readModelStages(result: TrinityResult): CoreModelStage[] {
 /** Execute the real Core writing pipeline in the existing stateless, guarded validation runtime. */
 export function createLiveValidationCoreAdapter(
   runCore: LiveValidationCoreExecutor,
-  { authorityModel, now = Date.now }: { authorityModel: string; now?: () => number }
+  { authorityModel, replacementAuthority = false, now = Date.now }: {
+    authorityModel: string;
+    replacementAuthority?: boolean;
+    now?: () => number;
+  }
 ) {
-  if (!AUTHORITY_MODEL.test(authorityModel)) throw new TypeError('Invalid Core validation authority model.');
+  if (replacementAuthority
+    ? authorityModel !== APPLICATION_CONSTANTS.MODEL_GPT_6_1_SOL
+    : !AUTHORITY_MODEL.test(authorityModel)) throw new TypeError('Invalid Core validation authority model.');
   // The common privacy filter takes the purpose-specific storage key. No storage
   // key is available in this runtime. This is a volatile redaction-only marker.
   const redactionMarker = randomBytes(32);
@@ -145,7 +153,11 @@ export function createLiveValidationCoreAdapter(
   };
   return {
     validateInput,
-    async execute(value: unknown, expected: unknown, { diagnostic = false, captureCoreFailures = false } = {}): Promise<LiveValidationCoreResult> {
+    async execute(
+      value: unknown,
+      expected: unknown,
+      { diagnostic = false, captureCoreFailures = false, checkOnly = false } = {}
+    ): Promise<LiveValidationCoreResult> {
       const startedAt = now();
       const parsed = validateInput(value);
       const observation: LiveValidationCoreObservation = {
@@ -156,7 +168,8 @@ export function createLiveValidationCoreAdapter(
       const fail = (failureCode: Extract<LiveValidationCoreResult, { accepted: false }>['failureCode']): LiveValidationCoreResult => ({
         accepted: false, failureCode, observation: { ...observation, elapsedMs: Math.max(0, Math.floor(now() - startedAt)) }
       });
-      if (!parsed.ok || (diagnostic && captureCoreFailures) || !isExpected(expected, parsed.input, diagnostic)) {
+      if (!parsed.ok || (diagnostic && captureCoreFailures) || (checkOnly && !diagnostic)
+        || (replacementAuthority && !checkOnly) || !isExpected(expected, parsed.input, diagnostic)) {
         return fail('CORE_VALIDATION_INPUT_INVALID');
       }
       const { prompt, answerMode } = parsed.input;
@@ -172,7 +185,7 @@ export function createLiveValidationCoreAdapter(
           || sanitizeCoreText(text, redactionMarker) !== text) return;
         // Verbatim wording is eligible only for the evaluated return value. Earlier
         // output checkpoints do not carry wording, including after a guard throw.
-        const visibleTextAllowed = stage === 'evaluated'
+        const visibleTextAllowed = !checkOnly && stage === 'evaluated'
           && text.trim() !== '' && text.length <= MAX_DIAGNOSTIC_VISIBLE_CHARS
           && !/^\s*(?:system|developer)\s+(?:prompt|message)\s*:/imu.test(text)
           && !MidLayerTranslator.hasCoreSystemArtifacts(text);
@@ -209,7 +222,15 @@ export function createLiveValidationCoreAdapter(
       } catch {
         return fail('CORE_VALIDATION_EXECUTION_FAILED');
       }
-      observation.model = result.activeModel === authorityModel ? authorityModel : null;
+      if (replacementAuthority) {
+        try {
+          observation.model = assertGenerativeModelResponseIdentity({ model: result.activeModel }, authorityModel);
+        } catch {
+          // A mismatched response identity never enters the evidence.
+        }
+      } else {
+        observation.model = result.activeModel === authorityModel ? authorityModel : null;
+      }
       observation.stages = readModelStages(result);
       observation.checks.authorityModel = observation.model !== null;
       observation.checks.requiredModelStages = !result.routingStages?.includes('GPT5-REFLECTION')

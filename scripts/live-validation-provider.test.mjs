@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import OpenAI from 'openai';
 import { createLiveValidationProvider, LiveValidationProviderError } from './live-validation-provider.mjs';
 import { LIVE_VALIDATION_BUDGET_CAPS, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
+import { LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
+  LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 
 const MODEL = 'approved:model';
@@ -47,6 +49,33 @@ test('SDK-compatible transport binds the credential only to fixed public routes 
   assert.equal(f.provider.snapshot().closed, false);
   const artifact = JSON.stringify(f.provider.snapshot());
   for (const secret of [API_KEY, body.input, 'must-not-reach-provider', 'sdk-placeholder']) assert.equal(artifact.includes(secret), false);
+});
+
+test('replacement Authority rejects stage, context, and profile drift before reserving or sending a request', async context => {
+  const instructions = 'ARCANOS Behavioral Profile arcanos-behavior/v1\nSynthetic policy fixture.';
+  const prompt = 'Evaluate the exact synthetic report.';
+  const base = { model: 'gpt-6.1-sol', input: [{ role: 'user', content: prompt }], instructions,
+    reasoning: { effort: 'low' }, metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' } };
+  const target = { profile: LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, limits: LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
+    models: LIVE_VALIDATION_CORE_REPLACEMENT_MODELS };
+  assert.throws(() => fixture(context, { target }), code('LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID'));
+  for (const override of [
+    { metadata: {} },
+    { instructions: instructions.split('\n')[0] },
+    { instructions: instructions + '\n\n' + prompt },
+    { input: [{ role: 'developer', content: prompt }] },
+    { reasoning: { effort: 'high' } },
+    { text: { format: { type: 'json_schema', strict: true, name: 'trinity_structured_reasoning' } } }
+  ]) {
+    const denied = fixture(context, { target, replacementProfileInstructions: instructions,
+      observation: () => ({ moduleId: 'core', stage: 'generation' }) });
+    denied.provider.beginWorkflow(LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[0], prompt);
+    await assert.rejects(invoke(denied.provider, { ...base, ...override }),
+      code('LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID'));
+    assert.equal(denied.calls.length, 0);
+    assert.equal(denied.provider.snapshot().usage.requests, 0);
+    assert.equal(denied.provider.snapshot().closed, true);
+  }
 });
 
 test('presentation profile completes generation and denies audit requests before reserving spend', async context => {

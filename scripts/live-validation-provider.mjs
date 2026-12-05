@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
-import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, liveValidationCoreCaseBounds,
-  liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
+import { isLiveValidationCoreDiagnosticProfile, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE,
+  liveValidationCoreCaseBounds, liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX,
   LIVE_VALIDATION_RESPONSES_URL, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
 
@@ -9,6 +9,10 @@ const INPUT_TOKEN_OVERHEAD = 1_024;
 const REQUEST_LIMIT = 4_000_000;
 const STAGES = new Set(['generation', 'answer_audit']);
 const MODEL = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/u;
+const REPLACEMENT_PROFILE_ID = 'arcanos-behavior/v1';
+const REPLACEMENT_PROFILE_HEADER = 'ARCANOS Behavioral Profile ' + REPLACEMENT_PROFILE_ID;
+const CLEAR_AUDIT_MARKER = 'Evaluate the following Reasoning Ledger based on the CLEAR principles.';
+const STRUCTURED_REASONING_SCHEMAS = ['trinity_structured_reasoning', 'trinity_structured_reasoning_compact'];
 export const LIVE_VALIDATION_METADATA_RESERVED_CODES = Object.freeze([
   'LIVE_VALIDATION_METADATA_UNAUTHORIZED', 'LIVE_VALIDATION_METADATA_FORBIDDEN',
   'LIVE_VALIDATION_METADATA_NOT_FOUND', 'LIVE_VALIDATION_METADATA_RATE_LIMITED',
@@ -33,22 +37,49 @@ function safeCode(error) {
   return /^LIVE_VALIDATION_[A-Z_]+$/u.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_PROVIDER_FAILED';
 }
 
+function containsInputText(input, expected, roles) {
+  return Array.isArray(input) && input.some(message => roles.includes(message.role)
+    && (typeof message.content === 'string' ? message.content.includes(expected)
+      : message.content.some(part => part.text.includes(expected))));
+}
+
+function containsUserPrompt(input, prompt) {
+  return typeof input === 'string' ? input.includes(prompt) : containsInputText(input, prompt, ['user']);
+}
+
+function assertReplacementStage(body, stage, prompt, instructions) {
+  const systemContains = text => body.instructions?.includes(text)
+    || containsInputText(body.input, text, ['system', 'developer']);
+  const profileId = body.metadata?.arcanos_behavioral_profile;
+  const clear = systemContains(CLEAR_AUDIT_MARKER);
+  const format = body.text?.format;
+  const prose = format === undefined || format?.type === 'text';
+  const reasoning = stage === 'reasoning';
+  const authority = stage === 'direct-answer' || stage === 'final';
+  const validContext = containsUserPrompt(body.input, prompt) && !systemContains(prompt);
+  const exactProfile = profileId === REPLACEMENT_PROFILE_ID
+    && (body.instructions === instructions || body.instructions?.startsWith(instructions + '\n\n'));
+  const validSol = exactProfile && !clear && validContext && body.reasoning?.effort === 'low'
+    && (reasoning ? format?.type === 'json_schema' && format.strict === true
+      && STRUCTURED_REASONING_SCHEMAS.includes(format.name) : prose);
+  const validLuna = profileId === undefined && !systemContains(REPLACEMENT_PROFILE_HEADER)
+    && prose && body.reasoning?.effort === 'none'
+    && (stage === 'intake' ? !clear && validContext : stage === 'clear-audit' && clear);
+  requireProvider((reasoning || authority) ? validSol : validLuna, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
+}
+
 function diagnosticWirePoint(body, prompt) {
   const serialized = JSON.stringify(body);
-  const inputContainsPrompt = typeof body.input === 'string' ? body.input.includes(prompt)
-    : body.input.some(message => message.role === 'user'
-      && (typeof message.content === 'string' ? message.content.includes(prompt)
-        : message.content.some(part => part.text.includes(prompt))));
   return {
     sha256: createHash('sha256').update(serialized).digest('hex'), length: serialized.length,
-    containsOriginalRequest: inputContainsPrompt, criteriaChecks: null
+    containsOriginalRequest: containsUserPrompt(body.input, prompt), criteriaChecks: null
   };
 }
 
 /** Direct SDK fetch with one non-resettable paid budget, ordinary public TLS, and no broker. */
 export function createLiveValidationProvider({ target, identity, apiKey, now = Date.now,
   fetchImplementation = globalThis.fetch, getRemainingMs = () => null, observation = () => ({ moduleId: 'gaming', stage: 'generation' }),
-  expiresAtMs, responseModelIdentity, generationOnly = false, pairedGtaIv = false } = {}) {
+  expiresAtMs, responseModelIdentity, generationOnly = false, pairedGtaIv = false, replacementProfileInstructions } = {}) {
   requireProvider(typeof apiKey === 'string' && apiKey.length >= 32 && apiKey.length <= 4_096
     && /^sk-[A-Za-z0-9_-]+$/u.test(apiKey)
     && !/^sk-(?:test|mock|example|placeholder|change[-_]?me|replace)(?:[-_]|$)/iu.test(apiKey),
@@ -59,7 +90,12 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(identity?.deploymentId ?? ''),
   'LIVE_VALIDATION_DEPLOYMENT_MISMATCH');
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
-  const diagnostic = target?.profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE;
+  const diagnostic = isLiveValidationCoreDiagnosticProfile(target?.profile);
+  const replacement = target?.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
+  requireProvider(replacement ? typeof replacementProfileInstructions === 'string'
+    && replacementProfileInstructions.length <= 8_192
+    && replacementProfileInstructions.startsWith(REPLACEMENT_PROFILE_HEADER + '\n')
+    : replacementProfileInstructions === undefined, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
   const budget = createLiveValidationBudget({ profile: target?.profile, limits: target?.limits, models: target?.models, now, expiresAtMs });
   const models = structuredClone(target.models);
   const transport = createLiveValidationProviderTransport({ approvedModels: models, fetchImplementation });
@@ -183,6 +219,10 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
         requireProvider(stage !== 'answer_audit' || workflow.generationCompleted > 0, 'LIVE_VALIDATION_AUDIT_ORDER_INVALID');
       }
       const content = stage === 'metadata' ? { inputTokens: 0, outputTokens: 0 } : contentRequest(request.body);
+      if (replacement && stage === 'generation') {
+        const modelStage = liveValidationCoreCaseBounds(workflow.caseId).stages[workflow.generationCompleted];
+        assertReplacementStage(request.body, modelStage, workflow.diagnosticPrompt, replacementProfileInstructions);
+      }
       const remaining = getRemainingMs();
       requireProvider(remaining === null || remaining === undefined || typeof remaining === 'number' && Number.isFinite(remaining),
         'LIVE_VALIDATION_DURATION_LIMIT');

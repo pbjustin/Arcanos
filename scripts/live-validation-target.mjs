@@ -1,5 +1,6 @@
-import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
-  LIVE_VALIDATION_CORE_PROFILE, liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
+import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_PROFILE,
+  LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, isLiveValidationCoreDiagnosticProfile,
+  liveValidationCoreAuthorityModel, liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
 
 /** Protected persistent target profile; the ephemeral PR-preview policy is unchanged. */
 export const LIVE_VALIDATION_TARGET_VERSION = 'arcanos-live-validation-target/v2';
@@ -100,6 +101,7 @@ export function validateLiveValidationTarget(input) {
     'runtimeServiceId', 'publicOrigin', 'limits', 'models', 'writes'];
   const caseIds = liveValidationCoreCaseIds(target?.profile);
   const core = Boolean(caseIds);
+  const replacement = target?.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
   const failureCapture = core && target.profile === LIVE_VALIDATION_CORE_PROFILE && target.captureCoreFailures === true;
   const targetKeys = core ? [...keys, 'profile', ...(failureCapture ? ['captureCoreFailures'] : [])] : keys;
   requireTarget(exactKeys(target, targetKeys) && target.version === LIVE_VALIDATION_TARGET_VERSION
@@ -113,16 +115,18 @@ export function validateLiveValidationTarget(input) {
     && Object.entries(caps).every(([key, cap]) => Number.isSafeInteger(target.limits[key])
       && target.limits[key] > 0 && target.limits[key] <= cap)
     && (!core || target.limits.maxWorkflows === caseIds.length)
-    && (target.profile !== LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE || target.limits.maxRequests === LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS),
+    && (!isLiveValidationCoreDiagnosticProfile(target.profile) || target.limits.maxRequests === LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS)
+    && (!replacement || Object.entries(LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS).every(([key, value]) => target.limits[key] === value)),
   'LIVE_VALIDATION_TARGET_LIMITS_INVALID');
-  requireTarget(Array.isArray(target.models) && target.models.length === 3
+  requireTarget(Array.isArray(target.models) && target.models.length === (replacement ? 2 : 3)
     && target.models.every(model => exactKeys(model, ['id', 'inputMicroUsdPerToken', 'outputMicroUsdPerToken'])
       && typeof model.id === 'string' && MODEL_ID.test(model.id)
       && [model.inputMicroUsdPerToken, model.outputMicroUsdPerToken].every(rate => typeof rate === 'number'
         && Number.isFinite(rate) && rate > 0 && rate <= 100_000)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');
   const modelIds = target.models.map(model => model.id);
-  requireTarget(new Set(modelIds).size === 3 && modelIds.filter(id => id.startsWith('ft:') && id.length > 3).length === 1
-    && LIVE_VALIDATION_HELPER_MODEL_IDS.every(id => modelIds.includes(id)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');
+  requireTarget(replacement ? Boolean(liveValidationCoreAuthorityModel(target))
+    : new Set(modelIds).size === 3 && modelIds.filter(id => id.startsWith('ft:') && id.length > 3).length === 1
+      && LIVE_VALIDATION_HELPER_MODEL_IDS.every(id => modelIds.includes(id)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');
   return freeze(target);
 }
 

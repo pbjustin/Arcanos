@@ -543,6 +543,137 @@ exact owned deployment is stopped. Complete the separate
 [operator binding restoration](#restoring-isolated-core-bindings) before
 leaving the isolated service available for another authorized run.
 
+## Replacement Core authority for PR #1616
+
+The `core-replacement-authority` profile uses the existing isolated
+`live-validation` Railway runtime and premerge operator controller. It is
+bound to PR #1616 and the reviewed exact head. The paired direct and explained
+cases reuse the digest-pinned [Core context fixtures](../examples/live-validation/core-context-diagnostic-profiles.json).
+The direct case uses replacement Authority once. The explained case uses Luna
+intake, Sol structured reasoning, Luna CLEAR, and Sol final Authority in that
+order. An intake model lookup can occur once before explained generation.
+The profile enforces five generation calls, a six-request ceiling, a
+600,000 ms paid window, 240,000 µUSD maximum reserved spend, zero retries,
+and disabled provider storage.
+
+On this profile, the isolated runtime configures `gpt-6.1-sol` for final and
+recovery with `arcanos-behavior/v1`. The transport verifies the configured model,
+request stage, and required behavioral instructions before dispatch. The
+receipts distinguish configured aliases from observed allowed snapshots.
+The ordinary Core #1610 and Gaming profiles retain their existing assignments
+and entry points. Select this replacement profile only through operator
+bootstrap. The hosted GitHub workflow keeps its Gaming inputs.
+
+### Prepare the exact offline proof
+
+1. Resolve the PR head and review both the exact candidate and the clean
+   controller revision. Run the provider-free Core and controller assertions
+   and the existing applicable validation gates. Prepare the exact
+   [operator bootstrap attestation](#initial-pre-merge-cli-operation) with the
+   candidate's source archive, build archive, Git tree, compiled digest, and
+   real passing gate records. For this profile, set `prNumber` to `1616` and
+   `profile` to `core-replacement-authority`, and include the additional
+   `core` gate record. Keep the immutable attestation and archives in the
+   protected operator directory.
+2. Verify the isolated environment and service identity, idle deployment
+   inventory, scoped Railway project token, and dedicated provider binding
+   without putting credentials into archives or receipts. Save the prior
+   target JSON and test bearer in protected operator memory before changing
+   either binding. The controller checks for an active deployment again
+   before creating this run's bearer or deployment.
+3. Use the protected isolated target file with the new profile, `writes` set
+   to `false`, and exactly the two provider records and fixed limits shown
+   below. The rates are admission inputs in µUSD per token. Confirm that the
+   dedicated validation project uses nonregional Standard billing and the
+   default cache-write lifetime before paid preflight.
+
+```json
+{
+  "profile": "core-replacement-authority",
+  "limits": {
+    "maxSpendMicroUsd": 240000,
+    "maxRequests": 6,
+    "maxWorkflows": 2,
+    "durationMs": 600000
+  },
+  "models": [
+    { "id": "gpt-6-luna", "inputMicroUsdPerToken": 0.125, "outputMicroUsdPerToken": 0.5 },
+    { "id": "gpt-6.1-sol", "inputMicroUsdPerToken": 2.5, "outputMicroUsdPerToken": 10 }
+  ],
+  "writes": false
+}
+```
+
+Keep the existing target identity fields required by
+[`arcanos-live-validation-target/v2`](../scripts/live-validation-target.mjs).
+At the existing 14,000 input and 4,096 output token reservation per generation
+request, two Luna and three Sol requests reserve at most 235,476 µUSD. One
+allowed model lookup has zero token reservation and counts against the request cap.
+
+Set `LIVE_VALIDATION_ARTIFACT_DIRECTORY` to the protected archives directory and
+`LIVE_VALIDATION_REVIEWED_SHA` to the 40-character reviewed PR head. The following
+invocation is local and provider-free. Use absolute operator paths on a
+filesystem that enforces the existing `0700` directory and `0600` file modes.
+
+```bash
+node scripts/live-validation-controller.mjs --operator-bootstrap \
+  --target-file /operator/live-validation/target.json \
+  --artifact-attestation-file /operator/live-validation/bootstrap-attestation.json \
+  --pr-number 1616 --commit-sha "$LIVE_VALIDATION_REVIEWED_SHA" \
+  --profile core-replacement-authority \
+  --max-spend-micro-usd 240000 --max-provider-requests 6 \
+  --max-workflows 2 --duration-ms 600000 \
+  --evidence-dir /operator/live-validation/evidence
+```
+
+### Run once and restore
+
+After separate authorization of this exact head, paired inputs, target,
+budget, and cleanup, bind the reviewed target JSON to the isolated idle service
+with `skipDeploys: true`. The operator controller rechecks the exact head,
+required GitHub checks and maintained service isolation, then binds a new run
+bearer and deploys the exact commit. Execute the same command with both
+`--execute` and `--allow-paid-provider`. Keep the existing isolated service in an exclusive operator window and use
+one protected evidence directory for the authorized run. The directory and
+runtime process each reject a repeated claim. Stop on identity, admission or
+provider guard failures.
+Provider failures retain their reservations. Treat the recorded outcome as
+the evidence for the attempted run.
+
+Acceptance requires both cases to preserve the original request at the
+applicable SDK wire checkpoints and pass the fixture criteria at raw
+Authority, post-enforcement, and the evaluated return value. Explained
+acceptance also requires an observed, non-escalated CLEAR score at or above
+the fresh-process 3.4 threshold. Otherwise the case fails acceptance even
+when its evaluated answer alone passes. Check-only private diagnostics hold
+hashes, lengths, and named booleans. The ordinary receipt carries the bounded
+status and private diagnostic digest. The profile retains no request,
+response, prompt, or reasoning text. The evaluated checkpoint is the
+stateless Core adapter return value. Durable job and private MCP delivery
+require separate evidence.
+
+Controller teardown closes the admitted run, stops or cancels its owned
+deployment, and verifies the isolated service is idle. If teardown needs
+follow-up, use the same evidence directory, target, head, profile, and caps.
+The cleanup entry point is provider-free and validates the original protected
+run state.
+
+```bash
+node scripts/live-validation-controller.mjs cleanup \
+  --target-file /operator/live-validation/target.json \
+  --pr-number 1616 --commit-sha "$LIVE_VALIDATION_REVIEWED_SHA" \
+  --profile core-replacement-authority \
+  --max-spend-micro-usd 240000 --max-provider-requests 6 \
+  --max-workflows 2 --duration-ms 600000 \
+  --evidence-dir /operator/live-validation/evidence
+```
+
+Once ownership and idle status are confirmed, restore the prior target and
+test bearer using [the existing compare-and-restore procedure](#restoring-isolated-core-bindings).
+Leave the persistent isolated service idle and retain the sanitized
+acceptance and cleanup receipts. Keep the checkpoint diagnostics in the
+protected operator directory and remove them after review within 24 hours.
+
 ## Gaming profiles and source protection
 
 The `gaming-guide` suite uses the [Elite Dangerous profiles](../examples/live-validation/profiles.json).

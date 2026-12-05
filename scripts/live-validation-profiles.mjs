@@ -5,11 +5,12 @@ import { LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mj
 import { LIVE_PREVIEW_PRESENTATION_PROFILE } from './live-pr-preview-verifier.mjs';
 import { LiveValidationBootstrapError, requireValidation, validationHash } from './live-validation-bootstrap.mjs';
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE,
-  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_SUITE } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_SUITE } from './live-validation-core-policy.mjs';
 
 export {
   LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_CASE_IDS,
-  LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS
+  LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS,
+  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE
 } from './live-validation-core-policy.mjs';
 
 const PROFILE_FILES = Object.freeze({
@@ -19,9 +20,11 @@ const PROFILE_FILES = Object.freeze({
 });
 
 export const LIVE_VALIDATION_PROFILE_NAMES = Object.freeze(Object.keys(PROFILE_FILES));
+const CORE_DIAGNOSTIC_PROFILE_DIGEST = '324efcdfc8c0be957ead9939079711c2cc88b293cf2796074dcb1ae4294fe441'; // gitleaks:allow -- public profile digest
 const CORE_PROFILE_DIGESTS = Object.freeze({
   [LIVE_VALIDATION_CORE_PROFILE]: 'c91f481f776ff5000f0f2117ed3df647abca9bf5ceb608383a6791a91cf50a6a', // gitleaks:allow -- public profile digest
-  [LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]: '324efcdfc8c0be957ead9939079711c2cc88b293cf2796074dcb1ae4294fe441' // gitleaks:allow -- public profile digest
+  [LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]: CORE_DIAGNOSTIC_PROFILE_DIGEST,
+  [LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE]: CORE_DIAGNOSTIC_PROFILE_DIGEST
 });
 export const LIVE_VALIDATION_ALL_PROFILE_NAMES = Object.freeze([
   ...LIVE_VALIDATION_PROFILE_NAMES, ...Object.keys(CORE_PROFILE_DIGESTS)
@@ -75,8 +78,9 @@ export function isLiveValidationProfileSuite(suite) {
 export function readLiveValidationProfiles(root, name) {
   requireValidation(LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(name), 'LIVE_VALIDATION_PROFILE_INVALID');
   const core = Object.hasOwn(CORE_PROFILE_DIGESTS, name);
+  const fixture = name === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE : name;
   try {
-    const suite = JSON.parse(readFileSync(path.join(root, 'examples/live-validation', core ? name + '-profiles.json' : PROFILE_FILES[name]), 'utf8'));
+    const suite = JSON.parse(readFileSync(path.join(root, 'examples/live-validation', core ? fixture + '-profiles.json' : PROFILE_FILES[name]), 'utf8'));
     requireValidation(!core || isCoreLiveValidationSuite(suite, name), 'LIVE_VALIDATION_PROFILE_INVALID');
     return suite;
   } catch {

@@ -4,7 +4,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { startGenerativeModelPolicyProvider } from './fixtures/generative-model-policy-provider.js';
 import type { RedisLifecycleClient } from '../src/platform/runtime/redisLifecycle.js';
 import { CORE_GPT_ID, CORE_GPT_JOB_PATH, CORE_GPT_JOB_REASON } from '../src/shared/chatgpt/coreJob.js';
-import { ARCANOS_BEHAVIORAL_PROFILE_ID } from '../src/shared/gpt/arcanosBehavioralProfile.js';
+import { ARCANOS_BEHAVIORAL_PROFILE, ARCANOS_BEHAVIORAL_PROFILE_ID } from '../src/shared/gpt/arcanosBehavioralProfile.js';
+import { assertGenerativeModelResponseIdentity } from '../src/shared/gpt/generativeModelPolicyCore.js';
+import {
+  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
+  LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
+} from '../scripts/live-validation-core-policy.mjs';
+import { createLiveValidationProvider } from '../scripts/live-validation-provider.mjs';
 import {
   BACKSTAGE_HEAVY_OPENAI_FIXTURE_MODEL_ID, SELF_HEAL_PREVIEW_OPENAI_FIXTURE_SDK_KEY,
   startSelfHealPreviewOpenAIFixture,
@@ -308,14 +314,15 @@ async function runCore(
   prompt: string,
   answerMode: 'direct' | 'explained' = 'explained',
   history?: string,
-  observeCoreFixtureStage?: import('../src/core/logic/trinityTypes.js').TrinityRunOptions['observeCoreFixtureStage']
+  observeCoreFixtureStage?: import('../src/core/logic/trinityTypes.js').TrinityRunOptions['observeCoreFixtureStage'],
+  client = adapter.getOpenAIAdapter().getClient()
 ) {
   const context = execution.createAiExecutionContext({ sourceType: 'route', sourceName: CORE_GPT_JOB_PATH });
   const usage = attemptTokens.createAttemptTokenUsage();
   const result = await execution.runWithAiExecutionContext(context, () =>
     attemptTokens.runWithAttemptTokenUsage(usage, () =>
       sessionContext.runWithSessionContext(history, () => core.runArcanosCoreQuery({
-        client: adapter.getOpenAIAdapter().getClient(),
+        client,
         prompt,
         sourceEndpoint: CORE_GPT_JOB_PATH,
         moduleId: 'ARCANOS:CORE',
@@ -465,6 +472,60 @@ describe('Core context and provenance through the real SDK and loopback HTTP', (
       expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic', checkpoints.get(stage))).toBe(true);
     }
     expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic', result.result)).toBe(true);
+  });
+
+  it('runs the exact replacement pair through the Railway provider guard and real SDK against loopback', async () => {
+    enableMigration();
+    process.env.TRINITY_REASONING_MAX_OUTPUT_TOKENS = '4096';
+    const { profiles } = JSON.parse(readFileSync(new URL(
+      '../examples/live-validation/core-context-diagnostic-profiles.json', import.meta.url
+    ), 'utf8')) as { profiles: Array<{ id: string; input: { prompt: string; answerMode: 'direct' | 'explained' } }> };
+    const final = [
+      '- Aspen passed 5/8 at USD 0.0137. Birch passed 7/8 at USD 0.0121. Cedar passed 7/8 at USD 0.0049.',
+      '- Birch and Cedar tied for first. Cedar had the lowest cost. The report does not specify the rollback duration.'
+    ].join('\n\n');
+    const provider = createLiveValidationProvider({
+      target: { profile: LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, limits: LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
+        models: LIVE_VALIDATION_CORE_REPLACEMENT_MODELS },
+      identity: { sourceCommit: 'a'.repeat(40), deploymentId: '11111111-1111-4111-8111-111111111111' },
+      apiKey: fixture.apiKey,
+      observation: () => ({ moduleId: 'core', stage: 'generation' }),
+      replacementProfileInstructions: ARCANOS_BEHAVIORAL_PROFILE.instructions,
+      responseModelIdentity: assertGenerativeModelResponseIdentity,
+      fetchImplementation: (url: string, init: RequestInit) =>
+        globalThis.fetch(new URL(new URL(url).pathname, fixture.baseURL), init)
+    });
+    const client = adapter.createOpenAIAdapter({ apiKey: 'validation-provider-placeholder',
+      baseURL: 'https://api.openai.com/v1', fetch: provider.fetch, maxRetries: 0 }).getClient();
+    try {
+      for (const { id, input } of profiles) {
+        if (input.answerMode === 'direct') fixture.enqueue({ kind: 'completion', text: final });
+        else enqueueCoreExplained({ framing: 'Compare the candidates.', final });
+        provider.beginWorkflow(id, input.prompt);
+        const checkpoints = new Map<string, string>();
+        const { result } = await runCore(input.prompt, input.answerMode, undefined,
+          (stage, text) => checkpoints.set(stage, text), client);
+        const wire = provider.endWorkflow();
+        expect(wire['authority-input'].containsOriginalRequest).toBe(true);
+        if (input.answerMode === 'explained') expect(wire['reasoning-input'].containsOriginalRequest).toBe(true);
+        expect(result.activeModel).toBe('gpt-6.1-sol');
+        for (const text of [checkpoints.get('raw-authority'), checkpoints.get('enforced'), result.result]) {
+          expect(evaluateLiveValidationCoreCriteria('core-context-diagnostic', text)).toBe(true);
+        }
+      }
+      const calls = responseRequests();
+      expect(calls.map(request => request.model)).toEqual([
+        'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol'
+      ]);
+      expect(calls.every(({ body }) => body.store === false && body.service_tier === 'default'
+        && !Object.hasOwn(body, 'metadata'))).toBe(true);
+      const snapshot = provider.snapshot();
+      expect(snapshot.usage.generationCalls).toBe(5);
+      expect(snapshot.usage.requests).toBeLessThanOrEqual(6);
+      expect(snapshot.usage.reservedSpendMicroUsd).toBeLessThanOrEqual(240_000);
+    } finally {
+      provider.close();
+    }
   });
 
   it('preserves the public verification limitation while stripping internal lines', async () => {

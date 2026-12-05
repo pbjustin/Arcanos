@@ -1,5 +1,5 @@
 import { assertLiveValidationCoreBudget, LIVE_VALIDATION_CORE_TOKEN_LIMITS, liveValidationCoreCaseBounds,
-  liveValidationCoreCaseIds, liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
+  liveValidationCoreAuthorityModel, liveValidationCoreCaseIds, liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
 
 /** One process, one admitted deployment run. Reservations are never refunded or reset. */
 export const LIVE_VALIDATION_BUDGET_CAPS = Object.freeze({ maxSpendMicroUsd: 2_000_000,
@@ -45,9 +45,9 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
       && [model.inputMicroUsdPerToken, model.outputMicroUsdPerToken].every(rate =>
         typeof rate === 'number' && Number.isFinite(rate) && rate > 0 && rate <= 100_000))
     && new Set(models.map(model => model.id)).size === models.length, 'LIVE_VALIDATION_BUDGET_MODELS_INVALID');
-  const approvedModels = structuredClone(models);
+  const approvedModels = models.map(model => ({ ...model }));
   if (core) assertLiveValidationCoreBudget({ profile, limits: configured, models: approvedModels });
-  const coreStageModels = core ? liveValidationCoreStageModels(approvedModels.find(model => model.id.startsWith('ft:')).id) : undefined;
+  const coreStageModels = core ? liveValidationCoreStageModels(liveValidationCoreAuthorityModel({ profile, models: approvedModels })) : undefined;
   const tokenLimits = core ? LIVE_VALIDATION_CORE_TOKEN_LIMITS : LIVE_VALIDATION_TOKEN_LIMITS;
   const limits = Object.freeze({ ...tokenLimits, ...configured, maxConcurrency: 1, maxRetries: 0 });
   const startedAtMs = now(); let lastSeenAtMs = startedAtMs;

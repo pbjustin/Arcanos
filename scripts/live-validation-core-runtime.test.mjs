@@ -14,7 +14,8 @@ import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_OPERATOR_GATE_IDS, parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
   runLiveValidationController, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { liveValidationCoreCriteriaCheckNames, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
-  LIVE_VALIDATION_CORE_PROFILE } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
+  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, validateLiveValidationTarget } from './live-validation-target.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -344,6 +345,84 @@ test('paired runtime returns only bound stage evidence for a semantic rejection 
   assert.equal(usageBefore.workflows, 2);
   assert.equal(usageBefore.providerCalls, 5);
   assert.equal(usageBefore.requests - usageBefore.providerCalls, 1);
+});
+
+test('replacement runtime admits only PR #1616 and projects check-only diagnostics', async t => {
+  const target = validateLiveValidationTarget({
+    ...mockTarget(), profile: LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE,
+    limits: LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, models: LIVE_VALIDATION_CORE_REPLACEMENT_MODELS
+  });
+  const profiles = readLiveValidationProfiles(root, target.profile);
+  const [direct] = profiles.profiles;
+  const now = () => 100_000;
+  const identity = { sourceCommit: commit, deploymentId: uuid(3) };
+  const headers = { authorization: 'Bearer ' + fixtureBearer, 'x-arcanos-source-commit': commit,
+    'x-arcanos-deployment-id': identity.deploymentId };
+  const plan = { runId: 'offline-replacement-run', prNumber: 1616, commitSha: commit,
+    runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(profiles),
+    expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
+  const knownProfileInstructions = 'Synthetic fixture instructions passed to the guard.';
+  for (const includeVisibleText of [false, true]) {
+    let finished = false;
+    let closed = false;
+    const app = createValidationRuntimeApplication({
+      target, identity, profiles, testToken: fixtureBearer, apiKey: credential, now,
+      resolveResponseModelIdentity: async () => body => body.model,
+      resolveReplacementProfileInstructions: async () => knownProfileInstructions,
+      createProvider: options => {
+        assert.equal(options.replacementProfileInstructions, knownProfileInstructions);
+        return {
+          beginWorkflow(caseId, prompt) {
+            assert.equal(caseId, direct.id);
+            assert.equal(prompt, direct.input.prompt);
+          },
+          endWorkflow() {
+            finished = true;
+            return { 'authority-input': {
+              sha256: createHash('sha256').update(direct.input.prompt).digest('hex'),
+              length: direct.input.prompt.length, containsOriginalRequest: true, criteriaChecks: null
+            } };
+          },
+          snapshot: () => ({
+            closed, counts: { pendingRequests: 0 },
+            usage: { providerCalls: Number(finished), generationCalls: Number(finished), auditCalls: 0 }
+          }),
+          close() { closed = true; }
+        };
+      },
+      createCoreAdapter: async () => ({
+        execute(input, expected, options) {
+          assert.deepEqual(options, { diagnostic: true, checkOnly: true });
+          const criteriaChecks = Object.fromEntries(liveValidationCoreCriteriaCheckNames(expected.criteria).map(name => [name, true]));
+          const diagnosticEvidence = mockDiagnostic(input, criteriaChecks, {});
+          if (!includeVisibleText) delete diagnosticEvidence.stages.evaluated.visibleText;
+          return { accepted: true, diagnosticEvidence, observation: {
+            executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+            answerMode: input.answerMode, elapsedMs: 1, model: 'gpt-6.1-sol-2026-10-01', stages: expected.requiredModelStages,
+            checks: { authorityModel: true, requiredModelStages: true, [expected.criteria]: true }, criteriaChecks
+          } };
+        }
+      })
+    });
+    t.after(() => app.close());
+    assert.equal((await request(app, 'GET', '/ready', undefined, headers)).status, 200);
+    assert.equal((await request(app, 'POST', '/runs', { ...plan, prNumber: 1610 }, headers)).status, 403);
+    assert.equal((await request(app, 'POST', '/runs', plan, headers)).status, 200);
+    const response = await request(app, 'POST', '/acceptance', {
+      runId: plan.runId, caseId: direct.id, input: direct.input
+    }, headers);
+    if (includeVisibleText) {
+      assert.equal(response.status, 403);
+      assert.equal(response.data.error.code, 'LIVE_VALIDATION_CORE_DIAGNOSTIC_EVIDENCE_INVALID');
+      assert.equal(closed, true);
+    } else {
+      assert.equal(response.status, 200);
+      assert.equal(response.data.profilePassed, true);
+      assert.equal(response.data.observation.model, 'gpt-6.1-sol-2026-10-01');
+      assert.equal(response.data.diagnosticEvidence.stages['authority-input'].containsOriginalRequest, true);
+    }
+    assert.doesNotMatch(JSON.stringify(response.data), /privateAnswer|visibleText|Synthetic bounded answer/u);
+  }
 });
 
 test('runner rejects diagnostic shape drift and ordinary opt-in and withholds evidence on provider failure', async t => {
