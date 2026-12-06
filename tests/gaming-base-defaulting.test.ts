@@ -11,16 +11,22 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
 } }));
 const { evaluateGamingHybridCandidates, assertGamingHybridEvidenceMembership, selectGamingHybridAcceptedEvidence,
   selectGamingHybridEvidence } = await import('../src/services/gamingHybridCandidates.js');
+const { resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
 const { assessGamingClearEvidence } = await import('../src/shared/gaming/gamingClearEvidence.js');
 const { evaluateGamingFreshness } = await import('../src/shared/gaming/gamingFreshnessCore.js');
 const actor = { actorKey: 'base-default-test', workflowId: 'base-default-workflow', requestId: 'base-default-request' };
 const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'How do Samurai katana attacks work?',
   protocolVersion: 'gaming-hybrid-v2', candidates: [{ url: 'https://guides.example.org/samurai' }] };
 const prose = 'In Elden Ring, Samurai katana attacks use the starting Uchigatana. Read enemy recovery windows before using Unsheathe, avoid spending all stamina on attacks, and preserve stamina for a dodge after each katana strike.';
-async function acquire(scope = '', body = prose, title = 'Elden Ring Samurai katana guide', request = input, heading = '') {
+const expansionRequest = { ...input, prompt: 'Recommend a Samurai DLC build.', mode: 'build' as const, edition: 'Shadow of the Erdtree' };
+const expansionGuideTitle = 'Great Katana - Elden Ring Wiki';
+const expansionGuide = 'The Great Katana is a Great Katana in Elden Ring. It is part of Shadow of the Erdtree, found in Gravesite Plain.'
+  + ' A Samurai can build around the Great Katana. Equip the Great Katana, favor Dexterity for the Samurai build, and set Storm Blade to punish openings. Keep enough stamina to dodge after attacking.';
+async function acquire(scope = '', body = prose, title = 'Elden Ring Samurai katana guide', request = input, heading = '',
+  dependencies?: Parameters<typeof evaluateGamingHybridCandidates>[2]) {
   fetch.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
     data: `<html><title>${title}</title><body><article>${heading ? `<h1>${heading}</h1>` : ''}<p>${scope}</p><p>${body}</p></article></body></html>` }));
-  return evaluateGamingHybridCandidates(request, actor);
+  return evaluateGamingHybridCandidates(request, actor, dependencies);
 }
 
 describe('ordinary base-game request interpretation', () => {
@@ -130,10 +136,9 @@ describe('ordinary base-game request interpretation', () => {
       { ...input, prompt: 'How do Samurai katana attacks work in the base game only?' })).accepted).toEqual([]);
   });
   it('admits an acquired expansion claim for the continued Samurai DLC workflow', async () => {
-    const request = { ...input, prompt: 'Recommend a Samurai DLC build.', mode: 'build' as const, edition: 'Shadow of the Erdtree' };
-    const opening = 'The Great Katana is a Great Katana in Elden Ring. It is part of Shadow of the Erdtree, found in Gravesite Plain.';
-    const body = `${opening} A Samurai can build around the Great Katana. Equip the Great Katana, favor Dexterity for the Samurai build, and set Storm Blade to punish openings. Keep enough stamina to dodge after attacking.`;
-    const title = 'Great Katana - Elden Ring Wiki';
+    const request = expansionRequest;
+    const body = expansionGuide;
+    const title = expansionGuideTitle;
 
     const result = await acquire('', body, title, request, 'Great Katana');
     expect(result.accepted).toHaveLength(1);
@@ -147,10 +152,51 @@ describe('ordinary base-game request interpretation', () => {
     expect((await acquire('', `${hyphenated} Edition: Shadow of the Erdtree.`, title, request, 'Great Katana'))
       .accepted.map(candidate => candidate.freshness.edition)).toEqual(['Shadow of the Erdtree']);
     const late = `${body} ${'Additional notes about the weapon. '.repeat(30)}`;
-    expect((await acquire('', `${late} It is not part of Shadow of the Erdtree.`, title, request, 'Great Katana'))
+    expect((await acquire('', `${late} The Great Katana is not part of Shadow of the Erdtree.`, title, request, 'Great Katana'))
       .decisions[0].reasonCodes).toContain('EDITION_CONFLICT');
     expect((await acquire('', `${late} A reader wrote “It is not part of Shadow of the Erdtree.”`, title, request, 'Great Katana'))
       .accepted).toHaveLength(1);
+  });
+  it.each([
+    ['However, the Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
+    ['Correction: The Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
+    ['The Great Katana is a weapon in Elden Ring. It is part of the base game.', 'EDITION_CONFLICT'],
+    ['One of these two weapons is easier to find. It is part of the base game.', 'EDITION_UNVERIFIED'],
+    ['Correction: The Great Katana is not part of Shadow of the', 'EDITION_UNVERIFIED'],
+  ])('withholds acquired candidates with a conflicting or uncertain statement: %s', async (statement, code) => {
+    const result = await acquire('', `${expansionGuide} ${statement}`, expansionGuideTitle, expansionRequest, 'Great Katana');
+    expect(result.accepted).toHaveLength(0);
+    expect(result.knowledge.sources).toHaveLength(0);
+    expect(result.decisions[0].reasonCodes).toContain(code);
+  });
+  it.each([
+    'The Uchigatana is a different weapon in Elden Ring. It is part of the base game.',
+    'For comparison, the Uchigatana is not part of Shadow of the Erdtree.',
+  ])('keeps applicable evidence while discussing another weapon: %s', async statement => {
+    const result = await acquire('', `${expansionGuide} ${statement}`, expansionGuideTitle, expansionRequest, 'Great Katana');
+    expect(result.accepted.map(candidate => candidate.freshness.edition)).toEqual(['shadow of the erdtree']);
+    expect(() => assertGamingHybridEvidenceMembership(result.knowledge, result.accepted, actor)).not.toThrow();
+  });
+  it('does not let a matching edition label override unresolved membership attribution', async () => {
+    const text = `${expansionGuide} Edition: Shadow of the Erdtree. One of these weapons is easier to find. It is part of the base game.`;
+    const result = await acquire('', text, expansionGuideTitle, expansionRequest, 'Great Katana');
+    expect(result.accepted).toHaveLength(0);
+    expect(result.decisions[0].reasonCodes).toContain('EDITION_UNVERIFIED');
+  });
+  it('withholds an expansion candidate when acquisition truncates its evidence', async () => {
+    const text = `${expansionGuide} ${'Additional guidance for stamina management and timing. '.repeat(40)} `
+      + 'The Great Katana is not part of Shadow of the Erdtree.';
+    const result = await acquire('', text, expansionGuideTitle, expansionRequest, 'Great Katana', {
+      resolveDocument: async (url, _maxChars, options) => {
+        const document = await resolveGamingDocument(url, 512, options);
+        expect(document.metrics.truncated).toBe(true);
+        expect(document.text).toContain('It is part of Shadow of the Erdtree');
+        return document;
+      },
+    });
+    expect(result.accepted).toHaveLength(0);
+    expect(result.knowledge.sources).toHaveLength(0);
+    expect(result.decisions[0].reasonCodes).toContain('EDITION_UNVERIFIED');
   });
   it.each(['Elden Ring', 'Unregistered Test Game'])('keeps unnamed extra content outside the base game unresolved for %s', game => {
     expect(resolveGamingRequestEdition({ game, prompt: 'What katana attacks are available outside the base game?' })).toBeUndefined();
