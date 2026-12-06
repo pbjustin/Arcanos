@@ -356,6 +356,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 
 ### Fixed
 
+- Windows daemon consoles sharing an installation now use one heartbeat and
+  command poller. Idle workers stop promptly, and startup and execution context
+  report the authentication evidence they actually have. Conversation recovery
+  reports an explicit error when the completed job's stored answer is unusable.
+  See the [Windows daemon guide](daemon-python/README.md#windows-installation-and-updates).
+
 - Preserved accepted daemon conversation results across HTTP 202 responses.
   The Windows CLI automatically reads the original accepted job with bounded,
   read-only result GETs and restores protected pending work on relaunch.

@@ -183,35 +183,38 @@ def build_execution_context_summary(cli: "ArcanosCLI") -> dict[str, Any]:
         allow_prefixes = []
 
     backend_configured = bool(Config.BACKEND_URL)
-    daemon_connected = bool(getattr(cli, "_daemon_running", False))
+    daemon_workers_started = bool(getattr(cli, "_daemon_running", False))
+    registry_fresh = bool(getattr(cli, "backend_client", None)) and state.registry_cache_is_valid(cli)
     railway_runtime = _is_railway_runtime()
     bridge_token_configured = bool((os.environ.get("ARCANOS_CLI_BRIDGE_TOKEN") or "").strip())
     local_bridge_enabled = os.environ.get("ARCANOS_CLI_BRIDGE_ENABLED", "").strip().lower() == "true"
-    local_desktop_daemon_ready = bool(
-        local_bridge_enabled and bridge_token_configured and daemon_connected and not railway_runtime
-    )
+    local_bridge_configured = local_bridge_enabled and bridge_token_configured
 
     if railway_runtime:
         mode = "Production Runtime"
-    elif local_desktop_daemon_ready:
-        mode = "Local Desktop Daemon"
+    elif backend_configured and daemon_workers_started:
+        mode = "Local CLI Runtime"
+    elif local_bridge_configured:
+        mode = "Local Desktop Bridge Configured"
     elif not backend_configured:
         mode = "Disabled"
-    elif daemon_connected:
-        mode = "Local CLI Runtime"
     else:
         mode = "Unavailable"
 
-    if daemon_connected:
-        daemon_state = "Connected"
+    if registry_fresh:
+        daemon_state = "Registry authenticated (fresh)"
     elif backend_configured:
-        daemon_state = "Configured, not connected"
-    elif local_bridge_enabled and not bridge_token_configured:
-        daemon_state = "Local desktop bridge enabled, token missing"
-    elif local_bridge_enabled:
-        daemon_state = "Local desktop daemon configured, not connected"
+        daemon_state = "Configured, registry unverified"
     else:
         daemon_state = "Not configured"
+
+    environment_warning = None
+    if railway_runtime:
+        environment_warning = "Railway production runtime: this can operate only inside the deployed container sandbox."
+    elif local_bridge_configured:
+        environment_warning = "Local desktop bridge is configured. Its readiness is unverified."
+    elif local_bridge_enabled:
+        environment_warning = "Local desktop bridge is enabled. A bridge credential is required."
 
     execution_mode = "Confirmation required" if Config.CONFIRM_SENSITIVE_ACTIONS else "Policy gated"
     if not allow_prefixes:
@@ -219,9 +222,7 @@ def build_execution_context_summary(cli: "ArcanosCLI") -> dict[str, Any]:
 
     if railway_runtime:
         runtime_label = "deployed runtime"
-    elif local_desktop_daemon_ready:
-        runtime_label = "local desktop daemon"
-    elif daemon_connected:
+    elif mode == "Local CLI Runtime":
         runtime_label = "local CLI runtime"
     else:
         runtime_label = None
@@ -232,13 +233,7 @@ def build_execution_context_summary(cli: "ArcanosCLI") -> dict[str, Any]:
     can_access.extend(_capability_labels(allow_prefixes))
 
     cannot_access = [
-        "your personal desktop"
-        if railway_runtime
-        else (
-            "paths outside the configured sandbox"
-            if local_desktop_daemon_ready
-            else "your personal desktop through the local desktop daemon"
-        ),
+        "your personal desktop" if railway_runtime else "your personal desktop through the local desktop bridge",
         "unrestricted shell",
         "raw secrets or environment variables",
         "patches touching secret files",
@@ -253,13 +248,10 @@ def build_execution_context_summary(cli: "ArcanosCLI") -> dict[str, Any]:
         "execution": execution_mode,
         "canAccess": can_access,
         "cannotAccess": cannot_access,
-        "environmentWarning": (
-            "Railway production runtime: this can operate only inside the deployed container sandbox."
-            if railway_runtime
-            else None
-        ),
-        "canAccessPersonalDesktop": local_desktop_daemon_ready,
-        "localDesktopDaemonReady": local_desktop_daemon_ready,
+        "environmentWarning": environment_warning,
+        # The desktop bridge runs independently of this CLI. Configuration alone cannot establish its readiness.
+        "canAccessPersonalDesktop": False,
+        "localDesktopDaemonReady": False,
     }
 
 
@@ -283,7 +275,7 @@ def render_execution_context_summary(cli: "ArcanosCLI", summary: Mapping[str, An
         lines.append(f"Warning: {warning}")
 
     desktop_access = "Yes" if context.get("canAccessPersonalDesktop") else "No"
-    lines.append(f"Can access your personal desktop: {desktop_access}")
+    lines.append(f"Verified personal desktop access through the bridge: {desktop_access}")
     lines.append("Can access:")
     for item in context.get("canAccess") or []:
         lines.append(f"+ {item}")
