@@ -693,6 +693,15 @@ the canonical GPT route does not produce daemon challenges. Authentication,
 confirmation consumption, replay checks, queue mutation, and client trust logic
 remain real. Queued fixture actions are inert, with background polling disabled.
 
+## Isolated Windows daemon validation
+
+The `daemon-windows` validation profile runs the native CLI in a disposable
+profile against the existing isolated validation lane. The
+[provider-free procedure](../docs/LIVE_VALIDATION.md#windows-daemon-profile-for-pr-1618)
+checks direct delivery, conversation history at the CLI boundary, and automatic
+same-job recovery after HTTP 202. It verifies the pre-dispatch spend guard
+before any separately approved paid run.
+
 ## Live backend acceptance
 
 Use a separate Windows profile for testing. Record the source revision, the

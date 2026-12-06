@@ -16,9 +16,12 @@ import { assertLiveValidationCoreBudget, liveValidationCoreCaseBounds, liveValid
   LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_FAILURE_CODES, LIVE_VALIDATION_CORE_PROFILE,
   LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE,
   isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel, liveValidationCorePrNumber,
-  matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
+  matchesLiveValidationCoreProviderModel, isLiveValidationSolAuthorityProfile,
+  LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES, LIVE_VALIDATION_METADATA_RESERVED_CODES } from './live-validation-provider.mjs';
 import { execFileSync } from 'node:child_process';
+import { exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
+  runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
 
 export const liveValidationTargetSha256 = target => canonicalHash(validateLiveValidationTarget(target));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -119,7 +122,8 @@ export function parseLiveValidationControllerArguments(argv) {
   const args = { command: argv[0] === 'cleanup' ? 'cleanup' : 'run', execute: false, allowPaidProvider: false, operatorBootstrap: false,
     profile: 'gaming-guide', limits: { ...LIVE_VALIDATION_HARD_LIMITS } };
   const fields = { '--target-file': 'targetFile', '--artifact-attestation-file': 'artifactFile', '--pr-number': 'prNumber',
-    '--commit-sha': 'commitSha', '--profile': 'profile', '--evidence-dir': 'evidenceDirectory' };
+    '--commit-sha': 'commitSha', '--profile': 'profile', '--evidence-dir': 'evidenceDirectory',
+    '--windows-python': 'windowsPython' };
   const caps = { '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests',
     '--max-workflows': 'maxWorkflows', '--duration-ms': 'durationMs' };
   const seen = new Set();
@@ -161,6 +165,12 @@ export function parseLiveValidationControllerArguments(argv) {
   requireController(args.profile !== LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE
     || Object.entries(LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS).every(([key, value]) => args.limits[key] === value),
   'LIVE_VALIDATION_LIMIT_INVALID');
+  const daemon = args.profile === LIVE_VALIDATION_DAEMON_PROFILE;
+  requireController(args.windowsPython === undefined
+    || daemon && args.command === 'run' && path.isAbsolute(args.windowsPython), 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED');
+  requireController(!daemon || Object.entries(LIVE_VALIDATION_DAEMON_LIMITS).every(([key, value]) => args.limits[key] === value),
+    'LIVE_VALIDATION_LIMIT_INVALID');
+  requireController(!daemon || !args.execute || path.isAbsolute(args.windowsPython ?? ''), 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED');
   requireController(args.execute === args.allowPaidProvider && (args.command !== 'cleanup' || !args.execute),
     'LIVE_VALIDATION_PAID_AUTHORIZATION_REQUIRED');
   if (args.command === 'run') requireController(path.isAbsolute(args.artifactFile ?? ''), 'LIVE_VALIDATION_ARTIFACT_REQUIRED');
@@ -280,8 +290,9 @@ export function validateLiveValidationArtifact(binding, { args, git, directory, 
 
 /** Initial premerge bootstrap is explicit operator authority, never a fallback from a failed workflow gate. */
 export function validateLiveValidationOperatorArtifact(binding, { args, git, directory, raw }) {
-  const gates = liveValidationCoreCaseIds(args.profile)
-    ? [...LIVE_VALIDATION_OPERATOR_GATE_IDS, 'core'] : LIVE_VALIDATION_OPERATOR_GATE_IDS;
+  const profileGates = args.profile === LIVE_VALIDATION_DAEMON_PROFILE ? ['core', 'daemon']
+    : liveValidationCoreCaseIds(args.profile) ? ['core'] : [];
+  const gates = [...LIVE_VALIDATION_OPERATOR_GATE_IDS, ...profileGates];
   requireController(exact(binding, ['version', 'repository', 'sourceCommit', 'prNumber', 'profile', 'trustedControllerSha',
     'treeSha', 'compiledSha256', 'files', 'offlineGateRecords']) && binding.version === 'arcanos-live-validation-operator-bootstrap/v1'
     && binding.repository === 'pbjustin/Arcanos' && binding.sourceCommit === args.commitSha
@@ -869,7 +880,8 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
     const stageName = requiredModelStages[index];
     requireController(stage.outcome === 'completed' && stage.stage === 'generation' && model
       && stage.model === assignedModels[stageName]
-      && (replacement ? matchesLiveValidationCoreProviderModel(stage.model, stage.actualModel, target.profile)
+      && (isLiveValidationSolAuthorityProfile(target.profile)
+        ? matchesLiveValidationCoreProviderModel(stage.model, stage.actualModel, target.profile)
         : stage.model !== authority || stage.actualModel === authority)
       && typeof stage.actualModel === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/u.test(stage.actualModel)
       && integer(stage.inputTokens) && integer(stage.outputTokens) && integer(stage.elapsedMs, 0, target.limits.durationMs)
@@ -878,7 +890,7 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
     return { stage: stageName, model: stage.model, actualModel: stage.actualModel, elapsedMs: stage.elapsedMs,
       inputTokens: stage.inputTokens, outputTokens: stage.outputTokens, estimatedCostMicroUsd: stage.estimatedCostMicroUsd };
   });
-  requireController(!replacement || observation.model === providerStages.at(-1)?.actualModel,
+  requireController(!isLiveValidationSolAuthorityProfile(target.profile) || observation.model === providerStages.at(-1)?.actualModel,
     'LIVE_VALIDATION_CORE_PROVIDER_EVIDENCE_FAILED');
   for (const [counter, field] of [['observedInputTokens', 'inputTokens'], ['observedOutputTokens', 'outputTokens'],
     ['observedSpendMicroUsd', 'estimatedCostMicroUsd']]) {
@@ -1007,6 +1019,7 @@ export async function runLiveValidationController(argv, dependencies = {}) {
   const target = validateLiveValidationTarget(json(read(args.targetFile, root), 'LIVE_VALIDATION_TARGET_INVALID'));
   const core = Boolean(liveValidationCoreCaseIds(args.profile));
   const diagnostic = isLiveValidationCoreDiagnosticProfile(args.profile);
+  const daemon = args.profile === LIVE_VALIDATION_DAEMON_PROFILE;
   requireController(core ? target.profile === args.profile : target.profile === undefined, 'LIVE_VALIDATION_PROFILE_TARGET_MISMATCH');
   const captureCoreFailures = args.captureCoreFailures === true;
   requireController(captureCoreFailures === (target.captureCoreFailures === true), 'LIVE_VALIDATION_CORE_FAILURE_CAPTURE_NOT_AUTHORIZED');
@@ -1043,10 +1056,14 @@ export async function runLiveValidationController(argv, dependencies = {}) {
     profileHash, commitSha: args.commitSha, controllerRevision: git.head, limits: args.limits,
     artifactAuthority: args.operatorBootstrap ? 'operator_bootstrap' : 'github_actions',
     ...(captureCoreFailures ? { captureCoreFailures } : {}),
-    ...(args.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? { profile: args.profile } : {}),
+    ...(args.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE || daemon ? { profile: args.profile } : {}),
     ...(core ? { coreBudget, executionPath: 'core-trinity-stateless', durableJobStatus: 'not_run' } : {}) };
   if (!args.execute) return { version: SUMMARY_VERSION, status: 'PASS', code: 'LIVE_VALIDATION_OFFLINE_PREFLIGHT_PASS',
     paidProviderEnabled: false, infrastructureMutation: false, ...localGate };
+  if (daemon) requireController(git.head === args.commitSha, 'LIVE_VALIDATION_DAEMON_CHECKOUT_MISMATCH');
+  const daemonDriver = daemon
+    ? (dependencies.resolveDaemonDriver ?? resolveLiveValidationDaemonDriver)({ root, python: args.windowsPython })
+    : undefined;
   if (!args.operatorBootstrap) requireController(environment.WORKFLOW_RUN_ATTEMPT === '1', 'LIVE_VALIDATION_RERUN_FORBIDDEN');
   const githubGate = await assertLiveValidationGitHubGate({ github: createGitHub(), args, artifact, environment, git });
   requireController(!existsSync(stateFile), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
@@ -1106,11 +1123,11 @@ export async function runLiveValidationController(argv, dependencies = {}) {
         failureArtifactSha256 }, { exclusive: true });
       observedCase.failureArtifactSha256 = failureArtifactSha256;
     };
-    for (const entry of profiles.profiles) {
+    const executeCase = async (entry, signal = dependencies.signal) => {
       const conversational = entry.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE_ID;
       const evidenceProfile = conversational ? LIVE_PREVIEW_CONVERSATIONAL_PROFILE : LIVE_PREVIEW_PRESENTATION_PROFILE;
       const response = await runJson('/acceptance', { method: 'POST', body: { runId: state.runId, caseId: entry.id, input: entry.input },
-        headers: authHeaders(plan, runtimeIdentity), signal: dependencies.signal, timeoutMs: LIVE_VALIDATION_ACCEPTANCE_TRANSPORT_TIMEOUT_MS });
+        headers: authHeaders(plan, runtimeIdentity), signal, timeoutMs: LIVE_VALIDATION_ACCEPTANCE_TRANSPORT_TIMEOUT_MS });
       const observedCase = { caseId: entry.id, status: 'FAILED', runtimeClaimedPass: response.profilePassed === true }; cases.push(observedCase);
       if (core) {
         requireController(response.caseId === entry.id && typeof response.profilePassed === 'boolean' && response.productionChanged === false
@@ -1133,7 +1150,7 @@ export async function runLiveValidationController(argv, dependencies = {}) {
           protectedWrite(path.join(directory, entry.id + '.diagnostic.private.json'), { runId: state.runId, caseId: entry.id,
             sourceCommit: args.commitSha, runtimeIdentity, profileHash, diagnosticEvidence,
             diagnosticSha256: caseEvidence.diagnosticArtifactSha256 });
-        } else if (response.profilePassed) {
+        } else if (response.profilePassed && !daemon) {
           protectedWrite(path.join(directory, entry.id + '.private.json'), { runId: state.runId, caseId: entry.id,
             sourceCommit: args.commitSha, runtimeIdentity, profileHash, answer: privateAnswer,
             answerSha256: caseEvidence.answerArtifactSha256 });
@@ -1142,7 +1159,8 @@ export async function runLiveValidationController(argv, dependencies = {}) {
           && caseEvidence.replacementClearPassed !== false) observedCase.status = 'PASS';
         Object.assign(observedCase, caseEvidence);
         priorUsage = usage; actualUsage = usage;
-        continue;
+        if (daemon) requireController(observedCase.status === 'PASS', 'LIVE_VALIDATION_PROFILE_FAILED');
+        return privateAnswer;
       }
       try { observedCase.evidence = sanitizeLivePreviewEvidence(response.evidence); } catch { observedCase.evidenceProjection = 'unavailable'; }
       try { observedCase.observation = sanitizeLiveValidationObservation(response.observation); } catch { observedCase.observationProjection = 'unavailable'; }
@@ -1175,6 +1193,13 @@ export async function runLiveValidationController(argv, dependencies = {}) {
         observedCase.answerArtifactSha256 = canonicalHash(answer);
       } else requireController(response.privateAnswer === undefined, 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID');
       Object.assign(observedCase, { status: 'PASS', actualUsage: { providerCalls, generationCalls, auditCalls } }); priorUsage = usage; actualUsage = usage;
+    };
+    let daemonEvidence;
+    if (daemon) {
+      daemonEvidence = await exerciseLiveValidationDaemon({ profiles: profiles.profiles, executeCase, signal: dependencies.signal,
+        runDriver: (input, options) => (dependencies.runDaemonDriver ?? runNativeLiveValidationDaemon)(daemonDriver, input, options) });
+    } else {
+      for (const entry of profiles.profiles) await executeCase(entry);
     }
     requireController(priorUsage.workflows === profiles.profiles.length, 'LIVE_VALIDATION_WORKFLOW_COUNT_FAILED'); state.completed = true; writeState(state);
     const passed = cases.every(entry => entry.status === 'PASS');
@@ -1182,7 +1207,7 @@ export async function runLiveValidationController(argv, dependencies = {}) {
       : diagnostic && cases.some(entry => entry.diagnosticContextPassed === false)
         ? 'LIVE_VALIDATION_CORE_DIAGNOSTIC_CONTEXT_FAILED' : 'LIVE_VALIDATION_CORE_SEMANTIC_CASE_FAILED';
     summary = { version: SUMMARY_VERSION, status: passed ? 'PASS' : 'FAILED', code, ...localGate,
-      runId: state.runId, prNumber: args.prNumber, runtimeIdentity, cases, actualUsage, productionChanged: false, durableWrites: 0,
+      runId: state.runId, prNumber: args.prNumber, runtimeIdentity, cases, actualUsage, ...(daemonEvidence ? { daemonEvidence } : {}), productionChanged: false, durableWrites: 0,
       paidElapsedMs: Math.max(0, now() - paidStarted), elapsedMs: Math.max(0, now() - started) };
   } catch (error) {
     let usageReadback = 'unavailable';

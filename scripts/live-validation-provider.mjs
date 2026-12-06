@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
-import { isLiveValidationCoreDiagnosticProfile, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE,
+import { isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
   liveValidationCoreCaseBounds, liveValidationCoreCaseIds, matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX,
   LIVE_VALIDATION_RESPONSES_URL, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
@@ -91,8 +91,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
   'LIVE_VALIDATION_DEPLOYMENT_MISMATCH');
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target?.profile);
-  const replacement = target?.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
-  requireProvider(replacement ? typeof replacementProfileInstructions === 'string'
+  const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
+  requireProvider(solAuthority ? typeof replacementProfileInstructions === 'string'
     && replacementProfileInstructions.length <= 8_192
     && replacementProfileInstructions.startsWith(REPLACEMENT_PROFILE_HEADER + '\n')
     : replacementProfileInstructions === undefined, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
@@ -111,7 +111,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     if (state.closed && !closed) close(); return { ...state, stages: structuredClone(stages) };
   }
   function beginWorkflow(caseId, diagnosticPrompt) {
-    requireProvider(diagnostic ? typeof diagnosticPrompt === 'string' && diagnosticPrompt.length > 0
+    requireProvider(diagnostic || solAuthority ? typeof diagnosticPrompt === 'string' && diagnosticPrompt.length > 0
       && diagnosticPrompt.length <= 16_384 : diagnosticPrompt === undefined, 'LIVE_VALIDATION_CORE_DIAGNOSTIC_BINDING_INVALID');
     requireProvider(caseId !== LIVE_VALIDATION_CONVERSATIONAL_CASE || generationOnly === true,
       'LIVE_VALIDATION_CONVERSATIONAL_GENERATION_ONLY_REQUIRED');
@@ -120,7 +120,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       : caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE ? 1
         : pairedGtaIv && caseId === 'gaming-guide-positive' ? 3 : undefined;
     workflow = { caseId, generationLimit, generationCompleted: 0, auditCompleted: 0, lastContentStage: null,
-      ...(diagnostic ? { diagnosticPrompt, diagnosticStages: {} } : {}) };
+      ...(diagnostic || solAuthority ? { diagnosticPrompt } : {}), ...(diagnostic ? { diagnosticStages: {} } : {}) };
   }
   function endWorkflow() {
     if (workflow?.generationLimit !== undefined && workflow.generationCompleted !== workflow.generationLimit) {
@@ -219,7 +219,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
         requireProvider(stage !== 'answer_audit' || workflow.generationCompleted > 0, 'LIVE_VALIDATION_AUDIT_ORDER_INVALID');
       }
       const content = stage === 'metadata' ? { inputTokens: 0, outputTokens: 0 } : contentRequest(request.body);
-      if (replacement && stage === 'generation') {
+      if (solAuthority && stage === 'generation') {
         const modelStage = liveValidationCoreCaseBounds(workflow.caseId).stages[workflow.generationCompleted];
         assertReplacementStage(request.body, modelStage, workflow.diagnosticPrompt, replacementProfileInstructions);
       }
@@ -267,11 +267,11 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       } else {
         requireProvider(body && typeof body === 'object', 'LIVE_VALIDATION_PROVIDER_FAILED');
         try { actualModel = responseModelIdentity ? responseModelIdentity(body, request.model)
-          : replacement || body.model === request.model ? body.model : undefined; }
+          : solAuthority || body.model === request.model ? body.model : undefined; }
         catch { throw new LiveValidationProviderError('LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH'); }
         requireProvider(typeof actualModel === 'string' && MODEL.test(actualModel) && typeof body.model === 'string'
           && actualModel === body.model.trim()
-          && (!replacement || matchesLiveValidationCoreProviderModel(request.model, actualModel, target.profile)),
+          && (!solAuthority || matchesLiveValidationCoreProviderModel(request.model, actualModel, target.profile)),
         'LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH');
         requireProvider(body.usage && integer(body.usage.input_tokens) && integer(body.usage.output_tokens)
           && integer(body.usage.total_tokens) && body.usage.total_tokens === body.usage.input_tokens + body.usage.output_tokens,

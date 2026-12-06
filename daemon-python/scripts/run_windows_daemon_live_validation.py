@@ -1,0 +1,248 @@
+"""Run the public Windows daemon CLI against the live-validation controller's loopback relay."""
+
+from __future__ import annotations
+
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+from local_action_acceptance.common import clean_env, read_jsonl
+from local_action_acceptance.conpty import ConsoleProcess
+
+
+_MAX_INPUT_BYTES = 16_384
+_LOOPBACK_ORIGIN = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", re.ASCII)
+_JWT = re.compile(r"[\w-]+\.[\w-]+\.[\w-]+", re.ASCII)
+_TOKEN = re.compile(r"[!-~]{32,4096}", re.ASCII)
+_FIELDS = {"origin", "writingToken", "daemonToken", "controlPlaneToken", "prompts"}
+_DIRECT_TIMEOUT_SECONDS = 150
+_ASYNC_TIMEOUT_SECONDS = 315
+
+
+def _unique_fields(pairs) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate driver input field")
+    return result
+
+
+def read_driver_input(stream) -> dict:
+    """Accept one closed JSON record over stdin, with no external destinations."""
+    line = stream.readline(_MAX_INPUT_BYTES + 1)
+    if len(line) > _MAX_INPUT_BYTES or not line.endswith(b"\n") or stream.read(1):
+        raise ValueError("Invalid driver input length")
+    value = json.loads(line.decode("utf-8"), object_pairs_hook=_unique_fields)
+    if not isinstance(value, dict) or set(value) != _FIELDS:
+        raise ValueError("Invalid driver input fields")
+    origin = value["origin"]
+    match = _LOOPBACK_ORIGIN.fullmatch(origin) if isinstance(origin, str) else None
+    if match is None or int(match[1]) > 65_535:
+        raise ValueError("Invalid driver relay origin")
+    tokens = [value[name] for name in ("writingToken", "daemonToken", "controlPlaneToken")]
+    if (not all(isinstance(token, str) and _TOKEN.fullmatch(token) for token in tokens)
+            or len(set(tokens)) != len(tokens) or not _JWT.fullmatch(tokens[0])):
+        raise ValueError("Invalid driver transport credentials")
+    prompts = value["prompts"]
+    if (not isinstance(prompts, list) or len(prompts) != 2
+            or not all(isinstance(prompt, str) and prompt.strip() == prompt and prompt
+                       and not prompt.startswith("/") and len(prompt.encode("utf-8")) <= 1536
+                       and all(character.isprintable() for character in prompt) for prompt in prompts)):
+        raise ValueError("Invalid driver conversation prompts")
+    return value
+
+
+def _wait_for(console: ConsoleProcess, observation, seconds: float):
+    """Allow bounded Windows/SQLite delivery without resending any input."""
+    deadline = time.monotonic() + seconds
+    while console.returncode is None and time.monotonic() < deadline:
+        value = observation()
+        if value:
+            return value
+        time.sleep(0.1)
+    raise TimeoutError("Driver observation deadline elapsed")
+
+
+def _enter(console: ConsoleProcess, text: str) -> None:
+    """Send Enter separately so prompt_toolkit sees a genuine submission."""
+    console.send(text)
+    time.sleep(0.05)
+    console.send("\r")
+
+
+def _direct_turns(memory_file: Path) -> list[dict]:
+    try:
+        return json.loads(memory_file.read_text(encoding="utf-8"))["conversations"]
+    except (FileNotFoundError, json.JSONDecodeError):
+        # The daemon may be writing the existing JSON memory file.
+        return []
+
+
+def _recovered_turns(history_file: Path) -> list[tuple]:
+    if not history_file.is_file():
+        return []
+    try:
+        uri = history_file.as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
+            table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_deliveries'"
+            ).fetchone()
+            return db.execute(
+                "SELECT user_text, answer_text, displayed FROM conversation_deliveries"
+            ).fetchall() if table else []
+    except sqlite3.OperationalError:
+        return []
+
+
+def _tail_displayed(console: ConsoleProcess, text: str) -> bool:
+    """Compare a bounded durable-answer tail against the actual console display."""
+    tail = "".join(text.split())[-96:]
+    transcript = console.transcript
+    if len(tail) < 12:
+        return bool(tail) and any(line.strip() == text.strip() for line in transcript.splitlines())
+    return tail in "".join(transcript.split())
+
+
+def _fresh_receipt() -> dict:
+    return {
+        "passed": False,
+        "directTurns": 0,
+        "recoveredTurns": 0,
+        "directDisplayed": False,
+        "asyncDisplayed": False,
+        "protectedPendingObserved": False,
+        "pendingCleared": False,
+        "gracefulExit": False,
+        "unexpectedEgress": 0,
+        "failureCode": "DRIVER_FAILED",
+    }
+
+
+def run_driver(settings: dict, receipt: dict) -> None:
+    """Drive unchanged CLI input, recovery and history in a disposable Windows profile."""
+    source = Path(__file__).resolve().parents[2]
+    receipt["failureCode"] = "SCRATCH_PROFILE_FAILED"
+    with TemporaryDirectory(prefix="arcanos-daemon-live-validation-") as directory:
+        root = Path(directory).resolve()
+        env = clean_env(
+            root, source, settings["origin"], extra={
+                "BACKEND_TOKEN": settings["writingToken"],
+                "ARCANOS_DAEMON_ACCESS_TOKEN": settings["daemonToken"],
+                "ARCANOS_CONTROL_PLANE_ACCESS_TOKEN": settings["controlPlaneToken"],
+                "BACKEND_ALLOW_GPT_ID_AUTH": "false",
+                "BACKEND_GPT_ID": "arcanos-daemon",
+                "BACKEND_REQUEST_TIMEOUT": str(_DIRECT_TIMEOUT_SECONDS),
+                "CONVERSATION_RECOVERY_ENABLED": "true",
+                "SHOW_WELCOME": "false",
+                "SHOW_STATS": "false",
+                "AGENTIC_ENABLED": "false",
+                "REPO_INDEX_ENABLED": "false",
+            },
+        )
+        (root / "profile/pyreadlineconfig.ini").write_text("disable_readline(True)\n", encoding="utf-8")
+        network_log = root / "logs/network.jsonl"
+        memory_file = root / "data/memory.json"
+        history_file = root / "data/history.db"
+        pending_file = root / "data/conversation-recovery/pending.dpapi"
+        direct_prompt, async_prompt = settings["prompts"]
+
+        receipt["failureCode"] = "CONSOLE_STARTUP_FAILED"
+        console = ConsoleProcess(
+            [sys.executable, "-B", "-u", "-m", "arcanos.cli"],
+            cwd=root, env=env, columns=240, rows=160,
+        )
+        try:
+            def input_count() -> int:
+                try:
+                    return sum(row.get("event") == "builtins.input" for row in read_jsonl(network_log))
+                except json.JSONDecodeError:
+                    # Ignore a concurrent partial append while observing readiness.
+                    return 0
+
+            _wait_for(console, lambda: input_count() >= 1, 20)
+
+            receipt["failureCode"] = "DIRECT_DELIVERY_FAILED"
+            _enter(console, direct_prompt)
+            _wait_for(console, lambda: input_count() >= 2, _DIRECT_TIMEOUT_SECONDS + 2)
+            direct = _direct_turns(memory_file)
+            receipt["directTurns"] = len(direct)
+            if len(direct) != 1 or direct[0]["user"] != direct_prompt or not direct[0]["ai"]:
+                return
+            _wait_for(console, lambda: _tail_displayed(console, direct[0]["ai"]), 8)
+            receipt["directDisplayed"] = True
+
+            receipt["failureCode"] = "ASYNC_DELIVERY_FAILED"
+            _enter(console, async_prompt)
+            async_deadline = time.monotonic() + _ASYNC_TIMEOUT_SECONDS
+            _wait_for(console, pending_file.is_file, 30)
+            receipt["protectedPendingObserved"] = True
+
+            def recovered_answer():
+                rows = _recovered_turns(history_file)
+                return rows if any(row[2] for row in rows) else None
+
+            recovered = _wait_for(console, recovered_answer, async_deadline - time.monotonic())
+            receipt["recoveredTurns"] = len(recovered)
+            if (len(recovered) != 1 or recovered[0][0] != async_prompt or not recovered[0][1]
+                    or recovered[0][2] != 1 or len(_direct_turns(memory_file)) != 1):
+                return
+            _wait_for(console, lambda: _tail_displayed(console, recovered[0][1]), 8)
+            receipt["asyncDisplayed"] = True
+
+            receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
+            _enter(console, "/resume")
+            _wait_for(console, lambda: "Pending conversations: none." in console.transcript, 8)
+            receipt["pendingCleared"] = True
+
+            receipt["failureCode"] = "CONSOLE_EXIT_FAILED"
+            _enter(console, "/exit")
+            receipt["gracefulExit"] = console.wait(timeout=8) == 0
+            if not receipt["gracefulExit"]:
+                return
+
+        finally:
+            console.close()
+            try:
+                receipt["unexpectedEgress"] = sum(
+                    row.get("event") in {"socket.connect", "socket.getaddrinfo"} and row.get("allowed") is False
+                    for row in read_jsonl(network_log)
+                )
+            except (OSError, ValueError):
+                receipt["failureCode"] = "NETWORK_OBSERVATION_UNAVAILABLE"
+                raise
+        if receipt["unexpectedEgress"]:
+            receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED"
+            return
+        # Cleanup is part of the gate because the profile contains sensitive conversation state.
+        receipt["failureCode"] = "SCRATCH_CLEANUP_FAILED"
+    receipt["failureCode"] = None
+    receipt["passed"] = True
+
+
+def main() -> int:
+    """Emit a single redacted receipt, including when a fixture preflight fails."""
+    receipt = _fresh_receipt()
+    if os.name != "nt":
+        receipt["failureCode"] = "NATIVE_WINDOWS_REQUIRED"
+    else:
+        try:
+            settings = read_driver_input(sys.stdin.buffer)
+        except (ValueError, OSError):
+            receipt["failureCode"] = "DRIVER_INPUT_INVALID"
+        else:
+            try:
+                run_driver(settings, receipt)
+            except Exception:
+                # Raw exception text can contain a prompt, answer or credential.
+                pass
+    print(json.dumps(receipt, separators=(",", ":")))
+    return 0 if receipt["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -316,6 +316,23 @@ describe('isolated Core replacement Authority evidence', () => {
     expect(JSON.stringify(outcome)).not.toMatch(/visibleText|privateAnswer|Aspen 5\/8|report does not specify/iu);
   });
 
+  it('retains the isolated daemon answer only under the explicit delivery option', async () => {
+    const { profiles: [direct] } = JSON.parse(readFileSync(
+      new URL('../examples/live-validation/daemon-windows-profiles.json', import.meta.url), 'utf8'
+    )) as { profiles: Array<{ input: LiveValidationCoreInput; expected: LiveValidationCoreExpected }> };
+    const response = 'There are seven days in a week.';
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async () => result({ activeModel: replacement, result: response }));
+    const options = { authorityModel: replacement, replacementAuthority: true };
+    await expect(createLiveValidationCoreAdapter(runCore, options).execute(direct.input, direct.expected))
+      .resolves.toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID' });
+    expect(runCore).not.toHaveBeenCalled();
+    const adapter = createLiveValidationCoreAdapter(runCore, { ...options, deliverReplacementAnswer: true });
+    await expect(adapter.execute(direct.input, direct.expected)).resolves.toMatchObject({
+      accepted: true, privateAnswer: response, observation: { model: replacement }
+    });
+    expect(runCore).toHaveBeenCalledTimes(1);
+  });
+
   it('requires strict CLEAR scores in the replacement fixture and projects all five dimensions', async () => {
     const explained = pairedProfiles[1];
     const clearAudit = { clarity: 4.5, leverage: 4, efficiency: 3.5, alignment: 4, resilience: 4, overall: 4 };

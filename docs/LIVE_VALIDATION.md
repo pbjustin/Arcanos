@@ -674,6 +674,65 @@ Leave the persistent isolated service idle and retain the sanitized
 acceptance and cleanup receipts. Keep the checkpoint diagnostics in the
 protected operator directory and remove them after review within 24 hours.
 
+## Windows daemon profile for PR #1618
+
+`daemon-windows` uses the existing isolated controller, authenticated
+`/runs` and `/acceptance` endpoints, and guarded provider transport. The
+[reviewed fixture](../examples/live-validation/daemon-windows-profiles.json)
+contains one direct answer and one explained answer. The controller starts a
+loopback relay for the native Windows CLI. The relay returns the first answer
+directly and admits the second case once as HTTP 202. It verifies that the
+second request carries the first prompt and its delivered answer. The CLI
+then reads the original job with its capability, displays the completed
+answer, records one recovered turn, and clears the pending entry.
+
+Only reviewed fixture inputs cross into the isolated backend. The relay's
+registry, heartbeat, and job state are local fixtures. The backend runs the
+existing stateless Core adapter with the validation profile's Sol authority
+and its fixed stage order. Conversation history is checked at the CLI boundary.
+This profile supplies evidence for native Windows and the isolated validation
+runtime. Production dispatcher, durable worker, and restart recovery require
+their own acceptance.
+
+The profile fixes the run at **2,000,000 microUSD**, **zero generation
+retries**, two cases, and six provider transport reservations. Five are
+generation stages. One Luna metadata lookup is allowed before explained
+generation. The same run has one concurrent provider request, at most 14,000
+input and 4,096 output tokens reserved per request, and an expiry of 600,000 ms.
+At the pinned Standard short-context prices, including conservative cache
+write rates, the maximum reservation for all stages is **343,976 microUSD**.
+The provider guard reserves each dispatch before sending it, retains consumed
+reservations, and closes on failure. The relay claims each case once and
+never starts work from a result read. Only redacted counts and checks are
+retained in the controller summary.
+
+Run the provider-free lane on Windows with the pinned Node version and an
+installed Windows Python environment that includes the daemon's dependencies.
+
+```powershell
+$env:ARCANOS_VALIDATION_WINDOWS_PYTHON = (Resolve-Path daemon-python/.venv/Scripts/python.exe).Path
+node --test scripts/live-validation-daemon.test.mjs scripts/live-validation-daemon-relay.test.mjs
+```
+
+The test uses the existing validation runtime and spend guard with a local
+synthetic provider transport. The native test is skipped if the interpreter
+variable is absent. The driver uses a disposable Windows profile and receives
+only short-lived relay credentials through stdin.
+
+An eventual separately approved paid operation uses the
+[exact-head operator bootstrap](#initial-pre-merge-cli-operation) for PR 1618.
+The operator artifact requires both the `core` and `daemon` provider-free
+gate records. Use the `daemon-windows` profile, the pinned
+`LIVE_VALIDATION_DAEMON_MODELS` from the
+[validation policy](../scripts/live-validation-core-policy.mjs), and limits
+of 2,000,000 microUSD, 6 requests, 2 cases, and 600,000 ms. Keep the trusted
+controller on a POSIX filesystem for its protected evidence and artifacts.
+On a Windows PC, run the controller in WSL from a clean exact-head checkout
+on a Windows-mounted drive and supply the absolute mounted path to the
+native interpreter with `--windows-python`. Windows localhost forwarding
+must reach the controller's loopback listener. The hosted run retains the
+existing deployment identity, paid authorization, and teardown gates.
+
 ## Gaming profiles and source protection
 
 The `gaming-guide` suite uses the [Elite Dangerous profiles](../examples/live-validation/profiles.json).

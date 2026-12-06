@@ -3,10 +3,16 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
+import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile,
+  LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS,
+  liveValidationCorePrNumber } from './live-validation-core-policy.mjs';
+import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_TARGET_VERSION,
+  validateLiveValidationTarget } from './live-validation-target.mjs';
 import {
   LIVE_VALIDATION_ALL_PROFILE_NAMES, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS,
   LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_PROFILE,
-  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_PROFILE_NAMES, isCoreLiveValidationSuite,
+  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_DAEMON_CASE_IDS,
+  LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_SUITE, LIVE_VALIDATION_PROFILE_NAMES, isCoreLiveValidationSuite,
   isLiveValidationProfileSuite, readLiveValidationProfiles
 } from './live-validation-profiles.mjs';
 
@@ -76,7 +82,7 @@ test('keeps the Gaming-only list and contracts independent of the Core opt-in', 
   assert.deepEqual(LIVE_VALIDATION_PROFILE_NAMES, ['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual']);
   assert.deepEqual(LIVE_VALIDATION_ALL_PROFILE_NAMES,
     [...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
-      LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE]);
+      LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_PROFILE]);
   for (const name of LIVE_VALIDATION_PROFILE_NAMES) {
     const gamingSuite = readLiveValidationProfiles(root, name);
     assert.equal(isLiveValidationProfileSuite(gamingSuite), true);
@@ -112,4 +118,48 @@ test('binds one direct and one explained case to exactly the same synthetic prom
     mutate(tampered);
     assert.equal(isLiveValidationProfileSuite(tampered), false);
   }
+});
+
+test('daemon profile binds PR 1618 to the existing direct and explained prompts in that order', () => {
+  const daemon = readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_PROFILE);
+  assert.equal(liveValidationCorePrNumber(LIVE_VALIDATION_DAEMON_PROFILE), 1618);
+  assert.equal(isLiveValidationCoreDiagnosticProfile(LIVE_VALIDATION_DAEMON_PROFILE), false);
+  assert.equal(daemon.acceptanceProfile, LIVE_VALIDATION_DAEMON_SUITE);
+  assert.deepEqual(daemon.profiles, LIVE_VALIDATION_DAEMON_CASE_IDS.map(id => suite.profiles.find(entry => entry.id === id)));
+  assert.equal(isCoreLiveValidationSuite(daemon, LIVE_VALIDATION_DAEMON_PROFILE), true);
+  assert.equal(isCoreLiveValidationSuite(daemon, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE), false);
+  for (const mutate of [
+    candidate => { candidate.profiles.reverse(); },
+    candidate => { candidate.profiles[0].input.prompt += ' Explain.'; },
+    candidate => { candidate.profiles[1].expected.requiredModelStages.pop(); }
+  ]) {
+    const candidate = structuredClone(daemon);
+    mutate(candidate);
+    assert.equal(isLiveValidationProfileSuite(candidate), false);
+  }
+});
+
+test('daemon profile pins the isolated target and conservatively prices all approved stages', () => {
+  const target = {
+    version: LIVE_VALIDATION_TARGET_VERSION, repository: 'pbjustin/Arcanos', projectId: LIVE_VALIDATION_PROJECT_ID,
+    environmentId: '11111111-1111-4111-8111-111111111111', environmentName: 'live-validation',
+    runtimeServiceId: '22222222-2222-4222-8222-222222222222', publicOrigin: 'https://arcanos-daemon-fixture.up.railway.app',
+    profile: LIVE_VALIDATION_DAEMON_PROFILE, limits: LIVE_VALIDATION_DAEMON_LIMITS,
+    models: LIVE_VALIDATION_DAEMON_MODELS, writes: false
+  };
+  assert.deepEqual(validateLiveValidationTarget(target), target);
+  assert.deepEqual(assertLiveValidationCoreBudget(target), {
+    providerCalls: 5, maxRequests: 6, maxReservedInputTokens: 70_000, maxReservedOutputTokens: 20_480,
+    maxReservedTokens: 90_480, maxReservedSpendMicroUsd: 343_976
+  });
+  for (const [key, value] of Object.entries(target.limits)) {
+    const changed = { ...target, limits: { ...target.limits, [key]: value - 1 } };
+    assert.throws(() => validateLiveValidationTarget(changed), { code: 'LIVE_VALIDATION_TARGET_LIMITS_INVALID' });
+    assert.throws(() => assertLiveValidationCoreBudget(changed), { code: 'LIVE_VALIDATION_CORE_BUDGET_INSUFFICIENT' });
+  }
+  for (const models of [LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, target.models.map(model => ({ ...model, outputMicroUsdPerToken: 0.01 }))]) {
+    assert.throws(() => validateLiveValidationTarget({ ...target, models }), { code: 'LIVE_VALIDATION_TARGET_MODELS_INVALID' });
+  }
+  assert.throws(() => validateLiveValidationTarget({ ...target, writes: true }), { code: 'LIVE_VALIDATION_TARGET_INVALID' });
+  assert.throws(() => validateLiveValidationTarget({ ...target, captureCoreFailures: true }), { code: 'LIVE_VALIDATION_TARGET_INVALID' });
 });

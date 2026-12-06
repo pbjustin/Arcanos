@@ -8,11 +8,19 @@ export const LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE = 'core-replacement-author
 export const LIVE_VALIDATION_CORE_REPLACEMENT_CAP = 240_000;
 export const LIVE_VALIDATION_CORE_SUITE = 'core-context-preservation-v1';
 export const LIVE_VALIDATION_CORE_PR_NUMBER = 1610;
+export const LIVE_VALIDATION_DAEMON_PROFILE = 'daemon-windows';
+export const LIVE_VALIDATION_DAEMON_SUITE = 'daemon-windows-v1';
+export const LIVE_VALIDATION_DAEMON_PR_NUMBER = 1618;
 const CORE_LUNA_MODEL = 'gpt-6-luna';
 const CORE_SOL_MODEL = 'gpt-6.1-sol';
 export const LIVE_VALIDATION_CORE_REPLACEMENT_MODELS = Object.freeze([
   Object.freeze({ id: CORE_LUNA_MODEL, inputMicroUsdPerToken: 0.125, outputMicroUsdPerToken: 0.5 }),
   Object.freeze({ id: CORE_SOL_MODEL, inputMicroUsdPerToken: 2.5, outputMicroUsdPerToken: 10 })
+]);
+// Standard short-context rates including the published 12-hour cache-write ceiling.
+export const LIVE_VALIDATION_DAEMON_MODELS = Object.freeze([
+  Object.freeze({ id: CORE_LUNA_MODEL, inputMicroUsdPerToken: 0.25, outputMicroUsdPerToken: 0.5 }),
+  Object.freeze({ id: CORE_SOL_MODEL, inputMicroUsdPerToken: 5, outputMicroUsdPerToken: 10 })
 ]);
 export const LIVE_VALIDATION_CORE_CASE_IDS = Object.freeze([
   'core-authority-incident',
@@ -27,6 +35,16 @@ export const LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS = Object.freeze([
   'core-context-diagnostic-explained'
 ]);
 
+export const LIVE_VALIDATION_DAEMON_CASE_IDS = Object.freeze([
+  'core-everyday-question',
+  'core-named-candidates'
+]);
+
+export const LIVE_VALIDATION_DAEMON_LIMITS = Object.freeze({
+  maxSpendMicroUsd: 2_000_000, maxRequests: 6,
+  maxWorkflows: LIVE_VALIDATION_DAEMON_CASE_IDS.length, durationMs: 600_000
+});
+
 export const LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS = Object.freeze({
   maxSpendMicroUsd: LIVE_VALIDATION_CORE_REPLACEMENT_CAP, maxRequests: LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS,
   maxWorkflows: LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS.length, durationMs: 600_000
@@ -36,13 +54,29 @@ export function isLiveValidationCoreDiagnosticProfile(profile) {
   return profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE || profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
 }
 
+export function isLiveValidationSolAuthorityProfile(profile) {
+  return profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE || profile === LIVE_VALIDATION_DAEMON_PROFILE;
+}
+
+/** The role names match, but each Sol-authority profile pins its own price ceiling. */
+export function matchesLiveValidationSolModelRoster(models, profile) {
+  if (!isLiveValidationSolAuthorityProfile(profile) || !Array.isArray(models)) return false;
+  const expectedModels = profile === LIVE_VALIDATION_DAEMON_PROFILE
+    ? LIVE_VALIDATION_DAEMON_MODELS : LIVE_VALIDATION_CORE_REPLACEMENT_MODELS;
+  return models.length === expectedModels.length
+    && expectedModels.every(expected => models.some(model =>
+      hasExactKeys(model, Object.keys(expected)) && Object.entries(expected).every(([key, value]) => model[key] === value)));
+}
+
 export function liveValidationCoreCaseIds(profile) {
+  if (profile === LIVE_VALIDATION_DAEMON_PROFILE) return LIVE_VALIDATION_DAEMON_CASE_IDS;
   if (profile === LIVE_VALIDATION_CORE_PROFILE) return LIVE_VALIDATION_CORE_CASE_IDS;
   if (isLiveValidationCoreDiagnosticProfile(profile)) return LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS;
   return undefined;
 }
 
 export function liveValidationCorePrNumber(profile) {
+  if (profile === LIVE_VALIDATION_DAEMON_PROFILE) return LIVE_VALIDATION_DAEMON_PR_NUMBER;
   if (profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE) return 1616;
   return liveValidationCoreCaseIds(profile) ? LIVE_VALIDATION_CORE_PR_NUMBER : undefined;
 }
@@ -50,11 +84,8 @@ export function liveValidationCorePrNumber(profile) {
 /** Resolve the exact authority authorized by this profile and its priced model roster. */
 export function liveValidationCoreAuthorityModel({ profile, models } = {}) {
   if (!liveValidationCoreCaseIds(profile) || !Array.isArray(models)) return undefined;
-  if (profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE) {
-    const valid = models.length === LIVE_VALIDATION_CORE_REPLACEMENT_MODELS.length
-      && LIVE_VALIDATION_CORE_REPLACEMENT_MODELS.every(expected => models.some(model =>
-        hasExactKeys(model, Object.keys(expected)) && Object.entries(expected).every(([key, value]) => model[key] === value)));
-    return valid ? CORE_SOL_MODEL : undefined;
+  if (isLiveValidationSolAuthorityProfile(profile)) {
+    return matchesLiveValidationSolModelRoster(models, profile) ? CORE_SOL_MODEL : undefined;
   }
   const authorities = models.filter(model => typeof model?.id === 'string' && model.id.startsWith('ft:') && model.id.length > 3);
   return models.length === 3 && authorities.length === 1
@@ -65,7 +96,7 @@ export function liveValidationCoreAuthorityModel({ profile, models } = {}) {
 /** Provider observations may report a dated snapshot of an approved replacement alias. */
 export function matchesLiveValidationCoreProviderModel(expected, actual, profile) {
   if (typeof expected !== 'string' || typeof actual !== 'string') return false;
-  if (profile !== LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE) return actual === expected;
+  if (!isLiveValidationSolAuthorityProfile(profile)) return actual === expected;
   if (expected !== CORE_LUNA_MODEL && expected !== CORE_SOL_MODEL) return false;
   if (actual === expected) return true;
   const prefix = expected + '-';
@@ -123,12 +154,13 @@ export function assertLiveValidationCoreBudget({ profile, limits, models } = {})
         + LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxOutputTokensPerRequest * model.outputMicroUsdPerToken);
     }, 0) : Infinity;
   const requestCap = isLiveValidationCoreDiagnosticProfile(profile) ? LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS : 32;
+  const requiredLimits = profile === LIVE_VALIDATION_DAEMON_PROFILE ? LIVE_VALIDATION_DAEMON_LIMITS
+    : profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS : undefined;
   if (!caseIds || limits?.maxWorkflows !== caseIds.length
     || !Number.isSafeInteger(limits?.maxRequests) || limits.maxRequests < maxRequests || limits.maxRequests > requestCap
     || !Number.isSafeInteger(limits?.maxSpendMicroUsd) || limits.maxSpendMicroUsd > 2_000_000
     || limits.maxSpendMicroUsd < maxReservedSpendMicroUsd
-    || (profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE
-      && !Object.entries(LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS).every(([key, value]) => limits[key] === value))
+    || (requiredLimits && !Object.entries(requiredLimits).every(([key, value]) => limits[key] === value))
     || maxReservedTokens > LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxTotalTokens) {
     throw Object.assign(new Error('LIVE_VALIDATION_CORE_BUDGET_INSUFFICIENT'), {
       code: 'LIVE_VALIDATION_CORE_BUDGET_INSUFFICIENT'

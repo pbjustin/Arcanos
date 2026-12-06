@@ -126,9 +126,10 @@ function readModelStages(result: TrinityResult): CoreModelStage[] {
 /** Execute the real Core writing pipeline in the existing stateless, guarded validation runtime. */
 export function createLiveValidationCoreAdapter(
   runCore: LiveValidationCoreExecutor,
-  { authorityModel, replacementAuthority = false, now = Date.now }: {
+  { authorityModel, replacementAuthority = false, deliverReplacementAnswer = false, now = Date.now }: {
     authorityModel: string;
     replacementAuthority?: boolean;
+    deliverReplacementAnswer?: boolean;
     now?: () => number;
   }
 ) {
@@ -169,7 +170,8 @@ export function createLiveValidationCoreAdapter(
         accepted: false, failureCode, observation: { ...observation, elapsedMs: Math.max(0, Math.floor(now() - startedAt)) }
       });
       if (!parsed.ok || (diagnostic && captureCoreFailures) || (checkOnly && !diagnostic)
-        || (replacementAuthority && !checkOnly) || !isExpected(expected, parsed.input, diagnostic)) {
+        || (replacementAuthority && !checkOnly && !(deliverReplacementAnswer && !diagnostic))
+        || !isExpected(expected, parsed.input, diagnostic)) {
         return fail('CORE_VALIDATION_INPUT_INVALID');
       }
       const { prompt, answerMode } = parsed.input;
