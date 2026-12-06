@@ -160,9 +160,12 @@ describe('ordinary base-game request interpretation', () => {
   it.each([
     ['However, the Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
+    ['Correction: The Great Katana has never been part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['The Great Katana is a weapon in Elden Ring. It is part of the base game.', 'EDITION_CONFLICT'],
     ['One of these two weapons is easier to find. It is part of the base game.', 'EDITION_UNVERIFIED'],
+    ['A weapon is a katana in Elden Ring. It is part of the base game.', 'EDITION_UNVERIFIED'],
     ['Correction: The Great Katana is not part of Shadow of the', 'EDITION_UNVERIFIED'],
+    ['Correction: The Great Katana is not part', 'EDITION_UNVERIFIED'],
   ])('withholds acquired candidates with a conflicting or uncertain statement: %s', async (statement, code) => {
     const result = await acquire('', `${expansionGuide} ${statement}`, expansionGuideTitle, expansionRequest, 'Great Katana');
     expect(result.accepted).toHaveLength(0);

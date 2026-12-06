@@ -320,7 +320,10 @@ function readGamingRegistryExpansionScope(document: GamingRegistryEditionDocumen
     return { status: 'unverified', exclusive: false };
   const scopes = entry.editions.flatMap(item => [item.name, ...item.aliases]).map(gamingRegistryLiteralPattern).join('|');
   const correctivePrefix = String.raw`(?:(?:however\s*,|correction\s*:)\s*)?`;
-  const assertions = new RegExp(String.raw`(?:^|[.!?]\s+)${correctivePrefix}(it|(?:the\s+)?${subject})\s+(is\s+not|isn['’]t|is)\s+part\s+of\b`, 'giu');
+  const membershipVerb = String.raw`(is\s+not|isn['’]t|has\s+never\s+been|is)`;
+  // A sentence ending at “part” is relevant but cannot identify an edition.
+  const membershipTail = String.raw`\s+part(?:\s+of\b|(?=\s*(?:[.!?](?=\s|$)|$)))`;
+  const assertions = new RegExp(String.raw`(?:^|[.!?]\s+)${correctivePrefix}(it|(?:the\s+)?${subject})\s+${membershipVerb}${membershipTail}`, 'giu');
   const assertedEdition = new RegExp(String.raw`^\s+(?:the\s+)?(${scopes})${closeStatement}`, 'iu');
   const localSubject = new RegExp(String.raw`(?:^|[.!?]\s+)(?:the\s+)?([^.!?;,|]{1,120}?)\s+is\s+(?:a|an|the)\s+([^.!?;,|]{1,100}?)\s+in\s+(?:${parent})\s*$`, 'iu');
   // Only the lead can establish scope. Later acquired statements can invalidate it.
@@ -349,7 +352,7 @@ function readGamingRegistryExpansionScope(document: GamingRegistryEditionDocumen
         const name = owner?.[1].trim();
         if (!owner || !name || start > 0 && owner.index === 0
           || owner[0] !== acquiredTrailing.slice(start + owner.index, assertion.index)
-          || !/^\p{Lu}/u.test(name) || /^(?:it|this|that|one|another|other|either|neither|both|some|former|latter)\b|\b(?:and|or)\b/iu.test(name)
+          || !/^\p{Lu}/u.test(name) || /^(?:a|an|it|this|that|one|another|other|either|neither|both|some|former|latter)\b|\b(?:and|or)\b/iu.test(name)
           || /\b(?:and|or|of|with|like|unlike|than|from|compared)\b/iu.test(owner[2])) {
           uncertain = true;
           continue;

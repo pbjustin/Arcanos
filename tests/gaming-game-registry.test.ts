@@ -141,13 +141,16 @@ describe('versioned game recognition is independent of acquired proof', () => {
   it.each([
     ['However, the Great Katana is not part of Shadow of the Erdtree.', 'conflict'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana has never been part of Shadow of the Erdtree.', 'conflict'],
     ['The Great Katana is a weapon in Elden Ring. It is part of the base game.', 'conflict'],
     ['The Uchigatana is part of the base game.', 'verified'],
     ['The Uchigatana is a different weapon in Elden Ring. It is part of the base game.', 'verified'],
     ['One of the two weapons is easier to obtain. It is part of the base game.', 'unverified'],
     ['The other weapon is a katana in Elden Ring. It is part of the base game.', 'unverified'],
+    ['A weapon is a katana in Elden Ring. It is part of the base game.', 'unverified'],
     ['The Great Katana and the Uchigatana are different weapons in Elden Ring. It is part of the base game.', 'unverified'],
     ['However, the Great Katana is not part of Shadow of the', 'unverified'],
+    ['Correction: The Great Katana is not part', 'unverified'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree?', 'unverified'],
     ['For comparison, the Uchigatana is not part of Shadow of the Erdtree.', 'verified'],
   ])('reads later membership in context: %s', (following, expected) => {
