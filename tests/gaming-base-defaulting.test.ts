@@ -161,11 +161,15 @@ describe('ordinary base-game request interpretation', () => {
     ['However, the Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['Correction: The Great Katana has never been part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
+    ['Correction: The Great Katana was never part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
+    ['Correction: The Great Katana was never included in Shadow of the Erdtree.', 'EDITION_CONFLICT'],
+    ['Correction: The Great Katana never belonged to Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['The Great Katana is a weapon in Elden Ring. It is part of the base game.', 'EDITION_CONFLICT'],
     ['One of these two weapons is easier to find. It is part of the base game.', 'EDITION_UNVERIFIED'],
     ['A weapon is a katana in Elden Ring. It is part of the base game.', 'EDITION_UNVERIFIED'],
     ['Correction: The Great Katana is not part of Shadow of the', 'EDITION_UNVERIFIED'],
     ['Correction: The Great Katana is not part', 'EDITION_UNVERIFIED'],
+    ['Correction: The Great Katana was not part of Shadow of the Erdtree at launch.', 'EDITION_UNVERIFIED'],
   ])('withholds acquired candidates with a conflicting or uncertain statement: %s', async (statement, code) => {
     const result = await acquire('', `${expansionGuide} ${statement}`, expansionGuideTitle, expansionRequest, 'Great Katana');
     expect(result.accepted).toHaveLength(0);
@@ -175,7 +179,9 @@ describe('ordinary base-game request interpretation', () => {
   it.each([
     'The Uchigatana is a different weapon in Elden Ring. It is part of the base game.',
     'For comparison, the Uchigatana is not part of Shadow of the Erdtree.',
-  ])('keeps applicable evidence while discussing another weapon: %s', async statement => {
+    'For comparison, the Great Katana was never included in Shadow of the Erdtree.',
+    'A reader wrote “Correction: The Great Katana was never part of Shadow of the Erdtree.”',
+  ])('keeps applicable evidence when later prose is a reference or concerns another weapon: %s', async statement => {
     const result = await acquire('', `${expansionGuide} ${statement}`, expansionGuideTitle, expansionRequest, 'Great Katana');
     expect(result.accepted.map(candidate => candidate.freshness.edition)).toEqual(['shadow of the erdtree']);
     expect(() => assertGamingHybridEvidenceMembership(result.knowledge, result.accepted, actor)).not.toThrow();

@@ -134,6 +134,8 @@ describe('versioned game recognition is independent of acquired proof', () => {
     expect(read(' It is part of the base game.').status).toBe('conflict');
     expect(read(' For comparison, it is not part of Shadow of the Erdtree.').status).toBe('verified');
     expect(read(' A reader wrote “It is not part of Shadow of the Erdtree.”').status).toBe('verified');
+    expect(read(' For comparison, the Great Katana was never included in Shadow of the Erdtree.').status).toBe('verified');
+    expect(read(' A reader wrote “Correction: The Great Katana was never part of Shadow of the Erdtree.”').status).toBe('verified');
     expect(read(' “The Uchigatana appears here.” It is part of the base game.').status).toBe('unverified');
     expect(read(` ${'Additional notes. '.repeat(2_000)}Correction: The Great Katana is not part of Shadow of the Erdtree.`).status)
       .toBe('conflict');
@@ -142,6 +144,14 @@ describe('versioned game recognition is independent of acquired proof', () => {
     ['However, the Great Katana is not part of Shadow of the Erdtree.', 'conflict'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree.', 'conflict'],
     ['Correction: The Great Katana has never been part of Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana was never part of Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana was not part of Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana wasn’t part of Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana has not been part of Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana was never included in Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana does not belong to Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana never belonged to Shadow of the Erdtree.', 'conflict'],
+    ['Correction: The Great Katana is no longer a part of Shadow of the Erdtree.', 'conflict'],
     ['The Great Katana is a weapon in Elden Ring. It is part of the base game.', 'conflict'],
     ['The Uchigatana is part of the base game.', 'verified'],
     ['The Uchigatana is a different weapon in Elden Ring. It is part of the base game.', 'verified'],
@@ -152,6 +162,7 @@ describe('versioned game recognition is independent of acquired proof', () => {
     ['However, the Great Katana is not part of Shadow of the', 'unverified'],
     ['Correction: The Great Katana is not part', 'unverified'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree?', 'unverified'],
+    ['Correction: The Great Katana was not part of Shadow of the Erdtree at launch.', 'unverified'],
     ['For comparison, the Uchigatana is not part of Shadow of the Erdtree.', 'verified'],
   ])('reads later membership in context: %s', (following, expected) => {
     const lead = 'Great Katana The Great Katana is a Great Katana in Elden Ring. It is part of Shadow of the Erdtree.';

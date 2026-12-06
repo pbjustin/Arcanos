@@ -320,10 +320,14 @@ function readGamingRegistryExpansionScope(document: GamingRegistryEditionDocumen
     return { status: 'unverified', exclusive: false };
   const scopes = entry.editions.flatMap(item => [item.name, ...item.aliases]).map(gamingRegistryLiteralPattern).join('|');
   const correctivePrefix = String.raw`(?:(?:however\s*,|correction\s*:)\s*)?`;
-  const membershipVerb = String.raw`(is\s+not|isn['’]t|has\s+never\s+been|is)`;
-  // A sentence ending at “part” is relevant but cannot identify an edition.
-  const membershipTail = String.raw`\s+part(?:\s+of\b|(?=\s*(?:[.!?](?=\s|$)|$)))`;
-  const assertions = new RegExp(String.raw`(?:^|[.!?]\s+)${correctivePrefix}(it|(?:the\s+)?${subject})\s+${membershipVerb}${membershipTail}`, 'giu');
+  // Recognize an unfinished membership assertion without inferring its edition.
+  const sentenceEnd = String.raw`(?=\s*(?:[.!?](?=\s|$)|$))`;
+  const partOf = String.raw`part(?:\s+of\b|${sentenceEnd})`;
+  const negativeBe = String.raw`(?:(?:is|was)\s+(?:not|never)|is\s+no\s+longer|(?:isn|wasn)['’]t|has\s+(?:not|never)\s+been|hasn['’]t\s+been)`;
+  const negativeBelong = String.raw`(?:(?:does|did)\s+not|(?:doesn|didn)['’]t)\s+belong`;
+  const negativeBelonged = String.raw`(?:(?:has\s+)?never|has\s+not|hasn['’]t)\s+belonged`;
+  const exclusion = String.raw`${negativeBe}\s+(?:(?:a\s+)?${partOf}|included(?:\s+in\b|${sentenceEnd}))|(?:${negativeBelong}|${negativeBelonged})(?:\s+to\b|${sentenceEnd})`;
+  const assertions = new RegExp(String.raw`(?:^|[.!?]\s+)${correctivePrefix}(it|(?:the\s+)?${subject})\s+(?:(?<negative>${exclusion})|is\s+${partOf})`, 'giu');
   const assertedEdition = new RegExp(String.raw`^\s+(?:the\s+)?(${scopes})${closeStatement}`, 'iu');
   const localSubject = new RegExp(String.raw`(?:^|[.!?]\s+)(?:the\s+)?([^.!?;,|]{1,120}?)\s+is\s+(?:a|an|the)\s+([^.!?;,|]{1,100}?)\s+in\s+(?:${parent})\s*$`, 'iu');
   // Only the lead can establish scope. Later acquired statements can invalidate it.
@@ -337,7 +341,7 @@ function readGamingRegistryExpansionScope(document: GamingRegistryEditionDocumen
     const valueStart = assertion.index + assertion[0].length;
     const value = assertedEdition.exec(trailing.slice(valueStart, valueStart + limit + 1));
     const asserted = value && value[0].length <= limit ? editionFor(value[1]) : undefined;
-    const affirmative = assertion[2].toLowerCase() === 'is';
+    const affirmative = assertion.groups?.negative === undefined;
     if (asserted && (asserted === edition) === affirmative) continue;
 
     // Masked references and the scan boundary cannot establish pronoun ownership.
