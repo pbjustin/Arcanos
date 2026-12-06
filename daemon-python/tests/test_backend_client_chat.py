@@ -211,7 +211,7 @@ def test_chat_continuation_rejects_incomplete_structured_answers(state):
 
     resumed = client.request_chat_job_result(BackendChatContinuation(CHAT_JOB_ID, JOB_READ_TOKEN))
 
-    assert not resumed.ok and resumed.value is None and resumed.error.kind == "parse"
+    assert not resumed.ok and resumed.value is None and resumed.error.kind == "failed"
     sender.assert_called_once()
     assert sender.call_args.args[0] == "get"
 
@@ -283,7 +283,7 @@ def test_chat_continuation_rejects_empty_and_incomplete_completed_outputs(envelo
     lookup["result"] = {"_route": {"gptId": "arcanos-daemon"}, **envelope}
     client, sender = _chat_wire_client(200, lookup)
     response = client.request_chat_job_result(BackendChatContinuation(CHAT_JOB_ID, JOB_READ_TOKEN))
-    assert not response.ok and response.error.kind == "parse"
+    assert not response.ok and response.error.kind == "failed"
     sender.assert_called_once()
 
 
@@ -304,7 +304,7 @@ def test_chat_continuation_rejects_answerless_or_incomplete_wrappers_with_metada
 
     response = client.request_chat_job_result(BackendChatContinuation(CHAT_JOB_ID, JOB_READ_TOKEN))
 
-    assert not response.ok and response.value is None and response.error.kind == "parse"
+    assert not response.ok and response.value is None and response.error.kind == "failed"
     sender.assert_called_once()
     assert sender.call_args.args[0] == "get"
 

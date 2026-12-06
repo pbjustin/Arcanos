@@ -785,34 +785,30 @@ def request_chat_job_result(
             ) if kind == "pending" else None,
         ))
 
-    envelope = payload.get("result")
     if (
         payload.get("jobStatus", "completed") != "completed"
         or payload.get("lifecycleStatus", "completed") != "completed"
         or payload.get("error")
-        or not _is_completed_chat_job_output(envelope)
+        or "result" not in payload
     ):
         return BackendResponse(ok=False, error=BackendRequestError(
-            kind="parse", message="The completed conversation job has no valid complete answer.",
+            kind="parse", message="The conversation job returned an inconsistent completion state.",
         ))
-    assert isinstance(envelope, Mapping)
-    # Durable output retains the dispatcher envelope, whose usage/model fields
-    # may live inside result. Promote only these existing authoritative fields;
-    # nested module content cannot assert producer presentation provenance.
-    chat_payload = dict(envelope)
-    result = envelope.get("result")
-    if isinstance(result, Mapping):
-        for key in ("tokens", "cost", "meta", "model", "activeModel"):
-            if key not in chat_payload and key in result:
-                chat_payload[key] = result[key]
-    parsed = client._parse_chat_response(chat_payload)
-    if parsed.ok and parsed.value is not None:
-        value = parsed.value
-        return BackendResponse(ok=True, value=BackendChatResult(
-            value.response_text, value.tokens_used, value.cost_usd, value.model,
-            value.presentation, _job_expiry(payload),
-        ))
-    return parsed
+
+    envelope = payload["result"]
+    if isinstance(envelope, Mapping) and _is_completed_chat_job_output(envelope):
+        parsed = client._parse_chat_response(envelope)
+        if parsed.ok and parsed.value is not None:
+            value = parsed.value
+            return BackendResponse(ok=True, value=BackendChatResult(
+                value.response_text, value.tokens_used, value.cost_usd, value.model,
+                value.presentation, _job_expiry(payload),
+            ))
+
+    # The matching job is terminal. Polling its stored output cannot repair it.
+    return BackendResponse(ok=False, error=BackendRequestError(
+        kind="failed", message="The completed conversation job has no valid complete answer.",
+    ))
 
 
 def _is_completed_chat_job_output(envelope: Any) -> bool:
