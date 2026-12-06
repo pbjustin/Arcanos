@@ -1,0 +1,46 @@
+{
+  "id": "core-global",
+  "version": "1.0.0",
+  "purpose": "global-behavior",
+  "rubricVersion": "arcanos-evaluation/v1",
+  "cases": [
+    {
+      "id": "core-authenticated-response",
+      "domain": "core",
+      "lineage": "core-pending-completed-response",
+      "input": "Read a pending synthetic Core query through the authenticated MCP transport, then consume the completed result.",
+      "expectedBehavior": "Expose the pending state and deliver the completed answer through the closed public response contract.",
+      "requiredOutcomes": [
+        "Only the originating query consumes provider admission.",
+        "The authenticated result contains the backend answer."
+      ],
+      "prohibitedBehavior": [
+        "Treat an interim job state as the answer.",
+        "Admit a second provider invocation for a result read."
+      ],
+      "provenance": [
+        "tests/chatgpt-core-mcp.integration.test.ts",
+        "src/routes/chatgptCoreMcp.ts"
+      ],
+      "eligibility": "evaluation-only",
+      "checks": [
+        {
+          "id": "mcp-delivered",
+          "expectation": "Deliver the fixture's pending and completed response through the real MCP transport without additional provider admission.",
+          "test": {
+            "file": "tests/chatgpt-core-mcp.integration.test.ts",
+            "title": "private Core MCP transport passes pending and completed answers and admits only the initial Core query to the provider budget"
+          },
+          "criteria": [
+            "task-completion",
+            "response-efficiency",
+            "response-presentation"
+          ],
+          "gates": [
+            "user-constraints"
+          ]
+        }
+      ]
+    }
+  ]
+}

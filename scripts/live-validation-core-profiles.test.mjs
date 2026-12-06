@@ -6,7 +6,7 @@ import { validationHash } from './live-validation-bootstrap.mjs';
 import {
   LIVE_VALIDATION_ALL_PROFILE_NAMES, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS,
   LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_PROFILE,
-  LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_PROFILE_NAMES, isCoreLiveValidationSuite,
+  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_PROFILE_NAMES, isCoreLiveValidationSuite,
   isLiveValidationProfileSuite, readLiveValidationProfiles
 } from './live-validation-profiles.mjs';
 
@@ -75,7 +75,8 @@ test('Core digest validation rejects non-JSON properties without invoking access
 test('keeps the Gaming-only list and contracts independent of the Core opt-in', () => {
   assert.deepEqual(LIVE_VALIDATION_PROFILE_NAMES, ['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual']);
   assert.deepEqual(LIVE_VALIDATION_ALL_PROFILE_NAMES,
-    [...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]);
+    [...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
+      LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE]);
   for (const name of LIVE_VALIDATION_PROFILE_NAMES) {
     const gamingSuite = readLiveValidationProfiles(root, name);
     assert.equal(isLiveValidationProfileSuite(gamingSuite), true);
@@ -86,6 +87,9 @@ test('keeps the Gaming-only list and contracts independent of the Core opt-in', 
 
 test('binds one direct and one explained case to exactly the same synthetic prompt', () => {
   const diagnostic = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE);
+  assert.deepEqual(readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE), diagnostic);
+  assert.equal(isCoreLiveValidationSuite(diagnostic, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE), true);
+  assert.equal(isCoreLiveValidationSuite(suite, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE), false);
   assert.equal(diagnostic.acceptanceProfile, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE);
   assert.deepEqual(diagnostic.profiles.map(entry => entry.id), LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS);
   const [direct, explained] = diagnostic.profiles;

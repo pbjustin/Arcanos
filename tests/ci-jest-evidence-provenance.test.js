@@ -50,6 +50,23 @@ describe('CI Jest counter checkout provenance', () => {
       '${{ runner.temp }}/jest-counts.json', '${{ runner.temp }}/jest-result.json'
     ]));
   });
+  it('projects and retains the backend scorecard when the unit Jest receipt survives a failure', () => {
+    const steps = workflow.jobs.test.steps;
+    const jest = steps.find(candidate => candidate.run?.startsWith('npm test -- --json'));
+    const evaluator = steps.find(candidate => candidate.run === 'node --test scripts/evaluation/*.test.mjs');
+    const projection = steps.find(candidate => candidate.run?.includes('scripts/evaluation/run.mjs --jest-report'));
+    const upload = steps.find(candidate => candidate.with?.name?.startsWith('jest-counts-'));
+
+    expect(jest['continue-on-error']).toBeUndefined();
+    expect(projection.if).toBe("${{ !cancelled() && matrix.test-type == 'unit' }}");
+    expect(evaluator).toMatchObject({ if: "matrix.test-type == 'unit'" });
+    expect(projection.run).toContain('if [ -f "$RUNNER_TEMP/jest-result.json" ]; then');
+    expect(projection.run).toContain('> "$RUNNER_TEMP/backend-evaluation.json"');
+    expect(steps.indexOf(projection)).toBeGreaterThan(steps.indexOf(jest));
+    expect(steps.indexOf(upload)).toBeGreaterThan(steps.indexOf(projection));
+    expect(upload.if).toBe('always()');
+    expect(upload.with.path).toContain('${{ runner.temp }}/backend-evaluation.json');
+  });
   it('produces and retains full PR CI assertions even when tests fail', () => {
     const pr = yaml.load(readFileSync('.github/workflows/pr-ci.yml', 'utf8'));
     const steps = pr.jobs['build-test'].steps;
