@@ -136,6 +136,7 @@ describe('versioned game recognition is independent of acquired proof', () => {
     expect(read(' A reader wrote “It is not part of Shadow of the Erdtree.”').status).toBe('verified');
     expect(read(' For comparison, the Great Katana was never included in Shadow of the Erdtree.').status).toBe('verified');
     expect(read(' A reader wrote “Correction: The Great Katana was never part of Shadow of the Erdtree.”').status).toBe('verified');
+    expect(read(' A reader wrote “Note: The Great Katana is not part of Shadow of the Erdtree.”').status).toBe('verified');
     expect(read(' “The Uchigatana appears here.” It is part of the base game.').status).toBe('unverified');
     expect(read(` ${'Additional notes. '.repeat(2_000)}Correction: The Great Katana is not part of Shadow of the Erdtree.`).status)
       .toBe('conflict');
@@ -143,6 +144,7 @@ describe('versioned game recognition is independent of acquired proof', () => {
   it.each([
     ['However, the Great Katana is not part of Shadow of the Erdtree.', 'conflict'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree.', 'conflict'],
+    ['Note: The Great Katana is not part of Shadow of the Erdtree.', 'conflict'],
     ['Correction: The Great Katana has never been part of Shadow of the Erdtree.', 'conflict'],
     ['Correction: The Great Katana was never part of Shadow of the Erdtree.', 'conflict'],
     ['Correction: The Great Katana was not part of Shadow of the Erdtree.', 'conflict'],

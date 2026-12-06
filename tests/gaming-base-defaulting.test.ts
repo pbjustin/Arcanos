@@ -15,14 +15,15 @@ const { resolveGamingDocument } = await import('../src/services/gamingDocumentRe
 const { assessGamingClearEvidence } = await import('../src/shared/gaming/gamingClearEvidence.js');
 const { evaluateGamingFreshness } = await import('../src/shared/gaming/gamingFreshnessCore.js');
 const actor = { actorKey: 'base-default-test', workflowId: 'base-default-workflow', requestId: 'base-default-request' };
-const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'How do Samurai katana attacks work?',
-  protocolVersion: 'gaming-hybrid-v2', candidates: [{ url: 'https://guides.example.org/samurai' }] };
+type CandidateRequest = Parameters<typeof evaluateGamingHybridCandidates>[0];
+const input = { game: 'Elden Ring', mode: 'guide', prompt: 'How do Samurai katana attacks work?',
+  protocolVersion: 'gaming-hybrid-v2', candidates: [{ url: 'https://guides.example.org/samurai' }] } satisfies CandidateRequest;
 const prose = 'In Elden Ring, Samurai katana attacks use the starting Uchigatana. Read enemy recovery windows before using Unsheathe, avoid spending all stamina on attacks, and preserve stamina for a dodge after each katana strike.';
 const expansionRequest = { ...input, prompt: 'Recommend a Samurai DLC build.', mode: 'build' as const, edition: 'Shadow of the Erdtree' };
 const expansionGuideTitle = 'Great Katana - Elden Ring Wiki';
 const expansionGuide = 'The Great Katana is a Great Katana in Elden Ring. It is part of Shadow of the Erdtree, found in Gravesite Plain.'
   + ' A Samurai can build around the Great Katana. Equip the Great Katana, favor Dexterity for the Samurai build, and set Storm Blade to punish openings. Keep enough stamina to dodge after attacking.';
-async function acquire(scope = '', body = prose, title = 'Elden Ring Samurai katana guide', request = input, heading = '',
+async function acquire(scope = '', body = prose, title = 'Elden Ring Samurai katana guide', request: CandidateRequest = input, heading = '',
   dependencies?: Parameters<typeof evaluateGamingHybridCandidates>[2]) {
   fetch.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
     data: `<html><title>${title}</title><body><article>${heading ? `<h1>${heading}</h1>` : ''}<p>${scope}</p><p>${body}</p></article></body></html>` }));
@@ -160,6 +161,7 @@ describe('ordinary base-game request interpretation', () => {
   it.each([
     ['However, the Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['Correction: The Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
+    ['Note: The Great Katana is not part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['Correction: The Great Katana has never been part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['Correction: The Great Katana was never part of Shadow of the Erdtree.', 'EDITION_CONFLICT'],
     ['Correction: The Great Katana was never included in Shadow of the Erdtree.', 'EDITION_CONFLICT'],
@@ -181,6 +183,7 @@ describe('ordinary base-game request interpretation', () => {
     'For comparison, the Uchigatana is not part of Shadow of the Erdtree.',
     'For comparison, the Great Katana was never included in Shadow of the Erdtree.',
     'A reader wrote “Correction: The Great Katana was never part of Shadow of the Erdtree.”',
+    'A reader wrote “Note: The Great Katana is not part of Shadow of the Erdtree.”',
   ])('keeps applicable evidence when later prose is a reference or concerns another weapon: %s', async statement => {
     const result = await acquire('', `${expansionGuide} ${statement}`, expansionGuideTitle, expansionRequest, 'Great Katana');
     expect(result.accepted.map(candidate => candidate.freshness.edition)).toEqual(['shadow of the erdtree']);

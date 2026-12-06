@@ -319,7 +319,7 @@ function readGamingRegistryExpansionScope(document: GamingRegistryEditionDocumen
   if (!scope.complete || !edition || document.metrics?.truncated || document.metadata?.applicabilityUnverified)
     return { status: 'unverified', exclusive: false };
   const scopes = entry.editions.flatMap(item => [item.name, ...item.aliases]).map(gamingRegistryLiteralPattern).join('|');
-  const correctivePrefix = String.raw`(?:(?:however\s*,|correction\s*:)\s*)?`;
+  const correctivePrefix = String.raw`(?:(?:however\s*,|(?:correction|note)\s*:)\s*)?`;
   // Recognize an unfinished membership assertion without inferring its edition.
   const sentenceEnd = String.raw`(?=\s*(?:[.!?](?=\s|$)|$))`;
   const partOf = String.raw`part(?:\s+of\b|${sentenceEnd})`;
