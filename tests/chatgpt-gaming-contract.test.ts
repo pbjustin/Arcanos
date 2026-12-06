@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Ajv } from 'ajv';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -119,6 +120,27 @@ describe('Gaming MCP contracts preserve the service contract', () => {
 
 const workflowId = '4517e693-b592-43c8-a827-d4b74168c429';
 const v2Query = { contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'fixture-v2-query', question: 'Compare two routes', game: 'Fixture Game' };
+const historicalInterpretationPattern = /^(?![\s\S]*[\p{Cc}\p{Cf}\p{Zl}\p{Zp}])[\s\S]*\S\s*$/u;
+const interpretationSchema = contract.$defs.GamingHybridQueryRequest.properties.semanticAssistance.properties.interpretation;
+const interpretationCases = [
+  ['', false],
+  [' \u00a0\u1680\u2007\u202f\u205f\u3000', false],
+  [' \u00a0Épée\u3000の強化 🎮\u202f ', true],
+  ['e\u0301', true],
+  ['\u{20000}', true],
+  ['x\0y', false],
+  ['x\ty', false],
+  ['x\ny', false],
+  ['x\r\n', false],
+  ['x\u0085', false],
+  ['x\u00ad', false],
+  ['x\u200d', false],
+  ['x\u2028', false],
+  ['x\u2029', false],
+  ['x\u202e', false],
+  ['\ufeffx', false],
+  ['x\u{e0020}y', false]
+] as const;
 const v2Submission = { contractVersion: 'gaming-hybrid-v2', workflowId, idempotencyKey: 'fixture-v2-submit', expectedRevision: 1, // gitleaks:allow -- synthetic idempotency fixture, not a credential
   candidates: [{ url: 'https://guides.example.org/routes', claimedGame: 'Untrusted discovery hint' }] };
 const v2Response = { statusCode: 200, result: { contractVersion: 'gaming-hybrid-v2', requestId: 'fixture-v2-result', workflowId,
@@ -130,6 +152,38 @@ const v2Response = { statusCode: 200, result: { contractVersion: 'gaming-hybrid-
     remainingTotalAcquisitionMs: 18_000, remainingCandidateUrls: 4 } } };
 
 describe('explicit Gaming hybrid v2 contract compatibility', () => {
+  it('preserves historical interpretation validation in the advertised pattern and both backend gates', () => {
+    const hybrid = gamingMcpTools.find(tool => tool.name === 'arcanos_gaming_hybrid_query');
+    expect(hybrid?.inputSchema.properties).toMatchObject({
+      semanticAssistance: { properties: { interpretation: { pattern: interpretationSchema.pattern, maxLength: 400 } } }
+    });
+    const currentPattern = new RegExp(interpretationSchema.pattern, 'u');
+    for (const [interpretation, accepted] of interpretationCases) {
+      const input = { ...v2Query, semanticAssistance: { version: 'gaming-semantic-v1', interpretation } };
+      expect([currentPattern.test(interpretation), historicalInterpretationPattern.test(interpretation),
+        isGamingMcpInput('arcanos_gaming_hybrid_query', input), gamingHybridQuerySchema.safeParse(input).success])
+        .toEqual(Array(4).fill(accepted));
+    }
+  });
+
+  const ripgrepAvailable = spawnSync('rg', ['--version'], { encoding: 'utf8' }).error?.code !== 'ENOENT';
+  (ripgrepAvailable ? it : it.skip)('reproduces the historical Rust regex failure and matches the portable pattern', () => {
+    function rustMatch(pattern: string, input: string) {
+      // Test the complete raw input, including embedded newlines and any leading BOM.
+      const result = spawnSync('rg', ['--no-config', '--engine=default', '--multiline', '--text', '--quiet',
+        '--encoding', 'none',
+        '--regexp', '\\A(?:' + pattern + ')\\z', '-'], { input, encoding: 'utf8' });
+      if (result.error) throw result.error;
+      return result;
+    }
+    const historical = rustMatch(historicalInterpretationPattern.source, 'Épée');
+    expect(historical.status).toBe(2);
+    expect(historical.stderr).toMatch(/look-around.*not supported/iu);
+    for (const [interpretation, accepted] of interpretationCases) {
+      expect(rustMatch(interpretationSchema.pattern, interpretation).status).toBe(accepted ? 0 : 1);
+    }
+  }, 15_000);
+
   it('preserves paired clarification fields in the MCP default schema dialect', () => {
     const validate = mcpSchemaValidator.compile(chatGptGamingSchemas.arcanos_gaming_hybrid_query.input);
     expect(validate(v2Query)).toBe(true);

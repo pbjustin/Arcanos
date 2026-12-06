@@ -211,6 +211,11 @@ export function gamingRegistryDistinctScopeQualifier(game: string, suffix: strin
 export interface GamingRegistryEditionScope {
   status: 'none' | 'verified' | 'unverified' | 'conflict'; edition?: string; exclusive: boolean;
 }
+interface GamingRegistryEditionDocument {
+  text: string;
+  metadata?: { title?: string; headings?: string; applicabilityUnverified?: true };
+  metrics?: { truncated?: boolean };
+}
 const APPLICABILITY_SCOPE_LIMITS = Object.freeze({ documentChars: 1_000_000, assertions: 1_024, contextChars: 512 });
 
 /** Preserve assertion offsets. Whole quoted passages are references; quoted field
@@ -283,12 +288,95 @@ export function gamingApplicabilityAssertionContext(text: string, index: number)
       || /\b(?:not(?:\s+(?:apply|applicable|valid|available|supported|used|found|present|exist|included|be|for|require|requires)){0,4}|(?:doesn|isn|aren|don|didn)['’]?t(?:\s+(?:apply|exist|work|require))?|without|except|excluding|unavailable|unsupported)\s*$/iu.test(prefix) };
 }
 
+/** A leading article subject can attest its own expansion membership in acquired prose. */
+function readGamingRegistryExpansionScope(document: GamingRegistryEditionDocument,
+  entry: GamingRegistryGame, registry: GamingGameRegistry): GamingRegistryEditionScope {
+  const names = gamingRegistryExpansionNames(entry.name, registry);
+  const heading = document.metadata?.headings?.split(/\s+\|\s+/u, 1)[0]?.trim();
+  if (!names.length || !literal(heading)) return { status: 'none', exclusive: false };
+  const editionFor = (value: string): string | undefined => {
+    const identity = normalizeGamingRegistryIdentity(value);
+    return entry.editions.find(edition => [edition.name, ...edition.aliases]
+      .some(name => normalizeGamingRegistryIdentity(name) === identity))?.name;
+  };
+  const subject = gamingRegistryLiteralPattern(heading);
+  const parent = [entry.name, ...entry.aliases].map(gamingRegistryLiteralPattern).join('|');
+  const expansions = names.map(gamingRegistryLiteralPattern).join('|');
+  const scope = gamingApplicabilityAssertionText(document.text, entry.name, registry);
+  // Bind “it” to the repeated acquired heading and the independently named parent.
+  // Bound both sentences, including the end of the claim, before granting scope.
+  const subjectInGame = String.raw`^${subject}\s+(?:the\s+)?${subject}\s+is\s+(?:a|an|the)\s+[^.!?;,|]{1,100}?\s+in\s+(?:${parent})\.`;
+  const closeStatement = String.raw`(?:,\s+(?:found|obtained|acquired)\s+in\s+[^.!?;,|]{1,100})?\.(?=\s|$)`;
+  const membership = String.raw`\s+it\s+is\s+part\s+of\s+(${expansions})${closeStatement}`;
+  const limit = APPLICABILITY_SCOPE_LIMITS.contextChars;
+  const lead = scope.text.slice(0, limit + 1);
+  const body = lead.trimStart();
+  const match = new RegExp(subjectInGame + membership, 'iu').exec(body);
+  const end = lead.length - body.length + (match?.[0].length ?? 0);
+  if (!match || end > limit)
+    return { status: 'none', exclusive: false };
+  const edition = editionFor(match[1]);
+  if (!scope.complete || !edition || document.metrics?.truncated || document.metadata?.applicabilityUnverified)
+    return { status: 'unverified', exclusive: false };
+  const scopes = entry.editions.flatMap(item => [item.name, ...item.aliases]).map(gamingRegistryLiteralPattern).join('|');
+  const correctivePrefix = String.raw`(?:(?:however\s*,|(?:correction|note)\s*:)\s*)?`;
+  // Recognize an unfinished membership assertion without inferring its edition.
+  const sentenceEnd = String.raw`(?=\s*(?:[.!?](?=\s|$)|$))`;
+  const partOf = String.raw`part(?:\s+of\b|${sentenceEnd})`;
+  const negativeBe = String.raw`(?:(?:is|was)\s+(?:not|never)|is\s+no\s+longer|(?:isn|wasn)['’]t|has\s+(?:not|never)\s+been|hasn['’]t\s+been)`;
+  const negativeBelong = String.raw`(?:(?:does|did)\s+not|(?:doesn|didn)['’]t)\s+belong`;
+  const negativeBelonged = String.raw`(?:(?:has\s+)?never|has\s+not|hasn['’]t)\s+belonged`;
+  const exclusion = String.raw`${negativeBe}\s+(?:(?:a\s+)?${partOf}|included(?:\s+in\b|${sentenceEnd}))|(?:${negativeBelong}|${negativeBelonged})(?:\s+to\b|${sentenceEnd})`;
+  const assertions = new RegExp(String.raw`(?:^|[.!?]\s+)${correctivePrefix}(it|(?:the\s+)?${subject})\s+(?:(?<negative>${exclusion})|is\s+${partOf})`, 'giu');
+  const assertedEdition = new RegExp(String.raw`^\s+(?:the\s+)?(${scopes})${closeStatement}`, 'iu');
+  const localSubject = new RegExp(String.raw`(?:^|[.!?]\s+)(?:the\s+)?([^.!?;,|]{1,120}?)\s+is\s+(?:a|an|the)\s+([^.!?;,|]{1,100}?)\s+in\s+(?:${parent})\s*$`, 'iu');
+  // Only the lead can establish scope. Later acquired statements can invalidate it.
+  const trailing = scope.text.slice(end - 1);
+  const acquiredTrailing = document.text.slice(end - 1);
+  const articleSubject = normalizeGamingRegistryIdentity(heading);
+  let inspected = 0;
+  let uncertain = false;
+  for (const assertion of trailing.matchAll(assertions)) {
+    if (++inspected > APPLICABILITY_SCOPE_LIMITS.assertions) return { status: 'unverified', exclusive: false };
+    const valueStart = assertion.index + assertion[0].length;
+    const value = assertedEdition.exec(trailing.slice(valueStart, valueStart + limit + 1));
+    const asserted = value && value[0].length <= limit ? editionFor(value[1]) : undefined;
+    const affirmative = assertion.groups?.negative === undefined;
+    if (asserted && (asserted === edition) === affirmative) continue;
+
+    // Masked references and the scan boundary cannot establish pronoun ownership.
+    if (assertion[1].toLowerCase() === 'it') {
+      if (assertion[0].length > limit || acquiredTrailing.slice(assertion.index, valueStart) !== assertion[0]) {
+        uncertain = true;
+        continue;
+      }
+      if (assertion.index > 0) {
+        const start = Math.max(0, assertion.index - limit);
+        const owner = localSubject.exec(trailing.slice(start, assertion.index));
+        const name = owner?.[1].trim();
+        if (!owner || !name || start > 0 && owner.index === 0
+          || owner[0] !== acquiredTrailing.slice(start + owner.index, assertion.index)
+          || !/^\p{Lu}/u.test(name) || /^(?:a|an|it|this|that|one|another|other|either|neither|both|some|former|latter)\b|\b(?:and|or)\b/iu.test(name)
+          || /\b(?:and|or|of|with|like|unlike|than|from|compared)\b/iu.test(owner[2])) {
+          uncertain = true;
+          continue;
+        }
+        if (normalizeGamingRegistryIdentity(name) !== articleSubject) continue;
+      }
+    }
+    if (asserted) return { status: 'conflict', exclusive: false };
+    uncertain = true;
+  }
+  return uncertain ? { status: 'unverified', exclusive: false } : { status: 'verified', edition, exclusive: false };
+}
+
 /** Acquired source assertions only. References, titles and requests cannot choose the player's edition. */
-export function readGamingRegistryEditionScope(document: { text: string; metadata?: { title?: string; headings?: string } },
+export function readGamingRegistryEditionScope(document: GamingRegistryEditionDocument,
   game: string, registry = GAMING_GAME_REGISTRY): GamingRegistryEditionScope {
   const entry = resolveGamingRegistryGame(game, registry);
-  const editions = entry?.editions.filter(edition => edition.kind === 'edition') ?? [];
-  if (!entry || !editions.length) return { status: 'none', exclusive: false };
+  if (!entry) return { status: 'none', exclusive: false };
+  const editions = entry.editions.filter(edition => edition.kind === 'edition');
+  if (!editions.length) return readGamingRegistryExpansionScope(document, entry, registry);
   const gamePattern = [entry.name, ...entry.aliases].map(gamingRegistryLiteralPattern).join('|');
   const editionPattern = editions.flatMap(edition => [edition.name, ...edition.aliases]).sort((a, b) => b.length - a.length)
     .map(gamingRegistryLiteralPattern).join('|');

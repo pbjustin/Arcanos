@@ -140,7 +140,10 @@ Erdtree” remain unresolved instead of selecting affirmative expansion scope;
 double negatives and mixed positive/negative requests also remain unresolved.
 A request for content outside the base game leaves the expansion choice open
 unless the player names one. Once named, the expansion still requires compatible
-acquired evidence.
+acquired evidence. The acquired lead can establish expansion membership when
+it identifies the same article subject in the registered game and explicitly
+states that the subject belongs to the registered expansion. The backend still
+checks independent game identity and explicit source-scope conflicts.
 The closed generic question pattern “Is DLC required/needed/
 necessary to obtain …?” allows ordinary base-game evidence unless other positive
 expansion scope remains. Acquired evidence must prove the availability fact;

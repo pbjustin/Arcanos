@@ -62,8 +62,11 @@ missing context under a new operation key. Both fields are rejected for v1.
 Clarification retains the original workflow, accepted artifacts and budgets;
 actor ownership, revision, expiry, immutable scope and idempotency remain checked.
 The optional v2 `semanticAssistance` object is closed and versioned separately as
-`gaming-semantic-v1`. It carries up to 400 characters of interpretation, an
-optional evidence requirement and one optional HTTP(S) source URL up to 2,048
+`gaming-semantic-v1`. Interpretation text has a 400-code-point limit, requires
+a non-space character, and excludes Unicode control, format, line-separator
+and paragraph-separator characters. Its advertised pattern uses character
+classes supported by both Unicode ECMAScript and Rust regex engines. The object
+also carries an optional evidence requirement and one optional HTTP(S) source URL up to 2,048
 characters when the player supplied the link in conversation. The backend
 independently validates the required source. Omission of the assistance object
 preserves the grounded default.

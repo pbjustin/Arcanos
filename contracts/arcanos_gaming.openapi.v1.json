@@ -2804,7 +2804,7 @@
               "interpretation": {
                 "type": "string",
                 "maxLength": 400,
-                "pattern": "^(?![\\s\\S]*[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])[\\s\\S]*\\S\\s*$",
+                "pattern": "^\\p{Zs}*[^\\p{Cc}\\p{Cf}\\p{Z}][^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*$",
                 "description": "A short interpretation of intent or referents from the conversation, without source text or inferred progression."
               },
               "evidenceNeed": {
