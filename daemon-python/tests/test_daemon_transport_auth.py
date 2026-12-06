@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 
@@ -310,6 +314,7 @@ def test_daemon_config_validation_matches_the_server_shape(
 
 def _daemon_cli() -> SimpleNamespace:
     return SimpleNamespace(
+        instance_id=str(uuid4()),
         _daemon_running=False,
         backend_client=object(),
         _heartbeat_loop=MagicMock(),
@@ -347,7 +352,9 @@ def test_dedicated_token_starts_generic_daemon_threads_without_backend_token(
 ) -> None:
     cli = _daemon_cli()
     heartbeat_thread = MagicMock()
+    heartbeat_thread.is_alive.return_value = False
     command_thread = MagicMock()
+    command_thread.is_alive.return_value = False
     thread_factory = MagicMock(side_effect=[heartbeat_thread, command_thread])
     monkeypatch.setattr(daemon_ops.threading, "Thread", thread_factory)
     monkeypatch.setattr(daemon_ops.Config, "BACKEND_TOKEN", None)
@@ -365,13 +372,16 @@ def test_dedicated_token_starts_generic_daemon_threads_without_backend_token(
 
     daemon_ops.start_daemon_threads(cli)
 
-    assert cli._daemon_running is True
-    assert [call.kwargs["name"] for call in thread_factory.call_args_list] == [
-        "daemon-heartbeat",
-        "daemon-command-poll",
-    ]
-    heartbeat_thread.start.assert_called_once_with()
-    command_thread.start.assert_called_once_with()
+    try:
+        assert cli._daemon_running is True
+        assert [call.kwargs["name"] for call in thread_factory.call_args_list] == [
+            "daemon-heartbeat",
+            "daemon-command-poll",
+        ]
+        heartbeat_thread.start.assert_called_once_with()
+        command_thread.start.assert_called_once_with()
+    finally:
+        daemon_ops.stop_daemon_service(cli)
 
 
 def test_heartbeat_stops_after_daemon_auth_rejection(
@@ -386,12 +396,132 @@ def test_heartbeat_stops_after_daemon_auth_rejection(
     request_heartbeat = MagicMock(
         return_value=SimpleNamespace(status_code=401, headers={})
     )
-    sleep = MagicMock()
+    stop_event = MagicMock()
+    stop_event.wait.return_value = False
+    stop_event.is_set.return_value = False
+    cli._daemon_stop_event = stop_event
     monkeypatch.setattr(daemon_ops.backend_ops, "request_daemon_heartbeat", request_heartbeat)
-    monkeypatch.setattr(daemon_ops.time, "sleep", sleep)
     monkeypatch.setattr(daemon_ops.time, "time", lambda: 100.0)
 
     daemon_ops.heartbeat_loop(cli)
 
     request_heartbeat.assert_called_once_with(cli, uptime=100.0)
-    sleep.assert_called_once_with(daemon_ops._INITIAL_HEARTBEAT_DELAY_S)
+    stop_event.wait.assert_called_once_with(daemon_ops._INITIAL_HEARTBEAT_DELAY_S)
+
+
+@pytest.fixture
+def generic_daemon(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    cli = _daemon_cli()
+    cli.start_time = time.time()
+    cli._heartbeat_interval = 60
+    cli._command_poll_interval = 60
+    cli._heartbeat_loop = lambda: daemon_ops.heartbeat_loop(cli)
+    cli._command_poll_loop = lambda: daemon_ops.command_poll_loop(cli)
+    monkeypatch.setattr(daemon_ops.Config, "DAEMON_ACCESS_TOKEN", DAEMON_ACCESS_TOKEN)
+    monkeypatch.setattr(daemon_ops.Config, "ACTION_PLAN_EXECUTION_PROTOCOL_V2_ENABLED", False)
+    monkeypatch.setattr(daemon_ops.Config, "LOCAL_AGENT_ENABLED", False)
+    monkeypatch.setattr(daemon_ops, "_INITIAL_HEARTBEAT_DELAY_S", 0)
+    return cli
+
+
+@pytest.mark.parametrize("status", [200, 429])
+def test_generic_daemon_interrupts_idle_and_rate_limit_waits(
+    monkeypatch: pytest.MonkeyPatch,
+    generic_daemon: SimpleNamespace,
+    status: int,
+) -> None:
+    heartbeat_requested = threading.Event()
+    commands_requested = threading.Event()
+
+    def record_request(event: threading.Event) -> SimpleNamespace:
+        event.set()
+        return SimpleNamespace(status_code=status, headers={"Retry-After": "600"}, json=lambda: {})
+
+    monkeypatch.setattr(
+        daemon_ops.backend_ops, "request_daemon_heartbeat",
+        lambda *_args, **_kwargs: record_request(heartbeat_requested),
+    )
+    monkeypatch.setattr(
+        daemon_ops.backend_ops, "request_daemon_commands",
+        lambda *_args: record_request(commands_requested),
+    )
+    monkeypatch.setattr(daemon_ops, "_SHUTDOWN_JOIN_TIMEOUT_S", 1)
+
+    for _ in range(2):
+        heartbeat_requested.clear()
+        commands_requested.clear()
+        daemon_ops.start_daemon_threads(generic_daemon)
+        try:
+            assert heartbeat_requested.wait(2)
+            assert commands_requested.wait(2)
+        finally:
+            daemon_ops.stop_daemon_service(generic_daemon)
+        assert not generic_daemon._heartbeat_thread.is_alive()
+        assert not generic_daemon._command_poll_thread.is_alive()
+
+
+def test_generic_daemon_drains_late_poll_without_dispatch_or_duplicate_worker(
+    monkeypatch: pytest.MonkeyPatch, generic_daemon: SimpleNamespace,
+) -> None:
+    request_started = threading.Event()
+    release_response = threading.Event()
+    generic_daemon._handle_daemon_command = MagicMock()
+
+    def request_commands(_cli: SimpleNamespace) -> SimpleNamespace:
+        request_started.set()
+        if not release_response.wait(5):
+            raise TimeoutError("Fixture did not release the in-flight poll")
+        return _response(200, {"commands": [{
+            "id": "fixture-ping", "name": "ping", "payload": {}, "issuedAt": "2026-12-06T12:00:00Z",
+        }]})
+
+    acknowledge = MagicMock()
+    monkeypatch.setattr(daemon_ops.backend_ops, "request_daemon_heartbeat", lambda *_a, **_kw: _response())
+    monkeypatch.setattr(daemon_ops.backend_ops, "request_daemon_commands", request_commands)
+    monkeypatch.setattr(daemon_ops.backend_ops, "acknowledge_daemon_commands", acknowledge)
+    monkeypatch.setattr(daemon_ops, "_SHUTDOWN_JOIN_TIMEOUT_S", 0.1)
+
+    daemon_ops.start_daemon_threads(generic_daemon)
+    poll_thread = generic_daemon._command_poll_thread
+    try:
+        assert request_started.wait(2)
+        daemon_ops.stop_daemon_service(generic_daemon)
+        assert poll_thread.is_alive()
+        daemon_ops.start_daemon_threads(generic_daemon)
+        assert generic_daemon._daemon_running is False
+        assert generic_daemon._command_poll_thread is poll_thread
+    finally:
+        release_response.set()
+        poll_thread.join(timeout=2)
+        daemon_ops.stop_daemon_service(generic_daemon)
+    assert not poll_thread.is_alive()
+    generic_daemon._handle_daemon_command.assert_not_called()
+    acknowledge.assert_not_called()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native daemon ownership")
+def test_one_windows_console_owns_generic_daemon_transport(
+    monkeypatch: pytest.MonkeyPatch, generic_daemon: SimpleNamespace,
+) -> None:
+    contender = _daemon_cli()
+    contender.instance_id = generic_daemon.instance_id
+    monkeypatch.setattr(daemon_ops.backend_ops, "request_daemon_heartbeat", lambda *_a, **_kw: _response())
+    monkeypatch.setattr(daemon_ops.backend_ops, "request_daemon_commands", lambda *_a: _response())
+
+    daemon_ops.start_daemon_threads(generic_daemon)
+    try:
+        assert generic_daemon._daemon_running
+        daemon_ops.start_daemon_threads(contender)
+        assert contender._daemon_running is False
+        assert contender._heartbeat_thread is None
+        assert contender._command_poll_thread is None
+    finally:
+        daemon_ops.stop_daemon_service(generic_daemon)
+
+    daemon_ops.start_daemon_threads(contender)
+    try:
+        assert contender._daemon_running
+        assert contender._heartbeat_thread is not None
+        assert contender._command_poll_thread is not None
+    finally:
+        daemon_ops.stop_daemon_service(contender)

@@ -880,17 +880,11 @@ def test_phase2e_legacy_queue_poller_does_not_send_ack() -> None:
         },
     )
 
-    def stop_after_cycle(_seconds: float) -> None:
-        cli._daemon_running = False
+    cli._daemon_stop_event = MagicMock()
+    cli._daemon_stop_event.is_set.return_value = False
+    cli._daemon_stop_event.wait.return_value = True
 
-    with (
-        patch.object(
-            daemon_ops.Config,
-            "ACTION_PLAN_EXECUTION_PROTOCOL_V2_ENABLED",
-            True,
-        ),
-        patch.object(daemon_ops.time, "sleep", side_effect=stop_after_cycle),
-    ):
+    with patch.object(daemon_ops.Config, "ACTION_PLAN_EXECUTION_PROTOCOL_V2_ENABLED", True):
         daemon_ops.command_poll_loop(cli)
 
     backend.make_raw_request.assert_called_once_with(
