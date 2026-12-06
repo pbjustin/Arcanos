@@ -289,6 +289,11 @@ function readGamingRegistryExpansionScope(document: { text: string; metadata?: {
   const names = gamingRegistryExpansionNames(entry.name, registry);
   const heading = document.metadata?.headings?.split(/\s+\|\s+/u, 1)[0]?.trim();
   if (!names.length || !literal(heading)) return { status: 'none', exclusive: false };
+  const editionFor = (value: string): string | undefined => {
+    const identity = normalizeGamingRegistryIdentity(value);
+    return entry.editions.find(edition => [edition.name, ...edition.aliases]
+      .some(name => normalizeGamingRegistryIdentity(name) === identity))?.name;
+  };
   const subject = gamingRegistryLiteralPattern(heading);
   const parent = [entry.name, ...entry.aliases].map(gamingRegistryLiteralPattern).join('|');
   const expansions = names.map(gamingRegistryLiteralPattern).join('|');
@@ -302,8 +307,20 @@ function readGamingRegistryExpansionScope(document: { text: string; metadata?: {
   const match = new RegExp(subjectInGame + membership, 'iu').exec(body);
   if (!match || lead.length - body.length + match[0].length > APPLICABILITY_SCOPE_LIMITS.contextChars)
     return { status: 'none', exclusive: false };
-  if (!scope.complete) return { status: 'unverified', exclusive: false };
-  return { status: 'verified', edition: normalizeGamingRegistryEdition(entry.name, match[1], registry), exclusive: false };
+  const edition = editionFor(match[1]);
+  if (!scope.complete || !edition) return { status: 'unverified', exclusive: false };
+  const scopes = entry.editions.flatMap(item => [item.name, ...item.aliases]).map(gamingRegistryLiteralPattern).join('|');
+  const assertions = new RegExp(String.raw`(?:^|[.!?]\s+)(?:it|(?:the\s+)?${subject})\s+(is\s+not|isn['’]t|is)\s+part\s+of\s+(?:the\s+)?(${scopes})(?=\s*[,;.!?]|\s*$)`, 'giu');
+  // Only the lead can establish scope. Later acquired statements can invalidate it.
+  const trailing = scope.text.slice(lead.length - body.length + match[0].length - 1);
+  let inspected = 0;
+  for (const assertion of trailing.matchAll(assertions)) {
+    if (++inspected > APPLICABILITY_SCOPE_LIMITS.assertions) return { status: 'unverified', exclusive: false };
+    const agrees = editionFor(assertion[2]) === edition;
+    const affirmative = assertion[1].toLowerCase() === 'is';
+    if (agrees !== affirmative) return { status: 'conflict', exclusive: false };
+  }
+  return { status: 'verified', edition, exclusive: false };
 }
 
 /** Acquired source assertions only. References, titles and requests cannot choose the player's edition. */

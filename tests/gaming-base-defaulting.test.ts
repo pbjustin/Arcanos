@@ -143,6 +143,14 @@ describe('ordinary base-game request interpretation', () => {
     expect((await acquire('', `${body} Edition: Base game.`, title, request, 'Great Katana')).accepted).toEqual([]);
     expect((await acquire('', `${body} Edition: Shadow of the Erdtree.`, title, request, 'Great Katana'))
       .accepted.map(candidate => candidate.freshness.edition)).toEqual(['Shadow of the Erdtree']);
+    const hyphenated = body.replace('Shadow of the Erdtree', 'Shadow-of-the-Erdtree');
+    expect((await acquire('', `${hyphenated} Edition: Shadow of the Erdtree.`, title, request, 'Great Katana'))
+      .accepted.map(candidate => candidate.freshness.edition)).toEqual(['Shadow of the Erdtree']);
+    const late = `${body} ${'Additional notes about the weapon. '.repeat(30)}`;
+    expect((await acquire('', `${late} It is not part of Shadow of the Erdtree.`, title, request, 'Great Katana'))
+      .decisions[0].reasonCodes).toContain('EDITION_CONFLICT');
+    expect((await acquire('', `${late} A reader wrote “It is not part of Shadow of the Erdtree.”`, title, request, 'Great Katana'))
+      .accepted).toHaveLength(1);
   });
   it.each(['Elden Ring', 'Unregistered Test Game'])('keeps unnamed extra content outside the base game unresolved for %s', game => {
     expect(resolveGamingRequestEdition({ game, prompt: 'What katana attacks are available outside the base game?' })).toBeUndefined();

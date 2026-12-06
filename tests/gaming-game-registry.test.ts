@@ -122,6 +122,19 @@ describe('versioned game recognition is independent of acquired proof', () => {
     expect(readGamingRegistryEditionScope({ text: 'Great Katana See the Shadow of the Erdtree guide for other weapons.',
       metadata: { ...metadata, title: 'Great Katana - Shadow of the Erdtree' } }, 'Elden Ring').status).toBe('none');
   });
+  it('keeps the canonical edition when acquired expansion membership uses hyphens', () => {
+    const text = 'Great Katana The Great Katana is a Great Katana in Elden Ring. It is part of Shadow-of-the-Erdtree.';
+    expect(readGamingRegistryEditionScope({ text, metadata: { headings: 'Great Katana' } }, 'Elden Ring'))
+      .toMatchObject({ status: 'verified', edition: 'shadow of the erdtree' });
+  });
+  it('checks later unquoted corrections without treating comparisons as contradictions', () => {
+    const lead = 'Great Katana The Great Katana is a Great Katana in Elden Ring. It is part of Shadow of the Erdtree.';
+    const read = (following: string) => readGamingRegistryEditionScope({ text: lead + following, metadata: { headings: 'Great Katana' } }, 'Elden Ring');
+    expect(read(' The Great Katana isn’t part of Shadow-of-the-Erdtree.').status).toBe('conflict');
+    expect(read(' It is part of the base game.').status).toBe('conflict');
+    expect(read(' For comparison, it is not part of Shadow of the Erdtree.').status).toBe('verified');
+    expect(read(' A reader wrote “It is not part of Shadow of the Erdtree.”').status).toBe('verified');
+  });
 });
 
 describe('registry config is bounded reviewed literals', () => {
