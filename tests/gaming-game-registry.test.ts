@@ -102,6 +102,26 @@ describe('versioned game recognition is independent of acquired proof', () => {
     expect(readGamingRegistryEditionScope({ text: 'In Minecraft Java, use the acquired crafting recipe.' }, 'Minecraft'))
       .toMatchObject({ status: 'verified', edition: 'Java' });
   });
+  it('reads acquired expansion membership tied to the leading subject and its game', () => {
+    const metadata = { headings: 'Great Katana | How to get it' };
+    const text = 'Great Katana The Great Katana is a Great Katana in Elden Ring. It is part of Shadow of the Erdtree, found in Gravesite Plain.';
+    expect(readGamingRegistryEditionScope({ text, metadata }, 'Elden Ring'))
+      .toEqual({ status: 'verified', edition: 'shadow of the erdtree', exclusive: false });
+    expect(readGamingRegistryEditionScope({ text: text.replace('in Elden Ring.', 'in Elden Ring Nightreign.'), metadata },
+      'Elden Ring').status).toBe('none');
+    expect(readGamingRegistryEditionScope({ text: text.replace('The Great Katana', 'The Uchigatana'), metadata },
+      'Elden Ring').status).toBe('none');
+    expect(readGamingRegistryEditionScope({ text: text.replace('It is part', 'It is not part'), metadata },
+      'Elden Ring').status).toBe('none');
+    expect(readGamingRegistryEditionScope({ text: text.replace('It is part', 'For comparison, it is part'), metadata },
+      'Elden Ring').status).toBe('none');
+    expect(readGamingRegistryEditionScope({ text: text.replace('It is part of Shadow of the Erdtree, found in Gravesite Plain.',
+      '“It is part of Shadow of the Erdtree.”'), metadata }, 'Elden Ring').status).toBe('none');
+    expect(readGamingRegistryEditionScope({ text: `“${'reference '.repeat(80)}” ${text}`, metadata },
+      'Elden Ring').status).toBe('none');
+    expect(readGamingRegistryEditionScope({ text: 'Great Katana See the Shadow of the Erdtree guide for other weapons.',
+      metadata: { ...metadata, title: 'Great Katana - Shadow of the Erdtree' } }, 'Elden Ring').status).toBe('none');
+  });
 });
 
 describe('registry config is bounded reviewed literals', () => {

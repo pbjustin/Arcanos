@@ -17,9 +17,9 @@ const actor = { actorKey: 'base-default-test', workflowId: 'base-default-workflo
 const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'How do Samurai katana attacks work?',
   protocolVersion: 'gaming-hybrid-v2', candidates: [{ url: 'https://guides.example.org/samurai' }] };
 const prose = 'In Elden Ring, Samurai katana attacks use the starting Uchigatana. Read enemy recovery windows before using Unsheathe, avoid spending all stamina on attacks, and preserve stamina for a dodge after each katana strike.';
-async function acquire(scope = '', body = prose, title = 'Elden Ring Samurai katana guide', request = input) {
+async function acquire(scope = '', body = prose, title = 'Elden Ring Samurai katana guide', request = input, heading = '') {
   fetch.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
-    data: `<html><title>${title}</title><body><article><p>${scope}</p><p>${body}</p></article></body></html>` }));
+    data: `<html><title>${title}</title><body><article>${heading ? `<h1>${heading}</h1>` : ''}<p>${scope}</p><p>${body}</p></article></body></html>` }));
   return evaluateGamingHybridCandidates(request, actor);
 }
 
@@ -128,6 +128,21 @@ describe('ordinary base-game request interpretation', () => {
     expect((await acquire('Edition: Base game.', prose, undefined, request)).accepted).toEqual([]);
     expect((await acquire('Edition: Shadow of the Erdtree.', source, title,
       { ...input, prompt: 'How do Samurai katana attacks work in the base game only?' })).accepted).toEqual([]);
+  });
+  it('admits an acquired expansion claim for the continued Samurai DLC workflow', async () => {
+    const request = { ...input, prompt: 'Recommend a Samurai DLC build.', mode: 'build' as const, edition: 'Shadow of the Erdtree' };
+    const opening = 'The Great Katana is a Great Katana in Elden Ring. It is part of Shadow of the Erdtree, found in Gravesite Plain.';
+    const body = `${opening} A Samurai can build around the Great Katana. Equip the Great Katana, favor Dexterity for the Samurai build, and set Storm Blade to punish openings. Keep enough stamina to dodge after attacking.`;
+    const title = 'Great Katana - Elden Ring Wiki';
+
+    const result = await acquire('', body, title, request, 'Great Katana');
+    expect(result.accepted).toHaveLength(1);
+    expect(result.accepted[0].freshness.edition).toBe('shadow of the erdtree');
+    expect(() => assertGamingHybridEvidenceMembership(result.knowledge, result.accepted, actor)).not.toThrow();
+    expect((await acquire('', body, title, { ...request, edition: 'base-game' }, 'Great Katana')).accepted).toEqual([]);
+    expect((await acquire('', `${body} Edition: Base game.`, title, request, 'Great Katana')).accepted).toEqual([]);
+    expect((await acquire('', `${body} Edition: Shadow of the Erdtree.`, title, request, 'Great Katana'))
+      .accepted.map(candidate => candidate.freshness.edition)).toEqual(['Shadow of the Erdtree']);
   });
   it.each(['Elden Ring', 'Unregistered Test Game'])('keeps unnamed extra content outside the base game unresolved for %s', game => {
     expect(resolveGamingRequestEdition({ game, prompt: 'What katana attacks are available outside the base game?' })).toBeUndefined();

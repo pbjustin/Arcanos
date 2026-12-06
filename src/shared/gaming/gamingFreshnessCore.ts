@@ -2,7 +2,7 @@ import { classifyGamingQuestionFreshness, type GamingFreshnessRequirement, type 
 import { gamingPlatformEvidenceMatchesRequest, gamingProsePlatformDeclarationPattern, normalizeGamingPlatformIdentity } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from './gamingGameDeclaration.js';
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent, canQualifyGamingUnrequestedEdition, normalizeGamingEditionIdentity, normalizeGamingGameIdentity, type GamingEditionRequestContext } from './gamingGameIdentity.js';
-import { readGamingRegistryEditionScope, normalizeGamingRegistryEdition, gamingRegistrySourceGameMatchesRequest,
+import { readGamingRegistryEditionScope, normalizeGamingRegistryEdition, gamingRegistryEditionKind, gamingRegistrySourceGameMatchesRequest,
   gamingApplicabilityAssertionText, gamingApplicabilityAssertionContext } from './gamingGameRegistry.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { isGamingDocumentMetadataUnit, readGamingEvidenceUnits, selectGamingEditionScopedEvidence, selectGamingGameScopedDocument } from './gamingStructuralEvidence.js';
@@ -326,7 +326,8 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
   if (acquiredEditionScope.status === 'conflict') conflict = true;
   if (acquiredEditionScope.status === 'verified') {
     if (edition && normalizeGamingRegistryEdition(context.game, edition) !== acquiredEditionScope.edition) conflict = true;
-    else edition = acquiredEditionScope.edition;
+    else if (!edition || gamingRegistryEditionKind(context.game, acquiredEditionScope.edition) === 'edition')
+      edition = acquiredEditionScope.edition;
   }
   if (gamingRegistrySourceGameMatchesRequest(game, context.game)) game = context.game;
   let platforms = boundedList(label('Platforms?', 256));

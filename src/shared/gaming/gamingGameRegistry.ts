@@ -283,12 +283,36 @@ export function gamingApplicabilityAssertionContext(text: string, index: number)
       || /\b(?:not(?:\s+(?:apply|applicable|valid|available|supported|used|found|present|exist|included|be|for|require|requires)){0,4}|(?:doesn|isn|aren|don|didn)['’]?t(?:\s+(?:apply|exist|work|require))?|without|except|excluding|unavailable|unsupported)\s*$/iu.test(prefix) };
 }
 
+/** A leading article subject can attest its own expansion membership in acquired prose. */
+function readGamingRegistryExpansionScope(document: { text: string; metadata?: { headings?: string } },
+  entry: GamingRegistryGame, registry: GamingGameRegistry): GamingRegistryEditionScope {
+  const names = gamingRegistryExpansionNames(entry.name, registry);
+  const heading = document.metadata?.headings?.split(/\s+\|\s+/u, 1)[0]?.trim();
+  if (!names.length || !literal(heading)) return { status: 'none', exclusive: false };
+  const subject = gamingRegistryLiteralPattern(heading);
+  const parent = [entry.name, ...entry.aliases].map(gamingRegistryLiteralPattern).join('|');
+  const expansions = names.map(gamingRegistryLiteralPattern).join('|');
+  const scope = gamingApplicabilityAssertionText(document.text, entry.name, registry);
+  // Bind “it” to the repeated acquired heading and the independently named parent.
+  // Bound both sentences, including the end of the claim, before granting scope.
+  const subjectInGame = String.raw`^${subject}\s+(?:the\s+)?${subject}\s+is\s+(?:a|an|the)\s+[^.!?;,|]{1,100}?\s+in\s+(?:${parent})\.`;
+  const membership = String.raw`\s+it\s+is\s+part\s+of\s+(${expansions})(?:,\s+(?:found|obtained|acquired)\s+in\s+[^.!?;,|]{1,100})?\.(?=\s|$)`;
+  const lead = scope.text.slice(0, APPLICABILITY_SCOPE_LIMITS.contextChars + 1);
+  const body = lead.trimStart();
+  const match = new RegExp(subjectInGame + membership, 'iu').exec(body);
+  if (!match || lead.length - body.length + match[0].length > APPLICABILITY_SCOPE_LIMITS.contextChars)
+    return { status: 'none', exclusive: false };
+  if (!scope.complete) return { status: 'unverified', exclusive: false };
+  return { status: 'verified', edition: normalizeGamingRegistryEdition(entry.name, match[1], registry), exclusive: false };
+}
+
 /** Acquired source assertions only. References, titles and requests cannot choose the player's edition. */
 export function readGamingRegistryEditionScope(document: { text: string; metadata?: { title?: string; headings?: string } },
   game: string, registry = GAMING_GAME_REGISTRY): GamingRegistryEditionScope {
   const entry = resolveGamingRegistryGame(game, registry);
-  const editions = entry?.editions.filter(edition => edition.kind === 'edition') ?? [];
-  if (!entry || !editions.length) return { status: 'none', exclusive: false };
+  if (!entry) return { status: 'none', exclusive: false };
+  const editions = entry.editions.filter(edition => edition.kind === 'edition');
+  if (!editions.length) return readGamingRegistryExpansionScope(document, entry, registry);
   const gamePattern = [entry.name, ...entry.aliases].map(gamingRegistryLiteralPattern).join('|');
   const editionPattern = editions.flatMap(edition => [edition.name, ...edition.aliases]).sort((a, b) => b.length - a.length)
     .map(gamingRegistryLiteralPattern).join('|');
