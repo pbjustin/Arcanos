@@ -9,7 +9,7 @@
       "caseId": "daemon-long-restart",
       "moduleId": "core",
       "input": {
-        "prompt": "Explain photographic exposure in about 500 words for a beginner. Use explanatory paragraphs and these exact Markdown level-two headings: Aperture, Shutter Speed, ISO, Balancing Exposure, and Creative Trade-offs. Include conceptual examples about light and motion. End with a separate line containing only the literal marker \"ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED\".",
+        "prompt": "Explain photographic exposure in about 500 words. Use these exact Markdown headings: ## Aperture, ## Shutter Speed, ## ISO, ## Balancing Exposure, ## Creative Trade-offs. Write plain paragraphs with examples of light and motion. Use no inline formatting. Put this exact literal on the last line, without quotes or punctuation: ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED",
         "answerMode": "direct"
       },
       "expected": {

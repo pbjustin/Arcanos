@@ -250,6 +250,31 @@ export function projectLiveValidationCoreObservation(value, entry, target) {
   };
 }
 
+const LONG_RESPONSE_CRITERIA_BY_STAGE = Object.freeze({
+  'core-execution': ['CORE_EXECUTION'],
+  'authority-extraction': ['AUTHORITY_OUTPUT_UNOBSERVED', 'AUTHORITY_OUTPUT_LIMIT'],
+  'authority-format': ['MARKER_ABSENT', 'MARKER_NOT_EXACT_FINAL_LINE', 'AUTHORITY_BODY_EMPTY'],
+  'approved-body': ['APPROVED_BODY_EMPTY', 'APPROVED_BODY_MISMATCH'],
+  'answer-integrity': ['ANSWER_TIMEOUT', 'ANSWER_DRY_RUN', 'ANSWER_FALLBACK', 'ANSWER_EMPTY', 'ANSWER_LIMIT', 'ANSWER_PRIVACY'],
+  'case-criteria': ['PASSED', 'ANSWER_LENGTH', 'ANSWER_SECTIONS', 'ANSWER_FINAL_MARKER', 'AUTHORITY_MODEL', 'MODEL_STAGES']
+});
+const LONG_RESPONSE_EXPECTED_SECTIONS = 5;
+
+/** Emit only stage labels and bounded counters from the isolated daemon fixture. */
+export function projectLiveValidationDaemonLongResponseEvidence(value) {
+  const keys = ['criterion', 'expectedSections', 'extractedChars', 'approvedChars',
+    'extractedSections', 'approvedSections', 'markerPresent', 'exactFinalMarker'];
+  if (!hasExactKeys(value, keys) || value.expectedSections !== LONG_RESPONSE_EXPECTED_SECTIONS) return null;
+  const validCount = (count, limit) => count === null || (Number.isSafeInteger(count) && count >= 0 && count <= limit);
+  if (!['extractedChars', 'approvedChars'].every(key => validCount(value[key], 64_001))
+    || !['extractedSections', 'approvedSections'].every(key => validCount(value[key], LONG_RESPONSE_EXPECTED_SECTIONS))
+    || !['markerPresent', 'exactFinalMarker'].every(key => value[key] === null || typeof value[key] === 'boolean')) return null;
+  const stage = Object.keys(LONG_RESPONSE_CRITERIA_BY_STAGE).find(key =>
+    LONG_RESPONSE_CRITERIA_BY_STAGE[key].includes(value.criterion));
+  if (!stage || value.exactFinalMarker === true && value.markerPresent !== true) return null;
+  return { stage, ...Object.fromEntries(keys.map(key => [key, value[key]])) };
+}
+
 const DIAGNOSTIC_DIRECT_STAGES = Object.freeze([
   'authority-input', 'raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated'
 ]);

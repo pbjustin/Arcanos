@@ -212,9 +212,10 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
         return validationJson(response, { jobId: lookup[1], status: 'not_found', result: null });
       }
       counts.resultReads++;
-      // Preserve one observable pending read for the native client even when
-      // the bound case settles before its first scheduled recovery request.
-      const pending = !asyncResult || (counts.resultReads === 1 && asyncResult.status === 'completed');
+      // Let the restart fixture persist and interrupt the original client
+      // before either an already-completed answer or a failure can be delivered.
+      const pending = !asyncResult
+        || (counts.resultReads === 1 && (restartOnly || asyncResult.status === 'completed'));
       const value = pending ? { status: 'pending', result: null, error: null } : asyncResult;
       if (value.status === 'completed') counts.completedReads++;
       else if (value.status === 'failed') counts.failedReads++;

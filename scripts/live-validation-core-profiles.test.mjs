@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile,
   LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS,
-  LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCorePrNumber } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCorePrNumber,
+  projectLiveValidationDaemonLongResponseEvidence } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_TARGET_VERSION,
   validateLiveValidationTarget } from './live-validation-target.mjs';
 import {
@@ -180,4 +181,14 @@ test('Windows long restart uses one bounded direct stage and cannot open a hoste
   const changed = structuredClone(suite);
   changed.profiles[0].input.prompt += ' Changed.';
   assert.equal(isLiveValidationProfileSuite(changed), false);
+});
+
+test('long daemon evidence retains only bounded counters and a fixed rejecting stage', () => {
+  const evidence = { criterion: 'MARKER_ABSENT', expectedSections: 5, extractedChars: 2100, approvedChars: 2090,
+    extractedSections: 5, approvedSections: 5, markerPresent: false, exactFinalMarker: false };
+  assert.deepEqual(projectLiveValidationDaemonLongResponseEvidence(evidence), { stage: 'authority-format', ...evidence });
+  for (const changes of [{ payload: 'text' }, { criterion: 'UNREVIEWED_REASON' }, { approvedSections: 6 },
+    { extractedChars: 64_002 }, { exactFinalMarker: true }]) {
+    assert.equal(projectLiveValidationDaemonLongResponseEvidence({ ...evidence, ...changes }), null);
+  }
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import test from 'node:test';
 import { startLiveValidationDaemonRelay } from './live-validation-daemon-relay.mjs';
+import { LIVE_VALIDATION_DAEMON_RESILIENCE_CASE } from './live-validation-core-policy.mjs';
 
 const CHAT = '/gpt/arcanos-daemon';
 const FIRST = 'What detail should I remember?';
@@ -166,6 +167,37 @@ test('keeps the first authorized recovery read pending even when the case alread
   const accepted = (await send(relay, chat(SECOND, history()))).body;
   assert.equal((await call(relay, accepted.poll, { headers: read(relay, accepted) })).body.status, 'pending');
   assert.equal((await call(relay, accepted.poll, { headers: read(relay, accepted) })).body.status, 'completed');
+});
+
+test('a restart fixture publishes terminal rejection only to an original-job reader', async t => {
+  let dispatches = 0;
+  const relay = await startLiveValidationDaemonRelay({
+    profiles: [{ id: LIVE_VALIDATION_DAEMON_RESILIENCE_CASE, input: { prompt: FIRST } }],
+    executeCase: () => {
+      dispatches++;
+      throw new Error('private rejected answer diagnostic');
+    }
+  });
+  t.after(relay.close);
+  const { status, body: accepted } = await send(relay, chat(FIRST));
+  assert.equal(status, 202);
+  assert.equal((await send(relay, chat(FIRST))).status, 409);
+  assert.equal((await call(relay, '/jobs/' + OTHER_INSTANCE + '/result', { headers: read(relay, accepted) })).body.status,
+    'not_found');
+  assert.equal((await call(relay, accepted.poll, { headers: writing(relay) })).body.status, 'not_found');
+  assert.equal((await call(relay, accepted.poll, { headers: read(relay, accepted) })).body.status, 'pending');
+  for (let index = 0; index < 2; index++) {
+    const { body: failed } = await call(relay, accepted.poll, { headers: read(relay, accepted) });
+    assert.equal(failed.jobId, accepted.jobId);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.result, null);
+    assert.deepEqual(failed.error, { code: 'JOB_FAILED' });
+    assert.ok(!JSON.stringify(failed).includes(accepted.jobReadToken));
+  }
+  assert.equal(relay.snapshot().pendingReads, 1);
+  assert.equal(relay.snapshot().failedReads, 2);
+  assert.equal(relay.snapshot().completedReads, 0);
+  assert.equal(dispatches, 1);
 });
 
 test('closing aborts and drains an active controller callback', async t => {

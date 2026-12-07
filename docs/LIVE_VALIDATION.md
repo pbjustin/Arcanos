@@ -756,7 +756,21 @@ dispatch. Build and run the provider-free rehearsal first.
 npm run build
 $python = (Resolve-Path daemon-python/.venv/Scripts/python.exe).Path
 node scripts/run-local-daemon-resilience-validation.mjs --offline $python $evidenceDirectory
+node scripts/run-local-daemon-resilience-validation.mjs --offline-rejected $python $evidenceDirectory
 ```
+
+The rejected rehearsal supplies a provider-completed fixture with no final
+marker. The expected receipt reports the authority-format rejection and one
+terminal failure read from the original job. The restarted console displays
+the failure, leaves no completed conversation turn, and clears the protected
+pending record. Both rehearsals send zero provider requests.
+
+When a live answer is rejected, the operator receipt records the stage and
+criterion alongside bounded section counts, text lengths, marker flags, and
+provider usage facts. It retains no rejected text, prompt, or model reasoning.
+A completed provider response can fail the local acceptance check before any
+Windows presentation. The previous generic receipt could establish this
+boundary only.
 
 After the operator approves the exact source commit, build digest and spend
 envelope, run the same script with
@@ -775,6 +789,55 @@ reservation is USD 0.110960 under the USD 2 hard cap. The guard disables retries
 rejects incomplete provider responses and prevents a second generation request.
 The native receipt records restart, history and delivery evidence. Production
 job admission and production workers are outside this exercise.
+
+### Production acceptance controls for a separate backend PR
+
+Production HTTPS, authentication, registry reads, and an isolated heartbeat
+passed the recorded operator checks for PR #1618. A production generation run
+remains blocked until the actual web and worker dispatch paths enforce a
+run-scoped spending ceiling before provider egress. The isolated Windows
+profile's microUSD guard applies to that validation runtime.
+
+Public GPT admission uses shared [request counters](../src/transport/http/middleware/publicProviderAdmission.ts).
+The [web client bootstrap](../src/core/init-openai.ts) and
+[durable job worker](../src/workers/jobRunner.ts) use the canonical
+[OpenAI adapter](../src/core/adapters/openai.adapter.ts). Its worker transport
+reserves [rolling provider attempts](../src/core/db/repositories/workerBudgetRepository.ts)
+before dispatch when worker budget context is present. Its
+[attempt usage tracking](../src/services/openai/attemptTokenUsage.ts) observes
+provider usage after a request. These mechanisms count different units. The
+production path still needs one atomic, run-scoped reservation covering priced
+tokens across web and worker attempts. The ordinary SDK retry setting comes
+from [unified configuration](../src/platform/runtime/unifiedConfig.ts).
+
+A separate backend PR should apply the guard to operator-authorized acceptance
+runs across ARCANOS domains. Keep existing request admission, model policy,
+output validation, and result authorization in place.
+
+1. Bind a short-lived, server-issued run to the authorized principal, deployment
+   revisions, case or workflow limits, model lanes, and absolute spending and
+   token ceilings. Carry that binding through durable admission and worker
+   claims. Keep result reads scoped to the original accepted job.
+2. Enforce a shared atomic USD, token, and attempt reservation at the canonical
+   provider transport before each billable dispatch. Price the selected model
+   and service tier using conservative bounds on the final serialized input and
+   output allowance. Account for every permitted stage, including reasoning,
+   CLEAR, and final authority. Deny dispatch when the store, run binding, price,
+   or token bound is unavailable. Keep uncertain dispatched attempts charged
+   through timeout, cancellation, crash, and restart.
+3. Pin SDK retries, application retries, durable job retries, and fallback
+   generation to zero for an operator-approved zero-retry run. Prevent repeat
+   submission through the existing durable idempotency contract. Keep job
+   polling and terminal result retrieval free of generation side effects.
+4. Reuse the [validation budget arithmetic](../scripts/live-validation-budget.mjs)
+   and [provider contract checks](../scripts/live-validation-provider.mjs).
+   Use the worker reservation and the
+   [shared inference admission](../src/services/selfImprove/selfHealingInferenceAdmission.ts)
+   patterns for process-safe accounting with retained uncertain reservations.
+   Verify concurrent web and worker admission, retries, duplicate submissions,
+   restart, and fail-closed behavior provider-free before an operator authorizes
+   a production run. Publish redacted reservation and usage counts without
+   prompts, responses, or credentials.
 
 ## Gaming profiles and source protection
 

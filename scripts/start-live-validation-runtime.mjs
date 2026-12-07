@@ -12,7 +12,7 @@ import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveVa
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel,
   liveValidationCoreCaseIds, liveValidationCorePrNumber, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure,
-  projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_FAILURE_CODES,
+  projectLiveValidationCoreObservation, projectLiveValidationDaemonLongResponseEvidence, LIVE_VALIDATION_CORE_FAILURE_CODES,
   LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationDaemonProfile,
   isLiveValidationSolAuthorityProfile } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
@@ -237,8 +237,17 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID');
         }
+        const localLong = target.profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
+        const longResponseEvidence = localLong && moduleResult.longResponseEvidence !== undefined
+          ? projectLiveValidationDaemonLongResponseEvidence(moduleResult.longResponseEvidence) : null;
+        if (moduleResult.longResponseEvidence !== undefined
+          && (!longResponseEvidence || (longResponseEvidence.criterion === 'PASSED') !== (moduleResult.accepted === true))) {
+          admitted.provider.close();
+          requireValidation(false, 'LIVE_VALIDATION_DAEMON_LONG_EVIDENCE_INVALID');
+        }
         const coreValue = { identity, caseId: profile.id, profilePassed, providerDelta: delta, failureCode, providerWorkflowPassed,
           observation, durableWrites: 0, playerPersistence: 0, productionChanged: false,
+          ...(longResponseEvidence ? { longResponseEvidence } : {}),
           ...(diagnosticEvidence ? { diagnosticEvidence } : {}), ...(failureEvidence ? { failureEvidence } : {}),
           ...(!diagnostic && profilePassed && typeof moduleResult.privateAnswer === 'string'
             ? { privateAnswer: moduleResult.privateAnswer } : {}) };

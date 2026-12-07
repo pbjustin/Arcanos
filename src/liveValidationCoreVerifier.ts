@@ -1,4 +1,11 @@
 export const MAX_ANSWER_CHARS = 64_000;
+export const DAEMON_LONG_MARKER = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
+export const DAEMON_LONG_HEADINGS = ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs'] as const;
+
+export function countDaemonLongSections(answer: string): number {
+  const lines = new Set(answer.split(/\r?\n/u).map(line => line.trim()));
+  return DAEMON_LONG_HEADINGS.filter(heading => lines.has('## ' + heading)).length;
+}
 const CANDIDATE_LABEL = /\b(?:GPT[-\s]?4\.1|Sol|Luna|Aspen|Birch|Cedar)\b/giu;
 const SUPPLIED_PROVENANCE = /\b(?:reported|supplied|snapshot|historical|at capture|the request states)\b/iu;
 const INDEPENDENT_LIMIT = /\b(?:(?:cannot|can['’]t|unable to)\s+(?:independently\s+)?(?:verify|confirm|check)|(?:not|haven['’]t|hasn['’]t)\s+(?:been\s+)?(?:independently\s+)?(?:verified|confirmed|checked)|(?:independently\s+)?unverified|independent\s+verification\s+(?:(?:is|was)\s+)?(?:unavailable|not\s+performed))\b/iu;
@@ -521,9 +528,8 @@ function evaluateMissingDuration(answer: string) {
 export const criteriaEvaluators = {
   'daemon-long-restart': (answer: string) => ({
     length: answer.length >= 2_000,
-    sections: ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs']
-      .every(heading => answer.split(/\r?\n/u).some(line => line.trim() === '## ' + heading)),
-    finalMarker: answer.trimEnd().split(/\r?\n/u).at(-1) === 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED'
+    sections: countDaemonLongSections(answer) === DAEMON_LONG_HEADINGS.length,
+    finalMarker: answer.trimEnd().split(/\r?\n/u).at(-1) === DAEMON_LONG_MARKER
   }),
   'core-authority-incident': (answer: string) => {
     const text = answer.replace(/\*\*|__/gu, '');

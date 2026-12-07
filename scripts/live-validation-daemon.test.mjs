@@ -9,7 +9,9 @@ import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase, 
 import { exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
   runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
 import { LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE,
-  liveValidationCoreCriteriaCheckNames, liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCoreCriteriaCheckNames,
+  liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
+import { startLiveValidationDaemonRelay } from './live-validation-daemon-relay.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, validateLiveValidationTarget } from './live-validation-target.mjs';
@@ -181,4 +183,31 @@ test('native Windows CLI drives the existing validation runtime through guarded 
   assert.equal(result.client.recoveredTurns, 1);
   assert.equal(result.transport.continuityVerified, true);
   assert.equal((await runtime.getUsage()).usage.providerCalls, 5);
+});
+
+test('native Windows restart displays an accepted job failure and clears only its pending state', {
+  skip: !windowsPython, timeout: 90_000
+}, async t => {
+  let dispatches = 0;
+  const suite = readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE);
+  const relay = await startLiveValidationDaemonRelay({ profiles: suite.profiles, executeCase: () => {
+    dispatches++;
+    throw new Error('private validation detail');
+  } });
+  t.after(relay.close);
+  const driver = resolveLiveValidationDaemonDriver({ root, python: windowsPython });
+  const client = await runNativeLiveValidationDaemon(driver, relay.input, { includeFailureReceipt: true });
+  assert.equal(client.passed, true, client.failureCode);
+  for (const field of ['protectedPendingObserved', 'restartObserved', 'terminalFailureDisplayed',
+    'pendingCleared', 'gracefulExit']) assert.equal(client[field], true);
+  assert.equal(client.asyncDisplayed, false);
+  assert.equal(client.recoveredTurns, 0);
+  assert.equal(client.directTurns, 0);
+  assert.equal(client.unexpectedEgress, 0);
+  assert.equal(dispatches, 1);
+  const transport = relay.snapshot();
+  assert.equal(transport.asyncRequests, 1);
+  assert.ok(transport.pendingReads >= 1);
+  assert.equal(transport.failedReads, 1);
+  assert.equal(transport.completedReads, 0);
 });

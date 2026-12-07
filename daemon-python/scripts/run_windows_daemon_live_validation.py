@@ -25,6 +25,7 @@ _FIELDS = {"origin", "writingToken", "daemonToken", "controlPlaneToken", "prompt
 _DIRECT_TIMEOUT_SECONDS = 150
 _ASYNC_TIMEOUT_SECONDS = 315
 _LONG_MARKER = "ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED"
+_TERMINAL_JOB_FAILURE = "The original conversation job failed."
 
 
 def _unique_fields(pairs) -> dict:
@@ -154,7 +155,7 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
         if first.returncode is not None or _recovered_turns(database) or _direct_turns(memory):
             return
     receipt["failureCode"] = "RESTART_PENDING_STATE_MISSING"
-    if not pending.is_file() or _recovered_turns(database):
+    if not pending.is_file() or _recovered_turns(database) or _TERMINAL_JOB_FAILURE in first.transcript:
         return
 
     def displayed_deliveries() -> list[tuple]:
@@ -169,33 +170,30 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
 
     receipt["failureCode"] = "RESTART_DELIVERY_FAILED"
     with new_console() as replacement:
-        rows = _wait_for(replacement, displayed_deliveries, _ASYNC_TIMEOUT_SECONDS)
-        receipt["recoveredTurns"] = len(rows)
-        receipt["directTurns"] = len(_direct_turns(memory))
-        if len(rows) != 1 or receipt["directTurns"] != 0:
-            return
-        delivery, question, answer, displayed, tokens, cost = rows[0]
-        if question != prompt or displayed != 1 or not isinstance(answer, str) or not answer:
-            return
-        receipt["durableTokens"] = tokens
-        receipt["durableCostMicroUsd"] = round(cost * 1_000_000)
+        def terminal_observation():
+            rows = displayed_deliveries()
+            if rows:
+                return False, rows
+            if _TERMINAL_JOB_FAILURE in replacement.transcript:
+                return True, []
+            return None
+
+        failed, rows = _wait_for(replacement, terminal_observation, _ASYNC_TIMEOUT_SECONDS)
         receipt["restartObserved"] = True
-        receipt["answerBytes"] = len(answer.encode("utf-8"))
-        receipt["sectionCount"] = sum(line.startswith("## ") for line in answer.splitlines())
-        receipt["finalMarkerVerified"] = answer.rstrip().splitlines()[-1] == _LONG_MARKER
-        if not receipt["finalMarkerVerified"] or receipt["answerBytes"] < 2_000 or receipt["sectionCount"] < 5:
+        receipt["terminalFailureDisplayed"] = failed
+        receipt["directTurns"] = len(_direct_turns(memory))
+        if not failed and not _verify_restart_delivery(replacement, rows, prompt, receipt):
             return
-        normalized = "".join(answer.split())
-        receipt["failureCode"] = "RESTART_FULL_TERMINAL_TEXT_MISSING"
-        _wait_for(replacement, lambda: normalized in "".join(replacement.transcript.split()), 10)
-        receipt["fullAnswerDisplayed"] = True
-        receipt["asyncDisplayed"] = True
-        receipt["answerFingerprint"] = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-        receipt["deliveryFingerprint"] = delivery
         receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
         _enter(replacement, "/resume")
         _wait_for(replacement, lambda: "Pending conversations: none." in replacement.transcript, 8)
         receipt["pendingCleared"] = True
+        if failed:
+            receipt["failureCode"] = "RESTART_FAILED_JOB_PERSISTED_ANSWER"
+            receipt["recoveredTurns"] = len(_recovered_turns(database))
+            receipt["directTurns"] = len(_direct_turns(memory))
+            if receipt["recoveredTurns"] != 0 or receipt["directTurns"] != 0:
+                return
         receipt["failureCode"] = "CONSOLE_EXIT_FAILED"
         _enter(replacement, "/exit")
         receipt["gracefulExit"] = replacement.wait(timeout=8) == 0
@@ -206,6 +204,30 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
         for row in read_jsonl(network_log)
     )
     receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED" if receipt["unexpectedEgress"] else None
+
+
+def _verify_restart_delivery(console: ConsoleProcess, rows: list[tuple], prompt: str, receipt: dict) -> bool:
+    receipt["recoveredTurns"] = len(rows)
+    if len(rows) != 1 or receipt["directTurns"] != 0:
+        return False
+    delivery, question, answer, displayed, tokens, cost = rows[0]
+    if question != prompt or displayed != 1 or not isinstance(answer, str) or not answer:
+        return False
+    receipt["durableTokens"] = tokens
+    receipt["durableCostMicroUsd"] = round(cost * 1_000_000)
+    receipt["answerBytes"] = len(answer.encode("utf-8"))
+    receipt["sectionCount"] = sum(line.startswith("## ") for line in answer.splitlines())
+    receipt["finalMarkerVerified"] = answer.rstrip().splitlines()[-1] == _LONG_MARKER
+    if not receipt["finalMarkerVerified"] or receipt["answerBytes"] < 2_000 or receipt["sectionCount"] < 5:
+        return False
+    normalized = "".join(answer.split())
+    receipt["failureCode"] = "RESTART_FULL_TERMINAL_TEXT_MISSING"
+    _wait_for(console, lambda: normalized in "".join(console.transcript.split()), 10)
+    receipt["fullAnswerDisplayed"] = True
+    receipt["asyncDisplayed"] = True
+    receipt["answerFingerprint"] = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    receipt["deliveryFingerprint"] = delivery
+    return True
 
 
 def run_driver(settings: dict, receipt: dict) -> None:

@@ -7,6 +7,7 @@ labelled post-apply case installs one test-only validation fault at child startu
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import hashlib
 import http.client
 import json
@@ -20,7 +21,8 @@ import threading
 import time
 from typing import Any
 
-from .common import clean_env
+from .common import clean_env, pid_alive, read_jsonl
+from .process_job import ProcessJob
 
 
 _DEFAULT_TOKEN = object()
@@ -40,22 +42,40 @@ def _proposal(kind: str, value: str, cwd: Path) -> str:
     return "cli-" + hashlib.sha256(encoded).hexdigest()[:16]
 
 
-def _alive(pid: int) -> bool:
-    if os.name == "nt":
-        kernel = ctypes.windll.kernel32
-        handle = kernel.OpenProcess(0x1000, False, pid)
-        if not handle:
-            return False
-        try:
-            code = ctypes.c_ulong()
-            return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
-        finally:
-            kernel.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
+class _TcpOwnerRow(ctypes.Structure):
+    _fields_ = [(name, wintypes.DWORD) for name in (
+        "state", "local_address", "local_port", "remote_address", "remote_port", "pid",
+    )]
+
+
+def _listener_pids(port: int) -> set[int]:
+    """Read IPv4 TCP listeners from Windows, excluding closed connections and TIME_WAIT."""
+    get_table = ctypes.windll.iphlpapi.GetExtendedTcpTable
+    get_table.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
+        wintypes.ULONG, ctypes.c_int, wintypes.ULONG,
+    ]
+    get_table.restype = wintypes.DWORD
+    size = wintypes.DWORD(0)
+    buffer = None
+    for _ in range(3):
+        status = get_table(buffer, ctypes.byref(size), False, socket.AF_INET, 3, 0)  # TCP_TABLE_OWNER_PID_LISTENER
+        if status == 122:  # ERROR_INSUFFICIENT_BUFFER, including concurrent table growth
+            if not size.value:
+                break
+            buffer = ctypes.create_string_buffer(size.value)
+            continue
+        if status != 0 or buffer is None:
+            break
+        count = wintypes.DWORD.from_buffer_copy(buffer).value
+        offset = ctypes.sizeof(wintypes.DWORD)
+        rows = (_TcpOwnerRow * count).from_buffer_copy(buffer, offset)
+        loopback = int.from_bytes(socket.inet_aton("127.0.0.1"), sys.byteorder)
+        return {
+            row.pid for row in rows
+            if row.local_address in (0, loopback) and socket.ntohs(row.local_port & 0xFFFF) == port
+        }
+    raise OSError("Windows TCP listener observation failed")
 
 
 class BridgeProcess:
@@ -94,20 +114,25 @@ class BridgeProcess:
             "fixture_processes": [],
         }
         self.process = None
+        self._job = None
+        self._listener_pid = None
         self._files = []
 
     def __enter__(self):
         stdout_path = self.case_root / "bridge.stdout.log"
         stderr_path = self.case_root / "bridge.stderr.log"
-        self._files = [stdout_path.open("wb"), stderr_path.open("wb")]
-        self.process = subprocess.Popen(
-            self.command, cwd=self.workspace, env=self.env,
-            stdin=subprocess.DEVNULL, stdout=self._files[0], stderr=self._files[1],
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        self.receipt["pid"] = self.process.pid
-        self.receipt["started_unix"] = time.time()
         try:
+            self._files.append(stdout_path.open("wb"))
+            self._files.append(stderr_path.open("wb"))
+            self._job = ProcessJob()
+            self.process = subprocess.Popen(
+                self.command, cwd=self.workspace, env=self.env,
+                stdin=subprocess.DEVNULL, stdout=self._files[0], stderr=self._files[1],
+                creationflags=subprocess.CREATE_NO_WINDOW | 0x00000004,  # CREATE_SUSPENDED
+            )
+            self.receipt["pid"] = self.process.pid
+            self.receipt["started_unix"] = time.time()
+            self._job.attach_and_resume(self.process)
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 if self.process.poll() is not None:
@@ -115,6 +140,16 @@ class BridgeProcess:
                 try:
                     status, body = self.request("GET", "/health", label="startup_health")
                     if status == 200 and body.get("status") == "ready":
+                        owners = _listener_pids(self.port)
+                        fixture_binds = {
+                            row["pid"] for row in read_jsonl(self.case_root / "logs/network.jsonl")
+                            if row.get("event") == "socket.bind" and row.get("host") == "127.0.0.1"
+                            and row.get("port") == self.port and row.get("allowed") is True
+                        }
+                        if len(owners) != 1 or owners != fixture_binds:
+                            raise RuntimeError("bridge_listener_owner_unverified")
+                        self._listener_pid = next(iter(owners))
+                        self.receipt["listener_pid"] = self._listener_pid
                         return self
                 except (OSError, http.client.HTTPException):
                     time.sleep(0.1)
@@ -193,38 +228,53 @@ class BridgeProcess:
         return rows
 
     def __exit__(self, *_args):
-        if self.process is not None and self.process.poll() is None:
-            self.receipt["termination_requested"] = "after_acceptance_cleanup"
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=5)
-        for handle in self._files:
-            handle.close()
+        try:
+            if self._job is not None:
+                # A Windows venv launcher can exit before its listening Python
+                # child does. The Job Object owns both from before startup.
+                self._job.close()
+            if self.process is not None and self.process.poll() is None:
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait(timeout=5)
+        finally:
+            for handle in self._files:
+                handle.close()
         self.receipt["exit_code"] = self.process.poll() if self.process is not None else None
-        self.receipt["stopped"] = self.process is None or self.process.poll() is not None
+        launcher_stopped = self.process is None or self.process.poll() is not None
         for pid_path in self.workspace.glob("pid-*.json"):
             try:
                 item = json.loads(pid_path.read_text(encoding="utf-8"))
             except (ValueError, OSError):
                 continue
-            if self.process is None or item.get("parent_pid") != self.process.pid:
-                continue
-            deadline = time.monotonic() + 6
-            while _alive(item["pid"]) and time.monotonic() < deadline:
-                time.sleep(0.05)
-            # Fixture scripts finish within four seconds; command timeout owns
-            # their process handle. Never terminate a possibly recycled PID.
-            item["stopped"] = not _alive(item["pid"])
-            self.receipt["fixture_processes"].append(item)
-        try:
-            connection = socket.create_connection(("127.0.0.1", self.port), timeout=0.2)
-            connection.close()
-            self.receipt["port_closed"] = False
-        except OSError:
-            self.receipt["port_closed"] = True
+            if type(item.get("pid")) is int and item["pid"] > 0:
+                self.receipt["fixture_processes"].append(item)
+        started = time.monotonic()
+        deadline = started + 6
+        port_closed = False
+        while True:
+            listener_stopped = self._listener_pid is None or not pid_alive(self._listener_pid)
+            for item in self.receipt["fixture_processes"]:
+                # Observe saved numeric PIDs, but never terminate a possibly recycled PID.
+                item["stopped"] = not pid_alive(item["pid"])
+            try:
+                port_closed = not _listener_pids(self.port)
+            except OSError:
+                self.receipt["evidence_error"] = "bridge_listener_observation_failed"
+                break
+            if listener_stopped and port_closed and all(item["stopped"] for item in self.receipt["fixture_processes"]):
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(0.05, remaining))
+        self.receipt["launcher_stopped"] = launcher_stopped
+        self.receipt["listener_stopped"] = listener_stopped
+        self.receipt["stopped"] = launcher_stopped and listener_stopped
+        self.receipt["port_closed"] = port_closed
+        self.receipt["cleanup_wait_ms"] = round((time.monotonic() - started) * 1000)
         self.receipt["http_request_count"] = len(self.requests)
         try:
             rows = self.audit()

@@ -713,8 +713,17 @@ USD 0.030426. The local relay provided job admission and registry fixtures.
 The [local restart and long-delivery procedure](../docs/LIVE_VALIDATION.md#local-windows-restart-and-long-delivery)
 checks whether the same isolated CLI profile can recover a long answer after
 its process exits. Use the provider-free rehearsal before authorizing the
-single live request. Production authentication, registration, heartbeat, and
-generation require separate checks against the deployed backend.
+single live request. Rejected answers produce a terminal job error for the
+restarted console. The daemon reports that failure, retires the protected
+pending entry, and records no completed answer. Transport failures and misbound
+results still follow the existing guarded recovery rules.
+
+The local validation receipt records the rejecting stage, criterion, section
+counts, text lengths, and marker flags. It carries no rejected answer text.
+The earlier paid long-response receipt retained only the generic adapter code,
+so it cannot establish which output check rejected that particular answer.
+Production authentication, registration, heartbeat, and generation require
+separate checks against the deployed backend.
 
 ## Live backend acceptance
 

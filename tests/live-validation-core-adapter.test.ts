@@ -551,15 +551,36 @@ describe('isolated Windows long-response marker', () => {
   });
 
   it.each([
-    [answer, answer],
-    [answer + '\n\n' + marker, answer.replace('sensor receives', 'sensor needs')]
-  ])('rejects a missing provider marker or a changed approved body', async (raw, approved) => {
+    [undefined, answer, 'AUTHORITY_OUTPUT_UNOBSERVED'],
+    [answer, answer, 'MARKER_ABSENT'],
+    [answer + '\n\n' + marker + '.', answer, 'MARKER_NOT_EXACT_FINAL_LINE'],
+    ['\n\n' + marker, answer, 'AUTHORITY_BODY_EMPTY'],
+    [answer + '\n\n' + marker, '', 'APPROVED_BODY_EMPTY'],
+    [answer + '\n\n' + marker, answer.replace('sensor receives', 'sensor needs'), 'APPROVED_BODY_MISMATCH']
+  ])('distinguishes rejected provider and approved answer conditions (%#)', async (raw, approved, criterion) => {
     const runCore: LiveValidationCoreExecutor = async params => {
-      params.runOptions?.observeCoreFixtureStage?.('raw-authority', raw);
+      if (typeof raw === 'string') params.runOptions?.observeCoreFixtureStage?.('raw-authority', raw);
       return result({ result: approved, activeModel: options.authorityModel });
     };
     const adapter = createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture: true });
-    await expect(adapter.execute(input, expected))
-      .resolves.toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' });
+    const rejected = await adapter.execute(input, expected);
+    expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT',
+      longResponseEvidence: { criterion, expectedSections: 5, approvedChars: approved.length } });
+    expect(rejected).not.toHaveProperty('privateAnswer');
+    expect(JSON.stringify(rejected)).not.toContain('how much light');
+  });
+
+  it('identifies a missing required section after body integrity passed', async () => {
+    const incomplete = answer.replace('## ISO', '## Sensitivity');
+    const runCore: LiveValidationCoreExecutor = async params => {
+      params.runOptions?.observeCoreFixtureStage?.('raw-authority', incomplete + '\n\n' + marker);
+      return result({ result: incomplete, activeModel: options.authorityModel });
+    };
+    const adapter = createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture: true });
+    await expect(adapter.execute(input, expected)).resolves.toMatchObject({
+      accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+      longResponseEvidence: { criterion: 'ANSWER_SECTIONS', expectedSections: 5, extractedSections: 4,
+        approvedSections: 4, markerPresent: true, exactFinalMarker: true }
+    });
   });
 });

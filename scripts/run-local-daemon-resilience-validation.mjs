@@ -49,7 +49,8 @@ async function run() {
   globalThis.fetch = async () => { throw Object.assign(new Error(), { code: 'UNEXPECTED_LOCAL_VALIDATION_EGRESS' }); };
   const [mode, python, scratch, expectedHead, expectedBuild] = process.argv.slice(2);
   const paid = mode === '--paid-authorized';
-  assert.ok((paid || mode === '--offline') && process.argv.length === (paid ? 7 : 5));
+  const offlineRejected = mode === '--offline-rejected';
+  assert.ok((paid || mode === '--offline' || offlineRejected) && process.argv.length === (paid ? 7 : 5));
   assert.equal(process.platform, 'win32');
   const root = process.cwd();
   const storage = realpathSync(scratch);
@@ -82,7 +83,7 @@ async function run() {
     'Exposure is both a technical and creative choice. Shallow focus can separate a portrait subject from a busy background. A slower shutter can show motion as a deliberate feature of the photograph. Each adjustment changes a different visual property, so several images with similar brightness can still communicate movement, space and texture in very different ways. The subject usually determines which trade-off matters most.'
   ];
   const synthetic = headings.map((heading, index) => '## ' + heading + '\n\n' + paragraphs[index])
-    .join('\n\n') + '\n\n' + marker;
+    .join('\n\n') + (offlineRejected ? '' : '\n\n' + marker);
   let calls = 0;
   let claimed = false;
   let wire;
@@ -93,7 +94,7 @@ async function run() {
   let stage;
   let providerOutcome;
   let providerFailure;
-  const driverAbort = new AbortController();
+  let terminalFailureVerified = false;
   const start = performance.now();
   const app = createValidationRuntimeApplication({ target, identity, profileSuites: [suite],
     buildManifest: { sourceCommit, compiledSha256 }, testToken, apiKey, runRequest: runWithRequestAbortTimeout,
@@ -167,11 +168,14 @@ async function run() {
       const observed = rawUsage.stages[0];
       if (observed) providerOutcome = { completed: observed.outcome === 'completed',
         code: observed.code ? safeCode({ code: observed.code }) : null };
-      const failureCode = result.value.failureCode ?? result.value.error?.code;
-      upstream = { httpStatus: result.status, profilePassed: result.value.profilePassed === true,
+      const failureCode = result.value?.failureCode ?? result.value?.error?.code;
+      upstream = { httpStatus: result.status, profilePassed: result.value?.profilePassed === true,
         failureCode: failureCode ? safeCode({ code: failureCode }) : null,
-        criteriaChecks: result.value.observation?.criteriaChecks };
-      if (!upstream.profilePassed) driverAbort.abort();
+        criteriaChecks: result.value?.observation?.criteriaChecks,
+        longResponseEvidence: result.value?.longResponseEvidence };
+      // Keep the driver alive so its replacement console can observe the
+      // relay's authoritative job failure and clear the original pending record.
+      if (!upstream.profilePassed) throw new Error('LOCAL_DAEMON_UPSTREAM_REJECTED');
       const projected = projectLiveValidationCoreCase(result.value, { entry, target, usageBefore: before,
         usageAfter: usage, rawUsage, secrets: [apiKey, testToken] });
       stage = projected.providerStages[0];
@@ -179,31 +183,56 @@ async function run() {
       return { answer: projected.privateAnswer, tokens: stage.inputTokens + stage.outputTokens,
         costMicroUsd: stage.estimatedCostMicroUsd, model: stage.actualModel };
     } });
-    client = await runNativeLiveValidationDaemon(driver, relay.input, { signal: driverAbort.signal, includeFailureReceipt: true });
+    client = await runNativeLiveValidationDaemon(driver, relay.input, { includeFailureReceipt: true });
     transport = relay.snapshot();
     assert.equal(client.passed, true, client.failureCode);
-    assert.equal(client.asyncDisplayed, true);
     assert.equal(client.protectedPendingObserved, true);
     assert.equal(client.pendingCleared, true);
     assert.equal(client.restartObserved, true);
-    assert.equal(client.fullAnswerDisplayed, true);
-    assert.equal(client.finalMarkerVerified, true);
     assert.equal(client.gracefulExit, true);
     assert.equal(client.directTurns, 0);
-    assert.equal(client.recoveredTurns, 1);
     assert.equal(client.unexpectedEgress, 0);
-    assert.equal(client.durableTokens, usage.observedTotalTokens);
-    assert.equal(client.durableCostMicroUsd, usage.observedSpendMicroUsd);
-    assert.equal(client.answerFingerprint, answerFingerprint);
-    assert.equal(client.deliveryFingerprint, transport.deliveryFingerprint);
     assert.equal(transport.directRequests, 0);
     assert.equal(transport.asyncRequests, 1);
-    assert.equal(transport.completedReads, 1);
     assert.ok(transport.pendingReads >= 1);
-    assert.equal(transport.failedReads, 0);
     assert.equal(transport.rejectedRequests, 0);
-    assert.equal(calls, 1);
-    status = 'PASS';
+    if (client.terminalFailureDisplayed === true) {
+      assert.equal(client.asyncDisplayed, false);
+      assert.equal(client.recoveredTurns, 0);
+      assert.equal(transport.completedReads, 0);
+      assert.equal(transport.failedReads, 1);
+      terminalFailureVerified = true;
+      if (offlineRejected) {
+        assert.equal(providerOutcome?.completed, true);
+        assert.equal(upstream?.failureCode, 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT');
+        assert.equal(upstream.longResponseEvidence?.stage, 'authority-format');
+        assert.equal(upstream.longResponseEvidence?.criterion, 'MARKER_ABSENT');
+        assert.equal(upstream.longResponseEvidence?.expectedSections, 5);
+        assert.equal(upstream.longResponseEvidence?.extractedSections, 5);
+        assert.equal(upstream.longResponseEvidence?.markerPresent, false);
+        assert.equal(calls, 1);
+        status = 'PASS';
+      } else {
+        code = upstream?.failureCode ?? 'LOCAL_DAEMON_JOB_FAILED';
+      }
+    } else {
+      assert.equal(offlineRejected, false);
+      assert.equal(upstream?.longResponseEvidence?.criterion, 'PASSED');
+      assert.equal(upstream.longResponseEvidence.approvedSections, 5);
+      assert.equal(upstream.longResponseEvidence.exactFinalMarker, true);
+      assert.equal(client.asyncDisplayed, true);
+      assert.equal(client.fullAnswerDisplayed, true);
+      assert.equal(client.finalMarkerVerified, true);
+      assert.equal(client.recoveredTurns, 1);
+      assert.equal(client.durableTokens, usage.observedTotalTokens);
+      assert.equal(client.durableCostMicroUsd, usage.observedSpendMicroUsd);
+      assert.equal(client.answerFingerprint, answerFingerprint);
+      assert.equal(client.deliveryFingerprint, transport.deliveryFingerprint);
+      assert.equal(transport.completedReads, 1);
+      assert.equal(transport.failedReads, 0);
+      assert.equal(calls, 1);
+      status = 'PASS';
+    }
   } catch (error) {
     code = safeCode(error);
   } finally {
@@ -215,7 +244,7 @@ async function run() {
   }
   // Keep receipt fields limited to the trusted driver's projected output and usage facts.
   const flagKeys = ['passed', 'restartObserved', 'protectedPendingObserved', 'fullAnswerDisplayed',
-    'finalMarkerVerified', 'pendingCleared', 'gracefulExit'];
+    'finalMarkerVerified', 'pendingCleared', 'gracefulExit', 'terminalFailureDisplayed'];
   const countKeys = ['recoveredTurns', 'unexpectedEgress', 'answerBytes', 'sectionCount', 'durableTokens', 'durableCostMicroUsd'];
   const safeClient = client && {
     ...Object.fromEntries(flagKeys.map(key => [key, client[key] === true])),
@@ -225,7 +254,8 @@ async function run() {
   const result = { status, code, scope: paid ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE',
     sourceCommit, compiledSha256, runId, elapsedMs: Math.round(performance.now() - start),
     generationRequests: paid ? calls : 0, syntheticRequests: paid ? 0 : calls,
-    retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure, transport, client: safeClient };
+    retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure,
+    transport, client: safeClient, terminalFailureVerified };
   if (claimed) writeFileSync(path.join(storage, 'receipt-' + runId + '.json'), JSON.stringify(result, null, 2) + '\n',
     { flag: 'wx', mode: 0o600 });
   await printReceipt(result);
