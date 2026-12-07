@@ -56,6 +56,7 @@ function stageInput(input, stage, options) {
 
 function fixture(t, options = {}) {
   const localLong = options.localOutcome !== undefined;
+  const localAnswer = options.localAnswer ?? longAnswer;
   const selectedSuite = localLong ? readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE) : suite;
   const target = localLong ? { profile: LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
     limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, models: LIVE_VALIDATION_DAEMON_MODELS }
@@ -108,15 +109,15 @@ function fixture(t, options = {}) {
         return {
           accepted: !rejected,
           ...(rejected ? { failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' }
-            : { privateAnswer: localLong ? longAnswer : answers[Number(input.answerMode === 'explained')] }),
+            : { privateAnswer: localLong ? localAnswer : answers[Number(input.answerMode === 'explained')] }),
           ...(localLong ? { longResponseEvidence: {
             criterion: rejected ? 'ANSWER_SAFETY' : 'ANSWER_FINAL_MARKER',
-            expectedSections: 5, extractedChars: longAnswer.length + 2, approvedChars: longAnswer.length,
+            expectedSections: 5, extractedChars: localAnswer.length + 2, approvedChars: localAnswer.length,
             extractedSections: 5, approvedSections: 5, markerPresent: true, exactFinalMarker: true,
             approvedExactFinalMarker: false, rawToApproved: rejected ? null : 'changed',
-            honestyFilteredChars: longAnswer.length, enforcedChars: longAnswer.length,
+            honestyFilteredChars: localAnswer.length, enforcedChars: localAnswer.length,
             honestyFilteredMarker: false, enforcedMarker: false,
-            approvedSha256: rejected ? null : createHash('sha256').update(longAnswer).digest('hex'),
+            approvedSha256: rejected ? null : createHash('sha256').update(localAnswer).digest('hex'),
             rawCriteriaChecks: { ...criteriaChecks, finalMarker: true }, approvedCriteriaChecks: rejected ? null : criteriaChecks,
             missingConcepts: [], enforcementReasonCodes: rejected ? ['FINAL_OUTPUT_VALIDATION_FAILED'] : []
           } } : {}),
@@ -188,6 +189,26 @@ test('the local long runtime withholds an answer rejected by backend approval', 
   assert.equal(value.longResponseEvidence.criterion, 'ANSWER_SAFETY');
   assert.equal(value.privateAnswer, undefined);
   assert.equal(runtime.calls.length, 1);
+});
+
+test('the local long runtime refuses to publish an oversized answer even with matching approval metadata', async t => {
+  const atLimit = 'é'.repeat(8192);
+  const oversized = atLimit + 'a';
+  for (const localAnswer of [atLimit, oversized]) {
+    const runtime = fixture(t, { localOutcome: 'quality', localAnswer });
+    await runtime.admit();
+    const [entry] = runtime.selectedSuite.profiles;
+    const { status, value } = await runtime.send('POST', '/acceptance',
+      { runId: runtime.plan.runId, caseId: entry.id, input: entry.input });
+    if (localAnswer === oversized) {
+      assert.equal(status, 403);
+      assert.deepEqual(value, { error: { code: 'LIVE_VALIDATION_APPROVED_ANSWER_INTEGRITY_FAILED' } });
+    } else {
+      assert.equal(status, 200);
+      assert.equal(value.approvedAnswerAvailable, true);
+      assert.equal(value.privateAnswer, atLimit);
+    }
+  }
 });
 
 test('daemon operator selection requires PR 1618, the fixed cap, and distinct paid authorization', () => {

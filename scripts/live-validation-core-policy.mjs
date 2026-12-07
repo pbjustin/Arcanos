@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import daemonDeliveryContract from '../src/liveValidationDaemonDeliveryContract.json' with { type: 'json' };
 
 export const LIVE_VALIDATION_CORE_PROFILE = 'core-context-preservation';
 export const LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE = 'core-context-diagnostic';
@@ -310,7 +311,8 @@ export function projectLiveValidationDaemonLongResponseEvidence(value) {
 
 export function matchesLiveValidationDaemonApprovedAnswer(evidence, answer) {
   return evidence?.stage === 'case-criteria' && typeof answer === 'string'
-    && answer.length > 0 && answer.length <= 64_000 && evidence.approvedChars === answer.length
+    && answer.length > 0 && evidence.approvedChars === answer.length
+    && Buffer.byteLength(answer, 'utf8') <= daemonDeliveryContract.maxAnswerUtf8Bytes
     && evidence.approvedSha256 === createHash('sha256').update(answer).digest('hex');
 }
 

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import daemonDeliveryContract from '../src/liveValidationDaemonDeliveryContract.json' with { type: 'json' };
 import { LIVE_VALIDATION_DAEMON_RESILIENCE_CASE } from './live-validation-core-policy.mjs';
 import { readValidationJson, validationHash, validationJson } from './live-validation-bootstrap.mjs';
 
@@ -9,7 +10,6 @@ const INSTANCE_ID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u
 const COMMANDS = /^\/api\/daemon\/commands\?instance_id=([\da-f-]{36})$/u;
 const SYSTEM_STATE = /^\/system-state(?:\?sessionId=([\da-f-]{36}))?$/u;
 const BODY_LIMIT = 32_768;
-const MAX_ANSWER_BYTES = 16_384;
 const CASE_DEADLINE_MS = 300_000;
 const SHUTDOWN_DRAIN_MS = 2_000;
 const RELAY_DEADLINE_MS = 600_000;
@@ -153,7 +153,8 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
         throw new Error('LIVE_VALIDATION_DAEMON_USAGE_INVALID');
       }
       const answer = restartOnly ? result.answer : result;
-      if (typeof answer !== 'string' || !answer.trim() || Buffer.byteLength(answer) > MAX_ANSWER_BYTES
+      if (typeof answer !== 'string' || !answer.trim()
+        || Buffer.byteLength(answer, 'utf8') > daemonDeliveryContract.maxAnswerUtf8Bytes
         || secrets.some(secret => answer.includes(secret))) throw new Error('LIVE_VALIDATION_DAEMON_ANSWER_INVALID');
       return restartOnly ? result : answer.trim();
     } finally {

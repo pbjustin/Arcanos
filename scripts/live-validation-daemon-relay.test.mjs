@@ -214,7 +214,10 @@ test('a restart fixture publishes terminal rejection only to an original-job rea
 });
 
 test('a restart job serializes the approved answer and its usage exactly', async t => {
-  const approved = '  Exposure detail with a “literal” quotation.\r\n\r\n  The lens can not collect more light.  \n';
+  const prefix = '  Exposure detail with a “literal” quotation.\r\n\r\n  The lens can not collect more light.  \n';
+  const remaining = 16_384 - Buffer.byteLength(prefix, 'utf8');
+  const approved = prefix + 'é'.repeat(Math.floor(remaining / 2)) + ' '.repeat(remaining % 2);
+  assert.equal(Buffer.byteLength(approved, 'utf8'), 16_384);
   const relay = await startLiveValidationDaemonRelay({
     profiles: [{ id: LIVE_VALIDATION_DAEMON_RESILIENCE_CASE, input: { prompt: FIRST } }],
     executeCase: () => ({ answer: approved, model: 'gpt-6.1-sol', tokens: 650, costMicroUsd: 3_575 })
@@ -229,6 +232,23 @@ test('a restart job serializes the approved answer and its usage exactly', async
   assert.deepEqual(completed.result, { ok: true, result: approved, model: 'gpt-6.1-sol', tokens: 650, cost: 0.003575,
     _route: { gptId: 'arcanos-daemon', module: 'ARCANOS:CORE', action: 'query' }, presentation: 'public-answer-v1' });
   assert.equal(relay.snapshot().duplicateGenerationAttempts, 0);
+});
+
+test('a restart job withholds a multibyte answer one UTF-8 byte over the delivery limit', async t => {
+  const answer = 'é'.repeat(8192) + 'a';
+  assert.equal(Buffer.byteLength(answer, 'utf8'), 16_385);
+  const relay = await startLiveValidationDaemonRelay({
+    profiles: [{ id: LIVE_VALIDATION_DAEMON_RESILIENCE_CASE, input: { prompt: FIRST } }],
+    executeCase: () => ({ answer, model: 'gpt-6.1-sol', tokens: 650, costMicroUsd: 3_575 })
+  });
+  t.after(relay.close);
+  const { status, body: accepted } = await send(relay, chat(FIRST));
+  assert.equal(status, 202);
+  assert.equal((await call(relay, accepted.poll, { headers: read(relay, accepted) })).body.status, 'pending');
+  const { body: failed } = await call(relay, accepted.poll, { headers: read(relay, accepted) });
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.result, null);
+  assert.equal(relay.snapshot().completedReads, 0);
 });
 
 test('closing aborts and drains an active controller callback', async t => {

@@ -566,6 +566,24 @@ describe('isolated Windows long-response authority and quality', () => {
     return createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture }).execute(input, expected);
   }
 
+  it('approves the exact UTF-8 byte limit and withholds an answer one byte over it', async () => {
+    const available = 16_384 - Buffer.byteLength(complete, 'utf8') - 1;
+    const padding = 'é'.repeat(Math.floor(available / 2)) + 'a'.repeat(available % 2);
+    const atLimit = complete.replace('\n\n' + marker, '\n' + padding + '\n\n' + marker);
+    const overLimit = atLimit.replace(padding, padding + 'a');
+    expect(Buffer.byteLength(atLimit, 'utf8')).toBe(16_384);
+    expect(Buffer.byteLength(overLimit, 'utf8')).toBe(16_385);
+    expect(overLimit.length).toBeLessThan(16_384);
+    await expect(execute(atLimit, atLimit)).resolves.toMatchObject({ accepted: true, privateAnswer: atLimit,
+      longResponseEvidence: { criterion: 'PASSED', approvedSha256: createHash('sha256').update(atLimit).digest('hex') } });
+    await expect(execute(overLimit, atLimit)).resolves.toMatchObject({ accepted: true, privateAnswer: atLimit,
+      longResponseEvidence: { criterion: 'PASSED', rawToApproved: 'changed' } });
+    const rejected = await execute(overLimit, overLimit);
+    expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT',
+      longResponseEvidence: { criterion: 'ANSWER_LIMIT', approvedSha256: null, approvedCriteriaChecks: null } });
+    expect(rejected).not.toHaveProperty('privateAnswer');
+  });
+
   it('returns the exact authoritative string in the isolated fixture', async () => {
     const exact = '\n' + complete + '\r\n';
     await expect(execute(exact, exact, {}, false))

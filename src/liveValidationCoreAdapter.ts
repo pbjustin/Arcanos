@@ -10,6 +10,7 @@ import { CORE_GPT_ID, CORE_GPT_JOB_PATH, CORE_GPT_JOB_REASON } from './shared/ch
 import { isCoreMcpInput } from './shared/chatgpt/coreMcpContract.js';
 import { APPLICATION_CONSTANTS } from './shared/constants.js';
 import { assertGenerativeModelResponseIdentity } from './shared/gpt/generativeModelPolicyCore.js';
+import daemonDeliveryContract from './liveValidationDaemonDeliveryContract.json' with { type: 'json' };
 import {
   countDaemonLongSections, criteriaEvaluators, DAEMON_LONG_HEADINGS, DAEMON_LONG_MARKER, hasDaemonLongFinalMarker, isCriteria, MAX_ANSWER_CHARS,
   type DaemonLongChecks,
@@ -336,7 +337,10 @@ export function createLiveValidationCoreAdapter(
       if (result.dryRun) return rejectAnswer('ANSWER_DRY_RUN');
       if (result.fallbackFlag || result.fallbackSummary.finalFallbackUsed) return rejectAnswer('ANSWER_FALLBACK');
       if (!answer.trim()) return rejectAnswer('ANSWER_EMPTY');
-      if (answer.length > MAX_ANSWER_CHARS) return rejectAnswer('ANSWER_LIMIT');
+      if (answer.length > MAX_ANSWER_CHARS
+        || (daemonLongResponse && Buffer.byteLength(answer, 'utf8') > daemonDeliveryContract.maxAnswerUtf8Bytes)) {
+        return rejectAnswer('ANSWER_LIMIT');
+      }
       if (sanitizeCoreText(answer, redactionMarker) !== answer) return rejectAnswer('ANSWER_PRIVACY');
       if (longEvidence && (!result.auditSafe.processedSafely || CONTROL_BYTE.test(answer))) return rejectAnswer('ANSWER_SAFETY');
       if (longEvidence) {
