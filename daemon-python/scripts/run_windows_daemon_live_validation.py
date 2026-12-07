@@ -13,8 +13,8 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from local_action_acceptance.common import clean_env, read_jsonl
-from local_action_acceptance.conpty import ConsoleProcess
+from local_action_acceptance.common import clean_env, pid_alive, read_jsonl
+from local_action_acceptance.conpty import ConsoleProcess, _plain
 
 
 _MAX_INPUT_BYTES = 16_384
@@ -141,6 +141,20 @@ def _tail_displayed(console: ConsoleProcess, text: str) -> bool:
     return tail in "".join(transcript.split())
 
 
+def _fixture_processes_stopped(pids: set[int]) -> bool:
+    deadline = time.monotonic() + 3
+    while any(pid_alive(pid) for pid in pids):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(0.05, remaining))
+    return True
+
+
+def _guarded_console_pids(rows: list[dict]) -> set[int]:
+    return {row["pid"] for row in rows if row.get("event") == "guard_installed" and type(row.get("pid")) is int}
+
+
 def _fresh_receipt() -> dict:
     return {
         "passed": False,
@@ -183,6 +197,10 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
         if (first.returncode is not None or _observe_history(_recovered_turns, database)
                 or _observe_history(_direct_turns, memory)):
             return
+    receipt["failureCode"] = "RESTART_ORIGINAL_PROCESS_STILL_RUNNING"
+    original_pids = _guarded_console_pids(read_jsonl(network_log))
+    if len(original_pids) != 1 or not _fixture_processes_stopped({first.pid} | original_pids):
+        return
     receipt["failureCode"] = "RESTART_PENDING_STATE_MISSING"
     if (not pending.is_file() or _observe_history(_recovered_turns, database)
             or _TERMINAL_JOB_FAILURE in first.transcript):
@@ -220,9 +238,15 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
         receipt["gracefulExit"] = replacement.wait(timeout=8) == 0
         if not receipt["gracefulExit"]:
             return
+    receipt["failureCode"] = "RESTART_FIXTURE_PROCESS_STILL_RUNNING"
+    network_rows = read_jsonl(network_log)
+    console_pids = _guarded_console_pids(network_rows)
+    if len(console_pids - original_pids) != 1 or not _fixture_processes_stopped({first.pid, replacement.pid} | console_pids):
+        return
+    receipt["fixtureProcessesStopped"] = True
     receipt["unexpectedEgress"] = sum(
         row.get("event") in {"socket.connect", "socket.getaddrinfo"} and row.get("allowed") is False
-        for row in read_jsonl(network_log)
+        for row in network_rows
     )
     receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED" if receipt["unexpectedEgress"] else None
 
@@ -241,10 +265,10 @@ def _verify_restart_delivery(console: ConsoleProcess, rows: list[tuple], prompt:
     receipt["finalMarkerVerified"] = answer.rstrip().splitlines()[-1] == _LONG_MARKER
     if not receipt["finalMarkerVerified"] or receipt["answerBytes"] < 2_000 or receipt["sectionCount"] < 5:
         return False
-    # ConPTY can wrap inside a word. Ignore that layout only for the display check.
-    display_text = "".join(answer.split())
+    # Compare rendered rows, including in-word wraps and internal spaces.
+    display_text = "\n" + _plain(answer, console.columns, console.rows) + "\n"
     receipt["failureCode"] = "RESTART_FULL_TERMINAL_TEXT_MISSING"
-    _wait_for(console, lambda: display_text in "".join(console.transcript.split()), 10)
+    _wait_for(console, lambda: display_text in "\n" + console.transcript + "\n", 10)
     receipt["fullAnswerDisplayed"] = True
     receipt["asyncDisplayed"] = True
     receipt["answerFingerprint"] = hashlib.sha256(answer.encode("utf-8")).hexdigest()

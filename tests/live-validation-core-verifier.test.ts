@@ -524,6 +524,7 @@ describe('Windows long restart answer verifier', () => {
   it('requires the complete structured response and a standalone final marker', () => {
     expect(evaluateLiveValidationCoreCriteria(criteria, complete)).toBe(true);
     expect(evaluateLiveValidationCoreCriteria(criteria, complete.replace('## ISO', 'ISO'))).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(criteria, complete.replace(/(## ISO\n)[^\n]+/u, '$1'))).toBe(false);
     expect(evaluateLiveValidationCoreCriteria(criteria, complete + '\nMore output.')).toBe(false);
     expect(evaluateLiveValidationCoreCriteria(criteria, sections.map(heading => '## ' + heading).join('\n') + '\n' + marker)).toBe(false);
   });

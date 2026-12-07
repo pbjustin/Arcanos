@@ -263,15 +263,21 @@ const LONG_RESPONSE_EXPECTED_SECTIONS = 5;
 /** Emit only stage labels and bounded counters from the isolated daemon fixture. */
 export function projectLiveValidationDaemonLongResponseEvidence(value) {
   const keys = ['criterion', 'expectedSections', 'extractedChars', 'approvedChars',
-    'extractedSections', 'approvedSections', 'markerPresent', 'exactFinalMarker'];
+    'extractedSections', 'approvedSections', 'markerPresent', 'exactFinalMarker',
+    'approvedExactFinalMarker', 'requiredBodyComparison', 'honestyFilteredChars', 'enforcedChars',
+    'honestyFilteredMarker', 'enforcedMarker'];
   if (!hasExactKeys(value, keys) || value.expectedSections !== LONG_RESPONSE_EXPECTED_SECTIONS) return null;
   const validCount = (count, limit) => count === null || (Number.isSafeInteger(count) && count >= 0 && count <= limit);
-  if (!['extractedChars', 'approvedChars'].every(key => validCount(value[key], 64_001))
+  if (!['extractedChars', 'approvedChars', 'honestyFilteredChars', 'enforcedChars'].every(key => validCount(value[key], 64_001))
     || !['extractedSections', 'approvedSections'].every(key => validCount(value[key], LONG_RESPONSE_EXPECTED_SECTIONS))
-    || !['markerPresent', 'exactFinalMarker'].every(key => value[key] === null || typeof value[key] === 'boolean')) return null;
+    || !['markerPresent', 'exactFinalMarker', 'approvedExactFinalMarker', 'honestyFilteredMarker', 'enforcedMarker']
+      .every(key => value[key] === null || typeof value[key] === 'boolean')
+    || ![null, 'identical', 'normalized', 'changed'].includes(value.requiredBodyComparison)) return null;
   const stage = Object.keys(LONG_RESPONSE_CRITERIA_BY_STAGE).find(key =>
     LONG_RESPONSE_CRITERIA_BY_STAGE[key].includes(value.criterion));
   if (!stage || value.exactFinalMarker === true && value.markerPresent !== true) return null;
+  if (value.criterion === 'PASSED' && (value.exactFinalMarker !== true || value.approvedExactFinalMarker !== true
+    || !['identical', 'normalized'].includes(value.requiredBodyComparison))) return null;
   return { stage, ...Object.fromEntries(keys.map(key => [key, value[key]])) };
 }
 

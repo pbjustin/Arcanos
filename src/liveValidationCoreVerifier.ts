@@ -1,10 +1,19 @@
+import { TRINITY_CORE_DAEMON_FIXTURE_MARKER } from './core/logic/trinityConstants.js';
+
 export const MAX_ANSWER_CHARS = 64_000;
-export const DAEMON_LONG_MARKER = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
+export const DAEMON_LONG_MARKER = TRINITY_CORE_DAEMON_FIXTURE_MARKER;
 export const DAEMON_LONG_HEADINGS = ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs'] as const;
 
 export function countDaemonLongSections(answer: string): number {
   const lines = new Set(answer.split(/\r?\n/u).map(line => line.trim()));
   return DAEMON_LONG_HEADINGS.filter(heading => lines.has('## ' + heading)).length;
+}
+
+function hasDaemonLongSectionBodies(answer: string): boolean {
+  const sections = answer.split(/\r?\n(?=[ \t]*## )/u).map(section => section.split(/\r?\n/u));
+  return DAEMON_LONG_HEADINGS.every(heading => sections.some(([title, ...body]) =>
+    title?.trim() === '## ' + heading
+      && body.some(line => line.trim() !== DAEMON_LONG_MARKER && /[\p{L}\p{N}]/u.test(line))));
 }
 const CANDIDATE_LABEL = /\b(?:GPT[-\s]?4\.1|Sol|Luna|Aspen|Birch|Cedar)\b/giu;
 const SUPPLIED_PROVENANCE = /\b(?:reported|supplied|snapshot|historical|at capture|the request states)\b/iu;
@@ -528,7 +537,7 @@ function evaluateMissingDuration(answer: string) {
 export const criteriaEvaluators = {
   'daemon-long-restart': (answer: string) => ({
     length: answer.length >= 2_000,
-    sections: countDaemonLongSections(answer) === DAEMON_LONG_HEADINGS.length,
+    sections: hasDaemonLongSectionBodies(answer),
     finalMarker: answer.trimEnd().split(/\r?\n/u).at(-1) === DAEMON_LONG_MARKER
   }),
   'core-authority-incident': (answer: string) => {

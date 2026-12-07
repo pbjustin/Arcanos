@@ -35,14 +35,27 @@ def _encoded(value: dict) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode("utf-8") + b"\n"
 
 
-def test_restart_fingerprint_preserves_word_boundaries_despite_console_wrapping(driver):
-    prompt = "Explain exposure."
+def _long_answer(marker):
     body = "The lens can not collect more light. " * 13
     answer = "\n\n".join(f"## Section {number}\n\n{body.strip()}" for number in range(1, 6))
-    answer += "\n\n" + driver._LONG_MARKER
+    return answer + "\n\n" + marker
+
+
+def _console_output(answer, columns):
+    rendered = "\n".join(
+        "\n".join(line[start:start + columns].rstrip() for start in range(0, len(line), columns))
+        for line in answer.split("\n")
+    )
+    return SimpleNamespace(returncode=None, transcript=rendered, columns=columns, rows=160)
+
+
+def test_restart_fingerprint_preserves_word_boundaries_despite_console_wrapping(driver):
+    prompt = "Explain exposure."
+    answer = _long_answer(driver._LONG_MARKER)
     fingerprints = []
     for durable_answer in (answer, answer.replace("can not", "cannot", 1)):
-        console = SimpleNamespace(returncode=None, transcript=durable_answer.replace("lens", "le\r\nns", 1))
+        console = _console_output(durable_answer, columns=7)
+        assert "The len\ns can" in console.transcript
         receipt = driver._fresh_receipt()
         rows = [("delivery-fixture", prompt, durable_answer, 1, 100, 0.001)]
         assert driver._verify_restart_delivery(console, rows, prompt, receipt)
@@ -51,6 +64,22 @@ def test_restart_fingerprint_preserves_word_boundaries_despite_console_wrapping(
 
     assert fingerprints[0] != fingerprints[1]
     assert fingerprints[0] == hashlib.sha256(answer.encode("utf-8")).hexdigest()
+
+
+def test_restart_rejects_display_corruption_even_when_durable_answer_matches(driver, monkeypatch):
+    def require_display(_console, observation, _seconds):
+        if not observation():
+            raise TimeoutError
+
+    monkeypatch.setattr(driver, "_wait_for", require_display)
+    answer = _long_answer(driver._LONG_MARKER)
+    console = _console_output(answer.replace("can not", "cannot", 1), columns=240)
+    receipt = driver._fresh_receipt()
+    rows = [("delivery-fixture", "Exposure", answer, 1, 100, 0.001)]
+
+    with pytest.raises(TimeoutError):
+        driver._verify_restart_delivery(console, rows, "Exposure", receipt)
+    assert receipt["failureCode"] == "RESTART_FULL_TERMINAL_TEXT_MISSING"
 
 
 def test_driver_accepts_one_bounded_local_record(driver, launch_record):

@@ -743,9 +743,15 @@ again, waits for the original job and compares the durable answer with the
 rendered terminal text. The answer must include all five sections and end in
 `ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED`. Publication uses counts and hashes
 without the job token or answer. The fixture requires the authority to emit
-the final marker and the backend to retain the complete body. It preserves
-the literal marker alongside the backend-approved body, including any
-capability caveat. Railway target selection rejects this profile.
+the final marker as a standalone last line. Core recognizes only this fixed
+literal in the isolated fixture and applies its normal output policies to the
+prose. The adapter requires the marker in the approved answer and forwards the
+whole answer without reattaching text from the provider. It checks the required
+section prose after Core's formatting normalization, retaining word boundaries.
+An exact UTF-8 fingerprint binds the approved answer to durable storage, and
+the native console comparison accounts for wrapping separately. The Windows
+driver and relay verify process exit and listener closure. Railway target
+selection rejects this profile.
 
 From a clean Windows checkout with the pinned toolchain and daemon virtual
 environment, create a private evidence directory outside the checkout. Reuse
@@ -759,7 +765,8 @@ node scripts/run-local-daemon-resilience-validation.mjs --offline $python $evide
 node scripts/run-local-daemon-resilience-validation.mjs --offline-rejected $python $evidenceDirectory
 ```
 
-The rejected rehearsal supplies a provider-completed fixture with no final
+The successful rehearsal includes inline Markdown that Core normalizes. The
+rejected rehearsal supplies a provider-completed fixture with no final
 marker. The expected receipt reports the authority-format rejection and one
 terminal failure read from the original job. The restarted console displays
 the failure, leaves no completed conversation turn, and clears the protected
@@ -792,9 +799,10 @@ job admission and production workers are outside this exercise.
 
 The one-generation local retest on ae2744ff8312fcb4708b2e4b99c34efa24ea16eb
 completed at the provider with 745 input and 653 output tokens. The receipt
-recorded all five headings and the exact terminal marker. The adapter rejected
-the approved body because it differed from the extracted answer after
-whitespace normalization. The restarted CLI read one terminal failure,
+recorded all five extracted headings and the exact extracted marker. The
+adapter rejected the approved body under its old formatting-sensitive
+comparison. The retained counts cannot identify every edit in that answer.
+The restarted CLI read one terminal failure,
 cleared pending state, and saved zero completed turns. The run used zero
 retries and an estimated USD 0.010255. Full live delivery remains open.
 

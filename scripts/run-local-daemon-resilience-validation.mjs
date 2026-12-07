@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { lstatSync, realpathSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { getRequestRemainingMs, runWithRequestAbortTimeout } from '@arcanos/runtime';
@@ -26,6 +27,16 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 function safeCode(error) {
   return typeof error?.code === 'string' && /^[A-Z0-9_]{3,100}$/u.test(error.code)
     ? error.code : 'LOCAL_DAEMON_VALIDATION_FAILED';
+}
+
+function relayListenerClosed(origin) {
+  return new Promise(resolve => {
+    const socket = createConnection({ host: '127.0.0.1', port: Number(new URL(origin).port) });
+    const finish = closed => { socket.destroy(); resolve(closed); };
+    socket.once('connect', () => finish(false));
+    socket.once('error', error => finish(error.code === 'ECONNREFUSED'));
+    socket.setTimeout(1_000, () => finish(false));
+  });
 }
 
 async function readCredential() {
@@ -83,7 +94,7 @@ async function run() {
     'Exposure is both a technical and creative choice. Shallow focus can separate a portrait subject from a busy background. A slower shutter can show motion as a deliberate feature of the photograph. Each adjustment changes a different visual property, so several images with similar brightness can still communicate movement, space and texture in very different ways. The subject usually determines which trade-off matters most.'
   ];
   const synthetic = headings.map((heading, index) => '## ' + heading + '\n\n' + paragraphs[index])
-    .join('\n\n') + (offlineRejected ? '' : '\n\n' + marker);
+    .join('\n\n').replace('f-number', '**f-number**') + (offlineRejected ? '' : '\n\n' + marker);
   let calls = 0;
   let claimed = false;
   let wire;
@@ -95,6 +106,7 @@ async function run() {
   let providerOutcome;
   let providerFailure;
   let terminalFailureVerified = false;
+  let fixtureListenerClosed = false;
   const start = performance.now();
   const app = createValidationRuntimeApplication({ target, identity, profileSuites: [suite],
     buildManifest: { sourceCommit, compiledSha256 }, testToken, apiKey, runRequest: runWithRequestAbortTimeout,
@@ -190,6 +202,7 @@ async function run() {
     assert.equal(client.pendingCleared, true);
     assert.equal(client.restartObserved, true);
     assert.equal(client.gracefulExit, true);
+    assert.equal(client.fixtureProcessesStopped, true);
     assert.equal(client.directTurns, 0);
     assert.equal(client.unexpectedEgress, 0);
     assert.equal(transport.directRequests, 0);
@@ -220,6 +233,10 @@ async function run() {
       assert.equal(upstream?.longResponseEvidence?.criterion, 'PASSED');
       assert.equal(upstream.longResponseEvidence.approvedSections, 5);
       assert.equal(upstream.longResponseEvidence.exactFinalMarker, true);
+      assert.equal(upstream.longResponseEvidence.approvedExactFinalMarker, true);
+      assert.equal(upstream.longResponseEvidence.honestyFilteredMarker, true);
+      assert.equal(upstream.longResponseEvidence.enforcedMarker, true);
+      if (!paid) assert.equal(upstream.longResponseEvidence.requiredBodyComparison, 'normalized');
       assert.equal(client.asyncDisplayed, true);
       assert.equal(client.fullAnswerDisplayed, true);
       assert.equal(client.finalMarkerVerified, true);
@@ -239,12 +256,17 @@ async function run() {
     if (relay) {
       await relay.close();
       transport ??= relay.snapshot();
+      fixtureListenerClosed = await relayListenerClosed(relay.input.origin);
+      if (!fixtureListenerClosed) {
+        status = 'FAIL';
+        code = 'LOCAL_DAEMON_FIXTURE_LISTENER_NOT_CLOSED';
+      }
     }
     app.close();
   }
   // Keep receipt fields limited to the trusted driver's projected output and usage facts.
   const flagKeys = ['passed', 'restartObserved', 'protectedPendingObserved', 'fullAnswerDisplayed',
-    'finalMarkerVerified', 'pendingCleared', 'gracefulExit', 'terminalFailureDisplayed'];
+    'finalMarkerVerified', 'pendingCleared', 'gracefulExit', 'terminalFailureDisplayed', 'fixtureProcessesStopped'];
   const countKeys = ['recoveredTurns', 'unexpectedEgress', 'answerBytes', 'sectionCount', 'durableTokens', 'durableCostMicroUsd'];
   const safeClient = client && {
     ...Object.fromEntries(flagKeys.map(key => [key, client[key] === true])),
@@ -255,7 +277,7 @@ async function run() {
     sourceCommit, compiledSha256, runId, elapsedMs: Math.round(performance.now() - start),
     generationRequests: paid ? calls : 0, syntheticRequests: paid ? 0 : calls,
     retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure,
-    transport, client: safeClient, terminalFailureVerified };
+    transport, client: safeClient, terminalFailureVerified, fixtureListenerClosed };
   if (claimed) writeFileSync(path.join(storage, 'receipt-' + runId + '.json'), JSON.stringify(result, null, 2) + '\n',
     { flag: 'wx', mode: 0o600 });
   await printReceipt(result);

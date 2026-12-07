@@ -19,6 +19,7 @@ import { logArcanosRouting, logRoutingSummary } from "@platform/logging/aiLogger
 import { generateRequestId } from "@shared/idGenerator.js";
 import { countWords } from '@shared/text/countWords.js';
 import { markFinalizedPublicAnswer } from '@shared/http/clientResponseCommon.js';
+import { CORE_GPT_JOB_PATH } from '@shared/chatgpt/coreJob.js';
 import { resolveGamingGuideIntakeEndpointPolicy } from '@shared/gaming/gamingGuideIntakeCore.js';
 import {
   buildGamingClearPresentationPolicy,
@@ -65,7 +66,7 @@ import {
   buildDryRunPreview,
   buildAuditLogEntry
 } from './trinityStages.js';
-import { QUEUED_CORE_FINAL_OUTPUT_TOKEN_LIMIT, TRINITY_HARD_TOKEN_CAP } from './trinityConstants.js';
+import { QUEUED_CORE_FINAL_OUTPUT_TOKEN_LIMIT, TRINITY_CORE_DAEMON_FIXTURE_MARKER, TRINITY_HARD_TOKEN_CAP } from './trinityConstants.js';
 import { type Tier, detectTier, buildReasoningConfig, getInvocationBudget, runReflection, resolveReflectionTimeoutMs, recordLatency, detectLatencyDrift } from './trinityTier.js';
 import {
   acquireTierSlot,
@@ -1268,6 +1269,12 @@ export async function runThroughBrain(
         }
         const preserveDirectCandidatePresentation = preserveDirectAnswerPresentation
           || (directAnswerOutputContract === null && CODE_PRESENTATION_OUTPUT.test(candidateText));
+        // Classify the fixed final line of the isolated daemon fixture as literal text.
+        const coreDaemonFixtureMarker = options.retainCoreDaemonFixtureMarker === true
+          && options.answerMode === 'direct' && typeof observeCoreFixtureStage === 'function'
+          && options.sourceEndpoint === CORE_GPT_JOB_PATH
+          && candidateText.trimEnd().endsWith('\n' + TRINITY_CORE_DAEMON_FIXTURE_MARKER)
+          ? TRINITY_CORE_DAEMON_FIXTURE_MARKER : undefined;
         const { reasoningHonesty, honestyFiltered } = prepareTrinityDirectAnswerHonesty({
           candidateText,
           userPrompt: directAnswerUserIntentPrompt,
@@ -1276,11 +1283,12 @@ export async function runThroughBrain(
           preservePresentation: preserveDirectCandidatePresentation,
           gamingPresentation: Boolean(gamingPresentationPolicy),
           coreOriginalRequest,
+          coreDaemonFixtureMarker,
         });
         if (coreOriginalRequest && honestyFiltered.blocked && honestyFiltered.fallbackOnly) {
           throw new TrinityStructuredOutputError('unsupported_claim');
         }
-        const directOutputEnforcement = {
+        const directOutputEnforcement: Parameters<typeof enforceFinalStageHonestyAndMinimalism>[0] = {
           text: honestyFiltered.text,
           userPrompt: directAnswerUserIntentPrompt,
           capabilityFlags,
@@ -1288,6 +1296,7 @@ export async function runThroughBrain(
           reasoningHonesty,
           preservePresentation: preserveDirectCandidatePresentation,
           coreOriginalRequest,
+          coreDaemonFixtureMarker,
           ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFiltered.blockedCategories } : {}),
         };
         let enforcedOutput = enforceFinalStageHonestyAndMinimalism(directOutputEnforcement);

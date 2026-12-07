@@ -274,6 +274,8 @@ export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' 
 export interface TrinityRunOptions {
   /** In-process only. The isolated fixture adapter reduces these values before any evidence leaves runtime. */
   observeCoreFixtureStage?: (stage: TrinityCoreFixtureStage, text: string) => void;
+  /** Keep the fixed daemon acceptance marker in the isolated Core direct-answer fixture. */
+  retainCoreDaemonFixtureMarker?: true;
   /** Require validated provider CLEAR scores for isolated Core replacement fixtures. */
   requireValidCoreFixtureClearScores?: boolean;
   /** Server-owned Core policy for original request retention and final review of reasoning limitations. */

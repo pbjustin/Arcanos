@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getRequestAbortSignal } from '@arcanos/runtime';
-import { TRINITY_DIRECT_ANSWER_STAGE } from './core/logic/trinityDirectAnswerMode.js';
+import { applyTrinityDirectAnswerOutputContract, TRINITY_DIRECT_ANSWER_STAGE } from './core/logic/trinityDirectAnswerMode.js';
 import type { TrinityCoreFixtureStage, TrinityResult } from './core/logic/trinityTypes.js';
 import { runWithSessionContext } from './platform/runtime/sessionContext.js';
 import type { RunArcanosCoreQueryParams } from './services/arcanos-core.js';
@@ -91,6 +91,22 @@ function digestText(text: string) {
   return { sha256: createHash('sha256').update(text).digest('hex'), length: text.length };
 }
 
+function normalizeDaemonLongRequiredBody(answer: string, prompt: string): string {
+  const lines = answer.trimEnd().split(/\r?\n/u);
+  const firstSection = lines.findIndex(line => DAEMON_LONG_HEADINGS.some(heading => line.trim() === '## ' + heading));
+  if (firstSection < 0) return '';
+  // Compare required prose, using the direct answer's own formatting policy.
+  // Any policy preface remains part of the approved answer delivered below.
+  const body = applyTrinityDirectAnswerOutputContract(lines.slice(firstSection, -1).join('\n'), prompt);
+  return body.split(/\r?\n(?=[ \t]*## )/u).map(section => {
+    const [title, ...prose] = section.split(/\r?\n/u);
+    const sentences = prose.join(' ').replace(/\s+/gu, ' ').trim().split(/(?<=[.!?]) /u);
+    // Core can omit exact duplicate sentences within a section. A changed
+    // sentence still differs, even when its only change is a word boundary.
+    return title?.trim() + '\n' + [...new Set(sentences)].join(' ');
+  }).join('\n');
+}
+
 type DaemonLongCriterion = 'PASSED' | 'CORE_EXECUTION' | 'AUTHORITY_OUTPUT_UNOBSERVED' | 'AUTHORITY_OUTPUT_LIMIT'
   | 'MARKER_ABSENT' | 'MARKER_NOT_EXACT_FINAL_LINE' | 'AUTHORITY_BODY_EMPTY' | 'APPROVED_BODY_EMPTY'
   | 'APPROVED_BODY_MISMATCH' | 'ANSWER_TIMEOUT' | 'ANSWER_DRY_RUN' | 'ANSWER_FALLBACK'
@@ -106,6 +122,12 @@ interface DaemonLongResponseEvidence {
   approvedSections: number | null;
   markerPresent: boolean | null;
   exactFinalMarker: boolean | null;
+  approvedExactFinalMarker: boolean | null;
+  requiredBodyComparison: 'identical' | 'normalized' | 'changed' | null;
+  honestyFilteredChars: number | null;
+  enforcedChars: number | null;
+  honestyFilteredMarker: boolean | null;
+  enforcedMarker: boolean | null;
 }
 
 type LiveValidationCoreResult = ({
@@ -205,7 +227,8 @@ export function createLiveValidationCoreAdapter(
       if (daemonLongResponse) longEvidence = {
         expectedSections: DAEMON_LONG_HEADINGS.length,
         extractedChars: null, approvedChars: null, extractedSections: null, approvedSections: null,
-        markerPresent: null, exactFinalMarker: null
+        markerPresent: null, exactFinalMarker: null, approvedExactFinalMarker: null, requiredBodyComparison: null,
+        honestyFilteredChars: null, enforcedChars: null, honestyFilteredMarker: null, enforcedMarker: null
       };
       const rejectAnswer = (criterion: DaemonLongCriterion) => fail('CORE_VALIDATION_UNACCEPTABLE_OUTPUT', criterion);
       const diagnosticEvidence: CoreFixtureDiagnostic | undefined = diagnostic
@@ -222,6 +245,17 @@ export function createLiveValidationCoreAdapter(
           longEvidence.extractedSections = rawLongResponse === undefined ? null : countDaemonLongSections(rawLongResponse);
           longEvidence.markerPresent = rawLongResponse === undefined ? null : rawLongResponse.includes(DAEMON_LONG_MARKER);
           longEvidence.exactFinalMarker = rawLongResponse === undefined ? null : rawLongResponse.endsWith('\n' + DAEMON_LONG_MARKER);
+        }
+        if (longEvidence && (stage === 'honesty-filtered' || stage === 'enforced')) {
+          const size = Math.min(text.length, MAX_ANSWER_CHARS + 1);
+          const marker = text.length <= MAX_ANSWER_CHARS ? text.trimEnd().endsWith('\n' + DAEMON_LONG_MARKER) : null;
+          if (stage === 'honesty-filtered') {
+            longEvidence.honestyFilteredChars = size;
+            longEvidence.honestyFilteredMarker = marker;
+          } else {
+            longEvidence.enforcedChars = size;
+            longEvidence.enforcedMarker = marker;
+          }
         }
         if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage))) || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text)
           || sanitizeCoreText(text, redactionMarker) !== text) return;
@@ -258,7 +292,8 @@ export function createLiveValidationCoreAdapter(
             answerMode, preserveOriginalRequestContext: true, disableMemoryAccess: true,
             ...(daemonLongResponse ? {
               requestedVerbosity: 'detailed', maxWords: 650,
-              directAnswerTokenLimitOverride: 3_200, directAnswerTokenCapOverride: 3_200
+              directAnswerTokenLimitOverride: 3_200, directAnswerTokenCapOverride: 3_200,
+              retainCoreDaemonFixtureMarker: true
             } : {}),
             disableOptionalSideEffects: true, redactAuditContent: true,
             ...(replacementAuthority ? { requireValidCoreFixtureClearScores: true } : {}),
@@ -283,35 +318,37 @@ export function createLiveValidationCoreAdapter(
       observation.checks.requiredModelStages = !result.routingStages?.includes('GPT5-REFLECTION')
         && observation.stages.length === expected.requiredModelStages.length
         && observation.stages.every((stage, index) => stage === expected.requiredModelStages[index]);
-      let answer = result.result.trim();
+      const answer = result.result.trim();
       if (longEvidence) {
         longEvidence.approvedChars = Math.min(answer.length, MAX_ANSWER_CHARS + 1);
         longEvidence.approvedSections = answer.length <= MAX_ANSWER_CHARS ? countDaemonLongSections(answer) : null;
+        longEvidence.approvedExactFinalMarker = answer.length <= MAX_ANSWER_CHARS
+          ? answer.endsWith('\n' + DAEMON_LONG_MARKER) : null;
       }
       if (result.timeoutKind) return rejectAnswer('ANSWER_TIMEOUT');
       if (result.dryRun) return rejectAnswer('ANSWER_DRY_RUN');
       if (result.fallbackFlag || result.fallbackSummary.finalFallbackUsed) return rejectAnswer('ANSWER_FALLBACK');
       if (answer.length > MAX_ANSWER_CHARS) return rejectAnswer('ANSWER_LIMIT');
       if (longEvidence) {
-        // Preserve only the exact literal already emitted by the authority.
-        // Keep the entire approved body and retain any prefixed policy caveat.
         if (longEvidence.extractedChars === null) return rejectAnswer('AUTHORITY_OUTPUT_UNOBSERVED');
         if (rawLongResponse === undefined) return rejectAnswer('AUTHORITY_OUTPUT_LIMIT');
         if (!longEvidence.markerPresent) return rejectAnswer('MARKER_ABSENT');
         if (!longEvidence.exactFinalMarker) return rejectAnswer('MARKER_NOT_EXACT_FINAL_LINE');
-        const body = rawLongResponse.slice(0, rawLongResponse.lastIndexOf('\n')).replace(/\s/gu, '');
-        if (!body) return rejectAnswer('AUTHORITY_BODY_EMPTY');
-        const approvedBody = answer.endsWith('\n' + DAEMON_LONG_MARKER)
-          ? answer.slice(0, -(DAEMON_LONG_MARKER.length + 1)).trimEnd() : answer;
-        if (!approvedBody) return rejectAnswer('APPROVED_BODY_EMPTY');
-        if (!approvedBody.replace(/\s/gu, '').endsWith(body)) return rejectAnswer('APPROVED_BODY_MISMATCH');
-        answer = approvedBody + '\n\n' + DAEMON_LONG_MARKER;
+        if (!rawLongResponse.slice(0, rawLongResponse.lastIndexOf('\n')).trim()) return rejectAnswer('AUTHORITY_BODY_EMPTY');
+        if (!answer || answer === DAEMON_LONG_MARKER) return rejectAnswer('APPROVED_BODY_EMPTY');
       }
       if (!answer) return rejectAnswer('ANSWER_EMPTY');
       if (answer.length > MAX_ANSWER_CHARS) return rejectAnswer('ANSWER_LIMIT');
       if (sanitizeCoreText(answer, redactionMarker) !== answer) return rejectAnswer('ANSWER_PRIVACY');
       observation.criteriaChecks = criteriaEvaluators[expected.criteria](answer);
       observation.checks[expected.criteria] = Object.values(observation.criteriaChecks).every(Boolean);
+      if (longEvidence && rawLongResponse !== undefined && observation.checks[expected.criteria]) {
+        const requiredBody = normalizeDaemonLongRequiredBody(rawLongResponse, prompt);
+        const approvedBody = normalizeDaemonLongRequiredBody(answer, prompt);
+        longEvidence.requiredBodyComparison = rawLongResponse === answer ? 'identical'
+          : requiredBody && requiredBody === approvedBody ? 'normalized' : 'changed';
+        if (longEvidence.requiredBodyComparison === 'changed') return rejectAnswer('APPROVED_BODY_MISMATCH');
+      }
       if (diagnosticEvidence && result.clearAudit) {
         const { clarity, leverage, efficiency, alignment, resilience, overall } = result.clearAudit;
         const escalated = result.tierInfo?.escalated === true;

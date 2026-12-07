@@ -185,10 +185,12 @@ test('Windows long restart uses one bounded direct stage and cannot open a hoste
 
 test('long daemon evidence retains only bounded counters and a fixed rejecting stage', () => {
   const evidence = { criterion: 'MARKER_ABSENT', expectedSections: 5, extractedChars: 2100, approvedChars: 2090,
-    extractedSections: 5, approvedSections: 5, markerPresent: false, exactFinalMarker: false };
+    extractedSections: 5, approvedSections: 5, markerPresent: false, exactFinalMarker: false,
+    approvedExactFinalMarker: false, requiredBodyComparison: null,
+    honestyFilteredChars: 2090, enforcedChars: 2090, honestyFilteredMarker: false, enforcedMarker: false };
   assert.deepEqual(projectLiveValidationDaemonLongResponseEvidence(evidence), { stage: 'authority-format', ...evidence });
   for (const changes of [{ payload: 'text' }, { criterion: 'UNREVIEWED_REASON' }, { approvedSections: 6 },
-    { extractedChars: 64_002 }, { exactFinalMarker: true }]) {
+    { extractedChars: 64_002 }, { exactFinalMarker: true }, { requiredBodyComparison: 'unreviewed' }, { criterion: 'PASSED' }]) {
     assert.equal(projectLiveValidationDaemonLongResponseEvidence({ ...evidence, ...changes }), null);
   }
 });

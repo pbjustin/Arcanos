@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
+import { applyTrinityDirectAnswerOutputContract } from '../src/core/logic/trinityDirectAnswerMode.js';
 import type { TrinityResult } from '../src/core/logic/trinityTypes.js';
 import {
   createLiveValidationCoreAdapter, evaluateLiveValidationCoreCriteria,
@@ -538,49 +539,70 @@ describe('isolated Windows long-response marker', () => {
   const input = { prompt: 'Explain exposure and finish with the literal marker "' + marker + '".', answerMode: 'direct' } as const;
   const expected = { ...directExpected, criteria: 'daemon-long-restart' } as const;
   const options = { authorityModel: 'gpt-6.1-sol', replacementAuthority: true, deliverReplacementAnswer: true };
+  const complete = answer + '\n\n' + marker;
+  const distinctSentence = 'Stopping down reduces the opening. ';
 
-  it('preserves an observed marker after the complete approved body only in the local fixture', async () => {
+  function execute(raw: string | undefined, approved: string, longResponseFixture = true) {
     const runCore: LiveValidationCoreExecutor = async params => {
-      params.runOptions?.observeCoreFixtureStage?.('raw-authority', answer + '\n\n' + marker);
-      return result({ result: answer, activeModel: options.authorityModel });
+      if (raw !== undefined) params.runOptions?.observeCoreFixtureStage?.('raw-authority', raw);
+      return result({ result: approved, activeModel: options.authorityModel });
     };
-    await expect(createLiveValidationCoreAdapter(runCore, options).execute(input, expected))
+    return createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture }).execute(input, expected);
+  }
+
+  it('returns the unchanged approved answer only in the local fixture', async () => {
+    await expect(execute(complete, complete, false))
       .resolves.toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID' });
-    await expect(createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture: true }).execute(input, expected))
-      .resolves.toMatchObject({ accepted: true, privateAnswer: answer + '\n\n' + marker });
+    await expect(execute(complete, complete))
+      .resolves.toMatchObject({ accepted: true, privateAnswer: complete });
+  });
+
+  it('accepts Core direct-answer formatting changes while retaining the approved text', async () => {
+    const raw = 'Answer:\n\n' + complete.replace('simple exposure', '**simple exposure**')
+      .replace('how much light', 'how much\r\nlight');
+    const approved = 'I cannot verify current external conditions.\n\n'
+      + applyTrinityDirectAnswerOutputContract(raw, input.prompt).replace('much\r\nlight', 'much light');
+    expect(approved).not.toEqual(raw);
+    await expect(execute(raw, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved });
+  });
+
+  it('accepts removal of an exact repeated sentence that survives in the same section', async () => {
+    const raw = complete.replace('A simple exposure', distinctSentence.repeat(2) + 'A simple exposure');
+    const approved = raw.replace(distinctSentence, '');
+    await expect(execute(raw, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved });
   });
 
   it.each([
-    [undefined, answer, 'AUTHORITY_OUTPUT_UNOBSERVED'],
-    [answer, answer, 'MARKER_ABSENT'],
-    [answer + '\n\n' + marker + '.', answer, 'MARKER_NOT_EXACT_FINAL_LINE'],
-    ['\n\n' + marker, answer, 'AUTHORITY_BODY_EMPTY'],
-    [answer + '\n\n' + marker, '', 'APPROVED_BODY_EMPTY'],
-    [answer + '\n\n' + marker, answer.replace('sensor receives', 'sensor needs'), 'APPROVED_BODY_MISMATCH']
+    [undefined, complete, 'AUTHORITY_OUTPUT_UNOBSERVED'],
+    [answer, complete, 'MARKER_ABSENT'],
+    [complete + '.', complete, 'MARKER_NOT_EXACT_FINAL_LINE'],
+    ['\n\n' + marker, complete, 'AUTHORITY_BODY_EMPTY'],
+    [complete, '', 'APPROVED_BODY_EMPTY'],
+    [complete, '\n\n' + marker, 'APPROVED_BODY_EMPTY'],
+    [complete, complete.replace('sensor receives', 'sensor needs'), 'APPROVED_BODY_MISMATCH'],
+    [complete, complete.replace('much light', 'muchlight'), 'APPROVED_BODY_MISMATCH'],
+    [complete.replace('A simple exposure', distinctSentence + 'A simple exposure'), complete, 'APPROVED_BODY_MISMATCH']
   ])('distinguishes rejected provider and approved answer conditions (%#)', async (raw, approved, criterion) => {
-    const runCore: LiveValidationCoreExecutor = async params => {
-      if (typeof raw === 'string') params.runOptions?.observeCoreFixtureStage?.('raw-authority', raw);
-      return result({ result: approved, activeModel: options.authorityModel });
-    };
-    const adapter = createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture: true });
-    const rejected = await adapter.execute(input, expected);
+    const rejected = await execute(raw, approved);
     expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT',
-      longResponseEvidence: { criterion, expectedSections: 5, approvedChars: approved.length } });
+      longResponseEvidence: { criterion, expectedSections: 5, approvedChars: approved.trim().length } });
     expect(rejected).not.toHaveProperty('privateAnswer');
     expect(JSON.stringify(rejected)).not.toContain('how much light');
   });
 
-  it('identifies a missing required section after body integrity passed', async () => {
-    const incomplete = answer.replace('## ISO', '## Sensitivity');
-    const runCore: LiveValidationCoreExecutor = async params => {
-      params.runOptions?.observeCoreFixtureStage?.('raw-authority', incomplete + '\n\n' + marker);
-      return result({ result: incomplete, activeModel: options.authorityModel });
-    };
-    const adapter = createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture: true });
-    await expect(adapter.execute(input, expected)).resolves.toMatchObject({
+  it('identifies a required section lost after the extraction stage', async () => {
+    const incomplete = complete.replace('## ISO', '## Sensitivity');
+    await expect(execute(complete, incomplete)).resolves.toMatchObject({
       accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
-      longResponseEvidence: { criterion: 'ANSWER_SECTIONS', expectedSections: 5, extractedSections: 4,
+      longResponseEvidence: { criterion: 'ANSWER_SECTIONS', expectedSections: 5, extractedSections: 5,
         approvedSections: 4, markerPresent: true, exactFinalMarker: true }
     });
+  });
+
+  it.each([answer, complete + '.', complete + '\nExtra text.'])('withholds an approved answer lacking the exact final marker', async approved => {
+    const rejected = await execute(complete, approved);
+    expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+      longResponseEvidence: { criterion: 'ANSWER_FINAL_MARKER', exactFinalMarker: true, approvedExactFinalMarker: false } });
+    expect(rejected).not.toHaveProperty('privateAnswer');
   });
 });
