@@ -733,6 +733,49 @@ native interpreter with `--windows-python`. Windows localhost forwarding
 must reach the controller's loopback listener. The hosted run retains the
 existing deployment identity, paid authorization, and teardown gates.
 
+### Local Windows restart and long delivery
+
+The local-only `daemon-windows-resilience` profile sends one reviewed
+technical prompt through the existing Core adapter. The loopback relay
+returns HTTP 202, and the native driver terminates the first console after
+observing the protected pending record. It launches the same isolated profile
+again, waits for the original job and compares the durable answer with the
+rendered terminal text. The answer must include all five sections and end in
+`ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED`. Publication uses counts and hashes
+without the job token or answer. The fixture requires the authority to emit
+the final marker and the backend to retain the complete body. It preserves
+the literal marker alongside the backend-approved body, including any
+capability caveat. Railway target selection rejects this profile.
+
+From a clean Windows checkout with the pinned toolchain and daemon virtual
+environment, create a private evidence directory outside the checkout. Reuse
+that directory for the paid run so its exclusive claim prevents a second
+dispatch. Build and run the provider-free rehearsal first.
+
+```powershell
+npm run build
+$python = (Resolve-Path daemon-python/.venv/Scripts/python.exe).Path
+node scripts/run-local-daemon-resilience-validation.mjs --offline $python $evidenceDirectory
+```
+
+After the operator approves the exact source commit, build digest and spend
+envelope, run the same script with
+`--paid-authorized $python $evidenceDirectory $sourceCommit $compiledSha256`.
+Pass the dedicated OpenAI key to the process through its private stdin pipe as
+one raw value followed by EOF. Use a masked input or protected credential file.
+Avoid command-line arguments, terminal output, and the usual daemon profile
+for the key. The rehearsal receipt reports `sourceCommit` and
+`compiledSha256` for comparison. The runner checks the clean tree, commit, and
+compiled hash before claiming a paid run.
+
+The isolated backend admits one Sol direct-answer generation at low reasoning
+effort. The request permits 14,000 input tokens and specifies a 3,200 output
+token limit beneath the guard's 4,096-token ceiling. The conservative maximum
+reservation is USD 0.110960 under the USD 2 hard cap. The guard disables retries,
+rejects incomplete provider responses and prevents a second generation request.
+The native receipt records restart, history and delivery evidence. Production
+job admission and production workers are outside this exercise.
+
 ## Gaming profiles and source protection
 
 The `gaming-guide` suite uses the [Elite Dangerous profiles](../examples/live-validation/profiles.json).

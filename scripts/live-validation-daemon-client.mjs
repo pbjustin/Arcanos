@@ -34,7 +34,7 @@ export function resolveLiveValidationDaemonDriver({ root, python }) {
   return { interpreter, windowsPath, root };
 }
 
-export function runNativeLiveValidationDaemon(driver, input, { signal } = {}) {
+export function runNativeLiveValidationDaemon(driver, input, { signal, includeFailureReceipt = false } = {}) {
   return new Promise((resolve, reject) => {
     const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(DRIVER_TIMEOUT_MS)])
       : AbortSignal.timeout(DRIVER_TIMEOUT_MS);
@@ -54,8 +54,12 @@ export function runNativeLiveValidationDaemon(driver, input, { signal } = {}) {
       output = Buffer.concat([output, chunk]);
     });
     child.on('close', code => {
-      if (tooLarge || code !== 0) return fail();
-      try { resolve(JSON.parse(output.toString('utf8'))); } catch { fail(); }
+      if (tooLarge || code !== 0 && !includeFailureReceipt) return fail();
+      try {
+        const receipt = JSON.parse(output.toString('utf8'));
+        if (code !== 0 && (code !== 1 || receipt?.passed !== false)) return fail();
+        resolve(receipt);
+      } catch { fail(); }
     });
     child.stdin.end(JSON.stringify(input) + '\n');
   });

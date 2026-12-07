@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile,
   LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS,
-  liveValidationCorePrNumber } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCorePrNumber } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_TARGET_VERSION,
   validateLiveValidationTarget } from './live-validation-target.mjs';
 import {
@@ -162,4 +162,22 @@ test('daemon profile pins the isolated target and conservatively prices all appr
   }
   assert.throws(() => validateLiveValidationTarget({ ...target, writes: true }), { code: 'LIVE_VALIDATION_TARGET_INVALID' });
   assert.throws(() => validateLiveValidationTarget({ ...target, captureCoreFailures: true }), { code: 'LIVE_VALIDATION_TARGET_INVALID' });
+});
+
+test('Windows long restart uses one bounded direct stage and cannot open a hosted target', () => {
+  const profile = LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
+  const suite = readLiveValidationProfiles(root, profile);
+  assert.equal(LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(profile), false);
+  assert.equal(isCoreLiveValidationSuite(suite, profile), true);
+  assert.equal(suite.profiles.length, 1);
+  assert.deepEqual(suite.profiles[0].expected.requiredModelStages, ['direct-answer']);
+  const target = { profile, limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, models: LIVE_VALIDATION_DAEMON_MODELS };
+  assert.deepEqual(assertLiveValidationCoreBudget(target), {
+    providerCalls: 1, maxRequests: 1, maxReservedInputTokens: 14_000, maxReservedOutputTokens: 4_096,
+    maxReservedTokens: 18_096, maxReservedSpendMicroUsd: 110_960
+  });
+  assert.throws(() => validateLiveValidationTarget(target), { code: 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE' });
+  const changed = structuredClone(suite);
+  changed.profiles[0].input.prompt += ' Changed.';
+  assert.equal(isLiveValidationProfileSuite(changed), false);
 });

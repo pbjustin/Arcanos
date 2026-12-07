@@ -519,6 +519,12 @@ function evaluateMissingDuration(answer: string) {
 }
 
 export const criteriaEvaluators = {
+  'daemon-long-restart': (answer: string) => ({
+    length: answer.length >= 2_000,
+    sections: ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs']
+      .every(heading => answer.split(/\r?\n/u).some(line => line.trim() === '## ' + heading)),
+    finalMarker: answer.trimEnd().split(/\r?\n/u).at(-1) === 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED'
+  }),
   'core-authority-incident': (answer: string) => {
     const text = answer.replace(/\*\*|__/gu, '');
     return {

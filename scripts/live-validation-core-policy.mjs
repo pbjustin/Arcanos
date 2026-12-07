@@ -10,6 +10,9 @@ export const LIVE_VALIDATION_CORE_SUITE = 'core-context-preservation-v1';
 export const LIVE_VALIDATION_CORE_PR_NUMBER = 1610;
 export const LIVE_VALIDATION_DAEMON_PROFILE = 'daemon-windows';
 export const LIVE_VALIDATION_DAEMON_SUITE = 'daemon-windows-v1';
+export const LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE = 'daemon-windows-resilience';
+export const LIVE_VALIDATION_DAEMON_RESILIENCE_SUITE = 'daemon-windows-resilience-v1';
+export const LIVE_VALIDATION_DAEMON_RESILIENCE_CASE = 'daemon-long-restart';
 export const LIVE_VALIDATION_DAEMON_PR_NUMBER = 1618;
 const CORE_LUNA_MODEL = 'gpt-6-luna';
 const CORE_SOL_MODEL = 'gpt-6.1-sol';
@@ -45,6 +48,10 @@ export const LIVE_VALIDATION_DAEMON_LIMITS = Object.freeze({
   maxWorkflows: LIVE_VALIDATION_DAEMON_CASE_IDS.length, durationMs: 600_000
 });
 
+export const LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS = Object.freeze({
+  maxSpendMicroUsd: 2_000_000, maxRequests: 1, maxWorkflows: 1, durationMs: 600_000
+});
+
 export const LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS = Object.freeze({
   maxSpendMicroUsd: LIVE_VALIDATION_CORE_REPLACEMENT_CAP, maxRequests: LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS,
   maxWorkflows: LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS.length, durationMs: 600_000
@@ -54,14 +61,18 @@ export function isLiveValidationCoreDiagnosticProfile(profile) {
   return profile === LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE || profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
 }
 
+export function isLiveValidationDaemonProfile(profile) {
+  return profile === LIVE_VALIDATION_DAEMON_PROFILE || profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
+}
+
 export function isLiveValidationSolAuthorityProfile(profile) {
-  return profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE || profile === LIVE_VALIDATION_DAEMON_PROFILE;
+  return profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE || isLiveValidationDaemonProfile(profile);
 }
 
 /** The role names match, but each Sol-authority profile pins its own price ceiling. */
 export function matchesLiveValidationSolModelRoster(models, profile) {
   if (!isLiveValidationSolAuthorityProfile(profile) || !Array.isArray(models)) return false;
-  const expectedModels = profile === LIVE_VALIDATION_DAEMON_PROFILE
+  const expectedModels = isLiveValidationDaemonProfile(profile)
     ? LIVE_VALIDATION_DAEMON_MODELS : LIVE_VALIDATION_CORE_REPLACEMENT_MODELS;
   return models.length === expectedModels.length
     && expectedModels.every(expected => models.some(model =>
@@ -70,13 +81,14 @@ export function matchesLiveValidationSolModelRoster(models, profile) {
 
 export function liveValidationCoreCaseIds(profile) {
   if (profile === LIVE_VALIDATION_DAEMON_PROFILE) return LIVE_VALIDATION_DAEMON_CASE_IDS;
+  if (profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE) return [LIVE_VALIDATION_DAEMON_RESILIENCE_CASE];
   if (profile === LIVE_VALIDATION_CORE_PROFILE) return LIVE_VALIDATION_CORE_CASE_IDS;
   if (isLiveValidationCoreDiagnosticProfile(profile)) return LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS;
   return undefined;
 }
 
 export function liveValidationCorePrNumber(profile) {
-  if (profile === LIVE_VALIDATION_DAEMON_PROFILE) return LIVE_VALIDATION_DAEMON_PR_NUMBER;
+  if (isLiveValidationDaemonProfile(profile)) return LIVE_VALIDATION_DAEMON_PR_NUMBER;
   if (profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE) return 1616;
   return liveValidationCoreCaseIds(profile) ? LIVE_VALIDATION_CORE_PR_NUMBER : undefined;
 }
@@ -126,7 +138,7 @@ export function liveValidationCoreStageModels(authorityModelId) {
 
 /** Four explained calls cover intake, reasoning, CLEAR and final. Metadata may be cached. */
 export function liveValidationCoreCaseBounds(caseId) {
-  if (caseId === 'core-everyday-question' || caseId === LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[0]) return DIRECT;
+  if (caseId === LIVE_VALIDATION_DAEMON_RESILIENCE_CASE || caseId === 'core-everyday-question' || caseId === LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[0]) return DIRECT;
   if (LIVE_VALIDATION_CORE_CASE_IDS.includes(caseId) || caseId === LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS[1]) return EXPLAINED;
   return undefined;
 }
@@ -155,7 +167,8 @@ export function assertLiveValidationCoreBudget({ profile, limits, models } = {})
     }, 0) : Infinity;
   const requestCap = isLiveValidationCoreDiagnosticProfile(profile) ? LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS : 32;
   const requiredLimits = profile === LIVE_VALIDATION_DAEMON_PROFILE ? LIVE_VALIDATION_DAEMON_LIMITS
-    : profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS : undefined;
+    : profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE ? LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS
+      : profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS : undefined;
   if (!caseIds || limits?.maxWorkflows !== caseIds.length
     || !Number.isSafeInteger(limits?.maxRequests) || limits.maxRequests < maxRequests || limits.maxRequests > requestCap
     || !Number.isSafeInteger(limits?.maxSpendMicroUsd) || limits.maxSpendMicroUsd > 2_000_000
@@ -171,6 +184,7 @@ export function assertLiveValidationCoreBudget({ profile, limits, models } = {})
 }
 
 const CRITERIA_CHECKS = Object.freeze({
+  [LIVE_VALIDATION_DAEMON_RESILIENCE_CASE]: Object.freeze(['length', 'sections', 'finalMarker']),
   'core-authority-incident': Object.freeze(['fineTunedResult', 'solResult', 'lunaResult', 'repairedLocalEvaluation',
     'reportedRuntimeStatus', 'reportedHealthyWorkers', 'reportedCompletedJobs', 'reportedZeroActiveJobs',
     'reportedRetainedFailures', 'suppliedProvenance', 'independentVerificationLimit']),

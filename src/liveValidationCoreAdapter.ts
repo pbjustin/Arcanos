@@ -17,6 +17,7 @@ import {
 
 export { evaluateLiveValidationCoreCriteria } from './liveValidationCoreVerifier.js';
 
+const DAEMON_LONG_MARKER = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
 const CONTROL_BYTE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const AUTHORITY_MODEL = /^ft:[a-zA-Z0-9._:-]{1,252}$/u;
 const MAX_DIAGNOSTIC_VISIBLE_CHARS = 4096;
@@ -107,7 +108,8 @@ function isExpected(value: unknown, input: LiveValidationCoreInput, diagnostic: 
   const expected = value as Partial<LiveValidationCoreExpected>;
   if (expected.outcome !== 'accepted' || !isCriteria(expected.criteria)) return false;
   if (diagnostic !== (expected.criteria === 'core-context-diagnostic')) return false;
-  const mode = diagnostic ? input.answerMode : expected.criteria === 'core-everyday-question' ? 'direct' : 'explained';
+  const direct = expected.criteria === 'core-everyday-question' || expected.criteria === 'daemon-long-restart';
+  const mode = diagnostic ? input.answerMode : direct ? 'direct' : 'explained';
   const required = mode === 'direct' ? DIRECT_STAGES : EXPLAINED_STAGES;
   return input.answerMode === mode && Array.isArray(expected.requiredModelStages)
     && expected.requiredModelStages.length === required.length
@@ -126,10 +128,11 @@ function readModelStages(result: TrinityResult): CoreModelStage[] {
 /** Execute the real Core writing pipeline in the existing stateless, guarded validation runtime. */
 export function createLiveValidationCoreAdapter(
   runCore: LiveValidationCoreExecutor,
-  { authorityModel, replacementAuthority = false, deliverReplacementAnswer = false, now = Date.now }: {
+  { authorityModel, replacementAuthority = false, deliverReplacementAnswer = false, longResponseFixture = false, now = Date.now }: {
     authorityModel: string;
     replacementAuthority?: boolean;
     deliverReplacementAnswer?: boolean;
+    longResponseFixture?: boolean;
     now?: () => number;
   }
 ) {
@@ -171,10 +174,13 @@ export function createLiveValidationCoreAdapter(
       });
       if (!parsed.ok || (diagnostic && captureCoreFailures) || (checkOnly && !diagnostic)
         || (replacementAuthority && !checkOnly && !(deliverReplacementAnswer && !diagnostic))
-        || !isExpected(expected, parsed.input, diagnostic)) {
+        || !isExpected(expected, parsed.input, diagnostic)
+        || (expected.criteria === 'daemon-long-restart' && !longResponseFixture)) {
         return fail('CORE_VALIDATION_INPUT_INVALID');
       }
       const { prompt, answerMode } = parsed.input;
+      const daemonLongResponse = expected.criteria === 'daemon-long-restart';
+      let rawLongResponse: string | undefined;
       const diagnosticEvidence: CoreFixtureDiagnostic | undefined = diagnostic
         ? { version: 'core-fixture-stage-evidence/v1', request: digestText(prompt), stages: {} }
         : undefined;
@@ -183,6 +189,9 @@ export function createLiveValidationCoreAdapter(
         : undefined;
       const observe = (stage: TrinityCoreFixtureStage | 'clear-outcome' | 'evaluated', text: string,
         clear?: CoreFixtureStageEvidence['clear']) => {
+        if (daemonLongResponse && stage === 'raw-authority' && text.length <= MAX_ANSWER_CHARS) {
+          rawLongResponse = text.trimEnd();
+        }
         if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage))) || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text)
           || sanitizeCoreText(text, redactionMarker) !== text) return;
         // Verbatim wording is eligible only for the evaluated return value. Earlier
@@ -216,9 +225,13 @@ export function createLiveValidationCoreAdapter(
           executionModeOverride: 'background', executionModeReason: CORE_GPT_JOB_REASON, allowTimeoutFallback: false,
           runOptions: {
             answerMode, preserveOriginalRequestContext: true, disableMemoryAccess: true,
+            ...(daemonLongResponse ? {
+              requestedVerbosity: 'detailed', maxWords: 650,
+              directAnswerTokenLimitOverride: 3_200, directAnswerTokenCapOverride: 3_200
+            } : {}),
             disableOptionalSideEffects: true, redactAuditContent: true,
             ...(replacementAuthority ? { requireValidCoreFixtureClearScores: true } : {}),
-            ...(diagnosticEvidence || failureEvidence ? { observeCoreFixtureStage: observe } : {})
+            ...(diagnosticEvidence || failureEvidence || daemonLongResponse ? { observeCoreFixtureStage: observe } : {})
           }
         }));
         signal?.throwIfAborted();
@@ -239,7 +252,23 @@ export function createLiveValidationCoreAdapter(
       observation.checks.requiredModelStages = !result.routingStages?.includes('GPT5-REFLECTION')
         && observation.stages.length === expected.requiredModelStages.length
         && observation.stages.every((stage, index) => stage === expected.requiredModelStages[index]);
-      const answer = result.result.trim();
+      let answer = result.result.trim();
+      if (daemonLongResponse) {
+        // The exact local fixture marker is data. The ordinary output policy
+        // can withhold its verification wording. Only preserve a marker the
+        // authority actually emitted, and require the complete approved body.
+        const markerIndex = rawLongResponse?.lastIndexOf('\n') ?? -1;
+        if (!rawLongResponse || markerIndex < 0 || rawLongResponse.slice(markerIndex + 1) !== DAEMON_LONG_MARKER) {
+          return fail('CORE_VALIDATION_UNACCEPTABLE_OUTPUT');
+        }
+        const body = rawLongResponse.slice(0, markerIndex).trimEnd();
+        const approvedBody = answer.endsWith('\n' + DAEMON_LONG_MARKER)
+          ? answer.slice(0, -(DAEMON_LONG_MARKER.length + 1)).trimEnd() : answer;
+        if (!approvedBody.replace(/\s/gu, '').endsWith(body.replace(/\s/gu, ''))) {
+          return fail('CORE_VALIDATION_UNACCEPTABLE_OUTPUT');
+        }
+        answer = approvedBody + '\n\n' + DAEMON_LONG_MARKER;
+      }
       if (result.timeoutKind || result.dryRun || result.fallbackFlag || result.fallbackSummary.finalFallbackUsed
         || !answer || answer.length > MAX_ANSWER_CHARS || sanitizeCoreText(answer, redactionMarker) !== answer) {
         return fail('CORE_VALIDATION_UNACCEPTABLE_OUTPUT');

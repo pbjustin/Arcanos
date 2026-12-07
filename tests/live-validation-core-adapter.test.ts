@@ -54,7 +54,7 @@ const reportedAnswer = [
   'Independent verification was unavailable.'
 ].join('\n');
 const gapAnswer = 'Cedar passed 7 of 8 cases. The rollback duration was not provided.';
-type AcceptanceCriteria = Exclude<LiveValidationCoreExpected['criteria'], 'core-context-diagnostic'>;
+type AcceptanceCriteria = Exclude<LiveValidationCoreExpected['criteria'], 'core-context-diagnostic' | 'daemon-long-restart'>;
 const profileSuite = JSON.parse(readFileSync(
   new URL('../examples/live-validation/core-context-preservation-profiles.json', import.meta.url), 'utf8'
 )) as { profiles: Array<{ input: LiveValidationCoreInput; expected: LiveValidationCoreExpected & { criteria: AcceptanceCriteria } }> };
@@ -527,5 +527,39 @@ describe('Core validation semantic criteria', () => {
     ['fabricated hour', 'core-missing-information', gapAnswer + ' It probably took an hour.']
   ])('rejects %s even when the answer repeats the supplied facts', (_label, criteria, answer) => {
     expect(evaluateLiveValidationCoreCriteria(criteria, answer)).toBe(false);
+  });
+});
+
+describe('isolated Windows long-response marker', () => {
+  const marker = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
+  const headings = ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs'];
+  const answer = headings.map(name => '## ' + name + '\n\n' +
+    'A simple exposure depends on how much light the sensor receives. '.repeat(8).trim()).join('\n\n');
+  const input = { prompt: 'Explain exposure and finish with the literal marker "' + marker + '".', answerMode: 'direct' } as const;
+  const expected = { ...directExpected, criteria: 'daemon-long-restart' } as const;
+  const options = { authorityModel: 'gpt-6.1-sol', replacementAuthority: true, deliverReplacementAnswer: true };
+
+  it('preserves an observed marker after the complete approved body only in the local fixture', async () => {
+    const runCore: LiveValidationCoreExecutor = async params => {
+      params.runOptions?.observeCoreFixtureStage?.('raw-authority', answer + '\n\n' + marker);
+      return result({ result: answer, activeModel: options.authorityModel });
+    };
+    await expect(createLiveValidationCoreAdapter(runCore, options).execute(input, expected))
+      .resolves.toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID' });
+    await expect(createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture: true }).execute(input, expected))
+      .resolves.toMatchObject({ accepted: true, privateAnswer: answer + '\n\n' + marker });
+  });
+
+  it.each([
+    [answer, answer],
+    [answer + '\n\n' + marker, answer.replace('sensor receives', 'sensor needs')]
+  ])('rejects a missing provider marker or a changed approved body', async (raw, approved) => {
+    const runCore: LiveValidationCoreExecutor = async params => {
+      params.runOptions?.observeCoreFixtureStage?.('raw-authority', raw);
+      return result({ result: approved, activeModel: options.authorityModel });
+    };
+    const adapter = createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture: true });
+    await expect(adapter.execute(input, expected))
+      .resolves.toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' });
   });
 });

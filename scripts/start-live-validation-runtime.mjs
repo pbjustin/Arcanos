@@ -13,7 +13,7 @@ import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveVa
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel,
   liveValidationCoreCaseIds, liveValidationCorePrNumber, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure,
   projectLiveValidationCoreObservation, LIVE_VALIDATION_CORE_FAILURE_CODES,
-  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_PROFILE,
+  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationDaemonProfile,
   isLiveValidationSolAuthorityProfile } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
   sanitizeLivePreviewPresentation,
@@ -68,7 +68,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
   const coreTarget = Boolean(liveValidationCoreCaseIds(target.profile));
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target.profile);
   const checkOnly = target.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
-  const daemon = target.profile === LIVE_VALIDATION_DAEMON_PROFILE;
+  const daemon = isLiveValidationDaemonProfile(target.profile);
   const corePrNumber = liveValidationCorePrNumber(target.profile);
   const captureCoreFailures = target.captureCoreFailures === true;
   const coreBudget = coreTarget ? assertLiveValidationCoreBudget(target) : undefined;
@@ -339,7 +339,8 @@ async function realCoreAdapter({ target, provider }) {
   const client = createOpenAIAdapter({ apiKey: 'validation-provider-placeholder', maxRetries: 0, timeout: 120_000,
     fetch: provider.fetch }).getClient();
   return createLiveValidationCoreAdapter(params => runArcanosCoreQuery({ ...params, client }), {
-    authorityModel, replacementAuthority, deliverReplacementAnswer: target.profile === LIVE_VALIDATION_DAEMON_PROFILE
+    authorityModel, replacementAuthority, deliverReplacementAnswer: isLiveValidationDaemonProfile(target.profile),
+    longResponseFixture: target.profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE
   });
 }
 

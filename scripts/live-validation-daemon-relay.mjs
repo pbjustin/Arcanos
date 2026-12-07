@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { LIVE_VALIDATION_DAEMON_RESILIENCE_CASE } from './live-validation-core-policy.mjs';
 import { readValidationJson, validationHash, validationJson } from './live-validation-bootstrap.mjs';
 
 const CHAT = '/gpt/arcanos-daemon';
@@ -47,7 +48,8 @@ function freeze(value) {
 }
 
 function boundedProfiles(profiles) {
-  if (!Array.isArray(profiles) || profiles.length !== 2) {
+  if (!Array.isArray(profiles) || (profiles.length !== 2
+    && !(profiles.length === 1 && profiles[0]?.id === LIVE_VALIDATION_DAEMON_RESILIENCE_CASE))) {
     throw new Error('LIVE_VALIDATION_DAEMON_PROFILES_INVALID');
   }
   validationHash(profiles);
@@ -55,7 +57,7 @@ function boundedProfiles(profiles) {
   if (entries.some(entry => typeof entry?.id !== 'string' || !entry.id
     || typeof entry?.input?.prompt !== 'string' || !entry.input.prompt.trim()
     || entry.input.prompt.trim() !== entry.input.prompt || Buffer.byteLength(entry.input.prompt) > 1_536)
-    || entries[0].id === entries[1].id || entries[0].input.prompt === entries[1].input.prompt) {
+    || (entries.length === 2 && (entries[0].id === entries[1].id || entries[0].input.prompt === entries[1].input.prompt))) {
     throw new Error('LIVE_VALIDATION_DAEMON_PROFILES_INVALID');
   }
   return freeze(entries);
@@ -98,6 +100,7 @@ function systemState(hasRegistry, lastHeartbeatAt) {
 export async function startLiveValidationDaemonRelay({ profiles, executeCase }) {
   const entries = boundedProfiles(profiles);
   if (typeof executeCase !== 'function') throw new Error('LIVE_VALIDATION_DAEMON_EXECUTOR_INVALID');
+  const restartOnly = entries.length === 1;
   const prompts = Object.freeze(entries.map(entry => entry.input.prompt));
   const writingToken = localWritingToken();
   const daemonToken = randomBytes(32).toString('base64url');
@@ -142,9 +145,16 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
       });
       activeSettlement = execution.then(() => undefined, () => undefined);
       const result = await Promise.race([execution, deadline]);
-      if (typeof result !== 'string' || !result.trim() || Buffer.byteLength(result) > MAX_ANSWER_BYTES
-        || secrets.some(secret => result.includes(secret))) throw new Error('LIVE_VALIDATION_DAEMON_ANSWER_INVALID');
-      return result.trim();
+      if (restartOnly && (Object.keys(result ?? {}).sort().join(',') !== 'answer,costMicroUsd,model,tokens'
+        || !Number.isSafeInteger(result.tokens) || result.tokens <= 0 || result.tokens > 18_096
+        || !Number.isSafeInteger(result.costMicroUsd) || result.costMicroUsd <= 0 || result.costMicroUsd > 2_000_000
+        || typeof result.model !== 'string' || !/^gpt-6\.1-sol(?:-20\d{2}-\d{2}-\d{2})?$/u.test(result.model))) {
+        throw new Error('LIVE_VALIDATION_DAEMON_USAGE_INVALID');
+      }
+      const answer = restartOnly ? result.answer : result;
+      if (typeof answer !== 'string' || !answer.trim() || Buffer.byteLength(answer) > MAX_ANSWER_BYTES
+        || secrets.some(secret => answer.includes(secret))) throw new Error('LIVE_VALIDATION_DAEMON_ANSWER_INVALID');
+      return restartOnly ? { ...result, answer: answer.trim() } : answer.trim();
     } finally {
       clearTimeout(timer);
       cancelActiveCase = undefined;
@@ -152,7 +162,10 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
   }
 
   function dispatchAnswer(answer) {
-    return { ok: true, result: answer, _route: ROUTE };
+    return restartOnly
+      ? { ok: true, result: answer.answer, tokens: answer.tokens, cost: answer.costMicroUsd / 1_000_000,
+        model: answer.model, _route: ROUTE }
+      : { ok: true, result: answer, _route: ROUTE };
   }
 
   async function handle(request, response) {
@@ -170,7 +183,7 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
         || !INSTANCE_ID.test(body.sessionId) || (second && body.sessionId !== conversationSessionId)) {
         return reject(response, 400, 'LIVE_VALIDATION_DAEMON_CASE_MISMATCH');
       }
-      if (!second) {
+      if (!second && !restartOnly) {
         counts.directRequests++;
         conversationSessionId = body.sessionId;
         try {
@@ -181,11 +194,11 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
         }
       }
       counts.asyncRequests++;
-      counts.continuityVerified = true;
+      counts.continuityVerified = second;
       validationJson(response, { ok: true, action: 'query', jobId, status: 'queued',
         jobStatus: 'pending', lifecycleStatus: 'queued', poll, stream,
         jobReadToken: capability, jobReadTokenHeader: JOB_HEADER, _route: ROUTE }, 202);
-      void runCase(entries[1]).then(answer => {
+      void runCase(entries[Number(second)]).then(answer => {
         if (!closed) asyncResult = { status: 'completed', result: dispatchAnswer(answer), error: null };
       }, () => {
         if (!closed) asyncResult = { status: 'failed', result: null, error: { code: 'JOB_FAILED' } };
@@ -285,5 +298,9 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
   }
   const origin = 'http://127.0.0.1:' + server.address().port;
   const input = Object.freeze({ origin, writingToken, daemonToken, controlPlaneToken, prompts });
-  return { input, snapshot: () => Object.freeze({ ...counts }), close };
+  const jobFingerprint = sha256(jobId).toString('hex');
+  const recoveryBinding = sha256('arcanos-conversation-recovery-v1\0' + origin + '\0' + writingToken).toString('hex');
+  const deliveryFingerprint = sha256(recoveryBinding + '\0' + jobId).toString('hex');
+  return { input, snapshot: () => Object.freeze({ ...counts,
+    ...(restartOnly ? { jobFingerprint, deliveryFingerprint } : {}) }), close };
 }

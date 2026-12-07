@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ _TOKEN = re.compile(r"[!-~]{32,4096}", re.ASCII)
 _FIELDS = {"origin", "writingToken", "daemonToken", "controlPlaneToken", "prompts"}
 _DIRECT_TIMEOUT_SECONDS = 150
 _ASYNC_TIMEOUT_SECONDS = 315
+_LONG_MARKER = "ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED"
 
 
 def _unique_fields(pairs) -> dict:
@@ -49,11 +51,13 @@ def read_driver_input(stream) -> dict:
             or len(set(tokens)) != len(tokens) or not _JWT.fullmatch(tokens[0])):
         raise ValueError("Invalid driver transport credentials")
     prompts = value["prompts"]
-    if (not isinstance(prompts, list) or len(prompts) != 2
+    if (not isinstance(prompts, list) or len(prompts) not in (1, 2)
             or not all(isinstance(prompt, str) and prompt.strip() == prompt and prompt
                        and not prompt.startswith("/") and len(prompt.encode("utf-8")) <= 1536
                        and all(character.isprintable() for character in prompt) for prompt in prompts)):
         raise ValueError("Invalid driver conversation prompts")
+    if len(prompts) == 1 and _LONG_MARKER not in prompts[0]:
+        raise ValueError("Invalid restart scenario")
     return value
 
 
@@ -123,6 +127,87 @@ def _fresh_receipt() -> dict:
     }
 
 
+def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
+    """Interrupt the first process after persistence, then observe the same profile's delivery."""
+    pending = root / "data/conversation-recovery/pending.dpapi"
+    database = root / "data/history.db"
+    memory = root / "data/memory.json"
+    network_log = root / "logs/network.jsonl"
+
+    def input_count() -> int:
+        try:
+            return sum(row.get("event") == "builtins.input" for row in read_jsonl(network_log))
+        except json.JSONDecodeError:
+            return 0
+
+    def new_console() -> ConsoleProcess:
+        return ConsoleProcess(
+            [sys.executable, "-B", "-u", "-m", "arcanos.cli"], cwd=root, env=env, columns=240, rows=160
+        )
+
+    receipt["failureCode"] = "RESTART_ORIGINAL_ADMISSION_FAILED"
+    with new_console() as first:
+        _wait_for(first, lambda: input_count() >= 1, 20)
+        _enter(first, prompt)
+        _wait_for(first, pending.is_file, 30)
+        receipt["protectedPendingObserved"] = True
+        if first.returncode is not None or _recovered_turns(database) or _direct_turns(memory):
+            return
+    receipt["failureCode"] = "RESTART_PENDING_STATE_MISSING"
+    if not pending.is_file() or _recovered_turns(database):
+        return
+
+    def displayed_deliveries() -> list[tuple]:
+        if not database.is_file():
+            return []
+        try:
+            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.25)) as db:
+                rows = db.execute("SELECT delivery_id, user_text, answer_text, displayed, tokens, cost FROM conversation_deliveries").fetchall()
+                return rows if any(row[3] for row in rows) else []
+        except sqlite3.OperationalError:
+            return []
+
+    receipt["failureCode"] = "RESTART_DELIVERY_FAILED"
+    with new_console() as replacement:
+        rows = _wait_for(replacement, displayed_deliveries, _ASYNC_TIMEOUT_SECONDS)
+        receipt["recoveredTurns"] = len(rows)
+        receipt["directTurns"] = len(_direct_turns(memory))
+        if len(rows) != 1 or receipt["directTurns"] != 0:
+            return
+        delivery, question, answer, displayed, tokens, cost = rows[0]
+        if question != prompt or displayed != 1 or not isinstance(answer, str) or not answer:
+            return
+        receipt["durableTokens"] = tokens
+        receipt["durableCostMicroUsd"] = round(cost * 1_000_000)
+        receipt["restartObserved"] = True
+        receipt["answerBytes"] = len(answer.encode("utf-8"))
+        receipt["sectionCount"] = sum(line.startswith("## ") for line in answer.splitlines())
+        receipt["finalMarkerVerified"] = answer.rstrip().splitlines()[-1] == _LONG_MARKER
+        if not receipt["finalMarkerVerified"] or receipt["answerBytes"] < 2_000 or receipt["sectionCount"] < 5:
+            return
+        normalized = "".join(answer.split())
+        receipt["failureCode"] = "RESTART_FULL_TERMINAL_TEXT_MISSING"
+        _wait_for(replacement, lambda: normalized in "".join(replacement.transcript.split()), 10)
+        receipt["fullAnswerDisplayed"] = True
+        receipt["asyncDisplayed"] = True
+        receipt["answerFingerprint"] = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        receipt["deliveryFingerprint"] = delivery
+        receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
+        _enter(replacement, "/resume")
+        _wait_for(replacement, lambda: "Pending conversations: none." in replacement.transcript, 8)
+        receipt["pendingCleared"] = True
+        receipt["failureCode"] = "CONSOLE_EXIT_FAILED"
+        _enter(replacement, "/exit")
+        receipt["gracefulExit"] = replacement.wait(timeout=8) == 0
+        if not receipt["gracefulExit"]:
+            return
+    receipt["unexpectedEgress"] = sum(
+        row.get("event") in {"socket.connect", "socket.getaddrinfo"} and row.get("allowed") is False
+        for row in read_jsonl(network_log)
+    )
+    receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED" if receipt["unexpectedEgress"] else None
+
+
 def run_driver(settings: dict, receipt: dict) -> None:
     """Drive unchanged CLI input, recovery and history in a disposable Windows profile."""
     source = Path(__file__).resolve().parents[2]
@@ -149,79 +234,92 @@ def run_driver(settings: dict, receipt: dict) -> None:
         memory_file = root / "data/memory.json"
         history_file = root / "data/history.db"
         pending_file = root / "data/conversation-recovery/pending.dpapi"
-        direct_prompt, async_prompt = settings["prompts"]
-
-        receipt["failureCode"] = "CONSOLE_STARTUP_FAILED"
-        console = ConsoleProcess(
-            [sys.executable, "-B", "-u", "-m", "arcanos.cli"],
-            cwd=root, env=env, columns=240, rows=160,
-        )
-        try:
-            def input_count() -> int:
-                try:
-                    return sum(row.get("event") == "builtins.input" for row in read_jsonl(network_log))
-                except json.JSONDecodeError:
-                    # Ignore a concurrent partial append while observing readiness.
-                    return 0
-
-            _wait_for(console, lambda: input_count() >= 1, 20)
-
-            receipt["failureCode"] = "DIRECT_DELIVERY_FAILED"
-            _enter(console, direct_prompt)
-            _wait_for(console, lambda: input_count() >= 2, _DIRECT_TIMEOUT_SECONDS + 2)
-            direct = _direct_turns(memory_file)
-            receipt["directTurns"] = len(direct)
-            if len(direct) != 1 or direct[0]["user"] != direct_prompt or not direct[0]["ai"]:
+        if len(settings["prompts"]) == 1:
+            _run_restart(root, env, settings["prompts"][0], receipt)
+            if receipt["failureCode"] is None:
+                receipt["failureCode"] = "SCRATCH_CLEANUP_FAILED"
+            else:
                 return
-            _wait_for(console, lambda: _tail_displayed(console, direct[0]["ai"]), 8)
-            receipt["directDisplayed"] = True
-
-            receipt["failureCode"] = "ASYNC_DELIVERY_FAILED"
-            _enter(console, async_prompt)
-            async_deadline = time.monotonic() + _ASYNC_TIMEOUT_SECONDS
-            _wait_for(console, pending_file.is_file, 30)
-            receipt["protectedPendingObserved"] = True
-
-            def recovered_answer():
-                rows = _recovered_turns(history_file)
-                return rows if any(row[2] for row in rows) else None
-
-            recovered = _wait_for(console, recovered_answer, async_deadline - time.monotonic())
-            receipt["recoveredTurns"] = len(recovered)
-            if (len(recovered) != 1 or recovered[0][0] != async_prompt or not recovered[0][1]
-                    or recovered[0][2] != 1 or len(_direct_turns(memory_file)) != 1):
+        else:
+            _run_two_turns(settings, receipt, root, env, network_log, memory_file, history_file, pending_file)
+            if receipt["failureCode"] != "SCRATCH_CLEANUP_FAILED":
                 return
-            _wait_for(console, lambda: _tail_displayed(console, recovered[0][1]), 8)
-            receipt["asyncDisplayed"] = True
-
-            receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
-            _enter(console, "/resume")
-            _wait_for(console, lambda: "Pending conversations: none." in console.transcript, 8)
-            receipt["pendingCleared"] = True
-
-            receipt["failureCode"] = "CONSOLE_EXIT_FAILED"
-            _enter(console, "/exit")
-            receipt["gracefulExit"] = console.wait(timeout=8) == 0
-            if not receipt["gracefulExit"]:
-                return
-
-        finally:
-            console.close()
-            try:
-                receipt["unexpectedEgress"] = sum(
-                    row.get("event") in {"socket.connect", "socket.getaddrinfo"} and row.get("allowed") is False
-                    for row in read_jsonl(network_log)
-                )
-            except (OSError, ValueError):
-                receipt["failureCode"] = "NETWORK_OBSERVATION_UNAVAILABLE"
-                raise
-        if receipt["unexpectedEgress"]:
-            receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED"
-            return
-        # Cleanup is part of the gate because the profile contains sensitive conversation state.
-        receipt["failureCode"] = "SCRATCH_CLEANUP_FAILED"
     receipt["failureCode"] = None
     receipt["passed"] = True
+
+
+def _run_two_turns(settings, receipt, root, env, network_log, memory_file, history_file, pending_file) -> None:
+    direct_prompt, async_prompt = settings["prompts"]
+
+    receipt["failureCode"] = "CONSOLE_STARTUP_FAILED"
+    console = ConsoleProcess(
+        [sys.executable, "-B", "-u", "-m", "arcanos.cli"],
+        cwd=root, env=env, columns=240, rows=160,
+    )
+    try:
+        def input_count() -> int:
+            try:
+                return sum(row.get("event") == "builtins.input" for row in read_jsonl(network_log))
+            except json.JSONDecodeError:
+                # Ignore a concurrent partial append while observing readiness.
+                return 0
+
+        _wait_for(console, lambda: input_count() >= 1, 20)
+
+        receipt["failureCode"] = "DIRECT_DELIVERY_FAILED"
+        _enter(console, direct_prompt)
+        _wait_for(console, lambda: input_count() >= 2, _DIRECT_TIMEOUT_SECONDS + 2)
+        direct = _direct_turns(memory_file)
+        receipt["directTurns"] = len(direct)
+        if len(direct) != 1 or direct[0]["user"] != direct_prompt or not direct[0]["ai"]:
+            return
+        _wait_for(console, lambda: _tail_displayed(console, direct[0]["ai"]), 8)
+        receipt["directDisplayed"] = True
+
+        receipt["failureCode"] = "ASYNC_DELIVERY_FAILED"
+        _enter(console, async_prompt)
+        async_deadline = time.monotonic() + _ASYNC_TIMEOUT_SECONDS
+        _wait_for(console, pending_file.is_file, 30)
+        receipt["protectedPendingObserved"] = True
+
+        def recovered_answer():
+            rows = _recovered_turns(history_file)
+            return rows if any(row[2] for row in rows) else None
+
+        recovered = _wait_for(console, recovered_answer, async_deadline - time.monotonic())
+        receipt["recoveredTurns"] = len(recovered)
+        if (len(recovered) != 1 or recovered[0][0] != async_prompt or not recovered[0][1]
+                or recovered[0][2] != 1 or len(_direct_turns(memory_file)) != 1):
+            return
+        _wait_for(console, lambda: _tail_displayed(console, recovered[0][1]), 8)
+        receipt["asyncDisplayed"] = True
+
+        receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
+        _enter(console, "/resume")
+        _wait_for(console, lambda: "Pending conversations: none." in console.transcript, 8)
+        receipt["pendingCleared"] = True
+
+        receipt["failureCode"] = "CONSOLE_EXIT_FAILED"
+        _enter(console, "/exit")
+        receipt["gracefulExit"] = console.wait(timeout=8) == 0
+        if not receipt["gracefulExit"]:
+            return
+
+    finally:
+        console.close()
+        try:
+            receipt["unexpectedEgress"] = sum(
+                row.get("event") in {"socket.connect", "socket.getaddrinfo"} and row.get("allowed") is False
+                for row in read_jsonl(network_log)
+            )
+        except (OSError, ValueError):
+            receipt["failureCode"] = "NETWORK_OBSERVATION_UNAVAILABLE"
+            raise
+    if receipt["unexpectedEgress"]:
+        receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED"
+        return
+    # Cleanup is part of the gate because the profile contains sensitive conversation state.
+    receipt["failureCode"] = "SCRATCH_CLEANUP_FAILED"
 
 
 def main() -> int:

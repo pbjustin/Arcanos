@@ -702,6 +702,20 @@ checks direct delivery, conversation history at the CLI boundary, and automatic
 same-job recovery after HTTP 202. It verifies the pre-dispatch spend guard
 before any separately approved paid run.
 
+On PR #1618 commit 6a2db4150c679a5a49c948a8a154908442efab2d, the
+isolated local runtime delivered two real OpenAI answers through the native
+Windows CLI. The CLI displayed the direct answer and recovered the original
+HTTP 202 job. It saved one turn for each answer and cleared the pending entry.
+The run used 5 generation requests, 7,078 input tokens and 549 output tokens.
+It took 52 seconds with zero generation retries and an estimated cost of
+USD 0.030426. The local relay provided job admission and registry fixtures.
+
+The [local restart and long-delivery procedure](../docs/LIVE_VALIDATION.md#local-windows-restart-and-long-delivery)
+checks whether the same isolated CLI profile can recover a long answer after
+its process exits. Use the provider-free rehearsal before authorizing the
+single live request. Production authentication, registration, heartbeat, and
+generation require separate checks against the deployed backend.
+
 ## Live backend acceptance
 
 Use a separate Windows profile for testing. Record the source revision, the
