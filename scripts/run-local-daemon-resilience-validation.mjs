@@ -228,8 +228,19 @@ async function run() {
     retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure, transport, client: safeClient };
   if (claimed) writeFileSync(path.join(storage, 'receipt-' + runId + '.json'), JSON.stringify(result, null, 2) + '\n',
     { flag: 'wx', mode: 0o600 });
-  console.log(JSON.stringify(result));
-  if (status !== 'PASS') process.exitCode = 1;
+  await printReceipt(result);
+  return status === 'PASS' ? 0 : 1;
 }
-try { await run(); }
-catch (error) { console.log(JSON.stringify({ status: 'BLOCKED', code: safeCode(error) })); process.exitCode = 1; }
+
+function printReceipt(result) {
+  return new Promise((resolve, reject) => {
+    process.stdout.write(JSON.stringify(result) + '\n', error => error ? reject(error) : resolve());
+  });
+}
+
+let exitCode = 1;
+try { exitCode = await run(); }
+catch (error) { await printReceipt({ status: 'BLOCKED', code: safeCode(error) }); }
+// Relay sockets and the native child are already closed. Do not retain
+// unrelated backend timers after publishing the final receipt.
+process.exit(exitCode);

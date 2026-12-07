@@ -43,8 +43,11 @@ export function runNativeLiveValidationDaemon(driver, input, { signal, includeFa
     let output = Buffer.alloc(0);
     let tooLarge = false;
     const fail = () => reject(Object.assign(new Error(DRIVER_ERROR), { code: DRIVER_ERROR }));
-    child.on('error', fail);
-    child.stdin.on('error', fail);
+    let childError = false;
+    // The abort signal can report an error before Windows has closed the
+    // child and its pipes. Let the close event finish that cleanup first.
+    child.on('error', () => { childError = true; });
+    child.stdin.on('error', () => { childError = true; child.kill(); });
     child.stdout.on('data', chunk => {
       if (tooLarge) return;
       if (output.length + chunk.length > OUTPUT_LIMIT) {
@@ -54,7 +57,7 @@ export function runNativeLiveValidationDaemon(driver, input, { signal, includeFa
       output = Buffer.concat([output, chunk]);
     });
     child.on('close', code => {
-      if (tooLarge || code !== 0 && !includeFailureReceipt) return fail();
+      if (childError || tooLarge || code !== 0 && !includeFailureReceipt) return fail();
       try {
         const receipt = JSON.parse(output.toString('utf8'));
         if (code !== 0 && (code !== 1 || receipt?.passed !== false)) return fail();
