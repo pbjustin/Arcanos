@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { lstatSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { getRequestRemainingMs, runWithRequestAbortTimeout } from '@arcanos/runtime';
 import { validationDirectoryHash, validationHash } from './live-validation-bootstrap.mjs';
 import { projectLiveValidationCoreCase, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
@@ -23,6 +24,8 @@ const originFetch = globalThis.fetch;
 const marker = 'ARCANOS-DAEMON-END-MARKER-1618';
 const headings = ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs'];
 const providerEndpoint = 'https://api.openai.com/v1/responses';
+const privateAnswerWriter = fileURLToPath(new URL('./live-validation-daemon-private-answer.ps1', import.meta.url));
+const privateAnswerCaptureFailure = 'LOCAL_DAEMON_PRIVATE_ANSWER_CAPTURE_FAILED';
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
 function safeCode(error) {
@@ -38,6 +41,34 @@ function relayListenerClosed(origin) {
     socket.once('error', error => finish(error.code === 'ECONNREFUSED'));
     socket.setTimeout(1_000, () => finish(false));
   });
+}
+
+function retainPrivateApprovedAnswer(storage, runId, answer, fingerprint) {
+  const directory = path.join(storage, 'private-approved-' + runId);
+  let bytes;
+  let created = false;
+  try {
+    bytes = Buffer.from(answer, 'utf8');
+    assert.equal(sha256(bytes), fingerprint);
+    // Create an exclusive, empty directory before the Windows writer secures it.
+    mkdirSync(directory);
+    created = true;
+    const systemRoot = process.env.SystemRoot;
+    assert.ok(systemRoot && path.isAbsolute(systemRoot));
+    const powershell = path.join(systemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', privateAnswerWriter], {
+      input: bytes, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: 15_000,
+      env: { SystemRoot: systemRoot, ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY: directory,
+        ARCANOS_DAEMON_PRIVATE_ANSWER_SHA256: fingerprint }
+    });
+    return { status: 'RETAINED', sha256: fingerprint };
+  } catch {
+    // The writer removes any incomplete private file. Remove only our empty directory.
+    if (created) { try { rmdirSync(directory); } catch { /* Preserve the original receipt. */ } }
+    return { status: 'FAILED', code: privateAnswerCaptureFailure };
+  } finally {
+    bytes?.fill(0);
+  }
 }
 
 async function readCredential() {
@@ -110,6 +141,7 @@ async function run() {
   let providerFailure;
   let approvedAnswerFingerprint;
   let serializedAnswerFingerprint;
+  let qualityFailureAnswer;
   let outcomes;
   let fixtureListenerClosed = false;
   const start = performance.now();
@@ -205,6 +237,9 @@ async function run() {
       const projected = projectLiveValidationCoreCase(result.value, { entry, target, usageBefore: before,
         usageAfter: usage, rawUsage, secrets: [apiKey, testToken] });
       stage = projected.providerStages[0];
+      if (result.value.profilePassed === false && result.value.failureCode === 'CORE_VALIDATION_CRITERIA_FAILED') {
+        qualityFailureAnswer = projected.privateAnswer;
+      }
       return { answer: projected.privateAnswer, tokens: stage.inputTokens + stage.outputTokens,
         costMicroUsd: stage.estimatedCostMicroUsd, model: stage.actualModel };
     } });
@@ -251,6 +286,13 @@ async function run() {
     }
     app.close();
   }
+  const privateApprovedAnswerRetention = qualityFailureAnswer === undefined ? undefined
+    : retainPrivateApprovedAnswer(storage, runId, qualityFailureAnswer, approvedAnswerFingerprint);
+  qualityFailureAnswer = undefined;
+  if (status === 'PASS' && offlineQualityFailure && privateApprovedAnswerRetention?.status !== 'RETAINED') {
+    status = 'FAIL';
+    code = privateAnswerCaptureFailure;
+  }
   // Keep receipt fields limited to the trusted driver's projected output and usage facts.
   const flagKeys = ['passed', 'restartObserved', 'protectedPendingObserved', 'fullAnswerDisplayed',
     'finalMarkerVerified', 'pendingCleared', 'gracefulExit', 'terminalFailureDisplayed', 'fixtureProcessesStopped'];
@@ -273,12 +315,23 @@ async function run() {
     retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure,
     approvedAnswerFingerprint: fingerprint(approvedAnswerFingerprint),
     serializedAnswerFingerprint: fingerprint(serializedAnswerFingerprint),
+    privateApprovedAnswerRetention,
     transport, client: safeClient, outcomes, terminalFailureVerified: outcomes?.terminalFailureRecovery === 'PASS',
     fixtureListenerClosed };
-  if (claimed) writeFileSync(path.join(storage, 'receipt-' + runId + '.json'), JSON.stringify(result, null, 2) + '\n',
-    { flag: 'wx', mode: 0o600 });
+  if (claimed) {
+    try {
+      writeFileSync(path.join(storage, 'receipt-' + runId + '.json'), JSON.stringify(result, null, 2) + '\n',
+        { flag: 'wx', mode: 0o600 });
+    } catch {
+      result.receiptWriteFailure = 'LOCAL_DAEMON_RECEIPT_WRITE_FAILED';
+      if (result.status === 'PASS') {
+        result.status = 'FAIL';
+        result.code = result.receiptWriteFailure;
+      }
+    }
+  }
   await printReceipt(result);
-  return status === 'PASS' ? 0 : 1;
+  return result.status === 'PASS' ? 0 : 1;
 }
 
 function printReceipt(result) {

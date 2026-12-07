@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -257,6 +260,53 @@ for (const options of [{ retry: true }, { oversize: true }]) {
 }
 
 const windowsPython = process.env.ARCANOS_VALIDATION_WINDOWS_PYTHON;
+
+test('the Windows private writer preserves exact bytes and removes an artifact that fails verification', {
+  skip: process.platform !== 'win32', timeout: 45_000
+}, t => {
+  const answer = Buffer.from('  Approved line with a café.\r\n\r\n  Final line.  \n', 'utf8');
+  const hash = createHash('sha256').update(answer).digest('hex');
+  const systemRoot = process.env.SystemRoot;
+  const executable = path.join(systemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const script = path.join(root, 'scripts/live-validation-daemon-private-answer.ps1');
+  for (const [expected, exitCode] of [[hash, 0], ['0'.repeat(64), 1]]) {
+    const directory = mkdtempSync(path.join(tmpdir(), 'arcanos private & [evidence] '));
+    const file = path.join(directory, 'approved-answer.txt');
+    t.after(() => {
+      if (existsSync(file)) unlinkSync(file);
+      rmdirSync(directory);
+    });
+    const env = { SystemRoot: systemRoot, ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY: directory,
+      ARCANOS_DAEMON_PRIVATE_ANSWER_SHA256: expected };
+    const child = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-File', script], {
+      input: answer, windowsHide: true, timeout: 15_000, env
+    });
+    assert.equal(child.status, exitCode);
+    assert.equal(child.stdout.length + child.stderr.length, 0);
+    if (exitCode !== 0) {
+      assert.equal(existsSync(file), false);
+      continue;
+    }
+    assert.deepEqual(readFileSync(file), answer);
+    const aclCheck = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      $path = $env:ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY
+      $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+      $sidType = [Security.Principal.SecurityIdentifier]
+      foreach ($target in @($path, [IO.Path]::Combine($path, 'approved-answer.txt'))) {
+        $item = Get-Item -LiteralPath $target
+        $acl = Get-Acl -LiteralPath $target
+        $rules = @($acl.GetAccessRules($true, $true, $sidType))
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$acl.AreAccessRulesProtected -or
+            !$acl.GetOwner($sidType).Equals($sid) -or $rules.Count -ne 1 -or !$rules[0].IdentityReference.Equals($sid) -or
+            $rules[0].IsInherited -or $rules[0].AccessControlType -ne 'Allow' -or $rules[0].FileSystemRights -ne 'FullControl') {
+          exit 1
+        }
+      }
+    `], { windowsHide: true, timeout: 15_000, env });
+    assert.equal(aclCheck.status, 0);
+  }
+});
 
 test('native restart evidence keeps delivery, storage, usage, and resilience independent', () => {
   const approved = 'a'.repeat(64);

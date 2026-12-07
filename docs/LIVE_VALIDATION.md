@@ -757,10 +757,11 @@ answer text. The evaluator records criteria at candidate and approved
 checkpoints to detect missing explanations and known factual contradictions.
 The shutter-motion check accepts descriptions of frozen motion, sharp moving
 subjects, and motion blur tied to shutter timing. It also checks adjacent
-exposure-time comparisons of the same moving subject for the correct sharpness
-and blur relationship. The balancing check requires two concrete adjustments
-linked to the same exposure or brightness goal. Changes in candidate prose can
-be legitimate before approval.
+exposure-time comparisons of the same moving subject, including rotating
+subjects that become a blur at longer times. The balancing check requires two
+concrete adjustments linked to the same exposure or brightness goal.
+Fractions and decimal shutter times supply the direction of a shutter
+adjustment. Changes in candidate prose can be legitimate before approval.
 
 The relay delivers eligible backend-approved content even if the independent
 fixture quality check fails. A backend rejection remains a terminal failed job.
@@ -789,8 +790,16 @@ and verifies that the replacement console reports failure and clears pending
 state. The quality failure case delivers an eligible answer while the fixture
 completeness check fails. Each rehearsal uses a synthetic provider. Receipts
 use lengths, criterion outcomes, reason codes, hashes, usage, and lifecycle
-observations. Keep the benign fixture comparison inside the isolated
-environment and publish only sanitized evidence.
+observations.
+
+On an approved-answer fixture failure, the Windows runner retains the
+exact UTF-8 answer in `private-approved-<runId>/approved-answer.txt` under
+the evidence directory. Its Windows access controls grant access to the
+current user only. The sanitized receipt records the capture outcome and
+SHA-256. Before reviewing the text offline, match that SHA-256 to the
+approved-answer fingerprint. Keep the capture in the isolated environment
+and publish only sanitized evidence. A capture error is recorded separately
+from fixture quality, delivery, and recovery.
 
 After provider-free acceptance, verify the dedicated credential and obtain
 operator approval of the exact source commit, build digest and spend
