@@ -617,6 +617,19 @@ describe('isolated Windows long-response authority and quality', () => {
   });
 
   it.each([
+    'A wider aperture admits more light compared with a smaller aperture that admits less light.',
+    'A wider aperture admits more light and a smaller aperture admits less light.',
+    'A small aperture admits less light compared to a wide aperture that admits more light.'
+  ])('keeps aperture effects attached to the aperture being described (%s)', async comparison => {
+    const approved = complete.replace(apertureLight, comparison);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'PASSED',
+        approvedCriteriaChecks: { apertureLight: true, apertureDepthOfField: true, factualAccuracy: true } }
+    });
+  });
+
+  it.each([
     'A short exposure freezes a runner, while a long exposure creates motion blur.',
     'A short exposure freezes a runner and a long exposure creates motion blur.',
     'A shorter exposure freezes a runner while a longer exposure creates motion blur.',
@@ -698,6 +711,8 @@ describe('isolated Windows long-response authority and quality', () => {
   it.each([
     'A narrower aperture lets in more light.',
     'A wider aperture creates greater depth of field.',
+    'A wide aperture creates a deeper depth of field.',
+    'A small aperture makes the depth of field shallower.',
     'A wider aperture admits more light, then at a fixed distance and focal length the depth of field becomes deeper.',
     'Aperture has no effect on depth of field.',
     'A faster shutter increases motion blur.',
@@ -733,6 +748,39 @@ describe('isolated Windows long-response authority and quality', () => {
     });
   });
 
+  it('ignores unrelated leading negation when evaluating a correct shutter relation', async () => {
+    const approved = complete.replace(shutterDuration,
+      'Do not confuse the controls: shutter speed is the time during which the sensor collects light.');
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'PASSED', approvedCriteriaChecks: { shutterDuration: true } }
+    });
+  });
+
+  it.each([
+    'Do not confuse the controls: a wider aperture admits less light.',
+    'Do not confuse the controls: higher ISO lets in more light.',
+    'While it is not true that a wider aperture admits less light, a wide aperture produces more depth of field.'
+  ])('detects contradictions after an earlier negation (%s)', async assertion => {
+    const approved = complete.replace(marker, assertion + '\n\n' + marker);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', approvedCriteriaChecks: { factualAccuracy: false } }
+    });
+  });
+
+  it.each([
+    'A wider aperture does not admit less light.',
+    'It is not true that a wider aperture admits less light.',
+    'Do not assume that a wider aperture admits less light.'
+  ])('keeps explicit denials scoped to the false aperture claim (%s)', async denial => {
+    const approved = complete.replace(marker, denial + '\n\n' + marker);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'PASSED', approvedCriteriaChecks: { factualAccuracy: true } }
+    });
+  });
+
   it('does not credit mention of a fact when the answer explicitly denies it', async () => {
     const approved = complete.replace(shutterDuration,
       'Shutter speed has nothing to do with exposure duration, the time during which the sensor collects light.');
@@ -754,6 +802,46 @@ describe('isolated Windows long-response authority and quality', () => {
   it.each([answer, complete + '.', complete + ' ', complete + '\nExtra text.'])('reports a missing or altered final marker (%#)', async approved => {
     await expect(execute(complete, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved,
       longResponseEvidence: { criterion: 'ANSWER_FINAL_MARKER', exactFinalMarker: true, approvedExactFinalMarker: false } });
+  });
+
+  it.each([
+    'A faster shutter can be offset by opening the aperture.',
+    'A slower shutter lets in more light. To compensate, use a lower ISO.',
+    'To keep the same brightness, raise ISO and use a shorter exposure.',
+    'Compensate for a smaller aperture by slowing the shutter.',
+    'If you change from f/4 to f/8, use a slower shutter speed to maintain the same exposure.'
+  ])('recognizes linked opposite exposure adjustments (%s)', async example => {
+    const approved = complete.replace(compensation, example + ' Aperture, shutter speed, and ISO each have distinct effects.');
+    await expect(execute(approved, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'PASSED', approvedCriteriaChecks: { exposureCompensation: true } }
+    });
+  });
+
+  it.each([
+    'Aperture, shutter speed, and ISO keep exposure balanced overall, and wider apertures or faster shutters change how much light arrives.',
+    'Aperture, shutter speed, and ISO work together. A wider aperture admits more light. A faster shutter reduces exposure time.',
+    'Aperture, shutter speed, and ISO affect brightness. Keep the same exposure by choosing a wider aperture or a faster shutter.',
+    'Aperture, shutter speed, and ISO affect brightness. It is not true that a wider aperture offsets a faster shutter.',
+    'Aperture, shutter speed, and ISO affect brightness. A wider aperture and a faster shutter do not keep exposure steady.',
+    'Use a faster shutter for sports and a wider aperture for portraits; in each case, preserve exposure with the ISO.',
+    'Aperture, shutter speed, and ISO affect exposure. A faster shutter reduces camera shake. To compensate for a noisy room, use a wider aperture and change locations.'
+  ])('requires a concrete compensating pair (%s)', async example => {
+    const approved = complete.replace(compensation, example);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: ['exposureCompensation'],
+        approvedCriteriaChecks: { exposureCompensation: false } }
+    });
+  });
+
+  it('detects a reversed compensation even beside a correct example', async () => {
+    const approved = complete.replace(compensation, compensation + ' A faster shutter can be offset by lowering ISO.');
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA',
+        approvedCriteriaChecks: { exposureCompensation: true, factualAccuracy: false } }
+    });
   });
 
   it('fails headings, minimum body and factual criteria independently of the marker', () => {

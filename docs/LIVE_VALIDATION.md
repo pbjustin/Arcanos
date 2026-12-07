@@ -758,12 +758,15 @@ checkpoints to detect missing explanations and known factual contradictions.
 The shutter-motion check accepts descriptions of frozen motion, sharp moving
 subjects, and motion blur tied to shutter timing. It also checks adjacent
 exposure-time comparisons of the same moving subject for the correct sharpness
-and blur relationship. Changes in candidate prose can be legitimate before approval.
+and blur relationship. The balancing check requires two concrete adjustments
+linked to the same exposure or brightness goal. Changes in candidate prose can
+be legitimate before approval.
 
 The relay delivers eligible backend-approved content even if the independent
 fixture quality check fails. A backend rejection remains a terminal failed job.
-Exact UTF-8 fingerprints test approved, serialized, retrieved, and persisted
-answer content. The console check accounts for legitimate terminal wrapping
+The isolated long-answer fixture and relay share a 16,384-byte UTF-8 limit.
+An answer above that limit fails before approval for delivery. Exact UTF-8
+fingerprints test approved, serialized, retrieved, and persisted answer content. The console check accounts for legitimate terminal wrapping
 separately. The driver verifies the original job read, token and cost
 reconciliation, exactly one durable turn on success, zero on terminal failure,
 and process and listener closure. An unavailable history read fails validation.
