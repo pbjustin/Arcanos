@@ -13,7 +13,8 @@ function hasDaemonLongSectionBodies(answer: string): boolean {
   const sections = answer.split(/\r?\n(?=[ \t]*## )/u).map(section => section.split(/\r?\n/u));
   return DAEMON_LONG_HEADINGS.every(heading => sections.some(([title, ...body]) =>
     title?.trim() === '## ' + heading
-      && body.some(line => line.trim() !== DAEMON_LONG_MARKER && /[\p{L}\p{N}]/u.test(line))));
+      && body.some(line => line.trim() !== DAEMON_LONG_MARKER && !/^\s*#{1,6}(?:\s|$)/u.test(line)
+        && /[\p{L}\p{N}]/u.test(line))));
 }
 const CANDIDATE_LABEL = /\b(?:GPT[-\s]?4\.1|Sol|Luna|Aspen|Birch|Cedar)\b/giu;
 const SUPPLIED_PROVENANCE = /\b(?:reported|supplied|snapshot|historical|at capture|the request states)\b/iu;
