@@ -54,6 +54,12 @@ const daemon = relay => ['x-arcanos-daemon-token', relay.input.daemonToken];
 const read = (relay, accepted) => [...writing(relay), 'x-arcanos-job-read-token', accepted.jobReadToken];
 const send = (relay, body, headers = writing(relay)) => call(relay, CHAT, { method: 'POST', headers, body });
 
+function waitForDispatch(started, response) {
+  return Promise.race([started, response.then(({ status }) => {
+    assert.fail(`Relay request completed with HTTP ${status} before dispatch started`);
+  })]);
+}
+
 test('real loopback HTTP completes one direct and one same-job asynchronous conversation', async t => {
   const secondAnswer = Promise.withResolvers();
   const source = profiles();
@@ -134,7 +140,7 @@ test('claims in-flight work before dispatch and retains one sanitized terminal e
   } });
   t.after(relay.close);
   const first = send(relay, chat(FIRST));
-  await started.promise;
+  await waitForDispatch(started.promise, first);
   assert.equal((await send(relay, chat(FIRST))).status, 409);
   direct.resolve(FIRST_ANSWER);
   assert.equal((await first).status, 200);
@@ -147,11 +153,17 @@ test('claims in-flight work before dispatch and retains one sanitized terminal e
 });
 
 test('rejects malformed authorization, bounded payloads and unlisted routes before dispatch', async t => {
+  const started = Promise.withResolvers();
   const relay = await startLiveValidationDaemonRelay({ profiles: profiles(), executeCase: () => {
+    started.resolve();
     assert.fail('Denied requests must not dispatch');
   } });
   t.after(relay.close);
-  assert.equal((await send(relay, chat(FIRST), [...writing(relay), ...writing(relay)])).status, 401);
+  const rejected = send(relay, chat(FIRST), [...writing(relay), ...writing(relay)]);
+  await assert.rejects(waitForDispatch(started.promise, rejected), {
+    name: 'AssertionError',
+    message: 'Relay request completed with HTTP 401 before dispatch started'
+  });
   assert.equal((await send(relay, { ...chat(FIRST), metadata: { value: 'x'.repeat(34_000) } })).status, 400);
   assert.equal((await call(relay, '/acceptance', { method: 'POST', headers: writing(relay), body: {} })).status, 404);
   assert.equal((await call(relay, '/api/daemon/commands/ack',
@@ -212,9 +224,9 @@ test('closing aborts and drains an active controller callback', async t => {
     }),
   });
   t.after(relay.close);
-  const first = send(relay, chat(FIRST)).catch(() => undefined);
-  await started.promise;
+  const first = send(relay, chat(FIRST));
+  await waitForDispatch(started.promise, first);
   await relay.close();
   assert.equal(settled, true);
-  assert.equal(await first, undefined);
+  assert.equal(await first.catch(() => undefined), undefined);
 });

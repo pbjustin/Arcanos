@@ -24,8 +24,13 @@ _TOKEN = re.compile(r"[!-~]{32,4096}", re.ASCII)
 _FIELDS = {"origin", "writingToken", "daemonToken", "controlPlaneToken", "prompts"}
 _DIRECT_TIMEOUT_SECONDS = 150
 _ASYNC_TIMEOUT_SECONDS = 315
+_HISTORY_OBSERVATION_SECONDS = 2
 _LONG_MARKER = "ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED"
 _TERMINAL_JOB_FAILURE = "The original conversation job failed."
+
+
+class HistoryObservationUnavailable(TimeoutError):
+    """The driver could not establish the durable history state."""
 
 
 def _unique_fields(pairs) -> dict:
@@ -80,28 +85,51 @@ def _enter(console: ConsoleProcess, text: str) -> None:
     console.send("\r")
 
 
-def _direct_turns(memory_file: Path) -> list[dict]:
+def _direct_turns(memory_file: Path) -> list[dict] | None:
     try:
-        return json.loads(memory_file.read_text(encoding="utf-8"))["conversations"]
-    except (FileNotFoundError, json.JSONDecodeError):
-        # The daemon may be writing the existing JSON memory file.
+        memory = json.loads(memory_file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return []
+    except (OSError, ValueError, RecursionError):
+        # A concurrent write can leave the fixture temporarily unreadable.
+        return None
+    turns = memory.get("conversations") if isinstance(memory, dict) else None
+    return turns if isinstance(turns, list) and all(isinstance(turn, dict) for turn in turns) else None
 
 
-def _recovered_turns(history_file: Path) -> list[tuple]:
-    if not history_file.is_file():
-        return []
+def _recovered_turns(history_file: Path) -> list[tuple] | None:
     try:
+        history_file.stat()
         uri = history_file.as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
+        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
             table = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_deliveries'"
             ).fetchone()
             return db.execute(
-                "SELECT user_text, answer_text, displayed FROM conversation_deliveries"
+                "SELECT delivery_id, user_text, answer_text, displayed, tokens, cost FROM conversation_deliveries"
             ).fetchall() if table else []
-    except sqlite3.OperationalError:
+    except FileNotFoundError:
         return []
+    except (OSError, sqlite3.DatabaseError):
+        return None
+
+
+def _displayed_turns(history_file: Path) -> list[tuple] | None:
+    rows = _recovered_turns(history_file)
+    return rows if rows and any(row[3] for row in rows) else None
+
+
+def _observe_history(read, history_file: Path):
+    """Wait for a readable count, including a confirmed empty history."""
+    deadline = time.monotonic() + _HISTORY_OBSERVATION_SECONDS
+    while True:
+        rows = read(history_file)
+        if rows is not None:
+            return rows
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise HistoryObservationUnavailable
+        time.sleep(min(0.1, remaining))
 
 
 def _tail_displayed(console: ConsoleProcess, text: str) -> bool:
@@ -152,26 +180,18 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
         _enter(first, prompt)
         _wait_for(first, pending.is_file, 30)
         receipt["protectedPendingObserved"] = True
-        if first.returncode is not None or _recovered_turns(database) or _direct_turns(memory):
+        if (first.returncode is not None or _observe_history(_recovered_turns, database)
+                or _observe_history(_direct_turns, memory)):
             return
     receipt["failureCode"] = "RESTART_PENDING_STATE_MISSING"
-    if not pending.is_file() or _recovered_turns(database) or _TERMINAL_JOB_FAILURE in first.transcript:
+    if (not pending.is_file() or _observe_history(_recovered_turns, database)
+            or _TERMINAL_JOB_FAILURE in first.transcript):
         return
-
-    def displayed_deliveries() -> list[tuple]:
-        if not database.is_file():
-            return []
-        try:
-            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.25)) as db:
-                rows = db.execute("SELECT delivery_id, user_text, answer_text, displayed, tokens, cost FROM conversation_deliveries").fetchall()
-                return rows if any(row[3] for row in rows) else []
-        except sqlite3.OperationalError:
-            return []
 
     receipt["failureCode"] = "RESTART_DELIVERY_FAILED"
     with new_console() as replacement:
         def terminal_observation():
-            rows = displayed_deliveries()
+            rows = _displayed_turns(database)
             if rows:
                 return False, rows
             if _TERMINAL_JOB_FAILURE in replacement.transcript:
@@ -181,17 +201,18 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
         failed, rows = _wait_for(replacement, terminal_observation, _ASYNC_TIMEOUT_SECONDS)
         receipt["restartObserved"] = True
         receipt["terminalFailureDisplayed"] = failed
-        receipt["directTurns"] = len(_direct_turns(memory))
-        if not failed and not _verify_restart_delivery(replacement, rows, prompt, receipt):
-            return
+        if not failed:
+            receipt["directTurns"] = len(_observe_history(_direct_turns, memory))
+            if not _verify_restart_delivery(replacement, rows, prompt, receipt):
+                return
         receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
         _enter(replacement, "/resume")
         _wait_for(replacement, lambda: "Pending conversations: none." in replacement.transcript, 8)
         receipt["pendingCleared"] = True
         if failed:
             receipt["failureCode"] = "RESTART_FAILED_JOB_PERSISTED_ANSWER"
-            receipt["recoveredTurns"] = len(_recovered_turns(database))
-            receipt["directTurns"] = len(_direct_turns(memory))
+            receipt["recoveredTurns"] = len(_observe_history(_recovered_turns, database))
+            receipt["directTurns"] = len(_observe_history(_direct_turns, memory))
             if receipt["recoveredTurns"] != 0 or receipt["directTurns"] != 0:
                 return
         receipt["failureCode"] = "CONSOLE_EXIT_FAILED"
@@ -220,12 +241,13 @@ def _verify_restart_delivery(console: ConsoleProcess, rows: list[tuple], prompt:
     receipt["finalMarkerVerified"] = answer.rstrip().splitlines()[-1] == _LONG_MARKER
     if not receipt["finalMarkerVerified"] or receipt["answerBytes"] < 2_000 or receipt["sectionCount"] < 5:
         return False
-    normalized = "".join(answer.split())
+    # ConPTY can wrap inside a word. Ignore that layout only for the display check.
+    display_text = "".join(answer.split())
     receipt["failureCode"] = "RESTART_FULL_TERMINAL_TEXT_MISSING"
-    _wait_for(console, lambda: normalized in "".join(console.transcript.split()), 10)
+    _wait_for(console, lambda: display_text in "".join(console.transcript.split()), 10)
     receipt["fullAnswerDisplayed"] = True
     receipt["asyncDisplayed"] = True
-    receipt["answerFingerprint"] = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    receipt["answerFingerprint"] = hashlib.sha256(answer.encode("utf-8")).hexdigest()
     receipt["deliveryFingerprint"] = delivery
     return True
 
@@ -291,7 +313,7 @@ def _run_two_turns(settings, receipt, root, env, network_log, memory_file, histo
         receipt["failureCode"] = "DIRECT_DELIVERY_FAILED"
         _enter(console, direct_prompt)
         _wait_for(console, lambda: input_count() >= 2, _DIRECT_TIMEOUT_SECONDS + 2)
-        direct = _direct_turns(memory_file)
+        direct = _observe_history(_direct_turns, memory_file)
         receipt["directTurns"] = len(direct)
         if len(direct) != 1 or direct[0]["user"] != direct_prompt or not direct[0]["ai"]:
             return
@@ -304,16 +326,14 @@ def _run_two_turns(settings, receipt, root, env, network_log, memory_file, histo
         _wait_for(console, pending_file.is_file, 30)
         receipt["protectedPendingObserved"] = True
 
-        def recovered_answer():
-            rows = _recovered_turns(history_file)
-            return rows if any(row[2] for row in rows) else None
-
-        recovered = _wait_for(console, recovered_answer, async_deadline - time.monotonic())
+        recovered = _wait_for(console, lambda: _displayed_turns(history_file), async_deadline - time.monotonic())
         receipt["recoveredTurns"] = len(recovered)
-        if (len(recovered) != 1 or recovered[0][0] != async_prompt or not recovered[0][1]
-                or recovered[0][2] != 1 or len(_direct_turns(memory_file)) != 1):
+        if len(recovered) != 1 or len(_observe_history(_direct_turns, memory_file)) != 1:
             return
-        _wait_for(console, lambda: _tail_displayed(console, recovered[0][1]), 8)
+        _, question, answer, displayed, _, _ = recovered[0]
+        if question != async_prompt or not answer or displayed != 1:
+            return
+        _wait_for(console, lambda: _tail_displayed(console, answer), 8)
         receipt["asyncDisplayed"] = True
 
         receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
@@ -352,11 +372,13 @@ def main() -> int:
     else:
         try:
             settings = read_driver_input(sys.stdin.buffer)
-        except (ValueError, OSError):
+        except (ValueError, OSError, RecursionError):
             receipt["failureCode"] = "DRIVER_INPUT_INVALID"
         else:
             try:
                 run_driver(settings, receipt)
+            except HistoryObservationUnavailable:
+                receipt["failureCode"] = "HISTORY_OBSERVATION_UNAVAILABLE"
             except Exception:
                 # Raw exception text can contain a prompt, answer or credential.
                 pass

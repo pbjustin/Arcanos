@@ -1,9 +1,13 @@
 """Fail-closed input and receipt checks for the Windows validation driver."""
 
+from contextlib import closing
+import hashlib
 import io
 import json
 from pathlib import Path
+import sqlite3
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,6 +33,24 @@ def launch_record():
 
 def _encoded(value: dict) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode("utf-8") + b"\n"
+
+
+def test_restart_fingerprint_preserves_word_boundaries_despite_console_wrapping(driver):
+    prompt = "Explain exposure."
+    body = "The lens can not collect more light. " * 13
+    answer = "\n\n".join(f"## Section {number}\n\n{body.strip()}" for number in range(1, 6))
+    answer += "\n\n" + driver._LONG_MARKER
+    fingerprints = []
+    for durable_answer in (answer, answer.replace("can not", "cannot", 1)):
+        console = SimpleNamespace(returncode=None, transcript=durable_answer.replace("lens", "le\r\nns", 1))
+        receipt = driver._fresh_receipt()
+        rows = [("delivery-fixture", prompt, durable_answer, 1, 100, 0.001)]
+        assert driver._verify_restart_delivery(console, rows, prompt, receipt)
+        assert receipt["fullAnswerDisplayed"] is True
+        fingerprints.append(receipt["answerFingerprint"])
+
+    assert fingerprints[0] != fingerprints[1]
+    assert fingerprints[0] == hashlib.sha256(answer.encode("utf-8")).hexdigest()
 
 
 def test_driver_accepts_one_bounded_local_record(driver, launch_record):
@@ -64,6 +86,90 @@ def test_driver_rejects_unscoped_inputs(driver, launch_record, key, value):
 def test_driver_rejects_open_or_ambiguous_frames(driver, launch_record, mutation):
     with pytest.raises(ValueError):
         driver.read_driver_input(io.BytesIO(mutation(_encoded(launch_record))))
+
+
+def test_history_observation_retries_partial_json(driver, tmp_path, monkeypatch):
+    memory = tmp_path / "memory.json"
+    memory.write_text('{"conversations":', encoding="utf-8")
+    turns = [{"user": "Fixture question", "ai": "Fixture answer"}]
+    monkeypatch.setattr(driver, "time", SimpleNamespace(
+        monotonic=lambda: 0,
+        sleep=lambda _: memory.write_text(json.dumps({"conversations": turns}), encoding="utf-8"),
+    ))
+
+    assert driver._observe_history(driver._direct_turns, memory) == turns
+
+
+def test_history_observation_retries_locked_sqlite(driver, tmp_path, monkeypatch):
+    history = tmp_path / "history.db"
+    turn = ("fixture-id", "Fixture question", "Fixture answer", 1, 27, 0.0)
+    with closing(sqlite3.connect(history, isolation_level=None)) as writer:
+        writer.execute(
+            "CREATE TABLE conversation_deliveries "
+            "(delivery_id, user_text, answer_text, displayed, tokens, cost)"
+        )
+        writer.execute("INSERT INTO conversation_deliveries VALUES (?,?,?,?,?,?)", turn)
+        writer.execute("BEGIN EXCLUSIVE")
+        monkeypatch.setattr(driver, "time", SimpleNamespace(
+            monotonic=lambda: 0,
+            sleep=lambda _: writer.execute("COMMIT"),
+        ))
+
+        assert driver._observe_history(driver._recovered_turns, history) == [turn]
+
+
+@pytest.mark.parametrize("history_type", ["json", "sqlite"])
+def test_history_observation_fails_closed_when_file_stays_unreadable(driver, tmp_path, monkeypatch, history_type):
+    history = tmp_path / "history"
+    history.write_bytes(b'{"conversations":')
+    read = driver._direct_turns if history_type == "json" else driver._recovered_turns
+    now = 0.0
+    waits = []
+
+    def advance(seconds):
+        nonlocal now
+        waits.append(seconds)
+        now += seconds
+
+    monkeypatch.setattr(driver, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance))
+    with pytest.raises(driver.HistoryObservationUnavailable):
+        driver._observe_history(read, history)
+    assert len(waits) > 1
+    assert now == driver._HISTORY_OBSERVATION_SECONDS
+
+
+def test_history_observation_accepts_readable_empty_history(driver, tmp_path):
+    memory = tmp_path / "memory.json"
+    history = tmp_path / "history.db"
+    assert driver._observe_history(driver._direct_turns, memory) == []
+    assert driver._observe_history(driver._recovered_turns, history) == []
+    memory.write_text('{"conversations":[]}', encoding="utf-8")
+    with closing(sqlite3.connect(history)) as db:
+        db.execute(
+            "CREATE TABLE conversation_deliveries "
+            "(delivery_id, user_text, answer_text, displayed, tokens, cost)"
+        )
+    assert driver._observe_history(driver._direct_turns, memory) == []
+    assert driver._observe_history(driver._recovered_turns, history) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Driver admission requires native Windows")
+def test_driver_reports_one_redacted_receipt_for_excessive_json_nesting(driver, launch_record, monkeypatch, capsys):
+    prompt = json.dumps(launch_record["prompts"][0]).encode("utf-8")
+    record = _encoded(launch_record).replace(prompt, b"[" * 2000 + prompt + b"]" * 2000, 1)
+    assert len(record) <= driver._MAX_INPUT_BYTES
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(record), encoding="utf-8"))
+    monkeypatch.setattr(driver, "run_driver", lambda *_: pytest.fail("Invalid input reached the driver"))
+
+    assert driver.main() == 1
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert output.out.count("\n") == 1
+    receipt = json.loads(output.out)
+    assert receipt["passed"] is False
+    assert receipt["failureCode"] == "DRIVER_INPUT_INVALID"
+    assert launch_record["writingToken"] not in output.out
+    assert launch_record["prompts"][0] not in output.out
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Driver admission requires native Windows")

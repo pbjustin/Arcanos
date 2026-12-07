@@ -179,7 +179,7 @@ async function run() {
       const projected = projectLiveValidationCoreCase(result.value, { entry, target, usageBefore: before,
         usageAfter: usage, rawUsage, secrets: [apiKey, testToken] });
       stage = projected.providerStages[0];
-      answerFingerprint = sha256(projected.privateAnswer.replace(/[\p{White_Space}\x1c-\x1f]/gu, ''));
+      answerFingerprint = sha256(projected.privateAnswer);
       return { answer: projected.privateAnswer, tokens: stage.inputTokens + stage.outputTokens,
         costMicroUsd: stage.estimatedCostMicroUsd, model: stage.actualModel };
     } });
