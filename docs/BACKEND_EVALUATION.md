@@ -40,6 +40,15 @@ response observed in a specific execution supplies separate evidence.
 [Model lane and behavioral profile policy](CONFIGURATION.md#trinity-and-clear-model-lanes)
 [Profile source](../src/services/openai/behavioralProfile.ts)
 
+Compare substantive criteria against the approved answer for the surface. Use
+raw Authority and enforcement checkpoints to locate a change in a required fact,
+qualification, or constraint. The existing quality criteria apply to Core,
+Gaming, Tutor, and Booker. Shared final response integrity checks compare the
+approved result with what the client receives and persists. Shared reliability
+and error recovery checks can pass on a terminal failure while successful
+answer delivery remains unobserved. These observations can use existing
+assertions and reports. [Authoritative approved answers](ARCHITECTURE.md#authoritative-approved-answers)
+
 ## Rubrics, ratings, and acceptance
 
 Each quality domain uses the same global rubric and its own domain rubric.

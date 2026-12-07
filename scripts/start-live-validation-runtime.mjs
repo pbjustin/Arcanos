@@ -12,7 +12,8 @@ import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveVa
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel,
   liveValidationCoreCaseIds, liveValidationCorePrNumber, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure,
-  projectLiveValidationCoreObservation, projectLiveValidationDaemonLongResponseEvidence, LIVE_VALIDATION_CORE_FAILURE_CODES,
+  projectLiveValidationCoreObservation, projectLiveValidationDaemonLongResponseEvidence, matchesLiveValidationDaemonApprovedAnswer,
+  LIVE_VALIDATION_CORE_FAILURE_CODES,
   LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationDaemonProfile,
   isLiveValidationSolAuthorityProfile } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
@@ -207,20 +208,24 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
       const after = admitted.provider.snapshot();
       const delta = Object.fromEntries(['providerCalls', 'generationCalls', 'auditCalls'].map(key => [key, after.usage[key] - before.usage[key]]));
       if (coreTarget) {
+        const localLong = target.profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
         const observation = projectLiveValidationCoreObservation(moduleResult.observation, profile, target);
         const providerWorkflowPassed = !failed && !after.closed && after.counts.pendingRequests === 0
           && delta.auditCalls === 0 && delta.providerCalls === profile.expected.requiredModelStages.length
-          && delta.generationCalls === delta.providerCalls;
+          && delta.generationCalls === delta.providerCalls
+          && (!localLong || after.stages.length === 1 && after.stages[0].outcome === 'completed');
         const verifiedExecution = observation?.answerMode === profile.input.answerMode
           && observation.checks.authorityModel && observation.checks.requiredModelStages;
         const criteriaPassed = observation?.checks[profile.expected.criteria];
         const profilePassed = Boolean(providerWorkflowPassed && verifiedExecution && criteriaPassed && moduleResult.accepted === true);
+        const approvedAnswerAvailable = Boolean(localLong && providerWorkflowPassed && verifiedExecution && moduleResult.accepted === true);
         const failureCode = profilePassed ? null : !providerWorkflowPassed ? 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED'
-          : observation && LIVE_VALIDATION_CORE_FAILURE_CODES.includes(moduleResult.failureCode) ? moduleResult.failureCode
+          : approvedAnswerAvailable && criteriaPassed === false ? 'CORE_VALIDATION_CRITERIA_FAILED'
+            : observation && LIVE_VALIDATION_CORE_FAILURE_CODES.includes(moduleResult.failureCode) ? moduleResult.failureCode
             : 'CORE_VALIDATION_OBSERVATION_INVALID';
         const completedSemanticRejection = providerWorkflowPassed && verifiedExecution && observation.criteriaChecks
           && criteriaPassed === false && moduleResult.accepted === false && failureCode === 'CORE_VALIDATION_CRITERIA_FAILED';
-        if (!profilePassed && !completedSemanticRejection) admitted.provider.close();
+        if (!profilePassed && !completedSemanticRejection && !approvedAnswerAvailable) admitted.provider.close();
         const pairCompleted = diagnostic && (profilePassed || completedSemanticRejection);
         const diagnosticEvidence = pairCompleted && diagnosticWireStages
           ? projectLiveValidationCoreDiagnostic(moduleResult.diagnosticEvidence, profile, observation, diagnosticWireStages,
@@ -237,22 +242,29 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID');
         }
-        const localLong = target.profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
         const longResponseEvidence = localLong && moduleResult.longResponseEvidence !== undefined
           ? projectLiveValidationDaemonLongResponseEvidence(moduleResult.longResponseEvidence) : null;
-        if (moduleResult.longResponseEvidence !== undefined
-          && (!longResponseEvidence || (longResponseEvidence.criterion === 'PASSED') !== (moduleResult.accepted === true))) {
+        if ((moduleResult.longResponseEvidence !== undefined && !longResponseEvidence)
+          || (localLong && moduleResult.accepted === true && (!observation?.criteriaChecks || !longResponseEvidence?.approvedCriteriaChecks
+            || (longResponseEvidence.criterion === 'PASSED') !== criteriaPassed
+            || validationHash(longResponseEvidence.approvedCriteriaChecks) !== validationHash(observation.criteriaChecks)))
+          || (localLong && moduleResult.accepted !== true && longResponseEvidence?.stage === 'case-criteria')) {
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_DAEMON_LONG_EVIDENCE_INVALID');
         }
+        if (approvedAnswerAvailable && !matchesLiveValidationDaemonApprovedAnswer(longResponseEvidence, moduleResult.privateAnswer)) {
+          admitted.provider.close();
+          requireValidation(false, 'LIVE_VALIDATION_APPROVED_ANSWER_INTEGRITY_FAILED');
+        }
         const coreValue = { identity, caseId: profile.id, profilePassed, providerDelta: delta, failureCode, providerWorkflowPassed,
           observation, durableWrites: 0, playerPersistence: 0, productionChanged: false,
+          ...(localLong ? { approvedAnswerAvailable } : {}),
           ...(longResponseEvidence ? { longResponseEvidence } : {}),
           ...(diagnosticEvidence ? { diagnosticEvidence } : {}), ...(failureEvidence ? { failureEvidence } : {}),
-          ...(!diagnostic && profilePassed && typeof moduleResult.privateAnswer === 'string'
+          ...(!diagnostic && (localLong ? approvedAnswerAvailable : profilePassed) && typeof moduleResult.privateAnswer === 'string'
             ? { privateAnswer: moduleResult.privateAnswer } : {}) };
         const serialized = JSON.stringify(coreValue);
-        const containsPrivateDiagnostics = diagnostic || captureCoreFailures;
+        const containsPrivateDiagnostics = diagnostic || captureCoreFailures || localLong;
         const checkedEvidence = containsPrivateDiagnostics ? serialized.toLowerCase() : serialized;
         const checkedTestToken = containsPrivateDiagnostics ? testToken.toLowerCase() : testToken;
         const checkedApiKey = containsPrivateDiagnostics ? apiKey?.toLowerCase() : apiKey;

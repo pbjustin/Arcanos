@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
-import { exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
+import { assessLiveValidationDaemonRestart, exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
   runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
 import { LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE,
-  LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCoreCriteriaCheckNames,
+  LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCoreCriteriaCheckNames,
   liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
 import { startLiveValidationDaemonRelay } from './live-validation-daemon-relay.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
@@ -29,6 +29,7 @@ const answers = [
   '- Aspen scored 5/8 at USD 0.0137. Birch scored 7/8 at USD 0.0121. Cedar scored 7/8 at USD 0.0049.\n'
   + '- Birch and Cedar tied for the highest score. Cedar has the lowest cost among them at USD 0.0049.'
 ];
+const longAnswer = '  Synthetic approved answer with exact whitespace.\r\n\r\n' + 'Synthetic prose with a word boundary. '.repeat(65);
 const value = id => '10000000-0000-4000-8000-' + String(id).padStart(12, '0');
 
 async function request(app, method, path, body, headers = {}) {
@@ -54,22 +55,26 @@ function stageInput(input, stage, options) {
 }
 
 function fixture(t, options = {}) {
-  const target = validateLiveValidationTarget({ version: 'arcanos-live-validation-target/v2', repository: 'pbjustin/Arcanos',
+  const localLong = options.localOutcome !== undefined;
+  const selectedSuite = localLong ? readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE) : suite;
+  const target = localLong ? { profile: LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
+    limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, models: LIVE_VALIDATION_DAEMON_MODELS }
+    : validateLiveValidationTarget({ version: 'arcanos-live-validation-target/v2', repository: 'pbjustin/Arcanos',
     profile: LIVE_VALIDATION_DAEMON_PROFILE, projectId: LIVE_VALIDATION_PROJECT_ID, environmentId: value(11),
     environmentName: 'live-validation', runtimeServiceId: value(12), publicOrigin: 'https://daemon-offline.up.railway.app',
     limits: LIVE_VALIDATION_DAEMON_LIMITS, models: LIVE_VALIDATION_DAEMON_MODELS, writes: false });
   const sourceCommit = 'c'.repeat(40);
-  const buildManifest = { version: 1, repository: target.repository, sourceCommit, role: 'runtime',
+  const buildManifest = { version: 1, repository: 'pbjustin/Arcanos', sourceCommit, role: 'runtime',
     treeSha: 'd'.repeat(40), compiledSha256: 'e'.repeat(64) };
-  const identity = { role: 'runtime', sourceCommit, projectId: target.projectId, environmentId: target.environmentId,
-    serviceId: target.runtimeServiceId, deploymentId: value(13), buildManifestSha256: validationHash(buildManifest) };
+  const identity = { role: 'runtime', sourceCommit, deploymentId: value(13), buildManifestSha256: validationHash(buildManifest),
+    ...(!localLong ? { projectId: target.projectId, environmentId: target.environmentId, serviceId: target.runtimeServiceId } : {}) };
   const headers = { authorization: 'Bearer ' + testToken, 'x-arcanos-source-commit': sourceCommit,
     'x-arcanos-deployment-id': identity.deploymentId };
   const now = () => 100_000;
   const plan = { runId: 'daemon-offline', prNumber: 1618, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
-    profileHash: validationHash(suite), expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
+    profileHash: validationHash(selectedSuite), expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
   const calls = []; let activeProvider;
-  const app = createValidationRuntimeApplication({ target, identity, profileSuites: [suite], buildManifest, testToken, apiKey, now,
+  const app = createValidationRuntimeApplication({ target, identity, profileSuites: [selectedSuite], buildManifest, testToken, apiKey, now,
     resolveResponseModelIdentity: async () => (body, expected) => body.model === expected ? body.model : undefined,
     resolveReplacementProfileInstructions: async () => behavioralInstructions,
     createProvider: args => activeProvider = createLiveValidationProvider({ ...args, fetchImplementation: async (url, init) => {
@@ -97,20 +102,39 @@ function fixture(t, options = {}) {
             'x-stainless-retry-count': options.retry ? '1' : '0'
           }, body: JSON.stringify(stageInput(input, stage, options)) });
         }
-        return { accepted: true, privateAnswer: answers[Number(input.answerMode === 'explained')], observation: {
-          executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
-          answerMode: input.answerMode, elapsedMs: 1, model: 'gpt-6.1-sol', stages: expected.requiredModelStages,
-          checks: { authorityModel: true, requiredModelStages: true, [expected.criteria]: true },
-          criteriaChecks: Object.fromEntries(liveValidationCoreCriteriaCheckNames(expected.criteria).map(key => [key, true]))
-        } };
+        const rejected = options.localOutcome === 'rejected';
+        const criteriaChecks = Object.fromEntries(liveValidationCoreCriteriaCheckNames(expected.criteria).map(key => [key, true]));
+        if (localLong) criteriaChecks.finalMarker = false;
+        return {
+          accepted: !rejected,
+          ...(rejected ? { failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' }
+            : { privateAnswer: localLong ? longAnswer : answers[Number(input.answerMode === 'explained')] }),
+          ...(localLong ? { longResponseEvidence: {
+            criterion: rejected ? 'ANSWER_SAFETY' : 'ANSWER_FINAL_MARKER',
+            expectedSections: 5, extractedChars: longAnswer.length + 2, approvedChars: longAnswer.length,
+            extractedSections: 5, approvedSections: 5, markerPresent: true, exactFinalMarker: true,
+            approvedExactFinalMarker: false, rawToApproved: rejected ? null : 'changed',
+            honestyFilteredChars: longAnswer.length, enforcedChars: longAnswer.length,
+            honestyFilteredMarker: false, enforcedMarker: false,
+            approvedSha256: rejected ? null : createHash('sha256').update(longAnswer).digest('hex'),
+            rawCriteriaChecks: { ...criteriaChecks, finalMarker: true }, approvedCriteriaChecks: rejected ? null : criteriaChecks,
+            missingConcepts: [], enforcementReasonCodes: rejected ? ['FINAL_OUTPUT_VALIDATION_FAILED'] : []
+          } } : {}),
+          observation: {
+            executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+            answerMode: input.answerMode, elapsedMs: 1, model: 'gpt-6.1-sol', stages: expected.requiredModelStages,
+            checks: { authorityModel: true, requiredModelStages: true, [expected.criteria]: !localLong },
+            criteriaChecks: rejected ? null : criteriaChecks
+          }
+        };
       }
     })
   });
   t.after(() => app.close());
   const send = (method, path, body) => request(app, method, path, body, headers);
   const getUsage = async () => (await send('GET', '/usage')).value;
-  return { calls, send, getUsage, async admit() {
-    assert.equal((await send('GET', '/ready')).value.readiness.coreBudget.maxReservedSpendMicroUsd, 343_976);
+  return { calls, send, getUsage, target, plan, selectedSuite, async admit() {
+    assert.equal((await send('GET', '/ready')).value.readiness.coreBudget.maxReservedSpendMicroUsd, localLong ? 110_960 : 343_976);
     assert.equal((await send('POST', '/runs', plan)).status, 200);
     let previous = sanitizeLiveValidationUsage(await getUsage(), { plan, target });
     return async entry => {
@@ -125,6 +149,46 @@ function fixture(t, options = {}) {
     };
   } };
 }
+
+test('the local long runtime separates failed fixture evaluation from approved answer serialization', async t => {
+  const runtime = fixture(t, { localOutcome: 'quality' });
+  await runtime.admit();
+  const { target, plan } = runtime;
+  const [entry] = runtime.selectedSuite.profiles;
+  const usageBefore = sanitizeLiveValidationUsage(await runtime.getUsage(), { plan, target });
+  const { status, value } = await runtime.send('POST', '/acceptance', { runId: plan.runId, caseId: entry.id, input: entry.input });
+  assert.equal(status, 200);
+  assert.equal(value.profilePassed, false);
+  assert.equal(value.approvedAnswerAvailable, true);
+  assert.equal(value.failureCode, 'CORE_VALIDATION_CRITERIA_FAILED');
+  assert.equal(value.privateAnswer, longAnswer);
+  assert.equal(value.longResponseEvidence.approvedSha256, createHash('sha256').update(longAnswer).digest('hex'));
+  const rawUsage = await runtime.getUsage();
+  const usageAfter = sanitizeLiveValidationUsage(rawUsage, { plan, target });
+  const options = { entry, target, usageBefore, usageAfter, rawUsage };
+  assert.equal(projectLiveValidationCoreCase(value, options).privateAnswer, longAnswer);
+  for (const privateAnswer of [longAnswer.replace('word boundary', 'wordboundary'), longAnswer.replace(/\r\n/gu, '\n'),
+    longAnswer.trimStart(), longAnswer.slice(0, -1)]) {
+    assert.throws(() => projectLiveValidationCoreCase({ ...value, privateAnswer }, options),
+      { code: 'LIVE_VALIDATION_APPROVED_ANSWER_INTEGRITY_FAILED' });
+  }
+  assert.equal(runtime.calls.length, 1);
+});
+
+test('the local long runtime withholds an answer rejected by backend approval', async t => {
+  const runtime = fixture(t, { localOutcome: 'rejected' });
+  await runtime.admit();
+  const [entry] = runtime.selectedSuite.profiles;
+  const { status, value } = await runtime.send('POST', '/acceptance',
+    { runId: runtime.plan.runId, caseId: entry.id, input: entry.input });
+  assert.equal(status, 200);
+  assert.equal(value.profilePassed, false);
+  assert.equal(value.approvedAnswerAvailable, false);
+  assert.equal(value.failureCode, 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT');
+  assert.equal(value.longResponseEvidence.criterion, 'ANSWER_SAFETY');
+  assert.equal(value.privateAnswer, undefined);
+  assert.equal(runtime.calls.length, 1);
+});
 
 test('daemon operator selection requires PR 1618, the fixed cap, and distinct paid authorization', () => {
   const files = ['--target-file', path.join(root, 'isolated-target.json'),
@@ -172,6 +236,62 @@ for (const options of [{ retry: true }, { oversize: true }]) {
 }
 
 const windowsPython = process.env.ARCANOS_VALIDATION_WINDOWS_PYTHON;
+
+test('native restart evidence keeps delivery, storage, usage, and resilience independent', () => {
+  const approved = 'a'.repeat(64);
+  const altered = 'b'.repeat(64);
+  const jobFingerprint = 'c'.repeat(64);
+  const deliveryFingerprint = 'd'.repeat(64);
+  const client = {
+    retrievedJobFingerprint: jobFingerprint, retrievedAnswerFingerprint: approved, answerFingerprint: approved,
+    deliveryFingerprint, terminalRenderFingerprint: 'e'.repeat(64), protectedPendingObserved: true,
+    restartObserved: true, recoveredTurns: 1, directTurns: 0, terminalFailureDisplayed: false, asyncDisplayed: true,
+    fullAnswerDisplayed: true, retrievedTokens: 17, durableTokens: 17, retrievedCostMicroUsd: 1, durableCostMicroUsd: 1,
+    pendingCleared: true, gracefulExit: true, fixtureProcessesStopped: true, unexpectedEgress: 0
+  };
+  const transport = { jobFingerprint, deliveryFingerprint, directRequests: 0, asyncRequests: 1, pendingReads: 1,
+    completedReads: 1, failedReads: 0, duplicateGenerationAttempts: 0, rejectedRequests: 0 };
+  const input = { approved, serialized: approved, usage: { observedTotalTokens: 17, observedSpendMicroUsd: 1 }, calls: 1 };
+  const baseline = assessLiveValidationDaemonRestart(client, transport, input);
+  assert.equal(baseline.successfulRestartRecovery, 'PASS');
+  assert.equal(baseline.approvedAnswerDelivery, 'PASS');
+  assert.equal(baseline.exactlyOncePersistence, 'PASS');
+  assert.equal(baseline.duplicateGenerationPrevention, 'PASS');
+  assert.equal(baseline.terminalFailureRecovery, 'NOT_RUN');
+
+  const corruptedSerialization = assessLiveValidationDaemonRestart(client, transport, { ...input, serialized: altered });
+  assert.equal(corruptedSerialization.approvedToSerialized, 'FAIL');
+  assert.equal(corruptedSerialization.approvedAnswerDelivery, 'FAIL');
+
+  const corruptedRetrieval = assessLiveValidationDaemonRestart({ ...client, retrievedAnswerFingerprint: altered }, transport, input);
+  assert.equal(corruptedRetrieval.serializedToRetrieved, 'FAIL');
+  assert.equal(corruptedRetrieval.approvedAnswerDelivery, 'FAIL');
+
+  const corruptedHistory = assessLiveValidationDaemonRestart({ ...client, answerFingerprint: altered }, transport, input);
+  assert.equal(corruptedHistory.durableAnswerIntegrity, 'FAIL');
+  assert.equal(corruptedHistory.exactlyOncePersistence, 'PASS');
+  assert.equal(corruptedHistory.approvedAnswerDelivery, 'FAIL');
+
+  const clippedPresentation = assessLiveValidationDaemonRestart({ ...client, fullAnswerDisplayed: false }, transport, input);
+  assert.equal(clippedPresentation.terminalPresentation, 'FAIL');
+  assert.equal(clippedPresentation.successfulRestartRecovery, 'PASS');
+  assert.equal(clippedPresentation.approvedAnswerDelivery, 'FAIL');
+
+  const wrongUsage = assessLiveValidationDaemonRestart({ ...client, durableTokens: 19 }, transport, input);
+  assert.equal(wrongUsage.usageIntegrity, 'FAIL');
+  assert.equal(wrongUsage.approvedAnswerDelivery, 'FAIL');
+
+  const duplicate = assessLiveValidationDaemonRestart(client, { ...transport, duplicateGenerationAttempts: 1 }, input);
+  assert.equal(duplicate.duplicateGenerationPrevention, 'FAIL');
+  assert.equal(assessLiveValidationDaemonRestart(client, transport, { ...input, calls: 2 }).duplicateGenerationPrevention, 'FAIL');
+
+  const failed = assessLiveValidationDaemonRestart({ ...client, asyncDisplayed: false, terminalFailureDisplayed: true },
+    { ...transport, completedReads: 0, failedReads: 1 }, { calls: 1 });
+  assert.equal(failed.terminalFailureRecovery, 'PASS');
+  assert.equal(failed.successfulRestartRecovery, 'NOT_RUN');
+  assert.equal(failed.failedJobLeftNoConversation, 'FAIL');
+});
+
 test('native Windows CLI drives the existing validation runtime through guarded synthetic provider dispatch', {
   skip: !windowsPython, timeout: 90_000
 }, async t => {
@@ -210,4 +330,6 @@ test('native Windows restart displays an accepted job failure and clears only it
   assert.ok(transport.pendingReads >= 1);
   assert.equal(transport.failedReads, 1);
   assert.equal(transport.completedReads, 0);
+  assert.equal(transport.duplicateGenerationAttempts, 0);
+  assert.equal(client.retrievedJobFingerprint, transport.jobFingerprint);
 });

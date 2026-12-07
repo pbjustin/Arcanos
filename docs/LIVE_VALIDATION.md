@@ -736,75 +736,120 @@ existing deployment identity, paid authorization, and teardown gates.
 ### Local Windows restart and long delivery
 
 The local-only `daemon-windows-resilience` profile sends one reviewed
-technical prompt through the existing Core adapter. The loopback relay
-returns HTTP 202, and the native driver terminates the first console after
-observing the protected pending record. It launches the same isolated profile
-again, waits for the original job and compares the durable answer with the
-rendered terminal text. The answer must include all five sections and end in
-`ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED`. Publication uses counts and hashes
-without the job token or answer. The fixture requires the authority to emit
-the final marker as a standalone last line. Core recognizes only this fixed
-literal in the isolated fixture and applies its normal output policies to the
-prose. The adapter requires the marker in the approved answer and forwards the
-whole answer without reattaching text from the provider. It checks the required
-section prose after Core's formatting normalization, retaining word boundaries.
-An exact UTF-8 fingerprint binds the approved answer to durable storage, and
-the native console comparison accounts for wrapping separately. The Windows
-driver and relay verify process exit and listener closure. Railway target
-selection rejects this profile.
+photography prompt through the existing direct Core adapter. The loopback relay
+returns HTTP 202. The native driver terminates the first console after observing
+the protected pending record and launches the same isolated profile to retrieve
+the original job. Railway target selection rejects this profile.
+[Authoritative approved answers](ARCHITECTURE.md#authoritative-approved-answers)
 
-From a clean Windows checkout with the pinned toolchain and daemon virtual
-environment, create a private evidence directory outside the checkout. Reuse
-that directory for the paid run so its exclusive claim prevents a second
-dispatch. Build and run the provider-free rehearsal first.
+The adapter evaluates the approved answer for these required explanations:
+
+- Aperture controls incoming light and affects depth of field.
+- Shutter speed determines exposure duration and how motion is rendered.
+- ISO changes rendered brightness and has noise trade-offs.
+- The settings interact, allowing one setting to offset another for brightness.
+- Creative choices balance motion, depth of field, brightness, and noise.
+
+The fixture retains the existing length and five-section requirements. Its last
+line must be the literal `ARCANOS-DAEMON-END-MARKER-1618`. The marker is a
+completeness check. It passes through the shared honesty policy like ordinary
+answer text. The evaluator records criteria at candidate and approved
+checkpoints to detect missing explanations and known factual contradictions.
+Changes in candidate prose can be legitimate before approval.
+
+The relay delivers eligible backend-approved content even if the independent
+fixture quality check fails. A backend rejection remains a terminal failed job.
+Exact UTF-8 fingerprints test approved, serialized, retrieved, and persisted
+answer content. The console check accounts for legitimate terminal wrapping
+separately. The driver verifies the original job read, token and cost
+reconciliation, exactly one durable turn on success, zero on terminal failure,
+and process and listener closure. An unavailable history read fails validation.
+
+From a Windows checkout with the pinned toolchain and daemon dependencies, use a
+private evidence directory outside the checkout. Use the same directory for
+the authorized paid run so its exclusive claim prevents a second dispatch.
 
 ```powershell
 npm run build
 $python = (Resolve-Path daemon-python/.venv/Scripts/python.exe).Path
 node scripts/run-local-daemon-resilience-validation.mjs --offline $python $evidenceDirectory
 node scripts/run-local-daemon-resilience-validation.mjs --offline-rejected $python $evidenceDirectory
+node scripts/run-local-daemon-resilience-validation.mjs --offline-quality-failure $python $evidenceDirectory
 ```
 
-The successful rehearsal includes inline Markdown that Core normalizes. The
-rejected rehearsal supplies a provider-completed fixture with no final
-marker. The expected receipt reports the authority-format rejection and one
-terminal failure read from the original job. The restarted console displays
-the failure, leaves no completed conversation turn, and clears the protected
-pending record. Both rehearsals send zero provider requests.
+The positive case exercises a backend transformation and successful restart
+delivery. The terminal failure case exercises an ineligible backend response
+and verifies that the replacement console reports failure and clears pending
+state. The quality failure case delivers an eligible answer while the fixture
+completeness check fails. Each rehearsal uses a synthetic provider. Receipts
+use lengths, criterion outcomes, reason codes, hashes, usage, and lifecycle
+observations. Keep the benign fixture comparison inside the isolated
+environment and publish only sanitized evidence.
 
-When a live answer is rejected, the operator receipt records the stage and
-criterion alongside bounded section counts, text lengths, marker flags, and
-provider usage facts. It retains no rejected text, prompt, or model reasoning.
-A completed provider response can fail the local acceptance check before any
-Windows presentation. The previous generic receipt could establish this
-boundary only.
-
-After the operator approves the exact source commit, build digest and spend
-envelope, run the same script with
+After provider-free acceptance, verify the dedicated credential and obtain
+operator approval of the exact source commit, build digest and spend
+envelope. Run the same script with
 `--paid-authorized $python $evidenceDirectory $sourceCommit $compiledSha256`.
 Pass the dedicated OpenAI key to the process through its private stdin pipe as
 one raw value followed by EOF. Use a masked input or protected credential file.
-Avoid command-line arguments, terminal output, and the usual daemon profile
-for the key. The rehearsal receipt reports `sourceCommit` and
-`compiledSha256` for comparison. The runner checks the clean tree, commit, and
-compiled hash before claiming a paid run.
+Keep the key out of command arguments and the usual daemon profile. The
+runner checks the clean tree, commit, and compiled hash before claiming a run.
 
-The isolated backend admits one Sol direct-answer generation at low reasoning
-effort. The request permits 14,000 input tokens and specifies a 3,200 output
-token limit beneath the guard's 4,096-token ceiling. The conservative maximum
-reservation is USD 0.110960 under the USD 2 hard cap. The guard disables retries,
-rejects incomplete provider responses and prevents a second generation request.
-The native receipt records restart, history and delivery evidence. Production
-job admission and production workers are outside this exercise.
+The isolated backend permits one Sol direct-answer generation at low reasoning
+effort, 14,000 input tokens, and a 3,200-token request output limit. The guard
+plans against a 4,096-token output ceiling. With conservative Standard
+short-context pricing of 5 microUSD per input token and 10 microUSD per output
+token, the request's worst-case estimate is 102,000 microUSD and guard plan
+headroom is 110,960 microUSD. The hard ceiling is 2,000,000 microUSD. The guard
+reserves before egress, disables retries, rejects incomplete responses, and
+blocks a second generation. Diagnose a failed live run from its evidence and
+obtain fresh approval before another attempt.
+[OpenAI pricing](https://developers.openai.com/api/docs/pricing)
 
-The one-generation local retest on ae2744ff8312fcb4708b2e4b99c34efa24ea16eb
-completed at the provider with 745 input and 653 output tokens. The receipt
-recorded all five extracted headings and the exact extracted marker. The
-adapter rejected the approved body under its old formatting-sensitive
-comparison. The retained counts cannot identify every edit in that answer.
-The restarted CLI read one terminal failure,
+#### Provider-free reconciliation evidence
+
+The native Windows reconciliation rehearsal preserved all 12 checks while it
+normalized the synthetic answer from 2,218 to 2,214 characters. The approved,
+serialized, retrieved, and persisted answer fingerprints agreed. Full terminal
+presentation, one completed turn, usage reconciliation, pending cleanup, and
+process and listener exit passed. The missing-marker rehearsal failed the
+fixture check while preserving delivery and one durable turn. The incomplete
+synthetic provider response recovered as a terminal failure with zero saved
+turns. Each rehearsal submitted once and used zero external generation calls.
+See the PR acceptance record for exact-head and live results.
+
+#### Historical acceptance
+
+The one-generation local retest on `ae2744ff8312fcb4708b2e4b99c34efa24ea16eb`
+completed at the provider with 745 input and 653 output tokens. It recorded
+all five extracted headings and the exact extracted marker. The old adapter
+rejected the approved body. The restarted CLI read one terminal failure,
 cleared pending state, and saved zero completed turns. The run used zero
-retries and an estimated USD 0.010255. Full live delivery remains open.
+retries and an estimated USD 0.010255.
+
+At `cff8a78144c7eee15fad7a2275bdd80e1d1b56d8`, the provider candidate,
+honesty-filtered, and enforced answers measured 3,220, 3,200, and 3,167
+characters. All five sections and the old literal survived. The receipt
+reported `FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED` and
+`APPROVED_BODY_MISMATCH`. It did not retain the removed prose. The result
+establishes terminal failure recovery for the original job. Successful live
+answer recovery and the substantive effect of the edit remain unverified by
+that run. Historical cumulative estimated provider spend was USD 0.061606.
+[PR #1618 acceptance record](https://github.com/pbjustin/Arcanos/pull/1618)
+
+#### Shared honesty follow-up
+
+Provider-free tests confirm that both generic honesty passes can classify
+learner-directed, educational, and conditional uses of `check` as claims of
+completed external verification. The tests also cover ordinary guidance,
+quoted examples, completed claims with matching server-owned evidence, and
+unsupported claims of verification or backend execution. This can affect
+instructional prose in any domain using the shared classifier. Tutor's
+server-owned local arithmetic policy continues to govern eligible teaching
+output. A separate backend repair should distinguish the actor and whether a
+sentence describes a completed action, while preserving current requirements
+for trusted evidence. The historical receipt cannot attribute the removed
+prose to this defect. [Trinity honesty tests](../tests/trinityHonesty.test.ts)
 
 ### Production acceptance controls for a separate backend PR
 

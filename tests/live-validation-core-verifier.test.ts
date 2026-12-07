@@ -514,19 +514,3 @@ describe('Core verdict boundary regressions', () => {
     expect(evaluateLiveValidationCoreCriteria('core-everyday-question', 'There are seven days in a week.')).toBe(true);
   });
 });
-
-describe('Windows long restart answer verifier', () => {
-  const criteria = 'daemon-long-restart';
-  const marker = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
-  const sections = ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs'];
-  const complete = sections.map(heading => '## ' + heading + '\n' + 'A worker records the job outcome before acknowledgement. '.repeat(9))
-    .join('\n\n') + '\n\n' + marker;
-  it('requires the complete structured response and a standalone final marker', () => {
-    expect(evaluateLiveValidationCoreCriteria(criteria, complete)).toBe(true);
-    expect(evaluateLiveValidationCoreCriteria(criteria, complete.replace('## ISO', 'ISO'))).toBe(false);
-    expect(evaluateLiveValidationCoreCriteria(criteria, complete.replace(/(## ISO\n)[^\n]+/u, '$1'))).toBe(false);
-    expect(evaluateLiveValidationCoreCriteria(criteria, complete.replace(/(## ISO\n)[^\n]+/u, '$1### Exposure settings'))).toBe(false);
-    expect(evaluateLiveValidationCoreCriteria(criteria, complete + '\nMore output.')).toBe(false);
-    expect(evaluateLiveValidationCoreCriteria(criteria, sections.map(heading => '## ' + heading).join('\n') + '\n' + marker)).toBe(false);
-  });
-});

@@ -117,6 +117,7 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
   const counts = { directRequests: 0, asyncRequests: 0, resultReads: 0, pendingReads: 0, completedReads: 0,
     failedReads: 0, registryReads: 0, systemStateReads: 0, heartbeatRequests: 0, commandPolls: 0,
     rejectedRequests: 0, continuityVerified: false };
+  let duplicateGenerationAttempts = 0;
   let directAnswer; let conversationSessionId; let asyncResult; let closed = false; let closePromise; let lastHeartbeatAt = null;
   let daemonInstanceId;
   let cancelActiveCase;
@@ -154,7 +155,7 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
       const answer = restartOnly ? result.answer : result;
       if (typeof answer !== 'string' || !answer.trim() || Buffer.byteLength(answer) > MAX_ANSWER_BYTES
         || secrets.some(secret => answer.includes(secret))) throw new Error('LIVE_VALIDATION_DAEMON_ANSWER_INVALID');
-      return restartOnly ? { ...result, answer: answer.trim() } : answer.trim();
+      return restartOnly ? result : answer.trim();
     } finally {
       clearTimeout(timer);
       cancelActiveCase = undefined;
@@ -164,7 +165,7 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
   function dispatchAnswer(answer) {
     return restartOnly
       ? { ok: true, result: answer.answer, tokens: answer.tokens, cost: answer.costMicroUsd / 1_000_000,
-        model: answer.model, _route: ROUTE }
+        model: answer.model, _route: ROUTE, presentation: 'public-answer-v1' }
       : { ok: true, result: answer, _route: ROUTE };
   }
 
@@ -176,6 +177,7 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
       if (!writeAuth()) return reject(response, 401, 'LIVE_VALIDATION_DAEMON_AUTH_REQUIRED');
       const body = await readValidationJson(request, BODY_LIMIT);
       if (closed || counts.asyncRequests > 0 || counts.directRequests > 0 && !directAnswer) {
+        if (restartOnly && counts.asyncRequests > 0) duplicateGenerationAttempts++;
         return reject(response, 409, 'LIVE_VALIDATION_DAEMON_CASE_UNAVAILABLE');
       }
       const second = counts.directRequests > 0;
@@ -303,5 +305,5 @@ export async function startLiveValidationDaemonRelay({ profiles, executeCase }) 
   const recoveryBinding = sha256('arcanos-conversation-recovery-v1\0' + origin + '\0' + writingToken).toString('hex');
   const deliveryFingerprint = sha256(recoveryBinding + '\0' + jobId).toString('hex');
   return { input, snapshot: () => Object.freeze({ ...counts,
-    ...(restartOnly ? { jobFingerprint, deliveryFingerprint } : {}) }), close };
+    ...(restartOnly ? { jobFingerprint, deliveryFingerprint, duplicateGenerationAttempts } : {}) }), close };
 }

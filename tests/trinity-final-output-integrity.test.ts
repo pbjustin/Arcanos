@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import type OpenAI from 'openai';
 import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 import type { TrinityGenerationMessage } from '../src/core/logic/trinityGenerationFacade.js';
-import type { TrinityRunOptions, TrinityStructuredOutputContract } from '../src/core/logic/trinityTypes.js';
-import { TRINITY_CORE_DAEMON_FIXTURE_MARKER } from '../src/core/logic/trinityConstants.js';
+import type { TrinityStructuredOutputContract } from '../src/core/logic/trinityTypes.js';
 import { CORE_GPT_JOB_PATH } from '../src/shared/chatgpt/coreJob.js';
 import { getFinalizedPublicAnswerPresentation } from '../src/shared/http/clientResponseCommon.js';
 import { buildTrinityUserVisibleResponse } from '../src/shared/ask/trinityResponseSerializer.js';
@@ -404,59 +403,54 @@ describe('Trinity caller-declared final JSON integrity at actual provider extrac
     expect(responsesCreate).toHaveBeenCalledTimes(mode === 'direct' ? 1 : 4);
   });
 
-  describe('isolated Core daemon direct-answer marker', () => {
-    const marker = TRINITY_CORE_DAEMON_FIXTURE_MARKER;
-    const answerPrompt = `Explain exposure and put this exact literal on the last line: ${marker}`;
-    const photographAnswer = 'A wider aperture admits more light. Shorter exposures freeze moving subjects.';
-    const unsupportedAssertion = 'I verified the live service is healthy.';
-    const isolatedOptions = {
-      answerMode: 'direct', preserveOriginalRequestContext: true, disableMemoryAccess: true,
-      disableOptionalSideEffects: true, redactAuditContent: true, observeCoreFixtureStage: jest.fn(),
-      retainCoreDaemonFixtureMarker: true,
-    } satisfies TrinityRunOptions;
+  describe('Core direct-answer publication with a literal completeness sentinel', () => {
+    const marker = 'ARCANOS-DAEMON-END-MARKER-1618';
+    const formerMarker = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
+    const photographAnswer = 'A wider aperture admits more light.\nShorter exposures freeze moving subjects.';
 
-    function runFixture(options: Partial<TrinityRunOptions> = {}, sourceEndpoint = CORE_GPT_JOB_PATH) {
+    function runFixture(requestedMarker: string) {
       return runTrinityWritingPipeline({
-        input: { prompt: answerPrompt, sourceEndpoint },
+        input: { prompt: `Explain exposure and put this exact literal on the last line: ${requestedMarker}`,
+          sourceEndpoint: CORE_GPT_JOB_PATH },
         context: { client, runtimeBudget: createRuntimeBudgetWithLimit(20_000, 0),
-          runOptions: { ...isolatedOptions, ...options },
+          runOptions: {
+            answerMode: 'direct', preserveOriginalRequestContext: true, disableMemoryAccess: true,
+            disableOptionalSideEffects: true, redactAuditContent: true, observeCoreFixtureStage: jest.fn(),
+          },
         },
       });
     }
 
-    it('preserves only the exact terminal marker and still filters unsupported claims', async () => {
-      finalText = `${unsupportedAssertion} ${marker}\n\n${photographAnswer}\n\n${marker}`;
-      const result = await runFixture();
+    it('publishes the neutral sentinel and retains substantive text after removing an unsupported claim', async () => {
+      const unsupportedAssertion = 'I verified the live service is healthy.';
+      finalText = `${unsupportedAssertion}\n\n${photographAnswer}\n\n${marker}`;
+      const result = await runFixture(marker);
+      const publication = buildTrinityUserVisibleResponse({ trinityResult: result });
 
-      expect(result.result.split('\n').at(-1)).toBe(marker);
-      expect(result.result.split(marker)).toHaveLength(2);
-      expect(result.result.replace(/\s+/gu, ' ')).toContain(photographAnswer);
-      expect(result.result).not.toContain(unsupportedAssertion);
+      expect(publication.result).toBe(result.result);
+      expect(publication.presentation).toBe('public-answer-v1');
+      expect(publication.result.split('\n').at(-1)).toBe(marker);
+      expect(publication.result).toContain(photographAnswer);
+      expect(publication.result).not.toContain(unsupportedAssertion);
+      expect(result.auditSafe.auditFlags).toContain('FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED');
       expect(result.auditSafe.processedSafely).toBe(true);
       expect(responsesCreate).toHaveBeenCalledTimes(1);
     });
 
-    it.each(['missing', 'nonfinal', 'formatted'] as const)('does not synthesize a marker when it is %s', async shape => {
-      finalText = { missing: photographAnswer, nonfinal: `${marker}\n\n${photographAnswer}`,
-        formatted: `${photographAnswer}\n\n**${marker}**` }[shape];
-      const result = await runFixture();
+    it('does not synthesize an absent marker', async () => {
+      finalText = photographAnswer;
+      const result = await runFixture(marker);
 
-      expect(result.result.replace(/\s+/gu, ' ')).toContain(photographAnswer);
-      expect(result.result).not.toContain(marker);
+      expect(result.result).toBe(photographAnswer);
     });
 
-    it.each([
-      ['explicit opt-in', { retainCoreDaemonFixtureMarker: undefined }, CORE_GPT_JOB_PATH],
-      ['fixture observer', { observeCoreFixtureStage: undefined }, CORE_GPT_JOB_PATH],
-      ['audit redaction', { redactAuditContent: false }, CORE_GPT_JOB_PATH],
-      ['Core job source', {}, 'trinity-output-integrity.fixture'],
-    ] as const)('continues ordinary verification filtering without the %s', async (_, options, sourceEndpoint) => {
-      finalText = `${photographAnswer}\n\n${marker}`;
-      const result = await runFixture(options, sourceEndpoint);
+    it('reviews the former verification marker under the ordinary honesty rules', async () => {
+      finalText = `${photographAnswer}\n\n${formerMarker}`;
+      const result = await runFixture(formerMarker);
 
-      expect(result.result.replace(/\s+/gu, ' ')).toContain(photographAnswer);
-      expect(result.result).not.toContain(marker);
-      expect(result.auditSafe.auditFlags).toContain('FINAL_UNSUPPORTED_CLAIM_BLOCKED');
+      expect(result.result).toContain(photographAnswer);
+      expect(result.result).not.toContain(formerMarker);
+      expect(result.auditSafe.auditFlags).toContain('FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED');
     });
   });
 

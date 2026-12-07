@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
+import threading
 import time
 
 from local_action_acceptance.common import clean_env, pid_alive, read_jsonl
@@ -25,8 +26,9 @@ _FIELDS = {"origin", "writingToken", "daemonToken", "controlPlaneToken", "prompt
 _DIRECT_TIMEOUT_SECONDS = 150
 _ASYNC_TIMEOUT_SECONDS = 315
 _HISTORY_OBSERVATION_SECONDS = 2
-_LONG_MARKER = "ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED"
+_LONG_MARKER = "ARCANOS-DAEMON-END-MARKER-1618"
 _TERMINAL_JOB_FAILURE = "The original conversation job failed."
+_PENDING_HEADER = b"ARCANOS-CONTINUATION-DPAPI-1\n"
 
 
 class HistoryObservationUnavailable(TimeoutError):
@@ -85,6 +87,47 @@ def _enter(console: ConsoleProcess, text: str) -> None:
     console.send("\r")
 
 
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _retrieval_receipt(frame, response) -> dict | None:
+    """Observe the existing CLI's validated read before display policy and SQLite."""
+    if response is None or (not response.ok and getattr(response.error, "kind", None) != "failed"):
+        return None
+    receipt = {
+        "jobFingerprint": _sha256(frame.f_locals["continuation"].job_id),
+        "status": "completed" if response.ok else "failed",
+    }
+    if response.ok:
+        value = response.value
+        receipt.update(answerFingerprint=_sha256(value.response_text), tokens=value.tokens_used,
+                       costMicroUsd=round(value.cost_usd * 1_000_000))
+    return receipt
+
+
+def observe_cli_retrieval() -> None:
+    """Install a passive observer in the scratch CLI's automatic recovery thread."""
+    backend = Path(__file__).resolve().parents[1] / "arcanos/backend_client/chat.py"
+    log = Path(os.environ["ACCEPTANCE_CASE_ROOT"]) / "logs/retrieval.jsonl"
+
+    def observe(frame, event, value):
+        if event != "return" or frame.f_code.co_name != "request_chat_job_result":
+            return
+        try:
+            if Path(frame.f_code.co_filename).resolve() != backend:
+                return
+            receipt = _retrieval_receipt(frame, value)
+            if receipt:
+                with log.open("a", encoding="utf-8") as output:
+                    output.write(json.dumps({**receipt, "pid": os.getpid()}) + "\n")
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            # A missing receipt fails the driver gate without affecting recovery.
+            return
+
+    threading.setprofile(observe)
+
+
 def _direct_turns(memory_file: Path) -> list[dict] | None:
     try:
         memory = json.loads(memory_file.read_text(encoding="utf-8"))
@@ -132,13 +175,13 @@ def _observe_history(read, history_file: Path):
         time.sleep(min(0.1, remaining))
 
 
-def _tail_displayed(console: ConsoleProcess, text: str) -> bool:
-    """Compare a bounded durable-answer tail against the actual console display."""
-    tail = "".join(text.split())[-96:]
-    transcript = console.transcript
-    if len(tail) < 12:
-        return bool(tail) and any(line.strip() == text.strip() for line in transcript.splitlines())
-    return tail in "".join(transcript.split())
+def _rendered_answer(console: ConsoleProcess, text: str) -> str:
+    """Project the exact text into visible rows at the native console dimensions."""
+    return _plain(text, console.columns, console.rows)
+
+
+def _answer_displayed(console: ConsoleProcess, rendered: str) -> bool:
+    return bool(rendered) and "\n" + rendered + "\n" in "\n" + console.transcript + "\n"
 
 
 def _fixture_processes_stopped(pids: set[int]) -> bool:
@@ -153,6 +196,15 @@ def _fixture_processes_stopped(pids: set[int]) -> bool:
 
 def _guarded_console_pids(rows: list[dict]) -> set[int]:
     return {row["pid"] for row in rows if row.get("event") == "guard_installed" and type(row.get("pid")) is int}
+
+
+def _protected_snapshot_exists(path: Path) -> bool:
+    try:
+        with path.open("rb") as snapshot:
+            header = snapshot.read(len(_PENDING_HEADER) + 1)
+    except FileNotFoundError:
+        return False
+    return header.startswith(_PENDING_HEADER) and len(header) > len(_PENDING_HEADER)
 
 
 def _fresh_receipt() -> dict:
@@ -176,6 +228,7 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
     database = root / "data/history.db"
     memory = root / "data/memory.json"
     network_log = root / "logs/network.jsonl"
+    retrieval_log = root / "logs/retrieval.jsonl"
 
     def input_count() -> int:
         try:
@@ -192,7 +245,7 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
     with new_console() as first:
         _wait_for(first, lambda: input_count() >= 1, 20)
         _enter(first, prompt)
-        _wait_for(first, pending.is_file, 30)
+        _wait_for(first, lambda: _protected_snapshot_exists(pending), 30)
         receipt["protectedPendingObserved"] = True
         if (first.returncode is not None or _observe_history(_recovered_turns, database)
                 or _observe_history(_direct_turns, memory)):
@@ -202,11 +255,12 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
     if len(original_pids) != 1 or not _fixture_processes_stopped({first.pid} | original_pids):
         return
     receipt["failureCode"] = "RESTART_PENDING_STATE_MISSING"
-    if (not pending.is_file() or _observe_history(_recovered_turns, database)
+    if (not _protected_snapshot_exists(pending) or _observe_history(_recovered_turns, database)
             or _TERMINAL_JOB_FAILURE in first.transcript):
         return
 
     receipt["failureCode"] = "RESTART_DELIVERY_FAILED"
+    validation_failure = None
     with new_console() as replacement:
         def terminal_observation():
             rows = _displayed_turns(database)
@@ -222,17 +276,15 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
         if not failed:
             receipt["directTurns"] = len(_observe_history(_direct_turns, memory))
             if not _verify_restart_delivery(replacement, rows, prompt, receipt):
-                return
+                validation_failure = receipt["failureCode"]
         receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"
         _enter(replacement, "/resume")
         _wait_for(replacement, lambda: "Pending conversations: none." in replacement.transcript, 8)
         receipt["pendingCleared"] = True
         if failed:
             receipt["failureCode"] = "RESTART_FAILED_JOB_PERSISTED_ANSWER"
-            receipt["recoveredTurns"] = len(_observe_history(_recovered_turns, database))
-            receipt["directTurns"] = len(_observe_history(_direct_turns, memory))
-            if receipt["recoveredTurns"] != 0 or receipt["directTurns"] != 0:
-                return
+            if not _verify_failed_history(database, memory, receipt):
+                validation_failure = receipt["failureCode"]
         receipt["failureCode"] = "CONSOLE_EXIT_FAILED"
         _enter(replacement, "/exit")
         receipt["gracefulExit"] = replacement.wait(timeout=8) == 0
@@ -244,11 +296,26 @@ def _run_restart(root: Path, env: dict, prompt: str, receipt: dict) -> None:
     if len(console_pids - original_pids) != 1 or not _fixture_processes_stopped({first.pid, replacement.pid} | console_pids):
         return
     receipt["fixtureProcessesStopped"] = True
+    receipt["failureCode"] = "RESTART_RETRIEVAL_OBSERVATION_FAILED"
+    retrieved = read_jsonl(retrieval_log)
+    if (len(retrieved) != 1 or retrieved[0]["pid"] not in console_pids - original_pids
+            or retrieved[0]["status"] != ("failed" if failed else "completed")):
+        return
+    receipt["retrievedJobFingerprint"] = retrieved[0]["jobFingerprint"]
+    if not failed:
+        receipt.update(retrievedAnswerFingerprint=retrieved[0]["answerFingerprint"],
+                       retrievedTokens=retrieved[0]["tokens"], retrievedCostMicroUsd=retrieved[0]["costMicroUsd"])
     receipt["unexpectedEgress"] = sum(
         row.get("event") in {"socket.connect", "socket.getaddrinfo"} and row.get("allowed") is False
         for row in network_rows
     )
-    receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED" if receipt["unexpectedEgress"] else None
+    receipt["failureCode"] = "NONFIXTURE_EGRESS_OBSERVED" if receipt["unexpectedEgress"] else validation_failure
+
+
+def _verify_failed_history(database: Path, memory: Path, receipt: dict) -> bool:
+    receipt["recoveredTurns"] = len(_observe_history(_recovered_turns, database))
+    receipt["directTurns"] = len(_observe_history(_direct_turns, memory))
+    return receipt["recoveredTurns"] == 0 and receipt["directTurns"] == 0
 
 
 def _verify_restart_delivery(console: ConsoleProcess, rows: list[tuple], prompt: str, receipt: dict) -> bool:
@@ -262,17 +329,18 @@ def _verify_restart_delivery(console: ConsoleProcess, rows: list[tuple], prompt:
     receipt["durableCostMicroUsd"] = round(cost * 1_000_000)
     receipt["answerBytes"] = len(answer.encode("utf-8"))
     receipt["sectionCount"] = sum(line.startswith("## ") for line in answer.splitlines())
-    receipt["finalMarkerVerified"] = answer.rstrip().splitlines()[-1] == _LONG_MARKER
-    if not receipt["finalMarkerVerified"] or receipt["answerBytes"] < 2_000 or receipt["sectionCount"] < 5:
-        return False
-    # Compare rendered rows, including in-word wraps and internal spaces.
-    display_text = "\n" + _plain(answer, console.columns, console.rows) + "\n"
+    receipt["finalMarkerVerified"] = answer.splitlines()[-1] == _LONG_MARKER
+    receipt["answerFingerprint"] = _sha256(answer)
+    receipt["deliveryFingerprint"] = delivery
+    rendered = _rendered_answer(console, answer)
     receipt["failureCode"] = "RESTART_FULL_TERMINAL_TEXT_MISSING"
-    _wait_for(console, lambda: display_text in "\n" + console.transcript + "\n", 10)
+    try:
+        _wait_for(console, lambda: _answer_displayed(console, rendered), 10)
+    except TimeoutError:
+        return False
     receipt["fullAnswerDisplayed"] = True
     receipt["asyncDisplayed"] = True
-    receipt["answerFingerprint"] = hashlib.sha256(answer.encode("utf-8")).hexdigest()
-    receipt["deliveryFingerprint"] = delivery
+    receipt["terminalRenderFingerprint"] = _sha256(rendered)
     return True
 
 
@@ -303,6 +371,8 @@ def run_driver(settings: dict, receipt: dict) -> None:
         history_file = root / "data/history.db"
         pending_file = root / "data/conversation-recovery/pending.dpapi"
         if len(settings["prompts"]) == 1:
+            with (root / "guard/sitecustomize.py").open("a", encoding="utf-8") as guard:
+                guard.write("from run_windows_daemon_live_validation import observe_cli_retrieval\nobserve_cli_retrieval()\n")
             _run_restart(root, env, settings["prompts"][0], receipt)
             if receipt["failureCode"] is None:
                 receipt["failureCode"] = "SCRATCH_CLEANUP_FAILED"
@@ -341,7 +411,8 @@ def _run_two_turns(settings, receipt, root, env, network_log, memory_file, histo
         receipt["directTurns"] = len(direct)
         if len(direct) != 1 or direct[0]["user"] != direct_prompt or not direct[0]["ai"]:
             return
-        _wait_for(console, lambda: _tail_displayed(console, direct[0]["ai"]), 8)
+        direct_rendered = _rendered_answer(console, direct[0]["ai"])
+        _wait_for(console, lambda: _answer_displayed(console, direct_rendered), 8)
         receipt["directDisplayed"] = True
 
         receipt["failureCode"] = "ASYNC_DELIVERY_FAILED"
@@ -357,7 +428,8 @@ def _run_two_turns(settings, receipt, root, env, network_log, memory_file, histo
         _, question, answer, displayed, _, _ = recovered[0]
         if question != async_prompt or not answer or displayed != 1:
             return
-        _wait_for(console, lambda: _tail_displayed(console, answer), 8)
+        recovered_rendered = _rendered_answer(console, answer)
+        _wait_for(console, lambda: _answer_displayed(console, recovered_rendered), 8)
         receipt["asyncDisplayed"] = True
 
         receipt["failureCode"] = "PENDING_STATE_NOT_CLEARED"

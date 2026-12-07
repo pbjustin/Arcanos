@@ -73,13 +73,46 @@ def test_restart_rejects_display_corruption_even_when_durable_answer_matches(dri
 
     monkeypatch.setattr(driver, "_wait_for", require_display)
     answer = _long_answer(driver._LONG_MARKER)
-    console = _console_output(answer.replace("can not", "cannot", 1), columns=240)
+    rows = [("delivery-fixture", "Exposure", answer, 1, 100, 0.001)]
+    for altered in (answer.replace("can not", "cannot", 1), answer[:1800],
+                    answer[:200] + answer[400:]):
+        console = _console_output(altered, columns=240)
+        receipt = driver._fresh_receipt()
+        assert not driver._verify_restart_delivery(console, rows, "Exposure", receipt)
+        assert receipt["failureCode"] == "RESTART_FULL_TERMINAL_TEXT_MISSING"
+        assert receipt["answerFingerprint"] == hashlib.sha256(answer.encode("utf-8")).hexdigest()
+        assert "terminalRenderFingerprint" not in receipt
+
+
+def test_restart_preserves_backend_approved_answer_even_if_fixture_marker_is_missing(driver):
+    answer = "An approved response with no fixture marker."
+    console = _console_output(answer, columns=240)
     receipt = driver._fresh_receipt()
     rows = [("delivery-fixture", "Exposure", answer, 1, 100, 0.001)]
+    assert driver._verify_restart_delivery(console, rows, "Exposure", receipt)
+    assert receipt["fullAnswerDisplayed"] is True
+    assert receipt["finalMarkerVerified"] is False
 
-    with pytest.raises(TimeoutError):
-        driver._verify_restart_delivery(console, rows, "Exposure", receipt)
-    assert receipt["failureCode"] == "RESTART_FULL_TERMINAL_TEXT_MISSING"
+
+def test_retrieval_receipt_hashes_validated_result_without_normalizing_or_exposing_text(driver):
+    answer = "  Aperture controls the light.\n\n  f/2  "
+    job = "fixture-original-job"
+    frame = SimpleNamespace(f_locals={"continuation": SimpleNamespace(job_id=job)})
+    response = SimpleNamespace(ok=True, value=SimpleNamespace(response_text=answer, tokens_used=17, cost_usd=0.001))
+
+    assert driver._retrieval_receipt(frame, response) == {
+        "status": "completed", "jobFingerprint": hashlib.sha256(job.encode()).hexdigest(),
+        "answerFingerprint": hashlib.sha256(answer.encode()).hexdigest(), "tokens": 17, "costMicroUsd": 1_000,
+    }
+
+
+def test_failure_retrieval_receipt_has_no_answer_and_does_not_count_pending(driver):
+    frame = SimpleNamespace(f_locals={"continuation": SimpleNamespace(job_id="fixture-original-job")})
+    pending = SimpleNamespace(ok=False, error=SimpleNamespace(kind="pending"))
+    failure = SimpleNamespace(ok=False, error=SimpleNamespace(kind="failed"))
+
+    assert driver._retrieval_receipt(frame, pending) is None
+    assert set(driver._retrieval_receipt(frame, failure)) == {"status", "jobFingerprint"}
 
 
 def test_driver_accepts_one_bounded_local_record(driver, launch_record):
@@ -180,6 +213,22 @@ def test_history_observation_accepts_readable_empty_history(driver, tmp_path):
         )
     assert driver._observe_history(driver._direct_turns, memory) == []
     assert driver._observe_history(driver._recovered_turns, history) == []
+
+
+def test_terminal_failure_fails_if_any_completed_turn_exists(driver, tmp_path):
+    memory = tmp_path / "memory.json"
+    history = tmp_path / "history.db"
+    with closing(sqlite3.connect(history, isolation_level=None)) as db:
+        db.execute("CREATE TABLE conversation_deliveries (delivery_id, user_text, answer_text, displayed, tokens, cost)")
+        assert driver._verify_failed_history(history, memory, driver._fresh_receipt())
+        db.execute("INSERT INTO conversation_deliveries VALUES (?,?,?,?,?,?)", ("id", "question", "answer", 0, 1, 0))
+        receipt = driver._fresh_receipt()
+        assert not driver._verify_failed_history(history, memory, receipt)
+        assert receipt["recoveredTurns"] == 1
+        db.execute("DELETE FROM conversation_deliveries")
+        memory.write_text('{"conversations":[{"user":"question","ai":"answer"}]}', encoding="utf-8")
+        assert not driver._verify_failed_history(history, memory, receipt)
+        assert receipt["directTurns"] == 1
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Driver admission requires native Windows")

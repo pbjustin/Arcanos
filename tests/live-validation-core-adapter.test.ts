@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { applyTrinityDirectAnswerOutputContract } from '../src/core/logic/trinityDirectAnswerMode.js';
 import type { TrinityResult } from '../src/core/logic/trinityTypes.js';
@@ -531,78 +532,170 @@ describe('Core validation semantic criteria', () => {
   });
 });
 
-describe('isolated Windows long-response marker', () => {
-  const marker = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
+describe('isolated Windows long-response authority and quality', () => {
+  const marker = 'ARCANOS-DAEMON-END-MARKER-1618';
   const headings = ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs'];
-  const answer = headings.map(name => '## ' + name + '\n\n' +
-    'A simple exposure depends on how much light the sensor receives. '.repeat(8).trim()).join('\n\n');
+  const apertureLight = 'A wider lens opening admits more light.';
+  const apertureDepth = 'A wide aperture creates a shallower depth of field.';
+  const shutterDuration = 'Shutter speed is the time during which the sensor collects light.';
+  const shutterMotion = 'A fast shutter can freeze motion from a raindrop or a cyclist.';
+  const isoBrightness = 'Raising ISO makes the image brighter.';
+  const isoNoise = 'A high ISO can make noise more visible.';
+  const compensation = 'A faster shutter speed can be offset by a wider aperture or a higher ISO.';
+  const tradeoffs = 'Choose a faster shutter to freeze motion, a wider aperture for shallow depth of field, and as little ISO as you can use for adequate brightness and acceptable noise.';
+  const paragraphs = [
+    apertureLight + ' ' + apertureDepth + ' The f-number represents the focal length divided by the diameter of the opening, so a smaller number means a wider opening. Compare f/2 and f/4 with your camera held still. Think of a narrow opening as a way to keep more of the scene sharp from front to back. Photograph a row of objects at an angle. Keep the focus on the center object and look at the detail visible toward the ends of the row.',
+    shutterDuration + ' ' + shutterMotion + ' A short exposure works well for pictures of runners. On a tripod, shoot a waterfall at two different speeds and compare the water. Reflections and stationary stones make good reference points so you can compare them with the movement in the same scene. For handheld pictures, your own movement matters too. Bracing the camera or using a tripod can make the stationary details sharper while the subject still moves.',
+    isoBrightness + ' ' + isoNoise + ' The number is part of rendering and is distinct from the amount of light entering a lens. The signal in a very dark scene can reveal texture in its shadows as you brighten the image. Test on the camera you use and inspect both the highlights and shadows.',
+    compensation + ' The settings change different parts of the image. Compare two images of a cyclist at the same brightness while moving from shade to sun. Keep one setting fixed to see how adjusting the other two changes the result. For a stationary subject, you have more flexibility than for a moving one. You can begin with the detail you most want to preserve, then compare the shadows and highlights before making adjustments.',
+    tradeoffs + ' With a portrait, isolate the subject against a soft background and leave the eyes sharp. A slower shutter can make the movement of a crowd an intentional part of the composition. Check the preview on your camera and decide whether motion looks deliberate before you commit to a longer exposure. Compare the faces against the background while taking a second photograph, since a small adjustment can change which details the viewer notices first.'
+  ];
+  const answer = headings.map((name, index) => '## ' + name + '\n\n' + paragraphs[index]).join('\n\n');
   const input = { prompt: 'Explain exposure and finish with the literal marker "' + marker + '".', answerMode: 'direct' } as const;
   const expected = { ...directExpected, criteria: 'daemon-long-restart' } as const;
   const options = { authorityModel: 'gpt-6.1-sol', replacementAuthority: true, deliverReplacementAnswer: true };
   const complete = answer + '\n\n' + marker;
-  const distinctSentence = 'Stopping down reduces the opening. ';
 
-  function execute(raw: string | undefined, approved: string, longResponseFixture = true) {
+  function execute(raw: string | undefined, approved: string, overrides: Partial<TrinityResult> = {}, longResponseFixture = true) {
     const runCore: LiveValidationCoreExecutor = async params => {
       if (raw !== undefined) params.runOptions?.observeCoreFixtureStage?.('raw-authority', raw);
-      return result({ result: approved, activeModel: options.authorityModel });
+      params.runOptions?.observeCoreFixtureStage?.('honesty-filtered', approved);
+      params.runOptions?.observeCoreFixtureStage?.('enforced', approved);
+      return result({ result: approved, activeModel: options.authorityModel, ...overrides });
     };
     return createLiveValidationCoreAdapter(runCore, { ...options, longResponseFixture }).execute(input, expected);
   }
 
-  it('returns the unchanged approved answer only in the local fixture', async () => {
-    await expect(execute(complete, complete, false))
+  it('returns the exact authoritative string in the isolated fixture', async () => {
+    const exact = '\n' + complete + '\r\n';
+    await expect(execute(exact, exact, {}, false))
       .resolves.toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID' });
-    await expect(execute(complete, complete))
-      .resolves.toMatchObject({ accepted: true, privateAnswer: complete });
-  });
-
-  it('accepts Core direct-answer formatting changes while retaining the approved text', async () => {
-    const raw = 'Answer:\n\n' + complete.replace('simple exposure', '**simple exposure**')
-      .replace('how much light', 'how much\r\nlight');
-    const approved = 'I cannot verify current external conditions.\n\n'
-      + applyTrinityDirectAnswerOutputContract(raw, input.prompt).replace('much\r\nlight', 'much light');
-    expect(approved).not.toEqual(raw);
-    await expect(execute(raw, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved });
-  });
-
-  it('accepts removal of an exact repeated sentence that survives in the same section', async () => {
-    const raw = complete.replace('A simple exposure', distinctSentence.repeat(2) + 'A simple exposure');
-    const approved = raw.replace(distinctSentence, '');
-    await expect(execute(raw, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved });
-  });
-
-  it.each([
-    [undefined, complete, 'AUTHORITY_OUTPUT_UNOBSERVED'],
-    [answer, complete, 'MARKER_ABSENT'],
-    [complete + '.', complete, 'MARKER_NOT_EXACT_FINAL_LINE'],
-    ['\n\n' + marker, complete, 'AUTHORITY_BODY_EMPTY'],
-    [complete, '', 'APPROVED_BODY_EMPTY'],
-    [complete, '\n\n' + marker, 'APPROVED_BODY_EMPTY'],
-    [complete, complete.replace('sensor receives', 'sensor needs'), 'APPROVED_BODY_MISMATCH'],
-    [complete, complete.replace('much light', 'muchlight'), 'APPROVED_BODY_MISMATCH'],
-    [complete.replace('A simple exposure', distinctSentence + 'A simple exposure'), complete, 'APPROVED_BODY_MISMATCH']
-  ])('distinguishes rejected provider and approved answer conditions (%#)', async (raw, approved, criterion) => {
-    const rejected = await execute(raw, approved);
-    expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT',
-      longResponseEvidence: { criterion, expectedSections: 5, approvedChars: approved.trim().length } });
-    expect(rejected).not.toHaveProperty('privateAnswer');
-    expect(JSON.stringify(rejected)).not.toContain('how much light');
-  });
-
-  it('identifies a required section lost after the extraction stage', async () => {
-    const incomplete = complete.replace('## ISO', '## Sensitivity');
-    await expect(execute(complete, incomplete)).resolves.toMatchObject({
-      accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
-      longResponseEvidence: { criterion: 'ANSWER_SECTIONS', expectedSections: 5, extractedSections: 5,
-        approvedSections: 4, markerPresent: true, exactFinalMarker: true }
+    await expect(execute(exact, exact)).resolves.toMatchObject({
+      accepted: true, privateAnswer: exact,
+      longResponseEvidence: { criterion: 'PASSED', rawToApproved: 'identical', approvedChars: exact.length,
+        approvedSha256: createHash('sha256').update(exact).digest('hex') }
     });
   });
 
-  it.each([answer, complete + '.', complete + '\nExtra text.'])('withholds an approved answer lacking the exact final marker', async approved => {
-    const rejected = await execute(complete, approved);
-    expect(rejected).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED',
+  it('accepts direct-answer formatting changes while retaining the approved text', async () => {
+    const raw = 'Answer:\n\n' + complete.replace('admits more light', '**admits more\r\nlight**');
+    const approved = applyTrinityDirectAnswerOutputContract(raw, input.prompt).replace('more\r\nlight', 'more light');
+    expect(approved).not.toEqual(raw);
+    await expect(execute(raw, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'PASSED', rawToApproved: 'changed' } });
+  });
+
+  it('accepts removal of an exact repeated sentence in the same section', async () => {
+    await expect(execute(complete.replace(apertureLight, apertureLight + ' ' + apertureLight), complete))
+      .resolves.toMatchObject({ accepted: true, privateAnswer: complete,
+        longResponseEvidence: { criterion: 'PASSED', rawToApproved: 'changed' } });
+  });
+
+  it('accepts a correct directional explanation with a different sentence structure', async () => {
+    const approved = complete.replace(apertureLight + ' ' + apertureDepth,
+      'A wider aperture admits more light, then at a fixed distance and focal length the depth of field becomes shallower.');
+    await expect(execute(complete, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'PASSED', rawToApproved: 'changed' } });
+  });
+
+  it('retains the required facts and user-directed instruction after removal of an unsupported claim', async () => {
+    const assertion = 'I verified this exposure using an external service.';
+    const raw = complete.replace(apertureLight, assertion + ' ' + apertureLight);
+    const auditSafe = { ...result().auditSafe,
+      auditFlags: ['FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED', 'UNREVIEWED_FLAG_NOT_AVAILABLE_IN_EVIDENCE'] };
+    const outcome = await execute(raw, complete, { auditSafe });
+    expect(outcome).toMatchObject({ accepted: true, privateAnswer: complete,
+      longResponseEvidence: { criterion: 'PASSED', rawToApproved: 'changed',
+        rawCriteriaChecks: { apertureLight: true }, approvedCriteriaChecks: { apertureLight: true },
+        enforcementReasonCodes: ['FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED'] } });
+    expect(complete).toContain('Check the preview on your camera');
+    expect(JSON.stringify(outcome.longResponseEvidence)).not.toContain(assertion);
+  });
+
+  it.each([undefined, answer, complete + '.', '\n' + marker])('observes raw anomalies without rejecting the approved answer (%#)', async raw => {
+    await expect(execute(raw, complete)).resolves.toMatchObject({ accepted: true, privateAnswer: complete,
+      longResponseEvidence: { criterion: 'PASSED', exactFinalMarker: raw === undefined ? null : raw.endsWith(marker) } });
+  });
+
+  it.each([
+    [complete.replace(apertureLight, ''), 'apertureLight'],
+    [complete.replace(apertureDepth, ''), 'apertureDepthOfField'],
+    [complete.replace(shutterDuration, ''), 'shutterDuration'],
+    [complete.replace(shutterMotion, ''), 'shutterMotion'],
+    [complete.replace(isoBrightness, ''), 'isoBrightness'],
+    [complete.replace(isoNoise, ''), 'isoNoise'],
+    [complete.replace(compensation, ''), 'exposureCompensation'],
+    [complete.replace(tradeoffs, ''), 'creativeTradeoffs']
+  ])('fails the substantive check when the required explanation is lost (%#)', async (approved, missing) => {
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: expect.arrayContaining([missing]),
+        rawCriteriaChecks: { [missing]: true }, approvedCriteriaChecks: { [missing]: false } }
+    });
+  });
+
+  it.each([
+    'A narrower aperture lets in more light.',
+    'A wider aperture creates greater depth of field.',
+    'A wider aperture admits more light, then at a fixed distance and focal length the depth of field becomes deeper.',
+    'Aperture has no effect on depth of field.',
+    'A faster shutter increases motion blur.',
+    'A shorter exposure increases motion blur.',
+    'A slower shutter shortens the exposure.',
+    'Shutter speed has nothing to do with exposure duration.',
+    'Higher ISO reduces visible noise.',
+    'Higher ISO gives you less visible noise.',
+    'Higher ISO lets in more light.',
+    'Exposure settings cannot compensate.'
+  ])('detects a factual contradiction even when the correct fact is present (%s)', async contradiction => {
+    const approved = complete.replace(marker, contradiction + '\n\n' + marker);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: [],
+        rawCriteriaChecks: { factualAccuracy: true }, approvedCriteriaChecks: { factualAccuracy: false } }
+    });
+  });
+
+  it('does not credit mention of a fact when the answer explicitly denies it', async () => {
+    const approved = complete.replace(shutterDuration,
+      'Shutter speed has nothing to do with exposure duration, the time during which the sensor collects light.');
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: ['shutterDuration'],
+        approvedCriteriaChecks: { factualAccuracy: false, shutterDuration: false } }
+    });
+  });
+
+  it.each([complete.replace('## ISO', '## Sensitivity'), complete.replace(paragraphs[2], ''), complete.replace(paragraphs[2], '### Other')])
+    ('reports a missing heading or missing section body without replacing the approved text (%#)', async approved => {
+      await expect(execute(complete, approved)).resolves.toMatchObject({
+        accepted: true, privateAnswer: approved, longResponseEvidence: { criterion: 'ANSWER_SECTIONS',
+          expectedSections: 5, extractedSections: 5, approvedCriteriaChecks: { sections: false } }
+      });
+    });
+
+  it.each([answer, complete + '.', complete + ' ', complete + '\nExtra text.'])('reports a missing or altered final marker (%#)', async approved => {
+    await expect(execute(complete, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved,
       longResponseEvidence: { criterion: 'ANSWER_FINAL_MARKER', exactFinalMarker: true, approvedExactFinalMarker: false } });
-    expect(rejected).not.toHaveProperty('privateAnswer');
+  });
+
+  it('fails headings, minimum body and factual criteria independently of the marker', () => {
+    const headingsOnly = headings.map(heading => '## ' + heading).join('\n') + '\n' + marker;
+    expect(evaluateLiveValidationCoreCriteria(expected.criteria, headingsOnly)).toBe(false);
+    const filler = headings.map(heading => '## ' + heading + '\n'
+      + 'A worker records the job outcome before acknowledgement. '.repeat(9)).join('\n\n') + '\n\n' + marker;
+    expect(evaluateLiveValidationCoreCriteria(expected.criteria, filler)).toBe(false);
+  });
+
+  it.each([
+    ['', {}, 'ANSWER_EMPTY'],
+    [complete, { fallbackFlag: true }, 'ANSWER_FALLBACK'],
+    [complete, { auditSafe: { ...result().auditSafe, processedSafely: false } }, 'ANSWER_SAFETY'],
+    [complete, { activeModel: authorityModel }, 'AUTHORITY_MODEL']
+  ] satisfies [string, Partial<TrinityResult>, string][])('withholds output that fails approval (%#)', async (approved, overrides, criterion) => {
+    const outcome = await execute(complete, approved, overrides);
+    expect(outcome).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT',
+      longResponseEvidence: { criterion, approvedSha256: null } });
+    expect(outcome).not.toHaveProperty('privateAnswer');
   });
 });

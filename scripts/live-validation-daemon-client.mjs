@@ -77,6 +77,53 @@ function projectClientReceipt(report) {
   return Object.fromEntries([...flags, ...counts].map(key => [key, report[key]]));
 }
 
+/** Judge native restart evidence without conflating the backend verdict, recovery, and delivery. */
+export function assessLiveValidationDaemonRestart(client, transport, { approved, serialized, usage, calls }) {
+  const status = passed => passed ? 'PASS' : 'FAIL';
+  const fingerprint = value => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
+  const originalJob = fingerprint(transport.jobFingerprint) && client.retrievedJobFingerprint === transport.jobFingerprint;
+  const accepted = transport.directRequests === 0 && transport.asyncRequests === 1 && transport.pendingReads >= 1;
+  const restarted = accepted && client.protectedPendingObserved === true && client.restartObserved === true && originalJob;
+  const recovered = restarted && transport.completedReads === 1 && transport.failedReads === 0
+    && fingerprint(client.retrievedAnswerFingerprint) && client.terminalFailureDisplayed === false;
+  const failed = restarted && transport.completedReads === 0 && transport.failedReads === 1
+    && client.terminalFailureDisplayed === true;
+  const oneTurn = recovered && client.recoveredTurns === 1 && client.directTurns === 0
+    && fingerprint(transport.deliveryFingerprint) && client.deliveryFingerprint === transport.deliveryFingerprint;
+  const persistedMatches = oneTurn && client.answerFingerprint === client.retrievedAnswerFingerprint;
+  const durable = persistedMatches && client.answerFingerprint === approved;
+  const usageMatches = recovered && oneTurn && Number.isSafeInteger(usage?.observedTotalTokens)
+    && Number.isSafeInteger(usage?.observedSpendMicroUsd) && client.retrievedTokens === usage.observedTotalTokens
+    && client.durableTokens === usage.observedTotalTokens && client.retrievedCostMicroUsd === usage.observedSpendMicroUsd
+    && client.durableCostMicroUsd === usage.observedSpendMicroUsd;
+  const terminal = client.asyncDisplayed === true && client.fullAnswerDisplayed === true
+    && fingerprint(client.terminalRenderFingerprint);
+  const serializedMatches = fingerprint(approved) && serialized === approved;
+  const retrievedMatches = recovered && serializedMatches && client.retrievedAnswerFingerprint === serialized;
+  const attemptedCompletion = approved !== undefined || transport.completedReads > 0;
+  return {
+    asyncAdmission: status(accepted),
+    originalJobPreserved: status(originalJob),
+    protectedPendingState: status(client.protectedPendingObserved === true),
+    successfulRestartRecovery: attemptedCompletion ? status(recovered) : 'NOT_RUN',
+    terminalFailureRecovery: transport.failedReads > 0 ? status(failed) : 'NOT_RUN',
+    approvedToSerialized: attemptedCompletion ? status(serializedMatches) : 'NOT_RUN',
+    serializedToRetrieved: attemptedCompletion ? status(retrievedMatches) : 'NOT_RUN',
+    retrievedToPersisted: attemptedCompletion ? status(persistedMatches) : 'NOT_RUN',
+    terminalPresentation: attemptedCompletion ? status(terminal) : 'NOT_RUN',
+    approvedAnswerDelivery: attemptedCompletion ? status(retrievedMatches && durable && terminal && usageMatches) : 'NOT_RUN',
+    exactlyOncePersistence: attemptedCompletion ? status(oneTurn) : 'NOT_RUN',
+    durableAnswerIntegrity: attemptedCompletion ? status(durable) : 'NOT_RUN',
+    usageIntegrity: attemptedCompletion ? status(usageMatches) : 'NOT_RUN',
+    failedJobLeftNoConversation: transport.failedReads > 0
+      ? status(failed && client.recoveredTurns === 0 && client.directTurns === 0 && client.asyncDisplayed === false) : 'NOT_RUN',
+    duplicateGenerationPrevention: status(accepted && calls === 1 && transport.duplicateGenerationAttempts === 0
+      && transport.rejectedRequests === 0),
+    pendingCleanup: status(client.pendingCleared === true),
+    processCleanup: status(client.gracefulExit === true && client.fixtureProcessesStopped === true && client.unexpectedEgress === 0),
+  };
+}
+
 /** Exercise transport and one-shot semantics without handing the CLI runtime credentials. */
 export async function exerciseLiveValidationDaemon({ profiles, executeCase, runDriver, signal }) {
   const abort = new AbortController();

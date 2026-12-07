@@ -3,7 +3,6 @@
  */
 
 import type { TrinityIntentMode, TrinityOutputControls, TrinityRunOptions } from './trinityTypes.js';
-import type { TRINITY_CORE_DAEMON_FIXTURE_MARKER } from './trinityConstants.js';
 import type {
   FinalClaimBlockResult,
   TrinityCapabilityFlags,
@@ -465,12 +464,12 @@ function splitIntoSegments(text: string): string[] {
 /** Transform honesty segments within their existing lines; never invent list layout. */
 function transformHonestySegments(
   text: string,
-  transform: (segment: string, standaloneFinalLine: boolean) => string | null
+  transform: (segment: string) => string | null
 ): string {
-  return normalizeWhitespace(normalizeWhitespace(text).split('\n').flatMap((line, index, lines) => {
+  return normalizeWhitespace(normalizeWhitespace(text).split('\n').flatMap(line => {
     if (!line.trim()) return [''];
     const transformed = splitLineIntoSegments(line)
-      .map(segment => transform(segment, index === lines.length - 1 && segment === line))
+      .map(transform)
       .filter(segment => segment !== null);
     return transformed.length > 0 ? [transformed.join(' ')] : [];
   }).join('\n'));
@@ -1677,7 +1676,6 @@ function rewriteUnsupportedClaims(params: {
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'];
   gamingClaimNotices?: Set<string>;
   coreOriginalRequest?: string;
-  coreDaemonFixtureMarker?: typeof TRINITY_CORE_DAEMON_FIXTURE_MARKER;
 }): { text: string; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
   const coreClaimNotices = params.coreOriginalRequest === undefined ? undefined : new Set<string>();
   const claimNotices = params.gamingClaimNotices ?? coreClaimNotices;
@@ -1716,10 +1714,7 @@ function rewriteUnsupportedClaims(params: {
   // Valid list lines and paragraph boundaries are left intact.
   const reviewText = sectionRewrite.text.replace(/^(\s*\d+\.)[ \t]*\r?\n\s*(?=\S)/gm, '$1 ');
   const reviewCoreObservation = createCoreObservationReview(params.coreOriginalRequest);
-  const rewrittenText = transformHonestySegments(reviewText, (segment, standaloneFinalLine) => {
-    if (standaloneFinalLine && segment === params.coreDaemonFixtureMarker) {
-      return segment;
-    }
+  const rewrittenText = transformHonestySegments(reviewText, segment => {
     if (isArtifactInstruction(segment)) return segment;
     const requestedLiteral = isRequestedLiteralToken(segment, params.userPrompt);
     const suppliedObservation = reviewCoreObservation(segment);
@@ -2602,7 +2597,6 @@ export function prepareTrinityDirectAnswerHonesty(params: {
   preservePresentation?: boolean;
   gamingPresentation?: boolean;
   coreOriginalRequest?: string;
-  coreDaemonFixtureMarker?: typeof TRINITY_CORE_DAEMON_FIXTURE_MARKER;
 }): { honestyFiltered: FinalClaimBlockResult; reasoningHonesty: TrinityReasoningHonesty; ruleIds: TrinityHonestyRuleId[] } {
   const { capabilityFlags, outputControls } = params;
   const needsCurrentStateLimitation =
@@ -2618,7 +2612,7 @@ export function prepareTrinityDirectAnswerHonesty(params: {
   const reasoningHonesty = createDefaultTrinityReasoningHonesty();
   const honestyFiltered = enforceFinalStageHonesty(params.candidateText, reasoningHonesty, capabilityFlags,
     readIntentMode(outputControls), params.preservePresentation, outputControls.instructionalVerificationPolicy,
-    params.userPrompt, params.gamingPresentation, params.coreOriginalRequest, params.coreDaemonFixtureMarker);
+    params.userPrompt, params.gamingPresentation, params.coreOriginalRequest);
   const ruleIds = [...honestyFiltered.ruleIds];
   if (needsCurrentStateLimitation && !suppliedCanonScope) ruleIds.push('CURRENT_EXTERNAL_USER_REQUEST');
   if (honestyFiltered.blocked || needsCurrentStateLimitation) {
@@ -2663,8 +2657,7 @@ export function enforceFinalStageHonesty(
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'],
   literalRequestPrompt = '',
   gamingPresentation = false,
-  coreOriginalRequest?: string,
-  coreDaemonFixtureMarker?: typeof TRINITY_CORE_DAEMON_FIXTURE_MARKER
+  coreOriginalRequest?: string
 ): FinalClaimBlockResult {
   const promptGeneration = requestIntent === 'PROMPT_GENERATION';
   const supportsLiveVerification =
@@ -2680,12 +2673,7 @@ export function enforceFinalStageHonesty(
   const keptLines: string[] = [];
 
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
-  const reviewLines = splitIntoReviewLines(coreDaemonFixtureMarker ? rawText.trimEnd() : rawText, coreOriginalRequest !== undefined);
-  for (const [index, line] of reviewLines.entries()) {
-    if (index === reviewLines.length - 1 && line === coreDaemonFixtureMarker) {
-      keptLines.push(line);
-      continue;
-    }
+  for (const line of splitIntoReviewLines(rawText, coreOriginalRequest !== undefined)) {
     const suppliedObservation = reviewCoreObservation(line);
     if (line.length === 0) {
       keptLines.push(line);
@@ -2967,7 +2955,6 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   /** Categories from the first claim pass, present only for resolved Gaming policy. */
   gamingClaimBlocks?: FinalClaimBlockResult['blockedCategories'];
   coreOriginalRequest?: string;
-  coreDaemonFixtureMarker?: typeof TRINITY_CORE_DAEMON_FIXTURE_MARKER;
 }): { text: string; removedMetaSections: string[]; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
   const withoutMetaSections = removeUnrequestedMetaSections(params.text, params.outputControls, params.coreOriginalRequest);
   if (params.preservePresentation) {
@@ -2979,7 +2966,6 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
         ? { ...params.reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [] } : params.reasoningHonesty,
       instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy,
       coreOriginalRequest: params.coreOriginalRequest,
-      coreDaemonFixtureMarker: params.coreDaemonFixtureMarker,
     };
     const gamingClaimNotices = gamingPresentation ? new Set<string>() : undefined;
     const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices });
@@ -3037,7 +3023,6 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
         reasoningHonesty: params.reasoningHonesty,
         instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy,
         coreOriginalRequest: params.coreOriginalRequest,
-        coreDaemonFixtureMarker: params.coreDaemonFixtureMarker,
       });
   const textWithRequiredLimitation =
     !promptGeneration || shouldPreservePromptGenerationLimitation

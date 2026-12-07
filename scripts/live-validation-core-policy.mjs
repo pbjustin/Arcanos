@@ -183,8 +183,16 @@ export function assertLiveValidationCoreBudget({ profile, limits, models } = {})
     maxReservedOutputTokens, maxReservedTokens, maxReservedSpendMicroUsd });
 }
 
+const LONG_RESPONSE_CONCEPTS = ['apertureLight', 'apertureDepthOfField', 'shutterDuration', 'shutterMotion',
+  'isoBrightness', 'isoNoise', 'exposureCompensation', 'creativeTradeoffs'];
+const LONG_RESPONSE_ENFORCEMENT_REASONS = [
+  'FINAL_UNSUPPORTED_CLAIM_BLOCKED', 'FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED',
+  'FINAL_UNSUPPORTED_CURRENT_EXTERNAL_STATE_BLOCKED', 'FINAL_UNSUPPORTED_BACKEND_ACTION_BLOCKED',
+  'FINAL_UNREQUESTED_META_REMOVED', 'FINAL_UNSUPPORTED_CLAIM_REWRITTEN', 'FINAL_OUTPUT_VALIDATION_FAILED'
+];
 const CRITERIA_CHECKS = Object.freeze({
-  [LIVE_VALIDATION_DAEMON_RESILIENCE_CASE]: Object.freeze(['length', 'sections', 'finalMarker']),
+  [LIVE_VALIDATION_DAEMON_RESILIENCE_CASE]: Object.freeze(['length', 'sections', 'finalMarker',
+    ...LONG_RESPONSE_CONCEPTS, 'factualAccuracy']),
   'core-authority-incident': Object.freeze(['fineTunedResult', 'solResult', 'lunaResult', 'repairedLocalEvaluation',
     'reportedRuntimeStatus', 'reportedHealthyWorkers', 'reportedCompletedJobs', 'reportedZeroActiveJobs',
     'reportedRetainedFailures', 'suppliedProvenance', 'independentVerificationLimit']),
@@ -252,33 +260,58 @@ export function projectLiveValidationCoreObservation(value, entry, target) {
 
 const LONG_RESPONSE_CRITERIA_BY_STAGE = Object.freeze({
   'core-execution': ['CORE_EXECUTION'],
-  'authority-extraction': ['AUTHORITY_OUTPUT_UNOBSERVED', 'AUTHORITY_OUTPUT_LIMIT'],
-  'authority-format': ['MARKER_ABSENT', 'MARKER_NOT_EXACT_FINAL_LINE', 'AUTHORITY_BODY_EMPTY'],
-  'approved-body': ['APPROVED_BODY_EMPTY', 'APPROVED_BODY_MISMATCH'],
-  'answer-integrity': ['ANSWER_TIMEOUT', 'ANSWER_DRY_RUN', 'ANSWER_FALLBACK', 'ANSWER_EMPTY', 'ANSWER_LIMIT', 'ANSWER_PRIVACY'],
-  'case-criteria': ['PASSED', 'ANSWER_LENGTH', 'ANSWER_SECTIONS', 'ANSWER_FINAL_MARKER', 'AUTHORITY_MODEL', 'MODEL_STAGES']
+  'answer-approval': ['ANSWER_TIMEOUT', 'ANSWER_DRY_RUN', 'ANSWER_FALLBACK', 'ANSWER_EMPTY', 'ANSWER_LIMIT',
+    'ANSWER_PRIVACY', 'ANSWER_SAFETY', 'AUTHORITY_MODEL', 'MODEL_STAGES'],
+  'case-criteria': ['PASSED', 'ANSWER_LENGTH', 'ANSWER_SECTIONS', 'ANSWER_FINAL_MARKER', 'ANSWER_SUBSTANTIVE_CRITERIA']
 });
 const LONG_RESPONSE_EXPECTED_SECTIONS = 5;
 
-/** Emit only stage labels and bounded counters from the isolated daemon fixture. */
+/** Emit only closed criteria, stage observations and the approved answer's hash. */
 export function projectLiveValidationDaemonLongResponseEvidence(value) {
   const keys = ['criterion', 'expectedSections', 'extractedChars', 'approvedChars',
     'extractedSections', 'approvedSections', 'markerPresent', 'exactFinalMarker',
-    'approvedExactFinalMarker', 'requiredBodyComparison', 'honestyFilteredChars', 'enforcedChars',
-    'honestyFilteredMarker', 'enforcedMarker'];
+    'approvedExactFinalMarker', 'rawToApproved', 'honestyFilteredChars', 'enforcedChars',
+    'honestyFilteredMarker', 'enforcedMarker', 'approvedSha256', 'rawCriteriaChecks', 'approvedCriteriaChecks',
+    'missingConcepts', 'enforcementReasonCodes'];
   if (!hasExactKeys(value, keys) || value.expectedSections !== LONG_RESPONSE_EXPECTED_SECTIONS) return null;
   const validCount = (count, limit) => count === null || (Number.isSafeInteger(count) && count >= 0 && count <= limit);
   if (!['extractedChars', 'approvedChars', 'honestyFilteredChars', 'enforcedChars'].every(key => validCount(value[key], 64_001))
     || !['extractedSections', 'approvedSections'].every(key => validCount(value[key], LONG_RESPONSE_EXPECTED_SECTIONS))
     || !['markerPresent', 'exactFinalMarker', 'approvedExactFinalMarker', 'honestyFilteredMarker', 'enforcedMarker']
       .every(key => value[key] === null || typeof value[key] === 'boolean')
-    || ![null, 'identical', 'normalized', 'changed'].includes(value.requiredBodyComparison)) return null;
+    || ![null, 'identical', 'changed'].includes(value.rawToApproved)
+    || !Array.isArray(value.missingConcepts) || !Array.isArray(value.enforcementReasonCodes)
+    || value.enforcementReasonCodes.length > LONG_RESPONSE_ENFORCEMENT_REASONS.length
+    || new Set(value.enforcementReasonCodes).size !== value.enforcementReasonCodes.length
+    || !value.enforcementReasonCodes.every(code => LONG_RESPONSE_ENFORCEMENT_REASONS.includes(code))) return null;
   const stage = Object.keys(LONG_RESPONSE_CRITERIA_BY_STAGE).find(key =>
     LONG_RESPONSE_CRITERIA_BY_STAGE[key].includes(value.criterion));
   if (!stage || value.exactFinalMarker === true && value.markerPresent !== true) return null;
-  if (value.criterion === 'PASSED' && (value.exactFinalMarker !== true || value.approvedExactFinalMarker !== true
-    || !['identical', 'normalized'].includes(value.requiredBodyComparison))) return null;
-  return { stage, ...Object.fromEntries(keys.map(key => [key, value[key]])) };
+  const names = liveValidationCoreCriteriaCheckNames(LIVE_VALIDATION_DAEMON_RESILIENCE_CASE);
+  const rawCriteriaChecks = projectChecks(value.rawCriteriaChecks, names);
+  const approvedCriteriaChecks = projectChecks(value.approvedCriteriaChecks, names);
+  if (value.rawCriteriaChecks !== null && (!rawCriteriaChecks || rawCriteriaChecks.finalMarker !== value.exactFinalMarker)) return null;
+  if (stage === 'case-criteria') {
+    if (typeof value.approvedSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(value.approvedSha256)
+      || !approvedCriteriaChecks || approvedCriteriaChecks.finalMarker !== value.approvedExactFinalMarker
+      || (value.rawToApproved === null) !== (rawCriteriaChecks === null)) return null;
+    const expectedCriterion = !approvedCriteriaChecks.length ? 'ANSWER_LENGTH'
+      : !approvedCriteriaChecks.sections ? 'ANSWER_SECTIONS'
+        : !approvedCriteriaChecks.finalMarker ? 'ANSWER_FINAL_MARKER'
+          : Object.values(approvedCriteriaChecks).every(Boolean) ? 'PASSED' : 'ANSWER_SUBSTANTIVE_CRITERIA';
+    const missing = LONG_RESPONSE_CONCEPTS.filter(name => !approvedCriteriaChecks[name]);
+    if (value.criterion !== expectedCriterion || value.missingConcepts.length !== missing.length
+      || missing.some((name, index) => value.missingConcepts[index] !== name)) return null;
+  } else if (value.approvedSha256 !== null || value.approvedCriteriaChecks !== null
+    || value.rawToApproved !== null || value.missingConcepts.length !== 0) return null;
+  return { stage, ...Object.fromEntries(keys.map(key => [key, value[key]])), rawCriteriaChecks, approvedCriteriaChecks,
+    missingConcepts: [...value.missingConcepts], enforcementReasonCodes: [...value.enforcementReasonCodes] };
+}
+
+export function matchesLiveValidationDaemonApprovedAnswer(evidence, answer) {
+  return evidence?.stage === 'case-criteria' && typeof answer === 'string'
+    && answer.length > 0 && answer.length <= 64_000 && evidence.approvedChars === answer.length
+    && evidence.approvedSha256 === createHash('sha256').update(answer).digest('hex');
 }
 
 const DIAGNOSTIC_DIRECT_STAGES = Object.freeze([

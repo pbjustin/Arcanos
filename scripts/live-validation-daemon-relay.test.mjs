@@ -209,7 +209,26 @@ test('a restart fixture publishes terminal rejection only to an original-job rea
   assert.equal(relay.snapshot().pendingReads, 1);
   assert.equal(relay.snapshot().failedReads, 2);
   assert.equal(relay.snapshot().completedReads, 0);
+  assert.equal(relay.snapshot().duplicateGenerationAttempts, 1);
   assert.equal(dispatches, 1);
+});
+
+test('a restart job serializes the approved answer and its usage exactly', async t => {
+  const approved = '  Exposure detail with a “literal” quotation.\r\n\r\n  The lens can not collect more light.  \n';
+  const relay = await startLiveValidationDaemonRelay({
+    profiles: [{ id: LIVE_VALIDATION_DAEMON_RESILIENCE_CASE, input: { prompt: FIRST } }],
+    executeCase: () => ({ answer: approved, model: 'gpt-6.1-sol', tokens: 650, costMicroUsd: 3_575 })
+  });
+  t.after(relay.close);
+  const { status, body: accepted } = await send(relay, chat(FIRST));
+  assert.equal(status, 202);
+  assert.equal((await call(relay, accepted.poll, { headers: read(relay, accepted) })).body.status, 'pending');
+  const { body: completed } = await call(relay, accepted.poll, { headers: read(relay, accepted) });
+  assert.equal(completed.jobId, accepted.jobId);
+  assert.equal(completed.status, 'completed');
+  assert.deepEqual(completed.result, { ok: true, result: approved, model: 'gpt-6.1-sol', tokens: 650, cost: 0.003575,
+    _route: { gptId: 'arcanos-daemon', module: 'ARCANOS:CORE', action: 'query' }, presentation: 'public-answer-v1' });
+  assert.equal(relay.snapshot().duplicateGenerationAttempts, 0);
 });
 
 test('closing aborts and drains an active controller callback', async t => {

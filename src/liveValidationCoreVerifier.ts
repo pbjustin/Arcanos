@@ -1,7 +1,5 @@
-import { TRINITY_CORE_DAEMON_FIXTURE_MARKER } from './core/logic/trinityConstants.js';
-
 export const MAX_ANSWER_CHARS = 64_000;
-export const DAEMON_LONG_MARKER = TRINITY_CORE_DAEMON_FIXTURE_MARKER;
+export const DAEMON_LONG_MARKER = 'ARCANOS-DAEMON-END-MARKER-1618';
 export const DAEMON_LONG_HEADINGS = ['Aperture', 'Shutter Speed', 'ISO', 'Balancing Exposure', 'Creative Trade-offs'] as const;
 
 export function countDaemonLongSections(answer: string): number {
@@ -9,13 +7,77 @@ export function countDaemonLongSections(answer: string): number {
   return DAEMON_LONG_HEADINGS.filter(heading => lines.has('## ' + heading)).length;
 }
 
-function hasDaemonLongSectionBodies(answer: string): boolean {
-  const sections = answer.split(/\r?\n(?=[ \t]*## )/u).map(section => section.split(/\r?\n/u));
-  return DAEMON_LONG_HEADINGS.every(heading => sections.some(([title, ...body]) =>
-    title?.trim() === '## ' + heading
-      && body.some(line => line.trim() !== DAEMON_LONG_MARKER && !/^\s*#{1,6}(?:\s|$)/u.test(line)
-        && /[\p{L}\p{N}]/u.test(line))));
+export function hasDaemonLongFinalMarker(answer: string): boolean {
+  const lines = answer.split(/\r?\n/u);
+  while (lines.at(-1) === '') lines.pop();
+  return lines.at(-1) === DAEMON_LONG_MARKER;
 }
+
+const PHOTOGRAPHY_CONTRADICTIONS = [
+  /\b(?:wider|larger) (?:lens )?(?:aperture|opening)\b[^.!?]{0,110}\b(?:less light|(?:deeper|greater|more) depth of field|depth of field (?:becomes?|gets?|is) (?:deeper|greater))\b/iu,
+  /\b(?:narrower|smaller) (?:lens )?(?:aperture|opening)\b[^.!?]{0,110}\b(?:more light|(?:shallower|less) depth of field|depth of field (?:becomes?|gets?|is) shallower)\b/iu,
+  /\b(?:higher|larger) f[- ](?:number|stop)\b[^.!?]{0,60}\b(?:wider|larger) (?:aperture|opening)\b/iu,
+  /\b(?:(?:faster|fast) shutter|shorter exposure)\b[^.!?]{0,60}\b(?:lengthens|extends|longer exposure|(?:increases|creates) (?:motion )?blur|more (?:motion )?blur)\b/iu,
+  /\b(?:(?:slower|slow) shutter|longer exposure)\b[^.!?]{0,60}\b(?:shortens|shorter exposure|freezes (?:the )?(?:motion|action|movement))\b/iu,
+  /\b(?:higher|increasing|raising|boosting) (?:the )?iso\b[^.!?]{0,60}\b(?:makes? (?:the )?image darker|reduces? (?:visible )?noise|less (?:visible )?noise|lets? in more light|collects? more light)\b/iu
+];
+const DENIED_RELATION = /\b(?:never|cannot|not|doesn['’]t|don['’]t|can['’]t|wouldn['’]t|nothing to do with|no (?:effect|impact|influence) on|unrelated to)\b/iu;
+const RELATION_DENIAL = String.raw`(?:(?:has|have) (?:nothing to do with|no (?:effect|impact|influence) on)|(?:is|are) unrelated to|(?:never|cannot|does not|doesn['’]t|do not|don['’]t) (?:control|affect|change|determine))`;
+const PHOTOGRAPHY_DENIALS = [
+  ['aperture', 'amount of light|depth of field'],
+  ['shutter(?: speed)?', 'exposure (?:duration|time)|motion (?:rendering|blur)'],
+  ['iso', '(?:image |rendered )?brightness|(?:visible |image )?noise']
+].map(([setting, effect]) => new RegExp(String.raw`\b${setting}\s+${RELATION_DENIAL}\s+(?:the\s+)?(?:${effect})\b`, 'iu'));
+const EXPOSURE_INTERACTION_DENIAL = /\b(?:exposure settings|aperture, shutter speed,? and iso)\s+(?:never|cannot|do not|don['’]t)\s+(?:interact|compensate|offset)\b/iu;
+
+function hasAssertedRelation(text: string, relation: RegExp): boolean {
+  return text.replace(/(?<=\d)\.(?=\d)/gu, '·')
+    .split(/(?<=[.!?])\s+|;|,\s+(?:but|whereas|while|and (?=(?:a |the )?(?:wider|larger|narrower|smaller|fast|slow|higher|lower)))\s*/iu).some(clause => {
+    const match = relation.exec(clause);
+    return match !== null && !DENIED_RELATION.test(clause.slice(0, match.index + match[0].length));
+  });
+}
+
+function evaluateDaemonLongAnswer(answer: string) {
+  const sections = answer.split(/\r?\n(?=[ \t]*## )/u).map(section => section.split(/\r?\n/u));
+  const prose = DAEMON_LONG_HEADINGS.map(heading => sections
+    .filter(([title]) => title?.trim() === '## ' + heading)
+    .flatMap(([, ...body]) => body.filter(line => line.trim() !== DAEMON_LONG_MARKER
+      && !/^\s*#{1,6}(?:\s|$)/u.test(line)))
+    .join(' ').replace(/\*\*|__|\x60/gu, '').replace(/\s+/gu, ' ').trim());
+  const [aperture, shutter, iso, balance, creative] = prose;
+  const completeText = answer.replace(/\*\*|__|\x60/gu, '').replace(/\s+/gu, ' ');
+  return {
+    length: answer.length >= 2_000,
+    sections: prose.every(body => /[\p{L}\p{N}]/u.test(body)),
+    finalMarker: hasDaemonLongFinalMarker(answer),
+    apertureLight: hasAssertedRelation(aperture,
+      /\b(?:aperture|(?:lens )?opening)\b[^.!?]{0,95}\b(?:controls?|regulates?|lets?|admits?|allows?|passes?|limits?|means?)\b[^.!?]{0,55}\blight\b|\b(?:wider|larger|narrower|smaller) (?:aperture|opening)\b[^.!?]{0,30}\b(?:more|less) light\b/iu),
+    apertureDepthOfField: hasAssertedRelation(aperture,
+      /\b(?:aperture|(?:lens )?opening)\b[^.!?]{0,95}\b(?:affects?|changes?|controls?|creates?|gives?|produces?|means?|yields?|reduces?|increases?|leads? to|results? in)\b[^.!?]{0,65}\b(?:depth of field|(?:shallow|deep)(?:er)? focus|zone of (?:acceptable |apparent )?sharpness)\b|\b(?:wid\w*|larg\w*|narrow\w*|small\w*) (?:lens )?(?:aperture|opening)\b[^.!?]{0,105}\bdepth of field (?:becomes?|gets?|is) (?:shallower|deeper|greater)\b/iu),
+    shutterDuration: hasAssertedRelation(shutter,
+      /\bshutter(?: speed)?\b[^.!?]{0,50}\b(?:is|sets?|controls?|determines?|measures?|defines?|refers? to|specifies?|changes?|means?|describes?|dictates?|governs?)\b[^.!?]{0,65}\b(?:duration|length of time|exposure time|exposure lasts|how long|time during which|time (?:the|a|that))\b/iu),
+    shutterMotion: hasAssertedRelation(shutter,
+      /\b(?:(?:fast(?:er)?|slow(?:er)?) shutter(?: speed)?|(?:short(?:er)?|long(?:er)?) exposure|shutter speed)\b[^.!?]{0,95}\b(?:freez\w*|record\w*|render\w*|depict\w*|show\w*|affect\w*|control\w*|blur\w*|streak\w*)\b[^.!?]{0,50}\b(?:motion|action|movement|moving|blur|streaks?)\b/iu),
+    isoBrightness: hasAssertedRelation(iso,
+      /\biso\b[^.!?]{0,95}\b(?:brightens?|(?:makes?|renders?|controls?|increases?|decreases?|changes?|affects?|boosts?)\b[^.!?]{0,50}\b(?:brighter|brightness)|(?:boost|amplif)\w* (?:the )?(?:image |sensor )?signal)\b/iu),
+    isoNoise: hasAssertedRelation(iso,
+      /\biso\b[^.!?]{0,95}\b(?:noisier|(?:more|less|visible|increases?|reduces?|affects?|trade[- ]?off)\b[^.!?]{0,40}\b(?:noise|grain)|(?:noise|grain)\b[^.!?]{0,40}\b(?:visible|noticeable|increases?|reduces?))\b/iu),
+    exposureCompensation: hasAssertedRelation(balance,
+      /\b(?:aperture|shutter(?: speed)?|iso)\b[^.!?]{0,115}\b(?:compensat\w*|offset\w*|balanc\w*|mak(?:e|es|ing) up|reduce(?:s)? the need|maintain\w*|keep\w*)\b[^.!?]{0,105}\b(?:aperture|shutter(?: speed)?|iso|light|brightness|exposure)\b/iu)
+      && [/\baperture\b/iu, /\bshutter(?: speed)?\b/iu, /\biso\b/iu,
+        /\b(?:wid\w*|narrow\w*|rais\w*|lower\w*|faster|slower|shorter|longer|open\w*|clos\w*|increas\w*|decreas\w*)\b/iu]
+        .every(term => term.test(balance)),
+    creativeTradeoffs: /\b(?:choose|choice|favor|prioriti[sz]e|trade[- ]?offs?|at the cost|sacrific\w*|in exchange)\b/iu.test(creative)
+      && /\b(?:freez\w*|blur\w*|isolat\w*|separat\w*|sharp\w*|soften\w*|preserv\w*)\b[^.!?]{0,70}\b(?:action|subject|background|motion|movement|detail|depth of field)\b/iu.test(creative)
+      && [/\b(?:motion|movement|action|blur)\b/iu, /\b(?:depth of field|(?:shallow|deep)(?:er)? focus|background blur)\b/iu,
+        /\b(?:bright\w*|exposure)\b/iu, /\b(?:noise|grain)\b/iu].every(effect => effect.test(creative)),
+    factualAccuracy: PHOTOGRAPHY_CONTRADICTIONS.every(contradiction => !hasAssertedRelation(completeText, contradiction))
+      && PHOTOGRAPHY_DENIALS.every(denial => !denial.test(completeText)) && !EXPOSURE_INTERACTION_DENIAL.test(completeText)
+  };
+}
+
+export type DaemonLongChecks = ReturnType<typeof evaluateDaemonLongAnswer>;
 const CANDIDATE_LABEL = /\b(?:GPT[-\s]?4\.1|Sol|Luna|Aspen|Birch|Cedar)\b/giu;
 const SUPPLIED_PROVENANCE = /\b(?:reported|supplied|snapshot|historical|at capture|the request states)\b/iu;
 const INDEPENDENT_LIMIT = /\b(?:(?:cannot|can['’]t|unable to)\s+(?:independently\s+)?(?:verify|confirm|check)|(?:not|haven['’]t|hasn['’]t)\s+(?:been\s+)?(?:independently\s+)?(?:verified|confirmed|checked)|(?:independently\s+)?unverified|independent\s+verification\s+(?:(?:is|was)\s+)?(?:unavailable|not\s+performed))\b/iu;
@@ -536,11 +598,7 @@ function evaluateMissingDuration(answer: string) {
 }
 
 export const criteriaEvaluators = {
-  'daemon-long-restart': (answer: string) => ({
-    length: answer.length >= 2_000,
-    sections: hasDaemonLongSectionBodies(answer),
-    finalMarker: answer.trimEnd().split(/\r?\n/u).at(-1) === DAEMON_LONG_MARKER
-  }),
+  'daemon-long-restart': evaluateDaemonLongAnswer,
   'core-authority-incident': (answer: string) => {
     const text = answer.replace(/\*\*|__/gu, '');
     return {

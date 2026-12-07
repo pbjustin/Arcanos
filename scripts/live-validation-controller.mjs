@@ -17,7 +17,8 @@ import { assertLiveValidationCoreBudget, liveValidationCoreCaseBounds, liveValid
   LIVE_VALIDATION_CORE_PR_NUMBER, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE,
   isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel, liveValidationCorePrNumber,
   matchesLiveValidationCoreProviderModel, isLiveValidationSolAuthorityProfile,
-  LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_PROFILE } from './live-validation-core-policy.mjs';
+  matchesLiveValidationDaemonApprovedAnswer, projectLiveValidationDaemonLongResponseEvidence,
+  LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES, LIVE_VALIDATION_METADATA_RESERVED_CODES } from './live-validation-provider.mjs';
 import { execFileSync } from 'node:child_process';
 import { exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
@@ -826,6 +827,7 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
   const { privateAnswer, providerDelta, profilePassed, failureCode } = response;
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target.profile);
   const replacement = target.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
+  const localLong = target.profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
   const { requiredModelStages, criteria } = entry.expected;
   const authority = liveValidationCoreAuthorityModel(target);
   const observation = projectLiveValidationCoreObservation(response.observation, entry, target);
@@ -835,7 +837,18 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
     && (profilePassed === true && failureCode === null && observation.checks[criteria] === true
       || profilePassed === false && failureCode === 'CORE_VALIDATION_CRITERIA_FAILED' && observation.checks[criteria] === false),
   'LIVE_VALIDATION_CORE_SEMANTIC_EVIDENCE_FAILED');
-  requireController(!diagnostic && profilePassed ? typeof privateAnswer === 'string' && privateAnswer.trim().length > 0
+  const deliverAnswer = !diagnostic && (localLong ? response.approvedAnswerAvailable === true : profilePassed);
+  if (localLong) {
+    const { stage, ...fields } = response.longResponseEvidence ?? {};
+    const projected = projectLiveValidationDaemonLongResponseEvidence(fields);
+    requireController(deliverAnswer && projected?.stage === 'case-criteria' && stage === projected.stage
+      && (projected.criterion === 'PASSED') === profilePassed
+      && canonicalHash(projected.approvedCriteriaChecks) === canonicalHash(observation.criteriaChecks),
+    'LIVE_VALIDATION_DAEMON_LONG_EVIDENCE_INVALID');
+    requireController(matchesLiveValidationDaemonApprovedAnswer(projected, privateAnswer),
+      'LIVE_VALIDATION_APPROVED_ANSWER_INTEGRITY_FAILED');
+  }
+  requireController(deliverAnswer ? typeof privateAnswer === 'string' && privateAnswer.trim().length > 0
     && privateAnswer.length <= 64_000 && !publicEvidenceContainsSession(privateAnswer, secrets)
     : privateAnswer === undefined, 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID');
   const diagnosticEvidence = diagnostic
@@ -898,7 +911,7 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
       'LIVE_VALIDATION_CORE_PROVIDER_EVIDENCE_FAILED');
   }
   return { observation, actualUsage: usage, providerStages,
-    ...(!diagnostic && profilePassed ? { answerArtifactSha256: canonicalHash(privateAnswer), privateAnswer } : {}),
+    ...(deliverAnswer ? { answerArtifactSha256: canonicalHash(privateAnswer), privateAnswer } : {}),
     ...(diagnosticEvidence ? { diagnosticArtifactSha256: canonicalHash(diagnosticEvidence), diagnosticContextPassed, diagnosticEvidence } : {}),
     ...(replacement ? { replacementClearPassed } : {}),
     ...(failureEvidence ? { failureEvidence } : {}) };
