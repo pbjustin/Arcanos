@@ -790,6 +790,14 @@ rejects incomplete provider responses and prevents a second generation request.
 The native receipt records restart, history and delivery evidence. Production
 job admission and production workers are outside this exercise.
 
+The one-generation local retest on ae2744ff8312fcb4708b2e4b99c34efa24ea16eb
+completed at the provider with 745 input and 653 output tokens. The receipt
+recorded all five headings and the exact terminal marker. The adapter rejected
+the approved body because it differed from the extracted answer after
+whitespace normalization. The restarted CLI read one terminal failure,
+cleared pending state, and saved zero completed turns. The run used zero
+retries and an estimated USD 0.010255. Full live delivery remains open.
+
 ### Production acceptance controls for a separate backend PR
 
 Production HTTPS, authentication, registry reads, and an isolated heartbeat
