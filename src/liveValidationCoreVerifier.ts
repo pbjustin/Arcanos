@@ -13,40 +13,140 @@ export function hasDaemonLongFinalMarker(answer: string): boolean {
   return lines.at(-1) === DAEMON_LONG_MARKER;
 }
 
+const SHORT_SHUTTER_TIME = String.raw`(?:fast(?:er)? shutters?(?: speeds?)?|(?:short(?:er)?|brief(?:er)?) (?:exposures?(?: times?)?|shutter times?)|shutter (?:opens?|stays open|is open) for (?:less time|a shorter time))`;
+const LONG_SHUTTER_TIME = String.raw`(?:slow(?:er)? shutters?(?: speeds?)?|(?:long(?:er)?|extended) (?:exposures?(?: times?)?|shutter times?)|shutter (?:opens?|stays open|is open) for (?:more time|a longer time))`;
+const MOVING_SUBJECT = String.raw`(?:motion|movement|action|runners?|cyclists?|athletes?|raindrops?|(?:moving|running|falling|jumping|flying) [\p{L}-]+)`;
+const SHARP = String.raw`(?:sharp(?:er|ly)?|crisp(?:er)?|frozen)`;
+const FROZEN_MOTION = [
+  String.raw`freez(?:e[sd]?|ing) (?:(?:an?|the) )?${MOVING_SUBJECT}|stops? (?:the )?(?:motion|movement|action)`,
+  String.raw`${MOVING_SUBJECT} (?:looks?|appears?|stays?|remains?|is|are) ${SHARP}`,
+  String.raw`(?:keeps?|renders?|captures?|makes?) (?:(?:an?|the) )?${MOVING_SUBJECT} (?:look(?:ing)? )?${SHARP}`,
+  '(?:reduces?|limits?|prevents?|minimi[sz]es?|less) (?:visible )?motion blur'
+].join('|');
+const BLURRED_MOTION = [
+  String.raw`(?:creates?|produces?|increases?|records?|shows?|leaves?|adds?|more) (?!no\b|less\b|reduced\b)[^.!?]{0,35}\b(?:motion blur|streaks?|trails?)`,
+  String.raw`(?:blurs?|smears?|streaks?) (?:(?:an?|the) )?${MOVING_SUBJECT}`,
+  String.raw`${MOVING_SUBJECT} (?:blurs|smears|streaks|can (?:blur|smear|streak)|(?:looks?|appears?|is|are) (?:blurred|blurry|streaked|less (?:sharp|crisp)))`
+].join('|');
+const SHUTTER_MOTION_EXPLANATION = /\bshutter(?: speeds?)?\b[^.!?]{0,28}\b(?:controls?|changes?|determines?|affects?|governs?)\s+(?:how (?:motion|movement|moving subjects) (?:is rendered|is recorded|looks|appears)|whether (?:motion|movement|(?:an? |the )?moving [\p{L}-]+) (?:is|are|appears?|looks?) (?:sharp|frozen|blurred|streaked)|motion (?:rendering|blur))\b/iu;
+const TIMED_SHUTTER_EXAMPLE = /\b(?:at|with) (?:a shutter speed of |an exposure of )?(\d{1,4}(?:·\d{1,6})?)(?:\/([1-9]\d{0,5}))?\s*(?:seconds?|s)\b/iu;
+const TIMED_MOVING_SUBJECT = /\b(?:(?:moving|running|falling|jumping|flying) ([\p{L}-]+)|(runners?|cyclists?|athletes?|raindrops?))\b/iu;
+const TIMED_SUBJECT_REFERENCE = /\b(?:the (?:same )?|that )([\p{L}-]+)\b/giu;
+const SHUTTER_CONTRAST = new RegExp(
+  String.raw`,?\s+(?:and|but|while|whereas)\s+(?=(?:with )?(?:(?:an?|the) )?(?:${SHORT_SHUTTER_TIME}|${LONG_SHUTTER_TIME})\b)`, 'iu'
+);
+const QUALIFIED_MOTION_EXAMPLE = /\b(?:when|if|by|while|with) (?:you )?(?:pan(?:s|ning)?\b|(?:us(?:e|ing) )?(?:(?:an?|the) )?flash\b)/iu;
+
+function shutterMotionRelation(setting: string, effect: string): RegExp {
+  // Keep the timing and the observed effect in one clause, including effect-first explanations.
+  return new RegExp(String.raw`\b${setting}\b[^.!?]{0,95}\b(?:${effect})\b|\b(?:${effect})\b[^.!?]{0,30}\b(?:with|at|when|using|by)\b[^.!?]{0,25}\b${setting}\b`, 'iu');
+}
+
+const SHORT_EXPOSURE_FREEZES = shutterMotionRelation(SHORT_SHUTTER_TIME, FROZEN_MOTION);
+const LONG_EXPOSURE_BLURS = shutterMotionRelation(LONG_SHUTTER_TIME, BLURRED_MOTION);
+const SHORT_EXPOSURE_BLURS = shutterMotionRelation(SHORT_SHUTTER_TIME, BLURRED_MOTION);
+const LONG_EXPOSURE_FREEZES = shutterMotionRelation(LONG_SHUTTER_TIME, FROZEN_MOTION);
+const SHUTTER_CONTRADICTIONS = [
+  SHORT_EXPOSURE_BLURS,
+  /\b(?:(?:faster|fast) shutter|shorter exposure)\b[^.!?]{0,60}\b(?:lengthens|extends|longer exposure)\b/iu,
+  /\b(?:(?:slower|slow) shutter|longer exposure)\b[^.!?]{0,60}\b(?:shortens|shorter exposure)\b/iu
+];
+const SHARP_EXAMPLE = new RegExp(String.raw`\b(?:${FROZEN_MOTION})\b`, 'iu');
+const BLURRED_EXAMPLE = new RegExp(String.raw`\b(?:${BLURRED_MOTION})\b`, 'iu');
+
 const PHOTOGRAPHY_CONTRADICTIONS = [
   /\b(?:wider|larger) (?:lens )?(?:aperture|opening)\b[^.!?]{0,110}\b(?:less light|(?:deeper|greater|more) depth of field|depth of field (?:becomes?|gets?|is) (?:deeper|greater))\b/iu,
   /\b(?:narrower|smaller) (?:lens )?(?:aperture|opening)\b[^.!?]{0,110}\b(?:more light|(?:shallower|less) depth of field|depth of field (?:becomes?|gets?|is) shallower)\b/iu,
   /\b(?:higher|larger) f[- ](?:number|stop)\b[^.!?]{0,60}\b(?:wider|larger) (?:aperture|opening)\b/iu,
-  /\b(?:(?:faster|fast) shutter|shorter exposure)\b[^.!?]{0,60}\b(?:lengthens|extends|longer exposure|(?:increases|creates) (?:motion )?blur|more (?:motion )?blur)\b/iu,
-  /\b(?:(?:slower|slow) shutter|longer exposure)\b[^.!?]{0,60}\b(?:shortens|shorter exposure|freezes (?:the )?(?:motion|action|movement))\b/iu,
   /\b(?:higher|increasing|raising|boosting) (?:the )?iso\b[^.!?]{0,60}\b(?:makes? (?:the )?image darker|reduces? (?:visible )?noise|less (?:visible )?noise|lets? in more light|collects? more light)\b/iu
 ];
 const DENIED_RELATION = /\b(?:never|cannot|not|doesn['’]t|don['’]t|can['’]t|wouldn['’]t|nothing to do with|no (?:effect|impact|influence) on|unrelated to)\b/iu;
 const RELATION_DENIAL = String.raw`(?:(?:has|have) (?:nothing to do with|no (?:effect|impact|influence) on)|(?:is|are) unrelated to|(?:never|cannot|does not|doesn['’]t|do not|don['’]t) (?:control|affect|change|determine))`;
 const PHOTOGRAPHY_DENIALS = [
   ['aperture', 'amount of light|depth of field'],
-  ['shutter(?: speed)?', 'exposure (?:duration|time)|motion (?:rendering|blur)'],
+  ['shutter(?: speed)?', 'exposure (?:duration|time)|motion (?:rendering|blur)|how (?:motion|movement) (?:looks|appears|is rendered|is recorded)'],
   ['iso', '(?:image |rendered )?brightness|(?:visible |image )?noise']
 ].map(([setting, effect]) => new RegExp(String.raw`\b${setting}\s+${RELATION_DENIAL}\s+(?:the\s+)?(?:${effect})\b`, 'iu'));
 const EXPOSURE_INTERACTION_DENIAL = /\b(?:exposure settings|aperture, shutter speed,? and iso)\s+(?:never|cannot|do not|don['’]t)\s+(?:interact|compensate|offset)\b/iu;
 
-function hasAssertedRelation(text: string, relation: RegExp): boolean {
+function photographyClauses(text: string): string[] {
   return text.replace(/(?<=\d)\.(?=\d)/gu, '·')
-    .split(/(?<=[.!?])\s+|;|,\s+(?:but|whereas|while|and (?=(?:a |the )?(?:wider|larger|narrower|smaller|fast|slow|higher|lower)))\s*/iu).some(clause => {
-    const match = relation.exec(clause);
-    return match !== null && !DENIED_RELATION.test(clause.slice(0, match.index + match[0].length));
-  });
+    .split(/(?<=[.!?])\s+|;|,\s+(?:but|whereas|while|and (?=(?:a |the )?(?:wider|larger|narrower|smaller|fast|slow|higher|lower)))\s*/iu);
+}
+
+function matchesAssertedRelation(clause: string, relation: RegExp): boolean {
+  const match = relation.exec(clause);
+  return match !== null && !DENIED_RELATION.test(clause.slice(0, match.index + match[0].length));
+}
+
+function hasAssertedRelation(text: string, relation: RegExp): boolean {
+  return photographyClauses(text).some(clause => matchesAssertedRelation(clause, relation));
+}
+
+interface TimedMotionExample {
+  subject: string;
+  seconds: number;
+  sharp: boolean;
+}
+
+function readTimedMotionExample(clause: string, previousSubject?: string): TimedMotionExample | undefined {
+  const timing = TIMED_SHUTTER_EXAMPLE.exec(clause);
+  if (!timing) return undefined;
+  const seconds = Number(timing[1].replace('·', '.')) / Number(timing[2] ?? 1);
+  if (seconds <= 0) return undefined;
+  const movingSubject = TIMED_MOVING_SUBJECT.exec(clause);
+  const reference = movingSubject ? undefined
+    : [...clause.matchAll(TIMED_SUBJECT_REFERENCE)].find(match => match[1].toLowerCase() === previousSubject);
+  const subject = movingSubject?.[1] ?? movingSubject?.[2] ?? reference?.[1];
+  if (!subject) return undefined;
+  // Resolve an explicit reference to the moving subject in the adjacent comparison.
+  const motionClause = reference
+    ? clause.slice(0, reference.index) + 'moving ' + subject + clause.slice(reference.index + reference[0].length)
+    : clause;
+  const sharp = matchesAssertedRelation(motionClause, SHARP_EXAMPLE);
+  const blurred = matchesAssertedRelation(motionClause, BLURRED_EXAMPLE);
+  return sharp === blurred ? undefined : { subject: subject.toLowerCase(), seconds, sharp };
+}
+
+function assessShutterMotion(text: string) {
+  const clauses = photographyClauses(text).flatMap(clause => clause.split(SHUTTER_CONTRAST));
+  let explained = false;
+  let contradicted = false;
+  let previous: TimedMotionExample | undefined;
+  for (const clause of clauses) {
+    explained ||= [SHUTTER_MOTION_EXPLANATION, SHORT_EXPOSURE_FREEZES, LONG_EXPOSURE_BLURS]
+      .some(relation => matchesAssertedRelation(clause, relation));
+    // Panning or flash can intentionally make a moving subject look sharp in a longer exposure.
+    const qualified = QUALIFIED_MOTION_EXAMPLE.test(clause);
+    contradicted ||= SHUTTER_CONTRADICTIONS.some(relation => matchesAssertedRelation(clause, relation))
+      || (!qualified && matchesAssertedRelation(clause, LONG_EXPOSURE_FREEZES));
+    const example = qualified ? undefined : readTimedMotionExample(clause, previous?.subject);
+    // Compare adjacent examples about the same subject. No duration is a universal cutoff.
+    if (previous && example && previous.subject === example.subject
+      && previous.seconds !== example.seconds && previous.sharp !== example.sharp) {
+      const correct = (previous.seconds < example.seconds) === previous.sharp;
+      explained ||= correct;
+      contradicted ||= !correct;
+    }
+    previous = example;
+  }
+  return { explained, contradicted };
+}
+
+function normalizeFixtureProse(text: string): string {
+  return text.replace(/\*\*|__|\x60/gu, '').replace(/\s+/gu, ' ').trim();
 }
 
 function evaluateDaemonLongAnswer(answer: string) {
   const sections = answer.split(/\r?\n(?=[ \t]*## )/u).map(section => section.split(/\r?\n/u));
-  const prose = DAEMON_LONG_HEADINGS.map(heading => sections
+  const prose = DAEMON_LONG_HEADINGS.map(heading => normalizeFixtureProse(sections
     .filter(([title]) => title?.trim() === '## ' + heading)
     .flatMap(([, ...body]) => body.filter(line => line.trim() !== DAEMON_LONG_MARKER
       && !/^\s*#{1,6}(?:\s|$)/u.test(line)))
-    .join(' ').replace(/\*\*|__|\x60/gu, '').replace(/\s+/gu, ' ').trim());
+    .join(' ')));
   const [aperture, shutter, iso, balance, creative] = prose;
-  const completeText = answer.replace(/\*\*|__|\x60/gu, '').replace(/\s+/gu, ' ');
+  const motion = assessShutterMotion(shutter);
+  const completeText = normalizeFixtureProse(answer);
   return {
     length: answer.length >= 2_000,
     sections: prose.every(body => /[\p{L}\p{N}]/u.test(body)),
@@ -57,8 +157,7 @@ function evaluateDaemonLongAnswer(answer: string) {
       /\b(?:aperture|(?:lens )?opening)\b[^.!?]{0,95}\b(?:affects?|changes?|controls?|creates?|gives?|produces?|means?|yields?|reduces?|increases?|leads? to|results? in)\b[^.!?]{0,65}\b(?:depth of field|(?:shallow|deep)(?:er)? focus|zone of (?:acceptable |apparent )?sharpness)\b|\b(?:wid\w*|larg\w*|narrow\w*|small\w*) (?:lens )?(?:aperture|opening)\b[^.!?]{0,105}\bdepth of field (?:becomes?|gets?|is) (?:shallower|deeper|greater)\b/iu),
     shutterDuration: hasAssertedRelation(shutter,
       /\bshutter(?: speed)?\b[^.!?]{0,50}\b(?:is|sets?|controls?|determines?|measures?|defines?|refers? to|specifies?|changes?|means?|describes?|dictates?|governs?)\b[^.!?]{0,65}\b(?:duration|length of time|exposure time|exposure lasts|how long|time during which|time (?:the|a|that))\b/iu),
-    shutterMotion: hasAssertedRelation(shutter,
-      /\b(?:(?:fast(?:er)?|slow(?:er)?) shutter(?: speed)?|(?:short(?:er)?|long(?:er)?) exposure|shutter speed)\b[^.!?]{0,95}\b(?:freez\w*|record\w*|render\w*|depict\w*|show\w*|affect\w*|control\w*|blur\w*|streak\w*)\b[^.!?]{0,50}\b(?:motion|action|movement|moving|blur|streaks?)\b/iu),
+    shutterMotion: motion.explained,
     isoBrightness: hasAssertedRelation(iso,
       /\biso\b[^.!?]{0,95}\b(?:brightens?|(?:makes?|renders?|controls?|increases?|decreases?|changes?|affects?|boosts?)\b[^.!?]{0,50}\b(?:brighter|brightness)|(?:boost|amplif)\w* (?:the )?(?:image |sensor )?signal)\b/iu),
     isoNoise: hasAssertedRelation(iso,
@@ -72,7 +171,9 @@ function evaluateDaemonLongAnswer(answer: string) {
       && /\b(?:freez\w*|blur\w*|isolat\w*|separat\w*|sharp\w*|soften\w*|preserv\w*)\b[^.!?]{0,70}\b(?:action|subject|background|motion|movement|detail|depth of field)\b/iu.test(creative)
       && [/\b(?:motion|movement|action|blur)\b/iu, /\b(?:depth of field|(?:shallow|deep)(?:er)? focus|background blur)\b/iu,
         /\b(?:bright\w*|exposure)\b/iu, /\b(?:noise|grain)\b/iu].every(effect => effect.test(creative)),
-    factualAccuracy: PHOTOGRAPHY_CONTRADICTIONS.every(contradiction => !hasAssertedRelation(completeText, contradiction))
+    factualAccuracy: !motion.contradicted
+      && sections.every(section => !assessShutterMotion(normalizeFixtureProse(section.join(' '))).contradicted)
+      && PHOTOGRAPHY_CONTRADICTIONS.every(contradiction => !hasAssertedRelation(completeText, contradiction))
       && PHOTOGRAPHY_DENIALS.every(denial => !denial.test(completeText)) && !EXPOSURE_INTERACTION_DENIAL.test(completeText)
   };
 }

@@ -755,7 +755,10 @@ line must be the literal `ARCANOS-DAEMON-END-MARKER-1618`. The marker is a
 completeness check. It passes through the shared honesty policy like ordinary
 answer text. The evaluator records criteria at candidate and approved
 checkpoints to detect missing explanations and known factual contradictions.
-Changes in candidate prose can be legitimate before approval.
+The shutter-motion check accepts descriptions of frozen motion, sharp moving
+subjects, and motion blur tied to shutter timing. It also checks adjacent
+exposure-time comparisons of the same moving subject for the correct sharpness
+and blur relationship. Changes in candidate prose can be legitimate before approval.
 
 The relay delivers eligible backend-approved content even if the independent
 fixture quality check fails. A backend rejection remains a terminal failed job.
@@ -835,6 +838,15 @@ reported `FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED` and
 establishes terminal failure recovery for the original job. Successful live
 answer recovery and the substantive effect of the edit remain unverified by
 that run. Historical cumulative estimated provider spend was USD 0.061606.
+[PR #1618 acceptance record](https://github.com/pbjustin/Arcanos/pull/1618)
+
+At `91d6d6aac912f7acb34b2d8b209ec88fded617a6`, the one approved live run
+passed native restart recovery, exact approved-answer delivery, and
+exactly-once persistence. The raw and approved answers both passed 11 of 12
+checks. The shutter-motion check was the sole failure. The answer text was
+not retained. Provider-free tests for correct paraphrases, omissions, and
+contradictions exercise the revised evaluator. Live behavioral quality
+remains open. Cumulative estimated provider spend reached USD 0.072336.
 [PR #1618 acceptance record](https://github.com/pbjustin/Arcanos/pull/1618)
 
 #### Shared honesty follow-up

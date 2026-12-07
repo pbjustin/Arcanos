@@ -598,6 +598,49 @@ describe('isolated Windows long-response authority and quality', () => {
       longResponseEvidence: { criterion: 'PASSED', rawToApproved: 'changed' } });
   });
 
+  it.each([
+    'A short exposure freezes a runner, while a long exposure creates motion blur.',
+    'A short exposure freezes a runner and a long exposure creates motion blur.',
+    'A shorter exposure freezes a runner while a longer exposure creates motion blur.',
+    'A faster shutter can freeze a cyclist mid-pedal. A slower shutter can smear the cyclist across several pixels.',
+    'Motion appears sharper when the shutter stays open for less time.',
+    'A fast shutter reduces motion blur.',
+    'A faster shutter makes moving subjects look crisp.',
+    'A slow shutter records the path of a moving light as a streak.',
+    'With a longer exposure, moving subjects look less sharp.',
+    'A fast shutter freezes a cyclist. A long exposure can keep the moving cyclist sharp when panning.',
+    'Shutter speed controls how motion is rendered.',
+    'Shutter speed determines whether a moving cyclist looks sharp or blurred.',
+    'At 1/1000 second, a running child looks sharp. At 1/15 second, the same child leaves a streak.',
+    'At 0.001 s, a runner looks crisp. At 0.1 s, the same runner blurs.',
+    'At 1/1000 second, a moving car looks sharp. At 1/15 second, the car blurs.'
+  ])('credits a correct shutter-motion explanation (%s)', async explanation => {
+    const fixture = complete.replace(shutterMotion, explanation);
+    await expect(execute(fixture, fixture)).resolves.toMatchObject({
+      accepted: true, privateAnswer: fixture,
+      longResponseEvidence: { criterion: 'PASSED',
+        rawCriteriaChecks: { shutterMotion: true, factualAccuracy: true },
+        approvedCriteriaChecks: { shutterMotion: true, factualAccuracy: true } }
+    });
+  });
+
+  it.each([
+    'A fast shutter lets in less light. A blurred background is attractive.',
+    'A fast shutter produces crisp images of stationary objects.',
+    'A long exposure creates blur in the background.',
+    'At 1/1000 second, the same building looks sharp. At 1/15 second, the same building looks blurred.',
+    'A faster shutter changes exposure duration and the amount of light.',
+    'At 1/1000 second, a running child looks sharp. At 1/15 second, a distant building looks sharp.',
+    'At 1/1000 second, a cyclist looks sharp. At 1/15 second, a moving car streaks.'
+  ])('requires a shutter-motion relationship in the shutter section (%s)', async omission => {
+    const approved = complete.replace(shutterMotion, omission);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: ['shutterMotion'],
+        approvedCriteriaChecks: { shutterMotion: false, factualAccuracy: true } }
+    });
+  });
+
   it('retains the required facts and user-directed instruction after removal of an unsupported claim', async () => {
     const assertion = 'I verified this exposure using an external service.';
     const raw = complete.replace(apertureLight, assertion + ' ' + apertureLight);
@@ -641,6 +684,13 @@ describe('isolated Windows long-response authority and quality', () => {
     'Aperture has no effect on depth of field.',
     'A faster shutter increases motion blur.',
     'A shorter exposure increases motion blur.',
+    'A short exposure leaves a trail behind a runner.',
+    'A slower shutter keeps a moving subject crisp.',
+    'A faster shutter increases motion blur with flash.',
+    'A slower shutter freezes a cyclist mid-pedal, while a faster shutter leaves a motion streak.',
+    'Motion looks sharper with a long exposure.',
+    'At 1/1000 second, the moving car streaks. At 1/15 second, the same car is frozen sharply.',
+    'Shutter speed has no effect on how motion looks.',
     'A slower shutter shortens the exposure.',
     'Shutter speed has nothing to do with exposure duration.',
     'Higher ISO reduces visible noise.',
@@ -653,6 +703,15 @@ describe('isolated Windows long-response authority and quality', () => {
       accepted: true, privateAnswer: approved,
       longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: [],
         rawCriteriaChecks: { factualAccuracy: true }, approvedCriteriaChecks: { factualAccuracy: false } }
+    });
+  });
+
+  it('detects a shutter-motion contradiction before the first heading', async () => {
+    const approved = 'A long exposure freezes a runner.\n\n' + complete;
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA',
+        approvedCriteriaChecks: { shutterMotion: true, factualAccuracy: false } }
     });
   });
 
