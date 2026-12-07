@@ -15,7 +15,9 @@ export function hasDaemonLongFinalMarker(answer: string): boolean {
 
 const SHORT_SHUTTER_TIME = String.raw`(?:fast(?:er)? shutters?(?: speeds?)?|(?:short(?:er)?|brief(?:er)?) (?:exposures?(?: times?)?|shutter times?)|shutter (?:opens?|stays open|is open) for (?:less time|a shorter time))`;
 const LONG_SHUTTER_TIME = String.raw`(?:slow(?:er)? shutters?(?: speeds?)?|(?:long(?:er)?|extended) (?:exposures?(?: times?)?|shutter times?)|shutter (?:opens?|stays open|is open) for (?:more time|a longer time))`;
-const MOVING_SUBJECT = String.raw`(?:motion|movement|action|runners?|cyclists?|athletes?|raindrops?|(?:moving|running|falling|jumping|flying) [\p{L}-]+)`;
+const MOTION_MODIFIER = '(?:moving|running|falling|jumping|flying|spinning)';
+const MOVING_SUBJECT_NOUN = '(?:runners?|cyclists?|athletes?|raindrops?)';
+const MOVING_SUBJECT = String.raw`(?:motion|movement|action|${MOVING_SUBJECT_NOUN}|${MOTION_MODIFIER} [\p{L}-]+)`;
 const SHARP = String.raw`(?:sharp(?:er|ly)?|crisp(?:er)?|frozen)`;
 const FROZEN_MOTION = [
   String.raw`freez(?:e[sd]?|ing) (?:(?:an?|the) )?${MOVING_SUBJECT}|stops? (?:the )?(?:motion|movement|action)`,
@@ -26,11 +28,11 @@ const FROZEN_MOTION = [
 const BLURRED_MOTION = [
   String.raw`(?:creates?|produces?|increases?|records?|shows?|leaves?|adds?|more) (?!no\b|less\b|reduced\b)[^.!?]{0,35}\b(?:motion blur|streaks?|trails?)`,
   String.raw`(?:blurs?|smears?|streaks?) (?:(?:an?|the) )?${MOVING_SUBJECT}`,
-  String.raw`${MOVING_SUBJECT} (?:blurs|smears|streaks|can (?:blur|smear|streak)|(?:looks?|appears?|is|are) (?:blurred|blurry|streaked|less (?:sharp|crisp)))`
+  String.raw`${MOVING_SUBJECT} (?:blurs|smears|streaks|can (?:blur|smear|streak)|becomes? a (?:visible )?blur|(?:looks?|appears?|is|are) (?:blurred|blurry|streaked|less (?:sharp|crisp)))`
 ].join('|');
 const SHUTTER_MOTION_EXPLANATION = /\bshutter(?: speeds?)?\b[^.!?]{0,28}\b(?:controls?|changes?|determines?|affects?|governs?)\s+(?:how (?:motion|movement|moving subjects) (?:is rendered|is recorded|looks|appears)|whether (?:motion|movement|(?:an? |the )?moving [\p{L}-]+) (?:is|are|appears?|looks?) (?:sharp|frozen|blurred|streaked)|motion (?:rendering|blur))\b/iu;
 const TIMED_SHUTTER_EXAMPLE = /\b(?:at|with) (?:a shutter speed of |an exposure of )?(\d{1,4}(?:·\d{1,6})?)(?:\/([1-9]\d{0,5}))?\s*(?:seconds?|s)\b/iu;
-const TIMED_MOVING_SUBJECT = /\b(?:(?:moving|running|falling|jumping|flying) ([\p{L}-]+)|(runners?|cyclists?|athletes?|raindrops?))\b/iu;
+const TIMED_MOVING_SUBJECT = new RegExp(String.raw`\b(?:${MOTION_MODIFIER} ([\p{L}-]+)|(${MOVING_SUBJECT_NOUN}))\b`, 'iu');
 const TIMED_SUBJECT_REFERENCE = /\b(?:the (?:same )?|that )([\p{L}-]+)\b/giu;
 const SHUTTER_CONTRAST = new RegExp(
   String.raw`,?\s+(?:and|but|while|whereas)\s+(?=(?:with )?(?:(?:an?|the) )?(?:${SHORT_SHUTTER_TIME}|${LONG_SHUTTER_TIME})\b)`, 'iu'
@@ -153,6 +155,16 @@ const COMPENSATION_LINK = /\b(?:offset(?:s|ting)?|compensat(?:e|es|ed|ing)|mak(?
 const EXPOSURE_GOAL = /\b(?:(?:do|does|can|could) not |never )?(?:keep(?:s|ing)?|maintain(?:s|ing)?|preserv(?:e|es|ing)|restore(?:s|d)?|hold(?:s|ing)?) (?:the )?(?:same |overall )?(?:exposure|(?:image )?brightness)\b/iu;
 const LINKED_ADJUSTMENTS = /\b(?:and|then|while|with|by|if|when)\b/iu;
 const APERTURE_NUMBER_CHANGE = /\bfrom f\/(\d+(?:\.\d+)?) to f\/(\d+(?:\.\d+)?)\b/giu;
+const SHUTTER_DURATION_VALUE = String.raw`(\d{1,4}(?:\.\d{1,6})?(?:\/[1-9]\d{0,5})?)(?: ?(milliseconds?|ms|seconds?|secs?|s)\b)?`;
+const SHUTTER_NUMBER_CHANGE = new RegExp(
+  String.raw`\bshutter (?:speeds?|times?|durations?) from ${SHUTTER_DURATION_VALUE} to ${SHUTTER_DURATION_VALUE}(?!\.\d)(?=$|[,.!?;:)\]]| (?:and|with|while|to|can|could|may|should|is|are|which|when|then)\b)`, 'giu'
+);
+
+function readShutterDuration(value: string, unit: string | undefined): number {
+  const [numerator, denominator = '1'] = value.split('/');
+  const secondsPerUnit = unit?.toLowerCase().startsWith('m') ? 0.001 : 1;
+  return (Number(numerator) / Number(denominator)) * secondsPerUnit;
+}
 
 function assessExposureCompensation(balance: string) {
   let explained = false;
@@ -169,6 +181,18 @@ function assessExposureCompensation(balance: string) {
       const next = Number(match[2]);
       if (previous > 0 && next > 0 && previous !== next) {
         adjustments.push({ setting: 'aperture', brighter: next < previous,
+          start: match.index, end: match.index + match[0].length });
+      }
+    }
+    for (const match of example.matchAll(SHUTTER_NUMBER_CHANGE)) {
+      const [, from, fromUnit, to, toUnit] = match;
+      // A unit on either value applies to both when the other is omitted.
+      // Camera fractions without units denote seconds.
+      if (!fromUnit && !toUnit && !(from.includes('/') && to.includes('/'))) continue;
+      const previous = readShutterDuration(from, fromUnit ?? toUnit);
+      const next = readShutterDuration(to, toUnit ?? fromUnit);
+      if (previous > 0 && next > 0 && previous !== next) {
+        adjustments.push({ setting: 'shutter', brighter: next > previous,
           start: match.index, end: match.index + match[0].length });
       }
     }

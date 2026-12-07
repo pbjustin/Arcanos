@@ -644,7 +644,8 @@ describe('isolated Windows long-response authority and quality', () => {
     'Shutter speed determines whether a moving cyclist looks sharp or blurred.',
     'At 1/1000 second, a running child looks sharp. At 1/15 second, the same child leaves a streak.',
     'At 0.001 s, a runner looks crisp. At 0.1 s, the same runner blurs.',
-    'At 1/1000 second, a moving car looks sharp. At 1/15 second, the car blurs.'
+    'At 1/1000 second, a moving car looks sharp. At 1/15 second, the car blurs.',
+    'At 1/1000 second, a spinning wheel looks crisp and its spokes are distinct. At 1/15 second, the same wheel becomes a blur.'
   ])('credits a correct shutter-motion explanation (%s)', async explanation => {
     const fixture = complete.replace(shutterMotion, explanation);
     await expect(execute(fixture, fixture)).resolves.toMatchObject({
@@ -662,7 +663,8 @@ describe('isolated Windows long-response authority and quality', () => {
     'At 1/1000 second, the same building looks sharp. At 1/15 second, the same building looks blurred.',
     'A faster shutter changes exposure duration and the amount of light.',
     'At 1/1000 second, a running child looks sharp. At 1/15 second, a distant building looks sharp.',
-    'At 1/1000 second, a cyclist looks sharp. At 1/15 second, a moving car streaks.'
+    'At 1/1000 second, a cyclist looks sharp. At 1/15 second, a moving car streaks.',
+    'At 1/1000 second, a spinning wheel looks crisp and its spokes are distinct. At 1/15 second, a spinning fan becomes a blur.'
   ])('requires a shutter-motion relationship in the shutter section (%s)', async omission => {
     const approved = complete.replace(shutterMotion, omission);
     await expect(execute(complete, approved)).resolves.toMatchObject({
@@ -723,6 +725,7 @@ describe('isolated Windows long-response authority and quality', () => {
     'A slower shutter freezes a cyclist mid-pedal, while a faster shutter leaves a motion streak.',
     'Motion looks sharper with a long exposure.',
     'At 1/1000 second, the moving car streaks. At 1/15 second, the same car is frozen sharply.',
+    'At 1/1000 second, a spinning wheel becomes a blur. At 1/15 second, the same wheel looks crisp and its spokes are distinct.',
     'Shutter speed has no effect on how motion looks.',
     'A slower shutter shortens the exposure.',
     'Shutter speed has nothing to do with exposure duration.',
@@ -809,7 +812,11 @@ describe('isolated Windows long-response authority and quality', () => {
     'A slower shutter lets in more light. To compensate, use a lower ISO.',
     'To keep the same brightness, raise ISO and use a shorter exposure.',
     'Compensate for a smaller aperture by slowing the shutter.',
-    'If you change from f/4 to f/8, use a slower shutter speed to maintain the same exposure.'
+    'If you change from f/4 to f/8, use a slower shutter speed to maintain the same exposure.',
+    'Keeping ISO fixed, change the shutter speed from 1/250 s to 1/125 s and the aperture from f/4 to f/5.6 to maintain the same brightness.',
+    'With ISO fixed, change the shutter time from 0.008 to 0.004 seconds and the aperture from f/5.6 to f/4 to preserve brightness.',
+    'With ISO fixed, change the shutter time from 2 ms to 0.004 seconds and the aperture from f/4 to f/5.6 to preserve brightness.',
+    'Keep ISO fixed and change shutter speed from 1/125 to 1/250 and aperture from f/5.6 to f/4 to maintain exposure.'
   ])('recognizes linked opposite exposure adjustments (%s)', async example => {
     const approved = complete.replace(compensation, example + ' Aperture, shutter speed, and ISO each have distinct effects.');
     await expect(execute(approved, approved)).resolves.toMatchObject({
@@ -825,6 +832,10 @@ describe('isolated Windows long-response authority and quality', () => {
     'Aperture, shutter speed, and ISO affect brightness. It is not true that a wider aperture offsets a faster shutter.',
     'Aperture, shutter speed, and ISO affect brightness. A wider aperture and a faster shutter do not keep exposure steady.',
     'Use a faster shutter for sports and a wider aperture for portraits; in each case, preserve exposure with the ISO.',
+    'Keeping ISO fixed, change the shutter speed from 125 to 250 and the aperture from f/4 to f/5.6 to maintain brightness.',
+    'Keeping ISO fixed, change the shutter speed from 0 to 0.008 seconds and the aperture from f/4 to f/5.6 to maintain brightness.',
+    'Keeping ISO fixed, change shutter speed from 1/2 seconds to 1 millisecond and aperture from f/4 to f/5.6 to maintain brightness.',
+    'Keeping ISO fixed, change shutter speed from 1/2 seconds to 1 microsecond and aperture from f/4 to f/5.6 to maintain brightness.',
     'Aperture, shutter speed, and ISO affect exposure. A faster shutter reduces camera shake. To compensate for a noisy room, use a wider aperture and change locations.'
   ])('requires a concrete compensating pair (%s)', async example => {
     const approved = complete.replace(compensation, example);
@@ -835,8 +846,11 @@ describe('isolated Windows long-response authority and quality', () => {
     });
   });
 
-  it('detects a reversed compensation even beside a correct example', async () => {
-    const approved = complete.replace(compensation, compensation + ' A faster shutter can be offset by lowering ISO.');
+  it.each([
+    'A faster shutter can be offset by lowering ISO.',
+    'A change in shutter speed from 1/250 s to 1/125 s can be offset by changing the aperture from f/5.6 to f/4.'
+  ])('detects a reversed compensation even beside a correct example (%s)', async reversal => {
+    const approved = complete.replace(compensation, compensation + ' ' + reversal);
     await expect(execute(complete, approved)).resolves.toMatchObject({
       accepted: true, privateAnswer: approved,
       longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA',
