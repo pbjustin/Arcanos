@@ -64,8 +64,9 @@ const APERTURE_EFFECT_GAP = String.raw`(?:(?!\b(?:${WIDE_OPENING}|${NARROW_OPENI
 const DEPTH_OF_FIELD = '(?:depth of field|(?:shallow|deep)(?:er)? focus|zone of (?:acceptable |apparent )?sharpness)';
 const SHALLOW_DEPTH = '(?:(?:shallower|less) depth of field|depth of field (?:becomes?|gets?|is) shallower|shallower focus)';
 const DEEP_DEPTH = '(?:(?:deeper|greater|more) depth of field|depth of field (?:becomes?|gets?|is) (?:deeper|greater)|deeper focus)';
+const COORDINATED_APERTURE_LIGHT = String.raw`(?:(?:(?:admits?|passes?|lets? in|allows? in) (?:more |less |incoming )?light|(?:lets?|allows?) (?:more |less |incoming )?light (?:in|through)) and (?:also )?)?`;
 const APERTURE_DEPTH_RELATION = new RegExp(
-  String.raw`\b${APERTURE_SUBJECT}\b(?:\s*\([^)]{1,45}\)|,\s*[^,.!?]{1,85},)?(?: (?:also|can|could|may|will|often|usually|typically|generally|directly|strongly|largely|mainly|tends? to)){0,4} (?:affects?|influences?|changes?|controls?|determines?|creates?|gives?|produces?|means?|yields?|reduces?|increases?|leads? to|results? in) (?:both )?(?:(?:incoming light|the amount of light) and (?:also )?)?(?:(?:an?|the|your) )?(?:(?:shallower|deeper|greater|less|more|overall|resulting|apparent) )?${DEPTH_OF_FIELD}\b`, 'iu'
+  String.raw`\b${APERTURE_SUBJECT}\b(?:\s*\([^)]{1,45}\)|,\s*[^,.!?]{1,85},)?(?: (?:also|can|could|may|will|often|usually|typically|generally|directly|strongly|largely|mainly|tends? to)){0,4} ${COORDINATED_APERTURE_LIGHT}(?:affects?|influences?|changes?|controls?|determines?|creates?|gives?|produces?|means?|yields?|reduces?|increases?|leads? to|results? in) (?:both )?(?:(?:incoming light|the amount of light) and (?:also )?)?(?:(?:an?|the|your) )?(?:(?:shallower|deeper|greater|less|more|overall|resulting|apparent) )?${DEPTH_OF_FIELD}\b`, 'iu'
 );
 const DIRECT_APERTURE_DEPTH_DIRECTION = new RegExp(
   String.raw`\b(?:${WIDE_OPENING}|${NARROW_OPENING}) ${APERTURE_SUBJECT}\b${APERTURE_EFFECT_GAP}\bdepth of field (?:becomes?|gets?|is) (?:shallower|deeper|greater)\b`, 'iu'

@@ -620,6 +620,7 @@ describe('isolated Windows long-response authority and quality', () => {
     'Aperture influences depth of field.',
     'Aperture affects the resulting depth of field.',
     'Aperture controls both incoming light and depth of field.',
+    'A wider aperture admits more light and produces a shallower depth of field.',
     'The size of the aperture largely determines the depth of field.',
     'For isolating a subject, choose a wide aperture. This creates a shallower depth of field.',
     'For a portrait, select a wide aperture and steady the camera. This gives a shallower depth of field.',
@@ -636,6 +637,7 @@ describe('isolated Windows long-response authority and quality', () => {
 
   it.each([
     'Aperture controls incoming light and the next section discusses depth of field.',
+    'A wider aperture admits more light and camera distance produces a shallower depth of field.',
     'Choose a wide aperture. Background blur is one topic, and depth of field is another.',
     'For the portrait, choose a wide aperture. Move away from the subject. This increases the depth of field.',
     'Choose a wide aperture and move back. This produces a deeper depth of field.',
