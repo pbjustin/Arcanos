@@ -9,7 +9,7 @@ import json
 import os
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from ..backend_client import BackendRequestError
 from ..cli_types import DaemonCommand
@@ -25,6 +25,55 @@ if TYPE_CHECKING:
 _INITIAL_HEARTBEAT_DELAY_S = 2
 _MAX_BACKOFF_S = 120
 _MAX_BACKOFF_EXPONENT = 4
+_SHUTDOWN_JOIN_TIMEOUT_S = 5.0
+_GENERIC_DAEMON_THREADS = (
+    "_heartbeat_thread",
+    "_command_poll_thread",
+)
+_DAEMON_THREADS = (
+    *_GENERIC_DAEMON_THREADS,
+    "_action_plan_execution_thread",
+    "_local_agent_execution_thread",
+)
+_WINDOWS_ERROR_ALREADY_EXISTS = 183
+
+
+def _claim_windows_daemon_owner(instance_id: str) -> Callable[[], None] | None:
+    """Hold one native ownership handle for this persisted daemon identity."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    identity = hashlib.sha256(instance_id.encode("utf-8")).hexdigest()
+    # Use the creating process's default Windows ACL. Access denied fails
+    # closed, as does finding an already-open handle for this identity.
+    name = f"Global\\ARCANOSDaemonTransport-{identity}"
+    ctypes.set_last_error(0)
+    handle = kernel.CreateMutexW(None, False, name)
+    already_exists = ctypes.get_last_error() == _WINDOWS_ERROR_ALREADY_EXISTS
+    if not handle:
+        raise OSError("Windows daemon ownership is unavailable")
+    if already_exists:
+        kernel.CloseHandle(handle)
+        return None
+
+    def release_owner() -> None:
+        kernel.CloseHandle(handle)
+
+    # Keep the object alive by handle lifetime. The kernel releases it even
+    # if the owner process exits unexpectedly.
+    return release_owner
+
+
+def _release_daemon_owner(cli: "ArcanosCLI") -> None:
+    release_owner = getattr(cli, "_daemon_owner_release", None)
+    if release_owner is not None:
+        release_owner()
+        setattr(cli, "_daemon_owner_release", None)
 
 
 def start_daemon_threads(cli: "ArcanosCLI") -> None:
@@ -35,6 +84,15 @@ def start_daemon_threads(cli: "ArcanosCLI") -> None:
     """
     if cli._daemon_running:
         return
+    if any(
+        thread is not None and thread.is_alive()
+        for thread in (getattr(cli, name, None) for name in _DAEMON_THREADS)
+    ):
+        error_logger.warning("[DAEMON] Previous daemon workers are still stopping.")
+        return
+    _release_daemon_owner(cli)
+    for name in _DAEMON_THREADS:
+        setattr(cli, name, None)
 
     generic_ready = bool(
         cli.backend_client
@@ -49,6 +107,21 @@ def start_daemon_threads(cli: "ArcanosCLI") -> None:
         )
         return
 
+    if generic_ready and os.name == "nt":
+        try:
+            release_owner = _claim_windows_daemon_owner(cli.instance_id)
+        except (OSError, ValueError):
+            error_logger.warning("[DAEMON] Windows daemon ownership could not be established.")
+            release_owner = None
+        else:
+            if release_owner is None:
+                error_logger.info("[DAEMON] Another console owns heartbeat and command polling.")
+        generic_ready = release_owner is not None
+        if not generic_ready and not execution_ready and not local_agent_ready:
+            return
+        setattr(cli, "_daemon_owner_release", release_owner)
+
+    setattr(cli, "_daemon_stop_event", threading.Event())
     cli._daemon_running = True
 
     if generic_ready:
@@ -91,11 +164,13 @@ def heartbeat_loop(cli: "ArcanosCLI") -> None:
     Inputs/Outputs: CLI instance; runs until daemon service stops.
     Edge cases: Applies exponential backoff for HTTP 429 responses.
     """
-    time.sleep(_INITIAL_HEARTBEAT_DELAY_S)
+    stop_event = getattr(cli, "_daemon_stop_event", None) or threading.Event()
+    if stop_event.wait(_INITIAL_HEARTBEAT_DELAY_S):
+        return
     last_request_time = time.time()
     consecutive_429_count = 0
 
-    while cli._daemon_running:
+    while cli._daemon_running and not stop_event.is_set():
         try:
             if not cli.backend_client:
                 break
@@ -132,7 +207,8 @@ def heartbeat_loop(cli: "ArcanosCLI") -> None:
                     "[DAEMON] Heartbeat rate limited (429); backing off %ds (Retry-After respected)",
                     backoff_time,
                 )
-                time.sleep(backoff_time)
+                if stop_event.wait(backoff_time):
+                    break
                 continue
             elif status_code != 200:
                 consecutive_429_count = 0
@@ -144,7 +220,8 @@ def heartbeat_loop(cli: "ArcanosCLI") -> None:
             consecutive_429_count = 0
             error_logger.error(f"[DAEMON] Heartbeat error: {exc}")
 
-        time.sleep(cli._heartbeat_interval)
+        if stop_event.wait(cli._heartbeat_interval):
+            break
 
 
 def command_poll_loop(cli: "ArcanosCLI") -> None:
@@ -153,10 +230,11 @@ def command_poll_loop(cli: "ArcanosCLI") -> None:
     Inputs/Outputs: CLI instance; runs until stopped or backend auth fails.
     Edge cases: Applies exponential backoff for HTTP 429 responses.
     """
+    stop_event = getattr(cli, "_daemon_stop_event", None) or threading.Event()
     last_request_time = time.time()
     consecutive_429_count = 0
 
-    while cli._daemon_running:
+    while cli._daemon_running and not stop_event.is_set():
         try:
             if not cli.backend_client:
                 break
@@ -165,6 +243,8 @@ def command_poll_loop(cli: "ArcanosCLI") -> None:
             _time_since_last = request_start - last_request_time
 
             response = backend_ops.request_daemon_commands(cli)
+            if stop_event.is_set():
+                break
 
             _request_duration = time.time() - request_start
             last_request_time = time.time()
@@ -179,6 +259,8 @@ def command_poll_loop(cli: "ArcanosCLI") -> None:
                 if commands:
                     command_ids = []
                     for cmd_data in commands:
+                        if stop_event.is_set():
+                            break
                         try:
                             command = DaemonCommand(
                                 id=cmd_data["id"],
@@ -220,7 +302,8 @@ def command_poll_loop(cli: "ArcanosCLI") -> None:
                     "[DAEMON] Command poll rate limited (429); backing off %ds (Retry-After respected)",
                     backoff_time,
                 )
-                time.sleep(backoff_time)
+                if stop_event.wait(backoff_time):
+                    break
                 continue
             else:
                 consecutive_429_count = 0
@@ -233,7 +316,8 @@ def command_poll_loop(cli: "ArcanosCLI") -> None:
             consecutive_429_count = 0
             error_logger.error(f"[DAEMON] Command poll error: {exc}")
 
-        time.sleep(cli._command_poll_interval)
+        if stop_event.wait(cli._command_poll_interval):
+            break
 
 
 def handle_daemon_command(cli: "ArcanosCLI", command: DaemonCommand) -> bool:
@@ -329,16 +413,20 @@ def stop_daemon_service(cli: "ArcanosCLI") -> None:
     Edge cases: No-op when threads are absent.
     """
     cli._daemon_running = False
-    if cli._heartbeat_thread:
-        cli._heartbeat_thread.join(timeout=5.0)
-    if cli._command_poll_thread:
-        cli._command_poll_thread.join(timeout=5.0)
-    execution_thread = getattr(cli, "_action_plan_execution_thread", None)
-    if execution_thread:
-        execution_thread.join(timeout=5.0)
-    local_agent_thread = getattr(cli, "_local_agent_execution_thread", None)
-    if local_agent_thread:
-        local_agent_thread.join(timeout=5.0)
+    stop_event = getattr(cli, "_daemon_stop_event", None)
+    if stop_event is not None:
+        stop_event.set()
+    for name in _DAEMON_THREADS:
+        thread = getattr(cli, name, None)
+        if thread is not None:
+            thread.join(timeout=_SHUTDOWN_JOIN_TIMEOUT_S)
+    # A delayed poll may still hold the transport. Preserve ownership until
+    # it drains or the owner process exits so another console cannot overlap.
+    if not any(
+        thread is not None and thread.is_alive()
+        for thread in (getattr(cli, name, None) for name in _GENERIC_DAEMON_THREADS)
+    ):
+        _release_daemon_owner(cli)
 
 
 __all__ = [

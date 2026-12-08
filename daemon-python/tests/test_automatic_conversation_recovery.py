@@ -265,8 +265,11 @@ def recovery_profile(tmp_path, monkeypatch):
                 status = states.pop(0) if len(states) > 1 else states[0]
                 if status == "empty":
                     return _response(200, {})
-                if status == "completed":
-                    return _response(200, _completed(job_id, wire["response_answer"]))
+                if status in ("completed", "completed_incomplete"):
+                    result = _completed(job_id, wire["response_answer"])
+                    if status == "completed_incomplete":
+                        result["result"]["result"]["finish_reason"] = "length"
+                    return _response(200, result)
                 if status == "lost":
                     return _response(200, {"jobId": job_id, "status": "failed", "jobStatus": "completed",
                                            "error": {"code": "JOB_RESULT_UNAVAILABLE"}, "result": None})
@@ -411,7 +414,8 @@ def test_empty_http200_result_retains_original_job_for_later_completion(recovery
 
 @pytest.mark.parametrize("terminal,word", [("expired", "expired"), ("cancelled", "cancelled"),
                                          ("failed", "failed"), ("not_found", "unavailable"),
-                                         ("lost", "no retained output")])
+                                         ("lost", "no retained output"),
+                                         ("completed_incomplete", "no valid complete answer")])
 def test_authoritative_terminal_results_retire_without_invented_answer(recovery_profile, terminal, word, capsys):
     """Expired, denied, failed and genuinely lost output remain truthful terminal outcomes."""
     make_cli, wire = recovery_profile

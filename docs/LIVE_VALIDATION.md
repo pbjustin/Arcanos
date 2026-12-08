@@ -674,6 +674,319 @@ Leave the persistent isolated service idle and retain the sanitized
 acceptance and cleanup receipts. Keep the checkpoint diagnostics in the
 protected operator directory and remove them after review within 24 hours.
 
+## Windows daemon profile for PR #1618
+
+`daemon-windows` uses the existing isolated controller, authenticated
+`/runs` and `/acceptance` endpoints, and guarded provider transport. The
+[reviewed fixture](../examples/live-validation/daemon-windows-profiles.json)
+contains one direct answer and one explained answer. The controller starts a
+loopback relay for the native Windows CLI. The relay returns the first answer
+directly and admits the second case once as HTTP 202. It verifies that the
+second request carries the first prompt and its delivered answer. The CLI
+then reads the original job with its capability, displays the completed
+answer, records one recovered turn, and clears the pending entry.
+
+Only reviewed fixture inputs cross into the isolated backend. The relay's
+registry, heartbeat, and job state are local fixtures. The backend runs the
+existing stateless Core adapter with the validation profile's Sol authority
+and its fixed stage order. Conversation history is checked at the CLI boundary.
+This profile supplies evidence for native Windows and the isolated validation
+runtime. Production dispatcher, durable worker, and restart recovery require
+their own acceptance.
+
+The profile fixes the run at **2,000,000 microUSD**, **zero generation
+retries**, two cases, and six provider transport reservations. Five are
+generation stages. One Luna metadata lookup is allowed before explained
+generation. The same run has one concurrent provider request, at most 14,000
+input and 4,096 output tokens reserved per request, and an expiry of 600,000 ms.
+At the pinned Standard short-context prices, including conservative cache
+write rates, the maximum reservation for all stages is **343,976 microUSD**.
+The provider guard reserves each dispatch before sending it, retains consumed
+reservations, and closes on failure. The relay claims each case once and
+never starts work from a result read. Only redacted counts and checks are
+retained in the controller summary.
+
+Run the provider-free lane on Windows with the pinned Node version and an
+installed Windows Python environment that includes the daemon's dependencies.
+
+```powershell
+$env:ARCANOS_VALIDATION_WINDOWS_PYTHON = (Resolve-Path daemon-python/.venv/Scripts/python.exe).Path
+node --test scripts/live-validation-daemon.test.mjs scripts/live-validation-daemon-relay.test.mjs
+```
+
+The test uses the existing validation runtime and spend guard with a local
+synthetic provider transport. The native test is skipped if the interpreter
+variable is absent. The driver uses a disposable Windows profile and receives
+only short-lived relay credentials through stdin.
+
+An eventual separately approved paid operation uses the
+[exact-head operator bootstrap](#initial-pre-merge-cli-operation) for PR 1618.
+The operator artifact requires both the `core` and `daemon` provider-free
+gate records. Use the `daemon-windows` profile, the pinned
+`LIVE_VALIDATION_DAEMON_MODELS` from the
+[validation policy](../scripts/live-validation-core-policy.mjs), and limits
+of 2,000,000 microUSD, 6 requests, 2 cases, and 600,000 ms. Keep the trusted
+controller on a POSIX filesystem for its protected evidence and artifacts.
+On a Windows PC, run the controller in WSL from a clean exact-head checkout
+on a Windows-mounted drive and supply the absolute mounted path to the
+native interpreter with `--windows-python`. Windows localhost forwarding
+must reach the controller's loopback listener. The hosted run retains the
+existing deployment identity, paid authorization, and teardown gates.
+
+### Local Windows restart and long delivery
+
+The local-only `daemon-windows-resilience` profile sends one reviewed
+photography prompt through the existing direct Core adapter. The loopback relay
+returns HTTP 202. The native driver terminates the first console after observing
+the protected pending record and launches the same isolated profile to retrieve
+the original job. Railway target selection rejects this profile.
+[Authoritative approved answers](ARCHITECTURE.md#authoritative-approved-answers)
+
+The adapter evaluates the approved answer for these required explanations:
+
+- Aperture controls incoming light and affects depth of field.
+- Shutter speed determines exposure duration and how motion is rendered.
+- ISO changes rendered brightness and has noise trade-offs.
+- The settings interact, allowing one setting to offset another for brightness.
+- Creative choices balance motion, depth of field, brightness, and noise.
+
+The fixture retains the existing length and five-section requirements. Its last
+line must be the literal `ARCANOS-DAEMON-END-MARKER-1618`. The marker is a
+completeness check. It passes through the shared honesty policy like ordinary
+answer text. The evaluator records criteria at candidate and approved
+checkpoints to detect missing explanations and known factual contradictions.
+The shutter-motion check accepts descriptions of frozen motion, sharp moving
+subjects, and motion blur tied to shutter timing. It also checks adjacent
+exposure-time comparisons of the same moving subject, including rotating
+subjects that become a blur at longer times. The balancing check requires two
+concrete adjustments linked to the same exposure or brightness goal.
+The aperture check recognizes causal explanations and depth-of-field
+examples tied to the same aperture setting. Fractions and decimal shutter
+times supply the direction of a shutter adjustment. A compensation example
+can carry over to a connected sentence when the preceding change and the
+remedy concern the same exposure. Stated stop changes must agree with the
+numeric settings. Changes in candidate prose can be legitimate before approval.
+
+The relay delivers eligible backend-approved content even if the independent
+fixture quality check fails. A backend rejection remains a terminal failed job.
+The isolated long-answer fixture and relay share a 16,384-byte UTF-8 limit.
+An answer above that limit fails before approval for delivery. Exact UTF-8
+fingerprints test approved, serialized, retrieved, and persisted answer content. The console check accounts for legitimate terminal wrapping
+separately. The driver verifies the original job read, token and cost
+reconciliation, exactly one durable turn on success, zero on terminal failure,
+and process and listener closure. An unavailable history read fails validation.
+
+From a Windows checkout with the pinned toolchain and daemon dependencies, use a
+private evidence directory outside the checkout. Use the same directory for
+the authorized paid run so its exclusive claim prevents a second dispatch.
+
+```powershell
+npm run build
+$python = (Resolve-Path daemon-python/.venv/Scripts/python.exe).Path
+node scripts/run-local-daemon-resilience-validation.mjs --offline $python $evidenceDirectory
+node scripts/run-local-daemon-resilience-validation.mjs --offline-rejected $python $evidenceDirectory
+node scripts/run-local-daemon-resilience-validation.mjs --offline-quality-failure $python $evidenceDirectory
+```
+
+The positive case exercises a backend transformation and successful restart
+delivery. The terminal failure case exercises an ineligible backend response
+and verifies that the replacement console reports failure and clears pending
+state. The quality failure case delivers an eligible answer while the fixture
+completeness check fails. Each rehearsal uses a synthetic provider. Receipts
+use lengths, criterion outcomes, reason codes, hashes, usage, and lifecycle
+observations.
+
+On an approved-answer fixture failure, the Windows runner retains the
+exact UTF-8 answer in `private-approved-<runId>/approved-answer.txt` under
+the evidence directory. Its Windows access controls grant access to the
+current user only. The sanitized receipt records the capture outcome and
+SHA-256. Before reviewing the text offline, match that SHA-256 to the
+approved-answer fingerprint. Keep the capture in the isolated environment
+and publish only sanitized evidence. A capture error is recorded separately
+from fixture quality, delivery, and recovery.
+
+For an evaluator-only correction, use the recorded approved-answer hash to
+bind a provider-free replay to the exact retained UTF-8 bytes. Run the same
+fixture criteria and record the tested evaluator revision, original live
+revision, hash and per-criterion outcomes as
+`RETAINED_LIVE_ANSWER_OFFLINE_REPLAY`. Preserve the original automated result
+and each original delivery and restart outcome. A replay verifies the corrected
+evaluation of the original live answer. Verify the current client and relay
+with the native Windows provider-free rehearsals.
+
+From the clean evaluator checkout, run `npm run build`. In the following
+PowerShell example, set `$approvedAnswerPath` to the owner-only retained file
+and `$approvedSha256` to the hash from the original sanitized receipt. Keep
+the receipt and replay result inside the approved evidence directory.
+
+```powershell
+@'
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { criteriaEvaluators } from './dist/liveValidationCoreVerifier.js';
+
+const [approvedPath, approvedSha256] = process.argv.slice(2);
+assert.match(approvedSha256, /^[a-f0-9]{64}$/u);
+const bytes = readFileSync(approvedPath);
+const sha256 = createHash('sha256').update(bytes).digest('hex');
+assert.equal(sha256, approvedSha256);
+const approvedAnswer = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+const checks = criteriaEvaluators['daemon-long-restart'](approvedAnswer);
+console.log(JSON.stringify({ record: 'RETAINED_LIVE_ANSWER_OFFLINE_REPLAY', sha256, checks }));
+process.exitCode = Object.values(checks).every(Boolean) ? 0 : 1;
+'@ | node --input-type=module - $approvedAnswerPath $approvedSha256
+```
+
+After provider-free acceptance, verify the dedicated credential and obtain
+operator approval of the exact source commit, build digest and spend
+envelope. Run the same script with
+`--paid-authorized $python $evidenceDirectory $sourceCommit $compiledSha256`.
+Pass the dedicated OpenAI key to the process through its private stdin pipe as
+one raw value followed by EOF. Use a masked input or protected credential file.
+Keep the key out of command arguments and the usual daemon profile. The
+runner checks the clean tree, commit, and compiled hash before claiming a run.
+
+The isolated backend permits one Sol direct-answer generation at low reasoning
+effort, 14,000 input tokens, and a 3,200-token request output limit. The guard
+plans against a 4,096-token output ceiling. With conservative Standard
+short-context pricing of 5 microUSD per input token and 10 microUSD per output
+token, the request's worst-case estimate is 102,000 microUSD and guard plan
+headroom is 110,960 microUSD. The hard ceiling is 2,000,000 microUSD. The guard
+reserves before egress, disables retries, rejects incomplete responses, and
+blocks a second generation. Diagnose a failed live run from its evidence and
+obtain fresh approval before another attempt.
+[OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+
+#### Provider-free reconciliation evidence
+
+The native Windows reconciliation rehearsal preserved all 12 checks while it
+normalized the synthetic answer from 2,218 to 2,214 characters. The approved,
+serialized, retrieved, and persisted answer fingerprints agreed. Full terminal
+presentation, one completed turn, usage reconciliation, pending cleanup, and
+process and listener exit passed. The missing-marker rehearsal failed the
+fixture check while preserving delivery and one durable turn. The incomplete
+synthetic provider response recovered as a terminal failure with zero saved
+turns. Each rehearsal submitted once and used zero external generation calls.
+See the PR acceptance record for exact-head and live results.
+
+#### Historical acceptance
+
+The one-generation local retest on `ae2744ff8312fcb4708b2e4b99c34efa24ea16eb`
+completed at the provider with 745 input and 653 output tokens. It recorded
+all five extracted headings and the exact extracted marker. The old adapter
+rejected the approved body. The restarted CLI read one terminal failure,
+cleared pending state, and saved zero completed turns. The run used zero
+retries and an estimated USD 0.010255.
+
+At `cff8a78144c7eee15fad7a2275bdd80e1d1b56d8`, the provider candidate,
+honesty-filtered, and enforced answers measured 3,220, 3,200, and 3,167
+characters. All five sections and the old literal survived. The receipt
+reported `FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED` and
+`APPROVED_BODY_MISMATCH`. It did not retain the removed prose. The result
+establishes terminal failure recovery for the original job. Successful live
+answer recovery and the substantive effect of the edit remain unverified by
+that run. Historical cumulative estimated provider spend was USD 0.061606.
+[PR #1618 acceptance record](https://github.com/pbjustin/Arcanos/pull/1618)
+
+At `91d6d6aac912f7acb34b2d8b209ec88fded617a6`, the one approved live run
+passed native restart recovery, exact approved-answer delivery, and
+exactly-once persistence. The raw and approved answers both passed 11 of 12
+checks. The shutter-motion check was the sole failure. The answer text was
+not retained. Provider-free tests for correct paraphrases, omissions, and
+contradictions exercised that evaluator correction. The original automated
+result remained failed. Cumulative estimated provider spend reached USD 0.072336.
+
+The live run at `8e4b78a99800621e09a15e0069ebb8e153bc584a` passed native
+restart recovery, answer delivery and exactly-once persistence. Its automated
+quality result was 10 of 12, with shutter motion and exposure compensation
+flagged. The approved prose was unavailable for diagnosis.
+
+The live run at `4f776aa9c837cf3630d1efc76f5ec1d2a205402f` passed complete
+native Windows delivery, original-job restart recovery, exactly-once
+persistence, duplicate prevention, pending-state cleanup and process and
+listener termination. The automated quality result was 10 of 12. Offline
+inspection of the owner-only capture confirmed that the evaluator missed the
+depth-of-field relationship expressed with “influences” and a correct
+two-stop shutter adjustment compensated by opening the aperture in the next
+sentence. The retained bytes matched the approved, displayed and persisted
+SHA-256 `5a7c8cb236ff389cfe43b7daa6b8ff32a5612cf823888ef93f5f0777668810f6`.
+That run used one request, 1,499 tokens, zero retries and an estimated USD
+0.010915. Cumulative estimated provider spend reached USD 0.094151.
+
+`RETAINED_LIVE_ANSWER_OFFLINE_REPLAY` passed all 12 checks on the unchanged
+approved answer using the corrected evaluator. The original live automated
+result remains 10 of 12. The replay used zero provider requests and zero
+additional spend. The local acceptance record combines that replay with the
+original live delivery, recovery and durability evidence and the current
+native Windows provider-free checks. The PR records the tested evaluator
+revision and final hosted review and check outcomes.
+[PR #1618 acceptance record](https://github.com/pbjustin/Arcanos/pull/1618)
+
+#### Shared honesty follow-up
+
+Provider-free tests confirm that both generic honesty passes can classify
+learner-directed, educational, and conditional uses of `check` as claims of
+completed external verification. The tests also cover ordinary guidance,
+quoted examples, completed claims with matching server-owned evidence, and
+unsupported claims of verification or backend execution. This can affect
+instructional prose in any domain using the shared classifier. Tutor's
+server-owned local arithmetic policy continues to govern eligible teaching
+output. A separate backend repair should distinguish the actor and whether a
+sentence describes a completed action, while preserving current requirements
+for trusted evidence. The historical receipt cannot attribute the removed
+prose to this defect. [Trinity honesty tests](../tests/trinityHonesty.test.ts)
+
+### Production acceptance controls for a separate backend PR
+
+Production HTTPS, authentication, registry reads, and an isolated heartbeat
+passed the recorded operator checks for PR #1618. A production generation run
+remains blocked until the actual web and worker dispatch paths enforce a
+run-scoped atomic spending ceiling before provider egress and guarantee zero
+generation retries. The isolated Windows profile's microUSD guard applies
+to that validation runtime.
+
+Public GPT admission uses shared [request counters](../src/transport/http/middleware/publicProviderAdmission.ts).
+The [web client bootstrap](../src/core/init-openai.ts) and
+[durable job worker](../src/workers/jobRunner.ts) use the canonical
+[OpenAI adapter](../src/core/adapters/openai.adapter.ts). Its worker transport
+reserves [rolling provider attempts](../src/core/db/repositories/workerBudgetRepository.ts)
+before dispatch when worker budget context is present. Its
+[attempt usage tracking](../src/services/openai/attemptTokenUsage.ts) observes
+provider usage after a request. These mechanisms count different units. The
+production path still needs one atomic, run-scoped reservation covering priced
+tokens across web and worker attempts. The ordinary SDK retry setting comes
+from [unified configuration](../src/platform/runtime/unifiedConfig.ts).
+
+A separate backend PR should apply the guard to operator-authorized acceptance
+runs across ARCANOS domains. Keep existing request admission, model policy,
+output validation, and result authorization in place.
+
+1. Bind a short-lived, server-issued run to the authorized principal, deployment
+   revisions, case or workflow limits, model lanes, and absolute spending and
+   token ceilings. Carry that binding through durable admission and worker
+   claims. Keep result reads scoped to the original accepted job.
+2. Enforce a shared atomic USD, token, and attempt reservation at the canonical
+   provider transport before each billable dispatch. Price the selected model
+   and service tier using conservative bounds on the final serialized input and
+   output allowance. Account for every permitted stage, including reasoning,
+   CLEAR, and final authority. Deny dispatch when the store, run binding, price,
+   or token bound is unavailable. Keep uncertain dispatched attempts charged
+   through timeout, cancellation, crash, and restart.
+3. Pin SDK retries, application retries, durable job retries, and fallback
+   generation to zero for an operator-approved zero-retry run. Prevent repeat
+   submission through the existing durable idempotency contract. Keep job
+   polling and terminal result retrieval free of generation side effects.
+4. Reuse the [validation budget arithmetic](../scripts/live-validation-budget.mjs)
+   and [provider contract checks](../scripts/live-validation-provider.mjs).
+   Use the worker reservation and the
+   [shared inference admission](../src/services/selfImprove/selfHealingInferenceAdmission.ts)
+   patterns for process-safe accounting with retained uncertain reservations.
+   Verify concurrent web and worker admission, retries, duplicate submissions,
+   restart, and fail-closed behavior provider-free before an operator authorizes
+   a production run. Publish redacted reservation and usage counts without
+   prompts, responses, or credentials.
+
 ## Gaming profiles and source protection
 
 The `gaming-guide` suite uses the [Elite Dangerous profiles](../examples/live-validation/profiles.json).

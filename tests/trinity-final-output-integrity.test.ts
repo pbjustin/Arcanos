@@ -3,6 +3,7 @@ import type OpenAI from 'openai';
 import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 import type { TrinityGenerationMessage } from '../src/core/logic/trinityGenerationFacade.js';
 import type { TrinityStructuredOutputContract } from '../src/core/logic/trinityTypes.js';
+import { CORE_GPT_JOB_PATH } from '../src/shared/chatgpt/coreJob.js';
 import { getFinalizedPublicAnswerPresentation } from '../src/shared/http/clientResponseCommon.js';
 import { buildTrinityUserVisibleResponse } from '../src/shared/ask/trinityResponseSerializer.js';
 
@@ -400,6 +401,57 @@ describe('Trinity caller-declared final JSON integrity at actual provider extrac
       'Return a JSON answer and a final line reading SOURCE-LIVE-MARKER.');
     expect(buildTrinityUserVisibleResponse({ trinityResult: result }).result).toBe(finalText);
     expect(responsesCreate).toHaveBeenCalledTimes(mode === 'direct' ? 1 : 4);
+  });
+
+  describe('Core direct-answer publication with a literal completeness sentinel', () => {
+    const marker = 'ARCANOS-DAEMON-END-MARKER-1618';
+    const formerMarker = 'ARCANOS-DAEMON-LONG-RESPONSE-VERIFIED';
+    const photographAnswer = 'A wider aperture admits more light.\nShorter exposures freeze moving subjects.';
+
+    function runFixture(requestedMarker: string) {
+      return runTrinityWritingPipeline({
+        input: { prompt: `Explain exposure and put this exact literal on the last line: ${requestedMarker}`,
+          sourceEndpoint: CORE_GPT_JOB_PATH },
+        context: { client, runtimeBudget: createRuntimeBudgetWithLimit(20_000, 0),
+          runOptions: {
+            answerMode: 'direct', preserveOriginalRequestContext: true, disableMemoryAccess: true,
+            disableOptionalSideEffects: true, redactAuditContent: true, observeCoreFixtureStage: jest.fn(),
+          },
+        },
+      });
+    }
+
+    it('publishes the neutral sentinel and retains substantive text after removing an unsupported claim', async () => {
+      const unsupportedAssertion = 'I verified the live service is healthy.';
+      finalText = `${unsupportedAssertion}\n\n${photographAnswer}\n\n${marker}`;
+      const result = await runFixture(marker);
+      const publication = buildTrinityUserVisibleResponse({ trinityResult: result });
+
+      expect(publication.result).toBe(result.result);
+      expect(publication.presentation).toBe('public-answer-v1');
+      expect(publication.result.split('\n').at(-1)).toBe(marker);
+      expect(publication.result).toContain(photographAnswer);
+      expect(publication.result).not.toContain(unsupportedAssertion);
+      expect(result.auditSafe.auditFlags).toContain('FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED');
+      expect(result.auditSafe.processedSafely).toBe(true);
+      expect(responsesCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not synthesize an absent marker', async () => {
+      finalText = photographAnswer;
+      const result = await runFixture(marker);
+
+      expect(result.result).toBe(photographAnswer);
+    });
+
+    it('reviews the former verification marker under the ordinary honesty rules', async () => {
+      finalText = `${photographAnswer}\n\n${formerMarker}`;
+      const result = await runFixture(formerMarker);
+
+      expect(result.result).toContain(photographAnswer);
+      expect(result.result).not.toContain(formerMarker);
+      expect(result.auditSafe.auditFlags).toContain('FINAL_UNSUPPORTED_LIVE_VERIFICATION_BLOCKED');
+    });
   });
 
   it.each((['direct', 'explained'] as const).flatMap(mode => [

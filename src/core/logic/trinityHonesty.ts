@@ -462,10 +462,15 @@ function splitIntoSegments(text: string): string[] {
 }
 
 /** Transform honesty segments within their existing lines; never invent list layout. */
-function transformHonestySegments(text: string, transform: (segment: string) => string | null): string {
+function transformHonestySegments(
+  text: string,
+  transform: (segment: string) => string | null
+): string {
   return normalizeWhitespace(normalizeWhitespace(text).split('\n').flatMap(line => {
     if (!line.trim()) return [''];
-    const transformed = splitLineIntoSegments(line).map(transform).filter(segment => segment !== null);
+    const transformed = splitLineIntoSegments(line)
+      .map(transform)
+      .filter(segment => segment !== null);
     return transformed.length > 0 ? [transformed.join(' ')] : [];
   }).join('\n'));
 }
@@ -2960,7 +2965,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       reasoningHonesty: gamingPresentation
         ? { ...params.reasoningHonesty, blockedSubtasks: [], userVisibleCaveats: [] } : params.reasoningHonesty,
       instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy,
-      coreOriginalRequest: params.coreOriginalRequest
+      coreOriginalRequest: params.coreOriginalRequest,
     };
     const gamingClaimNotices = gamingPresentation ? new Set<string>() : undefined;
     const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices });
@@ -3017,7 +3022,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
         capabilityFlags: params.capabilityFlags,
         reasoningHonesty: params.reasoningHonesty,
         instructionalVerificationPolicy: params.outputControls.instructionalVerificationPolicy,
-        coreOriginalRequest: params.coreOriginalRequest
+        coreOriginalRequest: params.coreOriginalRequest,
       });
   const textWithRequiredLimitation =
     !promptGeneration || shouldPreservePromptGenerationLimitation

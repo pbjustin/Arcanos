@@ -19,6 +19,85 @@ import {
 import { findMissingPromptGuidanceSections } from '../src/shared/promptGuidance.js';
 import { createTrinityStructuredOutputValidator } from '../src/core/logic/trinityStructuredOutput.js';
 
+describe('shared honesty review of ordinary guidance and completed verification', () => {
+  const userPrompt = 'Explain photographic exposure, including how to interpret a histogram.';
+  const factualBody = 'A wider aperture admits more light.';
+  const defaultFlags = deriveTrinityCapabilityFlags();
+
+  function inspect(probe: string, flags = defaultFlags, reasoningHonesty = createDefaultTrinityReasoningHonesty()) {
+    const candidate = `${factualBody}\n\n${probe}`;
+    // Test both enforcement passes independently so a removal in either pass is visible.
+    const first = enforceFinalStageHonesty(candidate, reasoningHonesty, flags,
+      'EXECUTE_TASK', false, undefined, userPrompt, false, userPrompt);
+    const final = enforceFinalStageHonestyAndMinimalism({
+      text: candidate, userPrompt, capabilityFlags: flags, reasoningHonesty,
+      outputControls: deriveTrinityOutputControls(userPrompt, {}), coreOriginalRequest: userPrompt,
+    });
+    return { first, final };
+  }
+
+  it.each([
+    ['a user instruction', 'Use the histogram to spot clipped highlights.'],
+    ['an educational explanation', 'A histogram shows how tonal values are distributed.'],
+    ['a hypothetical example', 'If the highlights clip, reduce the exposure.'],
+    ['a quoted instructional example', 'Example: "Check the histogram".'],
+    ['a neutral completeness sentinel', 'ARCANOS-DAEMON-END-MARKER-1618'],
+  ])('keeps %s through both passes', (_kind, probe) => {
+    const { first, final } = inspect(probe);
+
+    expect(first.blocked).toBe(false);
+    expect(first.text).toContain(probe);
+    expect(final.blockedOrRewrittenClaims).toEqual([]);
+    expect(final.text).toContain(probe);
+  });
+
+  // Characterize existing false positives. Generic classification is outside
+  // the daemon reconciliation and should be corrected independently.
+  it.each([
+    ['an imperative', 'Check the histogram for clipped highlights.'],
+    ['an educational explanation', 'A histogram lets you check whether the highlights clip.'],
+    ['a hypothetical example', 'If you see a spike at the right edge, check for clipped highlights.'],
+  ])('currently misclassifies %s containing a verification verb', (_kind, probe) => {
+    const { first, final } = inspect(probe);
+
+    expect(first.ruleIds).toContain('UNSUPPORTED_VERIFICATION_CLAIM');
+    expect(first.blockedCategories).toContain('live_verification');
+    expect(first.text).not.toContain(probe);
+    expect(final.blockedOrRewrittenClaims).toContain(probe);
+    expect(final.text).not.toContain(probe);
+  });
+
+  it.each([
+    ['I verified the live service status.', 'live_verification', 'LIVE_VERIFICATION_MODEL_CLAIM'],
+    ['I ran the integration tests.', 'backend_action', 'BACKEND_ACTION_CLAIM'],
+  ] as const)('removes the unsupported completed claim "%s" and retains ordinary content', (probe, category, rule) => {
+    const { first, final } = inspect(probe);
+
+    expect(first.ruleIds).toContain(rule);
+    expect(first.blockedCategories).toContain(category);
+    expect(first.text).not.toContain(probe);
+    expect(first.text).toContain(factualBody);
+    expect(final.blockedOrRewrittenClaims).toContain(probe);
+    expect(final.text).not.toContain(probe);
+    expect(final.text).toContain(factualBody);
+  });
+
+  it('preserves completed verification with matching tool evidence and capability', () => {
+    const probe = 'I verified the live service status.';
+    const { first, final } = inspect(probe, deriveTrinityCapabilityFlags({
+      verifyLiveData: true, confirmExternalState: true,
+    }), {
+      ...createDefaultTrinityReasoningHonesty(),
+      evidenceTags: [{ claimText: probe, sourceType: 'tool', verificationStatus: 'verified', confidence: 'high' }],
+    });
+
+    expect(first.blocked).toBe(false);
+    expect(first.text).toContain(probe);
+    expect(final.blockedOrRewrittenClaims).toEqual([]);
+    expect(final.text).toContain(probe);
+  });
+});
+
 describe('Core supplied operations in honesty enforcement', () => {
   const observations = [
     'Runtime status: OK.',

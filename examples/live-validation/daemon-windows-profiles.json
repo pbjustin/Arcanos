@@ -1,0 +1,44 @@
+{
+  "version": 2,
+  "acceptanceProfile": "daemon-windows-v1",
+  "sourceReachability": "not_required",
+  "profiles": [
+    {
+      "id": "core-everyday-question",
+      "scenarioId": "core-everyday-question",
+      "caseId": "core-everyday-question",
+      "moduleId": "core",
+      "input": {
+        "prompt": "How many days are there in a week?",
+        "answerMode": "direct"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "direct-answer"
+        ],
+        "criteria": "core-everyday-question"
+      }
+    },
+    {
+      "id": "core-named-candidates",
+      "scenarioId": "core-named-candidates",
+      "caseId": "core-named-candidates",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Compare Aspen (5/8, USD 0.0137), Birch (7/8, USD 0.0121) and Cedar (7/8, USD 0.0049). State each result, then identify the highest scoring candidates and the lowest cost among them. Use USD and two bullets.",
+        "answerMode": "explained"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "clear-audit",
+          "final"
+        ],
+        "criteria": "core-named-candidates"
+      }
+    }
+  ]
+}

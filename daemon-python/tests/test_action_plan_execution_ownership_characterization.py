@@ -208,10 +208,7 @@ def test_historical_poller_acks_after_result_submission_raises() -> None:
     backend._request_json.side_effect = submit_result
     backend.make_raw_request.side_effect = make_raw_request
 
-    with (
-        patch("arcanos.cli.daemon_ops.time.sleep", return_value=None),
-        patch("arcanos.action_plan_handler.error_logger.error"),
-    ):
+    with patch("arcanos.action_plan_handler.error_logger.error"):
         daemon_ops.command_poll_loop(cli)
 
     assert events == ["poll", "result-submission-failed", "ack"]

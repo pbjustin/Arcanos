@@ -172,12 +172,15 @@ class ArcanosCLI:
 
         if Config.BACKEND_URL and self.backend_client:
             self._start_daemon_threads()
-            if self._daemon_running:
-                self.console.print("[green]?[/green] Backend connection active (heartbeat + command polling)")
+            if self._heartbeat_thread is not None and self._command_poll_thread is not None:
+                self.console.print(
+                    "Started daemon heartbeat and command polling. Heartbeat acceptance is unverified."
+                )
+            elif self._daemon_running:
+                self.console.print("Started background execution workers.")
             else:
                 self.console.print(
-                    "[yellow]?[/yellow] Backend configured but daemon threads skipped "
-                    "(check ARCANOS_DAEMON_ACCESS_TOKEN)"
+                    "[yellow]Daemon heartbeat and command polling are inactive in this console.[/yellow]"
                 )
 
         self._ptt_available = PTT_AVAILABLE

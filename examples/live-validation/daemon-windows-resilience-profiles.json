@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "acceptanceProfile": "daemon-windows-resilience-v1",
+  "sourceReachability": "not_required",
+  "profiles": [
+    {
+      "id": "daemon-long-restart",
+      "scenarioId": "daemon-long-restart",
+      "caseId": "daemon-long-restart",
+      "moduleId": "core",
+      "input": {
+        "prompt": "Explain photographic exposure in about 500 words. Use these exact Markdown headings: ## Aperture, ## Shutter Speed, ## ISO, ## Balancing Exposure, ## Creative Trade-offs. Explain how aperture controls incoming light and depth of field, how shutter speed controls exposure duration and motion rendering, and how ISO affects image brightness and visible noise. Explain how aperture, shutter speed, and ISO interact, with a concrete example of one setting compensating for another. Explain a creative choice that trades off motion rendering, depth of field, brightness, and noise. Write plain paragraphs with examples of light and motion. Use no inline formatting. Put this exact literal on the last line, without quotes or punctuation: ARCANOS-DAEMON-END-MARKER-1618",
+        "answerMode": "direct"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "requiredModelStages": [
+          "direct-answer"
+        ],
+        "criteria": "daemon-long-restart"
+      }
+    }
+  ]
+}

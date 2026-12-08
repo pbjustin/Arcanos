@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import socket
 import subprocess
 import threading
 import time
@@ -256,3 +258,22 @@ def test_running_job_is_not_reported_as_admission_timeout(monkeypatch, tmp_path)
         release.set()
         request_thread.join(timeout=5)
         _stop_bridge(bridge, server, server_thread)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="uses the Windows TCP listener table")
+def test_native_acceptance_observes_listeners_separately_from_tcp_connections() -> None:
+    from scripts.local_action_acceptance.bridge import _listener_pids
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        assert _listener_pids(port) == set()
+        listener.listen()
+        assert _listener_pids(port) == {os.getpid()}
+        with socket.create_connection(("127.0.0.1", port), timeout=1) as client:
+            accepted, _ = listener.accept()
+            with accepted:
+                listener.close()
+                assert _listener_pids(port) == set()
+                client.sendall(b"x")
+                assert accepted.recv(1) == b"x"

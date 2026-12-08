@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T15:34:20.481Z",
+  "generatedAt": "2026-12-06T18:23:31.106Z",
   "scopes": [
     {
       "scope": "clients",
@@ -517,6 +517,9 @@
           "relativePath": "daemon-python/scripts/offline_backend_cli_validator.py"
         },
         {
+          "relativePath": "daemon-python/scripts/run_windows_daemon_live_validation.py"
+        },
+        {
           "relativePath": "daemon-python/scripts/run_windows_local_action_acceptance.py"
         },
         {
@@ -782,6 +785,9 @@
         },
         {
           "relativePath": "daemon-python/tests/test_voice_boundary.py"
+        },
+        {
+          "relativePath": "daemon-python/tests/test_windows_daemon_live_validation_driver.py"
         },
         {
           "relativePath": "daemon-python/tests/test_windows_hashtable_acceptance.py"

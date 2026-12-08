@@ -121,23 +121,43 @@ The current CLI startup validation requires `OPENAI_API_KEY` even when the selec
 
 ## Install
 
-From the repository root:
+### Windows installation and updates
+
+Run these commands in PowerShell from the Git checkout you intend to use.
+Windows CI uses Python 3.11. Use the virtual environment's interpreter directly
+so the Python daemon starts even if a different `arcanos` executable is on PATH.
 
 ```powershell
-cd daemon-python
-python -m venv venv
+git rev-parse HEAD
+Set-Location daemon-python
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m pip show arcanos
 
-.\venv\Scripts\Activate.ps1
-
-python -m pip install -e .
-
-# For daemon test/development work:
-python -m pip install -e ".[dev]"
-
-Copy-Item .env.example .env
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
+}
 ```
 
-On macOS/Linux, activate with `source venv/bin/activate` and copy the environment template with `cp .env.example .env`.
+Edit the protected `.env` with the settings below. Start the daemon from
+`daemon-python/` with `.\.venv\Scripts\python.exe -m arcanos.cli`. Ask questions
+at the prompt and type `/exit` to stop. Use `/status` for backend status and
+`/context` for the local execution policy. Use `/run` for explicit command
+requests and review the approval prompt before allowing execution.
+
+For updates, exit the old console, switch your source checkout to the reviewed
+revision, and rerun the install and `pip check` commands using the same virtual
+environment. Retain the same user profile and configured data paths so history
+and pending jobs remain available. Compare the editable project location from
+`pip show arcanos` and its Git revision when checking an installation. Two
+checkouts can report the same package version. A separately managed Windows
+shortcut can still point to an older interpreter or checkout. Verify its target
+before using it to start an updated daemon.
+
+For daemon development, install `".[dev]"` in place of `.`. On macOS/Linux,
+create the environment with `python3 -m venv .venv` and use `.venv/bin/python`
+for the equivalent commands.
 
 ### Installed package first run
 
@@ -165,7 +185,14 @@ BACKEND_GPT_ID=arcanos-daemon
 BACKEND_TOKEN=your-backend-token
 ARCANOS_DAEMON_ACCESS_TOKEN=one-distinct-32-plus-character-value
 BACKEND_ALLOW_GPT_ID_AUTH=false
+BACKEND_ROUTING_MODE=backend
+BACKEND_FALLBACK_TO_LOCAL=false
+AGENTIC_ENABLED=false
 ```
+
+Leave `BACKEND_CHAT_MODEL` unset to use the backend's model policy. This profile
+keeps ordinary questions on the backend and leaves explicit local commands
+subject to their usual policy and approvals.
 
 Supply a deployment-issued `BACKEND_TOKEN` for generic backend requests,
 including GPT chat. The client uses the first nonblank value from
@@ -235,6 +262,13 @@ explicitly unknown. Greetings and ordinary capability discussions remain chat.
 Each diagnostic captures local trust and freshness together after the backend
 read; its displayed evidence, speech, and terminal audit use that same observation.
 This observation does not authorize a later sensitive action.
+
+On Windows, one console at a time owns heartbeat and command polling for a
+persisted daemon instance. Other consoles can still chat. Exit the owner and
+reopen another console to transfer that role. Startup reports which workers
+were started. An accepted heartbeat is separate evidence. `/context` reports
+fresh authenticated registry evidence when available and treats the separately
+launched desktop bridge's configuration as unverified readiness.
 
 See the [configuration reference](../docs/CONFIGURATION.md) for backend and
 daemon routing settings. Both daemon templates select `gpt-4o-mini` for local
@@ -574,7 +608,10 @@ the approved answer remains in normal history. Successful display is acknowledge
 before protected recovery records are removed.
 
 Pending, failed, cancelled, expired, unavailable, and inaccessible results do not
-become completed conversations. Missing or malformed capabilities fail closed.
+become completed conversations. A matching completed job with unusable stored
+output ends with an explicit error. A malformed transport response or a result
+for another job retains recovery of the original job. Missing or malformed
+capabilities fail closed.
 The backend deliberately uses the same `not_found` response for denied job reads
 and missing results, so the CLI cannot distinguish an invalid capability from a
 removed or inaccessible job. A completed result must still pass the ordinary
@@ -655,6 +692,68 @@ confirmation challenges are seeded through the real pending-action store because
 the canonical GPT route does not produce daemon challenges. Authentication,
 confirmation consumption, replay checks, queue mutation, and client trust logic
 remain real. Queued fixture actions are inert, with background polling disabled.
+
+## Isolated Windows daemon validation
+
+The `daemon-windows` validation profile runs the native CLI in a disposable
+profile against the existing isolated validation lane. The
+[provider-free procedure](../docs/LIVE_VALIDATION.md#windows-daemon-profile-for-pr-1618)
+checks direct delivery, conversation history at the CLI boundary, and automatic
+same-job recovery after HTTP 202. It verifies the pre-dispatch spend guard
+before any separately approved paid run.
+
+On PR #1618 commit 6a2db4150c679a5a49c948a8a154908442efab2d, the
+isolated local runtime delivered two real OpenAI answers through the native
+Windows CLI. The CLI displayed the direct answer and recovered the original
+HTTP 202 job. It saved one turn for each answer and cleared the pending entry.
+The run used 5 generation requests, 7,078 input tokens and 549 output tokens.
+It took 52 seconds with zero generation retries and an estimated cost of
+USD 0.030426. The local relay provided job admission and registry fixtures.
+
+The [local restart and long-delivery procedure](../docs/LIVE_VALIDATION.md#local-windows-restart-and-long-delivery)
+checks whether the same isolated CLI profile can recover a long answer after
+its process exits. Use the provider-free rehearsal before authorizing the
+single live request. Rejected answers produce a terminal job error for the
+restarted console. The daemon reports that failure, retires the protected
+pending entry, and records no completed answer. Transport failures and misbound
+results still follow the existing guarded recovery rules.
+
+The local validation receipt records the rejecting stage, criterion, section
+counts, text lengths, and marker flags. It carries no rejected answer text.
+The earlier paid long-response receipt retained only the generic adapter code,
+so it cannot establish which output check rejected that particular answer.
+Production authentication, registration, heartbeat, and generation require
+separate checks against the deployed backend.
+
+## Live backend acceptance
+
+Use a separate Windows profile for testing. Record the source revision, the
+backend web and worker revisions, and the target environment. Keep credentials
+in protected configuration and isolate the memory, pending jobs, audit records,
+and logs from the normal profile. Check HTTPS health, the registry with the
+daemon credential, and system state with the read-scoped control-plane
+credential. Heartbeat registration writes backend state. Use an authorized
+instance and record heartbeat acceptance separately from registry access.
+
+For paid chat, agree on the exact target, cases, generation submission limit,
+retry policy, and cost ceiling before submitting prompts. Verify that the
+target enforces the ceiling before provider dispatch, including downstream
+stages and retries. Public HTTP admission counts requests and cannot enforce
+a provider spend ceiling. See [the backend admission contract](../docs/ARCHITECTURE.md#dual-lane-routing).
+
+Prepare a fresh session with these cases in order:
+
+| Case | Evidence to capture |
+| --- | --- |
+| Basic question | Ask for a short explanation of why the Moon has phases. Record whether a complete answer appears. |
+| Follow-up | Ask how the preceding explanation accounts for a half-lit Moon. Check that the same conversation supplies the reference. |
+| Reasoning | Give a small decision problem with conflicting constraints and ask for a recommendation, trade-offs, and one uncertainty. Check the answer against all constraints and use backend stage evidence when available. |
+| Long answer and continuation | Ask for a short, multi-section guide on a benign topic with a final marker. Check the terminal text and the marker. In a fresh conversation, the fourth ordinary turn carries eight messages after three complete turns. Record the actual status because the backend controls async admission. |
+| Restart or interruption | Use an accepted job from the preceding case. Interrupt only the isolated client's result reads, restart it, and verify one delivered answer or an explicit terminal error for the original job. Check there was one generation submission and no local fallback. |
+
+Use the provider-free native suite for actual filesystem changes, sandbox
+denials, confirmation, rollback, audit, and process cleanup in disposable
+repositories. Keep those results separate from deployed conversation evidence.
 
 ## Troubleshooting
 

@@ -1280,7 +1280,7 @@ export async function runThroughBrain(
         if (coreOriginalRequest && honestyFiltered.blocked && honestyFiltered.fallbackOnly) {
           throw new TrinityStructuredOutputError('unsupported_claim');
         }
-        const directOutputEnforcement = {
+        const directOutputEnforcement: Parameters<typeof enforceFinalStageHonestyAndMinimalism>[0] = {
           text: honestyFiltered.text,
           userPrompt: directAnswerUserIntentPrompt,
           capabilityFlags,

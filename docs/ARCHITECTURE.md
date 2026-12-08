@@ -375,6 +375,34 @@ Operational maintenance:
 - GPT lifecycle maintenance also expires over-retained terminal jobs and compacts old expired rows
 - Structured logs and metrics emit dedupe decisions, retryability, cancellation, expiry, queue wait time, execution time, and end-to-end completion time without logging prompt contents
 
+## Authoritative approved answers
+
+The backend-approved answer is the deliverable. On the explained Trinity path,
+structured reasoning develops the analysis, applicable CLEAR evaluates the
+reasoning draft, and the configured final authority generates the candidate.
+A direct path can use the final authority without a separate reasoning or
+CLEAR call. Translation, honesty filtering, final enforcement, and output
+normalization can transform a candidate before the backend approves it. A
+domain can still require review or block delivery before publishing its result.
+
+The backend serializes or stores the answer approved for the surface. A client
+retrieves the authorized result, presents its full content, and persists that
+answer where conversation history applies. Compare decoded answer text exactly
+across those boundaries where the contract permits. Terminal wrapping is a
+presentation concern. Preserve existing content safety and redaction behavior,
+including explicit withholding when safe delivery is unavailable. An accepted
+job identifier is the authority for continuation. Clients recover that job
+through result reads and report a terminal failure when the backend returns one.
+
+Evaluate the approved answer for substantive quality, compare its integrity
+through serialization and delivery, and test recovery separately. Use earlier
+candidate stages to attribute changes. A wording change before approval is
+compatible with delivery integrity when the approved result still meets the
+request. Removing a required fact or qualification is a behavioral regression.
+Injection, source, privacy, and authorization checks still determine what the
+backend can publish. [Trinity pipeline](TRINITY_PIPELINE.md) ·
+[Backend evaluation](BACKEND_EVALUATION.md) · [Windows restart validation](LIVE_VALIDATION.md#local-windows-restart-and-long-delivery)
+
 ## Railway Topology
 The repository's canonical Railway topology separates dedicated services; this describes configuration, not a live deployment observation:
 
