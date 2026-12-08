@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import yaml from 'js-yaml';
 import { parseLiveValidationControllerArguments } from './live-validation-controller.mjs';
+import { UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 
 const workflow = yaml.load(readFileSync(new URL('../.github/workflows/live-pr-acceptance.yml', import.meta.url), 'utf8'));
 const SHA = 'a'.repeat(40);
@@ -15,6 +16,7 @@ const CONTROLLER_SHA = 'b'.repeat(40);
 const actions = new Set([
   'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
   'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+  'actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97',
   'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
   'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
 ]);
@@ -26,8 +28,8 @@ const named = (job, name) => {
   return step;
 };
 const inputStep = named(offline, 'Validate dispatch inputs before candidate checkout');
-const candidateProfile = named(offline, 'Verify the selected profile is in the exact candidate');
-const bootstrap = named(live, 'Materialize protected operator configuration');
+const candidateProfile = named(offline, 'Verify the selected paid profile is in the exact candidate');
+const bootstrap = named(live, 'Verify explicit paid authorization before materializing the target');
 const binding = named(live, 'Bind reviewed SHA to independently hashed candidate artifacts');
 const extractNode = step => {
   const match = /<<'NODE'\n([\s\S]+)\nNODE\s*$/u.exec(step.run);
@@ -36,9 +38,13 @@ const extractNode = step => {
 };
 const baseEnvironment = () => ({ PATH: process.env.PATH, LANG: 'C', LC_ALL: 'C', PR_NUMBER: '42',
   EXPECTED_SHA: SHA, ACCEPTANCE_PROFILE: 'gaming-guide', CONTROLLER_REVISION: CONTROLLER_SHA,
-  WORKFLOW_RUN_ID: '1234', WORKFLOW_RUN_ATTEMPT: '1' });
+  WORKFLOW_RUN_ID: '1234', WORKFLOW_RUN_ATTEMPT: '1', ACCEPTANCE_DOMAIN: '', ACCEPTANCE_TARGET: 'railway',
+  PAID_AUTHORIZED: 'false', AUTHORIZED_SPEND_MICRO_USD: '' });
 const runInline = (step, env, cwd) => spawnSync(process.execPath, ['--input-type=module'], {
-  input: extractNode(step), encoding: 'utf8', timeout: 5_000, env: { ...baseEnvironment(), ...env }, cwd,
+  input: extractNode(step).replaceAll(/from '([.]\/scripts\/[^']+)'/gu,
+    (_, specifier) => 'from ' + JSON.stringify(new URL('../' + specifier, import.meta.url).href)),
+  encoding: 'utf8', timeout: 5_000, env: { ...baseEnvironment(),
+    ...(step === bootstrap ? { AUTHORIZED_SPEND_MICRO_USD: '2000000' } : {}), ...env }, cwd,
 });
 function targetFixture() {
   return { version: 'arcanos-live-validation-target/v2', repository: 'pbjustin/Arcanos',
@@ -54,12 +60,15 @@ const readEnvironment = file => Object.fromEntries(readFileSync(file, 'utf8').tr
 
 test('manual paid admission uses default-branch trust and one Railway HTTPS validation service', () => {
   assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch']);
-  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ['pr_number', 'expected_sha', 'profile', 'paid_authorized']);
+  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs),
+    ['pr_number', 'expected_sha', 'domain', 'profile', 'target', 'paid_authorized', 'max_spend_micro_usd']);
   const inputs = workflow.on.workflow_dispatch.inputs;
   assert.equal(inputs.pr_number.required, false);
   assert.equal(inputs.expected_sha.required, false);
-  assert.deepEqual(inputs.profile.options, ['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual']);
-  assert.equal(inputs.profile.default, 'gaming-guide');
+  assert.equal(inputs.profile.required, false);
+  assert.equal(inputs.domain.required, false);
+  assert.deepEqual(inputs.target.options, ['railway', 'local', 'both']);
+  assert.equal(inputs.target.default, 'railway');
   assert.equal(inputs.paid_authorized.type, 'boolean');
   assert.equal(inputs.paid_authorized.required, true);
   assert.equal(inputs.paid_authorized.default, false);
@@ -73,6 +82,7 @@ test('manual paid admission uses default-branch trust and one Railway HTTPS vali
   }
   assert.match(live.if, /needs\.candidate-offline\.result == 'success'/u);
   assert.match(live.if, /inputs\.paid_authorized == true/u);
+  assert.match(live.if, /inputs\.target == 'railway'/u);
   assert.equal(live.environment, 'live-pr-acceptance');
   assert.equal(offline['runs-on'], 'ubuntu-latest');
   assert.equal(live['runs-on'], 'ubuntu-latest');
@@ -81,15 +91,22 @@ test('manual paid admission uses default-branch trust and one Railway HTTPS vali
   assert.deepEqual(live.permissions, { actions: 'read', checks: 'read', contents: 'read', 'pull-requests': 'read' });
 });
 
-test('dispatch validation rejects shell-shaped inputs, unknown profiles and workflow reruns before checkout', () => {
+test('dispatch validation rejects shell-shaped inputs, invalid paid scope and reruns before checkout', () => {
   assert.equal(runInline(inputStep).status, 0);
   assert.equal(runInline(inputStep, { ACCEPTANCE_PROFILE: 'gaming-gta-iv' }).status, 0);
   assert.equal(runInline(inputStep, { ACCEPTANCE_PROFILE: 'gaming-gta-iv-dual' }).status, 0);
+  assert.equal(runInline(inputStep, { ACCEPTANCE_PROFILE: '', ACCEPTANCE_DOMAIN: 'core,tutor', ACCEPTANCE_TARGET: 'both' }).status, 0);
+  const paid = { PAID_AUTHORIZED: 'true', ACCEPTANCE_PROFILE: 'core-regression', AUTHORIZED_SPEND_MICRO_USD: '810008' };
+  assert.equal(runInline(inputStep, paid).status, 0);
+  for (const invalid of [{ EXPECTED_SHA: '' }, { ACCEPTANCE_TARGET: 'local' }, { ACCEPTANCE_TARGET: 'both' },
+    { ACCEPTANCE_PROFILE: 'core-regression,gaming-guide' }, { ACCEPTANCE_PROFILE: '' }, { AUTHORIZED_SPEND_MICRO_USD: '1.5' },
+    { AUTHORIZED_SPEND_MICRO_USD: '' }]) assert.equal(runInline(inputStep, { ...paid, ...invalid }).status, 1);
   assert.equal(runInline(inputStep, { EXPECTED_SHA: '' }).status, 0);
   assert.equal(runInline(inputStep, { PR_NUMBER: '' }).status, 0);
   assert.equal(runInline(inputStep, { PR_NUMBER: '', EXPECTED_SHA: '' }).status, 1);
   for (const env of [{ PR_NUMBER: '42;false' }, { PR_NUMBER: '0' }, { EXPECTED_SHA: '`id`' },
-    { EXPECTED_SHA: 'A'.repeat(40) }, { ACCEPTANCE_PROFILE: 'research' }, { WORKFLOW_RUN_ATTEMPT: '2' },
+    { EXPECTED_SHA: 'A'.repeat(40) }, { ACCEPTANCE_PROFILE: '../research' }, { ACCEPTANCE_DOMAIN: 'core;id' }, { ACCEPTANCE_TARGET: 'production' },
+    { AUTHORIZED_SPEND_MICRO_USD: '2000000' }, { WORKFLOW_RUN_ATTEMPT: '2' },
     { CONTROLLER_REVISION: '${{ secrets.OPENAI_API_KEY }}' }, { WORKFLOW_RUN_ID: 'not-a-run' }]) {
     const result = runInline(inputStep, env);
     assert.equal(result.status, 1);
@@ -101,45 +118,47 @@ test('dispatch validation rejects shell-shaped inputs, unknown profiles and work
 });
 
 
-test('candidate profile preflight requires the selected profile at the reviewed SHA before building', () => {
+test('candidate paid profile must match the reviewed fixture at the exact commit', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'live-workflow-candidate-profile-'));
-  const profileDirectory = path.join(directory, 'examples', 'live-validation');
-  const git = args => execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const commit = () => {
-    git(['add', 'examples']);
-    git(['-c', 'user.name=Workflow fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'fixture']);
-    return git(['rev-parse', 'HEAD']);
+  const trusted = path.join(directory, 'controller');
+  const candidate = path.join(directory, 'candidate');
+  const paths = ['profiles.json', 'gta-iv-profiles.json', 'gta-iv-dual-profiles.json', 'core-regression-profiles.json'];
+  const fixtures = path.join('examples', 'live-validation');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const write = (cwd, name, value) => writeFileSync(path.join(cwd, fixtures, name), value);
+  const read = name => readFileSync(new URL('../examples/live-validation/' + name, import.meta.url), 'utf8');
+  const commit = cwd => {
+    git(cwd, 'add', 'examples');
+    git(cwd, '-c', 'user.name=Workflow fixture', '-c', 'user.email=fixture@example.invalid',
+      'commit', '--no-gpg-sign', '-m', 'fixture');
+    return git(cwd, 'rev-parse', 'HEAD');
   };
-  const run = (sha, profile) => runInline(candidateProfile, { EXPECTED_SHA: sha, ACCEPTANCE_PROFILE: profile }, directory);
   try {
-    git(['init']);
-    mkdirSync(profileDirectory, { recursive: true });
-    writeFileSync(path.join(profileDirectory, 'profiles.json'),
-      readFileSync(new URL('../examples/live-validation/profiles.json', import.meta.url)));
-    const stock = commit();
+    for (const cwd of [trusted, candidate]) {
+      mkdirSync(path.join(cwd, fixtures), { recursive: true });
+      git(cwd, 'init', '--template=');
+    }
+    for (const name of paths) write(trusted, name, read(name));
+    const trustedSha = commit(trusted);
+    const run = (sha, profile) => runInline(candidateProfile, { EXPECTED_SHA: sha, ACCEPTANCE_PROFILE: profile,
+      GITHUB_WORKSPACE: directory, CONTROLLER_REVISION: trustedSha }, trusted);
+    write(candidate, 'profiles.json', read('profiles.json'));
+    const stock = commit(candidate);
     assert.equal(run(stock, 'gaming-guide').status, 0);
-    const gta = path.join(profileDirectory, 'gta-iv-profiles.json');
-    writeFileSync(gta, readFileSync(new URL('../examples/live-validation/gta-iv-profiles.json', import.meta.url)));
-    const ready = commit();
-    const unavailable = run(stock, 'gaming-gta-iv');
-    assert.equal(unavailable.status, 1);
-    assert.equal(unavailable.stderr.trim(), 'LIVE_VALIDATION_CANDIDATE_PROFILE_UNAVAILABLE');
-    assert.equal(run(ready, 'gaming-gta-iv').status, 0);
-    assert.equal(run(ready, 'gaming-guide').status, 0);
-    assert.equal(run(ready, '../gta-iv-profiles.json').status, 1);
-    const missingPair = run(ready, 'gaming-gta-iv-dual');
-    assert.equal(missingPair.status, 1);
-    assert.equal(missingPair.stderr.trim(), 'LIVE_VALIDATION_CANDIDATE_PROFILE_UNAVAILABLE');
-    const dual = path.join(profileDirectory, 'gta-iv-dual-profiles.json');
-    writeFileSync(dual, readFileSync(gta));
-    const wrongFormat = commit();
-    const badPair = run(wrongFormat, 'gaming-gta-iv-dual');
-    assert.equal(badPair.status, 1);
-    assert.equal(badPair.stderr.trim(), 'LIVE_VALIDATION_CANDIDATE_PROFILE_UNAVAILABLE');
-    writeFileSync(dual, readFileSync(new URL('../examples/live-validation/gta-iv-dual-profiles.json', import.meta.url)));
-    const paired = commit();
-    assert.equal(run(paired, 'gaming-gta-iv-dual').status, 0);
-    assert.equal(run(paired, 'gaming-gta-iv').status, 0);
+    for (const name of paths.slice(1)) write(candidate, name, read(name));
+    const all = commit(candidate);
+    for (const id of ['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual', 'core-regression']) {
+      const result = run(all, id);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    write(candidate, 'core-regression-profiles.json', read('profiles.json'));
+    const drifted = commit(candidate);
+    for (const [sha, id] of [[stock, 'gaming-gta-iv'], [stock, 'core-regression'], [drifted, 'core-regression'],
+      [all, 'daemon-windows'], [all, 'core-context-diagnostic'], [all, '../gta-iv-profiles.json']]) {
+      const result = run(sha, id);
+      assert.equal(result.status, 1, id);
+      assert.equal(result.stderr.trim(), 'LIVE_VALIDATION_CANDIDATE_PROFILE_UNAVAILABLE');
+    }
     assert.ok(offline.steps.indexOf(named(offline, 'Verify candidate checkout identity')) < offline.steps.indexOf(candidateProfile));
     assert.ok(offline.steps.indexOf(candidateProfile) < offline.steps.indexOf(named(offline, 'Install candidate dependencies without live credentials')));
   } finally { rmSync(directory, { recursive: true, force: true }); }
@@ -163,10 +182,13 @@ test('authoritative dispatch selection resolves PR-only and SHA-only requests an
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test('candidate code stays isolated from control-plane, signing and provider credentials', () => {
-  assert.doesNotMatch(JSON.stringify({ env: workflow.env, offline }), /secrets\.|vars\.|RAILWAY.*TOKEN|OPENAI.*KEY|LIVE_VALIDATION_TARGET_JSON|LIVE_VALIDATION_(?:MAX_|DURATION_MS)|APPROVAL_SIGNING|MTLS_/u);
-  const checkout = offline.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  assert.doesNotMatch(JSON.stringify({ env: workflow.env, offline }), /secrets\.|vars\.|github\.token|GITHUB_TOKEN|RAILWAY.*TOKEN|OPENAI.*KEY|LIVE_VALIDATION_TARGET_JSON|LIVE_VALIDATION_(?:MAX_|DURATION_MS)|APPROVAL_SIGNING|MTLS_/u);
+  const checkout = named(offline, 'Check out exact candidate for credential-free validation');
+  assert.deepEqual(named(offline, 'Check out trusted profile policy').with, {
+    ref: '${{ github.workflow_sha }}', path: 'controller', 'persist-credentials': false,
+  });
   assert.deepEqual(checkout.with, { repository: 'pbjustin/Arcanos', ref: '${{ steps.selection.outputs.commit_sha }}',
-    'fetch-depth': 0, 'persist-credentials': false });
+    path: 'candidate', 'fetch-depth': 0, 'persist-credentials': false });
   for (const command of ['npm ci', 'npm run type-check', 'npm run lint', 'npm run build',
     'npm run validate:railway', 'node --test scripts/live-pr-preview-verifier.test.mjs', 'npm run test:live-validation:offline'])
     assert.ok(offline.steps.some(step => step.run?.includes(command)), `Missing offline check ${command}`);
@@ -176,6 +198,8 @@ test('candidate code stays isolated from control-plane, signing and provider cre
   for (const step of live.steps) if (step.run)
     assert.doesNotMatch(step.run, /npm (?:ci|install)|tar -x|(?:import|require).*candidate|start-live-pr-preview/u);
   assert.doesNotMatch(JSON.stringify(live), /secrets\.(?:OPENAI_API_KEY|ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY|RAILWAY_PRODUCTION)/u);
+  assert.equal(candidateProfile.if, 'inputs.paid_authorized');
+  assert.equal(named(offline, 'Retain exact candidate evidence').if, 'inputs.paid_authorized');
 });
 
 test('hosted build binds its build identity to the same candidate SHA as Railway', () => {
@@ -275,6 +299,32 @@ test('protected bootstrap validates target configuration and exposes only bounde
     assert.deepEqual(bootstrap.env, { LIVE_VALIDATION_TARGET_JSON: '${{ vars.LIVE_VALIDATION_TARGET_JSON }}' });
     assert.doesNotMatch(readFileSync(env.GITHUB_OUTPUT, 'utf8'), /private-target-sentinel/);
     assert.doesNotMatch(readFileSync(env.GITHUB_ENV, 'utf8'), /private-target-sentinel/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('protected bootstrap binds Core pricing and ceilings to the same isolated service before any credentials are available', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'live-workflow-core-'));
+  const selected = UNIVERSAL_PROFILES['core-regression'];
+  const baseline = targetFixture();
+  const env = { RUNNER_TEMP: directory, GITHUB_ENV: path.join(directory, 'environment'),
+    GITHUB_OUTPUT: path.join(directory, 'outputs'), ACCEPTANCE_PROFILE: 'core-regression',
+    LIVE_VALIDATION_TARGET_JSON: JSON.stringify(baseline) };
+  try {
+    const underBudget = runInline(bootstrap, { ...env,
+      AUTHORIZED_SPEND_MICRO_USD: String(selected.limits.maxSpendMicroUsd - 1) });
+    assert.equal(underBudget.status, 1);
+    assert.equal(underBudget.stderr.trim(), 'LIVE_VALIDATION_PROTECTED_BOOTSTRAP_MISSING');
+    for (const profile of ['daemon-windows', 'core-context-diagnostic', 'tutor-regression']) {
+      assert.equal(runInline(bootstrap, { ...env, ACCEPTANCE_PROFILE: profile }).status, 1);
+    }
+    assert.deepEqual(readdirSync(directory), []);
+    const authorized = runInline(bootstrap, { ...env,
+      AUTHORIZED_SPEND_MICRO_USD: String(selected.limits.maxSpendMicroUsd) });
+    assert.equal(authorized.status, 0, authorized.stderr);
+    const { target_file: file } = readEnvironment(env.GITHUB_OUTPUT);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+      ...baseline, profile: 'core-regression', limits: selected.limits, models: selected.models,
+    });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -437,6 +487,9 @@ test('trusted artifact binding admits only the exact selected named profile', ()
   for (const [manifestProfile, requestedProfile, expectedStatus] of [
     ['gaming-gta-iv', 'gaming-gta-iv', 0],
     ['gaming-gta-iv-dual', 'gaming-gta-iv-dual', 0],
+    ['core-regression', 'core-regression', 0],
+    ['core-context-diagnostic', 'core-context-diagnostic', 1],
+    ['daemon-windows', 'daemon-windows', 1],
     ['gaming-guide', 'gaming-gta-iv', 1],
     ['gaming-gta-iv', 'gaming-guide', 1],
     ['gaming-gta-iv', 'gaming-gta-iv-dual', 1],
@@ -503,8 +556,13 @@ test('paid command follows artifact/offline gates, applies validated target caps
     assert.match(step.run, /--max-workflows "\$\{LIVE_VALIDATION_MAX_WORKFLOWS\}"/u);
     assert.match(step.run, /--duration-ms "\$\{LIVE_VALIDATION_DURATION_MS\}"/u);
   }
-  assert.match(named(offline, 'Validate Gaming acceptance adapter offline').run,
-    /--runTestsByPath.*tests\/live-validation-gaming-adapter\.test\.ts.*tests\/trinity-gaming-intake\.test\.ts --coverage=false/u);
+  const offlineGate = named(offline, 'Run selected provider-free domain gates and publish verdict');
+  assert.match(offlineGate.run, /--candidate-dir.*--offline-only/u);
+  assert.match(offlineGate.run, /node scripts\/validate-live\.mjs/u);
+  assert.match(offlineGate.run, /--domain /u);
+  assert.match(offlineGate.run, /--profile /u);
+  assert.match(execute.run, /--restore-bindings/u);
+  assert.match(cleanup.run, /--restore-bindings/u);
   assert.equal(cleanup.if, "always() && steps.bootstrap.outcome == 'success'");
   assert.equal(cleanup['timeout-minutes'], 5);
   assert.match(cleanup.run, /live-validation-controller\.mjs cleanup/u);

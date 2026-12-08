@@ -4,6 +4,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile,
+  LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
   LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCorePrNumber,
   liveValidationCoreCriteriaCheckNames,
@@ -13,7 +14,8 @@ import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_TARGET_VERSION,
 import {
   LIVE_VALIDATION_ALL_PROFILE_NAMES, LIVE_VALIDATION_CORE_CASE_IDS, LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS,
   LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_PROFILE,
-  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_DAEMON_CASE_IDS,
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_SUITE,
+  LIVE_VALIDATION_DAEMON_CASE_IDS,
   LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_SUITE, LIVE_VALIDATION_PROFILE_NAMES, isCoreLiveValidationSuite,
   isLiveValidationProfileSuite, readLiveValidationProfiles
 } from './live-validation-profiles.mjs';
@@ -84,7 +86,7 @@ test('keeps the Gaming-only list and contracts independent of the Core opt-in', 
   assert.deepEqual(LIVE_VALIDATION_PROFILE_NAMES, ['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual']);
   assert.deepEqual(LIVE_VALIDATION_ALL_PROFILE_NAMES,
     [...LIVE_VALIDATION_PROFILE_NAMES, LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
-      LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_PROFILE]);
+      LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_DAEMON_PROFILE]);
   for (const name of LIVE_VALIDATION_PROFILE_NAMES) {
     const gamingSuite = readLiveValidationProfiles(root, name);
     assert.equal(isLiveValidationProfileSuite(gamingSuite), true);
@@ -122,9 +124,26 @@ test('binds one direct and one explained case to exactly the same synthetic prom
   }
 });
 
-test('daemon profile binds PR 1618 to the existing direct and explained prompts in that order', () => {
+test('reusable Core corpus retains only the four approved non-incident cases under its own hash and budget', () => {
+  const profile = LIVE_VALIDATION_CORE_REGRESSION_PROFILE;
+  const regression = readLiveValidationProfiles(root, profile);
+  assert.equal(liveValidationCorePrNumber(profile), undefined);
+  assert.equal(isCoreLiveValidationSuite(regression, LIVE_VALIDATION_CORE_PROFILE), false);
+  assert.equal(isLiveValidationProfileSuite(regression), true);
+  assert.deepEqual(regression.profiles, suite.profiles.filter(caseEntry => LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS.includes(caseEntry.id)));
+  const changed = structuredClone(regression);
+  changed.profiles.unshift(suite.profiles[0]);
+  assert.equal(isLiveValidationProfileSuite(changed), false);
+  assert.deepEqual(assertLiveValidationCoreBudget({ profile, limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS,
+    models: LIVE_VALIDATION_CORE_REGRESSION_MODELS }), {
+    providerCalls: 13, maxRequests: 16, maxReservedInputTokens: 182_000, maxReservedOutputTokens: 53_248,
+    maxReservedTokens: 235_248, maxReservedSpendMicroUsd: 810_008
+  });
+});
+
+test('reusable daemon profile binds the existing direct and explained prompts in that order', () => {
   const daemon = readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_PROFILE);
-  assert.equal(liveValidationCorePrNumber(LIVE_VALIDATION_DAEMON_PROFILE), 1618);
+  assert.equal(liveValidationCorePrNumber(LIVE_VALIDATION_DAEMON_PROFILE), undefined);
   assert.equal(isLiveValidationCoreDiagnosticProfile(LIVE_VALIDATION_DAEMON_PROFILE), false);
   assert.equal(daemon.acceptanceProfile, LIVE_VALIDATION_DAEMON_SUITE);
   assert.deepEqual(daemon.profiles, LIVE_VALIDATION_DAEMON_CASE_IDS.map(id => suite.profiles.find(entry => entry.id === id)));

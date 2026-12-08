@@ -1,7 +1,6 @@
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_PROFILE,
-  LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, isLiveValidationCoreDiagnosticProfile,
-  LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationSolAuthorityProfile,
-  matchesLiveValidationSolModelRoster, liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
+  liveValidationCoreCaseIds, liveValidationRequiredCoreLimits, matchesLiveValidationSolModelRoster } from './live-validation-core-policy.mjs';
 
 /** Protected persistent target profile; the ephemeral PR-preview policy is unchanged. */
 export const LIVE_VALIDATION_TARGET_VERSION = 'arcanos-live-validation-target/v2';
@@ -104,8 +103,7 @@ export function validateLiveValidationTarget(input) {
   const caseIds = liveValidationCoreCaseIds(target?.profile);
   const core = Boolean(caseIds);
   const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
-  const requiredLimits = target?.profile === LIVE_VALIDATION_DAEMON_PROFILE ? LIVE_VALIDATION_DAEMON_LIMITS
-    : target?.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS : undefined;
+  const requiredLimits = liveValidationRequiredCoreLimits(target?.profile);
   const failureCapture = core && target.profile === LIVE_VALIDATION_CORE_PROFILE && target.captureCoreFailures === true;
   const targetKeys = core ? [...keys, 'profile', ...(failureCapture ? ['captureCoreFailures'] : [])] : keys;
   requireTarget(exactKeys(target, targetKeys) && target.version === LIVE_VALIDATION_TARGET_VERSION

@@ -202,7 +202,195 @@ function executionFixture(f, options = {}) {
     randomBytes: () => Buffer.alloc(32, 17), sleep: async () => {} };
   return { dependencies, seen, railway, service, admitted: () => admitted, stopped: () => stopped, plan: () => plan };
 }
-const execute = (f, e) => runLiveValidationController([...f.argv, '--execute', '--allow-paid-provider'], e.dependencies);
+const execute = (f, e, ...flags) => runLiveValidationController([...f.argv, '--execute', '--allow-paid-provider', ...flags], e.dependencies);
+const targetBinding = 'ARCANOS_LIVE_VALIDATION_TARGET_JSON';
+const tokenBinding = 'ARCANOS_LIVE_VALIDATION_TEST_TOKEN';
+
+function bindingFixture(f, e) {
+  const baseline = { [targetBinding]: JSON.stringify(f.target, null, 2), [tokenBinding]: 'b'.repeat(64) };
+  const journal = path.join(f.directory, 'evidence', 'binding-recovery.private.json');
+  const writes = [];
+  const readInventory = e.railway.inventory;
+  e.railway.inventory = async () => {
+    const raw = await readInventory();
+    raw.environment.variables = connection([{
+      name: 'ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY', environmentId: envId, serviceId: runtimeId,
+    }]);
+    return raw;
+  };
+  let observed = structuredClone(baseline);
+  e.railway.readBindings = async target => {
+    assert.equal(target.runtimeServiceId, runtimeId);
+    return structuredClone(observed);
+  };
+  e.railway.writeBindings = async (target, value) => {
+    assert.equal(target.runtimeServiceId, runtimeId);
+    writes.push(structuredClone(value));
+    observed = structuredClone(value);
+    if (writes.length === 1) await e.railway.bindTestToken(target, value[tokenBinding]);
+  };
+  return { baseline, journal, writes, current: () => observed, change: value => { observed = value; } };
+}
+
+test('scoped Railway run binds before deploy and restores the exact previous bindings after owned cleanup', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const originalWrite = e.railway.writeBindings;
+  e.railway.writeBindings = async (target, value) => {
+    if (b.writes.length > 0) assert.equal(e.stopped(), true, 'restoration requires a verified idle service');
+    await originalWrite(target, value);
+  };
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'PASS');
+  assert.equal(result.cleanup.bindings, 'RESTORED');
+  assert.deepEqual(b.writes, [
+    { [targetBinding]: canonicalLiveValidationJson(f.target), [tokenBinding]: Buffer.alloc(32, 17).toString('hex') },
+    b.baseline,
+  ]);
+  assert.deepEqual(b.current(), b.baseline);
+  assert.equal(existsSync(b.journal), false);
+  assert.equal(JSON.stringify(result).includes(b.baseline[tokenBinding]), false);
+});
+
+test('lost binding acknowledgement is compared and restored without starting a deployment', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const write = e.railway.writeBindings;
+  e.railway.writeBindings = async (target, value) => {
+    await write(target, value);
+    if (b.writes.length === 1) throw Object.assign(new Error('fixture lost binding response'),
+      { code: 'LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE' });
+  };
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.cleanup.bindings, 'RESTORED');
+  assert.deepEqual(e.seen, ['bind']);
+  assert.equal(b.writes.length, 2);
+  assert.deepEqual(b.current(), b.baseline);
+  assert.equal(existsSync(b.journal), false);
+});
+
+test('cancellation after writing the binding restores it without deploying', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const abort = new AbortController();
+  e.dependencies.signal = abort.signal;
+  const write = e.railway.writeBindings;
+  e.railway.writeBindings = async (target, value) => {
+    await write(target, value);
+    if (b.writes.length === 1) abort.abort();
+  };
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.cleanup.bindings, 'RESTORED');
+  assert.deepEqual(e.seen, ['bind']);
+  assert.deepEqual(b.current(), b.baseline);
+});
+
+test('a PR head that moves after dispatch invalidates acceptance and preserves cleanup evidence', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const github = ghFixture(f);
+  e.dependencies.createGitHubApi = () => ({ async get(route) {
+    const response = await github.get(route);
+    if (route.endsWith('/pulls/1528') && e.stopped()) response.head.sha = 'f'.repeat(40);
+    return response;
+  } });
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
+  assert.equal(result.currentHead, 'MOVED');
+  assert.equal(result.cleanup.bindings, 'RESTORED');
+  assert.deepEqual(b.current(), b.baseline);
+  assert.equal(e.seen.filter(value => value === '/acceptance').length, 2);
+});
+
+test('missing service provider credential blocks before reading or mutating bindings', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const readInventory = e.railway.inventory;
+  e.railway.inventory = async () => {
+    const raw = await readInventory();
+    raw.environment.variables = connection([]);
+    return raw;
+  };
+  e.railway.readBindings = async () => assert.fail('missing inventory name must reject before reading bindings');
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED');
+  assert.equal(result.cleanup.bindings, 'NOT_RUN');
+  assert.deepEqual(b.writes, []);
+  assert.deepEqual(e.seen, []);
+});
+
+test('a pre-mutation binding change rejects dispatch without overwriting the changed configuration', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const read = e.railway.readBindings;
+  let reads = 0;
+  e.railway.readBindings = async target => {
+    if (++reads === 2) b.change({ ...b.baseline, [tokenBinding]: 'c'.repeat(64) });
+    return read(target);
+  };
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_BINDING_DRIFT');
+  assert.equal(result.cleanup.bindings, 'NOT_RUN');
+  assert.deepEqual(b.writes, []);
+  assert.deepEqual(e.seen, []);
+  assert.equal(existsSync(b.journal), false);
+});
+
+test('foreign configuration drift blocks restoration after an owned stop and keeps an encrypted recovery journal', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const stop = e.railway.stop;
+  e.railway.stop = async id => {
+    assert.equal(id, runtimeDeploymentId);
+    await stop(id);
+    b.change({ ...b.current(), [tokenBinding]: 'c'.repeat(64) });
+  };
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.cleanup.code, 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED');
+  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_DRIFT'));
+  assert.equal(result.cleanup.runtimeDeploymentStopped, true);
+  assert.equal(b.writes.length, 1);
+  assert.equal(b.current()[tokenBinding], 'c'.repeat(64));
+  const journal = readFileSync(b.journal, 'utf8');
+  assert.equal(lstatSync(b.journal).mode & 0o077, 0);
+  assert.deepEqual(Object.keys(JSON.parse(journal)).sort(), ['ciphertext', 'iv', 'tag']);
+  for (const secret of [b.baseline[tokenBinding], b.writes[0][tokenBinding], f.environment.RAILWAY_LIVE_VALIDATION_TOKEN])
+    assert.equal(journal.includes(secret) || JSON.stringify(result).includes(secret), false);
+  b.change(b.writes[0]);
+  const cleanup = await runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
+  assert.equal(cleanup.status, 'PASS');
+  assert.equal(cleanup.bindings, 'RESTORED');
+  assert.deepEqual(b.current(), b.baseline);
+  assert.equal(existsSync(b.journal), false);
+});
+
+test('lost Railway deployment acknowledgement leaves the applied bindings for scoped recovery and never guesses ownership', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f, { lostDeployResponse: true });
+  const b = bindingFixture(f, e);
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.cleanup.bindings, 'BLOCKED');
+  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_CLEANUP_DEPLOYMENT_OUTCOME_UNKNOWN'));
+  assert.equal(b.writes.length, 1);
+  assert.deepEqual(b.current(), b.writes[0]);
+  assert.deepEqual(e.seen, ['bind', 'deploy']);
+  assert.equal(existsSync(b.journal), true);
+});
+
 
 test('controller leaves a competing one-shot claim intact before runtime mutation', async t => {
   const f = fixture(t); const e = executionFixture(f);
@@ -1100,6 +1288,34 @@ test('Railway API requests only variable names and explicitly pinned deploy and 
   assert.match(calls[3].query, /deploymentCancel\(id:\$id\)/); assert.equal(calls[3].variables.id, runtimeDeploymentId);
   assert.match(calls[4].query, /deploymentStop\(id:\$id\)/); assert.equal(calls[4].variables.id, runtimeDeploymentId);
 });
+test('scope binding transport rejects a retrievable provider credential and only writes the two owned variables', async t => {
+  const f = fixture(t);
+  const baseline = { [targetBinding]: JSON.stringify(f.target), [tokenBinding]: 'c'.repeat(64) };
+  const secret = 'mock-unsealed-key';
+  const requests = [];
+  let providerKey = secret;
+  const client = createLiveValidationRailwayApi({ token: 'fixture-test-scoped-token', fetchImplementation: async (_url, init) => {
+    const request = JSON.parse(init.body);
+    requests.push(request);
+    const data = request.query.startsWith('query')
+      ? { variables: { ...baseline, ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY: providerKey } }
+      : { variableCollectionUpsert: true };
+    return new Response(JSON.stringify({ data }));
+  } });
+  await assert.rejects(client.readBindings(f.target), error =>
+    error.code === 'LIVE_VALIDATION_RAILWAY_PROVIDER_KEY_MUST_BE_SEALED' && !String(error).includes(secret));
+  providerKey = null;
+  assert.deepEqual(await client.readBindings(f.target), baseline);
+  await assert.rejects(client.writeBindings(f.target, { ...baseline, ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY: secret }));
+  await client.writeBindings(f.target, baseline);
+  const scope = { projectId: f.target.projectId, environmentId: envId, serviceId: runtimeId };
+  assert.deepEqual(requests.map(request => request.variables), [
+    scope, scope, { input: { ...scope, variables: baseline, replace: false, skipDeploys: true } },
+  ]);
+  assert.match(requests[1].query, /unrendered:true/);
+  assert.match(requests[2].query, /variableCollectionUpsert/);
+});
+
 test('normal HTTPS service client rejects aliases/redirects and never sends bearer to an arbitrary route', async () => {
   let calls = 0; const client = createLiveValidationServiceClient({ origin: targetFixture().publicOrigin, token: 'a'.repeat(64), fetchImplementation: async (_url, init) => {
     calls++; assert.equal(init.redirect, 'error'); assert.equal(init.headers.authorization, 'Bearer ' + 'a'.repeat(64)); return new Response('{}', { status: 200 });

@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { aggregateLiveLimits, inspectUniversalPr, parseUniversalLiveArguments, runUniversalLiveValidation } from './validate-live.mjs';
+import { liveValidationTargetSha256 } from './live-validation-controller.mjs';
+import { validationHash } from './live-validation-bootstrap.mjs';
+import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { LIVE_VALIDATION_HARD_LIMITS, LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
+
+const head = 'a'.repeat(40);
+const base = 'b'.repeat(40);
+const repo = { full_name: 'pbjustin/Arcanos' };
+const target = {
+  version: 'arcanos-live-validation-target/v2', repository: repo.full_name, projectId: LIVE_VALIDATION_PROJECT_ID,
+  environmentId: '11111111-1111-4111-8111-111111111111', environmentName: 'live-validation',
+  runtimeServiceId: '22222222-2222-4222-8222-222222222222', publicOrigin: 'https://arcanos-v2-validation.up.railway.app',
+  limits: LIVE_VALIDATION_HARD_LIMITS, models: ['ft:gpt-4.1:arcanos:authority:test', 'gpt-6-luna', 'gpt-6.1-sol']
+    .map(id => ({ id, inputMicroUsdPerToken: 1.25, outputMicroUsdPerToken: 5 })), writes: false,
+};
+
+function mockGitHub(paths, current = () => head) {
+  return { async get(route) {
+    if (route.includes('/files?')) return paths.map(filename => ({ filename }));
+    return { state: 'open', changed_files: paths.length, head: { sha: current(), repo },
+      base: { sha: base, ref: 'main', repo } };
+  } };
+}
+
+function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'arcanos-universal-fixture-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const candidate = path.join(dir, 'candidate');
+  mkdirSync(candidate);
+  const files = new Map([[path.join(dir, 'target.json'), JSON.stringify(target)]]);
+  const seen = [];
+  let revision = head;
+  let duplicate = false;
+  const args = ['--pr', '9910', '--target', 'both', '--candidate-dir', candidate,
+    '--target-file', path.join(dir, 'target.json'), '--operator-artifacts-dir', dir];
+  files.set(path.join(dir, 'gaming-guide.json'), JSON.stringify({ exact: head }));
+  const dependencies = {
+    platform: 'linux',
+    environment: { PATH: process.env.PATH, npm_execpath: process.env.npm_execpath, RAILWAY_LIVE_VALIDATION_TOKEN: 'railway-fixture-secret',
+      GITHUB_TOKEN: 'mock-github-token', OPENAI_API_KEY: 'mock-production-credential', DATABASE_URL: 'mock-database-url' },
+    github: mockGitHub(changed, () => revision),
+    readOperatorFile: file => files.get(file),
+    readGitState: directory => ({ head: directory === candidate ? head : base, clean: true }),
+    createManifest: () => ({ sourceCommit: head, treeSha: base, compiledSha256: 'd'.repeat(64) }),
+    claimPaidPlan() {
+      if (duplicate) throw Object.assign(new Error('fixture replay'), { code: 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN' });
+      seen.push('claim'); duplicate = true;
+    },
+    readCredential() { seen.push('credential'); return Buffer.from('validation-fixture-secret'); },
+    async runProcess(_exe, _argv, options) {
+      assert.equal(Object.keys(options.env).some(key => /TOKEN|SECRET|API_KEY|DATABASE_URL/u.test(key)), false);
+      return { status: 'PASS', ...(options.captureJson ? { observation: { revision: head, evidenceMode: 'provider-free', acceptance: 'incomplete',
+        runner: { status: 'completed', selectedTests: 1, observedTests: 1, failedTests: 0 } } } : {}) };
+    },
+    async runLocal(job) {
+      assert.equal(job.paidAuthorized, true);
+      assert.equal((await job.readCredential()).toString(), 'validation-fixture-secret');
+      await job.assertCurrentHead();
+      seen.push('local');
+      return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_PASS', cleanup: { status: 'PASS' } };
+    },
+    async runRailway(argv) {
+      assert.ok(argv.includes('--restore-bindings'));
+      const paid = argv.includes('--execute');
+      seen.push(paid ? 'railway' : 'railway-preflight');
+      if (paid) assert.ok(argv.includes('--allow-paid-provider'));
+      return { status: 'PASS', code: 'LIVE_VALIDATION_TEST_PASS', profileHash: validationHash(readLiveValidationProfiles(process.cwd(), 'gaming-guide')),
+        targetHash: liveValidationTargetSha256(target), cleanup: { status: 'PASS', bindings: 'RESTORED' } };
+    },
+  };
+  const run = (extra = []) => runUniversalLiveValidation([...args, ...extra], dependencies);
+  const authorize = async (limit = '4000000') => {
+    const { report } = await run(['--plan-only']);
+    return ['--authorize-plan', report.planSha256, '--max-spend-micro-usd', limit,
+      '--max-provider-requests', '64', '--local-key-stdin'];
+  };
+  return { dependencies, seen, run, authorize, moveHead: () => { revision = 'c'.repeat(40); } };
+}
+
+test('resolves immutable PR identity and rejects a moved or truncated comparison', async () => {
+  assert.equal((await inspectUniversalPr(mockGitHub(['docs/API.md']), { prNumber: 9910 })).commitSha, head);
+  await assert.rejects(inspectUniversalPr(mockGitHub(['docs/API.md']), { prNumber: 9910, commitSha: base }),
+    { code: 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED' });
+  let reads = 0;
+  await assert.rejects(inspectUniversalPr(mockGitHub(['docs/API.md'], () => ++reads > 2 ? base : head), { prNumber: 9910 }),
+    { code: 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED' });
+  assert.throws(() => parseUniversalLiveArguments(['--pr', '9910', '--target', 'both', '--authorize-plan', 'f'.repeat(64)]),
+    { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
+});
+
+test('provider-free plan counts both lanes and never reads the provider credential or calls lifecycle adapters', async t => {
+  const f = fixture(t);
+  const { report, jsonFile, markdownFile } = await f.run();
+  assert.deepEqual(f.seen, []);
+  assert.deepEqual(report.domains, ['gaming']);
+  assert.equal(report.envelope.maxSpendMicroUsd, 4_000_000);
+  assert.equal(report.envelope.maxRequests, 64);
+  assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'NOT_RUN'], ['railway', 'NOT_RUN']]);
+  assert.deepEqual(JSON.parse(readFileSync(jsonFile, 'utf8')), report);
+  assert.match(readFileSync(markdownFile, 'utf8'), new RegExp(report.planSha256, 'u'));
+});
+
+test('authorized dual-target rehearsal uses one aggregate claim and separates offline, local and Railway receipts', async t => {
+  const f = fixture(t);
+  const auth = await f.authorize();
+  const { report } = await f.run(auth);
+  assert.deepEqual(f.seen, ['railway-preflight', 'credential', 'claim', 'local', 'railway']);
+  assert.deepEqual(report.executions.map(job => job.status), ['PASS', 'PASS']);
+  assert.equal(report.offline.find(gate => gate.id === 'backend-evaluation').evaluation.acceptance, 'incomplete');
+  assert.equal(report.currentHead, 'CURRENT');
+  const second = await f.run(auth);
+  assert.equal(second.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.seen.filter(value => value === 'railway').length, 1);
+});
+
+test('rejects aggregate overspend and never dispatches the second target after a failure', async t => {
+  const f = fixture(t);
+  const under = await f.run(await f.authorize('3999999'));
+  assert.equal(under.report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.deepEqual(f.seen, []);
+  f.dependencies.runLocal = async () => ({ status: 'FAILED', code: 'LIVE_VALIDATION_FIXTURE_FAILURE' });
+  const failed = await f.run(await f.authorize());
+  assert.deepEqual(failed.report.executions.map(job => job.status), ['FAILED', 'NOT_RUN']);
+  assert.equal(f.seen.includes('railway'), false);
+});
+
+test('a head change after local acceptance invalidates the evidence and blocks Railway dispatch', async t => {
+  const f = fixture(t);
+  f.dependencies.runLocal = async () => { f.moveHead(); return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_PASS' }; };
+  const { report } = await f.run(await f.authorize());
+  assert.equal(report.currentHead, 'MOVED');
+  assert.equal(report.mergeRecommendation, 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE');
+  assert.equal(f.seen.includes('railway'), false);
+});
+
+test('arithmetic rejects malformed or overflowing limits and documentation has no paid jobs', async t => {
+  assert.throws(() => aggregateLiveLimits([{ status: 'PLANNED', limits: { maxSpendMicroUsd: 0 } }]),
+    { code: 'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID' });
+  const f = fixture(t, ['docs/LIVE_VALIDATION.md']);
+  const { report } = await f.run();
+  assert.equal(report.documentationOnly, true);
+  assert.equal(report.envelope.maxSpendMicroUsd, 0);
+  assert.deepEqual(report.executions, []);
+});

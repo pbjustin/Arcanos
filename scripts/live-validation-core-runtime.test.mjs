@@ -14,7 +14,8 @@ import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_OPERATOR_GATE_IDS, parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
   runLiveValidationController, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { liveValidationCoreCriteriaCheckNames, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
-  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
+  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
   LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, validateLiveValidationTarget } from './live-validation-target.mjs';
 
@@ -345,6 +346,75 @@ test('paired runtime returns only bound stage evidence for a semantic rejection 
   assert.equal(usageBefore.workflows, 2);
   assert.equal(usageBefore.providerCalls, 5);
   assert.equal(usageBefore.requests - usageBefore.providerCalls, 1);
+});
+
+test('reusable Core binds the current PR source and prompt before guarded provider dispatch', async t => {
+  const target = validateLiveValidationTarget({ ...mockTarget(), profile: LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+    limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS });
+  const profiles = readLiveValidationProfiles(root, target.profile);
+  const [entry] = profiles.profiles;
+  const now = () => 100_000;
+  const identity = { sourceCommit: commit, deploymentId: uuid(3) };
+  const headers = { authorization: 'Bearer ' + fixtureBearer, 'x-arcanos-source-commit': commit,
+    'x-arcanos-deployment-id': identity.deploymentId };
+  const plan = { runId: 'offline-regression-run', prNumber: 1620, commitSha: commit,
+    runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(profiles),
+    expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
+  let calls = 0;
+  let providerStarts = 0;
+  const app = createValidationRuntimeApplication({
+    target, identity, profiles, testToken: fixtureBearer, apiKey: credential, now,
+    resolveResponseModelIdentity: async () => body => body.model,
+    resolveReplacementProfileInstructions: async () => 'Synthetic behavioral instructions',
+    createProvider: () => {
+      providerStarts++;
+      return {
+        beginWorkflow(caseId, prompt) {
+          assert.equal(caseId, entry.id);
+          assert.equal(prompt, entry.input.prompt);
+        },
+        endWorkflow() {},
+        snapshot: () => ({ closed: false, counts: { pendingRequests: 0 },
+          usage: { providerCalls: calls, generationCalls: calls, auditCalls: 0 } }),
+        close() {}
+      };
+    },
+    createCoreAdapter: async () => ({
+      execute(input, expected) {
+        calls += expected.requiredModelStages.length;
+        const criteriaChecks = Object.fromEntries(liveValidationCoreCriteriaCheckNames(expected.criteria).map(name => [name, true]));
+        return { accepted: true, privateAnswer: 'Synthetic approved regression answer', observation: {
+          executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+          answerMode: input.answerMode, elapsedMs: 1, model: 'gpt-6.1-sol', stages: expected.requiredModelStages,
+          checks: { authorityModel: true, requiredModelStages: true, [expected.criteria]: true },
+          criteriaChecks, rawCriteriaChecks: { ...criteriaChecks, aspenResult: false },
+          clear: { clarity: 4, leverage: 4, efficiency: 4, alignment: 4, resilience: 4, overall: 4, escalated: false }
+        } };
+      }
+    })
+  });
+  t.after(() => app.close());
+  assert.equal((await request(app, 'GET', '/ready', undefined, headers)).status, 200);
+  for (const override of [{ commitSha: 'a'.repeat(40) }, { profileHash: validationHash(suite) }, { paidAuthorized: false }]) {
+    assert.equal((await request(app, 'POST', '/runs', { ...plan, ...override }, headers)).status, 403);
+  }
+  assert.equal(providerStarts, 0);
+  assert.equal((await request(app, 'POST', '/runs', plan, headers)).status, 200);
+  const body = { runId: plan.runId, caseId: entry.id, input: entry.input };
+  assert.equal((await request(app, 'POST', '/acceptance', { ...body, input: { ...entry.input, prompt: 'tampered' } }, headers)).status, 403);
+  assert.equal(calls, 0);
+  const response = await request(app, 'POST', '/acceptance', body, headers);
+  assert.equal(response.status, 200);
+  assert.equal(response.data.profilePassed, true);
+  assert.equal(response.data.observation.rawCriteriaChecks.aspenResult, false);
+  assert.equal(response.data.observation.criteriaChecks.aspenResult, true);
+  assert.equal(response.data.observation.clear.overall, 4);
+  assert.equal(response.data.observation.durableJobStatus, 'not_run');
+  assert.equal(calls, 4);
+  assert.equal((await request(app, 'POST', '/runs', plan, headers)).status, 403);
+  assert.equal((await request(app, 'POST', '/acceptance', body, headers)).status, 403);
+  assert.equal(providerStarts, 1);
+  assert.equal(calls, 4);
 });
 
 test('replacement runtime admits only PR #1616 and projects check-only diagnostics', async t => {

@@ -52,6 +52,8 @@ interface LiveValidationCoreObservation {
   stages: CoreModelStage[];
   checks: Record<string, boolean>;
   criteriaChecks: LiveValidationCoreCriteriaChecks | null;
+  rawCriteriaChecks?: LiveValidationCoreCriteriaChecks | null;
+  clear?: (NonNullable<TrinityResult['clearAudit']> & { escalated: boolean }) | null;
 }
 
 interface CoreFixtureStageEvidence {
@@ -170,11 +172,13 @@ function evaluateDaemonLongCriterion(checks: DaemonLongChecks): DaemonLongCriter
 /** Execute the real Core writing pipeline in the existing stateless, guarded validation runtime. */
 export function createLiveValidationCoreAdapter(
   runCore: LiveValidationCoreExecutor,
-  { authorityModel, replacementAuthority = false, deliverReplacementAnswer = false, longResponseFixture = false, now = Date.now }: {
+  { authorityModel, replacementAuthority = false, deliverReplacementAnswer = false,
+    longResponseFixture = false, recordRegressionCriteria = false, now = Date.now }: {
     authorityModel: string;
     replacementAuthority?: boolean;
     deliverReplacementAnswer?: boolean;
     longResponseFixture?: boolean;
+    recordRegressionCriteria?: boolean;
     now?: () => number;
   }
 ) {
@@ -209,7 +213,8 @@ export function createLiveValidationCoreAdapter(
       const observation: LiveValidationCoreObservation = {
         executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
         answerMode: parsed.ok ? parsed.input.answerMode : null, elapsedMs: 0, model: null, stages: [],
-        checks: { authorityModel: false, requiredModelStages: false }, criteriaChecks: null
+        checks: { authorityModel: false, requiredModelStages: false }, criteriaChecks: null,
+        ...(recordRegressionCriteria ? { rawCriteriaChecks: null, clear: null } : {})
       };
       let longEvidence: Omit<DaemonLongResponseEvidence, 'criterion'> | undefined;
       const longResponseEvidence = (criterion: DaemonLongCriterion) => longEvidence
@@ -265,8 +270,10 @@ export function createLiveValidationCoreAdapter(
             longEvidence.enforcedMarker = marker;
           }
         }
-        if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage))) || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text)
-          || sanitizeCoreText(text, redactionMarker) !== text) return;
+        const captureRegressionStage = recordRegressionCriteria && stage === 'raw-authority';
+        if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage)) && !captureRegressionStage)
+          || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text) || sanitizeCoreText(text, redactionMarker) !== text) return;
+        if (captureRegressionStage) observation.rawCriteriaChecks = criteriaEvaluators[expected.criteria](text);
         // Verbatim wording is eligible only for the evaluated return value. Earlier
         // output checkpoints do not carry wording, including after a guard throw.
         const visibleTextAllowed = !checkOnly && stage === 'evaluated'
@@ -304,7 +311,8 @@ export function createLiveValidationCoreAdapter(
             } : {}),
             disableOptionalSideEffects: true, redactAuditContent: true,
             ...(replacementAuthority ? { requireValidCoreFixtureClearScores: true } : {}),
-            ...(diagnosticEvidence || failureEvidence || daemonLongResponse ? { observeCoreFixtureStage: observe } : {})
+            ...(diagnosticEvidence || failureEvidence || daemonLongResponse || recordRegressionCriteria
+              ? { observeCoreFixtureStage: observe } : {})
           }
         }));
         signal?.throwIfAborted();
@@ -361,6 +369,10 @@ export function createLiveValidationCoreAdapter(
       }
       observation.criteriaChecks = criteriaEvaluators[expected.criteria](answer);
       observation.checks[expected.criteria] = Object.values(observation.criteriaChecks).every(Boolean);
+      if (recordRegressionCriteria && result.clearAudit) {
+        const { clarity, leverage, efficiency, alignment, resilience, overall } = result.clearAudit;
+        observation.clear = { clarity, leverage, efficiency, alignment, resilience, overall, escalated: result.tierInfo?.escalated === true };
+      }
       if (diagnosticEvidence && result.clearAudit) {
         const { clarity, leverage, efficiency, alignment, resilience, overall } = result.clearAudit;
         const escalated = result.tierInfo?.escalated === true;

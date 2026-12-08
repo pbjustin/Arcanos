@@ -318,6 +318,26 @@ describe('isolated Core replacement Authority evidence', () => {
     expect(JSON.stringify(outcome)).not.toMatch(/visibleText|privateAnswer|Aspen 5\/8|report does not specify/iu);
   });
 
+  it('reports only raw criterion booleans and bounded CLEAR scores for reusable Core regression', async () => {
+    const { input, expected } = profileSuite.profiles[1];
+    const clearAudit = { clarity: 4.5, leverage: 4, efficiency: 3.5, alignment: 4, resilience: 4, overall: 4 };
+    const rawAnswer = 'The raw placeholder contains none of the required facts.';
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async ({ runOptions }) => {
+      runOptions?.observeCoreFixtureStage?.('raw-authority', rawAnswer);
+      return result({ activeModel: replacement, result: namesAnswer, clearAudit,
+        routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'] });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, {
+      authorityModel: replacement, replacementAuthority: true, deliverReplacementAnswer: true, recordRegressionCriteria: true
+    });
+    const outcome = await adapter.execute(input, expected);
+    expect(outcome).toMatchObject({ accepted: true, observation: {
+      rawCriteriaChecks: { aspenResult: false }, criteriaChecks: { aspenResult: true },
+      clear: { ...clearAudit, escalated: false }
+    } });
+    expect(JSON.stringify(outcome)).not.toContain(rawAnswer);
+  });
+
   it('retains the isolated daemon answer only under the explicit delivery option', async () => {
     const { profiles: [direct] } = JSON.parse(readFileSync(
       new URL('../examples/live-validation/daemon-windows-profiles.json', import.meta.url), 'utf8'

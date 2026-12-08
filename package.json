@@ -87,6 +87,7 @@
     "test:stacked-draft-preview": "node --test scripts/stacked-draft-preview-*.test.mjs scripts/railway-stacked-draft-preview.test.mjs",
     "test:live-pr-preview:offline": "node --test scripts/live-pr-preview-verifier.test.mjs",
     "test:live-validation:offline": "node --test scripts/live-validation-*.test.mjs",
+    "validate:live": "node scripts/validate-live.mjs",
     "railway:alert:timeouts": "node scripts/check-railway-timeout-regressions.js",
     "railway:alert:budget-abort": "node scripts/check-railway-timeout-regressions.js --since 15m --lines 500 --fail-on-budget-abort",
     "audit": "node scripts/continuous-audit.js",

@@ -75,7 +75,7 @@ function fixture(t, options = {}) {
   const headers = { authorization: 'Bearer ' + testToken, 'x-arcanos-source-commit': sourceCommit,
     'x-arcanos-deployment-id': identity.deploymentId };
   const now = () => 100_000;
-  const plan = { runId: 'daemon-offline', prNumber: 1618, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
+  const plan = { runId: 'daemon-offline', prNumber: 1620, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
     profileHash: validationHash(selectedSuite), expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
   const calls = []; let activeProvider;
   const app = createValidationRuntimeApplication({ target, identity, profileSuites: [selectedSuite], buildManifest, testToken, apiKey, now,
@@ -214,7 +214,7 @@ test('the local long runtime refuses to publish an oversized answer even with ma
   }
 });
 
-test('daemon operator selection requires PR 1618, the fixed cap, and distinct paid authorization', () => {
+test('daemon operator selection accepts an exact current PR, the fixed cap and distinct paid authorization', () => {
   const files = ['--target-file', path.join(root, 'isolated-target.json'),
     '--artifact-attestation-file', path.join(root, 'isolated-attestation.json'),
     '--evidence-dir', path.join(root, 'isolated-evidence')];
@@ -228,8 +228,10 @@ test('daemon operator selection requires PR 1618, the fixed cap, and distinct pa
   const python = ['--windows-python', path.join(root, 'daemon-python', '.venv', 'Scripts', 'python.exe')];
   assert.throws(() => parseLiveValidationControllerArguments([...selection, ...python, '--execute']),
     { code: 'LIVE_VALIDATION_PAID_AUTHORIZATION_REQUIRED' });
-  const wrongPr = selection.map(value => value === '1618' ? '1617' : value);
-  assert.throws(() => parseLiveValidationControllerArguments(wrongPr), { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
+  const currentPr = selection.map(value => value === '1618' ? '1620' : value);
+  assert.equal(parseLiveValidationControllerArguments(currentPr).prNumber, 1620);
+  const unpinned = currentPr.filter(value => value !== '--commit-sha' && value !== 'c'.repeat(40));
+  assert.throws(() => parseLiveValidationControllerArguments(unpinned), { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
 });
 
 test('daemon profile keeps the hosted routes closed and bounds five model dispatches', async t => {

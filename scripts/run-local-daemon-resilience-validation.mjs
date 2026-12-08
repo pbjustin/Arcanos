@@ -7,7 +7,7 @@ import { lstatSync, mkdirSync, realpathSync, rmdirSync, writeFileSync } from 'no
 import { createConnection } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getRequestRemainingMs, runWithRequestAbortTimeout } from '@arcanos/runtime';
 import { validationDirectoryHash, validationHash } from './live-validation-bootstrap.mjs';
 import { projectLiveValidationCoreCase, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
@@ -89,25 +89,30 @@ async function readCredential() {
   } finally { buffer.fill(0); }
 }
 
-async function run() {
+export async function runLocalDaemonResilienceValidation(args, {
+  signal, credential, repositoryRoot = process.cwd(), beforeDispatch
+} = {}) {
   globalThis.fetch = async () => { throw Object.assign(new Error(), { code: 'UNEXPECTED_LOCAL_VALIDATION_EGRESS' }); };
-  const [mode, python, scratch, expectedHead, expectedBuild] = process.argv.slice(2);
+  const [mode, python, scratch, expectedHead, expectedBuild, requestedPr] = args;
   const paid = mode === '--paid-authorized';
   const offlineRejected = mode === '--offline-rejected';
   const offlineQualityFailure = mode === '--offline-quality-failure';
   assert.ok((paid || mode === '--offline' || offlineRejected || offlineQualityFailure)
-    && process.argv.length === (paid ? 7 : 5));
+    && (args.length === (paid ? 5 : 3) || args.length === 6));
   assert.equal(process.platform, 'win32');
-  const root = process.cwd();
+  const root = repositoryRoot;
   const storage = realpathSync(scratch);
   assert.ok(lstatSync(scratch).isDirectory() && !lstatSync(scratch).isSymbolicLink());
   const relative = path.relative(root, storage);
-  assert.ok(relative === '..' || relative.startsWith('..' + path.sep), 'Use a private evidence directory outside the checkout.');
+  assert.ok(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative),
+    'Use a private evidence directory outside the checkout.');
   const git = args => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args],
     { cwd: root, encoding: 'utf8', timeout: 10_000 }).trim();
   const sourceCommit = git(['rev-parse', 'HEAD']);
   const compiledSha256 = validationDirectoryHash(path.join(root, 'dist'));
-  if (paid) {
+  const prNumber = requestedPr === undefined ? 1618 : Number(requestedPr);
+  assert.ok(Number.isSafeInteger(prNumber) && prNumber > 0 && prNumber <= 1_000_000_000);
+  if (paid || expectedHead !== undefined) {
     assert.equal(sourceCommit, expectedHead);
     assert.equal(compiledSha256, expectedBuild);
     assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '');
@@ -120,7 +125,8 @@ async function run() {
   const identity = { role: 'runtime', sourceCommit, deploymentId: randomUUID() };
   const runId = randomUUID();
   const testToken = randomBytes(32).toString('hex');
-  const apiKey = paid ? await readCredential() : 'sk-local-fixture-' + randomBytes(24).toString('hex');
+  const apiKey = paid ? credential ?? await readCredential() : 'sk-local-fixture-' + randomBytes(24).toString('hex');
+  signal?.throwIfAborted();
   const paragraphs = [
     'Aperture describes the relative size of the opening in a lens. A wider aperture admits more light and produces a shallower depth of field. The f-number represents the focal length divided by the diameter of that opening, so a smaller f-number means a wider aperture. This inverse relationship makes f/2 brighter than f/4 at the same shutter speed. At the same distance and focal length, stopping down can help keep both a landmark and nearby plants in acceptable focus.',
     'Shutter speed controls exposure duration, the time during which the sensor collects light. A faster shutter can freeze motion. A slower shutter can blur motion because the projected image of a moving subject travels across more pixels during a longer exposure. Try both shutter speeds with falling rain to see individual droplets or translucent streaks.',
@@ -202,7 +208,7 @@ async function run() {
     const ready = await invoke('GET', '/ready');
     assert.equal(ready.status, 200);
     assert.equal(ready.value.readiness.coreBudget.maxReservedSpendMicroUsd, 110_960);
-    const plan = { runId, prNumber: 1618, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
+    const plan = { runId, prNumber, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
       profileHash: validationHash(suite), expiresAtMs: Date.now() + target.limits.durationMs, paidAuthorized: true };
     assert.equal((await invoke('POST', '/runs', plan)).status, 200);
     const readUsage = async () => (await invoke('GET', '/usage')).value;
@@ -218,6 +224,7 @@ async function run() {
       claimed = true;
     }
     relay = await startLiveValidationDaemonRelay({ profiles: suite.profiles, executeCase: async (entry, signal) => {
+      if (paid) await beforeDispatch?.(signal);
       const result = await invoke('POST', '/acceptance', { runId, caseId: entry.id, input: entry.input }, signal);
       const rawUsage = await readUsage();
       usage = sanitizeLiveValidationUsage(rawUsage, { plan, target });
@@ -244,7 +251,7 @@ async function run() {
       return { answer: projected.privateAnswer, tokens: stage.inputTokens + stage.outputTokens,
         costMicroUsd: stage.estimatedCostMicroUsd, model: stage.actualModel };
     } });
-    client = await runNativeLiveValidationDaemon(driver, relay.input, { includeFailureReceipt: true });
+    client = await runNativeLiveValidationDaemon(driver, relay.input, { includeFailureReceipt: true, signal });
     transport = relay.snapshot();
     outcomes = assessLiveValidationDaemonRestart(client, transport,
       { approved: approvedAnswerFingerprint, serialized: serializedAnswerFingerprint, usage, calls });
@@ -310,7 +317,7 @@ async function run() {
     failureCode: client.failureCode === null ? null : safeCode({ code: client.failureCode })
   };
   if (outcomes) outcomes.listenerCleanup = fixtureListenerClosed ? 'PASS' : 'FAIL';
-  const result = { status, code, scope: paid ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE',
+  const result = { status, code, scope: paid ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE', prNumber,
     sourceCommit, compiledSha256, runId, elapsedMs: Math.round(performance.now() - start),
     generationRequests: paid ? calls : 0, syntheticRequests: paid ? 0 : calls,
     retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure,
@@ -331,8 +338,7 @@ async function run() {
       }
     }
   }
-  await printReceipt(result);
-  return result.status === 'PASS' ? 0 : 1;
+  return result;
 }
 
 function printReceipt(result) {
@@ -341,9 +347,15 @@ function printReceipt(result) {
   });
 }
 
-let exitCode = 1;
-try { exitCode = await run(); }
-catch (error) { await printReceipt({ status: 'BLOCKED', code: safeCode(error) }); }
-// Relay sockets and the native child are already closed. Do not retain
-// unrelated backend timers after publishing the final receipt.
-process.exit(exitCode);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const abort = new AbortController();
+  const cancel = () => abort.abort();
+  process.once('SIGINT', cancel);
+  process.once('SIGTERM', cancel);
+  let result;
+  try { result = await runLocalDaemonResilienceValidation(process.argv.slice(2), { signal: abort.signal }); }
+  catch (error) { result = { status: 'BLOCKED', code: safeCode(error) }; }
+  await printReceipt(result);
+  // The relay and native child are closed. Release unrelated backend timers.
+  process.exit(result.status === 'PASS' ? 0 : 1);
+}

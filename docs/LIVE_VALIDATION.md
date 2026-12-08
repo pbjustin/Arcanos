@@ -1,7 +1,177 @@
-# Live PR validation on Railway
+# ARCANOS live validation
 
-> Companion operations runbook. Last reviewed: 2026-10-06.
-> Local implementation and checks do not establish deployment or paid acceptance.
+Use `npm run validate:live` to plan and validate an exact open
+`pbjustin/Arcanos` PR targeting `main`. The default resolves the current head,
+detects affected domains, and writes a provider-free plan. `--commit-sha`
+requires the supplied SHA to match the current head. `--domain` and
+`--profile` accept comma-separated selections. Shared changes also select the
+cross-domain offline evaluation.
+
+## Operator commands
+
+Run these commands from a reviewed controller checkout with Node 24.18.1 and
+npm 11.16.0. On Windows, run them in PowerShell. Replace the example PR number
+with the reviewed PR. `--offline-only` creates an exact candidate checkout
+and builds it without inherited service credentials. It also accepts an
+absolute `--candidate-dir` for an existing clean, reviewed checkout with
+dependencies and build output. Use a disposable host or credential-free CI for
+candidate code that has not been reviewed.
+
+```powershell
+$PrNumber = 1234
+npm.cmd run validate:live -- --pr $PrNumber --target local
+npm.cmd run validate:live -- --pr $PrNumber --target railway
+npm.cmd run validate:live -- --pr $PrNumber --target both
+npm.cmd run validate:live -- --pr $PrNumber --target local --profile core-regression --offline-only --rehearse
+```
+
+The last command runs the selected provider-free gates and starts the real
+validation runtime on loopback. It verifies authenticated readiness, rejects
+paid admission without a credential, and checks teardown. The stdout summary
+includes the exact candidate path and the JSON and Markdown report paths.
+The checkout and reports are retained for review and can be reused for an
+authorized run. The loopback process and its disposable runtime state are
+removed after the rehearsal. For a separately prepared candidate, check out
+with `core.autocrlf=false`, install with `npm ci`, and build from the clean
+checkout with `RAILWAY_GIT_COMMIT_SHA` set to its exact HEAD. The planner
+verifies the build receipt and hashes the local compiled and workspace outputs.
+
+For native Windows coverage, pass the absolute interpreter path from a
+disposable daemon test environment. Install the candidate's documented daemon
+development dependencies into that environment. The native driver, loopback
+relay and synthetic restart checks use disposable Windows storage.
+
+```powershell
+$ValidationPython = 'C:\validation\venv\Scripts\python.exe'
+npm.cmd run validate:live -- --pr $PrNumber --target local `
+  --profile daemon-windows-resilience --offline-only --rehearse --windows-python $ValidationPython
+```
+
+After separate authorization for the exact plan, pipe the dedicated
+validation provider key from a protected credential mechanism into the
+controller. This example assumes the operator already has a PowerShell
+SecretManagement vault and a dedicated validation secret. The plan digest
+must come from a run using the same candidate, profile selection and target
+configuration, with the artifact identity already present.
+
+```powershell
+$Head = '<exact PR head from the report>'
+$Candidate = '<absolute candidateDirectory from the offline result>'
+$Plan = npm.cmd --silent run validate:live -- --pr $PrNumber --commit-sha $Head `
+  --target local --profile core-regression --candidate-dir $Candidate --plan-only | ConvertFrom-Json
+
+Get-Secret -Name 'ArcanosLiveValidationProviderKey' -AsPlainText |
+  npm.cmd run validate:live -- --pr $PrNumber --commit-sha $Head --target local `
+    --profile core-regression --candidate-dir $Candidate --authorize-plan $Plan.planSha256 `
+    --max-spend-micro-usd 810008 --max-provider-requests 16 --local-key-stdin
+```
+
+Gaming requires the reviewed priced model roster from a protected
+`--target-file`. Core regression and native daemon profiles use their
+reviewed pinned roster. The paid CLI sums each selected profile's full hard
+limits across both targets before dispatch. Every eligible lane needs its
+artifact and target prerequisites before the aggregate is claimed. Runs are
+serial, and a dispatch failure stops later paid work. The claim is retained
+after a failed or interrupted dispatch. A new report directory does not make
+the same plan eligible to run again on that operator host.
+
+### Railway from the CLI
+
+Use a POSIX controller and protected files on a POSIX filesystem, such as
+the WSL filesystem under the operator's home. Native Windows evidence remains
+available through the native driver. For a Railway daemon run, use the
+controller's supported WSL-to-Windows interpreter bridge with the reviewed
+candidate checkout required by the existing daemon gate.
+
+Supply the environment-scoped Railway token and GitHub maintainer token
+through the operator's credential mechanism. Use the
+[operator bootstrap attestation](#initial-pre-merge-cli-operation) for each
+selected Railway profile. Put those JSON attestations in one protected
+`--operator-artifacts-dir`, named `<profile>.json`, alongside the exact
+`source.tar` and `build.tar`. The same source and independent build archives
+can serve several profiles. The controller verifies their digests for every
+profile. Use independently built Linux artifacts for expected Railway
+compiled-output parity.
+
+```bash
+npm run validate:live -- --pr "$PR_NUMBER" --commit-sha "$PR_HEAD" \
+  --target railway --profile gaming-guide --candidate-dir "$CANDIDATE" \
+  --target-file "$OPERATOR/target.json" --operator-artifacts-dir "$OPERATOR/artifacts" --plan-only
+
+npm run validate:live -- --pr "$PR_NUMBER" --commit-sha "$PR_HEAD" \
+  --target railway --profile gaming-guide --candidate-dir "$CANDIDATE" \
+  --target-file "$OPERATOR/target.json" --operator-artifacts-dir "$OPERATOR/artifacts" \
+  --authorize-plan "$REVIEWED_PLAN_SHA256" --max-spend-micro-usd 2000000 --max-provider-requests 32
+```
+
+Use `--target both` with the combined cap, the same artifacts, and
+`--local-key-stdin` for a paid local and Railway plan from one controller.
+Reserve one operator window on the existing idle validation service. The
+controller checks inventory and compares bindings immediately before deploying
+and before restoring. Automation requires a sealed validation provider key
+and readable, literal baseline target JSON and test bearer. It writes only
+those two bindings with `skipDeploys: true`, confirms owned deployment
+termination, then restores and verifies both values. If another operator
+changes either binding or the deployment outcome is unknown, recovery
+remains blocked. Retain the protected state, target and encrypted recovery
+journal. Run the existing controller's `cleanup --restore-bindings` command
+with that exact state directory, target, profile, SHA and caps to resume
+cleanup. It uses the original scoped token to open the recovery journal.
+Railway's public API provides whole-service variable reads and variable
+updates without compare-and-swap. [Railway variables API](https://docs.railway.com/integrations/api/manage-variables)
+
+### GitHub Actions
+
+From **Actions → Live PR Acceptance → Run workflow**, select `main` and
+enter the PR number. Provide `expected_sha` to pin the current head, or let
+the workflow resolve it for a provider-free dispatch. Set `target` to
+`local`, `railway`, or `both` to report requested coverage. Leave `domain`
+and `profile` empty for automatic offline selection. Keep `paid_authorized`
+false for rehearsals.
+
+```powershell
+gh workflow run live-pr-acceptance.yml --repo pbjustin/Arcanos --ref main `
+  -f "pr_number=$PrNumber" -f target=both -f paid_authorized=false
+```
+
+For a separately authorized hosted paid run, select `target=railway`, one
+explicit supported profile, the exact expected SHA, and a
+`max_spend_micro_usd` at least as large as the profile hard ceiling.
+Set `paid_authorized=true` and obtain the protected environment approval.
+The hosted runner cannot supply native Windows or paid local evidence. Use
+the CLI for aggregate multi-profile or dual-target paid execution. The
+candidate job builds and tests without protected validation credentials;
+the independent protected job uses the default-branch controller and
+opaque candidate artifacts. The revised dispatch contract takes effect only
+when this workflow is present on the default branch.
+
+## Profile and target coverage
+
+| Domain | Reviewed coverage | Local paid | Railway paid |
+| --- | --- | --- | --- |
+| Core | `core-regression`, four existing cases, raw and approved criteria, CLEAR stage evidence | Stateless adapter | Stateless adapter |
+| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual` | Transient hybrid adapter | Transient hybrid adapter |
+| Python daemon | `daemon-windows` and `daemon-windows-resilience` | Native Windows delivery and restart | `daemon-windows` with a native Windows client from the operator controller |
+| Tutor and Booker | Existing provider-free domain evaluations | NOT_SUPPORTED | NOT_SUPPORTED |
+| Trinity and CLEAR | Focused offline suites and evidence from applicable Core and Gaming profiles | No standalone paid profile | No standalone paid profile |
+| Shared backend and cross-domain | Existing backend-wide evaluator and focused regressions | NOT_SUPPORTED | NOT_SUPPORTED |
+| Documentation-only | Documentation consistency and local links | NOT_RUN | NOT_RUN |
+
+The original Core context preservation and diagnostic profiles remain scoped
+to PR #1610. The replacement authority investigation remains scoped to
+PR #1616. Their commands and evidence below describe those historical runs.
+
+Each universal report records the exact PR head, selected profiles and
+targets, the aggregate envelope, offline gates, model and artifact identity
+when available, sanitized runtime evidence, cleanup, and remaining acceptance.
+A provider-free result, local paid result, or Railway paid result carries
+its own scope. Stateless adapter evidence covers the evaluated return
+value. Durable-worker, installed-plugin, MCP delivery and production
+integration require their own acceptance evidence. If the head changes, use
+the prior output as historical evidence and run the gates again against
+the current head.
+
+## Railway facility and original runbooks
 
 The initial supervisor/mTLS design proved substantially more complex than
 necessary for pre-merge live validation. The final implementation uses a single
