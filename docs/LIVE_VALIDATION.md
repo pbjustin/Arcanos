@@ -976,6 +976,9 @@ fingerprints test approved, serialized, retrieved, and persisted answer content.
 separately. The driver verifies the original job read, token and cost
 reconciliation, exactly one durable turn on success, zero on terminal failure,
 and process and listener closure. An unavailable history read fails validation.
+The runner removes the Python driver profile from its disposable scratch after
+the child exits, including after cancellation or timeout. The receipt records
+whether that cleanup completed.
 
 From a Windows checkout with the pinned toolchain and daemon dependencies, use a
 private evidence directory outside the checkout. Use the same directory for

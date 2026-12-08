@@ -10,9 +10,12 @@ const OUTPUT_LIMIT = 4_096;
 const DRIVER_TIMEOUT_MS = 540_000;
 const DRIVER_ERROR = 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED';
 
-function safeDriverEnv() {
+function safeDriverEnv(tempDirectory) {
   const platformKeys = /^(?:APPDATA|LOCALAPPDATA|PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|SYSTEMDRIVE|USERPROFILE|TEMP|TMP|WSL_INTEROP)$/iu;
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => platformKeys.test(key)));
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => platformKeys.test(key)
+    && (tempDirectory === undefined || !/^(?:TEMP|TMP)$/iu.test(key))));
+  return tempDirectory === undefined ? inherited
+    : { ...inherited, TEMP: tempDirectory, TMP: tempDirectory, TMPDIR: tempDirectory };
 }
 
 export function resolveLiveValidationDaemonDriver({ root, python }) {
@@ -34,12 +37,12 @@ export function resolveLiveValidationDaemonDriver({ root, python }) {
   return { interpreter, windowsPath, root };
 }
 
-export function runNativeLiveValidationDaemon(driver, input, { signal, includeFailureReceipt = false } = {}) {
+export function runNativeLiveValidationDaemon(driver, input, { signal, includeFailureReceipt = false, tempDirectory } = {}) {
   return new Promise((resolve, reject) => {
     const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(DRIVER_TIMEOUT_MS)])
       : AbortSignal.timeout(DRIVER_TIMEOUT_MS);
     const child = spawn(driver.interpreter, ['-B', driver.windowsPath], { cwd: driver.root,
-      env: safeDriverEnv(), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], signal: abort });
+      env: safeDriverEnv(tempDirectory), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], signal: abort });
     let output = Buffer.alloc(0);
     let tooLarge = false;
     const fail = () => reject(Object.assign(new Error(DRIVER_ERROR), { code: DRIVER_ERROR }));

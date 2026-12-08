@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -414,30 +414,44 @@ function rehearseNativeResilience(t, mode, cancel = false) {
   const directory = mkdtempSync(path.join(temporary, 'arcanos-native-resilience-test-'));
   const scratch = mkdtempSync(path.join(directory, 'scratch-'));
   const evidence = mkdtempSync(path.join(directory, 'evidence-'));
+  const ambientTemp = mkdtempSync(path.join(directory, 'ambient-temp-'));
+  writeFileSync(path.join(ambientTemp, 'sentinel.txt'), 'existing ambient temp content');
   t.after(() => {
     assert.equal(path.dirname(realpathSync(directory)), temporary);
     assert.ok(path.basename(directory).startsWith('arcanos-native-resilience-test-'));
     rmSync(directory, { recursive: true });
   });
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { existsSync, readdirSync } from 'node:fs';
+    import path from 'node:path';
     import { runLocalDaemonResilienceValidation } from './scripts/run-local-daemon-resilience-validation.mjs';
     const [mode, python, scratch, evidenceDirectory, cancel] = process.argv.slice(1);
     const abort = new AbortController();
     let authorizationChecks = 0;
+    let driverProfileObserved = false;
     const beforeDispatch = cancel === 'true' ? async () => {
       authorizationChecks++;
+      const owned = readdirSync(scratch, { withFileTypes: true })
+        .find(entry => entry.isDirectory() && entry.name.startsWith('daemon-driver-'));
+      if (owned) {
+        const directory = path.join(scratch, owned.name);
+        const profile = readdirSync(directory, { withFileTypes: true })
+          .find(entry => entry.isDirectory() && entry.name.startsWith('arcanos-daemon-live-validation-'));
+        driverProfileObserved = !!profile && existsSync(path.join(directory, profile.name, 'profile/local/ARCANOS/.env'));
+      }
       await new Promise(resolve => setImmediate(resolve));
       abort.abort();
     } : undefined;
     const receipt = await runLocalDaemonResilienceValidation([mode, python, scratch], {
       evidenceDirectory, signal: abort.signal, beforeDispatch
     });
-    process.stdout.write(JSON.stringify({ receipt, authorizationChecks }) + '\\n', () => process.exit(0));
+    process.stdout.write(JSON.stringify({ receipt, authorizationChecks, driverProfileObserved }) + '\\n', () => process.exit(0));
   `, '--', mode, windowsPython, scratch, evidence, String(cancel)], { cwd: root, encoding: 'utf8',
-    env: localValidationChildEnvironment(process.env, scratch), timeout: 45_000, windowsHide: true });
+    env: { ...localValidationChildEnvironment(process.env, scratch), TEMP: ambientTemp, TMP: ambientTemp, TMPDIR: ambientTemp },
+    timeout: 45_000, windowsHide: true });
   assert.equal(child.status, 0);
-  const { receipt, authorizationChecks } = JSON.parse(child.stdout.trim().split('\n').at(-1));
-  return { receipt, authorizationChecks, scratch, evidence };
+  const { receipt, authorizationChecks, driverProfileObserved } = JSON.parse(child.stdout.trim().split('\n').at(-1));
+  return { receipt, authorizationChecks, driverProfileObserved, scratch, evidence, ambientTemp };
 }
 
 const nativeResilienceUnavailable = !windowsPython || process.platform !== 'win32'
@@ -459,14 +473,19 @@ test('native quality-failure capture survives removal of disposable runtime stat
   assert.ok(!JSON.stringify(receipt).includes(bytes.toString('utf8')));
 });
 
-test('native case authorization returning after cancellation does not dispatch or retry', {
+test('native cancellation prevents dispatch and removes the owned driver profile without using ambient temp', {
   skip: nativeResilienceUnavailable, timeout: 60_000
 }, t => {
-  const { receipt, authorizationChecks } = rehearseNativeResilience(t, '--offline', true);
+  const { receipt, authorizationChecks, driverProfileObserved, scratch, ambientTemp } = rehearseNativeResilience(t, '--offline', true);
   assert.equal(authorizationChecks, 1);
+  assert.equal(driverProfileObserved, true);
   assert.equal(receipt.status, 'FAIL');
   assert.equal(receipt.code, 'LIVE_VALIDATION_CANCELLED');
   assert.equal(receipt.generationRequests, 0);
   assert.equal(receipt.syntheticRequests, 0);
   assert.equal(receipt.fixtureListenerClosed, true);
+  assert.equal(receipt.driverScratchRemoved, true);
+  assert.ok(readdirSync(scratch).every(name => !name.startsWith('daemon-driver-')));
+  assert.deepEqual(readdirSync(ambientTemp), ['sentinel.txt']);
+  assert.equal(readFileSync(path.join(ambientTemp, 'sentinel.txt'), 'utf8'), 'existing ambient temp content');
 });

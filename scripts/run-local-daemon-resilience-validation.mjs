@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { lstatSync, mkdirSync, realpathSync, rmdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -203,6 +203,8 @@ export async function runLocalDaemonResilienceValidation(args, {
     return { status, value };
   }
   let relay;
+  let driverDirectory;
+  let driverScratchRemoved;
   let status = 'FAIL';
   let code;
   try {
@@ -254,7 +256,9 @@ export async function runLocalDaemonResilienceValidation(args, {
       return { answer: projected.privateAnswer, tokens: stage.inputTokens + stage.outputTokens,
         costMicroUsd: stage.estimatedCostMicroUsd, model: stage.actualModel };
     } });
-    client = await runNativeLiveValidationDaemon(driver, relay.input, { includeFailureReceipt: true, signal });
+    driverDirectory = mkdtempSync(path.join(runtimeDirectory, 'daemon-driver-'));
+    client = await runNativeLiveValidationDaemon(driver, relay.input,
+      { includeFailureReceipt: true, signal, tempDirectory: driverDirectory });
     transport = relay.snapshot();
     outcomes = assessLiveValidationDaemonRestart(client, transport,
       { approved: approvedAnswerFingerprint, serialized: serializedAnswerFingerprint, usage, calls });
@@ -286,6 +290,21 @@ export async function runLocalDaemonResilienceValidation(args, {
   } catch (error) {
     code = signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : safeCode(error);
   } finally {
+    if (driverDirectory) {
+      try {
+        // The driver may be terminated before Python can remove its profile.
+        const resolved = realpathSync(driverDirectory);
+        const stat = lstatSync(driverDirectory);
+        assert.ok(stat.isDirectory() && !stat.isSymbolicLink()
+          && resolved === driverDirectory && path.dirname(resolved) === runtimeDirectory);
+        rmSync(resolved, { recursive: true, maxRetries: 3, retryDelay: 100 });
+        driverScratchRemoved = true;
+      } catch {
+        driverScratchRemoved = false;
+        status = 'FAIL';
+        code = 'LOCAL_DAEMON_DRIVER_SCRATCH_CLEANUP_FAILED';
+      }
+    }
     if (relay) {
       await relay.close();
       transport ??= relay.snapshot();
@@ -328,7 +347,7 @@ export async function runLocalDaemonResilienceValidation(args, {
     serializedAnswerFingerprint: fingerprint(serializedAnswerFingerprint),
     privateApprovedAnswerRetention,
     transport, client: safeClient, outcomes, terminalFailureVerified: outcomes?.terminalFailureRecovery === 'PASS',
-    fixtureListenerClosed };
+    fixtureListenerClosed, driverScratchRemoved };
   if (claimed) {
     try {
       writeFileSync(path.join(storage, 'receipt-' + runId + '.json'), JSON.stringify(result, null, 2) + '\n',
