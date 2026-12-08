@@ -760,8 +760,12 @@ subjects, and motion blur tied to shutter timing. It also checks adjacent
 exposure-time comparisons of the same moving subject, including rotating
 subjects that become a blur at longer times. The balancing check requires two
 concrete adjustments linked to the same exposure or brightness goal.
-Fractions and decimal shutter times supply the direction of a shutter
-adjustment. Changes in candidate prose can be legitimate before approval.
+The aperture check recognizes causal explanations and depth-of-field
+examples tied to the same aperture setting. Fractions and decimal shutter
+times supply the direction of a shutter adjustment. A compensation example
+can carry over to a connected sentence when the preceding change and the
+remedy concern the same exposure. Stated stop changes must agree with the
+numeric settings. Changes in candidate prose can be legitimate before approval.
 
 The relay delivers eligible backend-approved content even if the independent
 fixture quality check fails. A backend rejection remains a terminal failed job.
@@ -800,6 +804,15 @@ SHA-256. Before reviewing the text offline, match that SHA-256 to the
 approved-answer fingerprint. Keep the capture in the isolated environment
 and publish only sanitized evidence. A capture error is recorded separately
 from fixture quality, delivery, and recovery.
+
+For an evaluator-only correction, use the recorded approved-answer hash to
+bind a provider-free replay to the exact retained UTF-8 bytes. Run the same
+fixture criteria and record the tested evaluator revision, original live
+revision, hash and per-criterion outcomes as
+`RETAINED_LIVE_ANSWER_OFFLINE_REPLAY`. Preserve the original automated result
+and each original delivery and restart outcome. A replay verifies the corrected
+evaluation of the original live answer. Verify the current client and relay
+with the native Windows provider-free rehearsals.
 
 After provider-free acceptance, verify the dedicated credential and obtain
 operator approval of the exact source commit, build digest and spend
@@ -857,8 +870,33 @@ passed native restart recovery, exact approved-answer delivery, and
 exactly-once persistence. The raw and approved answers both passed 11 of 12
 checks. The shutter-motion check was the sole failure. The answer text was
 not retained. Provider-free tests for correct paraphrases, omissions, and
-contradictions exercise the revised evaluator. Live behavioral quality
-remains open. Cumulative estimated provider spend reached USD 0.072336.
+contradictions exercised that evaluator correction. The original automated
+result remained failed. Cumulative estimated provider spend reached USD 0.072336.
+
+The live run at `8e4b78a99800621e09a15e0069ebb8e153bc584a` passed native
+restart recovery, answer delivery and exactly-once persistence. Its automated
+quality result was 10 of 12, with shutter motion and exposure compensation
+flagged. The approved prose was unavailable for diagnosis.
+
+The live run at `4f776aa9c837cf3630d1efc76f5ec1d2a205402f` passed complete
+native Windows delivery, original-job restart recovery, exactly-once
+persistence, duplicate prevention, pending-state cleanup and process and
+listener termination. The automated quality result was 10 of 12. Offline
+inspection of the owner-only capture confirmed that the evaluator missed the
+depth-of-field relationship expressed with “influences” and a correct
+two-stop shutter adjustment compensated by opening the aperture in the next
+sentence. The retained bytes matched the approved, displayed and persisted
+SHA-256 `5a7c8cb236ff389cfe43b7daa6b8ff32a5612cf823888ef93f5f0777668810f6`.
+That run used one request, 1,499 tokens, zero retries and an estimated USD
+0.010915. Cumulative estimated provider spend reached USD 0.094151.
+
+`RETAINED_LIVE_ANSWER_OFFLINE_REPLAY` passed all 12 checks on the unchanged
+approved answer using the corrected evaluator. The original live automated
+result remains 10 of 12. The replay used zero provider requests and zero
+additional spend. The local acceptance record combines that replay with the
+original live delivery, recovery and durability evidence and the current
+native Windows provider-free checks. The PR records the tested evaluator
+revision and final hosted review and check outcomes.
 [PR #1618 acceptance record](https://github.com/pbjustin/Arcanos/pull/1618)
 
 #### Shared honesty follow-up
@@ -880,8 +918,9 @@ prose to this defect. [Trinity honesty tests](../tests/trinityHonesty.test.ts)
 Production HTTPS, authentication, registry reads, and an isolated heartbeat
 passed the recorded operator checks for PR #1618. A production generation run
 remains blocked until the actual web and worker dispatch paths enforce a
-run-scoped spending ceiling before provider egress. The isolated Windows
-profile's microUSD guard applies to that validation runtime.
+run-scoped atomic spending ceiling before provider egress and guarantee zero
+generation retries. The isolated Windows profile's microUSD guard applies
+to that validation runtime.
 
 Public GPT admission uses shared [request counters](../src/transport/http/middleware/publicProviderAdmission.ts).
 The [web client bootstrap](../src/core/init-openai.ts) and

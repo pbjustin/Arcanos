@@ -617,6 +617,69 @@ describe('isolated Windows long-response authority and quality', () => {
   });
 
   it.each([
+    'Aperture influences depth of field.',
+    'Aperture affects the resulting depth of field.',
+    'Aperture controls both incoming light and depth of field.',
+    'The size of the aperture largely determines the depth of field.',
+    'For isolating a subject, choose a wide aperture. This creates a shallower depth of field.',
+    'For a portrait, select a wide aperture and steady the camera. This gives a shallower depth of field.',
+    'To keep more detail in focus, select a small lens opening. At that setting, depth of field becomes deeper.'
+  ])('credits a direct or explicitly linked aperture relationship (%s)', async explanation => {
+    const approved = complete.replace(apertureDepth, explanation);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: {
+        criterion: 'PASSED', approvedCriteriaChecks: { apertureDepthOfField: true, factualAccuracy: true }
+      }
+    });
+  });
+
+  it.each([
+    'Aperture controls incoming light and the next section discusses depth of field.',
+    'Choose a wide aperture. Background blur is one topic, and depth of field is another.',
+    'For the portrait, choose a wide aperture. Move away from the subject. This increases the depth of field.',
+    'Choose a wide aperture and move back. This produces a deeper depth of field.',
+    'Choose a wide aperture for the first photograph and use a telephoto lens for the second. This creates a shallower depth of field.',
+    'Choose a wide aperture for the first photograph and frame a different scene. This creates a deeper depth of field.',
+    'Consider a wide or narrow aperture. That setting creates a shallower depth of field.'
+  ])('requires a causal aperture relationship rather than nearby terms (%s)', async unrelated => {
+    const approved = complete.replace(apertureDepth, unrelated);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: {
+        criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: ['apertureDepthOfField'],
+        approvedCriteriaChecks: { apertureDepthOfField: false, factualAccuracy: true }
+      }
+    });
+  });
+
+  it.each([
+    'Choose a wide aperture for the portrait. This creates a deeper depth of field.',
+    'Use a smaller lens opening. At that aperture, depth of field becomes shallower.',
+    'Aperture does not influence depth of field.'
+  ])('does not let a supported aperture fact hide a contradictory assertion (%s)', async contradiction => {
+    const approved = complete.replace(apertureDepth, apertureDepth + ' ' + contradiction);
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: {
+        criterion: 'ANSWER_SUBSTANTIVE_CRITERIA',
+        approvedCriteriaChecks: { apertureDepthOfField: true, factualAccuracy: false }
+      }
+    });
+  });
+
+  it('does not credit aperture influence when the answer only denies it', async () => {
+    const approved = complete.replace(apertureDepth, 'Aperture does not influence depth of field.');
+    await expect(execute(complete, approved)).resolves.toMatchObject({
+      accepted: true, privateAnswer: approved,
+      longResponseEvidence: {
+        criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: ['apertureDepthOfField'],
+        approvedCriteriaChecks: { apertureDepthOfField: false, factualAccuracy: false }
+      }
+    });
+  });
+
+  it.each([
     'A wider aperture admits more light compared with a smaller aperture that admits less light.',
     'A wider aperture admits more light and a smaller aperture admits less light.',
     'A small aperture admits less light compared to a wide aperture that admits more light.'
@@ -775,7 +838,8 @@ describe('isolated Windows long-response authority and quality', () => {
   it.each([
     'A wider aperture does not admit less light.',
     'It is not true that a wider aperture admits less light.',
-    'Do not assume that a wider aperture admits less light.'
+    'Do not assume that a wider aperture admits less light.',
+    'Do not assume that aperture does not influence depth of field.'
   ])('keeps explicit denials scoped to the false aperture claim (%s)', async denial => {
     const approved = complete.replace(marker, denial + '\n\n' + marker);
     await expect(execute(complete, approved)).resolves.toMatchObject({
@@ -823,6 +887,58 @@ describe('isolated Windows long-response authority and quality', () => {
       accepted: true, privateAnswer: approved,
       longResponseEvidence: { criterion: 'PASSED', approvedCriteriaChecks: { exposureCompensation: true } }
     });
+  });
+
+  const sceneBaseline = 'Assume an evenly lit test photo is correctly exposed at f/16, 1/100 second, and ISO 640.';
+  const sceneShutterChange = 'Switching to 1/400 second reduces the exposure by two stops.';
+  const sceneApertureRemedy = 'Widening the aperture to f/8 offsets the lost light and restores the same exposure.';
+
+  it.each([
+    `${sceneBaseline} ${sceneShutterChange} ${sceneApertureRemedy}`,
+    `${sceneBaseline} ${sceneShutterChange} To compensate for that loss, open the aperture to f/8.`,
+    `${sceneBaseline} ${sceneShutterChange} To offset the lost light, open the aperture to f/8.`,
+    `${sceneBaseline} ${sceneShutterChange} Opening the aperture to f/8 offsets the loss of two stops.`,
+    'Imagine a still life starts at f/11, 1/80 second, and ISO 320. Changing to 1/320 second loses two stops. Opening the aperture to f/5.6 offsets the lost light.'
+  ])('credits a numeric baseline, adjacent shutter change and linked aperture remedy (%s)', async scene => {
+    const approved = complete.replace(compensation, scene);
+    await expect(execute(complete, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'PASSED',
+        approvedCriteriaChecks: { exposureCompensation: true, factualAccuracy: true } } });
+  });
+
+  it.each([
+    `${sceneBaseline} ${sceneShutterChange}`,
+    `${sceneBaseline} ${sceneShutterChange} Widening the aperture to f/8 separates the subject from its background.`,
+    `${sceneBaseline} ${sceneShutterChange} Widening the aperture to f/8 compensates for vignetting.`,
+    `${sceneBaseline} ${sceneShutterChange}\n\n${sceneApertureRemedy}`,
+    `${sceneBaseline} ${sceneShutterChange} Widening the aperture to f/8 on a different camera restores the exposure.`,
+    'Start at f/8 and ISO 100, then wait 1/125 second. Move to 1/500 second on the recording timeline. Open the aperture to f/4 to compensate.',
+    `${sceneBaseline} Moving to 1/400 second on the recording timeline. ${sceneApertureRemedy}`,
+    `${sceneBaseline} Switching to 1/400 second and lowering ISO reduces the exposure. ${sceneApertureRemedy}`,
+    `${sceneBaseline} ${sceneShutterChange} Widening the aperture to f/8 and raising ISO restores the exposure.`
+  ])('does not pair missing, independent or compound numeric adjustments (%s)', async scene => {
+    const approved = complete.replace(compensation, scene);
+    await expect(execute(complete, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA', missingConcepts: ['exposureCompensation'],
+        approvedCriteriaChecks: { exposureCompensation: false } } });
+  });
+
+  it.each([
+    `${sceneBaseline} Switching to 1/400 second reduces the exposure by one stop. ${sceneApertureRemedy}`,
+    `${sceneBaseline} Switching to 1/400 second increases the exposure by two stops. ${sceneApertureRemedy}`,
+    `${sceneBaseline} Switching to 1/400 second adds two stops. ${sceneApertureRemedy}`,
+    `${sceneBaseline} Switching to 1/400 second subtracts zero stops. ${sceneApertureRemedy}`,
+    `${sceneBaseline} ${sceneShutterChange} Widening the aperture to f/8 gains only one stop and restores the exposure.`,
+    `${sceneBaseline} ${sceneShutterChange} Widening the aperture to f/11 restores the exposure.`,
+    `${sceneBaseline} Shorten the shutter time to 1/25 second. Closing the aperture to f/32 restores the exposure.`,
+    'With ISO fixed, change shutter speed from 1/100 second to 1/400 second by one stop and aperture from f/16 to f/8 to preserve exposure.',
+    'With ISO fixed, change shutter speed from 1/100 second to 1/400 second and aperture from f/8 to f/16 to preserve exposure.',
+    `${sceneBaseline} ${sceneShutterChange} Closing the aperture to f/32 restores the exposure.`
+  ])('flags false numeric stop magnitudes or directions even beside a correct example (%s)', async scene => {
+    const approved = complete.replace(compensation, `${compensation} ${scene}`);
+    await expect(execute(complete, approved)).resolves.toMatchObject({ accepted: true, privateAnswer: approved,
+      longResponseEvidence: { criterion: 'ANSWER_SUBSTANTIVE_CRITERIA',
+        approvedCriteriaChecks: { exposureCompensation: true, factualAccuracy: false } } });
   });
 
   it.each([

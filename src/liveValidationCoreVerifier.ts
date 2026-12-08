@@ -61,6 +61,33 @@ const NARROW_OPENING = '(?:narrow(?:er)?|small(?:er)?)';
 const APERTURE_SUBJECT = '(?:lens )?(?:apertures?|openings?)';
 // An effect attached to a second aperture cannot contradict the first aperture's effect.
 const APERTURE_EFFECT_GAP = String.raw`(?:(?!\b(?:${WIDE_OPENING}|${NARROW_OPENING}) ${APERTURE_SUBJECT}\b)[^.!?]){0,110}`;
+const DEPTH_OF_FIELD = '(?:depth of field|(?:shallow|deep)(?:er)? focus|zone of (?:acceptable |apparent )?sharpness)';
+const SHALLOW_DEPTH = '(?:(?:shallower|less) depth of field|depth of field (?:becomes?|gets?|is) shallower|shallower focus)';
+const DEEP_DEPTH = '(?:(?:deeper|greater|more) depth of field|depth of field (?:becomes?|gets?|is) (?:deeper|greater)|deeper focus)';
+const APERTURE_DEPTH_RELATION = new RegExp(
+  String.raw`\b${APERTURE_SUBJECT}\b(?:\s*\([^)]{1,45}\)|,\s*[^,.!?]{1,85},)?(?: (?:also|can|could|may|will|often|usually|typically|generally|directly|strongly|largely|mainly|tends? to)){0,4} (?:affects?|influences?|changes?|controls?|determines?|creates?|gives?|produces?|means?|yields?|reduces?|increases?|leads? to|results? in) (?:both )?(?:(?:incoming light|the amount of light) and (?:also )?)?(?:(?:an?|the|your) )?(?:(?:shallower|deeper|greater|less|more|overall|resulting|apparent) )?${DEPTH_OF_FIELD}\b`, 'iu'
+);
+const DIRECT_APERTURE_DEPTH_DIRECTION = new RegExp(
+  String.raw`\b(?:${WIDE_OPENING}|${NARROW_OPENING}) ${APERTURE_SUBJECT}\b${APERTURE_EFFECT_GAP}\bdepth of field (?:becomes?|gets?|is) (?:shallower|deeper|greater)\b`, 'iu'
+);
+const APERTURE_DEPTH_INFLUENCE_DENIAL = /\bapertures?\s+(?:never|cannot|does not|doesn['’]t|do not|don['’]t)\s+(?:(?:actually|really|directly)\s+)?influence\s+(?:the\s+)?depth of field\b/iu;
+const APERTURE_RESULT_REFERENCE = String.raw`^\s*(?:(?:this|that|it)(?: (?:choice|change|setting|adjustment|opening|aperture))? (?:can |will |tends? to )?(?:creates?|produces?|gives?|yields?|leads? to|results? in|means?) |(?:(?:at|with) (?:that|this|the same) (?:aperture|opening|setting)|as a result|consequently),? )(?:(?:an?|the) )?`;
+const APERTURE_RESULT_SHALLOW = new RegExp(String.raw`${APERTURE_RESULT_REFERENCE}${SHALLOW_DEPTH}\b`, 'iu');
+const APERTURE_RESULT_DEEP = new RegExp(String.raw`${APERTURE_RESULT_REFERENCE}${DEEP_DEPTH}\b`, 'iu');
+const WIDE_APERTURE = new RegExp(String.raw`\b${WIDE_OPENING} ${APERTURE_SUBJECT}\b`, 'iu');
+const NARROW_APERTURE = new RegExp(String.raw`\b${NARROW_OPENING} ${APERTURE_SUBJECT}\b`, 'iu');
+const APERTURE_WIDTH_ALTERNATIVES = new RegExp(
+  String.raw`\b(?:${WIDE_OPENING} (?:or|and) ${NARROW_OPENING}|${NARROW_OPENING} (?:or|and) ${WIDE_OPENING}) ${APERTURE_SUBJECT}\b`, 'iu'
+);
+const COMPETING_CAMERA_ACTIONS = [
+  '(?:mov(?:e|es|ing)|steps?|stepping) (?:back|closer|farther|away|forward)|zoom(?:s|ing)? (?:in|out)',
+  '(?:chang(?:e|es|ing)|adjust(?:s|ing)?) (?:the |your )?(?:focus(?:ing)? distance|focal length|shutter speed|iso)',
+  '(?:us(?:e|es|ing)|choos(?:e|es|ing)|mount(?:s|ing)?|switch(?:es|ing)? to) (?:(?:an?|the|your) )?(?:(?:telephoto|wide[- ]angle|longer|shorter|different|another) lens|(?:longer|shorter|different) focal length)',
+  '(?:fram(?:e|es|ing)|shoot(?:s|ing)?|photograph(?:s|ing)?|move(?:s)? to|for|in) (?:(?:an?|the) )?(?:different|another|new|next|second) (?:scene|subject|photograph|photo|image)'
+].join('|');
+const COMPETING_APERTURE_REFERENCE = new RegExp(
+  String.raw`\b(?:and|then|but|while),? (?:also |then )?(?:${COMPETING_CAMERA_ACTIONS})\b`, 'iu'
+);
 const PHOTOGRAPHY_CONTRADICTIONS = [
   new RegExp(String.raw`\b${WIDE_OPENING} ${APERTURE_SUBJECT}\b${APERTURE_EFFECT_GAP}\b(?:less light|(?:deeper|greater|more) depth of field|depth of field (?:(?:becomes?|gets?|is) )?(?:deeper|greater))\b`, 'iu'),
   new RegExp(String.raw`\b${NARROW_OPENING} ${APERTURE_SUBJECT}\b${APERTURE_EFFECT_GAP}\b(?:more light|(?:shallower|less) depth of field|depth of field (?:(?:becomes?|gets?|is) )?shallower)\b`, 'iu'),
@@ -82,15 +109,40 @@ function photographyClauses(text: string): string[] {
     .split(/(?<=[.!?])\s+|;|,\s+(?:but|whereas|while|and (?=(?:a |the )?(?:wider|larger|narrower|smaller|fast|slow|higher|lower)))\s*/iu);
 }
 
-function matchesAssertedRelation(clause: string, relation: RegExp): boolean {
+function matchesAssertedRelation(clause: string, relation: RegExp, relationIncludesNegation = false): boolean {
   for (const match of clause.matchAll(new RegExp(relation, relation.flags + 'g'))) {
-    if (!DENIED_RELATION.test(match[0]) && !DENIED_ASSERTION_PREFIX.test(clause.slice(0, match.index))) return true;
+    if ((relationIncludesNegation || !DENIED_RELATION.test(match[0]))
+      && !DENIED_ASSERTION_PREFIX.test(clause.slice(0, match.index))) return true;
   }
   return false;
 }
 
-function hasAssertedRelation(text: string, relation: RegExp): boolean {
-  return photographyClauses(text).some(clause => matchesAssertedRelation(clause, relation));
+function hasAssertedRelation(text: string, relation: RegExp, relationIncludesNegation = false): boolean {
+  return photographyClauses(text).some(clause => matchesAssertedRelation(clause, relation, relationIncludesNegation));
+}
+
+function assessAdjacentApertureDepth(text: string) {
+  let previousOpening: 'wide' | 'narrow' | undefined;
+  let explained = false;
+  let contradicted = false;
+  for (const clause of photographyClauses(text)) {
+    if (previousOpening) {
+      const shallow = matchesAssertedRelation(clause, APERTURE_RESULT_SHALLOW);
+      const deep = matchesAssertedRelation(clause, APERTURE_RESULT_DEEP);
+      explained ||= previousOpening === 'wide' ? shallow : deep;
+      contradicted ||= previousOpening === 'wide' ? deep : shallow;
+    }
+    // A continuation can refer back to one explicit, unambiguous aperture choice.
+    const wide = matchesAssertedRelation(clause, WIDE_APERTURE);
+    const narrow = matchesAssertedRelation(clause, NARROW_APERTURE);
+    const opening = (wide ? WIDE_APERTURE : NARROW_APERTURE).exec(clause);
+    const competingAction = opening !== null
+      && COMPETING_APERTURE_REFERENCE.test(clause.slice(opening.index + opening[0].length));
+    previousOpening = wide === narrow || DENIED_RELATION.test(clause) || APERTURE_WIDTH_ALTERNATIVES.test(clause)
+      || competingAction
+      ? undefined : wide ? 'wide' : 'narrow';
+  }
+  return { explained, contradicted };
 }
 
 interface TimedMotionExample {
@@ -157,7 +209,7 @@ const LINKED_ADJUSTMENTS = /\b(?:and|then|while|with|by|if|when)\b/iu;
 const APERTURE_NUMBER_CHANGE = /\bfrom f\/(\d+(?:\.\d+)?) to f\/(\d+(?:\.\d+)?)\b/giu;
 const SHUTTER_DURATION_VALUE = String.raw`(\d{1,4}(?:\.\d{1,6})?(?:\/[1-9]\d{0,5})?)(?: ?(milliseconds?|ms|seconds?|secs?|s)\b)?`;
 const SHUTTER_NUMBER_CHANGE = new RegExp(
-  String.raw`\bshutter (?:speeds?|times?|durations?) from ${SHUTTER_DURATION_VALUE} to ${SHUTTER_DURATION_VALUE}(?!\.\d)(?=$|[,.!?;:)\]]| (?:and|with|while|to|can|could|may|should|is|are|which|when|then)\b)`, 'giu'
+  String.raw`\bshutter (?:speeds?|times?|durations?) from ${SHUTTER_DURATION_VALUE} to ${SHUTTER_DURATION_VALUE}(?!\.\d)(?=$|[,.!?;:)\]]| (?:and|with|while|to|by|can|could|may|should|is|are|which|when|then|reduces?|increases?|gains?|loses?|adds?|cuts?)\b)`, 'giu'
 );
 
 function readShutterDuration(value: string, unit: string | undefined): number {
@@ -166,13 +218,110 @@ function readShutterDuration(value: string, unit: string | undefined): number {
   return (Number(numerator) / Number(denominator)) * secondsPerUnit;
 }
 
-function assessExposureCompensation(balance: string) {
+const SCENE_BASELINE = /^(?:(?:for example,? )?(?:suppose|imagine|assume|say|start(?:ing)?|begin(?:ning)?|initially))\b/iu;
+const SCENE_APERTURE = /\bf\/(\d+(?:\.\d+)?)\b/giu;
+const SCENE_SHUTTER = new RegExp(String.raw`\b${SHUTTER_DURATION_VALUE}(?![\w/]|\.\d)`, 'giu');
+const SCENE_SETTING = String.raw`(?:f\/\d+(?:\.\d+)?|ISO \d+|${SHUTTER_DURATION_VALUE})`;
+const SCENE_BASELINE_SETTINGS = new RegExp(String.raw`\b(?:at|with|using) (${SCENE_SETTING}(?:,? (?:and )?${SCENE_SETTING}){2})\b`, 'iu');
+const SHUTTER_TRANSITION = new RegExp(
+  String.raw`^(?:(?:if|when) you |now )?(?:chang(?:e|ing)|switch(?:ing)?|mov(?:e|ing)|go(?:ing)?|shorten(?:ing)?)(?: (?:the |your )?shutter (?:speed|time|duration))? to ${SHUTTER_DURATION_VALUE}(?![\w/]|\.\d)`, 'iu'
+);
+const SCENE_LIGHT_REFERENCE = String.raw`(?:(?:this|that)(?: (?:loss|change))?|it|(?:the )?(?:lost|extra) light|(?:the )?(?:light|exposure|brightness) (?:loss|change)|the loss(?: of (?:light|(?:\d+|one|two|three) stops?))?)`;
+const SCENE_REMEDY_TARGET = /\b(?:compensat(?:e|es|ed|ing) for|offset(?:s|ting)?|counteract(?:s|ed|ing)?|mak(?:e|es|ing) up for) /giu;
+const SCENE_EXPOSURE_REFERENCE = new RegExp(String.raw`^${SCENE_LIGHT_REFERENCE}(?=$|[.,;!?]| (?:and|by|with|to)\b)`, 'iu');
+const APERTURE_REMEDY = new RegExp(
+  String.raw`^(?:to (?:compensate(?: for ${SCENE_LIGHT_REFERENCE})?|offset ${SCENE_LIGHT_REFERENCE}), )?(?:you can )?(open(?:ing|s)?|widen(?:ing|s)?|clos(?:e|ing|es)|narrow(?:ing|s)?) (?:up |down )?(?:(?:the|your) )?aperture to f\/(\d+(?:\.\d+)?)\b`, 'iu'
+);
+const SCENE_SWITCH = /\b(?:another|different|separate|second|other|new) (?:scene|shot|image|subject|camera|example|lighting|conditions?)\b|\b(?:separately|unrelatedly)\b/iu;
+const EXPOSURE_STOP_AMOUNT = /(?<![\w/])([+\u2212-]|minus |plus )?(a half|a quarter|a|zero|one|two|three|four|five|six|seven|eight|nine|ten|half|quarter|\d+(?:\.\d+|\/[1-9]\d*)?)\b[ -](?:full[ -])?stops?\b/giu;
+const PRECEDING_STOP_REFERENCE = new RegExp(String.raw`\b(?:that|this|the) (?:loss|gain) of ${EXPOSURE_STOP_AMOUNT.source}`, 'giu');
+const NAMED_STOPS: Readonly<Record<string, number>> = {
+  zero: 0, a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  'a half': 0.5, half: 0.5, 'a quarter': 0.25, quarter: 0.25
+};
+const EXPOSURE_LOSS = /\b(?:los(?:e|es|ing|t)|loss of|minus|subtract(?:s|ed|ing)?)\b[^.!?]{0,22}\bstops?\b|\b(?:reduce[sd]?|lowers?|cuts?|decreases?|halves?) (?:the )?(?:light|exposure|brightness)\b|\b(?:less light|darker)\b/iu;
+const EXPOSURE_GAIN = /\b(?:gains?|gaining|adds?|adding|plus)\b[^.!?]{0,22}\bstops?\b|\b(?:increases?|raises?|doubles?) (?:the )?(?:light|exposure|brightness)\b|\b(?:more light|brighter)\b/iu;
+// Nominal shutter times and standard f-numbers are rounded on camera displays.
+const EXPOSURE_STOP_TOLERANCE = 0.15;
+
+function sceneShutterSeconds(clause: string, timing: RegExpExecArray): number {
+  const [, value, unit] = timing;
+  const tail = clause.slice(timing.index + timing[0].length);
+  if (!unit && (!value.includes('/') || !/^(?:$|[,.;!?)]| and\b)/iu.test(tail))) return 0;
+  return readShutterDuration(value, unit);
+}
+
+function matchesStatedStopChange(clause: string, change: number): boolean {
+  if ((change < 0 ? EXPOSURE_GAIN : EXPOSURE_LOSS).test(clause)) return false;
+  return [...clause.matchAll(EXPOSURE_STOP_AMOUNT)].every(([, sign, value]) => {
+    const count = NAMED_STOPS[value.toLowerCase()] ?? readShutterDuration(value, undefined);
+    const direction = sign?.trim().toLowerCase() === 'plus' || sign === '+' ? 1
+      : sign ? -1 : Math.sign(change);
+    return Math.abs(change - direction * count) <= EXPOSURE_STOP_TOLERANCE;
+  });
+}
+
+function assessSceneExposureCompensation(paragraphs: readonly string[]) {
   let explained = false;
   let contradicted = false;
+  for (const paragraph of paragraphs) {
+    const sentences = paragraph.split(/(?<=[.!?])\s+/u);
+    for (const [index, baseline] of sentences.entries()) {
+      const settings = SCENE_BASELINE.test(baseline) ? SCENE_BASELINE_SETTINGS.exec(baseline)?.[1] : undefined;
+      if (!settings || !/\biso\s+\d+\b/iu.test(settings)) continue;
+      const apertures = [...settings.matchAll(SCENE_APERTURE)];
+      const originalTimes = [...settings.matchAll(SCENE_SHUTTER)]
+        .map(timing => sceneShutterSeconds(settings, timing)).filter(seconds => seconds > 0);
+      if (apertures.length !== 1 || originalTimes.length !== 1) continue;
+      const transition = sentences[index + 1] ?? '';
+      const remedy = sentences[index + 2] ?? '';
+      const nextTime = SHUTTER_TRANSITION.exec(transition);
+      const nextAperture = APERTURE_REMEDY.exec(remedy);
+      if (!nextTime || !nextAperture || SCENE_SWITCH.test(transition) || SCENE_SWITCH.test(remedy)
+        || (!/\bshutter\b/iu.test(transition) && !EXPOSURE_LOSS.test(transition) && !EXPOSURE_GAIN.test(transition))
+        || [...remedy.matchAll(SCENE_REMEDY_TARGET)].some(match =>
+          !SCENE_EXPOSURE_REFERENCE.test(remedy.slice(match.index + match[0].length)))
+        || (!hasAssertedRelation(remedy, COMPENSATION_LINK) && !hasAssertedRelation(remedy, EXPOSURE_GOAL))) continue;
+
+      // The shutter and aperture must account for the change without a third adjustment.
+      const compoundTransition = EXPOSURE_ADJUSTMENTS.some(({ setting, pattern }) =>
+        setting !== 'shutter' && [...transition.matchAll(pattern)].length > 0)
+        || [...transition.matchAll(SCENE_APERTURE)].length > 0 || /\biso\s+\d+\b/iu.test(transition);
+      const compoundRemedy = EXPOSURE_ADJUSTMENTS.some(({ pattern }) =>
+        [...remedy.slice(nextAperture[0].length).matchAll(pattern)].length > 0)
+        || [...remedy.matchAll(SCENE_APERTURE)].length > 1 || /\biso\s+\d+\b/iu.test(remedy);
+      if (compoundTransition || compoundRemedy || DENIED_RELATION.test(transition) || DENIED_RELATION.test(remedy)) continue;
+
+      const nextSeconds = sceneShutterSeconds(transition, nextTime);
+      const beforeF = Number(apertures[0][1]);
+      const afterF = Number(nextAperture[2]);
+      if (!nextSeconds || !beforeF || !afterF || nextSeconds === originalTimes[0] || beforeF === afterF) continue;
+      const shutterStops = Math.log2(nextSeconds / originalTimes[0]);
+      const apertureStops = 2 * Math.log2(beforeF / afterF);
+      const opening = /^(?:open|widen)/iu.test(nextAperture[1]);
+      const remedyEffect = remedy.slice(nextAperture[0].length).replace(PRECEDING_STOP_REFERENCE, '');
+      const valid = (apertureStops > 0) === opening
+        && (!/\bshorten(?:ing)?\b/iu.test(nextTime[0]) || shutterStops < 0)
+        && Math.sign(shutterStops) !== Math.sign(apertureStops)
+        && Math.abs(shutterStops + apertureStops) <= EXPOSURE_STOP_TOLERANCE
+        && matchesStatedStopChange(transition, shutterStops)
+        && matchesStatedStopChange(remedyEffect, apertureStops);
+      explained ||= valid;
+      contradicted ||= !valid;
+    }
+  }
+  return { explained, contradicted };
+}
+
+function assessExposureCompensation(balance: string, paragraphs: readonly string[]) {
+  const scene = assessSceneExposureCompensation(paragraphs);
+  let explained = false;
+  let contradicted = scene.contradicted;
   // Keep a continuation only when it explicitly refers to the preceding adjustment.
   const examples = balance.split(/;\s*|(?<=[.!?])\s+(?!to (?:compensate|offset|make up)(?: (?:for )?(?:this|that|the (?:extra|lost) light))?,)/iu);
   for (const example of examples) {
-    const adjustments = EXPOSURE_ADJUSTMENTS.flatMap(({ setting, brighter, pattern }) =>
+    const adjustments: Array<{ setting: string; brighter: boolean; start: number; end: number; stops?: number }> =
+      EXPOSURE_ADJUSTMENTS.flatMap(({ setting, brighter, pattern }) =>
       Array.from(example.matchAll(pattern), match => ({
         setting, brighter, start: match.index, end: match.index + match[0].length
       })));
@@ -180,7 +329,7 @@ function assessExposureCompensation(balance: string) {
       const previous = Number(match[1]);
       const next = Number(match[2]);
       if (previous > 0 && next > 0 && previous !== next) {
-        adjustments.push({ setting: 'aperture', brighter: next < previous,
+        adjustments.push({ setting: 'aperture', brighter: next < previous, stops: 2 * Math.log2(previous / next),
           start: match.index, end: match.index + match[0].length });
       }
     }
@@ -192,7 +341,7 @@ function assessExposureCompensation(balance: string) {
       const previous = readShutterDuration(from, fromUnit ?? toUnit);
       const next = readShutterDuration(to, toUnit ?? fromUnit);
       if (previous > 0 && next > 0 && previous !== next) {
-        adjustments.push({ setting: 'shutter', brighter: next > previous,
+        adjustments.push({ setting: 'shutter', brighter: next > previous, stops: Math.log2(next / previous),
           start: match.index, end: match.index + match[0].length });
       }
     }
@@ -208,18 +357,26 @@ function assessExposureCompensation(balance: string) {
       const between = example.slice(first.end, second.start);
       const explicitCompensation = COMPENSATION_LINK.test(between)
         || (/\b(?:by|with)\b/iu.test(between) && matchesAssertedRelation(leadIn, COMPENSATION_LINK));
-      const opposite = first.brighter !== second.brighter;
-      contradicted ||= explicitCompensation && !opposite;
-      if (!opposite) continue;
       const linked = LINKED_ADJUSTMENTS.test(between)
         || (/^,/.test(between) && /\b(?:if|when)\b/iu.test(leadIn));
-      explained ||= explicitCompensation
-        || (linked && !/\bor\b/iu.test(between)
-          && (matchesAssertedRelation(leadIn, EXPOSURE_GOAL)
-            || matchesAssertedRelation(example.slice(second.end), EXPOSURE_GOAL)));
+      const after = example.slice(second.end);
+      const sharedGoal = linked && !/\bor\b/iu.test(between)
+        && (matchesAssertedRelation(leadIn, EXPOSURE_GOAL) || matchesAssertedRelation(after, EXPOSURE_GOAL));
+      if (!explicitCompensation && !sharedGoal) continue;
+
+      const opposite = first.brighter !== second.brighter;
+      const numericPair = first.stops !== undefined && second.stops !== undefined && adjustments.length === 2;
+      const firstStopsAgree = first.stops === undefined || matchesStatedStopChange(between, first.stops);
+      const secondStopsAgree = second.stops === undefined
+        || matchesStatedStopChange(after.replace(PRECEDING_STOP_REFERENCE, ''), second.stops);
+      const preservesExposure = !sharedGoal || !numericPair
+        || Math.abs((first.stops ?? 0) + (second.stops ?? 0)) <= EXPOSURE_STOP_TOLERANCE;
+      const valid = opposite && firstStopsAgree && secondStopsAgree && preservesExposure;
+      contradicted ||= !valid && (explicitCompensation || numericPair);
+      explained ||= valid;
     }
   }
-  return { explained: explained && [/\bapertures?\b/iu, /\bshutter(?: speeds?)?\b/iu, /\biso\b/iu]
+  return { explained: scene.explained || explained && [/\bapertures?\b/iu, /\bshutter(?: speeds?)?\b/iu, /\biso\b/iu]
     .every(setting => setting.test(balance)), contradicted };
 }
 
@@ -235,8 +392,11 @@ function evaluateDaemonLongAnswer(answer: string) {
       && !/^\s*#{1,6}(?:\s|$)/u.test(line)))
     .join(' ')));
   const [aperture, shutter, iso, balance, creative] = prose;
+  const apertureDepth = assessAdjacentApertureDepth(aperture);
   const motion = assessShutterMotion(shutter);
-  const exposure = assessExposureCompensation(balance);
+  const exposure = assessExposureCompensation(balance, sections.filter(([title]) => title?.trim() === '## Balancing Exposure')
+    .flatMap(([, ...body]) => body.join('\n').split(/\n[ \t]*\n/u))
+    .map(normalizeFixtureProse));
   const completeText = normalizeFixtureProse(answer);
   return {
     length: answer.length >= 2_000,
@@ -244,8 +404,8 @@ function evaluateDaemonLongAnswer(answer: string) {
     finalMarker: hasDaemonLongFinalMarker(answer),
     apertureLight: hasAssertedRelation(aperture,
       /\b(?:aperture|(?:lens )?opening)\b[^.!?]{0,95}\b(?:controls?|regulates?|lets?|admits?|allows?|passes?|limits?|means?)\b[^.!?]{0,55}\blight\b|\b(?:wider|larger|narrower|smaller) (?:aperture|opening)\b[^.!?]{0,30}\b(?:more|less) light\b/iu),
-    apertureDepthOfField: hasAssertedRelation(aperture,
-      /\b(?:aperture|(?:lens )?opening)\b[^.!?]{0,95}\b(?:affects?|changes?|controls?|creates?|gives?|produces?|means?|yields?|reduces?|increases?|leads? to|results? in)\b[^.!?]{0,65}\b(?:depth of field|(?:shallow|deep)(?:er)? focus|zone of (?:acceptable |apparent )?sharpness)\b|\b(?:wid\w*|larg\w*|narrow\w*|small\w*) (?:lens )?(?:aperture|opening)\b[^.!?]{0,105}\bdepth of field (?:becomes?|gets?|is) (?:shallower|deeper|greater)\b/iu),
+    apertureDepthOfField: apertureDepth.explained || hasAssertedRelation(aperture, APERTURE_DEPTH_RELATION)
+      || hasAssertedRelation(aperture, DIRECT_APERTURE_DEPTH_DIRECTION),
     shutterDuration: hasAssertedRelation(shutter,
       /\bshutter(?: speed)?\b[^.!?]{0,50}\b(?:is|sets?|controls?|determines?|measures?|defines?|refers? to|specifies?|changes?|means?|describes?|dictates?|governs?)\b[^.!?]{0,65}\b(?:duration|length of time|exposure time|exposure lasts|how long|time during which|time (?:the|a|that))\b/iu),
     shutterMotion: motion.explained,
@@ -261,6 +421,8 @@ function evaluateDaemonLongAnswer(answer: string) {
     factualAccuracy: !motion.contradicted && !exposure.contradicted
       && sections.every(section => !assessShutterMotion(normalizeFixtureProse(section.join(' '))).contradicted)
       && PHOTOGRAPHY_CONTRADICTIONS.every(contradiction => !hasAssertedRelation(completeText, contradiction))
+      && sections.every(section => !assessAdjacentApertureDepth(normalizeFixtureProse(section.join(' '))).contradicted)
+      && !hasAssertedRelation(completeText, APERTURE_DEPTH_INFLUENCE_DENIAL, true)
       && PHOTOGRAPHY_DENIALS.every(denial => !denial.test(completeText)) && !EXPOSURE_INTERACTION_DENIAL.test(completeText)
   };
 }
