@@ -61,6 +61,7 @@ jobs:
     outputs:
       commit_sha: ${{ steps.selection.outputs.commit_sha }}
       pr_number: ${{ steps.selection.outputs.pr_number }}
+      paid_eligible: ${{ steps.eligibility.outputs.paid_eligible }}
       artifact_id: ${{ steps.artifact.outputs.artifact-id }}
       artifact_digest: ${{ steps.artifact.outputs.artifact-digest }}
     env:
@@ -274,6 +275,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Confirm selected profile is eligible for paid Railway execution
+        if: inputs.paid_authorized
+        id: eligibility
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import path from 'node:path';
+          const e = process.env;
+          const report = JSON.parse(readFileSync(path.join(e.RUNNER_TEMP,
+            'universal-live-validation', 'universal-live-validation.json'), 'utf8'));
+          if (report.version !== 'arcanos-universal-live-validation/v1' || report.prNumber !== Number(e.PR_NUMBER)
+            || report.commitSha !== e.EXPECTED_SHA || report.currentHead !== 'CURRENT' || report.target !== 'railway')
+            throw new Error('LIVE_VALIDATION_OFFLINE_REPORT_MISMATCH');
+          const eligible = report.documentationOnly === false && report.executions.some(job =>
+            job.target === 'railway' && job.profile === e.ACCEPTANCE_PROFILE
+              && job.status === 'NOT_RUN' && job.code === 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED');
+          appendFileSync(e.GITHUB_OUTPUT, 'paid_eligible=' + eligible + '\n');
+          NODE
+
       - name: Scan built output before artifact retention
         working-directory: candidate
         shell: bash
@@ -282,7 +302,7 @@ jobs:
           "${RUNNER_TEMP}/live-validation-scanner/gitleaks" dir dist --redact --no-banner
 
       - name: Record candidate source and build hashes
-        if: inputs.paid_authorized
+        if: steps.eligibility.outputs.paid_eligible == 'true'
         working-directory: candidate
         shell: bash
         run: |
@@ -314,7 +334,7 @@ jobs:
           NODE
 
       - name: Retain exact candidate evidence
-        if: inputs.paid_authorized
+        if: steps.eligibility.outputs.paid_eligible == 'true'
         id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -331,6 +351,7 @@ jobs:
     needs: candidate-offline
     if: >-
       needs.candidate-offline.result == 'success'
+      && needs.candidate-offline.outputs.paid_eligible == 'true'
       && inputs.paid_authorized == true
       && inputs.target == 'railway'
       && github.repository == 'pbjustin/Arcanos'

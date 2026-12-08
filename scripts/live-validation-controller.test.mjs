@@ -253,22 +253,91 @@ test('scoped Railway run binds before deploy and restores the exact previous bin
   assert.equal(JSON.stringify(result).includes(b.baseline[tokenBinding]), false);
 });
 
-test('lost binding acknowledgement is compared and restored without starting a deployment', async t => {
+test('an unacknowledged apply retains its journal while a delayed binding write could still settle', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  let lateBinding;
+  e.railway.writeBindings = async (_target, value) => {
+    assert.equal(existsSync(b.journal), true, 'recoverable intent is durable before the remote write');
+    lateBinding = structuredClone(value);
+    b.writes.push(lateBinding);
+    throw new Error('fixture lost binding response');
+  };
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN');
+  assert.equal(result.cleanup.bindings, 'BLOCKED');
+  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
+  assert.deepEqual(e.seen, []);
+  assert.deepEqual(b.current(), b.baseline, 'the timed-out mutation has not settled yet');
+  const journal = readFileSync(b.journal, 'utf8');
+  assert.equal(existsSync(path.join(path.dirname(b.journal), 'binding-restored.json')), false);
+
+  const finish = () => runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
+  const beforeSettlement = await finish();
+  assert.ok(beforeSettlement.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
+  b.change(lateBinding);
+  const afterSettlement = await finish();
+  assert.ok(afterSettlement.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
+  assert.equal(b.writes.length, 1, 'the controller does not guess the outcome from either snapshot');
+  assert.deepEqual(b.current(), lateBinding);
+  assert.equal(readFileSync(b.journal, 'utf8'), journal);
+  assert.equal(existsSync(path.join(path.dirname(b.journal), 'binding-restored.json')), false);
+});
+
+test('an unacknowledged restore retains the journal without retrying even if baseline becomes visible', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const write = e.railway.writeBindings;
+  const stop = e.railway.stop;
+  let appliedJournal;
+  e.railway.stop = async id => {
+    appliedJournal = readFileSync(b.journal, 'utf8');
+    await stop(id);
+  };
+  e.railway.writeBindings = async (target, value) => {
+    if (b.writes.length === 0) {
+      await write(target, value);
+      return;
+    }
+    assert.notEqual(readFileSync(b.journal, 'utf8'), appliedJournal, 'restoration intent is recorded before the remote write');
+    await write(target, value);
+    throw new Error('fixture lost restoration response');
+  };
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.cleanup.code, 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED');
+  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
+  assert.deepEqual(b.current(), b.baseline);
+  const replay = await runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
+  assert.ok(replay.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
+  assert.equal(b.writes.length, 2);
+  assert.equal(existsSync(b.journal), true);
+  assert.equal(existsSync(path.join(path.dirname(b.journal), 'binding-restored.json')), false);
+});
+
+test('an acknowledged restore with delayed readback is verified without repeating the mutation', async t => {
   const f = fixture(t);
   const e = executionFixture(f);
   const b = bindingFixture(f, e);
   const write = e.railway.writeBindings;
   e.railway.writeBindings = async (target, value) => {
-    await write(target, value);
-    if (b.writes.length === 1) throw Object.assign(new Error('fixture lost binding response'),
-      { code: 'LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE' });
+    if (b.writes.length === 0) await write(target, value);
+    else b.writes.push(structuredClone(value)); // Acknowledged, but the read replica still shows the applied binding.
   };
   const result = await execute(f, e, '--restore-bindings');
   assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.cleanup.bindings, 'RESTORED');
-  assert.deepEqual(e.seen, ['bind']);
+  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_READBACK_FAILED'));
+  const finish = () => runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
+  const pending = await finish();
+  assert.ok(pending.failures.includes('LIVE_VALIDATION_BINDING_READBACK_FAILED'));
   assert.equal(b.writes.length, 2);
-  assert.deepEqual(b.current(), b.baseline);
+  b.change(b.baseline);
+  const reconciled = await finish();
+  assert.equal(reconciled.bindings, 'RESTORED');
+  assert.equal(b.writes.length, 2);
   assert.equal(existsSync(b.journal), false);
 });
 
@@ -307,6 +376,35 @@ test('a PR head that moves after dispatch invalidates acceptance and preserves c
   assert.equal(result.cleanup.bindings, 'RESTORED');
   assert.deepEqual(b.current(), b.baseline);
   assert.equal(e.seen.filter(value => value === '/acceptance').length, 2);
+});
+
+test('authorized base movement before the first controller gate rejects before binding or deployment', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  e.dependencies.createRailwayApi = () => assert.fail('moved base must reject before creating the Railway API');
+  await assert.rejects(execute(f, e, '--expected-base-sha', 'f'.repeat(40)),
+    { code: 'LIVE_VALIDATION_PR_BASE_MOVED' });
+  assert.deepEqual(e.seen, []);
+});
+
+test('authorized base movement after deployment blocks paid admission and restores the owned facility', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const github = ghFixture(f);
+  e.dependencies.createGitHubApi = () => ({ async get(route) {
+    const response = await github.get(route);
+    if (route.endsWith('/pulls/1528') && e.seen.includes('/ready')) response.base.sha = 'f'.repeat(40);
+    return response;
+  } });
+  const result = await execute(f, e, '--restore-bindings', '--expected-base-sha', trustedSha);
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_PR_BASE_MOVED');
+  assert.equal(result.currentHead, 'MOVED');
+  assert.equal(result.cleanup.bindings, 'RESTORED');
+  assert.deepEqual(b.current(), b.baseline);
+  assert.equal(e.admitted(), false);
+  assert.deepEqual(e.seen, ['bind', 'deploy', '/ready', 'stop']);
 });
 
 test('missing service provider credential blocks before reading or mutating bindings', async t => {
@@ -426,8 +524,10 @@ test('controller rejects a malformed authenticated runtime clock before admissio
 test('CLI accepts PR, exact SHA or both, and requires paired paid flags with hard ceilings', t => {
   const f = fixture(t);
   assert.equal(parseLiveValidationControllerArguments(f.argv).execute, false);
+  assert.equal(parseLiveValidationControllerArguments([...f.argv, '--expected-base-sha', trustedSha]).expectedBaseSha, trustedSha);
   for (const pair of [['--execute'], ['--allow-paid-provider'], ['--duration-ms', '600001'], ['--max-provider-requests', '33'],
-    ['--max-spend-micro-usd', '2000001'], ['--max-workflows', '3']]) assert.throws(() => parseLiveValidationControllerArguments([...f.argv, ...pair]));
+    ['--max-spend-micro-usd', '2000001'], ['--max-workflows', '3'], ['--expected-base-sha', '0'.repeat(40)],
+    ['--expected-base-sha', 'main']]) assert.throws(() => parseLiveValidationControllerArguments([...f.argv, ...pair]));
   const without = key => f.argv.filter((_, index) => f.argv[index] !== key && f.argv[index - 1] !== key);
   assert.equal(parseLiveValidationControllerArguments(without('--commit-sha')).prNumber, 1528);
   assert.equal(parseLiveValidationControllerArguments(without('--pr-number')).commitSha, sha);

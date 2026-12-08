@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash, validationJson } from './live-validation-bootstrap.mjs';
@@ -185,5 +187,44 @@ test('native rehearsal receipts bind the admitted runtime and keep synthetic usa
     assert.equal(result.actualUsage, undefined);
     assert.equal(result.syntheticUsage?.requests, wrongIdentity ? undefined : 1);
     assert.equal(result.nativeClientStatus, wrongIdentity ? 'NOT_RUN' : 'PASS');
+  }
+});
+
+test('native paid preflight requires protected evidence separate from scratch', async () => {
+  const profile = LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
+  const target = { profile, models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS };
+  const paid = { ...args, profile, target, profileHash: validationHash(readLiveValidationProfiles(root, profile)),
+    paidAuthorized: true, assertCurrentHead: async () => undefined };
+  const injected = { ...dependencies, platform: 'win32', resolveDaemonDriver: () => ({ interpreter: 'isolated-python.exe' }) };
+  const blocked = await runLocalLiveValidation({ ...paid, readCredential: () => assert.fail('credential requested before evidence') }, injected);
+  assert.equal(blocked.code, 'LIVE_VALIDATION_LOCAL_NATIVE_EVIDENCE_REQUIRED');
+
+  const evidenceDirectory = realpathSync(mkdtempSync(path.join(tmpdir(), 'arcanos-native-evidence-')));
+  let scratch;
+  let dispatched = false;
+  try {
+    const result = await runLocalLiveValidation({ ...paid, evidenceDirectory, readCredential: credential }, {
+      ...injected, startChild(config) {
+        scratch = config.scratch;
+        dispatched = true;
+        assert.equal(config.evidenceDirectory, evidenceDirectory);
+        assert.equal(path.dirname(scratch), evidenceDirectory);
+        return {
+          start: async () => ({ receipt: { status: 'FAIL', scope: 'LOCAL_LIVE_OPENAI', sourceCommit: config.commitSha,
+            compiledSha256: config.manifest.compiledSha256, prNumber: config.prNumber, runtimeIdentity: config.identity,
+            privateApprovedAnswerRetention: { status: 'RETAINED', sha256: 'e'.repeat(64) }, fixtureListenerClosed: true,
+            code: 'LOCAL_DAEMON_QUALITY_EVIDENCE_FAILED' } }),
+          close: async () => undefined
+        };
+      }
+    });
+    assert.equal(dispatched, true);
+    assert.equal(result.code, 'LOCAL_DAEMON_QUALITY_EVIDENCE_FAILED');
+    assert.equal(result.daemonEvidence.privateApprovedAnswerRetention.status, 'RETAINED');
+    assert.equal(result.cleanup.scratchRemoved, true);
+    assert.equal(existsSync(scratch), false);
+    assert.equal(existsSync(evidenceDirectory), true);
+  } finally {
+    rmdirSync(evidenceDirectory);
   }
 });

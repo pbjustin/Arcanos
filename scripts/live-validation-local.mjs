@@ -150,8 +150,9 @@ async function childMain(config, signal) {
     const receipt = await runLocalDaemonResilienceValidation([
       config.credential ? '--paid-authorized' : '--offline', config.windowsPython, config.scratch,
       config.commitSha, manifest.compiledSha256, String(config.prNumber)
-    ], { signal, credential: config.credential, repositoryRoot: root, beforeDispatch: checkNativeCurrentHead,
-      runtimeIdentity: config.identity });
+    ], { signal, credential: config.credential, repositoryRoot: root,
+      beforeDispatch: config.credential ? checkNativeCurrentHead : undefined,
+      runtimeIdentity: config.identity, evidenceDirectory: config.evidenceDirectory });
     return { receipt };
   }
   const { createValidationRuntimeApplication } = await import(pathToFileURL(path.join(root, 'scripts/start-live-validation-runtime.mjs')));
@@ -256,6 +257,12 @@ export async function runLocalLiveValidation({
     const reviewedHash = validationHash(suite);
     requireValidation(!paidAuthorized || profileHash === reviewedHash, 'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
     if (core) assertLiveValidationCoreBudget(target);
+    if (native && paidAuthorized) requireValidation(typeof evidenceDirectory === 'string',
+      'LIVE_VALIDATION_LOCAL_NATIVE_EVIDENCE_REQUIRED');
+    if (evidenceDirectory !== undefined) {
+      const stat = lstatSync(evidenceDirectory);
+      requireValidation(stat.isDirectory() && !stat.isSymbolicLink(), 'LIVE_VALIDATION_LOCAL_EVIDENCE_DIRECTORY_INVALID');
+    }
     scratchRoot = realpathSync(evidenceDirectory ?? dependencies.tempDirectory ?? tmpdir());
     const relative = path.relative(root, scratchRoot);
     requireValidation(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative),
@@ -265,7 +272,7 @@ export async function runLocalLiveValidation({
     if (paidAuthorized) {
       await assertCurrentHead();
       signal?.throwIfAborted();
-      const supplied = await readCredential();
+      const supplied = await readCredential({ signal });
       credential = Buffer.isBuffer(supplied) ? supplied.toString('ascii') : supplied;
       if (Buffer.isBuffer(supplied)) supplied.fill(0);
       requireValidation(KEY.test(credential ?? '') && !/^sk-(?:test|mock|example|placeholder|change[-_]?me|replace)(?:[-_]|$)/iu.test(credential),
@@ -278,6 +285,7 @@ export async function runLocalLiveValidation({
       deploymentId: randomUUID(), buildManifestSha256: validationHash(manifest) };
     const config = { mode: native ? 'native' : 'runtime', repositoryRoot: root, scratch,
       commitSha, prNumber, profile, target, profileHash: reviewedHash, manifest, identity, token,
+      ...(native && evidenceDirectory !== undefined ? { evidenceDirectory: scratchRoot } : {}),
       ...(driver ? { windowsPython: driver.interpreter } : {}), ...(credential ? { credential } : {}) };
     Object.assign(result, { artifact: manifest, profileHash: reviewedHash, modelRoster: target.models, runtimeIdentity: identity });
     child = start(config, { scratch, assertCurrentHead: paidAuthorized ? assertCurrentHead : undefined });

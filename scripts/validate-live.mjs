@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync,
+  unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ import { createValidationBuildManifest, validationHash } from './live-validation
 import { createLiveValidationGitHubApi, liveValidationTargetSha256, readTrustedOperatorFile, readTrustedRunnerGitState,
   resolveLiveValidationSelection, runLiveValidationController } from './live-validation-controller.mjs';
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
+import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
@@ -281,28 +283,12 @@ async function prepareCandidate({ pr, directory, environment, signal, documentat
   return { candidate, evidence };
 }
 
-async function readDedicatedStdin() {
-  const chunks = [];
-  let length = 0;
-  for await (const chunk of process.stdin) {
-    length += chunk.length;
-    requireUniversal(length <= 512, 'LIVE_VALIDATION_LOCAL_CREDENTIAL_REQUIRED');
-    chunks.push(chunk);
-  }
-  const bytes = Buffer.concat(chunks);
-  for (const chunk of chunks) chunk.fill(0);
-  const text = bytes.toString('ascii').replace(/\r?\n$/u, '');
-  bytes.fill(0);
-  requireUniversal(/^sk-[A-Za-z0-9_-]{16,}$/u.test(text), 'LIVE_VALIDATION_LOCAL_CREDENTIAL_REQUIRED');
-  return Buffer.from(text, 'ascii');
-}
-
 function railwayArguments(args, job, pr, targetFile, artifactFile, directory) {
   const { maxSpendMicroUsd, maxRequests, maxWorkflows, durationMs } = job.limits;
   return [
     ...(args.hostedArtifact ? [] : ['--operator-bootstrap']),
     '--restore-bindings', '--target-file', targetFile, '--artifact-attestation-file', artifactFile,
-    '--pr-number', String(pr.prNumber), '--commit-sha', pr.commitSha, '--profile', job.profile,
+    '--pr-number', String(pr.prNumber), '--commit-sha', pr.commitSha, '--expected-base-sha', pr.baseSha, '--profile', job.profile,
     '--max-spend-micro-usd', String(maxSpendMicroUsd), '--max-provider-requests', String(maxRequests),
     '--max-workflows', String(maxWorkflows), '--duration-ms', String(durationMs), '--evidence-dir', directory,
     ...(args.windowsPython && job.profile === 'daemon-windows' ? ['--windows-python', args.windowsPython] : []),
@@ -322,9 +308,25 @@ function claimPaidPlan(planSha256, directory = path.join(homedir(), '.arcanos-li
   }
 }
 
-function publishReport(report, directory) {
+function reserveReport(directory) {
   const jsonFile = path.join(directory, 'universal-live-validation.json');
   const markdownFile = path.join(directory, 'universal-live-validation.md');
+  let jsonFd;
+  try {
+    jsonFd = openSync(jsonFile, 'wx', 0o600);
+    const markdownFd = openSync(markdownFile, 'wx', 0o600);
+    return { jsonFile, markdownFile, jsonFd, markdownFd };
+  } catch (error) {
+    if (jsonFd !== undefined) {
+      closeSync(jsonFd);
+      unlinkSync(jsonFile);
+    }
+    requireUniversal(false, error.code === 'EEXIST' ? 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED'
+      : 'LIVE_VALIDATION_REPORT_DESTINATION_UNAVAILABLE');
+  }
+}
+
+function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }) {
   const markdown = ['# ARCANOS live validation', '', `PR #${report.prNumber} at \`${report.commitSha}\`.`, '',
     `Target **${report.target}**. Recommendation **${report.mergeRecommendation}**.`, '',
     `Plan SHA-256 \`${report.planSha256}\`.`, '',
@@ -354,8 +356,13 @@ function publishReport(report, directory) {
       ];
     }), '',
     '## Remaining acceptance', '', ...report.remaining.map(item => `- ${item}`), ''].join('\n');
-  writeFileSync(jsonFile, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  writeFileSync(markdownFile, markdown, { flag: 'wx', mode: 0o600 });
+  try {
+    writeFileSync(jsonFd, JSON.stringify(report, null, 2) + '\n');
+    writeFileSync(markdownFd, markdown);
+  } finally {
+    closeSync(jsonFd);
+    closeSync(markdownFd);
+  }
   return { jsonFile, markdownFile };
 }
 
@@ -451,6 +458,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   let currentHead = 'UNVERIFIED';
   let code = 'LIVE_VALIDATION_PLAN_READY';
   let credential;
+  // Keep both exclusive handles so a concurrent run cannot take either report path.
+  const reportFiles = reserveReport(directory);
   try {
     await assertCurrentHead();
     currentHead = 'CURRENT';
@@ -462,10 +471,12 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         if (job.status !== 'PLANNED' || job.target !== 'local') continue;
         const target = executionTarget(baseTarget, job);
         requireUniversal(target && localArtifact, 'LIVE_VALIDATION_REHEARSAL_PREREQUISITE_REQUIRED');
+        const jobDirectory = path.join(directory, job.target + '-' + job.profile);
+        mkdirSync(jobDirectory, { mode: 0o700 });
         const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
         const receipt = await local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
           prNumber: pr.prNumber, target, profile: job.profile, artifact: localArtifact, profileHash: job.profileHash,
-          windowsPython: args.windowsPython, rehearse: true, signal: dependencies.signal });
+          evidenceDirectory: jobDirectory, windowsPython: args.windowsPython, rehearse: true, signal: dependencies.signal });
         results[index] = { ...results[index], status: receipt.status === 'PASS' ? 'REHEARSED' : receipt.status, code: receipt.code, receipt };
       }
     }
@@ -495,7 +506,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
               'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
             return local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
             prNumber: pr.prNumber, target, profile: job.profile, artifact: localArtifact, profileHash: job.profileHash,
-            windowsPython: args.windowsPython, paidAuthorized: true, signal: dependencies.signal, assertCurrentHead,
+            evidenceDirectory: jobDirectory, windowsPython: args.windowsPython, paidAuthorized: true,
+            signal: dependencies.signal, assertCurrentHead,
             readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential });
           } });
         } else {
@@ -521,7 +533,9 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
           } });
         }
       }
-      if (args.localKeyStdin) credential = await (dependencies.readCredential ?? readDedicatedStdin)();
+      if (args.localKeyStdin) credential = await (dependencies.readCredential ?? readLiveValidationCredential)({
+        signal: dependencies.signal, maximumBytes: 512, allowTrailingNewline: true,
+      });
       await assertCurrentHead();
       (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256);
       for (const { index, run } of jobs) {
@@ -562,7 +576,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     planSha256, envelope, offline, executions: results, remaining,
     mergeRecommendation: currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
       : offlinePassed && (selection.documentationOnly || paidPassed) ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };
-  return { report, ...(candidate ? { candidateDirectory: candidate } : {}), ...publishReport(report, directory) };
+  return { report, ...(candidate ? { candidateDirectory: candidate } : {}), ...publishReport(report, reportFiles) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

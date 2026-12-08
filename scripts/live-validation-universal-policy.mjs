@@ -79,13 +79,16 @@ const DOMAIN_PATHS = Object.freeze({
   clear: /(?:^|[/_-])clear(?:[/_.-]|[a-z0-9]*\.test)|clearaudit|clear2/u
 });
 const SHARED_PATH = /^(?:src\/(?:app\.ts$|server\.ts$|start-server\.ts$|platform\/|transport\/|workers\/|core\/(?:db|adapters|logic)\/|shared\/(?!gaming\/))|packages\/|workers\/|arcanos-ai-runtime\/|migrations\/|prisma\/|(?:contracts|openapi|schemas)\/|infra\/live-validation\/|\.github\/workflows\/|scripts\/(?:evaluation\/|live-validation-(?:budget|provider|controller|target|universal)|start-live-validation-runtime)|package(?:-lock)?\.json$)/u;
-const DOC_PATH = /^(?:docs\/)|\.(?:md|mdx|rst)$/u;
+function isDocumentationPath(file) {
+  return /\.(?:md|rst)$/u.test(file)
+    && (file.startsWith('docs/') || !file.includes('/') || /\/readme\.(?:md|rst)$/u.test(file));
+}
 
 export function detectUniversalDomains(changedFiles) {
   const affected = new Set();
   for (const name of changedFiles) {
     const file = name.toLowerCase();
-    if (DOC_PATH.test(file)) continue;
+    if (isDocumentationPath(file)) continue;
     const matches = Object.entries(DOMAIN_PATHS).filter(([, pattern]) => pattern.test(file));
     for (const [domain] of matches) affected.add(domain);
     if (SHARED_PATH.test(file) || matches.length === 0 || matches.some(([domain]) => domain === 'trinity' || domain === 'clear')) {
@@ -101,7 +104,7 @@ const offlineGate = (id, runner, args, prerequisites = [], extras = {}) => (
 );
 
 const WINDOWS_RUNTIME_SUITES = [
-  'budget', 'core-authority-comparison', 'core-budget', 'core-profiles', 'core-runtime',
+  'budget', 'core-authority-comparison', 'core-budget', 'core-profiles', 'core-runtime', 'credential',
   'daemon-relay', 'daemon', 'egress', 'local', 'provider', 'replacement-controller', 'replacement-policy',
   'services', 'target', 'universal-policy', 'universal'
 ];
@@ -111,12 +114,8 @@ function runtimeSuiteArgs(suites) {
   return ['--test', ...suites.map(suite => 'scripts/live-validation-' + suite + '.test.mjs')];
 }
 
-function offlineGates(domains, documentationOnly, checkout, platform) {
+function offlineGates(domains, checkout, platform) {
   const gates = [];
-  if (documentationOnly) gates.push(
-    offlineGate('docs-consistency', 'npm', ['run', 'docs:check']),
-    offlineGate('docs-local-links', 'npm', ['run', 'docs:links', '--', '--local-only'])
-  );
   if (domains.some(domain => domain !== 'daemon')) {
     gates.push(offlineGate('backend-evaluation', 'node', [
       'scripts/evaluation/run.mjs', '--checkout', checkout, '--format', 'json',
@@ -131,6 +130,12 @@ function offlineGates(domains, documentationOnly, checkout, platform) {
     } else {
       gates.push(offlineGate('live-runtime-regressions', 'node', ['--test', 'scripts/live-validation-*.test.mjs']));
     }
+  }
+  if (domains.includes('gaming') || domains.includes('cross-domain')) {
+    gates.push(offlineGate('gaming-regressions', 'node', [
+      'scripts/run-jest.mjs', '--runInBand', '--runTestsByPath',
+      'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts', '--coverage=false'
+    ], ['shared-packages']));
   }
   if (domains.includes('trinity') || domains.includes('clear') || domains.includes('cross-domain')) {
     gates.push(offlineGate('trinity-clear-regressions', 'node', [
@@ -165,6 +170,7 @@ function execution(name, target, prNumber, platform, nativeWindows) {
   if (historicalPrNumber !== undefined && historicalPrNumber !== prNumber) reason = 'HISTORICAL_PR_REQUIRED';
   else if (targets.length === 0) reason = 'PROVIDER_FREE_PROFILE_ONLY';
   else if (!targets.includes(target)) reason = 'PROFILE_TARGET_UNSUPPORTED';
+  else if (target === 'railway' && platform === 'win32') reason = 'LIVE_VALIDATION_RAILWAY_POSIX_CONTROLLER_REQUIRED';
   else if ((nativeHostOnly && platform !== 'win32') || (requiresWindows && !nativeWindows)) reason = 'NATIVE_WINDOWS_REQUIRED';
   return {
     domain, profile: name, target, requirements,
@@ -183,6 +189,16 @@ export function selectUniversalValidation({
     throw Object.assign(new Error('LIVE_VALIDATION_SELECTION_INVALID'), { code: 'LIVE_VALIDATION_SELECTION_INVALID' });
   }
 
+  if (changedFiles.length > 0 && changedFiles.every(file => isDocumentationPath(file.toLowerCase()))) {
+    return {
+      domains: [], detectedDomains: [], documentationOnly: true, executions: [],
+      offlineGates: [
+        offlineGate('docs-consistency', 'npm', ['run', 'docs:check']),
+        offlineGate('docs-local-links', 'npm', ['run', 'docs:links', '--', '--local-only'])
+      ]
+    };
+  }
+
   const detectedDomains = detectUniversalDomains(changedFiles);
   const explicitlySelected = [...new Set([...domains, ...profiles.map(name => UNIVERSAL_PROFILES[name].domain)])];
   const selected = new Set(explicitlySelected.length ? explicitlySelected : detectedDomains);
@@ -197,10 +213,9 @@ export function selectUniversalValidation({
   if (selected.has('cross-domain')) names.add('cross-domain-regression');
 
   const chosen = UNIVERSAL_DOMAINS.filter(domain => selected.has(domain));
-  const documentationOnly = changedFiles.length > 0 && changedFiles.every(file => DOC_PATH.test(file.toLowerCase()));
   return {
-    domains: chosen, detectedDomains, documentationOnly,
-    offlineGates: offlineGates(chosen, documentationOnly, checkout, platform),
+    domains: chosen, detectedDomains, documentationOnly: false,
+    offlineGates: offlineGates(chosen, checkout, platform),
     executions: [...names].flatMap(name => (target === 'both' ? BOTH : [target])
       .map(lane => execution(name, lane, prNumber, platform, nativeWindows)))
   };

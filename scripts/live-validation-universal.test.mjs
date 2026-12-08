@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -67,6 +67,7 @@ function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
     },
     async runRailway(argv) {
       assert.ok(argv.includes('--restore-bindings'));
+      assert.equal(argv[argv.indexOf('--expected-base-sha') + 1], base);
       const paid = argv.includes('--execute');
       seen.push(paid ? 'railway' : 'railway-preflight');
       if (paid) assert.ok(argv.includes('--allow-paid-provider'));
@@ -74,13 +75,14 @@ function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
         targetHash: liveValidationTargetSha256(target), cleanup: { status: 'PASS', bindings: 'RESTORED' } };
     },
   };
-  const run = (extra = []) => runUniversalLiveValidation([...args, ...extra], dependencies);
+  const run = (extra = []) => runUniversalLiveValidation([...args, ...extra, ...(extra.includes('--evidence-dir')
+    ? [] : ['--evidence-dir', mkdtempSync(path.join(dir, 'receipts-'))])], dependencies);
   const authorize = async (limit = '4000000') => {
     const { report } = await run(['--plan-only']);
     return ['--authorize-plan', report.planSha256, '--max-spend-micro-usd', limit,
       '--max-provider-requests', '64', '--local-key-stdin'];
   };
-  return { dependencies, seen, run, authorize, moveHead: () => { revision = 'c'.repeat(40); } };
+  return { directory: dir, dependencies, seen, run, authorize, moveHead: () => { revision = 'c'.repeat(40); } };
 }
 
 test('resolves immutable PR identity and rejects a moved or truncated comparison', async () => {
@@ -130,6 +132,30 @@ test('rejects aggregate overspend and never dispatches the second target after a
   assert.equal(f.seen.includes('railway'), false);
 });
 
+test('a prior plan report reserves its destination against paid dispatch and claim', async t => {
+  const f = fixture(t);
+  const previous = await f.run(['--plan-only']);
+  const json = readFileSync(previous.jsonFile, 'utf8');
+  const markdown = readFileSync(previous.markdownFile, 'utf8');
+  await assert.rejects(f.run([...await f.authorize(), '--evidence-dir', path.dirname(previous.jsonFile)]),
+    { code: 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED' });
+  assert.deepEqual(f.seen, []);
+  assert.equal(readFileSync(previous.jsonFile, 'utf8'), json);
+  assert.equal(readFileSync(previous.markdownFile, 'utf8'), markdown);
+});
+
+test('an occupied Markdown destination preserves the old report and rolls back the JSON reservation', async t => {
+  const f = fixture(t);
+  const directory = mkdtempSync(path.join(f.directory, 'markdown-only-'));
+  const markdownFile = path.join(directory, 'universal-live-validation.md');
+  writeFileSync(markdownFile, 'retained report');
+  await assert.rejects(f.run([...await f.authorize(), '--evidence-dir', directory]),
+    { code: 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED' });
+  assert.deepEqual(f.seen, []);
+  assert.equal(readFileSync(markdownFile, 'utf8'), 'retained report');
+  assert.equal(existsSync(path.join(directory, 'universal-live-validation.json')), false);
+});
+
 test('a head change after local acceptance invalidates the evidence and blocks Railway dispatch', async t => {
   const f = fixture(t);
   f.dependencies.runLocal = async () => { f.moveHead(); return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_PASS' }; };
@@ -147,6 +173,12 @@ test('arithmetic rejects malformed or overflowing limits and documentation has n
   assert.equal(report.documentationOnly, true);
   assert.equal(report.envelope.maxSpendMicroUsd, 0);
   assert.deepEqual(report.executions, []);
+  const explicit = await f.run(['--profile', 'gaming-guide']);
+  const attempted = await f.run(['--profile', 'gaming-guide', '--authorize-plan', explicit.report.planSha256,
+    '--max-spend-micro-usd', '4000000', '--max-provider-requests', '64', '--local-key-stdin']);
+  assert.equal(attempted.report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.deepEqual(attempted.report.executions, []);
+  assert.deepEqual(f.seen, []);
 });
 
 test('protected hosted routing consumes controller provenance without executing candidate code', async t => {

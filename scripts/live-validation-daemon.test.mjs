@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,6 +14,7 @@ import { assessLiveValidationDaemonRestart, exerciseLiveValidationDaemon, resolv
 import { LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE,
   LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCoreCriteriaCheckNames,
   liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
+import { localValidationChildEnvironment } from './live-validation-local.mjs';
 import { startLiveValidationDaemonRelay } from './live-validation-daemon-relay.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
@@ -406,4 +407,66 @@ test('native Windows restart displays an accepted job failure and clears only it
   assert.equal(transport.completedReads, 0);
   assert.equal(transport.duplicateGenerationAttempts, 0);
   assert.equal(client.retrievedJobFingerprint, transport.jobFingerprint);
+});
+
+function rehearseNativeResilience(t, mode, cancel = false) {
+  const temporary = realpathSync(tmpdir());
+  const directory = mkdtempSync(path.join(temporary, 'arcanos-native-resilience-test-'));
+  const scratch = mkdtempSync(path.join(directory, 'scratch-'));
+  const evidence = mkdtempSync(path.join(directory, 'evidence-'));
+  t.after(() => {
+    assert.equal(path.dirname(realpathSync(directory)), temporary);
+    assert.ok(path.basename(directory).startsWith('arcanos-native-resilience-test-'));
+    rmSync(directory, { recursive: true });
+  });
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { runLocalDaemonResilienceValidation } from './scripts/run-local-daemon-resilience-validation.mjs';
+    const [mode, python, scratch, evidenceDirectory, cancel] = process.argv.slice(1);
+    const abort = new AbortController();
+    let authorizationChecks = 0;
+    const beforeDispatch = cancel === 'true' ? async () => {
+      authorizationChecks++;
+      await new Promise(resolve => setImmediate(resolve));
+      abort.abort();
+    } : undefined;
+    const receipt = await runLocalDaemonResilienceValidation([mode, python, scratch], {
+      evidenceDirectory, signal: abort.signal, beforeDispatch
+    });
+    process.stdout.write(JSON.stringify({ receipt, authorizationChecks }) + '\\n', () => process.exit(0));
+  `, '--', mode, windowsPython, scratch, evidence, String(cancel)], { cwd: root, encoding: 'utf8',
+    env: localValidationChildEnvironment(process.env, scratch), timeout: 45_000, windowsHide: true });
+  assert.equal(child.status, 0);
+  const { receipt, authorizationChecks } = JSON.parse(child.stdout.trim().split('\n').at(-1));
+  return { receipt, authorizationChecks, scratch, evidence };
+}
+
+const nativeResilienceUnavailable = !windowsPython || process.platform !== 'win32'
+  || !existsSync(path.join(root, 'dist/liveValidationCoreAdapter.js'));
+
+test('native quality-failure capture survives removal of disposable runtime state', {
+  skip: nativeResilienceUnavailable, timeout: 60_000
+}, t => {
+  const { receipt, scratch, evidence } = rehearseNativeResilience(t, '--offline-quality-failure');
+  assert.equal(receipt.status, 'PASS', receipt.code);
+  assert.equal(receipt.fixtureListenerClosed, true);
+  assert.equal(receipt.generationRequests, 0);
+  assert.equal(receipt.syntheticRequests, 1);
+  assert.equal(receipt.privateApprovedAnswerRetention.status, 'RETAINED');
+  assert.equal(path.dirname(realpathSync(scratch)), path.dirname(evidence));
+  rmSync(scratch, { recursive: true });
+  const bytes = readFileSync(path.join(evidence, 'private-approved-' + receipt.runId, 'approved-answer.txt'));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), receipt.privateApprovedAnswerRetention.sha256);
+  assert.ok(!JSON.stringify(receipt).includes(bytes.toString('utf8')));
+});
+
+test('native case authorization returning after cancellation does not dispatch or retry', {
+  skip: nativeResilienceUnavailable, timeout: 60_000
+}, t => {
+  const { receipt, authorizationChecks } = rehearseNativeResilience(t, '--offline', true);
+  assert.equal(authorizationChecks, 1);
+  assert.equal(receipt.status, 'FAIL');
+  assert.equal(receipt.code, 'LIVE_VALIDATION_CANCELLED');
+  assert.equal(receipt.generationRequests, 0);
+  assert.equal(receipt.syntheticRequests, 0);
+  assert.equal(receipt.fixtureListenerClosed, true);
 });

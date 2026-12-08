@@ -271,6 +271,7 @@ export function createLiveValidationCoreAdapter(
           }
         }
         const captureRegressionStage = recordRegressionCriteria && stage === 'raw-authority';
+        // Withhold checks when the raw stage contains content the privacy guard would redact.
         if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage)) && !captureRegressionStage)
           || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text) || sanitizeCoreText(text, redactionMarker) !== text) return;
         if (captureRegressionStage) observation.rawCriteriaChecks = criteriaEvaluators[expected.criteria](text);

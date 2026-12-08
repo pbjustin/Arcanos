@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import yaml from 'js-yaml';
 import { parseLiveValidationControllerArguments } from './live-validation-controller.mjs';
-import { UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
+import { selectUniversalValidation, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 import { parseUniversalLiveArguments } from './validate-live.mjs';
 
 const workflow = yaml.load(readFileSync(new URL('../.github/workflows/live-pr-acceptance.yml', import.meta.url), 'utf8'));
@@ -30,6 +30,7 @@ const named = (job, name) => {
 };
 const inputStep = named(offline, 'Validate dispatch inputs before candidate checkout');
 const candidateProfile = named(offline, 'Verify the selected paid profile is in the exact candidate');
+const eligibility = named(offline, 'Confirm selected profile is eligible for paid Railway execution');
 const bootstrap = named(live, 'Verify explicit paid authorization before materializing the target');
 const binding = named(live, 'Bind reviewed SHA to independently hashed candidate artifacts');
 const extractNode = step => {
@@ -82,6 +83,7 @@ test('manual paid admission uses default-branch trust and one Railway HTTPS vali
     assert.equal(job['timeout-minutes'], 30);
   }
   assert.match(live.if, /needs\.candidate-offline\.result == 'success'/u);
+  assert.match(live.if, /needs\.candidate-offline\.outputs\.paid_eligible == 'true'/u);
   assert.match(live.if, /inputs\.paid_authorized == true/u);
   assert.match(live.if, /inputs\.target == 'railway'/u);
   assert.equal(live.environment, 'live-pr-acceptance');
@@ -200,7 +202,39 @@ test('candidate code stays isolated from control-plane, signing and provider cre
     assert.doesNotMatch(step.run, /npm (?:ci|install)|tar -x|(?:import|require).*candidate|start-live-pr-preview/u);
   assert.doesNotMatch(JSON.stringify(live), /secrets\.(?:OPENAI_API_KEY|ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY|RAILWAY_PRODUCTION)/u);
   assert.equal(candidateProfile.if, 'inputs.paid_authorized');
-  assert.equal(named(offline, 'Retain exact candidate evidence').if, 'inputs.paid_authorized');
+  assert.equal(offline.outputs.paid_eligible, '${{ steps.eligibility.outputs.paid_eligible }}');
+  for (const name of ['Record candidate source and build hashes', 'Retain exact candidate evidence'])
+    assert.equal(named(offline, name).if, "steps.eligibility.outputs.paid_eligible == 'true'");
+});
+
+test('protected execution eligibility comes from the exact provider-free report and excludes documentation', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-workflow-eligibility-'));
+  try {
+    mkdirSync(path.join(directory, 'universal-live-validation'));
+    const report = path.join(directory, 'universal-live-validation', 'universal-live-validation.json');
+    const verdict = { version: 'arcanos-universal-live-validation/v1', prNumber: 42, commitSha: SHA,
+      currentHead: 'CURRENT', target: 'railway', documentationOnly: false, executions: [
+        { target: 'railway', profile: 'gaming-guide', status: 'NOT_RUN', code: 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' },
+      ] };
+    for (const [index, expected, overrides] of [
+      [0, 'true', {}],
+      [1, 'false', { documentationOnly: true }],
+      [2, 'false', { executions: [] }],
+      [3, null, { commitSha: CONTROLLER_SHA }],
+    ]) {
+      writeFileSync(report, JSON.stringify({ ...verdict, ...overrides }));
+      const output = path.join(directory, 'outputs-' + index);
+      const result = runInline(eligibility, { RUNNER_TEMP: directory, GITHUB_OUTPUT: output });
+      if (expected === null) {
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /LIVE_VALIDATION_OFFLINE_REPORT_MISMATCH/u);
+        assert.equal(existsSync(output), false);
+      } else {
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(readEnvironment(output).paid_eligible, expected);
+      }
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test('hosted build binds its build identity to the same candidate SHA as Railway', () => {
@@ -641,10 +675,16 @@ test('hosted paid command and cleanup follow protected artifact and authorizatio
     assert.match(step.run, /--duration-ms "\$\{LIVE_VALIDATION_DURATION_MS\}"/u);
   }
   const offlineGate = named(offline, 'Run selected provider-free domain gates and publish verdict');
+  assert.equal(offlineGate['working-directory'], 'controller');
   assert.match(offlineGate.run, /--candidate-dir.*--offline-only/u);
   assert.match(offlineGate.run, /node scripts\/validate-live\.mjs/u);
   assert.match(offlineGate.run, /--domain /u);
   assert.match(offlineGate.run, /--profile /u);
+  const gaming = selectUniversalValidation({ changedFiles: ['src/services/gamingDocumentResolution.ts'],
+    prNumber: 42, target: 'railway' }).offlineGates.find(gate => gate.id === 'gaming-regressions');
+  assert.equal(gaming.cwd, 'candidate');
+  assert.ok(gaming.args.includes('tests/live-validation-gaming-adapter.test.ts'));
+  assert.ok(gaming.args.includes('tests/trinity-gaming-intake.test.ts'));
   assert.match(cleanup.run, /--restore-bindings/u);
   assert.equal(cleanup.if, "always() && steps.bootstrap.outcome == 'success' && steps.execute.outcome != 'skipped'");
   assert.equal(cleanup['timeout-minutes'], 5);

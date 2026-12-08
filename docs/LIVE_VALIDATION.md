@@ -11,7 +11,9 @@ cross-domain offline evaluation.
 
 Run these commands from a reviewed controller checkout with Node 24.18.1 and
 npm 11.16.0. On Windows, run them in PowerShell. Replace the example PR number
-with the reviewed PR. `--offline-only` creates an exact candidate checkout
+with the reviewed PR. Native Windows plans report Railway paid lanes as
+unsupported. Use the WSL controller instructions for those lanes.
+`--offline-only` creates an exact candidate checkout
 and builds it without inherited service credentials. It also accepts an
 absolute `--candidate-dir` for an existing clean, reviewed checkout with
 dependencies and build output. Use a disposable host or credential-free CI for
@@ -53,6 +55,9 @@ controller. This example assumes the operator already has a PowerShell
 SecretManagement vault and a dedicated validation secret. The plan digest
 must come from a run using the same candidate, profile selection and target
 configuration, with the artifact identity already present.
+If you set `--evidence-dir`, use a fresh report destination for each invocation.
+The paid command reserves its JSON and Markdown receipts before claiming the plan.
+If the PR head or base moves, generate a new plan for the updated comparison.
 
 ```powershell
 $Head = '<exact PR head from the report>'
@@ -117,6 +122,11 @@ remains blocked. Retain the protected state, target and encrypted recovery
 journal. Run the existing controller's `cleanup --restore-bindings` command
 with that exact state directory, target, profile, SHA and caps to resume
 cleanup. It uses the original scoped token to open the recovery journal.
+If cleanup reports `LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN`, the
+controller preserves the journal and leaves restoration blocked. A read of
+the baseline alone cannot settle a timed-out write. Confirm the original
+request has settled and the exact validation service is idle before
+separately authorizing reconciliation of the two baseline bindings.
 Railway's public API provides whole-service variable reads and variable
 updates without compare-and-swap. [Railway variables API](https://docs.railway.com/integrations/api/manage-variables)
 
@@ -251,16 +261,23 @@ Bind these service-specific variables outside Git:
 | --- | --- |
 | `ARCANOS_LIVE_VALIDATION_TARGET_JSON` | Validated target, identity, model and limit configuration. |
 | `ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY` | Dedicated validation OpenAI credential; one-time secure UI/CLI binding. |
-| `ARCANOS_LIVE_VALIDATION_TEST_TOKEN` | Deployment-bound validation bearer generated/bound by the controller outside Git. |
+| `ARCANOS_LIVE_VALIDATION_TEST_TOKEN` | Protected baseline bearer on platforms using restoration. The controller generates the temporary per-run bearer and restores the baseline. |
 | `NODE_ENV`, `TZ`, `PORT` | Normal launcher settings; production mode, UTC and Railway listener port. |
 
 Railway supplies project, environment, service, deployment and commit metadata;
 startup compares these with the target and image manifest. Use only the launcher's
 closed variable allowlist. Do not attach `DATABASE_URL`, Redis, production OpenAI,
-Notion, OAuth, worker, memory or player-progress credentials. The controller creates the test bearer automatically for the exact deployment;
-no additional manual bearer binding is required. The bearer provides test
-execution permission only. It is not accepted by production OAuth
-or a Gaming storage route.
+Notion, OAuth, worker, memory or player-progress credentials. For the universal
+CLI and the hosted paid workflow, provision a validation-only baseline bearer
+before the first run or after a facility reset. Generate a random 32-byte bearer
+encoded as 64 hexadecimal characters, safeguard it in the operator's credential
+store, and bind it to the isolated service outside Git with `skipDeploys: true`
+under separate configuration authorization. Restoration requires a readable
+literal baseline, so keep this bearer unsealed and restrict access to the
+validation environment. The controller generates and binds a fresh temporary
+bearer for each run. The standalone controller without restoration can generate
+that bearer on a service without an existing baseline. Both bearers are scoped
+to validation test execution.
 
 Connected OAuth may show the name of a production OpenAI variable while
 withholding its value. That is normal secret redaction, not an application

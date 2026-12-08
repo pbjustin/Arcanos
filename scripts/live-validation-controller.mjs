@@ -123,7 +123,7 @@ export function parseLiveValidationControllerArguments(argv) {
   const args = { command: argv[0] === 'cleanup' ? 'cleanup' : 'run', execute: false, allowPaidProvider: false, operatorBootstrap: false,
     profile: 'gaming-guide', limits: { ...LIVE_VALIDATION_HARD_LIMITS } };
   const fields = { '--target-file': 'targetFile', '--artifact-attestation-file': 'artifactFile', '--pr-number': 'prNumber',
-    '--commit-sha': 'commitSha', '--profile': 'profile', '--evidence-dir': 'evidenceDirectory',
+    '--commit-sha': 'commitSha', '--expected-base-sha': 'expectedBaseSha', '--profile': 'profile', '--evidence-dir': 'evidenceDirectory',
     '--windows-python': 'windowsPython' };
   const caps = { '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests',
     '--max-workflows': 'maxWorkflows', '--duration-ms': 'durationMs' };
@@ -146,7 +146,9 @@ export function parseLiveValidationControllerArguments(argv) {
   }
   requireController((args.prNumber !== undefined || args.commitSha !== undefined)
     && (args.prNumber === undefined || /^[1-9][0-9]*$/u.test(args.prNumber) && integer(Number(args.prNumber), 1))
-    && (args.commitSha === undefined || SHA.test(args.commitSha) && args.commitSha !== '0'.repeat(40)) && LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(args.profile)
+    && (args.commitSha === undefined || SHA.test(args.commitSha) && args.commitSha !== '0'.repeat(40))
+    && (args.expectedBaseSha === undefined || SHA.test(args.expectedBaseSha) && args.expectedBaseSha !== '0'.repeat(40))
+    && LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(args.profile)
     && path.isAbsolute(args.targetFile ?? '') && path.isAbsolute(args.evidenceDirectory ?? ''), 'LIVE_VALIDATION_ARGUMENT_INVALID');
   if (args.prNumber !== undefined) args.prNumber = Number(args.prNumber);
   const caseIds = liveValidationCoreCaseIds(args.profile);
@@ -346,7 +348,10 @@ export async function assertLiveValidationGitHubGate({ github, args, artifact, e
   const pr = await github.get(`${base}/pulls/${args.prNumber}`);
   requireController(pr.state === 'open' && pr.head?.sha === args.commitSha
     && pr.head?.repo?.full_name === 'pbjustin/Arcanos' && pr.base?.repo?.full_name === 'pbjustin/Arcanos'
-    && pr.base?.ref === 'main', 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
+    && pr.base?.ref === 'main' && SHA.test(pr.base?.sha ?? '') && pr.base.sha !== '0'.repeat(40),
+  'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
+  requireController(args.expectedBaseSha === undefined || pr.base.sha === args.expectedBaseSha,
+    'LIVE_VALIDATION_PR_BASE_MOVED');
   const actor = args.operatorBootstrap ? (await github.get('/user')).login : environment.GITHUB_ACTOR;
   requireController(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/u.test(actor ?? ''), 'LIVE_VALIDATION_MAINTAINER_REQUIRED');
   const permission = await github.get(`${base}/collaborators/${actor}/permission`);
@@ -996,12 +1001,12 @@ function transactionKey(token, state) {
     .update('\0' + state.runId + '\0' + state.targetHash).digest();
 }
 
-function saveBindingTransaction(file, token, state, bindings) {
+function saveBindingTransaction(file, token, state, bindings, { exclusive = false } = {}) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', transactionKey(token, state), iv);
   const ciphertext = Buffer.concat([cipher.update(JSON.stringify(bindings)), cipher.final()]);
   protectedWrite(file, { iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'),
-    ciphertext: ciphertext.toString('hex') }, { exclusive: true });
+    ciphertext: ciphertext.toString('hex') }, { exclusive });
 }
 
 function openBindingTransaction(raw, token, state) {
@@ -1020,6 +1025,14 @@ async function assertIdleValidationService(railway, target) {
   return observed.inventory;
 }
 
+async function writeValidationBindings(railway, target, bindings) {
+  try {
+    await railway.writeBindings(target, bindings);
+  } catch {
+    throw new LiveValidationControllerError('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN');
+  }
+}
+
 async function bindValidationRun(railway, target, testToken, journal) {
   const inventory = await assertIdleValidationService(railway, target);
   requireController(inventory.services[0].variableNames.includes('ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY'),
@@ -1034,9 +1047,10 @@ async function bindValidationRun(railway, target, testToken, journal) {
   const applied = { [BINDING_NAMES[0]]: canonicalLiveValidationJson(target), [BINDING_NAMES[1]]: testToken };
   await assertIdleValidationService(railway, target);
   requireController(canonicalHash(await railway.readBindings(target)) === canonicalHash(baseline), 'LIVE_VALIDATION_BINDING_DRIFT');
-  journal({ baseline, applied }); // Retain recovery intent before a mutation with an uncertain response.
-  await railway.writeBindings(target, applied);
+  journal({ baseline, applied, phase: 'apply-in-flight' }, { exclusive: true });
+  await writeValidationBindings(railway, target, applied);
   requireController(canonicalHash(await railway.readBindings(target)) === canonicalHash(applied), 'LIVE_VALIDATION_BINDING_READBACK_FAILED');
+  journal({ baseline, applied, phase: 'applied' });
   await assertIdleValidationService(railway, target);
 }
 
@@ -1050,14 +1064,21 @@ async function restoreValidationRun({ cleanup, railway, target, state, root, fil
       return { ...cleanup, bindings: 'RESTORED' };
     }
     if (cleanup.status !== 'PASS') return { ...cleanup, bindings: 'BLOCKED' };
-    const { baseline, applied } = openBindingTransaction(read(file, root), token, state);
+    const transaction = openBindingTransaction(read(file, root), token, state);
+    const { baseline, applied, phase } = transaction;
+    // A previous baseline read cannot rule out a delayed write. Older journals lack write acknowledgement.
+    requireController(phase === 'applied' || phase === 'restore-acknowledged', 'LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN');
     await assertIdleValidationService(railway, target);
+    const expectedHash = canonicalHash(baseline);
     const observedHash = canonicalHash(await railway.readBindings(target));
-    if (observedHash !== canonicalHash(baseline)) {
+    if (phase === 'applied' && observedHash !== expectedHash) {
       requireController(observedHash === canonicalHash(applied), 'LIVE_VALIDATION_BINDING_DRIFT');
-      await railway.writeBindings(target, baseline);
+      const recordPhase = phase => saveBindingTransaction(file, token, state, { ...transaction, phase });
+      recordPhase('restore-in-flight');
+      await writeValidationBindings(railway, target, baseline);
+      recordPhase('restore-acknowledged');
     }
-    requireController(canonicalHash(await railway.readBindings(target)) === canonicalHash(baseline), 'LIVE_VALIDATION_BINDING_READBACK_FAILED');
+    requireController(canonicalHash(await railway.readBindings(target)) === expectedHash, 'LIVE_VALIDATION_BINDING_READBACK_FAILED');
     await assertIdleValidationService(railway, target);
     protectedWrite(proof, { targetHash: state.targetHash, runId: state.runId });
     unlinkSync(file);
@@ -1240,8 +1261,8 @@ export async function runLiveValidationController(argv, dependencies = {}) {
     requireController(before.instances[0].activeDeployments?.length === 0, 'LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE');
     testToken = (dependencies.randomBytes ?? randomBytes)(32).toString('hex');
     if (args.restoreBindings) {
-      await bindValidationRun(railway, target, testToken, value =>
-        saveBindingTransaction(bindingFile, environment.RAILWAY_LIVE_VALIDATION_TOKEN, state, value));
+      await bindValidationRun(railway, target, testToken, (value, options) =>
+        saveBindingTransaction(bindingFile, environment.RAILWAY_LIVE_VALIDATION_TOKEN, state, value, options));
     } else await railway.bindTestToken(target, testToken);
     checkDeadline();
     runtime = createRuntime();
@@ -1374,10 +1395,11 @@ export async function runLiveValidationController(argv, dependencies = {}) {
       const current = await createGitHub().get('/repos/pbjustin/Arcanos/pulls/' + args.prNumber);
       requireController(current.state === 'open' && current.head?.sha === args.commitSha
         && current.head?.repo?.full_name === 'pbjustin/Arcanos' && current.base?.repo?.full_name === 'pbjustin/Arcanos'
-        && current.base?.ref === 'main' && current.base?.sha === githubGate.baseSha, 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
+        && current.base?.ref === 'main', 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
+      requireController(current.base.sha === githubGate.baseSha, 'LIVE_VALIDATION_PR_BASE_MOVED');
       summary.currentHead = 'CURRENT';
     } catch (error) {
-      summary.currentHead = error.code === 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED' ? 'MOVED' : 'UNVERIFIED';
+      summary.currentHead = ['LIVE_VALIDATION_PR_HEAD_GATE_FAILED', 'LIVE_VALIDATION_PR_BASE_MOVED'].includes(error.code) ? 'MOVED' : 'UNVERIFIED';
       if (summary.status === 'PASS') { summary.status = 'BLOCKED'; summary.code = safeCode(error); }
     }
   }

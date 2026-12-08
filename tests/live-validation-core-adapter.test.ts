@@ -10,6 +10,8 @@ import {
 import { readSessionContext, runWithSessionContext } from '../src/platform/runtime/sessionContext.js';
 import { ARCANOS_BEHAVIORAL_PROFILE_ID } from '../src/shared/gpt/arcanosBehavioralProfile.js';
 import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
+import { LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, projectLiveValidationCoreObservation } from '../scripts/live-validation-core-policy.mjs';
 
 const authorityModel = 'ft:gpt-4.1:synthetic:core-preview';
 const directInput = { prompt: 'How many days are there in a week?', answerMode: 'direct' } as const;
@@ -336,6 +338,32 @@ describe('isolated Core replacement Authority evidence', () => {
       clear: { ...clearAudit, escalated: false }
     } });
     expect(JSON.stringify(outcome)).not.toContain(rawAnswer);
+  });
+
+  it('admits the approved Core regression answer when the raw criterion checks are withheld', async () => {
+    const entry = profileSuite.profiles[1];
+    const clearAudit = { clarity: 4.5, leverage: 4, efficiency: 3.5, alignment: 4, resilience: 4, overall: 4 };
+    const withheldMarker = 'fixture-redaction-marker';
+    const rawAnswer = [namesAnswer, 'Verification notes', `Token: mock-${withheldMarker}`].join('\n');
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async ({ runOptions }) => {
+      runOptions?.observeCoreFixtureStage?.('raw-authority', rawAnswer);
+      return result({ activeModel: replacement, result: namesAnswer, clearAudit,
+        routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'] });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, {
+      authorityModel: replacement, replacementAuthority: true, deliverReplacementAnswer: true, recordRegressionCriteria: true
+    });
+    const outcome = await adapter.execute(entry.input, entry.expected);
+    expect(outcome).toMatchObject({ accepted: true });
+    const target = { profile: LIVE_VALIDATION_CORE_REGRESSION_PROFILE, limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS,
+      models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
+    const projected = projectLiveValidationCoreObservation(outcome.observation, entry, target);
+    expect(projected).toMatchObject({ rawCriteriaChecks: null, criteriaChecks: { aspenResult: true },
+      clear: { ...clearAudit, escalated: false } });
+    expect(JSON.stringify([outcome, projected])).not.toContain(withheldMarker);
+    expect(projectLiveValidationCoreObservation({ ...outcome.observation, clear: null }, entry, target)).toBeNull();
+    expect(projectLiveValidationCoreObservation({ ...outcome.observation, rawCriteriaChecks: { answer: rawAnswer } },
+      entry, target)).toBeNull();
   });
 
   it('retains the isolated daemon answer only under the explicit delivery option', async () => {

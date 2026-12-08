@@ -20,14 +20,54 @@ test('provider-free documentation changes select documentation gates and zero pa
   assert.deepEqual(plan.offlineGates.map(gate => gate.id), ['docs-consistency', 'docs-local-links']);
 });
 
+test('documentation-only scope excludes explicit paid selections and keeps the docs gates', () => {
+  const options = { changedFiles: ['README.md', 'packages/cli/README.md', 'docs/LIVE_VALIDATION.md'],
+    profiles: ['core-regression', 'gaming-guide'], domains: ['shared-backend'], platform: 'linux' };
+  for (const target of ['local', 'railway', 'both']) {
+    const plan = select({ ...options, target });
+    assert.equal(plan.documentationOnly, true);
+    assert.deepEqual(plan.executions, []);
+    assert.deepEqual(plan.offlineGates.map(gate => gate.id), ['docs-consistency', 'docs-local-links']);
+  }
+});
+
+test('documentation classification excludes executable files and operational Markdown outside docs', () => {
+  for (const changedFile of ['docs/audits/check.py', 'docs/example.mdx', 'integrations/core/skills/core/SKILL.md']) {
+    const plan = select({ changedFiles: ['README.md', changedFile], profiles: ['core-regression'] });
+    assert.equal(plan.documentationOnly, false, changedFile);
+    assert.ok(plan.executions.some(job => job.target === 'local' && job.status === 'PLANNED'), changedFile);
+  }
+});
+
 test('Gaming paths select reusable guide coverage for both requested targets', () => {
-  const plan = select({ changedFiles: ['src/services/gamingDocumentResolution.ts'] });
+  const plan = select({ changedFiles: ['src/services/gamingDocumentResolution.ts'], platform: 'linux' });
   assert.deepEqual(plan.domains, ['gaming']);
   assert.deepEqual(routes(plan), [
     ['gaming-guide', 'local', 'PLANNED', undefined],
     ['gaming-guide', 'railway', 'PLANNED', undefined]
   ]);
   assert.equal(plan.executions[0].limits.maxSpendMicroUsd, 2_000_000);
+});
+
+test('Gaming and cross-domain gates run both focused suites on the candidate checkout', () => {
+  for (const domains of [['gaming'], ['cross-domain']]) {
+    const plan = select({ domains });
+    assert.deepEqual(plan.offlineGates.find(gate => gate.id === 'gaming-regressions'), {
+      id: 'gaming-regressions', runner: 'node', cwd: 'candidate', prerequisites: ['shared-packages'],
+      args: ['scripts/run-jest.mjs', '--runInBand', '--runTestsByPath',
+        'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts', '--coverage=false']
+    });
+  }
+  assert.ok(select({ domains: ['core'] }).offlineGates.every(gate => gate.id !== 'gaming-regressions'));
+});
+
+test('native Windows reports Railway as unsupported while keeping the local paid lane', () => {
+  const plan = select({ profiles: ['core-regression'] });
+  assert.deepEqual(routes(plan), [
+    ['core-regression', 'local', 'PLANNED', undefined],
+    ['core-regression', 'railway', 'NOT_SUPPORTED', 'LIVE_VALIDATION_RAILWAY_POSIX_CONTROLLER_REQUIRED']
+  ]);
+  assert.equal(plan.executions[1].limits, undefined);
 });
 
 test('shared changes expand all domain regressions and keep the backend evaluator revision-bound', () => {
@@ -49,7 +89,8 @@ test('shared changes expand all domain regressions and keep the backend evaluato
 });
 
 test('explicit scope preserves cross-domain offline checks without adding paid profiles', () => {
-  const plan = select({ changedFiles: ['package-lock.json'], profiles: ['gaming-gta-iv-dual'], target: 'railway' });
+  const plan = select({ changedFiles: ['package-lock.json'], profiles: ['gaming-gta-iv-dual'],
+    target: 'railway', platform: 'linux' });
   assert.deepEqual(plan.domains, ['gaming', 'cross-domain']);
   assert.deepEqual(routes(plan), [
     ['gaming-gta-iv-dual', 'railway', 'PLANNED', undefined],
@@ -61,7 +102,7 @@ test('native Windows is required for native acceptance even when Railway hosts t
   const profiles = ['daemon-windows', 'daemon-windows-resilience'];
   assert.deepEqual(routes(select({ profiles })), [
     ['daemon-windows', 'local', 'PLANNED', undefined],
-    ['daemon-windows', 'railway', 'PLANNED', undefined],
+    ['daemon-windows', 'railway', 'NOT_SUPPORTED', 'LIVE_VALIDATION_RAILWAY_POSIX_CONTROLLER_REQUIRED'],
     ['daemon-windows-resilience', 'local', 'PLANNED', undefined],
     ['daemon-windows-resilience', 'railway', 'NOT_SUPPORTED', 'PROFILE_TARGET_UNSUPPORTED']
   ]);
@@ -69,9 +110,11 @@ test('native Windows is required for native acceptance even when Railway hosts t
     ['daemon-windows', 'local', 'NOT_SUPPORTED', 'NATIVE_WINDOWS_REQUIRED'],
     ['daemon-windows-resilience', 'local', 'NOT_SUPPORTED', 'NATIVE_WINDOWS_REQUIRED']
   ]);
-  assert.deepEqual(routes(select({ profiles, platform: 'linux', nativeWindows: true, target: 'local' })), [
+  assert.deepEqual(routes(select({ profiles, platform: 'linux', nativeWindows: true })), [
     ['daemon-windows', 'local', 'PLANNED', undefined],
-    ['daemon-windows-resilience', 'local', 'NOT_SUPPORTED', 'NATIVE_WINDOWS_REQUIRED']
+    ['daemon-windows', 'railway', 'PLANNED', undefined],
+    ['daemon-windows-resilience', 'local', 'NOT_SUPPORTED', 'NATIVE_WINDOWS_REQUIRED'],
+    ['daemon-windows-resilience', 'railway', 'NOT_SUPPORTED', 'PROFILE_TARGET_UNSUPPORTED']
   ]);
 });
 
@@ -80,9 +123,10 @@ test('historical Core grants remain explicit and do not follow the selection of 
   for (const profile of profiles) {
     const definition = UNIVERSAL_PROFILES[profile];
     assert.equal(routes(select({ profiles: [profile], target: 'railway' }))[0][3], 'HISTORICAL_PR_REQUIRED');
-    assert.equal(routes(select({ profiles: [profile], prNumber: definition.historicalPrNumber, target: 'railway' }))[0][2], 'PLANNED');
+    assert.equal(routes(select({ profiles: [profile], prNumber: definition.historicalPrNumber,
+      target: 'railway', platform: 'linux' }))[0][2], 'PLANNED');
   }
-  assert.deepEqual(routes(select({ domains: ['core'], target: 'railway' })), [
+  assert.deepEqual(routes(select({ domains: ['core'], target: 'railway', platform: 'linux' })), [
     ['core-regression', 'railway', 'PLANNED', undefined]
   ]);
 });

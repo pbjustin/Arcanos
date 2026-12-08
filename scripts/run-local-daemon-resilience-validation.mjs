@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getRequestRemainingMs, runWithRequestAbortTimeout } from '@arcanos/runtime';
 import { validationDirectoryHash, validationHash } from './live-validation-bootstrap.mjs';
+import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { projectLiveValidationCoreCase, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
@@ -72,25 +73,20 @@ function retainPrivateApprovedAnswer(storage, runId, answer, fingerprint) {
   }
 }
 
-async function readCredential() {
-  const buffer = Buffer.alloc(4_096);
-  let length = 0;
-  try {
-    for await (const chunk of process.stdin) {
-      try {
-        assert.ok(length + chunk.length <= buffer.length);
-        chunk.copy(buffer, length);
-        length += chunk.length;
-      } finally { chunk.fill(0); }
-    }
-    const key = buffer.toString('ascii', 0, length);
-    assert.match(key, /^sk-[A-Za-z0-9_-]{29,4093}$/u);
-    return key;
-  } finally { buffer.fill(0); }
+function nativeDirectory(directory, ...outside) {
+  const resolved = realpathSync(directory);
+  const stat = lstatSync(directory);
+  assert.ok(stat.isDirectory() && !stat.isSymbolicLink());
+  for (const parent of outside) {
+    const relative = path.relative(parent, resolved);
+    assert.ok(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative),
+      'Use a protected directory outside the checkout and disposable runtime state.');
+  }
+  return resolved;
 }
 
 export async function runLocalDaemonResilienceValidation(args, {
-  signal, credential, repositoryRoot = process.cwd(), beforeDispatch, runtimeIdentity
+  signal, credential, repositoryRoot = process.cwd(), beforeDispatch, runtimeIdentity, evidenceDirectory
 } = {}) {
   globalThis.fetch = async () => { throw Object.assign(new Error(), { code: 'UNEXPECTED_LOCAL_VALIDATION_EGRESS' }); };
   const [mode, python, scratch, expectedHead, expectedBuild, requestedPr] = args;
@@ -100,12 +96,9 @@ export async function runLocalDaemonResilienceValidation(args, {
   assert.ok((paid || mode === '--offline' || offlineRejected || offlineQualityFailure)
     && (args.length === (paid ? 5 : 3) || args.length === 6));
   assert.equal(process.platform, 'win32');
-  const root = repositoryRoot;
-  const storage = realpathSync(scratch);
-  assert.ok(lstatSync(scratch).isDirectory() && !lstatSync(scratch).isSymbolicLink());
-  const relative = path.relative(root, storage);
-  assert.ok(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative),
-    'Use a private evidence directory outside the checkout.');
+  const root = realpathSync(repositoryRoot);
+  const runtimeDirectory = nativeDirectory(scratch, root);
+  const storage = evidenceDirectory === undefined ? runtimeDirectory : nativeDirectory(evidenceDirectory, root, runtimeDirectory);
   const git = args => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args],
     { cwd: root, encoding: 'utf8', timeout: 10_000 }).trim();
   const sourceCommit = git(['rev-parse', 'HEAD']);
@@ -117,7 +110,7 @@ export async function runLocalDaemonResilienceValidation(args, {
     assert.equal(compiledSha256, expectedBuild);
     assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '');
   }
-  process.env.ARC_LOG_PATH = path.join(storage, 'logs');
+  process.env.ARC_LOG_PATH = path.join(runtimeDirectory, 'logs');
   const driver = resolveLiveValidationDaemonDriver({ root, python });
   const suite = readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE);
   const target = { profile: LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
@@ -127,7 +120,9 @@ export async function runLocalDaemonResilienceValidation(args, {
   assert.equal(identity.sourceCommit, sourceCommit);
   const runId = randomUUID();
   const testToken = randomBytes(32).toString('hex');
-  const apiKey = paid ? credential ?? await readCredential() : 'sk-local-fixture-' + randomBytes(24).toString('hex');
+  const stdinKey = paid && credential === undefined ? await readLiveValidationCredential({ signal }) : undefined;
+  const apiKey = paid ? credential ?? stdinKey.toString('ascii') : 'sk-local-fixture-' + randomBytes(24).toString('hex');
+  stdinKey?.fill(0);
   signal?.throwIfAborted();
   const paragraphs = [
     'Aperture describes the relative size of the opening in a lens. A wider aperture admits more light and produces a shallower depth of field. The f-number represents the focal length divided by the diameter of that opening, so a smaller f-number means a wider aperture. This inverse relationship makes f/2 brighter than f/4 at the same shutter speed. At the same distance and focal length, stopping down can help keep both a landmark and nearby plants in acceptable focus.',
@@ -188,7 +183,8 @@ export async function runLocalDaemonResilienceValidation(args, {
       } };
     }
   });
-  async function invoke(method, url, body, signal) {
+  async function invoke(method, url, body, requestSignal) {
+    requestSignal?.throwIfAborted();
     const request = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
     Object.assign(request, { method, url, headers: { authorization: 'Bearer ' + testToken,
       'content-type': 'application/json', 'x-arcanos-source-commit': sourceCommit,
@@ -197,10 +193,13 @@ export async function runLocalDaemonResilienceValidation(args, {
     let status, value;
     response.writeHead = code => { status = code; };
     response.end = json => { value = JSON.parse(json); response.writableEnded = true; };
-    const disconnect = () => response.emit('close');
-    signal?.addEventListener('abort', disconnect, { once: true });
+    const disconnect = () => {
+      app.close();
+      response.emit('close');
+    };
+    requestSignal?.addEventListener('abort', disconnect, { once: true });
     try { await app.handler(request, response); }
-    finally { signal?.removeEventListener('abort', disconnect); }
+    finally { requestSignal?.removeEventListener('abort', disconnect); }
     return { status, value };
   }
   let relay;
@@ -225,9 +224,11 @@ export async function runLocalDaemonResilienceValidation(args, {
         JSON.stringify({ sourceCommit, compiledSha256, runId }), { flag: 'wx', mode: 0o600 });
       claimed = true;
     }
-    relay = await startLiveValidationDaemonRelay({ profiles: suite.profiles, executeCase: async (entry, signal) => {
-      if (paid) await beforeDispatch?.(signal);
-      const result = await invoke('POST', '/acceptance', { runId, caseId: entry.id, input: entry.input }, signal);
+    relay = await startLiveValidationDaemonRelay({ profiles: suite.profiles, executeCase: async (entry, caseSignal) => {
+      const dispatchSignal = signal ? AbortSignal.any([signal, caseSignal]) : caseSignal;
+      await beforeDispatch?.(dispatchSignal);
+      dispatchSignal.throwIfAborted();
+      const result = await invoke('POST', '/acceptance', { runId, caseId: entry.id, input: entry.input }, dispatchSignal);
       const rawUsage = await readUsage();
       usage = sanitizeLiveValidationUsage(rawUsage, { plan, target });
       const observed = rawUsage.stages[0];
@@ -283,7 +284,7 @@ export async function runLocalDaemonResilienceValidation(args, {
       code = upstream?.failureCode ?? 'LOCAL_DAEMON_QUALITY_EVIDENCE_FAILED';
     }
   } catch (error) {
-    code = safeCode(error);
+    code = signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : safeCode(error);
   } finally {
     if (relay) {
       await relay.close();

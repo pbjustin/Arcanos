@@ -272,7 +272,7 @@ export function projectLiveValidationCoreObservation(value, entry, target) {
   const rawCriteriaChecks = regression && value.rawCriteriaChecks !== null ? projectChecks(value.rawCriteriaChecks, names) : null;
   if (regression && (value.rawCriteriaChecks !== null && !rawCriteriaChecks
     || value.clear !== null && (entry.input.answerMode !== 'explained' || !validDiagnosticClear(value.clear, true))
-    || criteriaChecks && (!rawCriteriaChecks || entry.input.answerMode === 'explained' && value.clear === null))) return null;
+    || criteriaChecks && entry.input.answerMode === 'explained' && value.clear === null)) return null;
   const checks = projectChecks(value.checks, [...executionKeys, criteria])
     ?? (criteriaChecks === null && projectChecks(value.checks, executionKeys));
   if (!checks || checks.authorityModel !== matchesLiveValidationCoreProviderModel(authority, value.model, target.profile)
