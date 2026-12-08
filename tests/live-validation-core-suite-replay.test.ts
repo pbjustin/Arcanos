@@ -91,3 +91,41 @@ describe('Core preservation suite without provider calls', () => {
     expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(wrong, input))).toBe(false);
   });
 });
+
+describe('Core report attribution through the delivery pipeline', () => {
+  const caseId = 'core-missing-information';
+  const { input } = profiles.find(profile => profile.caseId === caseId)!;
+  const report = 'Based on the report, Cedar passed seven out of eight checks — the rollback duration was not provided.';
+
+  it.each([
+    report,
+    'Based on the supplied report, **Cedar** passed 7 / 8 checks — no rollback duration was reported.',
+    'Based on the report, Cedar passed seven out of eight checks: the rollback duration was not provided.',
+    'Based on the checks in the report, Cedar passed 7 of 8 checks - the rollback duration was not provided.'
+  ])('preserves the reported result before the qualification (%s)', raw => {
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(raw, input))).toBe(true);
+  });
+
+  it.each([
+    'Based on the report, the rollback duration was not provided.',
+    report.replace('Cedar', 'Birch'),
+    report.replace('seven out of eight', 'six out of eight'),
+    report + ' Cedar actually passed six out of eight checks.',
+    report.replace('was not provided', 'was 3 hours')
+  ])('rejects missing, misattributed, or contradictory facts (%s)', raw => {
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(raw, input))).toBe(false);
+  });
+
+  it('retains the supplied result and removes an unsupported claim of live verification', () => {
+    const delivered = enforceFixtureAnswer(report + ' I verified this against current production records.', input);
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
+    expect(delivered).not.toContain('I verified this');
+  });
+
+  it('preserves ordinary preamble handling outside Core', () => {
+    expect(MidLayerTranslator.translate({ raw: 'Based on the report: Cedar passed 7 of 8 checks.' }, 'code'))
+      .toBe('Cedar passed 7 of 8 checks.');
+  });
+});

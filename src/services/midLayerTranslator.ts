@@ -92,8 +92,8 @@ const HUMAN_CONTENT_MARKERS = [
 const PREAMBLE_PATTERNS: RegExp[] = [
   /^understood\.?\s*/i,
   /^here is (?:your|the|my)\b.*?(?::|—|-)\s*/i,
-  /^based on\b.*?(?::|—|-)\s*/i,
 ];
+const BASED_ON_PREAMBLE = /^based on\b.*?(?::|—|-)\s*/i;
 
 // Intent detection keywords
 const INTENT_KEYWORDS: Record<Intent, RegExp[]> = {
@@ -127,7 +127,7 @@ export class MidLayerTranslator {
   static translate(output: SystemOutput, intent?: Intent, { preserveCoreResponse = false } = {}): string {
     const resolvedIntent = intent ?? this.detectIntent(output.raw);
     let text = this.stripSystemContent(output.raw, preserveCoreResponse);
-    text = this.stripPreamble(text);
+    text = this.stripPreamble(text, preserveCoreResponse);
 
     // Step 5: If stripping removed everything, the output was pure system junk.
     // Return a natural fallback rather than an empty string.
@@ -275,11 +275,13 @@ export class MidLayerTranslator {
   /**
    * Remove AI preamble phrases like "Understood. Here is your..."
    */
-  private static stripPreamble(text: string): string {
+  private static stripPreamble(text: string, preserveCoreResponse: boolean): string {
     let result = text;
     for (const pattern of PREAMBLE_PATTERNS) {
       result = result.replace(pattern, '');
     }
+    // In Core this lead attributes supplied evidence. A later delimiter can follow the fact itself.
+    if (!preserveCoreResponse) result = result.replace(BASED_ON_PREAMBLE, '');
     return result.trim();
   }
 
