@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import yaml from 'js-yaml';
 import { parseLiveValidationControllerArguments } from './live-validation-controller.mjs';
 import { UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
+import { parseUniversalLiveArguments } from './validate-live.mjs';
 
 const workflow = yaml.load(readFileSync(new URL('../.github/workflows/live-pr-acceptance.yml', import.meta.url), 'utf8'));
 const SHA = 'a'.repeat(40);
@@ -357,7 +358,7 @@ test('malformed protected targets cannot create operator files or inject workflo
   }
 });
 
-test('validated tightened target limits reach preflight, paid execution and cleanup without defaulting', () => {
+test('validated tightened target limits reach protected artifact preflight and scoped cleanup', () => {
   const target = targetFixture();
   target.limits = { maxSpendMicroUsd: 1_000_000, maxRequests: 31, maxWorkflows: 1, durationMs: 300_000 };
   const directory = mkdtempSync(path.join(tmpdir(), 'live-workflow-tightened-limits-'));
@@ -375,8 +376,8 @@ test('validated tightened target limits reach preflight, paid execution and clea
     // Capture the actual shell arguments without invoking a controller or provider.
     writeFileSync(path.join(bin, 'node'), '#!' + process.execPath + '\n'
       + "require('node:fs').writeFileSync(process.env.ARGS_FILE, JSON.stringify(process.argv.slice(2)));\n", { mode: 0o700 });
+    mkdirSync(path.join(directory, 'live-validation-evidence', 'railway-gaming-guide'), { recursive: true });
     for (const name of ['Validate protected controller inputs offline',
-      'Execute bounded live acceptance through trusted controller',
       'Close the paid run and verify cleanup while retaining facility']) {
       const step = named(live, name);
       rmSync(argsFile, { force: true });
@@ -395,8 +396,84 @@ test('validated tightened target limits reach preflight, paid execution and clea
       const parsed = parseLiveValidationControllerArguments(args.slice(1));
       assert.deepEqual(parsed.limits, target.limits, name);
       assert.equal(parsed.command, name.startsWith('Close') ? 'cleanup' : 'run');
-      assert.equal(parsed.execute, name.startsWith('Execute'));
+      assert.equal(parsed.execute, false);
     }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('hosted plan and execution route through the unified interface and reject a changed spend envelope', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'live-workflow-universal-plan-'));
+  const bin = path.join(directory, 'bin');
+  const planner = named(live, 'Prepare protected universal validation plan');
+  const execute = named(live, 'Execute bounded live acceptance through trusted controller');
+  const argsFile = path.join(directory, 'args.json');
+  const output = path.join(directory, 'output');
+  const planSha256 = '9'.repeat(64);
+  const envelope = { maxSpendMicroUsd: 1_000_000, maxRequests: 31, maxWorkflows: 2, durationMs: 300_000 };
+  const planResult = { code: 'LIVE_VALIDATION_PLAN_READY', commitSha: SHA, planSha256, envelope };
+  const guard = path.join(directory, 'offline-guard.jsonl');
+  const fakeCommand = path.join(directory, 'capture-command.mjs');
+  const env = { ...baseEnvironment(), PATH: bin + path.delimiter + process.env.PATH, RUNNER_TEMP: directory,
+    NODE_OPTIONS: `--import=${new URL('./test-fixtures/offline-process-guard.mjs', import.meta.url).href}`,
+    OFFLINE_PROCESS_FIXTURE: 'deny', MOCK_COMMAND_LOG: guard,
+    LIVE_VALIDATION_MAX_SPEND_MICRO_USD: String(envelope.maxSpendMicroUsd),
+    LIVE_VALIDATION_MAX_PROVIDER_REQUESTS: String(envelope.maxRequests),
+    LIVE_VALIDATION_MAX_WORKFLOWS: String(envelope.maxWorkflows), LIVE_VALIDATION_DURATION_MS: String(envelope.durationMs),
+    AUTHORIZED_SPEND_MICRO_USD: String(envelope.maxSpendMicroUsd), PAID_AUTHORIZED: 'true',
+    WORKFLOW_TEST_REAL_NODE: process.execPath, WORKFLOW_TEST_FAKE_COMMAND: fakeCommand, TARGET_FILE: path.join(directory, 'target.json'),
+    ARTIFACT_FILE: path.join(directory, 'artifact.json'), ARGS_FILE: argsFile, GITHUB_OUTPUT: output };
+  const run = (step, changes = {}) => spawnSync('bash', ['-c', step.run], { encoding: 'utf8', timeout: 5_000,
+    env: { ...env, ...changes } });
+  try {
+    mkdirSync(bin);
+    // Use reviewed shell invocations and execute the plan-output check, with no network or real dispatch.
+    writeFileSync(path.join(bin, 'node'), '#!/bin/sh\n'
+      + 'if [ "$1" = "--input-type=module" ]; then exec "$WORKFLOW_TEST_REAL_NODE" "$@"; fi\n'
+      + 'exec "$WORKFLOW_TEST_REAL_NODE" "$WORKFLOW_TEST_FAKE_COMMAND" "$@"\n', { mode: 0o700 });
+    writeFileSync(fakeCommand, "import { writeFileSync } from 'node:fs';\n"
+      + "const options = process.argv.slice(2);\n"
+      + "writeFileSync(process.env.ARGS_FILE, JSON.stringify(options));\n"
+      + "if (options.includes('--plan-only')) process.stdout.write(process.env.PLAN_RESPONSE);\n");
+    const planned = run(planner, { PLAN_RESPONSE: JSON.stringify(planResult) });
+    assert.equal(planned.status, 0, planned.stderr);
+    assert.deepEqual(readEnvironment(output), { plan_sha: planSha256 });
+    const parseCaptured = () => {
+      const args = JSON.parse(readFileSync(argsFile, 'utf8'));
+      assert.equal(args[0], 'scripts/validate-live.mjs');
+      return parseUniversalLiveArguments(args.slice(1));
+    };
+    const parsedPlan = parseCaptured();
+    assert.equal(parsedPlan.planOnly, true);
+    assert.equal(parsedPlan.authorization, undefined);
+    assert.equal(parsedPlan.hostedArtifact, env.ARTIFACT_FILE);
+    assert.equal(parsedPlan.targetFile, env.TARGET_FILE);
+    assert.deepEqual(parsedPlan.profiles, ['gaming-guide']);
+    assert.equal(parsedPlan.candidateDirectory, undefined);
+    const execution = run(execute, { AUTHORIZED_PLAN: planSha256 });
+    assert.equal(execution.status, 0, execution.stderr);
+    const paid = parseCaptured();
+    assert.equal(paid.authorization, planSha256);
+    assert.equal(paid.maxSpendMicroUsd, envelope.maxSpendMicroUsd);
+    assert.equal(paid.maxRequests, envelope.maxRequests);
+    assert.equal(paid.hostedArtifact, env.ARTIFACT_FILE);
+    assert.equal(paid.targetFile, env.TARGET_FILE);
+    assert.equal(paid.target, 'railway');
+    assert.equal(paid.commitSha, SHA);
+
+    for (const response of [{ ...planResult, commitSha: 'f'.repeat(40) },
+      { ...planResult, planSha256: 'untrusted\\nmarker' },
+      { ...planResult, envelope: { ...envelope, maxRequests: envelope.maxRequests + 1 } }]) {
+      rmSync(output);
+      const blocked = run(planner, { PLAN_RESPONSE: JSON.stringify(response) });
+      assert.equal(blocked.status, 1);
+      assert.match(blocked.stderr, /LIVE_VALIDATION_HOSTED_PLAN_MISMATCH/u);
+      assert.equal(existsSync(output), false);
+      writeFileSync(output, '');
+    }
+    rmSync(output);
+    const unauthorized = run(planner, { PLAN_RESPONSE: JSON.stringify(planResult), PAID_AUTHORIZED: 'false' });
+    assert.equal(unauthorized.status, 1);
+    assert.equal(existsSync(output), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -535,22 +612,29 @@ test('artifact drift, unexpected files, symlinks, reruns and malformed transport
   }
 });
 
-test('paid command follows artifact/offline gates, applies validated target caps and always performs scoped cleanup', () => {
+test('hosted paid command and cleanup follow protected artifact and authorization gates', () => {
   const preflight = named(live, 'Validate protected controller inputs offline');
+  const planner = named(live, 'Prepare protected universal validation plan');
   const execute = named(live, 'Execute bounded live acceptance through trusted controller');
   const cleanup = named(live, 'Close the paid run and verify cleanup while retaining facility');
   assert.ok(live.steps.indexOf(binding) < live.steps.indexOf(preflight));
-  assert.ok(live.steps.indexOf(preflight) < live.steps.indexOf(execute));
-  assert.doesNotMatch(preflight.run, /--execute|--allow-paid-provider/u);
-  assert.equal(preflight.env.GITHUB_TOKEN, undefined);
-  assert.equal(preflight.env.RAILWAY_LIVE_VALIDATION_TOKEN, undefined);
-  assert.equal(execute.env.RAILWAY_LIVE_VALIDATION_TOKEN, '${{ secrets.RAILWAY_LIVE_VALIDATION_TOKEN }}');
-  assert.match(execute.run, /--execute --allow-paid-provider/u);
-  for (const step of [preflight, execute]) {
-    assert.equal(step.env.LIVE_VALIDATION_ARTIFACT_DIRECTORY, '${{ runner.temp }}/live-validation-candidate');
-    assert.match(step.run, /--artifact-attestation-file "\$\{ARTIFACT_FILE\}"/u);
+  assert.ok(live.steps.indexOf(preflight) < live.steps.indexOf(planner));
+  assert.ok(live.steps.indexOf(planner) < live.steps.indexOf(execute));
+  for (const step of [preflight, planner]) {
+    assert.doesNotMatch(step.run, /--execute|--allow-paid-provider|--authorize-plan/u);
+    assert.equal(step.env.GITHUB_TOKEN, undefined);
+    assert.equal(step.env.RAILWAY_LIVE_VALIDATION_TOKEN, undefined);
   }
-  for (const step of [preflight, execute, cleanup]) {
+  assert.equal(execute.env.RAILWAY_LIVE_VALIDATION_TOKEN, '${{ secrets.RAILWAY_LIVE_VALIDATION_TOKEN }}');
+  assert.equal(execute.env.AUTHORIZED_PLAN, '${{ steps.plan.outputs.plan_sha }}');
+  assert.match(preflight.run, /--artifact-attestation-file "\$\{ARTIFACT_FILE\}"/u);
+  for (const step of [planner, execute]) {
+    assert.equal(step.env.LIVE_VALIDATION_ARTIFACT_DIRECTORY, '${{ runner.temp }}/live-validation-candidate');
+    assert.match(step.run, /node scripts\/validate-live\.mjs/u);
+    assert.match(step.run, /--hosted-artifact "\$\{ARTIFACT_FILE\}"/u);
+    assert.doesNotMatch(step.run, /--candidate-dir|--offline-only/u);
+  }
+  for (const step of [preflight, cleanup]) {
     assert.match(step.run, /--max-spend-micro-usd "\$\{LIVE_VALIDATION_MAX_SPEND_MICRO_USD\}"/u);
     assert.match(step.run, /--max-provider-requests "\$\{LIVE_VALIDATION_MAX_PROVIDER_REQUESTS\}"/u);
     assert.match(step.run, /--max-workflows "\$\{LIVE_VALIDATION_MAX_WORKFLOWS\}"/u);
@@ -561,16 +645,17 @@ test('paid command follows artifact/offline gates, applies validated target caps
   assert.match(offlineGate.run, /node scripts\/validate-live\.mjs/u);
   assert.match(offlineGate.run, /--domain /u);
   assert.match(offlineGate.run, /--profile /u);
-  assert.match(execute.run, /--restore-bindings/u);
   assert.match(cleanup.run, /--restore-bindings/u);
-  assert.equal(cleanup.if, "always() && steps.bootstrap.outcome == 'success'");
+  assert.equal(cleanup.if, "always() && steps.bootstrap.outcome == 'success' && steps.execute.outcome != 'skipped'");
   assert.equal(cleanup['timeout-minutes'], 5);
   assert.match(cleanup.run, /live-validation-controller\.mjs cleanup/u);
   assert.doesNotMatch(cleanup.run, /environmentDelete|serviceDelete|railway.*production/u);
   const evidence = named(live, 'Retain sanitized acceptance and cleanup evidence');
   assert.deepEqual(evidence.with.path.trim().split('\n'), [
-    '${{ runner.temp }}/live-validation-evidence/acceptance-summary.json',
-    '${{ runner.temp }}/live-validation-evidence/cleanup-summary.json',
+    '${{ runner.temp }}/live-validation-evidence/universal-live-validation.json',
+    '${{ runner.temp }}/live-validation-evidence/universal-live-validation.md',
+    '${{ runner.temp }}/live-validation-evidence/railway-${{ env.ACCEPTANCE_PROFILE }}/acceptance-summary.json',
+    '${{ runner.temp }}/live-validation-evidence/railway-${{ env.ACCEPTANCE_PROFILE }}/cleanup-summary.json',
   ]);
   assert.equal(evidence.with['retention-days'], 14);
   assert.equal(named(live, 'Remove temporary operator credentials').if, "always() && steps.bootstrap.outcome == 'success'");

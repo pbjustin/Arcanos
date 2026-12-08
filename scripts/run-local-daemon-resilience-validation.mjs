@@ -90,7 +90,7 @@ async function readCredential() {
 }
 
 export async function runLocalDaemonResilienceValidation(args, {
-  signal, credential, repositoryRoot = process.cwd(), beforeDispatch
+  signal, credential, repositoryRoot = process.cwd(), beforeDispatch, runtimeIdentity
 } = {}) {
   globalThis.fetch = async () => { throw Object.assign(new Error(), { code: 'UNEXPECTED_LOCAL_VALIDATION_EGRESS' }); };
   const [mode, python, scratch, expectedHead, expectedBuild, requestedPr] = args;
@@ -122,7 +122,9 @@ export async function runLocalDaemonResilienceValidation(args, {
   const suite = readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE);
   const target = { profile: LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
     models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS };
-  const identity = { role: 'runtime', sourceCommit, deploymentId: randomUUID() };
+  const identity = runtimeIdentity ?? { role: 'runtime', sourceCommit, deploymentId: randomUUID() };
+  assert.equal(identity.role, 'runtime');
+  assert.equal(identity.sourceCommit, sourceCommit);
   const runId = randomUUID();
   const testToken = randomBytes(32).toString('hex');
   const apiKey = paid ? credential ?? await readCredential() : 'sk-local-fixture-' + randomBytes(24).toString('hex');
@@ -318,7 +320,7 @@ export async function runLocalDaemonResilienceValidation(args, {
   };
   if (outcomes) outcomes.listenerCleanup = fixtureListenerClosed ? 'PASS' : 'FAIL';
   const result = { status, code, scope: paid ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE', prNumber,
-    sourceCommit, compiledSha256, runId, elapsedMs: Math.round(performance.now() - start),
+    sourceCommit, compiledSha256, runtimeIdentity: identity, runId, elapsedMs: Math.round(performance.now() - start),
     generationRequests: paid ? calls : 0, syntheticRequests: paid ? 0 : calls,
     retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure,
     approvedAnswerFingerprint: fingerprint(approvedAnswerFingerprint),

@@ -145,6 +145,11 @@ the independent protected job uses the default-branch controller and
 opaque candidate artifacts. The revised dispatch contract takes effect only
 when this workflow is present on the default branch.
 
+If hosted cleanup remains blocked after its final scoped retry, the operator
+must recover from the independently safeguarded baseline bindings. The
+hosted evidence artifact contains the sanitized cleanup status and excludes
+the private recovery journal.
+
 ## Profile and target coverage
 
 | Domain | Reviewed coverage | Local paid | Railway paid |
@@ -202,8 +207,9 @@ environment; project-wide changes are outside this facility's authority.
 
 ## Provisioning and one-time secret binding
 
-Create an empty `live-validation` environment in the existing project, then one
-service named **ARCANOS V2 Validation**. Review the actual environment inventory:
+The existing facility was provisioned as a `live-validation` environment with
+one service named **ARCANOS V2 Validation**. Use the following inventory
+requirements when checking its configuration.
 no production service, Postgres, Redis, data volume, shared credentials, background
 worker or application traffic may be attached. Bind a normal Railway HTTPS domain
 for the authenticated validation endpoints, using a generated `*.up.railway.app`

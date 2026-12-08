@@ -148,3 +148,27 @@ test('arithmetic rejects malformed or overflowing limits and documentation has n
   assert.equal(report.envelope.maxSpendMicroUsd, 0);
   assert.deepEqual(report.executions, []);
 });
+
+test('protected hosted routing consumes controller provenance without executing candidate code', async t => {
+  const f = fixture(t);
+  const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-hosted-universal-fixture-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const hosted = ['--pr', '9910', '--commit-sha', head, '--target', 'railway', '--profile', 'gaming-guide',
+    '--hosted-artifact', path.join(directory, 'binding.json'), '--target-file', path.join(directory, 'target.json')];
+  f.dependencies.readOperatorFile = file => file.endsWith('target.json') ? JSON.stringify(target) : JSON.stringify({ exact: head });
+  await assert.rejects(runUniversalLiveValidation(hosted, f.dependencies), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
+  Object.assign(f.dependencies.environment, { GITHUB_ACTIONS: 'true', WORKFLOW_RUN_ATTEMPT: '1', CONTROLLER_REVISION: base });
+  f.dependencies.runProcess = () => assert.fail('protected job must not execute candidate code');
+  const lowerRunner = f.dependencies.runRailway;
+  f.dependencies.runRailway = async argv => {
+    assert.equal(argv.includes('--operator-bootstrap'), false);
+    const result = await lowerRunner(argv);
+    return argv.includes('--execute') ? { ...result, hostedOfflineGate: { status: 'PASS', workflowRunId: '42', offlineJobId: 17 } } : result;
+  };
+  const { report: plan } = await runUniversalLiveValidation([...hosted, '--plan-only'], f.dependencies);
+  const { report } = await runUniversalLiveValidation([...hosted, '--authorize-plan', plan.planSha256,
+    '--max-spend-micro-usd', '2000000', '--max-provider-requests', '32'], f.dependencies);
+  assert.deepEqual(f.seen, ['railway-preflight', 'claim', 'railway']);
+  assert.deepEqual(report.offline, [{ id: 'github-exact-candidate-offline', status: 'PASS', workflowRunId: '42', offlineJobId: 17 }]);
+  assert.equal(report.executions[0].receipt.cleanup.bindings, 'RESTORED');
+});

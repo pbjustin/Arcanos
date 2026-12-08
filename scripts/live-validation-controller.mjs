@@ -1368,6 +1368,8 @@ export async function runLiveValidationController(argv, dependencies = {}) {
   if (cleanup.status !== 'PASS' && summary.status === 'PASS') { summary.status = 'BLOCKED'; summary.code = 'LIVE_VALIDATION_CLEANUP_BLOCKED'; }
   if (args.restoreBindings) {
     summary.scope = 'RAILWAY_LIVE_OPENAI';
+    if (githubGate.artifactAuthority === 'github_actions') summary.hostedOfflineGate = { status: 'PASS',
+      workflowRunId: githubGate.workflowRunId, offlineJobId: githubGate.offlineJobId };
     try {
       const current = await createGitHub().get('/repos/pbjustin/Arcanos/pulls/' + args.prNumber);
       requireController(current.state === 'open' && current.head?.sha === args.commitSha

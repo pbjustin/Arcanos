@@ -247,7 +247,9 @@ function assertCandidateHasNoLocalSettings(candidate) {
 
 function readLocalArtifact(candidate, commitSha) {
   const build = readProductionBuildIdentity({ rootPath: candidate, env: { RAILWAY_GIT_COMMIT_SHA: commitSha } });
-  requireUniversal(build.gitSha === commitSha && build.status === 'verified_checkout'
+  // Filtered files can leave the production Git proof unset. The validation
+  // manifest independently verifies the exact checkout and Git tree.
+  requireUniversal(build.status !== 'mismatch' && build.buildConfiguredGitSha === commitSha
     && build.artifactStatus === 'matches_build_receipt', 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
   return { ...createValidationBuildManifest(candidate, commitSha, 'runtime'), workspaceArtifactSha256: build.artifactDigest };
 }
@@ -346,7 +348,7 @@ function publishReport(report, directory) {
           const checks = value => Object.values(value).filter(Boolean).length + '/' + Object.keys(value).length;
           return `  - ${item.caseId} **${item.status}**${outcome ? ', ' + outcome : ''}`
             + (raw ? ', raw criteria ' + checks(raw) : '') + (criteria ? ', approved criteria ' + checks(criteria) : '')
-            + (item.observation?.clearScore != null ? ', CLEAR ' + item.observation.clearScore : '') + '.';
+            + (item.observation?.clear?.overall != null ? ', CLEAR ' + item.observation.clear.overall : '') + '.';
         }),
         ...(receipt?.cleanup ? [`  - Cleanup **${receipt.cleanup.status}**${receipt.cleanup.bindings ? ', bindings ' + receipt.cleanup.bindings : ''}.`] : []),
       ];
@@ -361,6 +363,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const args = parseUniversalLiveArguments(argv);
   const root = dependencies.repositoryRoot ?? ROOT;
   const environment = dependencies.environment ?? process.env;
+  const hosted = Boolean(args.hostedArtifact);
+  requireUniversal(!hosted || environment.GITHUB_ACTIONS === 'true' && environment.WORKFLOW_RUN_ATTEMPT === '1'
+    && args.target === 'railway' && !!args.commitSha && args.profiles.length === 1 && !args.candidateDirectory
+    && !args.offlineOnly, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
   const readFile = dependencies.readOperatorFile ?? readTrustedOperatorFile;
   const github = dependencies.github ?? (environment.GITHUB_TOKEN
     ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
@@ -372,6 +378,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   };
   let candidate = args.candidateDirectory;
   const gitState = dependencies.readGitState ?? readTrustedRunnerGitState;
+  let controllerRevision = null;
+  try { controllerRevision = gitState(root).head; } catch { /* A dirty controller can only plan provider-free. */ }
   if (candidate) {
     requireUniversal(gitState(candidate).head === pr.commitSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
     assertCandidateHasNoLocalSettings(candidate);
@@ -403,13 +411,15 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       return readFileSync(file, 'utf8');
     } : readTrustedOperatorFile);
   const baseTarget = args.targetFile ? validateLiveValidationTarget(JSON.parse(readConfiguration(args.targetFile, root))) : undefined;
-  const offlineRequested = args.offlineOnly || !!args.authorization;
+  const offlineRequested = args.offlineOnly || !!args.authorization && !hosted;
   const createManifest = dependencies.createManifest ?? readLocalArtifact;
   const railwayRunner = dependencies.runRailway ?? runLiveValidationController;
-  const offline = offlineRequested
+  const offline = hosted ? [{ id: 'github-exact-candidate-offline', status: 'NOT_RUN', code: 'LIVE_VALIDATION_AWAITING_HOSTED_PROVENANCE' }]
+    : offlineRequested
     ? await runOfflineGates({ gates: selection.offlineGates, candidate, root, commitSha: pr.commitSha, environment,
       windowsPython: args.windowsPython, signal: dependencies.signal, run: dependencies.runProcess })
-    : selection.offlineGates.map(gate => ({ id: gate.id, status: 'NOT_RUN', code: 'LIVE_VALIDATION_PLAN_ONLY' }));
+    : selection.offlineGates.map(gate => ({ id: gate.id, status: 'NOT_RUN', code: 'LIVE_VALIDATION_PLAN_ONLY',
+      requirements: gate.prerequisites }));
   offline.unshift(...preparation);
   const verifiesLocal = candidate && selection.executions.some(job => job.status === 'PLANNED' && job.target === 'local');
   let localArtifact;
@@ -418,21 +428,24 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     try { localArtifact = createManifest(candidate, pr.commitSha); }
     catch (error) { artifactCode = errorCode(error); }
   }
-  const planned = selection.executions.map(job => {
-    if (job.status !== 'PLANNED') return job;
+  const planned = selection.executions.map(selected => {
+    if (selected.status !== 'PLANNED') return selected;
+    const job = hosted && baseTarget ? { ...selected, limits: baseTarget.limits } : selected;
     const target = executionTarget(baseTarget, job);
     const profileHash = validationHash(readLiveValidationProfiles(root, job.profile));
     const artifactFile = job.target === 'railway' ? args.hostedArtifact ?? (args.operatorArtifactsDirectory
       ? path.join(args.operatorArtifactsDirectory, job.profile + '.json') : undefined) : undefined;
     const artifactSha256 = artifactFile ? bytesHash(readFile(artifactFile, root))
       : job.target === 'local' && localArtifact ? validationHash(localArtifact) : null;
-    return { ...job, profileHash, artifactSha256,
+    return { ...job, requirements: [...job.requirements, ...(job.target === 'railway'
+      ? ['posix-controller', 'sealed-validation-provider-key', hosted ? 'protected-workflow-artifact' : 'operator-bootstrap-attestation']
+      : ['clean-candidate-build', 'dedicated-key-stdin'])], profileHash, artifactSha256,
       targetHash: target ? (job.target === 'local' ? validationHash(target) : liveValidationTargetSha256(target)) : null,
       modelIds: target ? target.models.map(model => model.id) : [] };
   });
   const envelope = aggregateLiveLimits(planned);
   const planSha256 = validationHash({ prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
-    target: args.target, domains: selection.domains, executions: planned, envelope });
+    controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });
   const results = planned.map(job => job.status === 'PLANNED'
     ? { ...job, status: 'NOT_RUN', code: job.target === 'local' && artifactCode || 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' } : { ...job });
   let currentHead = 'UNVERIFIED';
@@ -460,10 +473,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       requireUniversal(planned.some(job => job.status === 'PLANNED') && args.authorization === planSha256
         && args.maxSpendMicroUsd >= envelope.maxSpendMicroUsd && args.maxRequests >= envelope.maxRequests,
       'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
-      requireUniversal(offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
+      requireUniversal(hosted || offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
         || gate.status === 'NOT_RUN' && gate.optional), 'LIVE_VALIDATION_OFFLINE_GATE_FAILED');
       const trusted = gitState(root);
-      requireUniversal(trusted.clean === true && (environment.GITHUB_ACTIONS
+      requireUniversal(trusted.clean === true && trusted.head === controllerRevision && (environment.GITHUB_ACTIONS
         ? environment.WORKFLOW_RUN_ATTEMPT === '1' && trusted.head === environment.CONTROLLER_REVISION
         : SHA.test(trusted.head ?? '')), 'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID');
       const jobs = [];
@@ -515,6 +528,9 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         await assertCurrentHead();
         const receipt = await Promise.resolve().then(run).catch(error => ({ status: 'BLOCKED', code: errorCode(error) }));
         results[index] = { ...results[index], status: receipt.status, code: receipt.code, receipt };
+        if (hosted && receipt.hostedOfflineGate?.status === 'PASS') offline[0] = {
+          id: 'github-exact-candidate-offline', ...receipt.hostedOfflineGate,
+        };
         if (receipt.status !== 'PASS') break;
       }
       code = 'LIVE_VALIDATION_EXECUTION_COMPLETE';
@@ -527,7 +543,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     if (['LIVE_VALIDATION_PR_HEAD_GATE_FAILED', 'LIVE_VALIDATION_PR_BASE_MOVED'].includes(code)) currentHead = 'MOVED';
     else if (code === 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE' || dependencies.signal?.aborted) currentHead = 'UNVERIFIED';
   } finally { if (Buffer.isBuffer(credential)) credential.fill(0); }
-  const offlinePassed = offlineRequested && offline.some(gate => gate.status === 'PASS')
+  const offlinePassed = (offlineRequested || hosted) && offline.some(gate => gate.status === 'PASS')
     && offline.every(gate => gate.status === 'PASS' || gate.status === 'NOT_RUN' && gate.optional);
   const paidPassed = results.some(job => job.receipt) && results.every(job => job.status === 'PASS');
   const remaining = ['Installed-plugin acceptance requires separate host evidence.', 'Production integration requires separate authorization and evidence.'];
@@ -542,7 +558,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   if (!selection.documentationOnly && !paidPassed) remaining.unshift('Review failed, pending or unsupported profile and target coverage.');
   if (currentHead !== 'CURRENT') remaining.unshift('Revalidate acceptance against the current PR head.');
   const report = { version: 'arcanos-universal-live-validation/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
-    target: args.target, currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
+    controllerRevision, target: args.target, currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
     planSha256, envelope, offline, executions: results, remaining,
     mergeRecommendation: currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
       : offlinePassed && (selection.documentationOnly || paidPassed) ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };

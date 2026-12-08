@@ -150,7 +150,8 @@ async function childMain(config, signal) {
     const receipt = await runLocalDaemonResilienceValidation([
       config.credential ? '--paid-authorized' : '--offline', config.windowsPython, config.scratch,
       config.commitSha, manifest.compiledSha256, String(config.prNumber)
-    ], { signal, credential: config.credential, repositoryRoot: root, beforeDispatch: checkNativeCurrentHead });
+    ], { signal, credential: config.credential, repositoryRoot: root, beforeDispatch: checkNativeCurrentHead,
+      runtimeIdentity: config.identity });
     return { receipt };
   }
   const { createValidationRuntimeApplication } = await import(pathToFileURL(path.join(root, 'scripts/start-live-validation-runtime.mjs')));
@@ -226,7 +227,8 @@ export async function runLocalLiveValidation({
   const daemon = profile === LIVE_VALIDATION_DAEMON_PROFILE;
   const executionPath = native || daemon ? 'native-windows-daemon-isolated-relay' : core ? 'core-trinity-stateless' : 'gaming-hybrid-stateless';
   const scope = paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE_REHEARSAL';
-  const result = { status: 'BLOCKED', scope, executionPath, prNumber, commitSha, profile, cases: [] };
+  const result = { status: 'BLOCKED', scope, executionPath, prNumber, commitSha, profile, cases: [],
+    ...(native || daemon ? { nativeClientStatus: 'NOT_RUN' } : {}) };
   let scratch;
   let scratchRoot;
   let child;
@@ -284,12 +286,14 @@ export async function runLocalLiveValidation({
     if (native) {
       const receipt = reply.receipt;
       requireValidation(receipt?.sourceCommit === commitSha && receipt?.compiledSha256 === manifest.compiledSha256
-        && receipt?.prNumber === prNumber && receipt?.scope === (paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE'),
+        && receipt?.prNumber === prNumber && receipt?.scope === (paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE')
+        && validationHash(receipt.runtimeIdentity) === validationHash(identity),
       'LIVE_VALIDATION_LOCAL_NATIVE_EVIDENCE_MISMATCH');
       result.status = receipt.status === 'PASS' && receipt.fixtureListenerClosed === true ? 'PASS' : 'FAILED';
       result.code = result.status === 'PASS' ? 'LIVE_VALIDATION_LOCAL_NATIVE_PASS' : code({ code: receipt.code });
-      if (receipt.usage) result.actualUsage = receipt.usage;
+      if (receipt.usage) result[paidAuthorized ? 'actualUsage' : 'syntheticUsage'] = receipt.usage;
       result.daemonEvidence = receipt;
+      if (receipt.client) result.nativeClientStatus = receipt.client.passed === true ? 'PASS' : 'FAIL';
     } else {
       origin = reply.origin;
       request = localRequest(origin, config, signal, dependencies.fetchImplementation ?? globalThis.fetch);
@@ -359,6 +363,7 @@ export async function runLocalLiveValidation({
         if (daemon) {
           result.daemonEvidence = await exerciseLiveValidationDaemon({ profiles: suite.profiles, executeCase, signal,
             runDriver: (input, options) => (dependencies.runDaemonDriver ?? runNativeLiveValidationDaemon)(driver, input, options) });
+          result.nativeClientStatus = 'PASS';
         } else for (const entry of suite.profiles) await executeCase(entry);
         requireValidation(previous.workflows === suite.profiles.length, 'LIVE_VALIDATION_WORKFLOW_COUNT_FAILED');
         Object.assign(result, { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_ACCEPTANCE_PASS' });

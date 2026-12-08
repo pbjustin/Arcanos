@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash, validationJson } from './live-validation-bootstrap.mjs';
+import { LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
+  LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
 import { localValidationChildEnvironment, runLocalLiveValidation } from './live-validation-local.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
@@ -161,4 +163,27 @@ test('a failed teardown withholds a passing provider-free rehearsal', async () =
   assert.equal(result.status, 'BLOCKED');
   assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED');
   assert.equal(result.cleanup.listenerClosed, false);
+});
+
+test('native rehearsal receipts bind the admitted runtime and keep synthetic usage separate', async () => {
+  const profile = LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
+  const target = { profile, models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS };
+  for (const wrongIdentity of [false, true]) {
+    const result = await runLocalLiveValidation({ ...args, profile, target, rehearse: true }, {
+      ...dependencies, platform: 'win32', resolveDaemonDriver: () => ({ interpreter: 'isolated-python.exe' }),
+      startChild: config => ({
+        start: async () => ({ receipt: { status: 'PASS', scope: 'LOCAL_PROVIDER_FREE',
+          sourceCommit: config.commitSha, prNumber: config.prNumber, compiledSha256: config.manifest.compiledSha256,
+          runtimeIdentity: { ...config.identity, ...(wrongIdentity ? { deploymentId: 'foreign' } : {}) },
+          client: { passed: true }, fixtureListenerClosed: true, usage: { requests: 1, observedSpendMicroUsd: 1 }
+        } }),
+        close: async () => undefined
+      })
+    });
+    assert.equal(result.status, wrongIdentity ? 'BLOCKED' : 'PASS');
+    assert.equal(result.code, wrongIdentity ? 'LIVE_VALIDATION_LOCAL_NATIVE_EVIDENCE_MISMATCH' : 'LIVE_VALIDATION_LOCAL_NATIVE_PASS');
+    assert.equal(result.actualUsage, undefined);
+    assert.equal(result.syntheticUsage?.requests, wrongIdentity ? undefined : 1);
+    assert.equal(result.nativeClientStatus, wrongIdentity ? 'NOT_RUN' : 'PASS');
+  }
 });

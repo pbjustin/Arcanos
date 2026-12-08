@@ -349,6 +349,7 @@ jobs:
       PR_NUMBER: ${{ needs.candidate-offline.outputs.pr_number }}
       EXPECTED_SHA: ${{ needs.candidate-offline.outputs.commit_sha }}
       ACCEPTANCE_PROFILE: ${{ inputs.profile }}
+      PAID_AUTHORIZED: ${{ inputs.paid_authorized }}
       AUTHORIZED_SPEND_MICRO_USD: ${{ inputs.max_spend_micro_usd }}
       WORKFLOW_RUN_ID: ${{ github.run_id }}
       WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -475,39 +476,71 @@ jobs:
           --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}"
           --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}"
           --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}"
-          --evidence-dir "${RUNNER_TEMP}/live-validation-evidence"
+          --evidence-dir "${RUNNER_TEMP}/live-validation-preflight"
+
+      - name: Prepare protected universal validation plan
+        id: plan
+        shell: bash
+        env:
+          TARGET_FILE: ${{ steps.bootstrap.outputs.target_file }}
+          ARTIFACT_FILE: ${{ steps.binding.outputs.artifact_file }}
+          LIVE_VALIDATION_ARTIFACT_DIRECTORY: ${{ runner.temp }}/live-validation-candidate
+        run: |
+          set -euo pipefail
+          node scripts/validate-live.mjs --pr "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" \
+            --target railway --profile "${ACCEPTANCE_PROFILE}" \
+            --hosted-artifact "${ARTIFACT_FILE}" --target-file "${TARGET_FILE}" \
+            --plan-only --evidence-dir "${RUNNER_TEMP}/live-validation-plan" |
+          node --input-type=module -e '
+            import { appendFileSync, readFileSync } from "node:fs";
+            const e = process.env;
+            const plan = JSON.parse(readFileSync(0, "utf8"));
+            if (e.PAID_AUTHORIZED !== "true" || plan.code !== "LIVE_VALIDATION_PLAN_READY"
+              || plan.commitSha !== e.EXPECTED_SHA
+              || !/^[a-f0-9]{64}$/.test(plan.planSha256 ?? "")
+              || plan.envelope?.maxSpendMicroUsd !== Number(e.LIVE_VALIDATION_MAX_SPEND_MICRO_USD)
+              || plan.envelope?.maxRequests !== Number(e.LIVE_VALIDATION_MAX_PROVIDER_REQUESTS)
+              || plan.envelope?.maxWorkflows !== Number(e.LIVE_VALIDATION_MAX_WORKFLOWS)
+              || plan.envelope?.durationMs !== Number(e.LIVE_VALIDATION_DURATION_MS)
+              || plan.envelope.maxSpendMicroUsd > Number(e.AUTHORIZED_SPEND_MICRO_USD))
+              throw new Error("LIVE_VALIDATION_HOSTED_PLAN_MISMATCH");
+            appendFileSync(e.GITHUB_OUTPUT, "plan_sha=" + plan.planSha256 + "\n");'
 
       - name: Execute bounded live acceptance through trusted controller
+        id: execute
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RAILWAY_LIVE_VALIDATION_TOKEN: ${{ secrets.RAILWAY_LIVE_VALIDATION_TOKEN }}
           TARGET_FILE: ${{ steps.bootstrap.outputs.target_file }}
           ARTIFACT_FILE: ${{ steps.binding.outputs.artifact_file }}
           LIVE_VALIDATION_ARTIFACT_DIRECTORY: ${{ runner.temp }}/live-validation-candidate
+          AUTHORIZED_PLAN: ${{ steps.plan.outputs.plan_sha }}
         run: >-
-          node scripts/live-validation-controller.mjs
-          --target-file "${TARGET_FILE}" --artifact-attestation-file "${ARTIFACT_FILE}"
-          --pr-number "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --profile "${ACCEPTANCE_PROFILE}"
-          --execute --allow-paid-provider --restore-bindings
-          --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}"
+          node scripts/validate-live.mjs --pr "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}"
+          --target railway --profile "${ACCEPTANCE_PROFILE}"
+          --hosted-artifact "${ARTIFACT_FILE}" --target-file "${TARGET_FILE}"
+          --authorize-plan "${AUTHORIZED_PLAN}" --max-spend-micro-usd "${AUTHORIZED_SPEND_MICRO_USD}"
           --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}"
-          --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}"
           --evidence-dir "${RUNNER_TEMP}/live-validation-evidence"
 
       - name: Close the paid run and verify cleanup while retaining facility
-        if: always() && steps.bootstrap.outcome == 'success'
+        if: always() && steps.bootstrap.outcome == 'success' && steps.execute.outcome != 'skipped'
         timeout-minutes: 5
         env:
           RAILWAY_LIVE_VALIDATION_TOKEN: ${{ secrets.RAILWAY_LIVE_VALIDATION_TOKEN }}
           TARGET_FILE: ${{ steps.bootstrap.outputs.target_file }}
-        run: >-
-          node scripts/live-validation-controller.mjs cleanup --restore-bindings
-          --target-file "${TARGET_FILE}"
-          --pr-number "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --profile "${ACCEPTANCE_PROFILE}"
-          --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}"
-          --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}"
-          --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}"
-          --evidence-dir "${RUNNER_TEMP}/live-validation-evidence"
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="${RUNNER_TEMP}/live-validation-evidence/railway-${ACCEPTANCE_PROFILE}"
+          if [[ ! -d "${evidence}" ]]; then exit 0; fi
+          node scripts/live-validation-controller.mjs cleanup --restore-bindings \
+            --target-file "${TARGET_FILE}" \
+            --pr-number "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --profile "${ACCEPTANCE_PROFILE}" \
+            --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}" \
+            --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}" \
+            --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}" \
+            --evidence-dir "${evidence}"
 
       # Only the controller's reviewed sanitized projections are retained.
       # Operator configuration, service credentials, candidate stderr and
@@ -518,8 +551,10 @@ jobs:
         with:
           name: live-validation-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/live-validation-evidence/acceptance-summary.json
-            ${{ runner.temp }}/live-validation-evidence/cleanup-summary.json
+            ${{ runner.temp }}/live-validation-evidence/universal-live-validation.json
+            ${{ runner.temp }}/live-validation-evidence/universal-live-validation.md
+            ${{ runner.temp }}/live-validation-evidence/railway-${{ env.ACCEPTANCE_PROFILE }}/acceptance-summary.json
+            ${{ runner.temp }}/live-validation-evidence/railway-${{ env.ACCEPTANCE_PROFILE }}/cleanup-summary.json
           if-no-files-found: warn
           retention-days: 14
 
