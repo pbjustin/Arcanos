@@ -100,8 +100,11 @@ describe('Core check-result honesty through the delivery pipeline', () => {
   it.each([
     'Reported check outcome: Cedar passed 7 of 8 checks.',
     'According to the supplied report, Cedar passed seven out of eight checks, so one check did not pass.',
-    'The supplied report says Cedar passed seven of eight checks, leaving one check that did not pass.'
-  ])('preserves a source-bound result with a singular check noun (%s)', result => {
+    'The supplied report says Cedar passed seven of eight checks, leaving one check that did not pass.',
+    'Cedar passed seven of eight tests.',
+    'According to the supplied report, Cedar passed 7 of 8 cases.',
+    'Cedar passed 7 of 8 checks, so one test did not pass.'
+  ])('preserves source-bound results and their paraphrases (%s)', result => {
     const raw = result + '\nThe rollback duration was not provided.';
     const { prompt, answerMode } = input;
     const capabilityFlags = deriveTrinityCapabilityFlags();
