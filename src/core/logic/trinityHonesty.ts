@@ -464,11 +464,12 @@ function splitIntoSegments(text: string): string[] {
 /** Transform honesty segments within their existing lines; never invent list layout. */
 function transformHonestySegments(
   text: string,
-  transform: (segment: string) => string | null
+  transform: (segment: string) => string | null,
+  split: (line: string) => string[] = splitLineIntoSegments
 ): string {
   return normalizeWhitespace(normalizeWhitespace(text).split('\n').flatMap(line => {
     if (!line.trim()) return [''];
-    const transformed = splitLineIntoSegments(line)
+    const transformed = split(line)
       .map(transform)
       .filter(segment => segment !== null);
     return transformed.length > 0 ? [transformed.join(' ')] : [];
@@ -505,6 +506,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   reasoningHonesty: TrinityReasoningHonesty;
   gamingClaimNotices?: Set<string>;
   coreOriginalRequest?: string;
+  reviewCheckResult?: CoreCheckResultReview;
 }): { text: string; blockedOrRewrittenClaims: string[]; liveLimitationAdded: boolean } {
   if (!requestTargetsCurrentExternalState(params.userPrompt)) {
     return {
@@ -564,7 +566,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
         continue;
       }
 
-      if (suppliedObservation
+      if (suppliedObservation || params.reviewCheckResult?.(line) === true
         || isCoreVerificationLimitReviewUnit(line, params.coreOriginalRequest)) {
         keptLines.push(rawLine);
         continue;
@@ -924,6 +926,84 @@ function readCoreEvidenceLines(originalRequest: string): (string | null)[] {
     }
     return null;
   });
+}
+
+const CORE_CHECK_REPORT = /^use only (?:this|the following) report:\s*/iu;
+const CORE_CHECK_REPORT_SOURCE = String.raw`(?:the (?:(?:supplied|provided) )?report|the request)`;
+const CORE_CHECK_ATTRIBUTION = new RegExp(
+  String.raw`^(?:(?:according to|based on|from) ${CORE_CHECK_REPORT_SOURCE},?\s+|${CORE_CHECK_REPORT_SOURCE} (?:reports?|states?|shows?|records?|lists?|notes?|says)(?:[:,]\s*|\s+)(?:that )?|(?:reported )?check (?:outcome|result):\s*)`,
+  'iu'
+);
+const CORE_CHECK_COUNT = String.raw`(?:\d+|[a-z]+)`;
+const CORE_CHECK_KIND = String.raw`(?:checks?|tests?|cases?)`;
+const CORE_CHECK_RESULT = new RegExp(
+  String.raw`^(?<entity>[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*(?: [\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*){0,4}?) (?:(?:actually|successfully) )?(?:passed|cleared|scored) (?<passed>${CORE_CHECK_COUNT})(?: (?:out )?of |\s*/\s*)(?<total>${CORE_CHECK_COUNT}) (?<kind>${CORE_CHECK_KIND})`
+  + String.raw`(?:(?:,\s*(?:so |leaving )?| [\u2013\u2014] )(?<remaining>${CORE_CHECK_COUNT}) (?<remainingKind>${CORE_CHECK_KIND}) (?:that )?(?:did not|didn['\u2019]t) pass)?`
+  + String.raw`(?:(?:, according to| (?:listed )?in) ${CORE_CHECK_REPORT_SOURCE})?$`,
+  'iu'
+);
+
+function coreCheckCount(text: string): number {
+  return /^\d+$/u.test(text) ? Number(text) : CORE_SMALL_COUNTS.indexOf(text.toLowerCase());
+}
+
+function parseCoreCheckResult(text: string): { key: string; score: string; valid: boolean } | undefined {
+  const statement = normalizeCoreObservation(text).replace(CORE_CHECK_ATTRIBUTION, '').replace(/[.!]$/u, '');
+  const fields = CORE_CHECK_RESULT.exec(statement)?.groups;
+  if (!fields || LIVE_VERIFICATION_PATTERN.test(fields.entity) || CORE_HYPOTHETICAL_SCOPE.test(fields.entity)) return undefined;
+  const passed = coreCheckCount(fields.passed);
+  const total = coreCheckCount(fields.total);
+  const kind = fields.kind.toLowerCase().replace(/s$/u, '');
+  const valid = Number.isSafeInteger(total) && Number.isSafeInteger(passed) && passed >= 0 && total > 0 && passed <= total
+    && (fields.remaining === undefined || (
+      coreCheckCount(fields.remaining) === total - passed && fields.remainingKind.toLowerCase().replace(/s$/u, '') === kind
+    ));
+  return { key: fields.entity.toLowerCase() + '\n' + kind, score: passed + '/' + total, valid };
+}
+
+type CoreCheckResultReview = (text: string) => boolean | undefined;
+
+/** Treat only complete results from an explicit supplied report as quantitative evidence. */
+function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultReview | undefined {
+  if (originalRequest === undefined) return undefined;
+  const [firstLine, ...rest] = readCoreEvidenceLines(originalRequest.replace(/^(?:[ \t]*\r?\n)+/u, ''));
+  if (!firstLine) return undefined;
+  const report = CORE_CHECK_REPORT.exec(firstLine);
+  if (!report) return undefined;
+  const statements = [firstLine.slice(report[0].length), ...rest].flatMap(line =>
+    line === null ? [null] : splitLineIntoSegments(line));
+  const source = new Map<string, string | null>();
+  for (const statement of statements) {
+    const result = statement && parseCoreCheckResult(statement);
+    if (!result || !result.valid) break;
+    const previous = source.get(result.key);
+    source.set(result.key, previous === undefined || previous === result.score ? result.score : null);
+  }
+  if (source.size === 0) return undefined;
+  return text => {
+    const result = parseCoreCheckResult(text);
+    return result && result.valid && source.get(result.key) === result.score;
+  };
+}
+
+/** Keep independently reviewable siblings outside a reported result's scope. */
+function splitCoreCheckResultSiblings(text: string, review: CoreCheckResultReview): string[] {
+  const independentClause = /^(.+?)(?:;\s*|,\s+(?:and|but|yet)\s+(?=(?:i|we)\b))(\S.*)$/iu;
+  const units: string[] = [];
+  let hasResult = false;
+  for (const sentence of splitLineIntoSegments(text)) {
+    let rest = sentence;
+    let boundary = independentClause.exec(rest);
+    while (boundary && review(boundary[1]) !== undefined) {
+      units.push(ensureSingleSentence(boundary[1]));
+      hasResult = true;
+      rest = boundary[2];
+      boundary = independentClause.exec(rest);
+    }
+    hasResult ||= review(rest) !== undefined;
+    units.push(rest);
+  }
+  return hasResult ? units : [text];
 }
 
 function readCoreHistoricalSnapshot(sourceLines: (string | null)[]): Map<string, string> | undefined {
@@ -1696,13 +1776,15 @@ function rewriteUnsupportedClaims(params: {
   const supportsBackendAction =
     (params.capabilityFlags.canPersistData || params.capabilityFlags.canCallBackend) &&
     hasVerifiedToolEvidence(params.reasoningHonesty.evidenceTags, 'backend_action');
+  const reviewCheckResult = createCoreCheckResultReview(params.coreOriginalRequest);
   const sectionRewrite = !supportsLiveVerification
     ? rewriteUnsupportedCurrentExternalStateSections({
         text: params.text,
         userPrompt: params.userPrompt,
         reasoningHonesty: params.reasoningHonesty,
         gamingClaimNotices: claimNotices,
-        coreOriginalRequest: params.coreOriginalRequest
+        coreOriginalRequest: params.coreOriginalRequest,
+        reviewCheckResult
       })
     : { text: params.text, blockedOrRewrittenClaims: [], liveLimitationAdded: false };
   blockedOrRewrittenClaims.push(...sectionRewrite.blockedOrRewrittenClaims);
@@ -1716,6 +1798,11 @@ function rewriteUnsupportedClaims(params: {
   const reviewCoreObservation = createCoreObservationReview(params.coreOriginalRequest);
   const rewrittenText = transformHonestySegments(reviewText, segment => {
     if (isArtifactInstruction(segment)) return segment;
+    const checkResult = reviewCheckResult?.(segment);
+    if (checkResult === false) {
+      blockedOrRewrittenClaims.push(segment);
+      return null;
+    }
     const requestedLiteral = isRequestedLiteralToken(segment, params.userPrompt);
     const suppliedObservation = reviewCoreObservation(segment);
     const externalStateSectionHeading = !suppliedObservation && isLikelyCurrentExternalStateSectionHeading(segment, params.userPrompt);
@@ -1723,7 +1810,8 @@ function rewriteUnsupportedClaims(params: {
       inUnsupportedExternalStateSection = false;
     }
 
-    const impliesLiveVerification = LIVE_VERIFICATION_PATTERN.test(segment)
+    // The complete source-matched grammar uses "check" only as a noun.
+    const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(segment)
       && !isTutorLocalMathInstruction(segment, params.instructionalVerificationPolicy);
     const impliesCurrentExternalState = !requestedLiteral && (suppliedObservation === false || (!suppliedObservation && impliesCurrentExternalStateClaim(segment)));
     const impliesIndirectCurrentExternalState =
@@ -1787,7 +1875,9 @@ function rewriteUnsupportedClaims(params: {
     }
 
     return segment;
-  });
+  }, reviewCheckResult
+    ? line => splitLineIntoSegments(line).flatMap(segment => splitCoreCheckResultSiblings(segment, reviewCheckResult))
+    : undefined);
 
   const candidate = blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
     ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
@@ -2668,12 +2758,16 @@ export function enforceFinalStageHonesty(
   const supportsBackendAction =
     (capabilityFlags.canPersistData || capabilityFlags.canCallBackend) &&
     hasVerifiedToolEvidence(reasoningHonesty.evidenceTags, 'backend_action');
-  const blockedCategories = new Set<'live_verification' | 'current_external_state' | 'backend_action'>();
+  const blockedCategories = new Set<FinalClaimBlockResult['blockedCategories'][number]>();
   const ruleIds = new Set<TrinityHonestyRuleId>();
   const keptLines: string[] = [];
 
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
-  for (const line of splitIntoReviewLines(rawText, coreOriginalRequest !== undefined)) {
+  const reviewCheckResult = createCoreCheckResultReview(coreOriginalRequest);
+  const lines = splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
+  const reviewLines = reviewCheckResult
+    ? lines.flatMap(line => splitCoreCheckResultSiblings(line, reviewCheckResult)) : lines;
+  for (const line of reviewLines) {
     const suppliedObservation = reviewCoreObservation(line);
     if (line.length === 0) {
       keptLines.push(line);
@@ -2685,9 +2779,10 @@ export function enforceFinalStageHonesty(
       continue;
     }
 
+    const checkResult = reviewCheckResult?.(line);
     const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
     if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
-    const impliesLiveVerification = LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
+    const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
     const impliesCurrentExternalState = !isRequestedLiteralToken(line, literalRequestPrompt)
       && (suppliedObservation === false || (!suppliedObservation && impliesCurrentExternalStateClaim(line)));
     const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
@@ -2707,6 +2802,12 @@ export function enforceFinalStageHonesty(
     //audit Assumption: in PROMPT_GENERATION, imperative downstream steps like "Verify the API" are not claims that this backend verified anything; failure risk: the general overclaim guard strips the generated prompt itself; expected invariant: only first-person/completed backend self-claims remain subject to claim blocking; handling strategy: allow non-self-claim prompt instructions through this guard.
     if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !impliesCompletedExecution) {
       keptLines.push(line);
+      continue;
+    }
+
+    if (checkResult === false) {
+      blockedCategories.add('supplied_check_result');
+      ruleIds.add('SUPPLIED_CHECK_RESULT_MISMATCH');
       continue;
     }
 
