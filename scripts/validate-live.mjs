@@ -347,10 +347,14 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }) {
           const outcome = item.observation?.outcome;
           const criteria = item.observation?.criteriaChecks;
           const raw = item.observation?.rawCriteriaChecks;
+          const stoppedStages = item.providerStages?.filter(stage => stage.outcome).map(({ stage, outcome, code }) =>
+            stage + ' ' + outcome + (code ? ' (' + code + ')' : '')) ?? [];
           const checks = value => Object.values(value).filter(Boolean).length + '/' + Object.keys(value).length;
           return `  - ${item.caseId} **${item.status}**${outcome ? ', ' + outcome : ''}`
+            + (item.failureCode ? ', ' + item.failureCode : '')
             + (raw ? ', raw criteria ' + checks(raw) : '') + (criteria ? ', approved criteria ' + checks(criteria) : '')
-            + (item.observation?.clear?.overall != null ? ', CLEAR ' + item.observation.clear.overall : '') + '.';
+            + (item.observation?.clear?.overall != null ? ', CLEAR ' + item.observation.clear.overall : '')
+            + (stoppedStages.length ? ', provider stages ' + stoppedStages.join(', ') : '') + '.';
         }),
         ...(receipt?.cleanup ? [`  - Cleanup **${receipt.cleanup.status}**${receipt.cleanup.bindings ? ', bindings ' + receipt.cleanup.bindings : ''}.`] : []),
       ];

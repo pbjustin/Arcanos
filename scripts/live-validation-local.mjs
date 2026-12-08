@@ -10,12 +10,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assertValidationRoleCredentials, createValidationBuildManifest, requireValidation, validationHash } from './live-validation-bootstrap.mjs';
 import {
   assertLiveValidationGamingEvidence, assertProfileRequirements, LIVE_VALIDATION_ACCEPTANCE_TRANSPORT_TIMEOUT_MS,
-  projectLiveValidationCoreCase, projectLiveValidationGamingEvidence, projectLiveValidationGamingUsage, sanitizeLiveValidationUsage,
-  validateLiveValidationPrivateAnswer
+  projectLiveValidationCoreCase, projectLiveValidationGamingEvidence, projectLiveValidationGamingUsage,
+  projectStoppedLiveValidationCoreStages, sanitizeLiveValidationUsage, validateLiveValidationPrivateAnswer
 } from './live-validation-controller.mjs';
 import {
   assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, liveValidationCoreCaseIds,
-  LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, projectLiveValidationCoreObservation
+  LIVE_VALIDATION_CORE_FAILURE_CODES, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
+  projectLiveValidationCoreObservation
 } from './live-validation-core-policy.mjs';
 import {
   exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver, runNativeLiveValidationDaemon
@@ -337,14 +338,22 @@ export async function runLocalLiveValidation({
           observed.elapsedMs = Math.round(performance.now() - caseStarted);
           requireValidation(response.caseId === entry.id && response.productionChanged === false && response.durableWrites === 0
             && response.playerPersistence === 0 && validationHash(response.identity) === validationHash(identity)
-            && usage.workflows === previous.workflows + 1 && usage.status === 'active' && rawUsage.counts?.pendingRequests === 0,
-          'LIVE_VALIDATION_PROFILE_FAILED');
-          const secrets = [credential, token];
-          let answer;
+            && usage.workflows === previous.workflows + 1, 'LIVE_VALIDATION_PROFILE_FAILED');
           if (core) {
             observed.observation = projectLiveValidationCoreObservation(response.observation, entry, target);
             observed.runtimeClaimedPass = response.profilePassed === true;
-            observed.failureCode = response.failureCode === null ? null : code({ code: response.failureCode });
+            const failureCode = response.failureCode;
+            observed.failureCode = failureCode === null || LIVE_VALIDATION_CORE_FAILURE_CODES.includes(failureCode)
+              ? failureCode : 'LIVE_VALIDATION_LOCAL_FAILED';
+            if (usage.status === 'stopped' && validationHash(rawUsage.identity ?? null) === validationHash(identity)) {
+              const providerStages = projectStoppedLiveValidationCoreStages({ entry, target, usageBefore: previous, usageAfter: usage, rawUsage });
+              if (providerStages) observed.providerStages = providerStages;
+            }
+          }
+          requireValidation(usage.status === 'active' && rawUsage.counts.pendingRequests === 0, 'LIVE_VALIDATION_PROFILE_FAILED');
+          const secrets = [credential, token];
+          let answer;
+          if (core) {
             const { privateAnswer, diagnosticEvidence, failureEvidence, ...projected } = projectLiveValidationCoreCase(response,
               { entry, target, usageBefore: previous, usageAfter: usage, rawUsage, secrets });
             requireValidation(failureEvidence === undefined, 'LIVE_VALIDATION_LOCAL_PRIVATE_CAPTURE_UNSUPPORTED');

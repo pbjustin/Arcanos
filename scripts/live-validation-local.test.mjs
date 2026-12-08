@@ -6,8 +6,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash, validationJson } from './live-validation-bootstrap.mjs';
-import { LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
+import { assertLiveValidationCoreBudget, liveValidationCoreCriteriaCheckNames,
+  LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS, LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+  LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
+import { projectStoppedLiveValidationCoreStages } from './live-validation-controller.mjs';
 import { localValidationChildEnvironment, runLocalLiveValidation } from './live-validation-local.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
@@ -227,4 +230,175 @@ test('native paid preflight requires protected evidence separate from scratch', 
   } finally {
     rmdirSync(evidenceDirectory);
   }
+});
+
+const coreProfile = LIVE_VALIDATION_CORE_REGRESSION_PROFILE;
+const coreSuite = readLiveValidationProfiles(root, coreProfile);
+const coreTarget = { profile: coreProfile, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS, limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS };
+const [coreCase] = coreSuite.profiles;
+const allCriteria = Object.fromEntries(liveValidationCoreCriteriaCheckNames(coreCase.expected.criteria).map(name => [name, true]));
+const failedCriteria = { ...allCriteria, twoBullets: false };
+const clear = { clarity: 5, leverage: 5, efficiency: 5, alignment: 5, resilience: 5, overall: 5, escalated: false };
+const unknownCode = 'LIVE_VALIDATION_UNREVIEWED_PROVIDER_DETAIL';
+const privateDetail = 'Unstructured synthetic provider response';
+
+/** No socket or provider client receives a request. Only the controller's authenticated transport boundary is replaced. */
+async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, malformedStage = false } = {}) {
+  const origin = 'http://127.0.0.1:61234';
+  const calls = [];
+  let config;
+  let plan;
+  let caseStarted = false;
+  let processClosed = false;
+  const models = stopped ? ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna']
+    : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol'];
+  const stages = models.map((model, index) => {
+    const shape = { caseId: coreCase.id, stage: 'generation', model, elapsedMs: 20 + index };
+    if (stopped && index === 2) return { ...shape, outcome: 'failed',
+      code: unsafe ? unknownCode : 'LIVE_VALIDATION_PROVIDER_TIMEOUT',
+      ...(unsafe ? { actualModel: 'unverified-model-string', privateDetail } : {}),
+      ...(malformedStage ? { caseId: 'core-everyday-question' } : {}) };
+    const tariff = coreTarget.models.find(entry => entry.id === model);
+    return { ...shape, outcome: 'completed', actualModel: model, inputTokens: 10, outputTokens: 2,
+      estimatedCostMicroUsd: Math.ceil(10 * tariff.inputMicroUsdPerToken + 2 * tariff.outputMicroUsdPerToken) };
+  });
+  const observation = {
+    executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+    answerMode: coreCase.input.answerMode, elapsedMs: 65, model: stopped ? null : models.at(-1),
+    stages: stopped ? [] : coreCase.expected.requiredModelStages,
+    checks: { authorityModel: !stopped, requiredModelStages: !stopped, [coreCase.expected.criteria]: false },
+    rawCriteriaChecks: stopped ? null : allCriteria, criteriaChecks: stopped ? null : failedCriteria,
+    stageCriteriaChecks: { translated: stopped ? null : allCriteria, 'honesty-filtered': stopped ? null : failedCriteria,
+      enforced: stopped ? null : failedCriteria }, clear: stopped ? null : clear
+  };
+  const report = await runLocalLiveValidation({ ...args, target: coreTarget, profile: coreProfile, profileHash: validationHash(coreSuite),
+    paidAuthorized: true, assertCurrentHead: async () => undefined, readCredential: credential }, {
+    ...dependencies,
+    startChild(bound) {
+      config = bound;
+      return { start: async () => ({ origin }), close: async () => { processClosed = true; } };
+    },
+    loopbackClosed: async value => processClosed && value === origin,
+    async fetchImplementation(url, request) {
+      assert.equal(url.origin, origin);
+      assert.equal(request.headers.authorization, 'Bearer ' + config.token);
+      assert.equal(request.headers['x-arcanos-source-commit'], config.commitSha);
+      assert.equal(request.headers['x-arcanos-deployment-id'], config.identity.deploymentId);
+      calls.push(url.pathname);
+      if (url.pathname === '/ready') return Response.json({ ...config.identity, buildManifest: config.manifest, readiness: {
+        modelCredentialBound: true, providerCallsEnabled: false, durableWritesEnabled: false, runtimeTimeMs: Date.now(),
+        targetHash: validationHash(config.target), coreBudget: assertLiveValidationCoreBudget(config.target)
+      } });
+      if (url.pathname === '/runs') {
+        plan = JSON.parse(request.body);
+        return Response.json({ admitted: true, runId: plan.runId });
+      }
+      if (url.pathname === '/acceptance') {
+        caseStarted = true;
+        assert.deepEqual(JSON.parse(request.body), { runId: plan.runId, caseId: coreCase.id, input: coreCase.input });
+        return Response.json({ caseId: coreCase.id,
+          identity: foreign === 'runtime' ? { ...config.identity, sourceCommit: 'f'.repeat(40) } : config.identity,
+          profilePassed: false, providerWorkflowPassed: !stopped, durableWrites: 0, playerPersistence: 0, productionChanged: false,
+          failureCode: unsafe ? unknownCode : stopped ? 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED' : 'CORE_VALIDATION_CRITERIA_FAILED',
+          providerDelta: { providerCalls: stages.length, generationCalls: stages.length, auditCalls: 0 }, observation });
+      }
+      if (url.pathname === '/usage') {
+        const recorded = caseStarted ? stages : [];
+        const completed = recorded.filter(stage => stage.outcome === 'completed');
+        const observedSpendMicroUsd = completed.reduce((total, stage) => total + stage.estimatedCostMicroUsd, 0);
+        return Response.json({ ...plan,
+          identity: caseStarted && foreign === 'usage-runtime' ? { ...config.identity, sourceCommit: 'f'.repeat(40) } : config.identity,
+          ...(caseStarted && foreign === 'usage' ? { runId: 'foreign-run' } : {}),
+          status: stopped && caseStarted ? 'stopped' : 'active',
+          limits: { ...coreTarget.limits, maxConcurrency: 1, maxRetries: 0 },
+          counts: { workflows: Number(caseStarted), pendingRequests: Number(stopped && caseStarted) }, stages: recorded,
+          usage: { requests: recorded.length, generationCalls: recorded.length, providerCalls: recorded.length,
+            metadataRequests: 0, auditCalls: 0, reservedInputTokens: 100 * recorded.length, reservedOutputTokens: 10 * recorded.length,
+            reservedTotalTokens: 110 * recorded.length, reservedSpendMicroUsd: 1_000 * recorded.length,
+            observedInputTokens: 10 * completed.length, observedOutputTokens: 2 * completed.length,
+            observedTotalTokens: 12 * completed.length, observedSpendMicroUsd }
+        });
+      }
+      assert.equal(url.pathname, '/stop');
+      return Response.json({ stopped: true, runId: plan.runId });
+    }
+  });
+  assert.deepEqual(calls.filter(route => ['/runs', '/acceptance', '/stop'].includes(route)), ['/runs', '/acceptance', '/stop']);
+  assert.equal(report.status, 'FAILED');
+  assert.equal(report.cases.length, 1);
+  assert.equal(report.cleanup.status, 'PASS');
+  return report;
+}
+
+test('a stopped Core case retains trusted failure and stage evidence without replaying', async () => {
+  const report = await runCoreReceiptFixture();
+  assert.equal(report.code, 'LIVE_VALIDATION_PROFILE_FAILED');
+  assert.equal(report.actualUsage.status, 'stopped');
+  assert.equal(report.actualUsage.generationCalls, 3);
+  const [observed] = report.cases;
+  assert.equal(observed.caseId, coreCase.id);
+  assert.equal(observed.status, 'FAILED');
+  assert.equal(observed.failureCode, 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED');
+  assert.equal(observed.runtimeClaimedPass, false);
+  assert.equal(observed.observation.criteriaChecks, null);
+  assert.deepEqual(observed.observation.stageCriteriaChecks, { translated: null, 'honesty-filtered': null, enforced: null });
+  assert.deepEqual(observed.providerStages, [
+    { stage: 'intake', model: 'gpt-6-luna', actualModel: 'gpt-6-luna', outcome: 'completed', elapsedMs: 20 },
+    { stage: 'reasoning', model: 'gpt-6.1-sol', actualModel: 'gpt-6.1-sol', outcome: 'completed', elapsedMs: 21 },
+    { stage: 'clear-audit', model: 'gpt-6-luna', outcome: 'failed', elapsedMs: 22, code: 'LIVE_VALIDATION_PROVIDER_TIMEOUT' }
+  ]);
+});
+
+test('a stopped Core case retains its confirmed ledger prefix while its last reservation is pending', () => {
+  const [, entry] = coreSuite.profiles;
+  const earlierStages = Array.from({ length: 4 }, () => ({ stage: 'generation', caseId: coreCase.id }));
+  const intake = { stage: 'generation', caseId: entry.id, model: 'gpt-6-luna', actualModel: 'gpt-6-luna',
+    outcome: 'completed', elapsedMs: 20 };
+  const options = { entry, target: coreTarget, usageBefore: { generationCalls: 4, providerCalls: 4 },
+    usageAfter: { generationCalls: 6, providerCalls: 6 },
+    rawUsage: { counts: { pendingRequests: 1 }, stages: [...earlierStages, intake] } };
+  assert.deepEqual(projectStoppedLiveValidationCoreStages(options), [
+    { stage: 'intake', model: 'gpt-6-luna', actualModel: 'gpt-6-luna', outcome: 'completed', elapsedMs: 20 }
+  ]);
+  earlierStages[0].caseId = entry.id;
+  assert.equal(projectStoppedLiveValidationCoreStages(options), undefined);
+});
+
+test('an active Core semantic rejection retains raw, delivered, checkpoint and CLEAR criteria', async () => {
+  const report = await runCoreReceiptFixture({ stopped: false });
+  assert.equal(report.code, 'LIVE_VALIDATION_PROFILE_FAILED');
+  const [observed] = report.cases;
+  assert.equal(observed.failureCode, 'CORE_VALIDATION_CRITERIA_FAILED');
+  assert.deepEqual(observed.observation.rawCriteriaChecks, allCriteria);
+  assert.deepEqual(observed.observation.criteriaChecks, failedCriteria);
+  assert.deepEqual(observed.observation.stageCriteriaChecks, { translated: allCriteria, 'honesty-filtered': failedCriteria,
+    enforced: failedCriteria });
+  assert.deepEqual(observed.observation.clear, clear);
+  assert.equal(observed.providerStages.length, 4);
+  assert.equal(observed.answerArtifactSha256, undefined);
+});
+
+test('stopped Core evidence must belong to the admitted response and usage', async () => {
+  for (const foreign of ['runtime', 'usage']) {
+    const report = await runCoreReceiptFixture({ foreign });
+    const [observed] = report.cases;
+    assert.equal(observed.failureCode, undefined);
+    assert.equal(observed.observation, undefined);
+    assert.equal(observed.providerStages, undefined);
+  }
+  const foreignLedger = await runCoreReceiptFixture({ foreign: 'usage-runtime' });
+  assert.equal(foreignLedger.cases[0].failureCode, 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED');
+  assert.equal(foreignLedger.cases[0].providerStages, undefined);
+});
+
+test('stopped Core receipts withhold foreign stages and never echo unknown failure details', async () => {
+  const report = await runCoreReceiptFixture({ unsafe: true });
+  assert.equal(report.cases[0].failureCode, 'LIVE_VALIDATION_LOCAL_FAILED');
+  assert.equal(report.cases[0].providerStages.at(-1).code, undefined);
+  assert.equal(report.cases[0].providerStages.at(-1).actualModel, undefined);
+  assert.ok(!JSON.stringify(report).includes(unknownCode));
+  assert.ok(!JSON.stringify(report).includes(privateDetail));
+  const malformed = await runCoreReceiptFixture({ malformedStage: true });
+  assert.equal(malformed.cases[0].failureCode, 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED');
+  assert.equal(malformed.cases[0].providerStages, undefined);
 });

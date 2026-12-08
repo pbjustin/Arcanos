@@ -36,6 +36,8 @@ const ANSWER_AUDIT_PROVIDER_CODES = ['LIVE_VALIDATION_PROVIDER_TIMEOUT', 'LIVE_V
   'LIVE_VALIDATION_RUN_CLOSED', 'LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH', 'LIVE_VALIDATION_PROVIDER_FAILED',
   'LIVE_VALIDATION_PROVIDER_RESPONSE_INVALID', 'LIVE_VALIDATION_PROVIDER_RESPONSE_LIMIT', 'LIVE_VALIDATION_USAGE_INVALID',
   'LIVE_VALIDATION_BUDGET_EXPIRED'];
+const CORE_GENERATION_FAILURE_CODES = [...ANSWER_AUDIT_PROVIDER_CODES,
+  'LIVE_VALIDATION_GENERATION_INCOMPLETE', 'LIVE_VALIDATION_BUDGET_CLOCK_INVALID'];
 const RUNTIME_ADMISSION_CODES = new Set([
   'LIVE_VALIDATION_IDENTITY_UNAUTHORIZED', 'LIVE_VALIDATION_RUN_ALREADY_CLAIMED_OR_NOT_READY',
   'LIVE_VALIDATION_REQUEST_INVALID', 'LIVE_VALIDATION_REQUEST_LIMIT', 'LIVE_VALIDATION_RUN_IDENTITY_MISMATCH',
@@ -884,6 +886,38 @@ export function sanitizeLiveValidationUsage(value, { plan, target }) {
     workflows: value.counts.workflows, ...Object.fromEntries(keys.map(key => [key, value.usage[key]])),
     ...(modelValidation ? { modelValidation } : {}),
     ...(answerAuditProvider ? { answerAuditProvider } : {}) };
+}
+
+/** Report the validated generation prefix after a Core workflow stops. */
+export function projectStoppedLiveValidationCoreStages({ entry, target, usageBefore, usageAfter, rawUsage }) {
+  const count = usageAfter.generationCalls - usageBefore.generationCalls;
+  const pending = rawUsage.counts.pendingRequests;
+  const required = entry.expected.requiredModelStages;
+  if (!integer(count, 1, required.length) || !integer(pending, 0, 1)
+    || usageAfter.providerCalls - usageBefore.providerCalls !== count
+    || !Array.isArray(rawUsage.stages) || rawUsage.stages.length > target.limits.maxRequests + 1) return undefined;
+
+  const ledger = rawUsage.stages.filter(stage => stage?.stage === 'generation');
+  const stages = ledger.slice(usageBefore.generationCalls);
+  if (ledger.slice(0, usageBefore.generationCalls).some(stage => stage.caseId === entry.id)
+    || stages.length === 0 || stages.length > count || stages.length < count - pending
+    || (pending === 1 && stages.length === count && stages.at(-1).outcome !== 'failed')) return undefined;
+  const assignedModels = liveValidationCoreStageModels(liveValidationCoreAuthorityModel(target));
+  const projected = [];
+  for (const [index, stage] of stages.entries()) {
+    const name = required[index];
+    const model = assignedModels[name];
+    const { actualModel, outcome, elapsedMs, code } = stage;
+    const approvedActualModel = matchesLiveValidationCoreProviderModel(model, actualModel, target.profile);
+    if (stage.caseId !== entry.id || !model || stage.model !== model
+      || !integer(elapsedMs, 0, target.limits.durationMs)
+      || (outcome === 'completed' ? !approvedActualModel || code !== undefined
+        : outcome !== 'failed' || index !== count - 1)) return undefined;
+    projected.push({ stage: name, model, outcome, elapsedMs,
+      ...(outcome === 'completed' ? { actualModel } : {}),
+      ...(outcome === 'failed' && CORE_GENERATION_FAILURE_CODES.includes(code) ? { code } : {}) });
+  }
+  return projected;
 }
 
 /** Keep answer material private while binding the Core semantic and provider receipts. */

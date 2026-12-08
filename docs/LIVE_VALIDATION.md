@@ -189,7 +189,10 @@ the current head.
 Core regression receipts report criterion booleans for the raw authority
 answer, translation, honesty filtering, final enforcement, and the evaluated
 answer. An unavailable or privacy-withheld checkpoint has a null value.
-The intermediate evidence holds no answer text.
+The intermediate evidence holds no answer text. When a local Core workflow
+stops, the failed case records the runtime's allowlisted reason and any
+verified generation stages available for that case. These stages report
+outcomes, timing, and available allowlisted provider failure codes.
 
 ## Railway facility and original runbooks
 

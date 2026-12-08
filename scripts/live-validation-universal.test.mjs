@@ -132,6 +132,26 @@ test('rejects aggregate overspend and never dispatches the second target after a
   assert.equal(f.seen.includes('railway'), false);
 });
 
+test('failed local Core receipts publish case reasons and verified provider stages', async t => {
+  const f = fixture(t, ['src/liveValidationCoreAdapter.ts']);
+  f.dependencies.platform = 'win32';
+  const failedCase = { caseId: 'core-named-candidates', status: 'FAILED',
+    failureCode: 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED', providerStages: [
+      { stage: 'intake', model: 'gpt-6-luna', outcome: 'completed', elapsedMs: 42 },
+      { stage: 'reasoning', model: 'gpt-6.1-sol', outcome: 'failed', code: 'LIVE_VALIDATION_PROVIDER_TIMEOUT', elapsedMs: 75 }
+    ] };
+  f.dependencies.runLocal = async () => ({ status: 'FAILED', code: 'LIVE_VALIDATION_PROFILE_FAILED', cases: [failedCase] });
+  const selection = ['--profile', 'core-regression'];
+  const { report: plan } = await f.run([...selection, '--plan-only']);
+  const { report, jsonFile, markdownFile } = await f.run([...selection, '--authorize-plan', plan.planSha256,
+    '--max-spend-micro-usd', '810008', '--max-provider-requests', '16', '--local-key-stdin']);
+  assert.equal(report.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
+  assert.deepEqual(JSON.parse(readFileSync(jsonFile, 'utf8')).executions.find(job => job.target === 'local'
+    && job.profile === 'core-regression').receipt.cases, [failedCase]);
+  assert.ok(readFileSync(markdownFile, 'utf8').includes('core-named-candidates **FAILED**, CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED, '
+    + 'provider stages intake completed, reasoning failed (LIVE_VALIDATION_PROVIDER_TIMEOUT)'));
+});
+
 test('a prior plan report reserves its destination against paid dispatch and claim', async t => {
   const f = fixture(t);
   const previous = await f.run(['--plan-only']);
