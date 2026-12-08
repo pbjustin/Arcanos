@@ -102,6 +102,7 @@ describe('Core check-result honesty through the delivery pipeline', () => {
     'According to the supplied report, Cedar passed seven out of eight checks, so one check did not pass.',
     'The supplied report says Cedar passed seven of eight checks, leaving one check that did not pass.',
     'Cedar passed seven of eight tests.',
+    'Candidate Cedar passed seven out of eight tests.',
     'According to the supplied report, Cedar passed 7 of 8 cases.',
     'Cedar passed 7 of 8 checks, so one test did not pass.'
   ])('preserves source-bound results and their paraphrases (%s)', result => {

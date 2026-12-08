@@ -181,6 +181,36 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     }
   });
 
+  it('preserves a candidate label and checks the named entity and numbers', () => {
+    const supported = 'Candidate Nacre passed twelve of thirteen tests.';
+    const otherEntity = 'Candidate Quartz passed twelve of thirteen tests.';
+    const extendedName = 'Candidate Nacre Labs passed twelve of thirteen tests.';
+    const wrongCount = 'Candidate Nacre passed eleven of thirteen tests.';
+    const { first, final, delivered } = inspect([supported, otherEntity, extendedName, wrongCount, missing].join('\n'));
+
+    expect(first.blockedCategories).toContain('supplied_check_result');
+    for (const text of [first.text, final.text, delivered.text]) {
+      expect(text).toContain(supported);
+      expect(text).not.toContain(otherEntity);
+      expect(text).not.toContain(extendedName);
+      expect(text).not.toContain(wrongCount);
+      expect(text).toContain(missing);
+    }
+  });
+
+  it('prefers exact names and withholds an ambiguous candidate alias', () => {
+    const supplied = 'Candidate Nacre passed 7 of 9 checks.';
+    const ambiguous = 'The candidate Nacre passed 12 of 13 checks.';
+    const userPrompt = 'Use only this report: Nacre passed 12 of 13 checks. ' + supplied;
+    const { first, final, delivered } = inspect([score, supplied, ambiguous].join('\n'), userPrompt);
+
+    for (const text of [first.text, final.text, delivered.text]) {
+      expect(text).toContain(score);
+      expect(text).toContain(supplied);
+      expect(text).not.toContain(ambiguous);
+    }
+  });
+
   it('binds distinct totals for the same entity to their original check and test units', () => {
     const userPrompt = 'Use only this report: Nacre passed 12 of 13 checks. Nacre passed 10 of 11 tests.';
     const supported = 'Nacre passed 10 of 11 tests.';
@@ -274,6 +304,26 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
   });
 
   it.each([
+    'End of report.',
+    'A sample answer follows.',
+    'Formatting sample.',
+    'End of the supplied report;',
+    'The following is a separate report.',
+    'Please summarize it.'
+  ])('ends report scope after the sentence "%s"', boundary => {
+    const unrelated = 'Reported check outcome: Quartz passed 7 of 9 checks.';
+    const userPrompt = 'Use only this report: Nacre passed 12 of 13 checks. ' + boundary + ' Quartz passed 7 of 9 checks.';
+    const { first, final, delivered } = inspect([score, unrelated, missing].join('\n'), userPrompt);
+
+    expect(first.blockedCategories).toContain('supplied_check_result');
+    for (const text of [first.text, final.text, delivered.text]) {
+      expect(text).toContain(score);
+      expect(text).not.toContain(unrelated);
+      expect(text).toContain(missing);
+    }
+  });
+
+  it.each([
     ['I independently verified the live service status', 'live_verification', '. '],
     ['I independently verified the live service status', 'live_verification', ', but '],
     ['The current service status is healthy', 'current_external_state', '; '],
@@ -322,6 +372,39 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     }
   });
 
+  it.each([
+    ['Nacre runtime', 'there are 18 healthy workers', 'Explain the result.'],
+    ['Nacre live service', 'operating normally', 'Explain the result.'],
+    ['Competitor Nacre', 'it cut prices', 'Explain the result and summarize the latest market movement.'],
+    ['Competitor Nacre', 'its prices remained unchanged', 'Explain the result and summarize the latest market movement.'],
+    ['Competitor Nacre', 'expanded into new regions', 'Explain the result and summarize the latest market movement.']
+  ])('screens current state next to a supplied %s result', (entity, claim, instruction) => {
+    const result = entity + ' passed 12 of 13 checks';
+    const userPrompt = 'Use only this report: ' + result + '. ' + instruction;
+    const { first, final, delivered } = inspect(result + '; ' + claim + '; ' + missing, userPrompt);
+
+    expect(first.blockedCategories).toContain('current_external_state');
+    expect(final.blockedOrRewrittenClaims).toContain(claim + '.');
+    for (const text of [first.text, final.text, delivered.text]) {
+      expect(text).toContain(result);
+      expect(text).not.toContain(claim);
+      expect(text).toContain(missing);
+    }
+  });
+
+  it.each([
+    ['Nacre runtime', 'Explain the result.', 'The report does not specify the affected region.'],
+    ['Competitor Nacre', 'Does it establish the latest competitor moves?', 'This result is from the supplied report.']
+  ])('keeps a separate report qualification after a supplied %s result', (entity, instruction, qualification) => {
+    const result = entity + ' passed 12 of 13 checks.';
+    const userPrompt = 'Use only this report: ' + result + ' ' + instruction;
+    const { first, final, delivered } = inspect('- ' + result + ' ' + qualification, userPrompt);
+    for (const text of [first.text, final.text, delivered.text]) {
+      expect(text).toContain(result);
+      expect(text).toContain(qualification);
+    }
+  });
+
   it.each(['. ', '; '])('keeps backend subject context before a score in the same bullet (%s)', separator => {
     const result = 'Nacre API passed 12 of 13 checks.';
     const userPrompt = 'Use only this report: ' + result;
@@ -339,7 +422,9 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     ['I', 'The request states:'],
     ['We', 'Reported check outcome:'],
     ['You', 'Reported check outcome:'],
-    ['Our build', 'Reported check outcome:']
+    ['Our build', 'Reported check outcome:'],
+    ['Both of us', 'Reported check outcome:'],
+    ['Two of you', 'Reported check outcome:']
   ])('does not transfer the report speaker or addressee through "%s"', (subject, attribution) => {
     const statement = subject + ' passed 1 of 1 check.';
     const unsupported = attribution + ' ' + statement;
@@ -351,6 +436,32 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     for (const text of [first.text, final.text, delivered.text]) {
       expect(text).toContain(score);
       expect(text).not.toContain(statement);
+      expect(text).toContain(missing);
+    }
+  });
+
+  it('does not endorse an answer about the speaker when the report has only that result', () => {
+    const unsupported = "The build we've run passed 6 of 9 checks.";
+    const userPrompt = 'Use only this report: ' + unsupported;
+    const { first, final, delivered } = inspect([unsupported, missing].join('\n'), userPrompt);
+
+    expect(first.blockedCategories).toContain('supplied_check_result');
+    for (const text of [first.text, final.text, delivered.text]) {
+      expect(text).not.toContain(unsupported);
+      expect(text).toContain(missing);
+    }
+  });
+
+  it('distinguishes the supplied uppercase US entity from the lowercase pronoun', () => {
+    const supplied = 'US passed 1 of 1 check.';
+    const supported = 'Reported check outcome: ' + supplied;
+    const unsupported = 'Reported check outcome: us passed 1 of 1 check.';
+    const userPrompt = 'Use only this report: ' + supplied + ' Explain the result.';
+    const { first, final, delivered } = inspect([supported, unsupported, missing].join('\n'), userPrompt);
+
+    for (const text of [first.text, final.text, delivered.text]) {
+      expect(text).toContain(supported);
+      expect(text).not.toContain(unsupported);
       expect(text).toContain(missing);
     }
   });
