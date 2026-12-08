@@ -48,7 +48,7 @@ export interface FinalClaimBlockResult {
   /** No provider answer text survived before server-authored fallback or caveats. */
   fallbackOnly: boolean;
   blocked: boolean;
-  blockedCategories: Array<'live_verification' | 'current_external_state' | 'backend_action'>;
+  blockedCategories: Array<'live_verification' | 'current_external_state' | 'backend_action' | 'supplied_check_result'>;
   /** Internal classification metadata only; never publish candidate text or reasoning. */
   ruleIds: TrinityHonestyRuleId[];
 }
@@ -59,5 +59,6 @@ export type TrinityHonestyRuleId =
   | 'CURRENT_EXTERNAL_MODEL_CLAIM'
   | 'CURRENT_EXTERNAL_USER_REQUEST'
   | 'BACKEND_ACTION_CLAIM'
+  | 'SUPPLIED_CHECK_RESULT_MISMATCH'
   | 'TUTOR_LOCAL_INSTRUCTION_EXEMPT'
   | 'NO_HONESTY_REWRITE';
