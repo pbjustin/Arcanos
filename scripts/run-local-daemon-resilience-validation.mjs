@@ -56,7 +56,8 @@ function retainPrivateApprovedAnswer(storage, runId, answer, fingerprint) {
     const systemRoot = process.env.SystemRoot;
     assert.ok(systemRoot && path.isAbsolute(systemRoot));
     const powershell = path.join(systemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
-    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', privateAnswerWriter], {
+    // Default Windows clients block script files. Set the policy only for this child.
+    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', privateAnswerWriter], {
       input: bytes, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: 15_000,
       env: { SystemRoot: systemRoot, ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY: directory,
         ARCANOS_DAEMON_PRIVATE_ANSWER_SHA256: fingerprint }

@@ -276,9 +276,10 @@ test('the Windows private writer preserves exact bytes and removes an artifact t
       if (existsSync(file)) unlinkSync(file);
       rmdirSync(directory);
     });
-    const env = { SystemRoot: systemRoot, ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY: directory,
+    const env = { SystemRoot: systemRoot, PSExecutionPolicyPreference: 'Restricted',
+      ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY: directory,
       ARCANOS_DAEMON_PRIVATE_ANSWER_SHA256: expected };
-    const child = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-File', script], {
+    const child = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', script], {
       input: answer, windowsHide: true, timeout: 15_000, env
     });
     assert.equal(child.status, exitCode);

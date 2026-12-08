@@ -814,6 +814,30 @@ and each original delivery and restart outcome. A replay verifies the corrected
 evaluation of the original live answer. Verify the current client and relay
 with the native Windows provider-free rehearsals.
 
+From the clean evaluator checkout, run `npm run build`. In the following
+PowerShell example, set `$approvedAnswerPath` to the owner-only retained file
+and `$approvedSha256` to the hash from the original sanitized receipt. Keep
+the receipt and replay result inside the approved evidence directory.
+
+```powershell
+@'
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { criteriaEvaluators } from './dist/liveValidationCoreVerifier.js';
+
+const [approvedPath, approvedSha256] = process.argv.slice(2);
+assert.match(approvedSha256, /^[a-f0-9]{64}$/u);
+const bytes = readFileSync(approvedPath);
+const sha256 = createHash('sha256').update(bytes).digest('hex');
+assert.equal(sha256, approvedSha256);
+const approvedAnswer = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+const checks = criteriaEvaluators['daemon-long-restart'](approvedAnswer);
+console.log(JSON.stringify({ record: 'RETAINED_LIVE_ANSWER_OFFLINE_REPLAY', sha256, checks }));
+process.exitCode = Object.values(checks).every(Boolean) ? 0 : 1;
+'@ | node --input-type=module - $approvedAnswerPath $approvedSha256
+```
+
 After provider-free acceptance, verify the dedicated credential and obtain
 operator approval of the exact source commit, build digest and spend
 envelope. Run the same script with

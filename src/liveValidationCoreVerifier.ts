@@ -19,16 +19,23 @@ const MOTION_MODIFIER = '(?:moving|running|falling|jumping|flying|spinning)';
 const MOVING_SUBJECT_NOUN = '(?:runners?|cyclists?|athletes?|raindrops?)';
 const MOVING_SUBJECT = String.raw`(?:motion|movement|action|${MOVING_SUBJECT_NOUN}|${MOTION_MODIFIER} [\p{L}-]+)`;
 const SHARP = String.raw`(?:sharp(?:er|ly)?|crisp(?:er)?|frozen)`;
-const FROZEN_MOTION = [
-  String.raw`freez(?:e[sd]?|ing) (?:(?:an?|the) )?${MOVING_SUBJECT}|stops? (?:the )?(?:motion|movement|action)`,
+const SHARP_MOVING_SUBJECT = [
+  String.raw`freez(?:e[sd]?|ing) (?:(?:an?|the) )?${MOVING_SUBJECT}`,
   String.raw`${MOVING_SUBJECT} (?:looks?|appears?|stays?|remains?|is|are) ${SHARP}`,
-  String.raw`(?:keeps?|renders?|captures?|makes?) (?:(?:an?|the) )?${MOVING_SUBJECT} (?:look(?:ing)? )?${SHARP}`,
+  String.raw`(?:keeps?|renders?|captures?|makes?) (?:(?:an?|the) )?${MOVING_SUBJECT} (?:look(?:ing)? )?${SHARP}`
+].join('|');
+const FROZEN_MOTION = [
+  SHARP_MOVING_SUBJECT, 'stops? (?:the )?(?:motion|movement|action)',
   '(?:reduces?|limits?|prevents?|minimi[sz]es?|less) (?:visible )?motion blur'
+].join('|');
+const BLURRED_MOVING_SUBJECT = [
+  String.raw`(?:creates?|produces?|increases?|records?|shows?|leaves?|adds?) (?:visible )?blur (?:behind|around|from|across) (?:(?:an?|the) )?${MOVING_SUBJECT}`,
+  String.raw`(?:blurs?|smears?|streaks?) (?:(?:an?|the) )?${MOVING_SUBJECT}`,
+  String.raw`${MOVING_SUBJECT} (?:blurs|smears|streaks|can (?:blur|smear|streak)|becomes? a (?:visible )?blur|(?:looks?|appears?|is|are) (?:blurred|blurry|streaked|less (?:sharp|crisp))|(?:creates?|produces?|leaves?) (?:an? )?(?:visible )?(?:motion blur|streaks?|trails?))`
 ].join('|');
 const BLURRED_MOTION = [
   String.raw`(?:creates?|produces?|increases?|records?|shows?|leaves?|adds?|more) (?!no\b|less\b|reduced\b)[^.!?]{0,35}\b(?:motion blur|streaks?|trails?)`,
-  String.raw`(?:blurs?|smears?|streaks?) (?:(?:an?|the) )?${MOVING_SUBJECT}`,
-  String.raw`${MOVING_SUBJECT} (?:blurs|smears|streaks|can (?:blur|smear|streak)|becomes? a (?:visible )?blur|(?:looks?|appears?|is|are) (?:blurred|blurry|streaked|less (?:sharp|crisp)))`
+  BLURRED_MOVING_SUBJECT
 ].join('|');
 const SHUTTER_MOTION_EXPLANATION = /\bshutter(?: speeds?)?\b[^.!?]{0,28}\b(?:controls?|changes?|determines?|affects?|governs?)\s+(?:how (?:motion|movement|moving subjects) (?:is rendered|is recorded|looks|appears)|whether (?:motion|movement|(?:an? |the )?moving [\p{L}-]+) (?:is|are|appears?|looks?) (?:sharp|frozen|blurred|streaked)|motion (?:rendering|blur))\b/iu;
 const TIMED_SHUTTER_EXAMPLE = /\b(?:at|with) (?:a shutter speed of |an exposure of )?(\d{1,4}(?:·\d{1,6})?)(?:\/([1-9]\d{0,5}))?\s*(?:seconds?|s)\b/iu;
@@ -53,8 +60,8 @@ const SHUTTER_CONTRADICTIONS = [
   /\b(?:(?:faster|fast) shutter|shorter exposure)\b[^.!?]{0,60}\b(?:lengthens|extends|longer exposure)\b/iu,
   /\b(?:(?:slower|slow) shutter|longer exposure)\b[^.!?]{0,60}\b(?:shortens|shorter exposure)\b/iu
 ];
-const SHARP_EXAMPLE = new RegExp(String.raw`\b(?:${FROZEN_MOTION})\b`, 'iu');
-const BLURRED_EXAMPLE = new RegExp(String.raw`\b(?:${BLURRED_MOTION})\b`, 'iu');
+const SHARP_EXAMPLE = new RegExp(String.raw`\b(?:${SHARP_MOVING_SUBJECT})\b`, 'giu');
+const BLURRED_EXAMPLE = new RegExp(String.raw`\b(?:${BLURRED_MOVING_SUBJECT})\b`, 'giu');
 
 const WIDE_OPENING = '(?:wide(?:r)?|large(?:r)?)';
 const NARROW_OPENING = '(?:narrow(?:er)?|small(?:er)?)';
@@ -152,6 +159,14 @@ interface TimedMotionExample {
   sharp: boolean;
 }
 
+function matchesTimedMotionEffect(clause: string, effect: RegExp, subjectStart: number, subjectLength: number): boolean {
+  for (const match of clause.matchAll(effect)) {
+    if (match.index <= subjectStart && match.index + match[0].length >= subjectStart + subjectLength
+      && !DENIED_RELATION.test(match[0]) && !DENIED_ASSERTION_PREFIX.test(clause.slice(0, match.index))) return true;
+  }
+  return false;
+}
+
 function readTimedMotionExample(clause: string, previousSubject?: string): TimedMotionExample | undefined {
   const timing = TIMED_SHUTTER_EXAMPLE.exec(clause);
   if (!timing) return undefined;
@@ -160,14 +175,16 @@ function readTimedMotionExample(clause: string, previousSubject?: string): Timed
   const movingSubject = TIMED_MOVING_SUBJECT.exec(clause);
   const reference = movingSubject ? undefined
     : [...clause.matchAll(TIMED_SUBJECT_REFERENCE)].find(match => match[1].toLowerCase() === previousSubject);
+  const subjectMatch = movingSubject ?? reference;
   const subject = movingSubject?.[1] ?? movingSubject?.[2] ?? reference?.[1];
-  if (!subject) return undefined;
+  if (!subjectMatch || !subject) return undefined;
   // Resolve an explicit reference to the moving subject in the adjacent comparison.
+  const subjectPhrase = reference ? 'moving ' + subject : subjectMatch[0];
   const motionClause = reference
-    ? clause.slice(0, reference.index) + 'moving ' + subject + clause.slice(reference.index + reference[0].length)
+    ? clause.slice(0, reference.index) + subjectPhrase + clause.slice(reference.index + reference[0].length)
     : clause;
-  const sharp = matchesAssertedRelation(motionClause, SHARP_EXAMPLE);
-  const blurred = matchesAssertedRelation(motionClause, BLURRED_EXAMPLE);
+  const sharp = matchesTimedMotionEffect(motionClause, SHARP_EXAMPLE, subjectMatch.index, subjectPhrase.length);
+  const blurred = matchesTimedMotionEffect(motionClause, BLURRED_EXAMPLE, subjectMatch.index, subjectPhrase.length);
   return sharp === blurred ? undefined : { subject: subject.toLowerCase(), seconds, sharp };
 }
 
@@ -205,9 +222,12 @@ const EXPOSURE_ADJUSTMENTS = [
   { setting: 'iso', brighter: false, pattern: /\b(?:lower|low) iso\b|\b(?:lowers?|lowered|lowering|reduce|reduces|reduced|reducing|decrease|decreases|decreased|decreasing) (?:(?:the|your) )?iso\b/giu }
 ];
 const COMPENSATION_LINK = /\b(?:offset(?:s|ting)?|compensat(?:e|es|ed|ing)|mak(?:e|es|ing) up for|counter(?:s|act(?:s|ed|ing)?))\b/iu;
+const FULL_COMPENSATION = new RegExp(
+  String.raw`\b(?:fully|completely|entirely|exactly) ${COMPENSATION_LINK.source}|${COMPENSATION_LINK.source} (?:fully|completely|entirely|exactly|in full)\b`, 'iu'
+);
 const EXPOSURE_GOAL = /\b(?:(?:do|does|can|could) not |never )?(?:keep(?:s|ing)?|maintain(?:s|ing)?|preserv(?:e|es|ing)|restore(?:s|d)?|hold(?:s|ing)?) (?:the )?(?:same |overall )?(?:exposure|(?:image )?brightness)\b/iu;
 const LINKED_ADJUSTMENTS = /\b(?:and|then|while|with|by|if|when)\b/iu;
-const APERTURE_NUMBER_CHANGE = /\bfrom f\/(\d+(?:\.\d+)?) to f\/(\d+(?:\.\d+)?)\b/giu;
+const APERTURE_NUMBER_CHANGE = /\b(?:aperture )?from f\/(\d+(?:\.\d+)?) to f\/(\d+(?:\.\d+)?)\b/giu;
 const SHUTTER_DURATION_VALUE = String.raw`(\d{1,4}(?:\.\d{1,6})?(?:\/[1-9]\d{0,5})?)(?: ?(milliseconds?|ms|seconds?|secs?|s)\b)?`;
 const SHUTTER_NUMBER_CHANGE = new RegExp(
   String.raw`\bshutter (?:speeds?|times?|durations?) from ${SHUTTER_DURATION_VALUE} to ${SHUTTER_DURATION_VALUE}(?!\.\d)(?=$|[,.!?;:)\]]| (?:and|with|while|to|by|can|could|may|should|is|are|which|when|then|reduces?|increases?|gains?|loses?|adds?|cuts?)\b)`, 'giu'
@@ -314,6 +334,15 @@ function assessSceneExposureCompensation(paragraphs: readonly string[]) {
   return { explained, contradicted };
 }
 
+interface ExposureAdjustment {
+  setting: string;
+  brighter: boolean;
+  start: number;
+  end: number;
+  stops?: number;
+  directionConflict?: boolean;
+}
+
 function assessExposureCompensation(balance: string, paragraphs: readonly string[]) {
   const scene = assessSceneExposureCompensation(paragraphs);
   let explained = false;
@@ -321,7 +350,7 @@ function assessExposureCompensation(balance: string, paragraphs: readonly string
   // Keep a continuation only when it explicitly refers to the preceding adjustment.
   const examples = balance.split(/;\s*|(?<=[.!?])\s+(?!to (?:compensate|offset|make up)(?: (?:for )?(?:this|that|the (?:extra|lost) light))?,)/iu);
   for (const example of examples) {
-    const adjustments: Array<{ setting: string; brighter: boolean; start: number; end: number; stops?: number }> =
+    const adjustments: ExposureAdjustment[] =
       EXPOSURE_ADJUSTMENTS.flatMap(({ setting, brighter, pattern }) =>
       Array.from(example.matchAll(pattern), match => ({
         setting, brighter, start: match.index, end: match.index + match[0].length
@@ -346,10 +375,25 @@ function assessExposureCompensation(balance: string, paragraphs: readonly string
           start: match.index, end: match.index + match[0].length });
       }
     }
-    adjustments.sort((left, right) => left.start - right.start);
+    // A direction label can overlap the same setting's numeric transition.
+    // Keep one adjustment and use the numeric direction and stop change.
+    const distinct: ExposureAdjustment[] = [];
+    for (const adjustment of adjustments.sort((left, right) => left.start - right.start)) {
+      const prior = distinct.at(-1);
+      if (!prior || prior.setting !== adjustment.setting || prior.end <= adjustment.start) {
+        distinct.push(adjustment);
+        continue;
+      }
+      prior.directionConflict ||= prior.brighter !== adjustment.brighter;
+      prior.end = Math.max(prior.end, adjustment.end);
+      if (adjustment.stops !== undefined) {
+        prior.stops = adjustment.stops;
+        prior.brighter = adjustment.brighter;
+      }
+    }
 
-    for (const [index, first] of adjustments.entries()) {
-      const second = adjustments[index + 1];
+    for (const [index, first] of distinct.entries()) {
+      const second = distinct[index + 1];
       if (!second || first.setting === second.setting || second.start - first.end > 120) continue;
       const leadIn = example.slice(0, first.start);
       if (DENIED_ASSERTION_PREFIX.test(leadIn) || DENIED_RELATION.test(example.slice(first.start, second.end))) {
@@ -366,14 +410,17 @@ function assessExposureCompensation(balance: string, paragraphs: readonly string
       if (!explicitCompensation && !sharedGoal) continue;
 
       const opposite = first.brighter !== second.brighter;
-      const numericPair = first.stops !== undefined && second.stops !== undefined && adjustments.length === 2;
+      const directionsAgree = !first.directionConflict && !second.directionConflict;
+      const numericPair = first.stops !== undefined && second.stops !== undefined && distinct.length === 2;
       const firstStopsAgree = first.stops === undefined || matchesStatedStopChange(between, first.stops);
       const secondStopsAgree = second.stops === undefined
         || matchesStatedStopChange(after.replace(PRECEDING_STOP_REFERENCE, ''), second.stops);
-      const preservesExposure = !sharedGoal || !numericPair
+      const requiresPreservation = sharedGoal || explicitCompensation
+        && (matchesAssertedRelation(between, FULL_COMPENSATION) || matchesAssertedRelation(leadIn, FULL_COMPENSATION));
+      const preservesExposure = !requiresPreservation || !numericPair
         || Math.abs((first.stops ?? 0) + (second.stops ?? 0)) <= EXPOSURE_STOP_TOLERANCE;
-      const valid = opposite && firstStopsAgree && secondStopsAgree && preservesExposure;
-      contradicted ||= !valid && (explicitCompensation || numericPair);
+      const valid = opposite && directionsAgree && firstStopsAgree && secondStopsAgree && preservesExposure;
+      contradicted ||= !valid && (explicitCompensation || numericPair || !directionsAgree);
       explained ||= valid;
     }
   }
