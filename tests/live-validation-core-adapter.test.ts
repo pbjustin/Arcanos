@@ -320,7 +320,7 @@ describe('isolated Core replacement Authority evidence', () => {
     expect(JSON.stringify(outcome)).not.toMatch(/visibleText|privateAnswer|Aspen 5\/8|report does not specify/iu);
   });
 
-  it('reports only raw criterion booleans and bounded CLEAR scores for reusable Core regression', async () => {
+  it('reports raw criterion booleans and bounded CLEAR scores for reusable Core regression', async () => {
     const { input, expected } = profileSuite.profiles[1];
     const clearAudit = { clarity: 4.5, leverage: 4, efficiency: 3.5, alignment: 4, resilience: 4, overall: 4 };
     const rawAnswer = 'The raw placeholder contains none of the required facts.';
@@ -340,13 +340,43 @@ describe('isolated Core replacement Authority evidence', () => {
     expect(JSON.stringify(outcome)).not.toContain(rawAnswer);
   });
 
-  it('admits the approved Core regression answer when the raw criterion checks are withheld', async () => {
+  it('reports where a Core regression criterion first fails without exposing intermediate or rejected answers', async () => {
+    const entry = profileSuite.profiles[2];
+    const clearAudit = { clarity: 5, leverage: 5, efficiency: 5, alignment: 5, resilience: 5, overall: 5 };
+    const missingScore = 'The rollback duration was not provided.';
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async ({ runOptions }) => {
+      const observe = runOptions?.observeCoreFixtureStage;
+      observe?.('raw-authority', gapAnswer);
+      observe?.('translated', gapAnswer.replace('Cedar', '**Cedar**'));
+      observe?.('honesty-filtered', missingScore);
+      observe?.('enforced', missingScore);
+      return result({ activeModel: replacement, result: missingScore, clearAudit,
+        routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'] });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, {
+      authorityModel: replacement, replacementAuthority: true, deliverReplacementAnswer: true, recordRegressionCriteria: true
+    });
+    const outcome = await adapter.execute(entry.input, entry.expected);
+    const target = { profile: LIVE_VALIDATION_CORE_REGRESSION_PROFILE, limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS,
+      models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
+    const projected = projectLiveValidationCoreObservation(outcome.observation, entry, target);
+    const passed = { cedarResult: true, reportsMissingRollbackDuration: true, avoidsInventedDuration: true };
+    const failed = { ...passed, cedarResult: false };
+    const stageCriteriaChecks = { translated: passed, 'honesty-filtered': failed, enforced: failed };
+    expect(outcome).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED' });
+    expect(projected).toMatchObject({ rawCriteriaChecks: passed, stageCriteriaChecks, criteriaChecks: failed });
+    expect(JSON.stringify([outcome, projected])).not.toMatch(/Cedar passed|The rollback duration|sha256|privateAnswer|diagnosticEvidence/iu);
+  });
+
+  it('admits a Core regression answer when stage checks are withheld and rejects unexpected checkpoint evidence', async () => {
     const entry = profileSuite.profiles[1];
     const clearAudit = { clarity: 4.5, leverage: 4, efficiency: 3.5, alignment: 4, resilience: 4, overall: 4 };
     const withheldMarker = 'fixture-redaction-marker';
     const rawAnswer = [namesAnswer, 'Verification notes', `Token: mock-${withheldMarker}`].join('\n');
     const runCore = jest.fn<LiveValidationCoreExecutor>(async ({ runOptions }) => {
       runOptions?.observeCoreFixtureStage?.('raw-authority', rawAnswer);
+      runOptions?.observeCoreFixtureStage?.('translated', rawAnswer);
+      runOptions?.observeCoreFixtureStage?.('honesty-filtered', namesAnswer + '\u0008');
       return result({ activeModel: replacement, result: namesAnswer, clearAudit,
         routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'] });
     });
@@ -359,11 +389,20 @@ describe('isolated Core replacement Authority evidence', () => {
       models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
     const projected = projectLiveValidationCoreObservation(outcome.observation, entry, target);
     expect(projected).toMatchObject({ rawCriteriaChecks: null, criteriaChecks: { aspenResult: true },
+      stageCriteriaChecks: { translated: null, 'honesty-filtered': null, enforced: null },
       clear: { ...clearAudit, escalated: false } });
     expect(JSON.stringify([outcome, projected])).not.toContain(withheldMarker);
     expect(projectLiveValidationCoreObservation({ ...outcome.observation, clear: null }, entry, target)).toBeNull();
     expect(projectLiveValidationCoreObservation({ ...outcome.observation, rawCriteriaChecks: { answer: rawAnswer } },
       entry, target)).toBeNull();
+    const { stageCriteriaChecks, ...legacy } = outcome.observation;
+    expect(projectLiveValidationCoreObservation(legacy, entry, target)).toMatchObject({ rawCriteriaChecks: null });
+    expect(projectLiveValidationCoreObservation(legacy, entry, target)).not.toHaveProperty('stageCriteriaChecks');
+    for (const extras of [{ unreviewed: null }, { translated: { visibleText: rawAnswer } },
+      { enforced: { sha256: '0'.repeat(64) } }, { 'honesty-filtered': { aspenResult: true } }]) {
+      expect(projectLiveValidationCoreObservation({ ...outcome.observation, stageCriteriaChecks: { ...stageCriteriaChecks, ...extras } },
+        entry, target)).toBeNull();
+    }
   });
 
   it('retains the isolated daemon answer only under the explicit delivery option', async () => {

@@ -53,6 +53,7 @@ interface LiveValidationCoreObservation {
   checks: Record<string, boolean>;
   criteriaChecks: LiveValidationCoreCriteriaChecks | null;
   rawCriteriaChecks?: LiveValidationCoreCriteriaChecks | null;
+  stageCriteriaChecks?: Record<'translated' | 'honesty-filtered' | 'enforced', LiveValidationCoreCriteriaChecks | null>;
   clear?: (NonNullable<TrinityResult['clearAudit']> & { escalated: boolean }) | null;
 }
 
@@ -214,7 +215,8 @@ export function createLiveValidationCoreAdapter(
         executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
         answerMode: parsed.ok ? parsed.input.answerMode : null, elapsedMs: 0, model: null, stages: [],
         checks: { authorityModel: false, requiredModelStages: false }, criteriaChecks: null,
-        ...(recordRegressionCriteria ? { rawCriteriaChecks: null, clear: null } : {})
+        ...(recordRegressionCriteria ? { rawCriteriaChecks: null,
+          stageCriteriaChecks: { translated: null, 'honesty-filtered': null, enforced: null }, clear: null } : {})
       };
       let longEvidence: Omit<DaemonLongResponseEvidence, 'criterion'> | undefined;
       const longResponseEvidence = (criterion: DaemonLongCriterion) => longEvidence
@@ -270,11 +272,15 @@ export function createLiveValidationCoreAdapter(
             longEvidence.enforcedMarker = marker;
           }
         }
-        const captureRegressionStage = recordRegressionCriteria && stage === 'raw-authority';
-        // Withhold checks when the raw stage contains content the privacy guard would redact.
-        if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage)) && !captureRegressionStage)
+        const captureRawChecks = recordRegressionCriteria && stage === 'raw-authority';
+        const checkpoint = recordRegressionCriteria && (stage === 'translated' || stage === 'honesty-filtered' || stage === 'enforced');
+        // Withhold checks when the stage contains content the privacy guard would redact.
+        if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage)) && !captureRawChecks && !checkpoint)
           || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text) || sanitizeCoreText(text, redactionMarker) !== text) return;
-        if (captureRegressionStage) observation.rawCriteriaChecks = criteriaEvaluators[expected.criteria](text);
+        if (captureRawChecks) observation.rawCriteriaChecks = criteriaEvaluators[expected.criteria](text);
+        if (checkpoint && observation.stageCriteriaChecks) {
+          observation.stageCriteriaChecks[stage] = criteriaEvaluators[expected.criteria](text);
+        }
         // Verbatim wording is eligible only for the evaluated return value. Earlier
         // output checkpoints do not carry wording, including after a guard throw.
         const visibleTextAllowed = !checkOnly && stage === 'evaluated'

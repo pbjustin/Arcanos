@@ -186,6 +186,11 @@ integration require their own acceptance evidence. If the head changes, use
 the prior output as historical evidence and run the gates again against
 the current head.
 
+Core regression receipts report criterion booleans for the raw authority
+answer, translation, honesty filtering, final enforcement, and the evaluated
+answer. An unavailable or privacy-withheld checkpoint has a null value.
+The intermediate evidence holds no answer text.
+
 ## Railway facility and original runbooks
 
 The initial supervisor/mTLS design proved substantially more complex than

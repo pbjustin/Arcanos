@@ -248,15 +248,19 @@ function projectChecks(value, keys) {
     ? Object.fromEntries(keys.map(key => [key, value[key]])) : null;
 }
 
+const REGRESSION_CHECKPOINTS = ['translated', 'honesty-filtered', 'enforced'];
+
 /** Only reviewed names, booleans and bounded execution facts may leave the Core adapter. */
 export function projectLiveValidationCoreObservation(value, entry, target) {
   const { criteria, requiredModelStages } = entry.expected;
   const names = liveValidationCoreCriteriaCheckNames(criteria);
   const authority = liveValidationCoreAuthorityModel(target);
   const regression = target?.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE;
+  const hasStageCriteria = regression && value != null && Object.hasOwn(value, 'stageCriteriaChecks');
   const keys = ['executionPath', 'durableJobId', 'durableJobStatus', 'durableWrites', 'answerMode',
     'elapsedMs', 'model', 'stages', 'checks', 'criteriaChecks'];
   if (regression) keys.push('rawCriteriaChecks', 'clear');
+  if (hasStageCriteria) keys.push('stageCriteriaChecks');
   if (!names || !authority || !hasExactKeys(value, keys)
     || value.executionPath !== 'core-trinity-stateless' || value.durableJobId !== null
     || value.durableJobStatus !== 'not_run' || value.durableWrites !== 0
@@ -270,6 +274,16 @@ export function projectLiveValidationCoreObservation(value, entry, target) {
   const criteriaChecks = value.criteriaChecks === null ? null : projectChecks(value.criteriaChecks, names);
   if (value.criteriaChecks !== null && !criteriaChecks) return null;
   const rawCriteriaChecks = regression && value.rawCriteriaChecks !== null ? projectChecks(value.rawCriteriaChecks, names) : null;
+  const stageCriteriaChecks = {};
+  if (hasStageCriteria) {
+    if (!hasExactKeys(value.stageCriteriaChecks, REGRESSION_CHECKPOINTS)) return null;
+    for (const stage of REGRESSION_CHECKPOINTS) {
+      const criteria = value.stageCriteriaChecks[stage];
+      const projected = criteria === null ? null : projectChecks(criteria, names);
+      if (criteria !== null && !projected) return null;
+      stageCriteriaChecks[stage] = projected;
+    }
+  }
   if (regression && (value.rawCriteriaChecks !== null && !rawCriteriaChecks
     || value.clear !== null && (entry.input.answerMode !== 'explained' || !validDiagnosticClear(value.clear, true))
     || criteriaChecks && entry.input.answerMode === 'explained' && value.clear === null)) return null;
@@ -283,7 +297,8 @@ export function projectLiveValidationCoreObservation(value, entry, target) {
     executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
     answerMode: value.answerMode, elapsedMs: value.elapsedMs, model: value.model, stages: [...value.stages],
     checks: { ...checks, [criteria]: checks[criteria] ?? false }, criteriaChecks,
-    ...(regression ? { rawCriteriaChecks, clear: value.clear === null ? null : { ...value.clear } } : {})
+    ...(regression ? { rawCriteriaChecks, clear: value.clear === null ? null : { ...value.clear } } : {}),
+    ...(hasStageCriteria ? { stageCriteriaChecks } : {})
   };
 }
 
