@@ -1,6 +1,7 @@
 /** Reviewed domain coverage shared by the operator and the protected workflow. */
 import {
   LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
+  LIVE_VALIDATION_CORE_HONESTY_LIMITS, LIVE_VALIDATION_CORE_HONESTY_PROFILE,
   LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
   LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
   LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE,
@@ -37,6 +38,9 @@ export const UNIVERSAL_PROFILES = Object.freeze({
   'gaming-gta-iv-dual': profile('gaming', BOTH, 'gta-iv-dual-profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
   [LIVE_VALIDATION_CORE_REGRESSION_PROFILE]: profile('core', BOTH, 'core-regression-profiles.json', {
     limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS
+  }),
+  [LIVE_VALIDATION_CORE_HONESTY_PROFILE]: profile('core', LOCAL, undefined, {
+    limits: LIVE_VALIDATION_CORE_HONESTY_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS
   }),
   [LIVE_VALIDATION_CORE_PROFILE]: historicalCore(LIVE_VALIDATION_CORE_PROFILE, 'core-context-preservation-profiles.json'),
   [LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]: historicalCore(LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, 'core-context-diagnostic-profiles.json'),
@@ -185,7 +189,9 @@ export function selectUniversalValidation({
   if (!Array.isArray(changedFiles) || !changedFiles.every(file => typeof file === 'string' && file.length > 0)
     || !Array.isArray(domains) || domains.some(domain => !UNIVERSAL_DOMAINS.includes(domain))
     || !Array.isArray(profiles) || profiles.some(name => !Object.hasOwn(UNIVERSAL_PROFILES, name))
-    || ![...BOTH, 'both'].includes(target)) {
+    || ![...BOTH, 'both'].includes(target)
+    || (profiles.includes(LIVE_VALIDATION_CORE_HONESTY_PROFILE)
+      && (profiles.length !== 1 || target !== 'local' || domains.some(domain => domain !== 'core')))) {
     throw Object.assign(new Error('LIVE_VALIDATION_SELECTION_INVALID'), { code: 'LIVE_VALIDATION_SELECTION_INVALID' });
   }
 

@@ -6,6 +6,7 @@ import { LIVE_PREVIEW_PRESENTATION_PROFILE } from './live-pr-preview-verifier.mj
 import { LiveValidationBootstrapError, requireValidation, validationHash } from './live-validation-bootstrap.mjs';
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE,
   LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_SUITE,
+  LIVE_VALIDATION_CORE_HONESTY_CASE, LIVE_VALIDATION_CORE_HONESTY_PROFILE, LIVE_VALIDATION_CORE_HONESTY_SUITE,
   LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REGRESSION_SUITE, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_SUITE,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_SUITE } from './live-validation-core-policy.mjs';
 
@@ -30,11 +31,13 @@ const CORE_PROFILE_DIGESTS = Object.freeze({
   [LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE]: CORE_DIAGNOSTIC_PROFILE_DIGEST,
   [LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE]: CORE_DIAGNOSTIC_PROFILE_DIGEST,
   [LIVE_VALIDATION_CORE_REGRESSION_PROFILE]: '2252d37da8d142dbe169a6f2a680fc8d1c904a70894d487eaaad47185d8de2df', // gitleaks:allow -- public profile digest
+  [LIVE_VALIDATION_CORE_HONESTY_PROFILE]: '1c0b5108fd591bc19ad6212acb08340394e63ed8ca996b15b582728da7de3f71', // gitleaks:allow -- public profile digest
   [LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE]: '3e6a82b3005673a7202673d87a28b7f4bda8ea12f149c704afdec00216244b83', // gitleaks:allow -- public profile digest
   [LIVE_VALIDATION_DAEMON_PROFILE]: 'b3534460e8d51204ce5dc3e9345ab15cb75a4cad27af76c467481a6d33638f3a' // gitleaks:allow -- public profile digest
 });
 export const LIVE_VALIDATION_ALL_PROFILE_NAMES = Object.freeze([
-  ...LIVE_VALIDATION_PROFILE_NAMES, ...Object.keys(CORE_PROFILE_DIGESTS).filter(name => name !== LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE)
+  ...LIVE_VALIDATION_PROFILE_NAMES, ...Object.keys(CORE_PROFILE_DIGESTS)
+    .filter(name => name !== LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE && name !== LIVE_VALIDATION_CORE_HONESTY_PROFILE)
 ]);
 
 /** Admit only the reviewed Core corpus, including order, prompts and expected observations. */
@@ -59,6 +62,7 @@ export function isPairedLiveValidationSuite(suite) {
 /** Preserve the existing Gaming contracts and require the exact Core corpus for Core admission. */
 export function isLiveValidationProfileSuite(suite) {
   if ([LIVE_VALIDATION_CORE_SUITE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE, LIVE_VALIDATION_CORE_REGRESSION_SUITE,
+    LIVE_VALIDATION_CORE_HONESTY_SUITE,
     LIVE_VALIDATION_DAEMON_SUITE, LIVE_VALIDATION_DAEMON_RESILIENCE_SUITE].includes(suite?.acceptanceProfile)) {
     return isCoreLiveValidationSuite(suite);
   }
@@ -84,6 +88,15 @@ export function isLiveValidationProfileSuite(suite) {
 }
 
 export function readLiveValidationProfiles(root, name) {
+  if (name === LIVE_VALIDATION_CORE_HONESTY_PROFILE) {
+    const regression = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_REGRESSION_PROFILE);
+    const suite = {
+      ...regression, acceptanceProfile: LIVE_VALIDATION_CORE_HONESTY_SUITE,
+      profiles: regression.profiles.filter(entry => entry.id === LIVE_VALIDATION_CORE_HONESTY_CASE)
+    };
+    requireValidation(isCoreLiveValidationSuite(suite, name), 'LIVE_VALIDATION_PROFILE_INVALID');
+    return suite;
+  }
   requireValidation(LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(name) || name === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
     'LIVE_VALIDATION_PROFILE_INVALID');
   const core = Object.hasOwn(CORE_PROFILE_DIGESTS, name);

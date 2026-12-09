@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
+import honestyContract from '../src/liveValidationCoreHonestyContract.json' with { type: 'json' };
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile,
+  LIVE_VALIDATION_CORE_HONESTY_CASE, LIVE_VALIDATION_CORE_HONESTY_LIMITS, LIVE_VALIDATION_CORE_HONESTY_PROFILE,
+  LIVE_VALIDATION_CORE_HONESTY_SUITE,
   LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
   LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCorePrNumber,
@@ -139,6 +143,44 @@ test('reusable Core corpus retains only the four approved non-incident cases und
     providerCalls: 13, maxRequests: 16, maxReservedInputTokens: 182_000, maxReservedOutputTokens: 53_248,
     maxReservedTokens: 235_248, maxReservedSpendMicroUsd: 810_008
   });
+});
+
+test('local Core honesty diagnostic reuses only the exact missing-information case under its own digest and budget', () => {
+  const profile = LIVE_VALIDATION_CORE_HONESTY_PROFILE;
+  const diagnostic = readLiveValidationProfiles(root, profile);
+  const regression = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_REGRESSION_PROFILE);
+  assert.equal(diagnostic.acceptanceProfile, LIVE_VALIDATION_CORE_HONESTY_SUITE);
+  assert.deepEqual(diagnostic.profiles, regression.profiles.filter(entry => entry.id === LIVE_VALIDATION_CORE_HONESTY_CASE));
+  assert.equal(diagnostic.profiles.length, 1);
+  assert.equal(createHash('sha256').update(diagnostic.profiles[0].input.prompt).digest('hex'), honestyContract.promptSha256);
+  assert.equal(LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(profile), false);
+  assert.equal(liveValidationCorePrNumber(profile), undefined);
+  assert.equal(isLiveValidationProfileSuite(diagnostic), true);
+  assert.equal(isCoreLiveValidationSuite(diagnostic, profile), true);
+  assert.equal(isCoreLiveValidationSuite(diagnostic, LIVE_VALIDATION_CORE_REGRESSION_PROFILE), false);
+  for (const mutate of [
+    value => { value.profiles[0].input.prompt += ' Estimate it anyway.'; },
+    value => { value.profiles[0].expected.requiredModelStages.pop(); },
+    value => { value.profiles.push(regression.profiles[0]); }
+  ]) {
+    const changed = structuredClone(diagnostic);
+    mutate(changed);
+    assert.equal(isLiveValidationProfileSuite(changed), false);
+  }
+  const target = { profile, limits: LIVE_VALIDATION_CORE_HONESTY_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
+  assert.deepEqual(target.limits, { maxSpendMicroUsd: 233_016, maxRequests: 5, maxWorkflows: 1, durationMs: 600_000 });
+  assert.deepEqual(assertLiveValidationCoreBudget(target), {
+    providerCalls: 4, maxRequests: 5, maxReservedInputTokens: 56_000, maxReservedOutputTokens: 16_384,
+    maxReservedTokens: 72_384, maxReservedSpendMicroUsd: 233_016
+  });
+  assert.throws(() => validateLiveValidationTarget(target), { code: 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE' });
+  for (const limits of [
+    { ...target.limits, maxRequests: 6 },
+    { ...target.limits, maxSpendMicroUsd: 233_017 },
+    { ...target.limits, durationMs: 600_001 }
+  ]) {
+    assert.throws(() => assertLiveValidationCoreBudget({ ...target, limits }), { code: 'LIVE_VALIDATION_CORE_BUDGET_INSUFFICIENT' });
+  }
 });
 
 test('reusable daemon profile binds the existing direct and explained prompts in that order', () => {

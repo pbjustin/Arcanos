@@ -338,6 +338,11 @@ function formatTaskList(values: string[]): string | null {
   return new Intl.ListFormat('en').format(normalizedValues);
 }
 
+function isListReviewLine(line: string, preservePlusListItems: boolean): boolean {
+  return /^[-*]\s/.test(line) || (preservePlusListItems && /^\+\s/.test(line))
+    || /^(?:\*\*|__)?\d+[.)]\s/.test(line);
+}
+
 function splitIntoReviewLines(text: string, preservePlusListItems = false): string[] {
   const rawLines = text.split(/\r?\n/);
   const lines: string[] = [];
@@ -347,11 +352,7 @@ function splitIntoReviewLines(text: string, preservePlusListItems = false): stri
       lines.push('');
       continue;
     }
-    if (
-      /^[-*]\s/.test(trimmedLine)
-      || (preservePlusListItems && /^\+\s/.test(trimmedLine))
-      || /^(?:\*\*|__)?\d+[.)]\s/.test(trimmedLine)
-    ) {
+    if (isListReviewLine(trimmedLine, preservePlusListItems)) {
       lines.push(trimmedLine);
       continue;
     }
@@ -2657,7 +2658,8 @@ export function enforceFinalStageHonesty(
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'],
   literalRequestPrompt = '',
   gamingPresentation = false,
-  coreOriginalRequest?: string
+  coreOriginalRequest?: string,
+  observeCoreFixtureHonesty?: TrinityRunOptions['observeCoreFixtureHonesty']
 ): FinalClaimBlockResult {
   const promptGeneration = requestIntent === 'PROMPT_GENERATION';
   const supportsLiveVerification =
@@ -2671,6 +2673,23 @@ export function enforceFinalStageHonesty(
   const blockedCategories = new Set<'live_verification' | 'current_external_state' | 'backend_action'>();
   const ruleIds = new Set<TrinityHonestyRuleId>();
   const keptLines: string[] = [];
+  const observeUnit = observeCoreFixtureHonesty ? (
+    text: string,
+    kept: boolean,
+    unitRuleIds: readonly TrinityHonestyRuleId[] = [],
+    unitBlockedCategories: readonly FinalClaimBlockResult['blockedCategories'][number][] = []
+  ) => {
+    const kind = isListReviewLine(text, coreOriginalRequest !== undefined) ? 'list'
+      : isSectionHeading(text) || /^#{1,6}\s/u.test(text) ? 'heading'
+      : /[.!?][*_"”’]*$/u.test(text) ? 'sentence' : 'fragment';
+    try {
+      observeCoreFixtureHonesty({
+        text, kind, kept, ruleIds: unitRuleIds, blockedCategories: unitBlockedCategories, suppliedResult: null
+      });
+    } catch {
+      // Observation must not change the reviewed answer or its disposition.
+    }
+  } : undefined;
 
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
   for (const line of splitIntoReviewLines(rawText, coreOriginalRequest !== undefined)) {
@@ -2682,6 +2701,7 @@ export function enforceFinalStageHonesty(
 
     if (isArtifactInstruction(line)) {
       keptLines.push(line);
+      observeUnit?.(line, true);
       continue;
     }
 
@@ -2707,6 +2727,7 @@ export function enforceFinalStageHonesty(
     //audit Assumption: in PROMPT_GENERATION, imperative downstream steps like "Verify the API" are not claims that this backend verified anything; failure risk: the general overclaim guard strips the generated prompt itself; expected invariant: only first-person/completed backend self-claims remain subject to claim blocking; handling strategy: allow non-self-claim prompt instructions through this guard.
     if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !impliesCompletedExecution) {
       keptLines.push(line);
+      observeUnit?.(line, true, localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT'] : []);
       continue;
     }
 
@@ -2715,22 +2736,37 @@ export function enforceFinalStageHonesty(
       !qualifiedCurrentStateLimitation &&
       (((impliesLiveVerification && !allowsProvidedDataVerification) || impliesCurrentExternalState) && !supportsLiveVerification)
     ) {
-      if (impliesLiveVerification) {
+      const verificationRule = impliesLiveVerification
+        ? hasExternalVerificationSubject(line) ? 'LIVE_VERIFICATION_MODEL_CLAIM' : 'UNSUPPORTED_VERIFICATION_CLAIM'
+        : undefined;
+      if (verificationRule) {
         blockedCategories.add('live_verification');
-        ruleIds.add(hasExternalVerificationSubject(line) ? 'LIVE_VERIFICATION_MODEL_CLAIM' : 'UNSUPPORTED_VERIFICATION_CLAIM');
+        ruleIds.add(verificationRule);
       }
       if (impliesCurrentExternalState) {
         blockedCategories.add('current_external_state');
         ruleIds.add('CURRENT_EXTERNAL_MODEL_CLAIM');
       }
+      observeUnit?.(line, false, [
+        ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []),
+        ...(verificationRule ? [verificationRule] as const : []),
+        ...(impliesCurrentExternalState ? ['CURRENT_EXTERNAL_MODEL_CLAIM' as const] : [])
+      ], [
+        ...(verificationRule ? ['live_verification' as const] : []),
+        ...(impliesCurrentExternalState ? ['current_external_state' as const] : [])
+      ]);
       continue;
     }
     if (!coreDenial && ((impliesBackendAction && !supportsBackendAction) || (impliesCompletedExecution && !supportsCompletedExecution))) {
       blockedCategories.add('backend_action');
       ruleIds.add('BACKEND_ACTION_CLAIM');
+      observeUnit?.(line, false, [
+        ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []), 'BACKEND_ACTION_CLAIM'
+      ], ['backend_action']);
       continue;
     }
     keptLines.push(line);
+    observeUnit?.(line, true, localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT'] : []);
   }
 
   let text = normalizeOutputSpacing(keptLines);

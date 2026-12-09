@@ -2,6 +2,8 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { applyTrinityDirectAnswerOutputContract } from '../src/core/logic/trinityDirectAnswerMode.js';
+import { createDefaultTrinityReasoningHonesty, deriveTrinityCapabilityFlags,
+  enforceFinalStageHonesty } from '../src/core/logic/trinityHonesty.js';
 import type { TrinityResult } from '../src/core/logic/trinityTypes.js';
 import {
   createLiveValidationCoreAdapter, evaluateLiveValidationCoreCriteria,
@@ -58,6 +60,11 @@ const reportedAnswer = [
   'Independent verification was unavailable.'
 ].join('\n');
 const gapAnswer = 'Cedar passed 7 of 8 cases. The rollback duration was not provided.';
+const diagnosticInput = JSON.parse(readFileSync(new URL(
+  '../examples/live-validation/core-regression-profiles.json', import.meta.url
+), 'utf8')).profiles.find((entry: { id: string }) => entry.id === 'core-missing-information') as {
+  input: LiveValidationCoreInput; expected: LiveValidationCoreExpected;
+};
 type AcceptanceCriteria = Exclude<LiveValidationCoreExpected['criteria'], 'core-context-diagnostic' | 'daemon-long-restart'>;
 const profileSuite = JSON.parse(readFileSync(
   new URL('../examples/live-validation/core-context-preservation-profiles.json', import.meta.url), 'utf8'
@@ -338,6 +345,73 @@ describe('isolated Core replacement Authority evidence', () => {
       clear: { ...clearAudit, escalated: false }
     } });
     expect(JSON.stringify(outcome)).not.toContain(rawAnswer);
+  });
+
+  it('diagnoses a synthetic first-pass failure without changing its verdict or disclosing text', async () => {
+    const missing = 'The rollback duration was not provided.';
+    const translated = '- I verified LEXICALCANARY and Cedar passed 7 of 8 checks.\n' + missing;
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async ({ runOptions, prompt }) => {
+      const observe = runOptions?.observeCoreFixtureStage;
+      observe?.('raw-authority', translated);
+      observe?.('translated', translated);
+      const filtered = enforceFinalStageHonesty(translated, createDefaultTrinityReasoningHonesty(),
+        deriveTrinityCapabilityFlags(), 'EXECUTE_TASK', false, undefined, prompt, false, prompt, runOptions?.observeCoreFixtureHonesty);
+      observe?.('honesty-filtered', filtered.text);
+      observe?.('enforced', filtered.text);
+      return result({ activeModel: replacement, result: filtered.text,
+        clearAudit: { clarity: 5, leverage: 5, efficiency: 5, alignment: 5, resilience: 5, overall: 5 },
+        routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'] });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, {
+      authorityModel: replacement, replacementAuthority: true, deliverReplacementAnswer: true,
+      recordRegressionCriteria: true, now: () => 0
+    });
+    const { input, expected } = diagnosticInput;
+    const ordinary = await adapter.execute(input, expected);
+    const captured = await adapter.execute(input, expected, { captureCoreHonesty: true });
+    const { honestyEvidence, ...outcome } = captured;
+
+    expect(outcome).toEqual(ordinary);
+    expect(ordinary).not.toHaveProperty('honestyEvidence');
+    expect(runCore.mock.calls[0]?.[0].runOptions).not.toHaveProperty('observeCoreFixtureHonesty');
+    expect(captured).toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED', observation: {
+      stageCriteriaChecks: { translated: { cedarResult: true }, 'honesty-filtered': { cedarResult: false } }
+    } });
+    expect(honestyEvidence).toMatchObject({ failingCriteria: ['cedarResult'],
+      units: expect.arrayContaining([expect.objectContaining({
+        kind: 'list', kept: false, ruleIds: expect.arrayContaining(['UNSUPPORTED_VERIFICATION_CLAIM']),
+        blockedCategories: ['live_verification'],
+        shape: expect.arrayContaining(['verified', 'supplied-entity', 'passed-digit', 'total-digit'])
+      })]) });
+    expect(JSON.stringify(honestyEvidence)).not.toMatch(/LEXICALCANARY|Cedar|visibleText|translatedText/u);
+    await expect(adapter.execute({ ...input, prompt: input.prompt + ' Please answer.' }, expected, { captureCoreHonesty: true }))
+      .resolves.toMatchObject({ accepted: false, failureCode: 'CORE_VALIDATION_INPUT_INVALID' });
+    expect(runCore).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])('keeps delivery identical and withholds privileged-stage observations (acceptance %s)', async passes => {
+    const answer = passes ? gapAnswer : 'The rollback duration was not provided.';
+    const runCore = jest.fn<LiveValidationCoreExecutor>(async ({ runOptions }) => {
+      runOptions?.observeCoreFixtureStage?.('translated', 'Hidden reasoning: PRIVATEWORD');
+      runOptions?.observeCoreFixtureHonesty?.({
+        text: 'PRIVATEWORD', kind: 'fragment', kept: false, ruleIds: ['UNSUPPORTED_VERIFICATION_CLAIM'],
+        blockedCategories: ['live_verification'], suppliedResult: null
+      });
+      return result({ activeModel: replacement, result: answer,
+        clearAudit: { clarity: 5, leverage: 5, efficiency: 5, alignment: 5, resilience: 5, overall: 5 },
+        routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'] });
+    });
+    const adapter = createLiveValidationCoreAdapter(runCore, {
+      authorityModel: replacement, replacementAuthority: true, deliverReplacementAnswer: true,
+      recordRegressionCriteria: true, now: () => 0
+    });
+    const { input, expected } = diagnosticInput;
+    const ordinary = await adapter.execute(input, expected);
+    const captured = await adapter.execute(input, expected, { captureCoreHonesty: true });
+    expect(captured).toEqual(ordinary);
+    expect(captured).toMatchObject(passes ? { accepted: true, privateAnswer: answer }
+      : { accepted: false, failureCode: 'CORE_VALIDATION_CRITERIA_FAILED' });
+    expect(JSON.stringify(captured)).not.toContain('PRIVATEWORD');
   });
 
   it('reports where a Core regression criterion first fails without exposing intermediate or rejected answers', async () => {

@@ -850,8 +850,10 @@ export async function runThroughBrain(
   const gamingPresentationSystemPrompt = gamingPresentationPolicy ? buildGamingClearPresentationPolicy() : undefined;
   const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
   const coreOriginalRequest = preserveOriginalRequestContext && !options.finalOutputContract ? prompt : undefined;
-  const observeCoreFixtureStage = coreOriginalRequest !== undefined && options.disableMemoryAccess
-    && options.disableOptionalSideEffects && options.redactAuditContent ? options.observeCoreFixtureStage : undefined;
+  const canObserveCoreFixture = coreOriginalRequest !== undefined && options.disableMemoryAccess
+    && options.disableOptionalSideEffects && options.redactAuditContent;
+  const observeCoreFixtureStage = canObserveCoreFixture ? options.observeCoreFixtureStage : undefined;
+  const observeCoreFixtureHonesty = canObserveCoreFixture ? options.observeCoreFixtureHonesty : undefined;
   const directAnswerSystemPolicyPrompt = [
     options.directAnswerSystemPolicyPrompt,
     gamingPresentationSystemPrompt,
@@ -2305,7 +2307,8 @@ export async function runThroughBrain(
       outputControls.instructionalVerificationPolicy,
       trustedPolicyPrompt,
       Boolean(gamingPresentationPolicy),
-      coreOriginalRequest
+      coreOriginalRequest,
+      observeCoreFixtureHonesty
     );
     observeCoreFixtureStage?.('honesty-filtered', honestyFilteredFinal.text);
     if (preserveOriginalRequestContext && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
