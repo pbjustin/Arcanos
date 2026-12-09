@@ -461,7 +461,7 @@ function splitIntoSegments(text: string): string[] {
     .filter(Boolean);
 }
 
-type HonestySubjectContext = { line: string; sentence: string };
+type HonestySubjectContext = { line: string; sentence: string; runtimeSubjects: ReadonlySet<string> };
 type HonestyReviewUnit = { text: string; context?: HonestySubjectContext };
 
 /** Transform honesty segments within their existing lines; never invent list layout. */
@@ -805,7 +805,7 @@ function impliesCurrentExternalStateClaim(text: string, context?: HonestySubject
   const sameSentence = LIVE_RUNTIME_STATE_PATTERN.test(context?.sentence ?? text);
   // A detached observation can still refer to the runtime in another sentence
   // of the original item. Independent descriptions of the report retain their scope.
-  const runtimeContinuation = runtimeSubject && context !== undefined && isCoreRuntimeContinuation(text);
+  const runtimeContinuation = runtimeSubject && context !== undefined && isCoreRuntimeContinuation(text, context);
   return (!suppliedCheckResult && (sameSentence || runtimeContinuation))
     || (CURRENT_EXTERNAL_STATE_PATTERN.test(text) && (runtimeSubject || EXTERNAL_STATE_CONTEXT_PATTERN.test(subject)));
 }
@@ -950,7 +950,8 @@ const CORE_CHECK_ATTRIBUTION = new RegExp(
   String.raw`^(?:(?:according to|based on|from) ${CORE_CHECK_REPORT_SOURCE},?\s+|${CORE_CHECK_REPORT_SOURCE} (?:reports?|states?|shows?|records?|lists?|notes?|says)(?:[:,]\s*|\s+)(?:that )?|(?:reported )?check (?:outcome|result):\s*)`,
   'iu'
 );
-const CORE_CHECK_REPORT_END = /^(?:(?:(?:now|please) ){0,2}(?:answer|compare|describe|explain|give|provide|respond|state|summari[sz]e|tell|write)\b|(?:instructions?|output(?: format| template)?|questions?|requests?|tasks?)\s*:|end of (?:(?:the|this) )?(?:(?:supplied|provided) )?report\b|(?:the|this) (?:(?:supplied|provided) )?report ends\b|this concludes (?:the|this) report\b|(?:(?:this|that|the following) is )?(?:an? |the )?(?:sample (?:answer|output|response|format|below)|(?:separate|unrelated) report|format(?:ting)? sample)\b)/iu;
+const CORE_CHECK_REPORT_END = /^(?:(?:(?:now|please) ){0,2}(?:answer|compare|describe|explain|give|provide|respond|state|summari[sz]e|tell|write)\b|(?:instructions?|output(?: format| template)?|questions?|requests?|tasks?)\s*:|end of (?:(?:the|this) )?(?:(?:supplied|provided) )?report\b|(?:the|this) (?:(?:supplied|provided) )?report ends\b|(?:this|that) concludes (?:the|this) (?:(?:supplied|provided) )?report\b|(?:(?:this|that|the following) is )?(?:an? |the )?(?:sample (?:answer|output|response|format|below)|(?:separate|unrelated) report|format(?:ting)? sample)\b)/iu;
+const CORE_CHECK_NON_REPORT_OUTPUT = /^(?:(?:formatter output|discarded (?:text|output|draft))(?:\s*:| (?:follows|begins)\b)|(?:the )?formatter (?:displayed|printed|returned)(?:\s*:| (?:its|the|an?) (?:prototype|sample|draft|output) below\b))/iu;
 const CORE_CHECK_SPEAKER = /(?:^| )(?:i|me|my|mine|we|us|our|ours|you|your|yours)(?:['\u2019](?:m|d|s|ll|re|ve))?(?= |$)/iu;
 const CORE_CHECK_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const CORE_CHECK_COUNT = String.raw`(?:\d+|[a-z]+(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)`;
@@ -1002,6 +1003,54 @@ const CORE_CHECK_REPORT_GAP = new RegExp(
   'iu'
 );
 
+/** Keep literal content out of both the boundary scan and the score parser. */
+function maskCoreReportQuotations(text: string): string {
+  const quoteEnds: Readonly<Record<string, string>> = { '"': '"', '“': '”', "'": "'", '‘': '’', '\x60': '\x60' };
+  let closing = '';
+  let masked = '';
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index]!;
+    const singleQuoteAfterWord = /['’]/u.test(character) && /[\p{L}\p{N}]/u.test(text[index - 1] ?? '');
+    if (closing) {
+      const apostrophe = singleQuoteAfterWord && /[\p{L}\p{N}]/u.test(text[index + 1] ?? '');
+      if (!apostrophe && text.startsWith(closing, index)) {
+        masked += closing;
+        index += closing.length - 1;
+        closing = '';
+      } else if (character === '\\' && /["'“”‘’\x60\\]/u.test(text[index + 1] ?? '')) {
+        masked += '  ';
+        index += 1;
+      } else {
+        masked += character === '\n' ? '\n' : ' ';
+      }
+      continue;
+    }
+
+    const delimiter = quoteEnds[character];
+    if (delimiter && !singleQuoteAfterWord) {
+      if (character === '\x60') {
+        const spanStart = text.slice(index);
+        // Inline formatting may mark one entity token or numeral. A quoted
+        // assertion still cannot contribute evidence.
+        const formattedToken = /^\x60[\p{L}\p{N}][\p{L}\p{N}_-]*\x60(?!\x60)/u.exec(spanStart)?.[0];
+        if (formattedToken) {
+          masked += formattedToken;
+          index += formattedToken.length - 1;
+          continue;
+        }
+        closing = /^\x60+/u.exec(spanStart)![0];
+      } else {
+        closing = delimiter;
+      }
+      masked += text.slice(index, index + closing.length);
+      index += closing.length - 1;
+    } else {
+      masked += character;
+    }
+  }
+  return masked;
+}
+
 /** Read complete scores within the explicit report, even when prose separates them. */
 function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultReview | undefined {
   if (originalRequest === undefined) return undefined;
@@ -1009,25 +1058,24 @@ function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultR
   if (!firstLine) return undefined;
   const report = CORE_CHECK_REPORT.exec(firstLine);
   if (!report) return undefined;
-  const statements = [firstLine.slice(report[0].length), ...rest].flatMap(line =>
-    line === null ? [null] : splitLineIntoSegments(line).flatMap(sentence => sentence.split(/;\s*/u)));
+  const reportLines = [firstLine.slice(report[0].length), ...rest];
+  const firstExcludedLine = reportLines.indexOf(null);
+  const reportText = reportLines.slice(0, firstExcludedLine === -1 ? reportLines.length : firstExcludedLine).join('\n');
+  const statements = maskCoreReportQuotations(reportText).split('\n')
+    .flatMap(line => splitLineIntoSegments(line).flatMap(sentence => sentence.split(/;\s*/u)));
   const source = new Map<string, CoreCheckScores>();
-  let hasReportedResult = false;
   for (const statement of statements) {
-    if (statement === null || /^\s*(?:>|#{1,6}(?:\s|$))/u.test(statement)) break;
+    if (/^\s*(?:>|#{1,6}(?:\s|$))/u.test(statement)) break;
     const normalized = normalizeCoreObservation(statement);
-    if (isSectionHeading(normalized) || CORE_CHECK_REPORT_END.test(normalized)
+    if (isSectionHeading(normalized) || CORE_CHECK_REPORT_END.test(normalized) || CORE_CHECK_NON_REPORT_OUTPUT.test(normalized)
       || CORE_HYPOTHETICAL_SCOPE.test(normalized) || isPlanningOrInstructionSegment(normalized)) break;
     const result = parseCoreCheckResult(statement);
-    if (!result) continue;
-    hasReportedResult = true;
-    if (!result.valid) continue;
+    if (!result?.valid) continue;
     const scores = source.get(result.entity) ?? new Map<string, string | null>();
     const previous = scores.get(result.kind);
     scores.set(result.kind, previous === undefined || previous === result.score ? result.score : null);
     source.set(result.entity, scores);
   }
-  if (!hasReportedResult) return undefined;
   const aliases = new Map<string, CoreCheckScores | null>();
   for (const [entity, scores] of source) {
     const alias = coreCheckCandidateAlias(entity);
@@ -1048,21 +1096,43 @@ function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultR
   };
 }
 
-function isCoreRuntimeContinuation(text: string): boolean {
+const CORE_CHECK_RESULT_LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/u;
+const CORE_RUNTIME_CONTINUATION_SUBJECT = /^(?:it|they|(?:(?:the|all|both|its|their) )?(?:(?:background|backend|web) )?(?:systems?|deployments?|services?|workers?|queues?|apis?|servers?|endpoints?|instances?))(?= |['’])/iu;
+const CORE_RUNTIME_CONTINUATION_STATE = /^(?:['’](?:s|re|ve)| (?:is|are|was|were|has|have|do|does|did|remains?|appears?|looks?)(?:n['’]t)?)? (?:been )?(?:(?:[a-z]+ly|still|now|not|never) ){0,3}(?:(?:un)?healthy|operational|online|offline|stable|available|unavailable|active|inactive|up|down|operat(?:e[sd]?|ing)|r(?:uns?|an|unning)|(?:work|respond|fail|restart)(?:s|ed|ing)?)\b/iu;
+
+function isCoreRuntimeContinuation(text: string, context: HonestySubjectContext): boolean {
   const assertion = normalizeCoreObservation(text);
-  return /^(?:(?:it|they|the (?:system|deployment|services?|workers?|queue)) (?:is|are|was|were|has|have|remains?|appears?|operates?|runs?|works?)|operating|running|working)\b/iu.test(assertion)
-    || parseCoreRuntimeFacts(assertion) !== undefined;
+  if (/^(?:(?:it|they|the (?:system|deployment|services?|workers?|queue)) (?:is|are|was|were|has|have|remains?|appears?|operates?|runs?|works?)|operating|running|working)\b/iu.test(assertion)
+    || parseCoreRuntimeFacts(assertion) !== undefined) return true;
+  if (!CORE_CHECK_RESULT_LIST_ITEM.test(context.line)) return false;
+  const normalized = assertion.toLowerCase();
+  const namedSubject = [...context.runtimeSubjects].find(name => normalized.startsWith(name) && /^[ '’]/u.test(normalized.slice(name.length)));
+  const continuation = namedSubject ? assertion.slice(namedSubject.length) : assertion;
+  if (namedSubject && CORE_RUNTIME_CONTINUATION_STATE.test(continuation)) return true;
+  const component = continuation.replace(/^(?:['’]s)? /u, '');
+  const subject = CORE_RUNTIME_CONTINUATION_SUBJECT.exec(component)?.[0];
+  return subject !== undefined && CORE_RUNTIME_CONTINUATION_STATE.test(component.slice(subject.length));
 }
 
 /** Keep each clause's original subject context when splitting a reported result. */
 function splitCoreCheckResultSiblings(text: string, review: CoreCheckResultReview): HonestyReviewUnit[] | undefined {
   const independentClause = /;\s*|,\s+(?:and|but|yet)\s+(?=(?:i|we)\b)/iu;
+  const listItem = CORE_CHECK_RESULT_LIST_ITEM.test(text);
+  const runtimeSubjects = new Set<string>();
   let hasResult = false;
   const units = splitLineIntoSegments(text).flatMap(sentence => {
     const clauses = sentence.split(independentClause).filter(clause => clause.trim());
-    const context = { line: text, sentence };
-    if (!clauses.some(clause => review(clause) !== undefined)) return [{ text: sentence, context }];
-    hasResult = true;
+    const context = { line: text, sentence, runtimeSubjects };
+    const results = clauses.filter(clause => review(clause) !== undefined);
+    if (results.length === 0 && !listItem) return [{ text: sentence, context }];
+    for (const clause of results) {
+      const entity = parseCoreCheckResult(clause)?.entity;
+      if (entity && LIVE_RUNTIME_STATE_PATTERN.test(entity)) {
+        runtimeSubjects.add(entity);
+        runtimeSubjects.add(entity.replace(/ (?:runtime|live(?: service)?|deployment status|service (?:health|status))$/u, ''));
+      }
+    }
+    hasResult ||= results.length > 0;
     return clauses.map((clause, index) => ({
       text: index < clauses.length - 1 ? ensureSingleSentence(clause) : clause,
       context
