@@ -486,6 +486,65 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     }
   });
 
+  describe('detached operational statements beside a supplied runtime score', () => {
+    const result = 'Nacre runtime passed 12 of 13 checks.';
+    const caveat = 'The rollback duration was not reported.';
+    const report = 'Use only this report: ' + result;
+    const instruction = ' Explain the result and specify if a rollback duration is missing.';
+    const request = report + instruction;
+    const answer = (statement: string) => '- ' + result + ' ' + statement + '\n- ' + caveat;
+
+    it.each([
+      'Its services are degraded.',
+      'Workers are processing requests normally.',
+      'Its API handles 120 requests per second.',
+      'Server queues have 40 requests.',
+      'Across all regions, there is no outage.',
+      'No outages occurred during the deployment.',
+      'A worker processed 45 jobs.',
+      'Its API can handle 120 requests per second.',
+      'Nacre has 40 queued requests.',
+      'The request states: Its API handles 120 requests per second.',
+      'Its services can be monitored with health checks, and its services are degraded.'
+    ])('removes an unsupported operational statement in the same bullet: %s', statement => {
+      const { first, final, delivered } = inspect(answer(statement), request);
+      for (const text of [first.text, final.text, delivered.text]) {
+        expect(text).toContain(result);
+        expect(text).toContain(caveat);
+      }
+      expect({
+        first: first.text.includes(statement),
+        final: final.text.includes(statement),
+        delivered: delivered.text.includes(statement)
+      }).toEqual({ first: false, final: false, delivered: false });
+      expect(first.blockedCategories).toContain('current_external_state');
+      expect(final.blockedOrRewrittenClaims).toContain(statement);
+    });
+
+    it.each([
+      ['Across all examples, compare the pass fractions.', ''],
+      ['The score comes from the supplied report.', ''],
+      ['Workers can be monitored with health checks.', ''],
+      ['Services should be tested again after rollback.', ''],
+      ['Services can be restarted during recovery.', ''],
+      ['The service example illustrates the result.', ''],
+      ['Its service capacity is not established by the report.', ''],
+      ['The worker count was not provided.', ''],
+      ['No outages were mentioned in the report.', ''],
+      ['The request states: 99 completed jobs.', ' 99 completed jobs.'],
+      ['The request states: Its API handles 120 requests per second.', ' Its API handles 120 requests per second.'],
+      ['The request states: There were no outages.', ' There were no outages.']
+    ])('retains a grounded or unrelated statement in the same bullet: %s', (statement, observation) => {
+      const userPrompt = report + observation + instruction;
+      const { first, final, delivered } = inspect(answer(statement), userPrompt);
+      expect(first.blocked).toBe(false);
+      expect(final.blockedOrRewrittenClaims).toEqual([]);
+      for (const text of [first.text, final.text, delivered.text]) {
+        for (const expected of [result, statement, caveat]) expect(text).toContain(expected);
+      }
+    });
+  });
+
   it('separates a missing-information disclosure from a detached runtime assertion', () => {
     const result = 'Nacre runtime passed 12 of 13 checks.';
     const userPrompt = 'Use only this report: ' + result + ' Explain the result.';

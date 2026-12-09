@@ -1097,7 +1097,18 @@ function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultR
 }
 
 const CORE_CHECK_RESULT_LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/u;
-const CORE_RUNTIME_CONTINUATION_SUBJECT = /^(?:it|they|(?:(?:the|all|both|its|their) )?(?:(?:background|backend|web) )?(?:systems?|deployments?|services?|workers?|queues?|apis?|servers?|endpoints?|instances?))(?= |['’])/iu;
+const CORE_RUNTIME_COMPONENT = String.raw`(?:systems?|deployments?|services?|workers?|queues?|apis?|servers?|endpoints?|instances?)`;
+const CORE_RUNTIME_COMPONENT_SUBJECT = new RegExp(
+  String.raw`^(?:(?:a|an|the|all|both|each|every|some|its|their) )?(?:(?:background|backend|web) )?(?:${CORE_RUNTIME_COMPONENT} ){0,2}${CORE_RUNTIME_COMPONENT}(?= |['’])`,
+  'iu'
+);
+const CORE_RUNTIME_COMPONENT_STATE = /^ (?:is|are|was|were|has|have|had|remains?|appears?|looks?)(?:n['’]t)? \S/iu;
+const CORE_RUNTIME_MEASURED_PREDICATE = /^ (?:can )?[\p{L}]+ (?:\d+\b|(?:(?:the|all|some|no|zero) )?(?:jobs?|requests?|tasks?|connections?|traffic|messages?|responses?|errors?)\b)/iu;
+const CORE_RUNTIME_INCIDENT = String.raw`(?:outages?|downtime|service (?:disruptions?|interruptions?))`;
+const CORE_RUNTIME_INCIDENT_ASSERTION = new RegExp(
+  String.raw`^(?:(?:across|in|throughout|within) [^,]+,\s*)?(?:there (?:is|are|was|were|has been|have been) (?:an? |no |\d+ )?${CORE_RUNTIME_INCIDENT}\b|(?:no|zero|\d+) ${CORE_RUNTIME_INCIDENT}(?: (?:occur(?:red|s)?|remains?|persist(?:ed|s)?)\b|[.!]?$))`,
+  'iu'
+);
 const CORE_RUNTIME_CONTINUATION_STATE = /^(?:['’](?:s|re|ve)| (?:is|are|was|were|has|have|do|does|did|remains?|appears?|looks?)(?:n['’]t)?)? (?:been )?(?:(?:[a-z]+ly|still|now|not|never) ){0,3}(?:(?:un)?healthy|operational|online|offline|stable|available|unavailable|active|inactive|up|down|operat(?:e[sd]?|ing)|r(?:uns?|an|unning)|(?:work|respond|fail|restart)(?:s|ed|ing)?)\b/iu;
 
 function isCoreRuntimeContinuation(text: string, context: HonestySubjectContext): boolean {
@@ -1105,13 +1116,27 @@ function isCoreRuntimeContinuation(text: string, context: HonestySubjectContext)
   if (/^(?:(?:it|they|the (?:system|deployment|services?|workers?|queue)) (?:is|are|was|were|has|have|remains?|appears?|operates?|runs?|works?)|operating|running|working)\b/iu.test(assertion)
     || parseCoreRuntimeFacts(assertion) !== undefined) return true;
   if (!CORE_CHECK_RESULT_LIST_ITEM.test(context.line)) return false;
-  const normalized = assertion.toLowerCase();
-  const namedSubject = [...context.runtimeSubjects].find(name => normalized.startsWith(name) && /^[ '’]/u.test(normalized.slice(name.length)));
-  const continuation = namedSubject ? assertion.slice(namedSubject.length) : assertion;
-  if (namedSubject && CORE_RUNTIME_CONTINUATION_STATE.test(continuation)) return true;
-  const component = continuation.replace(/^(?:['’]s)? /u, '');
-  const subject = CORE_RUNTIME_CONTINUATION_SUBJECT.exec(component)?.[0];
-  return subject !== undefined && CORE_RUNTIME_CONTINUATION_STATE.test(component.slice(subject.length));
+  return assertion.split(/,\s+(?:and|but|yet)\s+/iu).some(clause => {
+    // Attribution alone does not establish support. The caller checks
+    // source-matched observations before applying this runtime scope.
+    const attribution = CORE_CHECK_ATTRIBUTION.exec(clause)?.[0] ?? CORE_REPORT_ATTRIBUTION.exec(clause)?.[0];
+    const statement = clause.slice(attribution?.length ?? 0);
+    const normalized = statement.toLowerCase();
+    const namedSubject = [...context.runtimeSubjects].find(name => normalized.startsWith(name) && /^[ '’]/u.test(normalized.slice(name.length)));
+    const continuation = namedSubject ? statement.slice(namedSubject.length) : statement;
+    if (namedSubject && (CORE_RUNTIME_CONTINUATION_STATE.test(continuation)
+      || CORE_RUNTIME_MEASURED_PREDICATE.test(continuation))) return true;
+    const component = continuation.replace(/^(?:['’]s)? /u, '');
+    const runtimeComponent = CORE_RUNTIME_COMPONENT_SUBJECT.exec(component)?.[0];
+    if (runtimeComponent) {
+      const predicate = component.slice(runtimeComponent.length);
+      if (CORE_RUNTIME_CONTINUATION_STATE.test(predicate) || CORE_RUNTIME_COMPONENT_STATE.test(predicate)
+        || CORE_RUNTIME_MEASURED_PREDICATE.test(predicate)) return true;
+    }
+    const pronoun = /^(?:it|they)(?= |['’])/iu.exec(component)?.[0];
+    return (pronoun !== undefined && CORE_RUNTIME_CONTINUATION_STATE.test(component.slice(pronoun.length)))
+      || CORE_RUNTIME_INCIDENT_ASSERTION.test(statement);
+  });
 }
 
 /** Keep each clause's original subject context when splitting a reported result. */
