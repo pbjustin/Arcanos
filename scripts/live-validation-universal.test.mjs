@@ -28,7 +28,7 @@ function mockGitHub(paths, current = () => head) {
   } };
 }
 
-function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
+function fixture(t, changed = ['src/services/gamingDocumentResolution.ts'], executionTarget = 'both') {
   const dir = mkdtempSync(path.join(tmpdir(), 'arcanos-universal-fixture-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const candidate = path.join(dir, 'candidate');
@@ -37,7 +37,7 @@ function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
   const seen = [];
   let revision = head;
   let duplicate = false;
-  const args = ['--pr', '9910', '--target', 'both', '--candidate-dir', candidate,
+  const args = ['--pr', '9910', '--target', executionTarget, '--candidate-dir', candidate,
     '--target-file', path.join(dir, 'target.json'), '--operator-artifacts-dir', dir];
   files.set(path.join(dir, 'gaming-guide.json'), JSON.stringify({ exact: head }));
   const dependencies = {
@@ -150,6 +150,26 @@ test('failed local Core receipts publish case reasons and verified provider stag
     && job.profile === 'core-regression').receipt.cases, [failedCase]);
   assert.ok(readFileSync(markdownFile, 'utf8').includes('core-named-candidates **FAILED**, CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED, '
     + 'provider stages intake completed, reasoning failed (LIVE_VALIDATION_PROVIDER_TIMEOUT)'));
+});
+
+test('failed local Core Markdown reports the sanitized HTTP 401 metadata code', async t => {
+  const f = fixture(t, ['src/liveValidationCoreAdapter.ts'], 'local');
+  f.dependencies.platform = 'win32';
+  const metadataFailure = { stage: 'metadata', outcome: 'failed', elapsedMs: 307, reserved: true,
+    code: 'LIVE_VALIDATION_METADATA_UNAUTHORIZED' };
+  f.dependencies.runLocal = async () => ({
+    status: 'FAILED', code: 'LIVE_VALIDATION_PROFILE_FAILED',
+    actualUsage: { requests: 1, observedSpendMicroUsd: 0, modelValidation: [metadataFailure] },
+    cases: [{ caseId: 'core-missing-information', status: 'FAILED', failureCode: 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED' }]
+  });
+  const selection = ['--profile', 'core-honesty-diagnostic'];
+  const { report: plan } = await f.run([...selection, '--plan-only']);
+  const { jsonFile, markdownFile } = await f.run([...selection, '--authorize-plan', plan.planSha256,
+    '--max-spend-micro-usd', '233016', '--max-provider-requests', '5', '--local-key-stdin']);
+  const receipt = JSON.parse(readFileSync(jsonFile, 'utf8')).executions.find(job => job.target === 'local'
+    && job.profile === 'core-honesty-diagnostic').receipt;
+  assert.deepEqual(receipt.actualUsage.modelValidation, [metadataFailure]);
+  assert.ok(readFileSync(markdownFile, 'utf8').includes('Model metadata lookup failed (' + metadataFailure.code + ').'));
 });
 
 test('a prior plan report reserves its destination against paid dispatch and claim', async t => {

@@ -11,6 +11,7 @@ import { createLiveValidationGitHubApi, liveValidationTargetSha256, readTrustedO
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
 import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
 
@@ -335,6 +336,8 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }) {
     '## Profile results', '', ...report.executions.flatMap(job => {
       const receipt = job.receipt;
       const usage = receipt?.actualUsage;
+      const metadataFailures = usage?.modelValidation?.filter(({ outcome, code }) =>
+        outcome === 'failed' && LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES.includes(code)) ?? [];
       const cases = receipt?.cases ?? receipt?.observedCases ?? [];
       const models = job.modelIds?.length ? job.modelIds.join(', ') : undefined;
       return [
@@ -343,6 +346,7 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }) {
         ...(receipt?.scope ? [`  - Evidence scope ${receipt.scope}.`] : []),
         ...(Number.isFinite(receipt?.elapsedMs) ? [`  - Elapsed ${receipt.elapsedMs} ms.`] : []),
         ...(usage ? [`  - Usage ${usage.requests ?? 'unavailable'} requests, ${usage.observedSpendMicroUsd ?? 'unavailable'} microUSD estimated.`] : []),
+        ...metadataFailures.map(({ code }) => `  - Model metadata lookup failed (${code}).`),
         ...cases.map(item => {
           const outcome = item.observation?.outcome;
           const criteria = item.observation?.criteriaChecks;
