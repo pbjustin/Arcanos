@@ -1,4 +1,4 @@
-import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_PROFILE,
+import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_HONESTY_PROFILE, LIVE_VALIDATION_CORE_PROFILE,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
   liveValidationCoreCaseIds, liveValidationRequiredCoreLimits, matchesLiveValidationSolModelRoster } from './live-validation-core-policy.mjs';
 
@@ -97,7 +97,8 @@ export function validateLiveValidationPublicOrigin(value) {
 /** One isolated service, normal Railway HTTPS, no production data or shared credentials. */
 export function validateLiveValidationTarget(input) {
   const target = jsonCopy(input, 'LIVE_VALIDATION_TARGET_INVALID');
-  requireTarget(target?.profile !== LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE');
+  requireTarget(target?.profile !== LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE
+    && target?.profile !== LIVE_VALIDATION_CORE_HONESTY_PROFILE, 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE');
   const keys = ['version', 'repository', 'projectId', 'environmentId', 'environmentName',
     'runtimeServiceId', 'publicOrigin', 'limits', 'models', 'writes'];
   const caseIds = liveValidationCoreCaseIds(target?.profile);

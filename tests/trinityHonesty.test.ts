@@ -16,6 +16,7 @@ import {
   validateTrinityAnswerIntegrity,
   type TrinityReasoningHonesty
 } from '../src/core/logic/trinityHonesty.js';
+import type { TrinityCoreFixtureHonestyUnit } from '../src/core/logic/trinityHonestyTypes.js';
 import { findMissingPromptGuidanceSections } from '../src/shared/promptGuidance.js';
 import { createTrinityStructuredOutputValidator } from '../src/core/logic/trinityStructuredOutput.js';
 
@@ -99,6 +100,33 @@ describe('shared honesty review of ordinary guidance and completed verification'
 });
 
 describe('Core supplied check outcomes in honesty enforcement', () => {
+  it('reports actual supplied-result decisions without changing reviewed output', () => {
+    const request = 'Use only this report: Quartz passed 12 of 13 checks. Summarize the result.';
+    const candidate = [
+      '- Quartz passed 12 of 13 checks.',
+      '- Quartz passed 11 of 13 checks.',
+      '- Pearl passed 12 of 13 checks.',
+      '- The rollback duration was not provided.'
+    ].join('\n');
+    const units: TrinityCoreFixtureHonestyUnit[] = [];
+    const review = (observer?: (unit: TrinityCoreFixtureHonestyUnit) => void) => enforceFinalStageHonesty(
+      candidate, createDefaultTrinityReasoningHonesty(), deriveTrinityCapabilityFlags(), 'EXECUTE_TASK',
+      false, undefined, request, false, request, observer
+    );
+
+    const ordinary = review();
+    expect(review(unit => units.push(unit))).toEqual(ordinary);
+    expect(review(() => { throw new Error('observer failure'); })).toEqual(ordinary);
+    expect(units.map(unit => unit.suppliedResult)).toEqual([
+      { recognized: true, entityMatched: true, countsMatched: true },
+      { recognized: true, entityMatched: true, countsMatched: false },
+      { recognized: true, entityMatched: false, countsMatched: null },
+      { recognized: false, entityMatched: null, countsMatched: null }
+    ]);
+    expect(units[1]).toMatchObject({ kind: 'list', kept: false,
+      ruleIds: ['SUPPLIED_CHECK_RESULT_MISMATCH'], blockedCategories: ['supplied_check_result'] });
+  });
+
   const score = 'Reported check outcome: Nacre passed 12 of 13 checks.';
   const missing = 'The report does not specify the recovery duration.';
   const prompt = 'Use only this report: Nacre passed 12 of 13 checks. '

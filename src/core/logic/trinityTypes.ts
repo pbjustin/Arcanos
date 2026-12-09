@@ -9,6 +9,7 @@ import type { GAMING_PRE_LIMITATION_CANDIDATE } from '@shared/gaming/gamingPrese
 import type { IntentMode } from '@shared/text/intentModeClassifier.js';
 import type {
   TrinityCapabilityFlags,
+  TrinityCoreFixtureHonestyUnit,
   TrinityEvidenceTag,
   TrinityReasoningHonesty,
   TrinityResponseMode,
@@ -274,6 +275,8 @@ export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' 
 export interface TrinityRunOptions {
   /** In-process only. The isolated fixture adapter reduces these values before any evidence leaves runtime. */
   observeCoreFixtureStage?: (stage: TrinityCoreFixtureStage, text: string) => void;
+  /** In-process first-pass review for isolated explained Core fixtures. */
+  observeCoreFixtureHonesty?: (unit: TrinityCoreFixtureHonestyUnit) => void;
   /** Require validated provider CLEAR scores for isolated Core replacement fixtures. */
   requireValidCoreFixtureClearScores?: boolean;
   /** Server-owned Core policy for original request retention and final review of reasoning limitations. */

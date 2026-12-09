@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import honestyContract from '../src/liveValidationCoreHonestyContract.json' with { type: 'json' };
 import daemonDeliveryContract from '../src/liveValidationDaemonDeliveryContract.json' with { type: 'json' };
 
 export const LIVE_VALIDATION_CORE_PROFILE = 'core-context-preservation';
@@ -10,6 +11,10 @@ export const LIVE_VALIDATION_CORE_REPLACEMENT_CAP = 240_000;
 export const LIVE_VALIDATION_CORE_SUITE = 'core-context-preservation-v1';
 export const LIVE_VALIDATION_CORE_REGRESSION_PROFILE = 'core-regression';
 export const LIVE_VALIDATION_CORE_REGRESSION_SUITE = 'core-regression-v1';
+export const LIVE_VALIDATION_CORE_HONESTY_PROFILE = honestyContract.profile;
+export const LIVE_VALIDATION_CORE_HONESTY_CASE = honestyContract.caseId;
+export const LIVE_VALIDATION_CORE_HONESTY_SUITE = 'core-honesty-diagnostic-v1';
+const CORE_HONESTY_CASE_IDS = Object.freeze([LIVE_VALIDATION_CORE_HONESTY_CASE]);
 export const LIVE_VALIDATION_CORE_PR_NUMBER = 1610;
 export const LIVE_VALIDATION_DAEMON_PROFILE = 'daemon-windows';
 export const LIVE_VALIDATION_DAEMON_SUITE = 'daemon-windows-v1';
@@ -42,6 +47,9 @@ export const LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS = Object.freeze(LIVE_VALID
 export const LIVE_VALIDATION_CORE_REGRESSION_LIMITS = Object.freeze({
   maxSpendMicroUsd: 810_008, maxRequests: 16,
   maxWorkflows: LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS.length, durationMs: 600_000
+});
+export const LIVE_VALIDATION_CORE_HONESTY_LIMITS = Object.freeze({
+  maxSpendMicroUsd: 233_016, maxRequests: 5, maxWorkflows: 1, durationMs: 600_000
 });
 
 export const LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS = Object.freeze([
@@ -78,7 +86,7 @@ export function isLiveValidationDaemonProfile(profile) {
 
 export function isLiveValidationSolAuthorityProfile(profile) {
   return profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE || profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
-    || isLiveValidationDaemonProfile(profile);
+    || profile === LIVE_VALIDATION_CORE_HONESTY_PROFILE || isLiveValidationDaemonProfile(profile);
 }
 
 /** The role names match, but each Sol-authority profile pins its own price ceiling. */
@@ -96,6 +104,7 @@ export function liveValidationCoreCaseIds(profile) {
   if (profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE) return [LIVE_VALIDATION_DAEMON_RESILIENCE_CASE];
   if (profile === LIVE_VALIDATION_CORE_PROFILE) return LIVE_VALIDATION_CORE_CASE_IDS;
   if (profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE) return LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS;
+  if (profile === LIVE_VALIDATION_CORE_HONESTY_PROFILE) return CORE_HONESTY_CASE_IDS;
   if (isLiveValidationCoreDiagnosticProfile(profile)) return LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS;
   return undefined;
 }
@@ -113,6 +122,7 @@ export function liveValidationRequiredCoreLimits(profile) {
   if (profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE) return LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS;
   if (profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE) return LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS;
   if (profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE) return LIVE_VALIDATION_CORE_REGRESSION_LIMITS;
+  if (profile === LIVE_VALIDATION_CORE_HONESTY_PROFILE) return LIVE_VALIDATION_CORE_HONESTY_LIMITS;
   return undefined;
 }
 
@@ -255,7 +265,8 @@ export function projectLiveValidationCoreObservation(value, entry, target) {
   const { criteria, requiredModelStages } = entry.expected;
   const names = liveValidationCoreCriteriaCheckNames(criteria);
   const authority = liveValidationCoreAuthorityModel(target);
-  const regression = target?.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE;
+  const regression = target?.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
+    || target?.profile === LIVE_VALIDATION_CORE_HONESTY_PROFILE;
   const hasStageCriteria = regression && value != null && Object.hasOwn(value, 'stageCriteriaChecks');
   const keys = ['executionPath', 'durableJobId', 'durableJobStatus', 'durableWrites', 'answerMode',
     'elapsedMs', 'model', 'stages', 'checks', 'criteriaChecks'];

@@ -38,6 +38,34 @@ with `core.autocrlf=false`, install with `npm ci`, and build from the clean
 checkout with `RAILWAY_GIT_COMMIT_SHA` set to its exact HEAD. The planner
 verifies the build receipt and hashes the local compiled and workspace outputs.
 
+### Single-fixture Core honesty diagnostic
+
+Select `--target local --profile core-honesty-diagnostic` explicitly to
+diagnose the reviewed `core-missing-information` fixture. The controller
+binds the exact open PR head, compiled artifact, fixture and model roster to
+the plan digest. The one-workflow envelope is $0.233016, at most four model
+generations and one model metadata request, a 600-second deadline, and zero
+automatic provider retries. The ordinary `core-regression` profile retains
+its existing suite and behavior.
+
+The diagnostic records the failed criteria and bounded first-pass honesty
+review decisions after a completed semantic rejection. Each unit identifies
+its review kind, disposition, rule IDs, blocked categories and actual
+supplied-result matching status when the runtime implements that matcher.
+Fixed token roles preserve relevant syntax such as score format, attribution
+and punctuation. The existing privacy contract restricts verbatim wording
+to eligible evaluated output in its separate failure-capture flow. This local
+profile records structured observations only. Prompt text, answer excerpts,
+reasoning, provider payloads and credentials are excluded from the artifact.
+
+Review the provider-free rehearsal and obtain authorization for the exact
+plan digest before executing it. The ordinary receipt contains only the
+diagnostic retention status and, when present, the private artifact digest.
+The local file `local-core-honesty-diagnostic/private-core-honesty/honesty-diagnostics.json`
+uses owner-only permissions. Keep it outside the checkout and GitHub
+artifacts, and remove it after offline reproduction or by its recorded
+`deleteAfterUtc`, whichever comes first.
+
 For native Windows coverage, pass the absolute interpreter path from a
 disposable daemon test environment. Install the candidate's documented daemon
 development dependencies into that environment. The native driver, loopback

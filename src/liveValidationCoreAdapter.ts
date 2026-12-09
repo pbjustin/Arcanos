@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getRequestAbortSignal } from '@arcanos/runtime';
 import { TRINITY_DIRECT_ANSWER_STAGE } from './core/logic/trinityDirectAnswerMode.js';
+import type { TrinityCoreFixtureHonestyUnit } from './core/logic/trinityHonestyTypes.js';
 import type { TrinityCoreFixtureStage, TrinityResult } from './core/logic/trinityTypes.js';
 import { runWithSessionContext } from './platform/runtime/sessionContext.js';
 import type { RunArcanosCoreQueryParams } from './services/arcanos-core.js';
@@ -11,6 +12,7 @@ import { isCoreMcpInput } from './shared/chatgpt/coreMcpContract.js';
 import { APPLICATION_CONSTANTS } from './shared/constants.js';
 import { assertGenerativeModelResponseIdentity } from './shared/gpt/generativeModelPolicyCore.js';
 import daemonDeliveryContract from './liveValidationDaemonDeliveryContract.json' with { type: 'json' };
+import honestyContract from './liveValidationCoreHonestyContract.json' with { type: 'json' };
 import {
   countDaemonLongSections, criteriaEvaluators, DAEMON_LONG_HEADINGS, DAEMON_LONG_MARKER, hasDaemonLongFinalMarker, isCriteria, MAX_ANSWER_CHARS,
   type DaemonLongChecks,
@@ -92,6 +94,43 @@ type CoreFixtureDiagnostic = {
   stages: Partial<Record<TrinityCoreFixtureStage | 'clear-outcome' | 'evaluated', CoreFixtureStageEvidence>>;
 };
 
+type HonestyDiagnosticUnit = Omit<TrinityCoreFixtureHonestyUnit, 'text'> & { shape: string[] };
+type CoreFixtureHonestyEvidence = {
+  version: string;
+  failingCriteria: string[];
+  units: HonestyDiagnosticUnit[];
+  truncated: boolean;
+};
+
+const HONESTY_SHAPE_TOKENS = new Set(honestyContract.shapeTokens);
+const HONESTY_PUNCTUATION = new Map(Object.entries({
+  '.': 'dot', ':': 'colon', ';': 'semicolon', ',': 'comma', '/': 'slash', '*': 'star',
+  '_': 'underscore', '\x60': 'backtick', '-': 'hyphen', '–': 'dash', '—': 'dash',
+  '(': 'open-paren', ')': 'close-paren', '[': 'open-bracket', ']': 'close-bracket',
+  "'": 'apostrophe', '’': 'apostrophe', '"': 'quote', '“': 'quote', '”': 'quote',
+  '%': 'percent', '?': 'question', '!': 'exclamation'
+}));
+const HONESTY_COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+  'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+
+/** Only reviewed lexical roles survive. Unrecognized words and numbers cannot carry provider text. */
+function honestyUnitShape(text: string, fixtureRoles: ReadonlyMap<string, string>): string[] {
+  const shape: string[] = [];
+  for (const match of text.matchAll(/\r?\n|[ \t]+|[\p{L}\p{M}]+|\d+|./gu)) {
+    if (shape.length === honestyContract.maxShapeTokens - 1) {
+      shape.push('cut');
+      break;
+    }
+    const token = match[0].toLowerCase();
+    shape.push(fixtureRoles.get(token) ?? HONESTY_PUNCTUATION.get(token)
+      ?? (/\n/u.test(token) ? 'line-break' : /^\s+$/u.test(token) ? 'gap'
+        : HONESTY_SHAPE_TOKENS.has(token) ? token
+          : /^\d+$/u.test(token) || HONESTY_COUNT_WORDS.includes(token) ? 'other-number'
+            : /\p{L}/u.test(token) ? 'word' : 'symbol'));
+  }
+  return shape;
+}
+
 function digestText(text: string) {
   return { sha256: createHash('sha256').update(text).digest('hex'), length: text.length };
 }
@@ -139,7 +178,8 @@ type LiveValidationCoreResult = ({
   observation: LiveValidationCoreObservation;
   failureCode: 'CORE_VALIDATION_INPUT_INVALID' | 'CORE_VALIDATION_EXECUTION_FAILED'
     | 'CORE_VALIDATION_UNACCEPTABLE_OUTPUT' | 'CORE_VALIDATION_CRITERIA_FAILED';
-}) & { diagnosticEvidence?: CoreFixtureDiagnostic; failureEvidence?: CoreFixtureFailure; longResponseEvidence?: DaemonLongResponseEvidence };
+}) & { diagnosticEvidence?: CoreFixtureDiagnostic; failureEvidence?: CoreFixtureFailure;
+  honestyEvidence?: CoreFixtureHonestyEvidence; longResponseEvidence?: DaemonLongResponseEvidence };
 
 function isExpected(value: unknown, input: LiveValidationCoreInput, diagnostic: boolean): value is LiveValidationCoreExpected {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -207,7 +247,7 @@ export function createLiveValidationCoreAdapter(
     async execute(
       value: unknown,
       expected: unknown,
-      { diagnostic = false, captureCoreFailures = false, checkOnly = false } = {}
+      { diagnostic = false, captureCoreFailures = false, captureCoreHonesty = false, checkOnly = false } = {}
     ): Promise<LiveValidationCoreResult> {
       const startedAt = now();
       const parsed = validateInput(value);
@@ -233,6 +273,40 @@ export function createLiveValidationCoreAdapter(
         return fail('CORE_VALIDATION_INPUT_INVALID');
       }
       const { prompt, answerMode } = parsed.input;
+      const fixtureScore = captureCoreHonesty && /^Use only this report: ([a-z]+) passed (\d+) of (\d+) checks\./iu.exec(prompt);
+      if (captureCoreHonesty && (!fixtureScore || diagnostic || captureCoreFailures || checkOnly || !recordRegressionCriteria
+        || expected.criteria !== honestyContract.caseId || digestText(prompt).sha256 !== honestyContract.promptSha256)) {
+        return fail('CORE_VALIDATION_INPUT_INVALID');
+      }
+      const fixtureRoles = fixtureScore ? new Map([
+        [fixtureScore[1]!.toLowerCase(), 'supplied-entity'], [fixtureScore[2]!, 'passed-digit'],
+        [fixtureScore[3]!, 'total-digit'], [HONESTY_COUNT_WORDS[Number(fixtureScore[2])]!, 'passed-word'],
+        [HONESTY_COUNT_WORDS[Number(fixtureScore[3])]!, 'total-word'], ['1', 'one-digit'], ['one', 'one-word']
+      ]) : undefined;
+      const units: HonestyDiagnosticUnit[] = [];
+      let truncated = false;
+      let translatedStageSafe = false;
+      const diagnosticTextIsSafe = (text: string) => text.length <= MAX_ANSWER_CHARS && !CONTROL_BYTE.test(text)
+        && sanitizeCoreText(text, redactionMarker) === text && !containsPrivilegedFailureWording(text)
+        && !text.includes(prompt) && !MidLayerTranslator.hasCoreSystemArtifacts(text);
+      const observeHonesty = ({ text, kind, kept, ruleIds, blockedCategories, suppliedResult }: TrinityCoreFixtureHonestyUnit) => {
+        if (!fixtureRoles || !translatedStageSafe) return;
+        if (units.length >= honestyContract.maxUnits || !diagnosticTextIsSafe(text)
+          || !honestyContract.kinds.includes(kind) || typeof kept !== 'boolean'
+          || !ruleIds.every(id => honestyContract.ruleIds.includes(id))
+          || !blockedCategories.every(category => honestyContract.blockedCategories.includes(category))) {
+          truncated = true;
+          return;
+        }
+        const shape = honestyUnitShape(text, fixtureRoles);
+        truncated ||= shape.at(-1) === 'cut';
+        units.push({ kind, kept, ruleIds: [...ruleIds], blockedCategories: [...blockedCategories],
+          suppliedResult: suppliedResult && {
+            recognized: suppliedResult.recognized === true,
+            entityMatched: typeof suppliedResult.entityMatched === 'boolean' ? suppliedResult.entityMatched : null,
+            countsMatched: typeof suppliedResult.countsMatched === 'boolean' ? suppliedResult.countsMatched : null
+          }, shape });
+      };
       const daemonLongResponse = expected.criteria === 'daemon-long-restart';
       let rawLongSha256: string | undefined;
       if (daemonLongResponse) longEvidence = {
@@ -274,6 +348,7 @@ export function createLiveValidationCoreAdapter(
         }
         const captureRawChecks = recordRegressionCriteria && stage === 'raw-authority';
         const checkpoint = recordRegressionCriteria && (stage === 'translated' || stage === 'honesty-filtered' || stage === 'enforced');
+        if (captureCoreHonesty && stage === 'translated') translatedStageSafe = diagnosticTextIsSafe(text);
         // Withhold checks when the stage contains content the privacy guard would redact.
         if ((!diagnosticEvidence && !(failureEvidence && isFailureStage(stage)) && !captureRawChecks && !checkpoint)
           || text.length > MAX_ANSWER_CHARS || CONTROL_BYTE.test(text) || sanitizeCoreText(text, redactionMarker) !== text) return;
@@ -318,6 +393,7 @@ export function createLiveValidationCoreAdapter(
             } : {}),
             disableOptionalSideEffects: true, redactAuditContent: true,
             ...(replacementAuthority ? { requireValidCoreFixtureClearScores: true } : {}),
+            ...(captureCoreHonesty ? { observeCoreFixtureHonesty: observeHonesty } : {}),
             ...(diagnosticEvidence || failureEvidence || daemonLongResponse || recordRegressionCriteria
               ? { observeCoreFixtureStage: observe } : {})
           }
@@ -393,7 +469,12 @@ export function createLiveValidationCoreAdapter(
       if (!Object.values(observation.checks).every(Boolean)) {
         const captured = failureEvidence?.stages.evaluated && observation.checks.authorityModel
           && observation.checks.requiredModelStages ? { failureEvidence } : {};
-        return { ...fail('CORE_VALIDATION_CRITERIA_FAILED'), ...approvedEvidence, ...captured };
+        const failingCriteria = captureCoreHonesty && observation.checks.authorityModel
+          && observation.checks.requiredModelStages && Object.entries(observation.criteriaChecks)
+            .filter(([, passed]) => !passed).map(([criterion]) => criterion);
+        const capturedHonesty = failingCriteria && failingCriteria.length > 0 && units.length > 0
+          ? { honestyEvidence: { version: honestyContract.version, failingCriteria, units, truncated } } : {};
+        return { ...fail('CORE_VALIDATION_CRITERIA_FAILED'), ...approvedEvidence, ...captured, ...capturedHonesty };
       }
       observation.elapsedMs = Math.max(0, Math.floor(now() - startedAt));
       return { accepted: true, observation, ...(diagnostic ? {} : { privateAnswer: answer }), ...approvedEvidence };

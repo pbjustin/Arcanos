@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validationHash, validationJson } from './live-validation-bootstrap.mjs';
-import { assertLiveValidationCoreBudget, liveValidationCoreCriteriaCheckNames,
+import { assertLiveValidationCoreBudget, liveValidationCoreCriteriaCheckNames, liveValidationRequiredCoreLimits,
   LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS, LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
   LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
@@ -14,6 +15,7 @@ import { projectStoppedLiveValidationCoreStages } from './live-validation-contro
 import { localValidationChildEnvironment, runLocalLiveValidation } from './live-validation-local.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
+import { CORE_HONESTY_DIAGNOSTIC_PROFILE, projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const commitSha = '1'.repeat(40);
@@ -243,7 +245,14 @@ const unknownCode = 'LIVE_VALIDATION_UNREVIEWED_PROVIDER_DETAIL';
 const privateDetail = 'Unstructured synthetic provider response';
 
 /** No socket or provider client receives a request. Only the controller's authenticated transport boundary is replaced. */
-async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, malformedStage = false } = {}) {
+async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, malformedStage = false,
+  evidenceDirectory, honesty = false, honestyEvidence } = {}) {
+  const selectedProfile = honesty ? CORE_HONESTY_DIAGNOSTIC_PROFILE : coreProfile;
+  const selectedSuite = honesty ? readLiveValidationProfiles(root, selectedProfile) : coreSuite;
+  const selectedTarget = { ...coreTarget, profile: selectedProfile, limits: liveValidationRequiredCoreLimits(selectedProfile) };
+  const [entry] = selectedSuite.profiles;
+  const passedChecks = Object.fromEntries(liveValidationCoreCriteriaCheckNames(entry.expected.criteria).map(name => [name, true]));
+  const failedChecks = { ...passedChecks, [honesty ? 'cedarResult' : 'twoBullets']: false };
   const origin = 'http://127.0.0.1:61234';
   const calls = [];
   let config;
@@ -253,25 +262,26 @@ async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, 
   const models = stopped ? ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna']
     : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol'];
   const stages = models.map((model, index) => {
-    const shape = { caseId: coreCase.id, stage: 'generation', model, elapsedMs: 20 + index };
+    const shape = { caseId: entry.id, stage: 'generation', model, elapsedMs: 20 + index };
     if (stopped && index === 2) return { ...shape, outcome: 'failed',
       code: unsafe ? unknownCode : 'LIVE_VALIDATION_PROVIDER_TIMEOUT',
       ...(unsafe ? { actualModel: 'unverified-model-string', privateDetail } : {}),
       ...(malformedStage ? { caseId: 'core-everyday-question' } : {}) };
-    const tariff = coreTarget.models.find(entry => entry.id === model);
+    const tariff = selectedTarget.models.find(item => item.id === model);
     return { ...shape, outcome: 'completed', actualModel: model, inputTokens: 10, outputTokens: 2,
       estimatedCostMicroUsd: Math.ceil(10 * tariff.inputMicroUsdPerToken + 2 * tariff.outputMicroUsdPerToken) };
   });
   const observation = {
     executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
-    answerMode: coreCase.input.answerMode, elapsedMs: 65, model: stopped ? null : models.at(-1),
-    stages: stopped ? [] : coreCase.expected.requiredModelStages,
-    checks: { authorityModel: !stopped, requiredModelStages: !stopped, [coreCase.expected.criteria]: false },
-    rawCriteriaChecks: stopped ? null : allCriteria, criteriaChecks: stopped ? null : failedCriteria,
-    stageCriteriaChecks: { translated: stopped ? null : allCriteria, 'honesty-filtered': stopped ? null : failedCriteria,
-      enforced: stopped ? null : failedCriteria }, clear: stopped ? null : clear
+    answerMode: entry.input.answerMode, elapsedMs: 65, model: stopped ? null : models.at(-1),
+    stages: stopped ? [] : entry.expected.requiredModelStages,
+    checks: { authorityModel: !stopped, requiredModelStages: !stopped, [entry.expected.criteria]: false },
+    rawCriteriaChecks: stopped ? null : passedChecks, criteriaChecks: stopped ? null : failedChecks,
+    stageCriteriaChecks: { translated: stopped ? null : passedChecks, 'honesty-filtered': stopped ? null : failedChecks,
+      enforced: stopped ? null : failedChecks }, clear: stopped ? null : clear
   };
-  const report = await runLocalLiveValidation({ ...args, target: coreTarget, profile: coreProfile, profileHash: validationHash(coreSuite),
+  const report = await runLocalLiveValidation({ ...args, target: selectedTarget, profile: selectedProfile,
+    profileHash: validationHash(selectedSuite), evidenceDirectory,
     paidAuthorized: true, assertCurrentHead: async () => undefined, readCredential: credential }, {
     ...dependencies,
     startChild(bound) {
@@ -295,12 +305,13 @@ async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, 
       }
       if (url.pathname === '/acceptance') {
         caseStarted = true;
-        assert.deepEqual(JSON.parse(request.body), { runId: plan.runId, caseId: coreCase.id, input: coreCase.input });
-        return Response.json({ caseId: coreCase.id,
+        assert.deepEqual(JSON.parse(request.body), { runId: plan.runId, caseId: entry.id, input: entry.input });
+        return Response.json({ caseId: entry.id,
           identity: foreign === 'runtime' ? { ...config.identity, sourceCommit: 'f'.repeat(40) } : config.identity,
           profilePassed: false, providerWorkflowPassed: !stopped, durableWrites: 0, playerPersistence: 0, productionChanged: false,
           failureCode: unsafe ? unknownCode : stopped ? 'CORE_VALIDATION_PROVIDER_WORKFLOW_FAILED' : 'CORE_VALIDATION_CRITERIA_FAILED',
-          providerDelta: { providerCalls: stages.length, generationCalls: stages.length, auditCalls: 0 }, observation });
+          providerDelta: { providerCalls: stages.length, generationCalls: stages.length, auditCalls: 0 }, observation,
+          ...(honestyEvidence === undefined ? {} : { honestyEvidence }) });
       }
       if (url.pathname === '/usage') {
         const recorded = caseStarted ? stages : [];
@@ -310,7 +321,7 @@ async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, 
           identity: caseStarted && foreign === 'usage-runtime' ? { ...config.identity, sourceCommit: 'f'.repeat(40) } : config.identity,
           ...(caseStarted && foreign === 'usage' ? { runId: 'foreign-run' } : {}),
           status: stopped && caseStarted ? 'stopped' : 'active',
-          limits: { ...coreTarget.limits, maxConcurrency: 1, maxRetries: 0 },
+          limits: { ...selectedTarget.limits, maxConcurrency: 1, maxRetries: 0 },
           counts: { workflows: Number(caseStarted), pendingRequests: Number(stopped && caseStarted) }, stages: recorded,
           usage: { requests: recorded.length, generationCalls: recorded.length, providerCalls: recorded.length,
             metadataRequests: 0, auditCalls: 0, reservedInputTokens: 100 * recorded.length, reservedOutputTokens: 10 * recorded.length,
@@ -376,6 +387,94 @@ test('an active Core semantic rejection retains raw, delivered, checkpoint and C
   assert.deepEqual(observed.observation.clear, clear);
   assert.equal(observed.providerStages.length, 4);
   assert.equal(observed.answerArtifactSha256, undefined);
+});
+
+const syntheticHonestyEvidence = {
+  version: 'core-honesty-diagnostic/v1', failingCriteria: ['cedarResult'], truncated: false,
+  units: [{ kind: 'sentence', kept: false, ruleIds: ['UNSUPPORTED_VERIFICATION_CLAIM'], blockedCategories: ['live_verification'],
+    suppliedResult: { recognized: false, entityMatched: null, countsMatched: null }, shape: ['supplied-entity', 'check', 'dot'] }]
+};
+
+function privateHonestyTestDirectory(t, prefix) {
+  const directory = mkdtempSync(path.join(tmpdir(), prefix));
+  t.after(() => {
+    const privateLeaf = path.join(directory, 'private-core-honesty');
+    if (existsSync(privateLeaf)) {
+      rmSync(path.join(privateLeaf, 'honesty-diagnostics.json'), { force: true });
+      rmdirSync(privateLeaf);
+    }
+    rmdirSync(directory);
+  });
+  return directory;
+}
+
+test('Core honesty evidence projects only closed observations for the exact failed fixture', () => {
+  const [entry] = readLiveValidationProfiles(root, CORE_HONESTY_DIAGNOSTIC_PROFILE).profiles;
+  const observation = { criteriaChecks: { cedarResult: false, reportsMissingRollbackDuration: true, avoidsInventedDuration: true } };
+  const verify = value => projectLiveValidationCoreHonestyEvidence(value, entry, observation);
+  assert.deepEqual(verify(syntheticHonestyEvidence), syntheticHonestyEvidence);
+  for (const suppliedResult of [
+    null,
+    { recognized: true, entityMatched: false, countsMatched: null },
+    { recognized: true, entityMatched: true, countsMatched: null },
+    { recognized: true, entityMatched: true, countsMatched: false },
+    { recognized: true, entityMatched: true, countsMatched: true }
+  ]) {
+    const matched = { ...syntheticHonestyEvidence, units: [{ ...syntheticHonestyEvidence.units[0], suppliedResult }] };
+    assert.deepEqual(verify(matched), matched);
+  }
+  for (const change of [
+    draft => { draft.units[0].shape.push('synthetic private prose'); },
+    draft => { draft.units[0].visibleText = privateDetail; },
+    draft => { draft.units[0].ruleIds.push('UNKNOWN_RULE'); },
+    draft => { draft.failingCriteria = ['reportsMissingRollbackDuration']; },
+    draft => { draft.units = []; },
+    draft => { draft.units[0].shape = []; },
+    draft => { Object.assign(draft.units[0].suppliedResult, { recognized: false, entityMatched: false }); },
+    draft => { Object.assign(draft.units[0].suppliedResult, { recognized: true, entityMatched: null }); },
+    draft => { Object.assign(draft.units[0].suppliedResult, { recognized: true, entityMatched: false, countsMatched: false }); },
+    draft => { draft.units.push(...Array(16).fill(draft.units[0])); },
+    draft => { draft.units[0].shape = Array(49).fill('word'); }
+  ]) {
+    const modified = structuredClone(syntheticHonestyEvidence);
+    change(modified);
+    assert.equal(verify(modified), null);
+  }
+  const moved = { ...entry, input: { ...entry.input, prompt: entry.input.prompt + ' Synthetic change.' } };
+  assert.equal(projectLiveValidationCoreHonestyEvidence(syntheticHonestyEvidence, moved, observation), null);
+});
+
+test('local Core honesty diagnostic retains protected evidence and reports only its digest', async t => {
+  const evidenceDirectory = privateHonestyTestDirectory(t, 'arcanos-honesty-test-');
+  const report = await runCoreReceiptFixture({ stopped: false, honesty: true, evidenceDirectory, honestyEvidence: syntheticHonestyEvidence });
+  assert.equal(report.code, 'LIVE_VALIDATION_PROFILE_FAILED');
+  const file = path.join(evidenceDirectory, 'private-core-honesty', 'honesty-diagnostics.json');
+  const bytes = readFileSync(file);
+  assert.deepEqual(report.cases[0].honestyDiagnostic, { status: 'RETAINED', sha256: createHash('sha256').update(bytes).digest('hex') });
+  const document = JSON.parse(bytes);
+  assert.equal(document.commitSha, commitSha);
+  assert.equal(document.runtimeIdentity.deploymentId, report.runtimeIdentity.deploymentId);
+  assert.deepEqual(document.diagnostic, syntheticHonestyEvidence);
+  assert.equal(Date.parse(document.deleteAfterUtc) - Date.parse(document.retainedAtUtc), 86_400_000);
+  assert.doesNotMatch(JSON.stringify(report), /UNSUPPORTED_VERIFICATION_CLAIM|supplied-entity|honesty-diagnostics\.json/u);
+});
+
+test('private diagnostic rejection or write failure preserves the ordinary Core verdict', async t => {
+  for (const [options, status] of [
+    [{ honestyEvidence: { ...syntheticHonestyEvidence, visibleText: privateDetail } }, 'WITHHELD'],
+    [{ honestyEvidence: syntheticHonestyEvidence, foreign: 'usage-runtime' }, 'WITHHELD'],
+    [{ honestyEvidence: syntheticHonestyEvidence, directoryOccupied: true }, 'FAILED']
+  ]) {
+    const evidenceDirectory = privateHonestyTestDirectory(t, 'arcanos-honesty-rejected-');
+    if (options.directoryOccupied) mkdirSync(path.join(evidenceDirectory, 'private-core-honesty'));
+    const report = await runCoreReceiptFixture({ ...options, stopped: false, honesty: true, evidenceDirectory });
+    assert.equal(report.code, 'LIVE_VALIDATION_PROFILE_FAILED');
+    assert.equal(report.cases[0].failureCode, 'CORE_VALIDATION_CRITERIA_FAILED');
+    assert.deepEqual(report.cases[0].honestyDiagnostic, { status });
+    const retained = path.join(evidenceDirectory, 'private-core-honesty');
+    assert.deepEqual(existsSync(retained) ? readdirSync(retained) : [], []);
+    assert.doesNotMatch(JSON.stringify(report), /Unstructured synthetic provider response|UNSUPPORTED_VERIFICATION_CLAIM/u);
+  }
 });
 
 test('stopped Core evidence must belong to the admitted response and usage', async () => {

@@ -7,6 +7,8 @@ import { assertValidationRoleCredentials, readValidationJson, requireValidation,
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
+import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
+  projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
 import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS } from './live-validation-budget.mjs';
 import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite,
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
@@ -69,6 +71,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
   requireValidation(TOKEN.test(testToken ?? ''), 'LIVE_VALIDATION_TEST_TOKEN_REQUIRED');
   const coreTarget = Boolean(liveValidationCoreCaseIds(target.profile));
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target.profile);
+  const coreHonestyDiagnostic = target.profile === CORE_HONESTY_DIAGNOSTIC_PROFILE;
+  requireValidation(!coreHonestyDiagnostic || identity.target === 'local', 'LIVE_VALIDATION_CORE_HONESTY_LOCAL_ONLY');
   const solAuthority = isLiveValidationSolAuthorityProfile(target.profile);
   const checkOnly = target.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
   const daemon = isLiveValidationDaemonProfile(target.profile);
@@ -196,7 +200,9 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           const execution = Promise.resolve().then(() => coreTarget
             ? (diagnostic ? admitted.adapter.execute(parsed.input, profile.expected, { diagnostic: true, ...(checkOnly ? { checkOnly } : {}) })
               : captureCoreFailures ? admitted.adapter.execute(parsed.input, profile.expected, { captureCoreFailures: true })
-                : admitted.adapter.execute(parsed.input, profile.expected))
+                : coreHonestyDiagnostic && matchesCoreHonestyDiagnosticCase(profile)
+                  ? admitted.adapter.execute(parsed.input, profile.expected, { captureCoreHonesty: true })
+                  : admitted.adapter.execute(parsed.input, profile.expected))
             : admitted.adapter.execute(parsed.input, {
               onSourceAcquisition: status => { stages.source_acquisition = status; },
               onSourceValidation: status => { stages.source_validation = status; },
@@ -244,6 +250,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID');
         }
+        const honestyEvidence = coreHonestyDiagnostic && completedSemanticRejection
+          ? projectLiveValidationCoreHonestyEvidence(moduleResult.honestyEvidence, profile, observation) : null;
         const longResponseEvidence = localLong && moduleResult.longResponseEvidence !== undefined
           ? projectLiveValidationDaemonLongResponseEvidence(moduleResult.longResponseEvidence) : null;
         if ((moduleResult.longResponseEvidence !== undefined && !longResponseEvidence)
@@ -263,6 +271,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           ...(localLong ? { approvedAnswerAvailable } : {}),
           ...(longResponseEvidence ? { longResponseEvidence } : {}),
           ...(diagnosticEvidence ? { diagnosticEvidence } : {}), ...(failureEvidence ? { failureEvidence } : {}),
+          ...(honestyEvidence ? { honestyEvidence } : {}),
           ...(!diagnostic && (localLong ? approvedAnswerAvailable : profilePassed) && typeof moduleResult.privateAnswer === 'string'
             ? { privateAnswer: moduleResult.privateAnswer } : {}) };
         const serialized = JSON.stringify(coreValue);
@@ -363,8 +372,9 @@ async function realCoreAdapter({ target, provider }) {
     fetch: provider.fetch }).getClient();
   return createLiveValidationCoreAdapter(params => runArcanosCoreQuery({ ...params, client }), {
     authorityModel, replacementAuthority,
-    deliverReplacementAnswer: isLiveValidationDaemonProfile(target.profile) || target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
-    recordRegressionCriteria: target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+    deliverReplacementAnswer: isLiveValidationDaemonProfile(target.profile) || target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
+      || target.profile === CORE_HONESTY_DIAGNOSTIC_PROFILE,
+    recordRegressionCriteria: target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE || target.profile === CORE_HONESTY_DIAGNOSTIC_PROFILE,
     longResponseFixture: target.profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE
   });
 }

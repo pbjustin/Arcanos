@@ -1,7 +1,8 @@
 /** Local lifecycle for the existing isolated live-validation application. */
-import { fork } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { execFileSync, fork } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync,
+  openSync, readSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -22,6 +23,8 @@ import {
   exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
+  projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
 
 const FILE = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(FILE), '..');
@@ -33,6 +36,67 @@ const TEST_ORIGIN = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u;
 const CONTROL_TIMEOUT_MS = 15_000;
 const SCRATCH_PREFIX = 'arcanos-local-validation-';
 const ENV_ALLOWLIST = /^(?:PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|SYSTEMDRIVE|WSL_INTEROP)$/iu;
+const PRIVATE_HONESTY_FILE = 'honesty-diagnostics.json';
+const CORE_HONESTY_RETENTION_MS = 24 * 60 * 60 * 1000;
+const WINDOWS_PRIVATE_WRITER = fileURLToPath(new URL('./live-validation-daemon-private-answer.ps1', import.meta.url));
+
+function isOutside(root, directory) {
+  const relative = path.relative(root, directory);
+  return relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative);
+}
+
+/** Publish only closed observations, after the owned directory and file are protected. */
+function retainCoreHonestyEvidence(root, document) {
+  const directory = path.join(root, 'private-core-honesty');
+  const file = path.join(directory, PRIVATE_HONESTY_FILE);
+  const retainedAt = Date.now();
+  const bytes = Buffer.from(JSON.stringify({ ...document, retainedAtUtc: new Date(retainedAt).toISOString(),
+    deleteAfterUtc: new Date(retainedAt + CORE_HONESTY_RETENTION_MS).toISOString() }) + '\n', 'utf8');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let created = false;
+  try {
+    mkdirSync(directory, { mode: 0o700 });
+    created = true;
+    if (process.platform === 'win32') {
+      const systemRoot = process.env.SystemRoot;
+      requireValidation(systemRoot && path.isAbsolute(systemRoot), 'LIVE_VALIDATION_LOCAL_PROTECTED_EVIDENCE_FAILED');
+      const powershell = path.join(systemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+      execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File',
+        WINDOWS_PRIVATE_WRITER, '-ArtifactName', PRIVATE_HONESTY_FILE], {
+        input: bytes, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: CONTROL_TIMEOUT_MS,
+        env: { SystemRoot: systemRoot, ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY: directory,
+          ARCANOS_DAEMON_PRIVATE_ANSWER_SHA256: sha256 }
+      });
+    } else {
+      const privateDirectory = lstatSync(directory);
+      requireValidation(privateDirectory.isDirectory() && privateDirectory.uid === process.getuid()
+        && (privateDirectory.mode & 0o077) === 0, 'LIVE_VALIDATION_LOCAL_PROTECTED_EVIDENCE_FAILED');
+      const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      const readBack = Buffer.alloc(bytes.length);
+      try {
+        const stat = fstatSync(fd);
+        requireValidation(stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o077) === 0,
+          'LIVE_VALIDATION_LOCAL_PROTECTED_EVIDENCE_FAILED');
+        writeFileSync(fd, bytes);
+        fsyncSync(fd);
+        requireValidation(readSync(fd, readBack, 0, bytes.length, 0) === bytes.length && readBack.equals(bytes),
+          'LIVE_VALIDATION_LOCAL_PROTECTED_EVIDENCE_FAILED');
+      } finally {
+        readBack.fill(0);
+        closeSync(fd);
+      }
+    }
+    return { status: 'RETAINED', sha256 };
+  } catch {
+    if (created) {
+      try { rmSync(file, { force: true }); } catch { /* Preserve the original outcome. */ }
+      try { rmdirSync(directory); } catch { /* Only the owned empty leaf may be removed. */ }
+    }
+    return { status: 'FAILED' };
+  } finally {
+    bytes.fill(0);
+  }
+}
 
 function code(error) {
   return /^(?:LIVE_VALIDATION|LOCAL_DAEMON|DEPLOYMENT_BUILD)_[A-Z0-9_]{1,100}$/u.test(error?.code ?? '')
@@ -225,6 +289,7 @@ export async function runLocalLiveValidation({
   const readSuite = dependencies.readProfiles ?? readLiveValidationProfiles;
   const start = dependencies.startChild ?? startChild;
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
+  const coreHonestyDiagnostic = profile === CORE_HONESTY_DIAGNOSTIC_PROFILE;
   const native = profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
   const daemon = profile === LIVE_VALIDATION_DAEMON_PROFILE;
   const executionPath = native || daemon ? 'native-windows-daemon-isolated-relay' : core ? 'core-trinity-stateless' : 'gaming-hybrid-stateless';
@@ -258,6 +323,11 @@ export async function runLocalLiveValidation({
     const reviewedHash = validationHash(suite);
     requireValidation(!paidAuthorized || profileHash === reviewedHash, 'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
     if (core) assertLiveValidationCoreBudget(target);
+    if (coreHonestyDiagnostic) {
+      requireValidation(core && suite.profiles.length === 1 && matchesCoreHonestyDiagnosticCase(suite.profiles[0])
+        && typeof evidenceDirectory === 'string' && path.isAbsolute(evidenceDirectory),
+      'LIVE_VALIDATION_LOCAL_CORE_HONESTY_EVIDENCE_REQUIRED');
+    }
     if (native && paidAuthorized) requireValidation(typeof evidenceDirectory === 'string',
       'LIVE_VALIDATION_LOCAL_NATIVE_EVIDENCE_REQUIRED');
     if (evidenceDirectory !== undefined) {
@@ -265,8 +335,8 @@ export async function runLocalLiveValidation({
       requireValidation(stat.isDirectory() && !stat.isSymbolicLink(), 'LIVE_VALIDATION_LOCAL_EVIDENCE_DIRECTORY_INVALID');
     }
     scratchRoot = realpathSync(evidenceDirectory ?? dependencies.tempDirectory ?? tmpdir());
-    const relative = path.relative(root, scratchRoot);
-    requireValidation(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative),
+    requireValidation(isOutside(root, scratchRoot)
+      && (!coreHonestyDiagnostic || isOutside(realpathSync(controllerRoot), scratchRoot)),
       'LIVE_VALIDATION_LOCAL_SCRATCH_INSIDE_SOURCE');
     const resolveDriver = dependencies.resolveDaemonDriver ?? resolveLiveValidationDaemonDriver;
     const driver = native || daemon ? resolveDriver({ root, python: windowsPython }) : undefined;
@@ -358,6 +428,14 @@ export async function runLocalLiveValidation({
               { entry, target, usageBefore: previous, usageAfter: usage, rawUsage, secrets });
             requireValidation(failureEvidence === undefined, 'LIVE_VALIDATION_LOCAL_PRIVATE_CAPTURE_UNSUPPORTED');
             Object.assign(observed, projected);
+            if (coreHonestyDiagnostic && response.profilePassed === false) {
+              const diagnostic = !requestSignal?.aborted && validationHash(rawUsage.identity ?? null) === validationHash(identity)
+                ? projectLiveValidationCoreHonestyEvidence(response.honestyEvidence, entry, projected.observation) : null;
+              observed.honestyDiagnostic = diagnostic
+                ? retainCoreHonestyEvidence(scratchRoot, { prNumber, commitSha, profile, profileHash: reviewedHash,
+                    caseId: entry.id, runId: plan.runId, runtimeIdentity: identity, diagnostic })
+                : { status: 'WITHHELD' };
+            }
             requireValidation(response.profilePassed === true && projected.replacementClearPassed !== false
               && (!isLiveValidationCoreDiagnosticProfile(profile) || projected.diagnosticContextPassed),
             'LIVE_VALIDATION_PROFILE_FAILED');

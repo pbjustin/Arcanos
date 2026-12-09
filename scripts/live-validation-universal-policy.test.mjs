@@ -98,6 +98,30 @@ test('explicit scope preserves cross-domain offline checks without adding paid p
   ]);
 });
 
+test('Core honesty diagnostic explicitly selects one local paid case with the existing offline gates', () => {
+  const profile = 'core-honesty-diagnostic';
+  const changedFiles = ['src/core/logic/trinity.ts'];
+  const plan = select({ changedFiles, profiles: [profile], target: 'local' });
+  assert.deepEqual(plan.domains, ['core', 'cross-domain']);
+  assert.deepEqual(routes(plan), [
+    [profile, 'local', 'PLANNED', undefined],
+    ['cross-domain-regression', 'local', 'NOT_SUPPORTED', 'PROVIDER_FREE_PROFILE_ONLY']
+  ]);
+  assert.deepEqual(plan.executions[0].limits, {
+    maxSpendMicroUsd: 233_016, maxRequests: 5, maxWorkflows: 1, durationMs: 600_000
+  });
+  assert.ok(plan.offlineGates.some(gate => gate.id === 'trinity-clear-regressions'));
+  assert.ok(!select({ changedFiles, target: 'local' }).executions.some(job => job.profile === profile));
+  for (const options of [
+    { target: 'railway', platform: 'linux' },
+    { target: 'both' },
+    { profiles: [profile, 'core-regression'], target: 'local' },
+    { domains: ['gaming'], target: 'local' }
+  ]) {
+    assert.throws(() => select({ profiles: [profile], ...options }), { code: 'LIVE_VALIDATION_SELECTION_INVALID' });
+  }
+});
+
 test('native Windows is required for native acceptance even when Railway hosts the backend', () => {
   const profiles = ['daemon-windows', 'daemon-windows-resilience'];
   assert.deepEqual(routes(select({ profiles })), [
