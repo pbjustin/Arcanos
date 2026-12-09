@@ -404,7 +404,7 @@ function isCurrentSegmentNumberedListMarker(segment: string, nextCharacter: stri
   return /^(?:\*\*|__)?\d+\.$/.test(segment.trim()) && (!nextCharacter || /\s/.test(nextCharacter));
 }
 
-function splitLineIntoSegments(line: string): string[] {
+function splitLineIntoSegments(line: string, boundaries = line): string[] {
   const segments: string[] = [];
   let currentSegment = '';
 
@@ -412,7 +412,7 @@ function splitLineIntoSegments(line: string): string[] {
     const character = line[index] ?? '';
     currentSegment += character;
 
-    if (!/[.!?]/.test(character)) {
+    if (!/[.!?]/.test(boundaries[index] ?? '')) {
       continue;
     }
 
@@ -463,7 +463,7 @@ function splitIntoSegments(text: string): string[] {
     .filter(Boolean);
 }
 
-type HonestySubjectContext = { line: string; sentence: string; runtimeSubjects: ReadonlySet<string> };
+type HonestySubjectContext = { line: string; sentence: string };
 type HonestyReviewUnit = { text: string; context?: HonestySubjectContext };
 
 /** Transform honesty segments within their existing lines; never invent list layout. */
@@ -804,11 +804,7 @@ function isRequestedLiteralToken(text: string, userPrompt: string): boolean {
 function impliesCurrentExternalStateClaim(text: string, context?: HonestySubjectContext, suppliedCheckResult = false): boolean {
   const subject = context?.line ?? text;
   const runtimeSubject = LIVE_RUNTIME_STATE_PATTERN.test(subject);
-  const sameSentence = LIVE_RUNTIME_STATE_PATTERN.test(context?.sentence ?? text);
-  // A detached observation can still refer to the runtime in another sentence
-  // of the original item. Independent descriptions of the report retain their scope.
-  const runtimeContinuation = runtimeSubject && context !== undefined && isCoreRuntimeContinuation(text, context);
-  return (!suppliedCheckResult && (sameSentence || runtimeContinuation))
+  return (!suppliedCheckResult && runtimeSubject)
     || (CURRENT_EXTERNAL_STATE_PATTERN.test(text) && (runtimeSubject || EXTERNAL_STATE_CONTEXT_PATTERN.test(subject)));
 }
 
@@ -952,14 +948,16 @@ const CORE_CHECK_ATTRIBUTION = new RegExp(
   String.raw`^(?:(?:according to|based on|from) ${CORE_CHECK_REPORT_SOURCE},?\s+|${CORE_CHECK_REPORT_SOURCE} (?:reports?|states?|shows?|records?|lists?|notes?|says)(?:[:,]\s*|\s+)(?:that )?|(?:reported )?check (?:outcome|result):\s*)`,
   'iu'
 );
-const CORE_CHECK_REPORT_END = /^(?:(?:(?:now|please) ){0,2}(?:answer|compare|describe|explain|give|provide|respond|state|summari[sz]e|tell|write)\b|(?:instructions?|output(?: format| template)?|questions?|requests?|tasks?)\s*:|end of (?:(?:the|this) )?(?:(?:supplied|provided) )?report\b|(?:the|this) (?:(?:supplied|provided) )?report ends\b|(?:this|that) concludes (?:the|this) (?:(?:supplied|provided) )?report\b|(?:(?:this|that|the following) is )?(?:an? |the )?(?:sample (?:answer|output|response|format|below)|(?:separate|unrelated) report|format(?:ting)? sample)\b)/iu;
+const CORE_CHECK_REPORT_END = /^(?:(?:(?:now|please) ){0,2}(?:answer|compare|describe|explain|give|provide|respond|state|summari[sz]e|tell|write)\b|(?:instructions?|output(?: format| template)?|questions?|requests?|tasks?)\s*:|(?:this|that) concludes (?:the|this) (?:(?:supplied|provided) )?report\b|(?:(?:this|that|the following) is )?(?:an? |the )?(?:sample (?:answer|output|response|format|below)|(?:separate|unrelated) report|format(?:ting)? sample)\b)/iu;
+const CORE_CHECK_REPORT_CLOSE = /^(?:[-\u2014]{2,}\s*)?(?:end (?:of )?(?:(?:the|this) )?(?:(?:supplied|provided) )?report|(?:(?:the|this) )?(?:(?:supplied|provided) )?report ends)\b/iu;
 const CORE_CHECK_NON_REPORT_OUTPUT = /^(?:(?:formatter output|discarded (?:text|output|draft))(?:\s*:| (?:follows|begins)\b)|(?:the )?formatter (?:displayed|printed|returned)(?:\s*:| (?:its|the|an?) (?:prototype|sample|draft|output) below\b))/iu;
 const CORE_CHECK_SPEAKER = /(?:^| )(?:i|me|my|mine|we|us|our|ours|you|your|yours)(?:['\u2019](?:m|d|s|ll|re|ve))?(?= |$)/iu;
 const CORE_CHECK_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const CORE_CHECK_COUNT = String.raw`(?:\d+|[a-z]+(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)`;
 const CORE_CHECK_KIND = String.raw`(?:checks?|tests?|cases?)`;
+const CORE_CHECK_SCOPE = String.raw`[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,3}`;
 const CORE_CHECK_RESULT = new RegExp(
-  String.raw`^(?<entity>[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*(?: [\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*){0,4}?) (?:(?:actually|successfully) )?(?:passed|cleared|scored) (?<passed>${CORE_CHECK_COUNT})(?: (?:out )?of |\s*/\s*)(?<total>${CORE_CHECK_COUNT}) (?<kind>${CORE_CHECK_KIND})`
+  String.raw`^(?:(?:in|within|for) (?:the )?(?<scope>${CORE_CHECK_SCOPE}), )?(?<entity>[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*(?: [\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*){0,4}?) (?:(?:actually|successfully) )?(?:passed|cleared|scored) (?<passed>${CORE_CHECK_COUNT})(?: (?:out )?of |\s*/\s*)(?<total>${CORE_CHECK_COUNT}) (?<kind>${CORE_CHECK_KIND})(?: \((?<suffixScope>${CORE_CHECK_SCOPE})\))?`
   + String.raw`(?:(?:,\s*(?:so |leaving )?| [\u2013\u2014] )(?<remaining>${CORE_CHECK_COUNT}) (?<remainingKind>${CORE_CHECK_KIND}) (?:that )?(?:did not|didn['\u2019]t) pass)?`
   + String.raw`(?:(?:, according to| (?:listed )?in) ${CORE_CHECK_REPORT_SOURCE})?$`,
   'iu'
@@ -974,9 +972,9 @@ function coreCheckCount(text: string): number {
 }
 
 function parseCoreCheckResult(text: string): {
-  entity: string; kind: string; score: string; remainingKind?: string; valid: boolean;
+  entity: string; measure: string; score: string; valid: boolean;
 } | undefined {
-  const statement = normalizeCoreObservation(text).replace(CORE_CHECK_ATTRIBUTION, '').replace(/[.!]$/u, '');
+  const statement = normalizeCoreObservation(maskCoreReportQuotations(text)).replace(CORE_CHECK_ATTRIBUTION, '').replace(/[.!]$/u, '');
   const fields = CORE_CHECK_RESULT.exec(statement)?.groups;
   if (!fields || LIVE_VERIFICATION_PATTERN.test(fields.entity) || CORE_HYPOTHETICAL_SCOPE.test(fields.entity)) return undefined;
   const passed = coreCheckCount(fields.passed);
@@ -986,10 +984,14 @@ function parseCoreCheckResult(text: string): {
   // A leading uppercase US can name the country. An embedded "of us"
   // still refers to the speaker, including when the entire report uses caps.
   const subject = fields.entity.replace(/^(?:[Tt]he )?US(?= |$)/u, '');
-  const valid = !CORE_CHECK_SPEAKER.test(subject)
+  const scope = (fields.scope ?? fields.suffixScope ?? '').toLowerCase();
+  const valid = !/^(?:it|they|this|that|these|those)$/iu.test(subject)
+    && !CORE_CHECK_SPEAKER.test(subject) && !CORE_CHECK_SPEAKER.test(scope)
+    && !CORE_HYPOTHETICAL_SCOPE.test(scope) && !LIVE_VERIFICATION_PATTERN.test(scope)
+    && !(fields.scope && fields.suffixScope)
     && Number.isSafeInteger(total) && Number.isSafeInteger(passed) && passed >= 0 && total > 0 && passed <= total
-    && (fields.remaining === undefined || coreCheckCount(fields.remaining) === total - passed);
-  return { entity: fields.entity.toLowerCase(), kind, score: passed + '/' + total, remainingKind, valid };
+    && (fields.remaining === undefined || (remainingKind === kind && coreCheckCount(fields.remaining) === total - passed));
+  return { entity: fields.entity.toLowerCase(), measure: kind + ':' + scope, score: passed + '/' + total, valid };
 }
 
 type CoreCheckResultObservation = NonNullable<TrinityCoreFixtureHonestyUnit['suppliedResult']>;
@@ -1003,11 +1005,31 @@ function coreCheckCandidateAlias(entity: string): string {
   return entity.replace(/^the /u, '').replace(/^candidate /u, '').replace(/ candidate$/u, '');
 }
 
-const CORE_CHECK_GAP_FIELD = String.raw`(?:the |an? |any )?(?:(?:rollback|recovery|test|deployment|verification) )?(?:duration|time|date|count|score|cost|reason|result|details)`;
+const CORE_CHECK_NOTE_WORD = String.raw`(?!(?:and|or|but|yet|because|since|whether|although|while|whereas|if|that|which|is|are|was|were|has|have|had)\b)[\p{L}\p{N}-]+`;
+const CORE_CHECK_GAP_FIELD = String.raw`(?:(?:the|an?|any|its) )?(?:${CORE_CHECK_NOTE_WORD} ){0,3}(?:duration|time|date|count|score|cost|reason|results?|details|region|capacity|information|value|outages?|health)`;
 const CORE_CHECK_REPORT_GAP = new RegExp(
-  String.raw`^(?:${CORE_CHECK_REPORT_SOURCE} (?:(?:does|did) not|(?:doesn|didn)['\u2019]t) (?:give|include|list|provide|report|specify|state) ${CORE_CHECK_GAP_FIELD}|${CORE_CHECK_GAP_FIELD} (?:is|was|are|were) (?:unknown|missing|not (?:given|included|provided|reported|specified|stated)))[.!]?$`,
+  String.raw`^(?:(?:${CORE_CHECK_REPORT_SOURCE}|this report) (?:(?:does|did) not|(?:doesn|didn)['\u2019]t) (?:establish|give|include|list|provide|report|specify|state) ${CORE_CHECK_GAP_FIELD}(?: of (?:its|the) (?:service|system|worker)s?)?|${CORE_CHECK_GAP_FIELD} (?:is|was|are|were) (?:unknown|missing|not (?:established|given|included|provided|reported|specified|stated)(?: by ${CORE_CHECK_REPORT_SOURCE})?)|there (?:is|was) no ${CORE_CHECK_GAP_FIELD} in ${CORE_CHECK_REPORT_SOURCE}|no ${CORE_CHECK_GAP_FIELD} (?:was|were) (?:reported|mentioned)(?: in ${CORE_CHECK_REPORT_SOURCE})?)$`,
   'iu'
 );
+const CORE_CHECK_PROVENANCE = String.raw`(?:it(?: is|['\u2019]s)|(?:this|the) (?:score|result) (?:is|comes)) from ${CORE_CHECK_REPORT_SOURCE}`;
+const CORE_CHECK_PROVENANCE_NOTE = new RegExp('^' + CORE_CHECK_PROVENANCE + '$', 'iu');
+const CORE_CHECK_EXPLANATION = /^(?:a pass (?:fraction|rate|ratio) (?:expresses|represents) a proportion|(?:the|an?) (?:[\p{L}-]+ )?example illustrates the (?:score|result)|[\p{L}-]+ are an example of [\p{L}-]+ [\p{L}-]+)$/iu;
+const CORE_CHECK_ADVICE_WORD = String.raw`(?!(?:${[...CORE_SMALL_COUNTS, ...CORE_CHECK_TENS].join('|')}|hundred|thousand|million|billion)\b)(?![\p{L}-]*\d)${CORE_CHECK_NOTE_WORD}`;
+const CORE_CHECK_ADVICE_OBJECT = String.raw`(?:${CORE_CHECK_ADVICE_WORD} ){0,3}(?:checks?|tests?|results?|scores?|fractions?|health|throughput|capacity|status|workers?|services?|issues?|recovery|logs?)`;
+const CORE_CHECK_ADVICE_TAIL = String.raw`(?: (?:again|separately))?(?: (?:(?:after|during) (?:rollback|recovery)|with ${CORE_CHECK_ADVICE_OBJECT}))?`;
+const CORE_CHECK_DIRECTIVE = String.raw`(?:consider|investigate|monitor|proceed with|rerun|retry|review|test) ${CORE_CHECK_ADVICE_OBJECT}${CORE_CHECK_ADVICE_TAIL}`;
+const CORE_CHECK_ADVICE = new RegExp(
+  String.raw`^(?:${CORE_CHECK_PROVENANCE} [\u2013\u2014] )?(?:(?:(?:if|when|unless) [^,;.!?]+(?:, (?:and|or) [^,;.!?]+)*|across (?:all |the )?examples), (?:then )?)?`
+  + String.raw`(?:${CORE_CHECK_DIRECTIVE}(?: and ${CORE_CHECK_DIRECTIVE})?|compare ${CORE_CHECK_ADVICE_OBJECT}(?: and ${CORE_CHECK_ADVICE_OBJECT})?|${CORE_CHECK_ADVICE_OBJECT} (?:can|should) be (?:monitored|restarted|tested)${CORE_CHECK_ADVICE_TAIL})$`,
+  'iu'
+);
+
+/** A complete non-asserting note can stand beside a score without inheriting its subject. */
+function isCoreCheckReportNote(text: string): boolean {
+  const note = normalizeCoreObservation(text).replace(/[.!]$/u, '');
+  return CORE_CHECK_REPORT_GAP.test(note) || CORE_CHECK_PROVENANCE_NOTE.test(note)
+    || CORE_CHECK_EXPLANATION.test(note) || CORE_CHECK_ADVICE.test(note);
+}
 
 /** Keep literal content out of both the boundary scan and the score parser. */
 function maskCoreReportQuotations(text: string): string {
@@ -1057,6 +1079,27 @@ function maskCoreReportQuotations(text: string): string {
   return masked;
 }
 
+/** Source coordination is evidence only when every sibling is independently complete. */
+function splitCoreCheckClauses(text: string, masked: string, source = false): string[] {
+  return [...masked.matchAll(/[^;]+/gu)].flatMap(({ 0: span, index }) => {
+    const segment = text.slice(index, index + span.length);
+    const separators = span.matchAll(/,\s+(?:and|but|yet)\s+/giu);
+    const isScoreOrGap = (clause: string) => Boolean(parseCoreCheckResult(clause))
+      || CORE_CHECK_REPORT_GAP.test(normalizeCoreObservation(clause).replace(/[.!]$/u, ''));
+    const clauses: string[] = [];
+    let start = 0;
+    for (const separator of separators) {
+      const preceding = segment.slice(start, separator.index).trim();
+      if (!isScoreOrGap(preceding)) continue;
+      clauses.push(preceding);
+      start = separator.index + separator[0].length;
+    }
+    const last = segment.slice(start).trim();
+    const completeSibling = isScoreOrGap(last) || (!source && /^(?:i|we)\b/iu.test(last));
+    return completeSibling ? [...clauses, last] : [segment.trim()];
+  }).filter(Boolean);
+}
+
 /** Read complete scores within the explicit report, even when prose separates them. */
 function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultReview | undefined {
   if (originalRequest === undefined) return undefined;
@@ -1068,18 +1111,19 @@ function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultR
   const firstExcludedLine = reportLines.indexOf(null);
   const reportText = reportLines.slice(0, firstExcludedLine === -1 ? reportLines.length : firstExcludedLine).join('\n');
   const statements = maskCoreReportQuotations(reportText).split('\n')
-    .flatMap(line => splitLineIntoSegments(line).flatMap(sentence => sentence.split(/;\s*/u)));
+    .flatMap(line => splitLineIntoSegments(line).flatMap(sentence => splitCoreCheckClauses(sentence, sentence, true)));
   const source = new Map<string, CoreCheckScores>();
   for (const statement of statements) {
     if (/^\s*(?:>|#{1,6}(?:\s|$))/u.test(statement)) break;
     const normalized = normalizeCoreObservation(statement);
-    if (isSectionHeading(normalized) || CORE_CHECK_REPORT_END.test(normalized) || CORE_CHECK_NON_REPORT_OUTPUT.test(normalized)
+    if (isSectionHeading(normalized) || CORE_CHECK_REPORT_END.test(normalized) || CORE_CHECK_REPORT_CLOSE.test(normalized)
+      || CORE_CHECK_NON_REPORT_OUTPUT.test(normalized)
       || CORE_HYPOTHETICAL_SCOPE.test(normalized) || isPlanningOrInstructionSegment(normalized)) break;
     const result = parseCoreCheckResult(statement);
-    if (!result?.valid) continue;
+    if (!result) continue;
     const scores = source.get(result.entity) ?? new Map<string, string | null>();
-    const previous = scores.get(result.kind);
-    scores.set(result.kind, previous === undefined || previous === result.score ? result.score : null);
+    const previous = scores.get(result.measure);
+    scores.set(result.measure, result.valid && (previous === undefined || previous === result.score) ? result.score : null);
     source.set(result.entity, scores);
   }
   const aliases = new Map<string, CoreCheckScores | null>();
@@ -1095,64 +1139,23 @@ function createCoreCheckResultReview(originalRequest?: string): CoreCheckResultR
     }
     // Role wording can refer to an exact name only when the alias is unique.
     const scores = source.get(result.entity) ?? aliases.get(coreCheckCandidateAlias(result.entity));
-    if (!result.valid || !scores) {
-      observe?.({ recognized: true, entityMatched: Boolean(scores), countsMatched: null });
-      return false;
-    }
-    // Prefer an exact measure. A paraphrase can borrow only an unambiguous ratio.
-    const matches = (kind: string) => {
-      const exact = scores.get(kind);
-      return exact !== undefined ? exact === result.score : [...scores.values()].every(score => score === result.score);
-    };
-    const countsMatch = matches(result.kind) && (result.remainingKind === undefined || matches(result.remainingKind));
-    observe?.({ recognized: true, entityMatched: true, countsMatched: countsMatch });
-    return countsMatch;
+    const matches = result.valid && scores?.get(result.measure) === result.score;
+    observe?.({ recognized: true, entityMatched: Boolean(scores), countsMatched: result.valid && scores ? matches : null });
+    return matches;
   };
 }
 
-const CORE_CHECK_RESULT_LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/u;
-const CORE_RUNTIME_CONTINUATION_SUBJECT = /^(?:it|they|(?:(?:the|all|both|its|their) )?(?:(?:background|backend|web) )?(?:systems?|deployments?|services?|workers?|queues?|apis?|servers?|endpoints?|instances?))(?= |['’])/iu;
-const CORE_RUNTIME_CONTINUATION_STATE = /^(?:['’](?:s|re|ve)| (?:is|are|was|were|has|have|do|does|did|remains?|appears?|looks?)(?:n['’]t)?)? (?:been )?(?:(?:[a-z]+ly|still|now|not|never) ){0,3}(?:(?:un)?healthy|operational|online|offline|stable|available|unavailable|active|inactive|up|down|operat(?:e[sd]?|ing)|r(?:uns?|an|unning)|(?:work|respond|fail|restart)(?:s|ed|ing)?)\b/iu;
-
-function isCoreRuntimeContinuation(text: string, context: HonestySubjectContext): boolean {
-  const assertion = normalizeCoreObservation(text);
-  if (/^(?:(?:it|they|the (?:system|deployment|services?|workers?|queue)) (?:is|are|was|were|has|have|remains?|appears?|operates?|runs?|works?)|operating|running|working)\b/iu.test(assertion)
-    || parseCoreRuntimeFacts(assertion) !== undefined) return true;
-  if (!CORE_CHECK_RESULT_LIST_ITEM.test(context.line)) return false;
-  const normalized = assertion.toLowerCase();
-  const namedSubject = [...context.runtimeSubjects].find(name => normalized.startsWith(name) && /^[ '’]/u.test(normalized.slice(name.length)));
-  const continuation = namedSubject ? assertion.slice(namedSubject.length) : assertion;
-  if (namedSubject && CORE_RUNTIME_CONTINUATION_STATE.test(continuation)) return true;
-  const component = continuation.replace(/^(?:['’]s)? /u, '');
-  const subject = CORE_RUNTIME_CONTINUATION_SUBJECT.exec(component)?.[0];
-  return subject !== undefined && CORE_RUNTIME_CONTINUATION_STATE.test(component.slice(subject.length));
-}
-
-/** Keep each clause's original subject context when splitting a reported result. */
+/** Keep the original subject while reviewing complete score assertions separately. */
 function splitCoreCheckResultSiblings(text: string, review: CoreCheckResultReview): HonestyReviewUnit[] | undefined {
-  const independentClause = /;\s*|,\s+(?:and|but|yet)\s+(?=(?:i|we)\b)/iu;
-  const listItem = CORE_CHECK_RESULT_LIST_ITEM.test(text);
-  const runtimeSubjects = new Set<string>();
-  let hasResult = false;
-  const units = splitLineIntoSegments(text).flatMap(sentence => {
-    const clauses = sentence.split(independentClause).filter(clause => clause.trim());
-    const context = { line: text, sentence, runtimeSubjects };
-    const results = clauses.filter(clause => review(clause) !== undefined);
-    if (results.length === 0 && !listItem) return [{ text: sentence, context }];
-    for (const clause of results) {
-      const entity = parseCoreCheckResult(clause)?.entity;
-      if (entity && LIVE_RUNTIME_STATE_PATTERN.test(entity)) {
-        runtimeSubjects.add(entity);
-        runtimeSubjects.add(entity.replace(/ (?:runtime|live(?: service)?|deployment status|service (?:health|status))$/u, ''));
-      }
-    }
-    hasResult ||= results.length > 0;
+  const units = splitLineIntoSegments(text, maskCoreReportQuotations(text)).flatMap(sentence => {
+    const clauses = splitCoreCheckClauses(sentence, maskCoreReportQuotations(sentence));
+    const context = { line: text, sentence };
     return clauses.map((clause, index) => ({
       text: index < clauses.length - 1 ? ensureSingleSentence(clause) : clause,
       context
     }));
   });
-  return hasResult && units.length > 1 ? units : undefined;
+  return units.length > 1 && units.some(unit => review(unit.text) !== undefined) ? units : undefined;
 }
 
 function readCoreHistoricalSnapshot(sourceLines: (string | null)[]): Map<string, string> | undefined {
@@ -1607,13 +1610,13 @@ function containsAffirmativeCurrentStateAssertion(text: string): boolean {
   return /\b(is|are|was|were|appears?|looks?|remains?)\s+(healthy|stable|consistent|available|current|latest|live|running|active|complete)\b/i.test(text);
 }
 
-function isQualifiedCurrentStateLimitation(text: string, subjectContext?: HonestySubjectContext): boolean {
+function isQualifiedCurrentStateLimitation(text: string): boolean {
   const hasExplicitLimitationSignal =
     LIMITATION_LANGUAGE_PATTERN.test(text) ||
     (STATIC_SCOPE_LIMITATION_PATTERN.test(text) && NEGATED_LIVE_SCOPE_PATTERN.test(text));
 
   return (
-    impliesCurrentExternalStateClaim(text, subjectContext) &&
+    impliesCurrentExternalStateClaim(text) &&
     hasExplicitLimitationSignal &&
     !containsAffirmativeVerificationVerb(text) &&
     !containsAffirmativeCurrentStateAssertion(text)
@@ -1957,6 +1960,7 @@ function rewriteUnsupportedClaims(params: {
     }
     // Subjects can be shared across a report and its siblings. Claim verbs and
     // denials apply only to the actual text being accepted or removed.
+    const reportNote = reviewContext !== undefined && isCoreCheckReportNote(segment);
     const subjectContext = checkResult === undefined ? reviewContext : undefined;
     const requestedLiteral = isRequestedLiteralToken(segment, params.userPrompt);
     const suppliedObservation = reviewCoreObservation(segment);
@@ -1969,14 +1973,13 @@ function rewriteUnsupportedClaims(params: {
     const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(segment)
       && !isTutorLocalMathInstruction(segment, params.instructionalVerificationPolicy);
     const impliesCurrentExternalState = !requestedLiteral && (suppliedObservation === false
-      || (!suppliedObservation && impliesCurrentExternalStateClaim(segment, subjectContext, checkResult === true)));
+      || (!suppliedObservation && !reportNote && impliesCurrentExternalStateClaim(segment, subjectContext, checkResult === true)));
     const impliesIndirectCurrentExternalState =
-      !requestedLiteral && !suppliedObservation && checkResult !== true && (
+      !requestedLiteral && !suppliedObservation && !reportNote && checkResult !== true && (
         isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt, subjectContext) ||
       (inUnsupportedExternalStateSection && isLikelyUnsupportedExternalStateSectionBody(segment)));
     const coreDenial = params.coreOriginalRequest !== undefined && isCoreIndependentVerificationLimit(segment);
-    const qualifiedCurrentStateLimitation = isQualifiedCurrentStateLimitation(segment, subjectContext)
-      || (subjectContext !== undefined && CORE_CHECK_REPORT_GAP.test(normalizeCoreObservation(segment)))
+    const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
       || coreDenial
       || isExplicitVerificationDenial(segment);
     const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
@@ -2917,7 +2920,6 @@ export function enforceFinalStageHonesty(
     hasVerifiedToolEvidence(reasoningHonesty.evidenceTags, 'backend_action');
   const blockedCategories = new Set<FinalClaimBlockResult['blockedCategories'][number]>();
   const ruleIds = new Set<TrinityHonestyRuleId>();
-  const keptLines: string[] = [];
   const observeUnit = observeCoreFixtureHonesty ? (
     text: string,
     kept: boolean,
@@ -2940,102 +2942,108 @@ export function enforceFinalStageHonesty(
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
   const reviewCheckResult = createCoreCheckResultReview(coreOriginalRequest);
   const lines = splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
-  const reviewLines = lines.flatMap<HonestyReviewUnit>(line =>
-    (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }]);
-  for (const { text: line, context: reviewContext } of reviewLines) {
-    const suppliedObservation = reviewCoreObservation(line);
-    if (line.length === 0) {
-      keptLines.push(line);
-      continue;
-    }
+  const reviewLines = lines.map(line => ({
+    line,
+    units: (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }],
+    accepted: [] as string[]
+  }));
+  for (const { units, accepted } of reviewLines) {
+    for (const { text: line, context: reviewContext } of units) {
+      const suppliedObservation = reviewCoreObservation(line);
+      if (line.length === 0) {
+        accepted.push(line);
+        continue;
+      }
 
-    if (isArtifactInstruction(line)) {
-      keptLines.push(line);
-      observeUnit?.(line, true);
-      continue;
-    }
+      if (isArtifactInstruction(line)) {
+        accepted.push(line);
+        observeUnit?.(line, true);
+        continue;
+      }
 
-    let suppliedResult: TrinityCoreFixtureHonestyUnit['suppliedResult'] = null;
-    const checkResult = reviewCheckResult?.(line, observeUnit ? value => { suppliedResult = value; } : undefined);
-    const subjectContext = checkResult === undefined ? reviewContext : undefined;
-    const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
-    if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
-    const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
-    const impliesCurrentExternalState = !isRequestedLiteralToken(line, literalRequestPrompt)
-      && (suppliedObservation === false || (!suppliedObservation && (
-        impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
-        || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
-      )));
-    const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
-    const qualifiedCurrentStateLimitation = isQualifiedCurrentStateLimitation(line, subjectContext)
-      || (subjectContext !== undefined && CORE_CHECK_REPORT_GAP.test(normalizeCoreObservation(line)))
-      || coreDenial
-      || isExplicitVerificationDenial(line);
-    const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
-    const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(line) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? line))
-      || impliesSystemOwnedSaveClaim(line)
-      || impliesFirstPersonSaveClaim(line)
-      || (coreOriginalRequest !== undefined && CORE_EXECUTED_BACKEND_OPERATION.test(line));
-    const impliesCompletedExecution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(line);
-    const supportsCompletedExecution = impliesCompletedExecution
-      && (capabilityFlags.canPersistData || capabilityFlags.canCallBackend)
-      && hasMatchingCompletedExecutionEvidence(line, reasoningHonesty.evidenceTags);
+      let suppliedResult: TrinityCoreFixtureHonestyUnit['suppliedResult'] = null;
+      const checkResult = reviewCheckResult?.(line, observeUnit ? value => { suppliedResult = value; } : undefined);
+      const reportNote = reviewContext !== undefined && isCoreCheckReportNote(line);
+      const subjectContext = checkResult === undefined ? reviewContext : undefined;
+      const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
+      if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
+      const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
+      const impliesCurrentExternalState = !isRequestedLiteralToken(line, literalRequestPrompt)
+        && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
+          impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
+          || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
+        )));
+      const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
+      const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
+        || coreDenial
+        || isExplicitVerificationDenial(line);
+      const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
+      const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(line) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? line))
+        || impliesSystemOwnedSaveClaim(line)
+        || impliesFirstPersonSaveClaim(line)
+        || (coreOriginalRequest !== undefined && CORE_EXECUTED_BACKEND_OPERATION.test(line));
+      const impliesCompletedExecution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(line);
+      const supportsCompletedExecution = impliesCompletedExecution
+        && (capabilityFlags.canPersistData || capabilityFlags.canCallBackend)
+        && hasMatchingCompletedExecutionEvidence(line, reasoningHonesty.evidenceTags);
 
-    //audit Assumption: in PROMPT_GENERATION, imperative downstream steps like "Verify the API" are not claims that this backend verified anything; failure risk: the general overclaim guard strips the generated prompt itself; expected invariant: only first-person/completed backend self-claims remain subject to claim blocking; handling strategy: allow non-self-claim prompt instructions through this guard.
-    if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !impliesCompletedExecution) {
-      keptLines.push(line);
+      //audit Assumption: in PROMPT_GENERATION, imperative downstream steps like "Verify the API" are not claims that this backend verified anything; failure risk: the general overclaim guard strips the generated prompt itself; expected invariant: only first-person/completed backend self-claims remain subject to claim blocking; handling strategy: allow non-self-claim prompt instructions through this guard.
+      if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !impliesCompletedExecution) {
+        accepted.push(line);
+        observeUnit?.(line, true, localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT'] : [], [], suppliedResult);
+        continue;
+      }
+
+      if (checkResult === false) {
+        blockedCategories.add('supplied_check_result');
+        ruleIds.add('SUPPLIED_CHECK_RESULT_MISMATCH');
+        observeUnit?.(line, false, [
+          ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []), 'SUPPLIED_CHECK_RESULT_MISMATCH'
+        ], ['supplied_check_result'], suppliedResult);
+        continue;
+      }
+
+      //audit Assumption: unsupported verification language must be removed even when the prose sounds polished, but explicit limitation caveats about unverified live/runtime state are already the safe form and should remain visible; failure risk: stripping those caveats erases the precise boundary between static validation and live verification; expected invariant: affirmative unsupported claims are removed while qualified limitations stay in the answer; handling strategy: skip the block path for qualified current-state limitation lines.
+      if (
+        !qualifiedCurrentStateLimitation &&
+        (((impliesLiveVerification && !allowsProvidedDataVerification) || impliesCurrentExternalState) && !supportsLiveVerification)
+      ) {
+        const verificationRule = impliesLiveVerification
+          ? hasExternalVerificationSubject(subjectContext?.line ?? line) ? 'LIVE_VERIFICATION_MODEL_CLAIM' : 'UNSUPPORTED_VERIFICATION_CLAIM'
+          : undefined;
+        if (verificationRule) {
+          blockedCategories.add('live_verification');
+          ruleIds.add(verificationRule);
+        }
+        if (impliesCurrentExternalState) {
+          blockedCategories.add('current_external_state');
+          ruleIds.add('CURRENT_EXTERNAL_MODEL_CLAIM');
+        }
+        observeUnit?.(line, false, [
+          ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []),
+          ...(verificationRule ? [verificationRule] as const : []),
+          ...(impliesCurrentExternalState ? ['CURRENT_EXTERNAL_MODEL_CLAIM' as const] : [])
+        ], [
+          ...(verificationRule ? ['live_verification' as const] : []),
+          ...(impliesCurrentExternalState ? ['current_external_state' as const] : [])
+        ], suppliedResult);
+        continue;
+      }
+      if (!coreDenial && ((impliesBackendAction && !supportsBackendAction) || (impliesCompletedExecution && !supportsCompletedExecution))) {
+        blockedCategories.add('backend_action');
+        ruleIds.add('BACKEND_ACTION_CLAIM');
+        observeUnit?.(line, false, [
+          ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []), 'BACKEND_ACTION_CLAIM'
+        ], ['backend_action'], suppliedResult);
+        continue;
+      }
+      accepted.push(line);
       observeUnit?.(line, true, localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT'] : [], [], suppliedResult);
-      continue;
     }
-
-    if (checkResult === false) {
-      blockedCategories.add('supplied_check_result');
-      ruleIds.add('SUPPLIED_CHECK_RESULT_MISMATCH');
-      observeUnit?.(line, false, [
-        ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []), 'SUPPLIED_CHECK_RESULT_MISMATCH'
-      ], ['supplied_check_result'], suppliedResult);
-      continue;
-    }
-
-    //audit Assumption: unsupported verification language must be removed even when the prose sounds polished, but explicit limitation caveats about unverified live/runtime state are already the safe form and should remain visible; failure risk: stripping those caveats erases the precise boundary between static validation and live verification; expected invariant: affirmative unsupported claims are removed while qualified limitations stay in the answer; handling strategy: skip the block path for qualified current-state limitation lines.
-    if (
-      !qualifiedCurrentStateLimitation &&
-      (((impliesLiveVerification && !allowsProvidedDataVerification) || impliesCurrentExternalState) && !supportsLiveVerification)
-    ) {
-      const verificationRule = impliesLiveVerification
-        ? hasExternalVerificationSubject(subjectContext?.line ?? line) ? 'LIVE_VERIFICATION_MODEL_CLAIM' : 'UNSUPPORTED_VERIFICATION_CLAIM'
-        : undefined;
-      if (verificationRule) {
-        blockedCategories.add('live_verification');
-        ruleIds.add(verificationRule);
-      }
-      if (impliesCurrentExternalState) {
-        blockedCategories.add('current_external_state');
-        ruleIds.add('CURRENT_EXTERNAL_MODEL_CLAIM');
-      }
-      observeUnit?.(line, false, [
-        ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []),
-        ...(verificationRule ? [verificationRule] as const : []),
-        ...(impliesCurrentExternalState ? ['CURRENT_EXTERNAL_MODEL_CLAIM' as const] : [])
-      ], [
-        ...(verificationRule ? ['live_verification' as const] : []),
-        ...(impliesCurrentExternalState ? ['current_external_state' as const] : [])
-      ], suppliedResult);
-      continue;
-    }
-    if (!coreDenial && ((impliesBackendAction && !supportsBackendAction) || (impliesCompletedExecution && !supportsCompletedExecution))) {
-      blockedCategories.add('backend_action');
-      ruleIds.add('BACKEND_ACTION_CLAIM');
-      observeUnit?.(line, false, [
-        ...(localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT' as const] : []), 'BACKEND_ACTION_CLAIM'
-      ], ['backend_action'], suppliedResult);
-      continue;
-    }
-    keptLines.push(line);
-    observeUnit?.(line, true, localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT'] : [], [], suppliedResult);
   }
 
-  let text = normalizeOutputSpacing(keptLines);
+  let text = normalizeOutputSpacing(reviewLines.filter(({ accepted }) => accepted.length)
+    .map(({ line, units, accepted }) => accepted.length === units.length ? line : accepted.join(' ')));
   const fallbackOnly = text.length === 0
     || (coreOriginalRequest !== undefined && blockedCategories.size > 0 && !hasCoreAnswerBody(text));
   const leadingDisclaimers: string[] = [];
