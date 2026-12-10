@@ -103,8 +103,10 @@ Gaming requires the reviewed priced model roster from a protected
 `--target-file`. Core regression and native daemon profiles use their
 reviewed pinned roster. The paid CLI sums each selected profile's full hard
 limits across both targets before dispatch. Every eligible lane needs its
-artifact and target prerequisites before the aggregate is claimed. Runs are
-serial, and a dispatch failure stops later paid work. The claim is retained
+artifact and target prerequisites before the aggregate is claimed. Selected
+local Windows daemon profiles require an explicit `--windows-python` interpreter
+that resolves before the runner reads the paid credential or claims the plan.
+Runs are serial, and a dispatch failure stops later paid work. The claim is retained
 after a failed or interrupted dispatch. A new report directory does not make
 the same plan eligible to run again on that operator host.
 

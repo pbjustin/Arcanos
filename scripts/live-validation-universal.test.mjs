@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { aggregateLiveLimits, inspectUniversalPr, parseUniversalLiveArguments, runUniversalLiveValidation } from './validate-live.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { aggregateLiveLimits, inspectUniversalPr, parseUniversalLiveArguments, runProcess, runUniversalLiveValidation } from './validate-live.mjs';
 import { liveValidationTargetSha256 } from './live-validation-controller.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
@@ -108,6 +109,59 @@ test('provider-free plan counts both lanes and never reads the provider credenti
   assert.match(readFileSync(markdownFile, 'utf8'), new RegExp(report.planSha256, 'u'));
 });
 
+test('cancelling an offline gate stops its descendants before removing the gate scratch', { timeout: 10_000 }, async t => {
+  const f = fixture(t, ['src/liveValidationCoreAdapter.ts'], 'local');
+  const abort = new AbortController();
+  f.dependencies.signal = abort.signal;
+  const ready = path.join(f.directory, 'descendant-ready');
+  const release = path.join(f.directory, 'release-descendant');
+  const marker = path.join(f.directory, 'descendant-finished');
+  const evaluator = `
+    require('node:child_process').spawnSync(process.execPath, ['-e', ...process.argv.slice(1)], { stdio: 'ignore' });
+  `;
+  const descendant = `
+    const fs = require('node:fs');
+    const [ready, release, marker] = process.argv.slice(1);
+    const timeout = setTimeout(() => process.exit(1), 5_000);
+    const waiter = setInterval(() => {
+      if (!fs.existsSync(release)) return;
+      fs.writeFileSync(marker, 'finished');
+      clearInterval(waiter);
+      clearTimeout(timeout);
+    }, 10);
+    fs.writeFileSync(ready, require('node:os').tmpdir());
+  `;
+  f.dependencies.runProcess = (_executable, _args, options) => {
+    assert.equal(options.captureJson, true);
+    assert.equal(options.env.TMP, options.env.TEMP);
+    assert.equal(options.env.TMPDIR, options.env.TEMP);
+    assert.equal(options.env.HOME, options.env.TEMP);
+    return runProcess(process.execPath, ['-e', evaluator, descendant, ready, release, marker], options);
+  };
+  const pending = f.run(['--offline-only', '--profile', 'core-regression']);
+  try {
+    const deadline = Date.now() + 5_000;
+    while (!existsSync(ready) && Date.now() < deadline) await delay(20);
+    assert.ok(existsSync(ready), 'descendant reached its wait point');
+    const scratch = readFileSync(ready, 'utf8');
+    assert.ok(existsSync(scratch));
+    abort.abort();
+    const { report } = await pending;
+    const [gate] = report.offline;
+    assert.equal(gate.id, 'backend-evaluation');
+    assert.equal(gate.status, 'FAILED');
+    assert.equal(gate.cancelled, true);
+    assert.equal(gate.code, undefined);
+    assert.equal(existsSync(scratch), false);
+    writeFileSync(release, 'release');
+    await delay(200);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    abort.abort();
+    await pending;
+  }
+});
+
 test('authorized dual-target rehearsal uses one aggregate claim and separates offline, local and Railway receipts', async t => {
   const f = fixture(t);
   const auth = await f.authorize();
@@ -119,6 +173,24 @@ test('authorized dual-target rehearsal uses one aggregate claim and separates of
   const second = await f.run(auth);
   assert.equal(second.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
   assert.equal(f.seen.filter(value => value === 'railway').length, 1);
+});
+
+test('preflights the local daemon interpreter before claiming or dispatching a mixed plan', async t => {
+  const f = fixture(t, ['scripts/live-validation-universal-policy.mjs'], 'local');
+  f.dependencies.platform = 'win32';
+  const selection = ['--profile', 'core-regression,daemon-windows'];
+  const { report: plan } = await f.run([...selection, '--plan-only']);
+  const { report } = await f.run([...selection, '--authorize-plan', plan.planSha256,
+    '--max-spend-micro-usd', String(plan.envelope.maxSpendMicroUsd),
+    '--max-provider-requests', String(plan.envelope.maxRequests), '--local-key-stdin']);
+  assert.equal(report.code, 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED');
+  assert.deepEqual(f.seen, []);
+  assert.deepEqual(report.executions.filter(job => job.profile !== 'cross-domain-regression')
+    .map(job => [job.profile, job.status]), [['core-regression', 'NOT_RUN'], ['daemon-windows', 'NOT_RUN']]);
+  const { report: corrected } = await f.run([...selection, '--plan-only',
+    '--windows-python', path.join(f.directory, 'python.exe')]);
+  assert.equal(corrected.planSha256, plan.planSha256);
+  assert.deepEqual(f.seen, []);
 });
 
 test('rejects aggregate overspend and never dispatches the second target after a failure', async t => {

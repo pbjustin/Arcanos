@@ -1,15 +1,18 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync,
   unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createValidationBuildManifest, validationHash } from './live-validation-bootstrap.mjs';
 import { createLiveValidationGitHubApi, liveValidationTargetSha256, readTrustedOperatorFile, readTrustedRunnerGitState,
   resolveLiveValidationSelection, runLiveValidationController } from './live-validation-controller.mjs';
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { readLiveValidationCredential } from './live-validation-credential.mjs';
+import { isLiveValidationDaemonProfile } from './live-validation-core-policy.mjs';
+import { resolveLiveValidationDaemonDriver } from './live-validation-daemon-client.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
 import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
@@ -146,11 +149,56 @@ function evidenceDirectory(requested, root, candidate) {
   return resolved;
 }
 
-function runProcess(executable, args, { cwd, env, signal, captureJson = false }) {
+const PROCESS_TREE_STOP_FAILED = 'LIVE_VALIDATION_PROCESS_TREE_STOP_FAILED';
+
+async function stopProcessTree(child, env) {
+  if (!child.pid) return true;
+  if (process.platform === 'win32') {
+    const taskkill = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+    const result = spawnSync(taskkill, ['/PID', String(child.pid), '/T', '/F'],
+      { env, windowsHide: true, timeout: 10_000, stdio: 'ignore' });
+    if (result.status === 0) return true;
+    child.kill('SIGKILL');
+    return false;
+  }
+
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch (error) {
+    if (error.code === 'ESRCH') return true;
+    child.kill('SIGKILL');
+    return false;
+  }
+  // A group signal is not a wait. Do not release the gate scratch while a
+  // group member can still run. A zombie has exited even if not yet reaped.
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const snapshot = spawnSync('/bin/ps', ['-A', '-o', 'pgid=', '-o', 'stat='],
+      { env, encoding: 'utf8', timeout: 1_000 });
+    if (snapshot.status !== 0) return false;
+    const liveMember = snapshot.stdout.split('\n').some(line => {
+      const [group, state] = line.trim().split(/\s+/u);
+      return Number(group) === child.pid && !/^[ZX]/u.test(state);
+    });
+    if (!liveMember) return true;
+    await delay(25);
+  }
+  return false;
+}
+
+export function runProcess(executable, args, { cwd, env, signal, captureJson = false }) {
   return new Promise(resolve => {
     const started = Date.now();
     const hash = createHash('sha256');
-    const child = spawn(executable, args, { cwd, env, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    if (signal?.aborted) {
+      resolve({ status: 'FAILED', exitCode: null, cancelled: true, elapsedMs: 0, evidenceSha256: hash.digest('hex') });
+      return;
+    }
+    const child = spawn(executable, args, { cwd, env, detached: process.platform !== 'win32',
+      windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stopping;
+    const abort = () => { stopping = stopProcessTree(child, env).catch(() => false); };
+    signal?.addEventListener('abort', abort, { once: true });
     const output = [];
     let bytes = 0;
     child.stdout.on('data', chunk => {
@@ -159,13 +207,17 @@ function runProcess(executable, args, { cwd, env, signal, captureJson = false })
     });
     child.stderr.on('data', chunk => hash.update(chunk));
     child.on('error', () => {});
-    child.on('close', (code, killedBy) => {
+    child.on('close', async (code, killedBy) => {
+      signal?.removeEventListener('abort', abort);
+      const treeStopped = await stopping;
+      const cancelled = Boolean(killedBy || signal?.aborted);
       let observation;
       if (captureJson && bytes <= 2 * 1024 * 1024) {
         try { observation = JSON.parse(Buffer.concat(output).toString('utf8')); } catch { /* Reject missing structured evidence. */ }
       }
-      resolve({ status: code === 0 ? 'PASS' : 'FAILED', exitCode: code,
-        cancelled: Boolean(killedBy || signal?.aborted), elapsedMs: Date.now() - started, evidenceSha256: hash.digest('hex'),
+      resolve({ status: code === 0 && !cancelled ? 'PASS' : 'FAILED', exitCode: code,
+        cancelled, elapsedMs: Date.now() - started, evidenceSha256: hash.digest('hex'),
+        ...(treeStopped === false ? { code: PROCESS_TREE_STOP_FAILED } : {}),
         ...(observation ? { observation } : {}) });
     });
   });
@@ -192,17 +244,20 @@ async function runOfflineGates({ gates, candidate, root, commitSha, environment,
     const scratchRoot = realpathSync(tmpdir());
     const scratch = mkdtempSync(path.join(scratchRoot, 'arcanos-offline-gate-'));
     const env = { ...universalOfflineEnvironment(environment), HOME: scratch, USERPROFILE: scratch,
-      LOCALAPPDATA: scratch, APPDATA: scratch, XDG_CONFIG_HOME: scratch, DATA_DIR: path.join(scratch, 'data') };
+      LOCALAPPDATA: scratch, APPDATA: scratch, XDG_CONFIG_HOME: scratch, DATA_DIR: path.join(scratch, 'data'),
+      TEMP: scratch, TMP: scratch, TMPDIR: scratch };
     if (gate.runner === 'python') Object.assign(env, { PYTHONPATH: path.join(candidate, 'daemon-python'), PYTHONNOUSERSITE: '1' });
     if (gate.id === 'live-runtime-regressions' && process.platform === 'win32' && windowsPython) {
       env.ARCANOS_VALIDATION_WINDOWS_PYTHON = windowsPython;
     }
+    let retainScratch = false;
     try {
       const invocation = gate.runner === 'node' ? [process.execPath, gate.args]
         : gate.runner === 'npm' ? npmInvocation(gate.args, environment)
           : [gate.runner === 'python' ? windowsPython ?? 'python' : gate.runner, gate.args];
       const { observation, ...result } = await run(...invocation, { cwd, env, signal, captureJson: gate.evidence === 'backend-evaluation' });
-      if (gate.evidence === 'backend-evaluation') {
+      retainScratch = result.code === PROCESS_TREE_STOP_FAILED;
+      if (gate.evidence === 'backend-evaluation' && !result.cancelled) {
         const acceptance = observation?.acceptance;
         requireUniversal(observation?.revision === commitSha && observation.evidenceMode === 'provider-free'
           && ['passed', 'failed', 'incomplete'].includes(acceptance),
@@ -220,7 +275,7 @@ async function runOfflineGates({ gates, candidate, root, commitSha, environment,
       results.push({ id: gate.id, status: 'BLOCKED', code: errorCode(error) });
     } finally {
       try {
-        requireUniversal(path.dirname(realpathSync(scratch)) === scratchRoot && !lstatSync(scratch).isSymbolicLink(),
+        requireUniversal(!retainScratch && path.dirname(realpathSync(scratch)) === scratchRoot && !lstatSync(scratch).isSymbolicLink(),
           'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED');
         rmSync(scratch, { recursive: true, force: true });
       } catch {
@@ -508,13 +563,16 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         if (job.target === 'local') {
           requireUniversal(candidate && localArtifact && !environment.GITHUB_ACTIONS && args.localKeyStdin,
             'LIVE_VALIDATION_LOCAL_CREDENTIAL_REQUIRED');
+          const windowsPython = isLiveValidationDaemonProfile(job.profile)
+            ? resolveLiveValidationDaemonDriver({ root: realpathSync(candidate), python: args.windowsPython }).interpreter
+            : args.windowsPython;
           const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
           jobs.push({ index, run: () => {
             requireUniversal(validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256,
               'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
             return local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
             prNumber: pr.prNumber, target, profile: job.profile, artifact: localArtifact, profileHash: job.profileHash,
-            evidenceDirectory: jobDirectory, windowsPython: args.windowsPython, paidAuthorized: true,
+            evidenceDirectory: jobDirectory, windowsPython, paidAuthorized: true,
             signal: dependencies.signal, assertCurrentHead,
             readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential });
           } });
