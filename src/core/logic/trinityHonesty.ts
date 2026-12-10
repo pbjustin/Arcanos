@@ -956,7 +956,7 @@ const CORE_CHECK_KIND = String.raw`(?:checks?|tests?|cases?)`;
 const CORE_CHECK_SCOPE = String.raw`[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,3}`;
 const CORE_CHECK_RESULT = new RegExp(
   String.raw`^(?:(?:in|within|for) (?:the )?(?<scope>${CORE_CHECK_SCOPE}), )?(?<entity>[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*(?: [\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*){0,4}?) (?:(?:actually|successfully) )?(?:passed|cleared|scored) (?<passed>${CORE_CHECK_COUNT})(?: (?:out )?of |\s*/\s*)(?<total>${CORE_CHECK_COUNT}) (?<kind>${CORE_CHECK_KIND})(?: \((?<suffixScope>${CORE_CHECK_SCOPE})\))?`
-  + String.raw`(?:(?:,\s*(?:so |leaving )?| [\u2013\u2014] )(?<remaining>${CORE_CHECK_COUNT}) (?<remainingKind>${CORE_CHECK_KIND}) (?:that )?(?:did not|didn['\u2019]t) pass)?`
+  + String.raw`(?:(?:,\s*(?:(?:so|leaving|meaning|thus|hence|therefore) )?| [\u2013\u2014] )(?:(?:only|just|exactly) )?(?<remaining>${CORE_CHECK_COUNT}) (?<remainingKind>${CORE_CHECK_KIND}) (?:that )?(?:did not|didn['\u2019]t) pass)?`
   + String.raw`(?:(?:, according to| (?:listed )?in) ${CORE_CHECK_REPORT_SOURCE})?$`,
   'iu'
 );
