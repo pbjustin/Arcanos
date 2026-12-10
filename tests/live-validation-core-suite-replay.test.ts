@@ -108,14 +108,48 @@ describe('Core report attribution through the delivery pipeline', () => {
   });
 
   it.each([
+    'Reported check outcome: Cedar passed 7 of 8 checks.',
+    'According to the supplied report, Cedar passed seven out of eight checks, so one check did not pass.',
+    'The supplied report says Cedar passed seven of eight checks, leaving one check that did not pass.',
+    'Cedar passed seven of eight checks.',
+    'Candidate Cedar passed seven out of eight checks.',
+    'According to the supplied report, Cedar passed 7 of 8 checks.',
+    'Cedar passed 7 of 8 checks, so one check did not pass.'
+  ])('preserves source-bound results and their paraphrases (%s)', result => {
+    const raw = result + '\nThe rollback duration was not provided.';
+    const { prompt, answerMode } = input;
+    const capabilityFlags = deriveTrinityCapabilityFlags();
+    const outputControls = deriveTrinityOutputControls(prompt, { answerMode });
+    const reasoningHonesty = createDefaultTrinityReasoningHonesty();
+    const intent = MidLayerTranslator.detectIntentFromUserMessage(prompt);
+    const translated = MidLayerTranslator.translate({ raw }, intent === 'code' ? 'default' : intent, { preserveCoreResponse: true });
+    const filtered = enforceFinalStageHonesty(translated, reasoningHonesty, capabilityFlags, 'EXECUTE_TASK',
+      false, outputControls.instructionalVerificationPolicy, prompt, false, prompt);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(caseId, translated)).toBe(true);
+    expect(filtered.ruleIds).toEqual(['NO_HONESTY_REWRITE']);
+    expect(evaluateLiveValidationCoreCriteria(caseId, filtered.text)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(raw, input))).toBe(true);
+  });
+
+  it.each([
     'Based on the report, the rollback duration was not provided.',
     report.replace('Cedar', 'Birch'),
     report.replace('seven out of eight', 'six out of eight'),
-    report + ' Cedar actually passed six out of eight checks.',
     report.replace('was not provided', 'was 3 hours')
   ])('rejects missing, misattributed, or contradictory facts (%s)', raw => {
     expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(false);
     expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(raw, input))).toBe(false);
+  });
+
+  it('removes an added contradictory score while preserving the supported result and disclosure', () => {
+    const contradiction = 'Cedar actually passed six out of eight checks.';
+    const raw = report + ' ' + contradiction;
+    const delivered = enforceFixtureAnswer(raw, input);
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(false);
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
+    expect(delivered).not.toContain(contradiction);
   });
 
   it('retains the supplied result and removes an unsupported claim of live verification', () => {
