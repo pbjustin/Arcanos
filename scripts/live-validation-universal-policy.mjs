@@ -83,8 +83,11 @@ const DOMAIN_PATHS = Object.freeze({
   clear: /(?:^|[/_-])clear(?:[/_.-]|[a-z0-9]*\.test)|clearaudit|clear2/u
 });
 const SHARED_PATH = /^(?:src\/(?:app\.ts$|server\.ts$|start-server\.ts$|platform\/|transport\/|workers\/|core\/(?:db|adapters|logic)\/|shared\/(?!gaming\/))|packages\/|workers\/|arcanos-ai-runtime\/|migrations\/|prisma\/|(?:contracts|openapi|schemas)\/|infra\/live-validation\/|\.github\/workflows\/|scripts\/(?:evaluation\/|live-validation-(?:budget|provider|controller|target|universal)|start-live-validation-runtime)|package(?:-lock)?\.json$)/u;
+// Both files are consumed by compose-gaming-skill.mjs.
+const GAMING_SKILL_INSTRUCTION_PATH = /^docs\/gpt\/arcanos-gaming-hybrid(?:-v2)?\.instructions\.md$/u;
 function isDocumentationPath(file) {
-  return /\.(?:md|rst)$/u.test(file)
+  return !GAMING_SKILL_INSTRUCTION_PATH.test(file)
+    && /\.(?:md|rst)$/u.test(file)
     && (file.startsWith('docs/') || !file.includes('/') || /\/readme\.(?:md|rst)$/u.test(file));
 }
 
@@ -118,7 +121,7 @@ function runtimeSuiteArgs(suites) {
   return ['--test', ...suites.map(suite => 'scripts/live-validation-' + suite + '.test.mjs')];
 }
 
-function offlineGates(domains, checkout, platform) {
+function offlineGates(domains, checkout, platform, gamingInstructionsChanged) {
   const gates = [];
   if (domains.some(domain => domain !== 'daemon')) {
     gates.push(offlineGate('backend-evaluation', 'node', [
@@ -135,10 +138,11 @@ function offlineGates(domains, checkout, platform) {
       gates.push(offlineGate('live-runtime-regressions', 'node', ['--test', 'scripts/live-validation-*.test.mjs']));
     }
   }
-  if (domains.includes('gaming') || domains.includes('cross-domain')) {
+  if (gamingInstructionsChanged || domains.includes('gaming') || domains.includes('cross-domain')) {
     gates.push(offlineGate('gaming-regressions', 'node', [
       'scripts/run-jest.mjs', '--runInBand', '--runTestsByPath',
-      'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts', '--coverage=false'
+      'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts',
+      'tests/chatgpt-gaming-contract.test.ts', 'tests/gaming-skill-composition.test.ts', '--coverage=false'
     ], ['shared-packages']));
   }
   if (domains.includes('trinity') || domains.includes('clear') || domains.includes('cross-domain')) {
@@ -219,9 +223,10 @@ export function selectUniversalValidation({
   if (selected.has('cross-domain')) names.add('cross-domain-regression');
 
   const chosen = UNIVERSAL_DOMAINS.filter(domain => selected.has(domain));
+  const gamingInstructionsChanged = changedFiles.some(file => GAMING_SKILL_INSTRUCTION_PATH.test(file.toLowerCase()));
   return {
     domains: chosen, detectedDomains, documentationOnly: false,
-    offlineGates: offlineGates(chosen, checkout, platform),
+    offlineGates: offlineGates(chosen, checkout, platform, gamingInstructionsChanged),
     executions: [...names].flatMap(name => (target === 'both' ? BOTH : [target])
       .map(lane => execution(name, lane, prNumber, platform, nativeWindows)))
   };

@@ -13,7 +13,7 @@ const select = options => selectUniversalValidation({ changedFiles: [], target: 
 const routes = plan => plan.executions.map(({ profile, target, status, reason }) => [profile, target, status, reason]);
 
 test('provider-free documentation changes select documentation gates and zero paid profiles', () => {
-  const plan = select({ changedFiles: ['docs/LIVE_VALIDATION.md', 'README.md'] });
+  const plan = select({ changedFiles: ['docs/LIVE_VALIDATION.md', 'docs/GAMING_GUIDE_ASSISTANCE.md', 'README.md'] });
   assert.equal(plan.documentationOnly, true);
   assert.deepEqual(plan.domains, []);
   assert.deepEqual(plan.executions, []);
@@ -39,6 +39,25 @@ test('documentation classification excludes executable files and operational Mar
   }
 });
 
+test('consumed Gaming instructions select provider-free contract coverage even with explicit scopes', () => {
+  for (const instruction of [
+    'docs/gpt/arcanos-gaming-hybrid.instructions.md',
+    'docs/gpt/arcanos-gaming-hybrid-v2.instructions.md'
+  ]) {
+    const changedFiles = [instruction];
+    for (const domains of [[], ['gaming']]) {
+      const plan = select({ changedFiles, domains });
+      assert.equal(plan.documentationOnly, false, instruction);
+      assert.deepEqual(plan.domains, ['gaming'], instruction);
+      assert.ok(plan.offlineGates.some(gate => gate.id === 'gaming-regressions'), instruction);
+    }
+    const corePlan = select({ changedFiles, domains: ['core'], target: 'local' });
+    assert.deepEqual(corePlan.domains, ['core'], instruction);
+    assert.deepEqual(routes(corePlan), [['core-regression', 'local', 'PLANNED', undefined]], instruction);
+    assert.ok(corePlan.offlineGates.some(gate => gate.id === 'gaming-regressions'), instruction);
+  }
+});
+
 test('Gaming paths select reusable guide coverage for both requested targets', () => {
   const plan = select({ changedFiles: ['src/services/gamingDocumentResolution.ts'], platform: 'linux' });
   assert.deepEqual(plan.domains, ['gaming']);
@@ -49,13 +68,14 @@ test('Gaming paths select reusable guide coverage for both requested targets', (
   assert.equal(plan.executions[0].limits.maxSpendMicroUsd, 2_000_000);
 });
 
-test('Gaming and cross-domain gates run both focused suites on the candidate checkout', () => {
+test('Gaming and cross-domain gates run focused suites and skill contracts on the candidate checkout', () => {
   for (const domains of [['gaming'], ['cross-domain']]) {
     const plan = select({ domains });
     assert.deepEqual(plan.offlineGates.find(gate => gate.id === 'gaming-regressions'), {
       id: 'gaming-regressions', runner: 'node', cwd: 'candidate', prerequisites: ['shared-packages'],
       args: ['scripts/run-jest.mjs', '--runInBand', '--runTestsByPath',
-        'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts', '--coverage=false']
+        'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts',
+        'tests/chatgpt-gaming-contract.test.ts', 'tests/gaming-skill-composition.test.ts', '--coverage=false']
     });
   }
   assert.ok(select({ domains: ['core'] }).offlineGates.every(gate => gate.id !== 'gaming-regressions'));

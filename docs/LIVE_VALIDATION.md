@@ -200,6 +200,11 @@ the private recovery journal.
 | Shared backend and cross-domain | Existing backend-wide evaluator and focused regressions | NOT_SUPPORTED | NOT_SUPPORTED |
 | Documentation-only | Documentation consistency and local links | NOT_RUN | NOT_RUN |
 
+The [legacy](gpt/arcanos-gaming-hybrid.instructions.md) and
+[v2 Gaming instructions](gpt/arcanos-gaming-hybrid-v2.instructions.md) are
+packaged skill inputs. Changes to either file run the Gaming contract and
+composition checks.
+
 The original Core context preservation and diagnostic profiles remain scoped
 to PR #1610. The replacement authority investigation remains scoped to
 PR #1616. Their commands and evidence below describe those historical runs.
