@@ -10,12 +10,23 @@ const OUTPUT_LIMIT = 4_096;
 const DRIVER_TIMEOUT_MS = 540_000;
 const DRIVER_ERROR = 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED';
 
+function wslWindowsPath(location, env) {
+  return execFileSync('/usr/bin/wslpath', ['-w', location], {
+    encoding: 'utf8', timeout: 5_000, env, maxBuffer: 4_096
+  }).trim();
+}
+
 function safeDriverEnv(tempDirectory) {
   const platformKeys = /^(?:APPDATA|LOCALAPPDATA|PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|SYSTEMDRIVE|USERPROFILE|TEMP|TMP|WSL_INTEROP)$/iu;
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => platformKeys.test(key)
     && (tempDirectory === undefined || !/^(?:TEMP|TMP)$/iu.test(key))));
-  return tempDirectory === undefined ? inherited
-    : { ...inherited, TEMP: tempDirectory, TMP: tempDirectory, TMPDIR: tempDirectory };
+  if (tempDirectory === undefined) return inherited;
+  const wsl = process.platform === 'linux' && Boolean(inherited.WSL_INTEROP);
+  const windowsTemp = wsl ? wslWindowsPath(tempDirectory, inherited) : tempDirectory;
+  requireValidation(path.win32.isAbsolute(windowsTemp), DRIVER_ERROR);
+  return { ...inherited, TEMP: windowsTemp, TMP: windowsTemp, TMPDIR: windowsTemp,
+    // Override the interop allowlist only for the three run-owned temp variables.
+    ...(wsl ? { WSLENV: 'TEMP/w:TMP/w:TMPDIR/w' } : {}) };
 }
 
 export function resolveLiveValidationDaemonDriver({ root, python }) {
@@ -30,8 +41,7 @@ export function resolveLiveValidationDaemonDriver({ root, python }) {
     // native Windows process. No remote launcher or extra service is needed.
     requireValidation(process.platform === 'linux' && process.env.WSL_INTEROP,
       'LIVE_VALIDATION_DAEMON_WINDOWS_REQUIRED');
-    windowsPath = execFileSync('/usr/bin/wslpath', ['-w', script], { encoding: 'utf8', timeout: 5_000,
-      env: safeDriverEnv(), maxBuffer: 4_096 }).trim();
+    windowsPath = wslWindowsPath(script, safeDriverEnv());
     requireValidation(/^[A-Za-z]:\\/u.test(windowsPath), 'LIVE_VALIDATION_DAEMON_WINDOWS_CHECKOUT_REQUIRED');
   }
   return { interpreter, windowsPath, root };

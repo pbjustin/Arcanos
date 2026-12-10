@@ -951,7 +951,9 @@ node --test scripts/live-validation-daemon.test.mjs scripts/live-validation-daem
 The test uses the existing validation runtime and spend guard with a local
 synthetic provider transport. The native test is skipped if the interpreter
 variable is absent. The driver uses a disposable Windows profile and receives
-only short-lived relay credentials through stdin.
+only short-lived relay credentials through stdin. For local two-turn runs,
+the runner creates the profile under run-owned scratch and removes it after the
+driver exits, including on cancellation.
 
 An eventual separately approved paid operation uses the
 [exact-head operator bootstrap](#initial-pre-merge-cli-operation) for PR 1618.

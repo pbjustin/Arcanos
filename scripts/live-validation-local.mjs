@@ -457,7 +457,8 @@ export async function runLocalLiveValidation({
         };
         if (daemon) {
           result.daemonEvidence = await exerciseLiveValidationDaemon({ profiles: suite.profiles, executeCase, signal,
-            runDriver: (input, options) => (dependencies.runDaemonDriver ?? runNativeLiveValidationDaemon)(driver, input, options) });
+            runDriver: (input, options) => (dependencies.runDaemonDriver ?? runNativeLiveValidationDaemon)(
+              driver, input, { ...options, tempDirectory: scratch }) });
           result.nativeClientStatus = 'PASS';
         } else for (const entry of suite.profiles) await executeCase(entry);
         requireValidation(previous.workflows === suite.profiles.length, 'LIVE_VALIDATION_WORKFLOW_COUNT_FAILED');

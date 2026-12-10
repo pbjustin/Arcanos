@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { validationHash, validationJson } from './live-validation-bootstrap.mjs';
 import { assertLiveValidationCoreBudget, liveValidationCoreCriteriaCheckNames, liveValidationRequiredCoreLimits,
   LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS, LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
-  LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
+  LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
 import { projectStoppedLiveValidationCoreStages } from './live-validation-controller.mjs';
 import { localValidationChildEnvironment, runLocalLiveValidation } from './live-validation-local.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
 
@@ -30,11 +31,12 @@ const credential = () => Buffer.from('sk-' + 'x'.repeat(40));
 const dependencies = { createBuildManifest: () => manifest };
 const otherCredential = 'do-not-copy';
 
-function createLoopbackChild(config, { scratch }, { providerFactory, onRequest } = {}) {
+function createLoopbackChild(config, { scratch }, { providerFactory, onRequest, profiles = suite, createCoreAdapter } = {}) {
   assert.equal(existsSync(scratch), true);
   const app = createValidationRuntimeApplication({ identity: config.identity, target: config.target,
-    profiles: suite, buildManifest: config.manifest, testToken: config.token, apiKey: config.credential,
-    resolveResponseModelIdentity: () => { throw new Error('No provider admission expected'); },
+    profiles, buildManifest: config.manifest, testToken: config.token, apiKey: config.credential,
+    createCoreAdapter,
+    resolveResponseModelIdentity: () => () => assert.fail('No provider response expected'),
     createProvider: providerFactory ?? (() => { throw new Error('No provider execution expected'); }) });
   const server = createServer((request, response) => {
     if (!onRequest?.(request, response)) return app.handler(request, response);
@@ -170,6 +172,72 @@ test('a failed teardown withholds a passing provider-free rehearsal', async () =
   assert.equal(result.status, 'BLOCKED');
   assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED');
   assert.equal(result.cleanup.listenerClosed, false);
+});
+
+const windowsPython = process.env.ARCANOS_VALIDATION_WINDOWS_PYTHON;
+const windowsDriverAvailable = windowsPython
+  && (process.platform === 'win32' || process.platform === 'linux' && process.env.WSL_INTEROP);
+
+test('two-turn cancellation owns the Windows driver profile until cleanup', {
+  skip: !windowsDriverAvailable, timeout: 60_000
+}, async t => {
+  const profile = LIVE_VALIDATION_DAEMON_PROFILE;
+  const profiles = readLiveValidationProfiles(root, profile);
+  const target = { profile, models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_LIMITS };
+  const tempRoot = realpathSync(tmpdir());
+  const directory = mkdtempSync(path.join(tempRoot, 'arcanos-two-turn-cancel-'));
+  const ambientTemp = path.join(directory, 'ambient');
+  mkdirSync(ambientTemp);
+  writeFileSync(path.join(ambientTemp, 'sentinel.txt'), 'existing ambient temp content');
+  const oldTemp = Object.fromEntries(['TEMP', 'TMP', 'TMPDIR'].map(key => [key, process.env[key]]));
+  for (const key of Object.keys(oldTemp)) process.env[key] = ambientTemp;
+  t.after(() => {
+    for (const [key, value] of Object.entries(oldTemp)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    assert.equal(path.dirname(realpathSync(directory)), tempRoot);
+    assert.ok(path.basename(directory).startsWith('arcanos-two-turn-cancel-'));
+    rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  });
+
+  const abort = new AbortController();
+  let scratch;
+  let driverProfileObserved = false;
+  let upstreamRequests = 0;
+  const result = await runLocalLiveValidation({ ...args, profile, target, profileHash: validationHash(profiles),
+    windowsPython, paidAuthorized: true, assertCurrentHead: async () => undefined, readCredential: credential,
+    signal: abort.signal }, {
+    ...dependencies, tempDirectory: directory,
+    startChild(config, options) {
+      scratch = options.scratch;
+      return createLoopbackChild(config, options, {
+        profiles,
+        createCoreAdapter: () => ({ execute: () => assert.fail('the fixture must cancel before Core execution') }),
+        providerFactory: options => createLiveValidationProvider({ ...options, fetchImplementation: () => {
+          upstreamRequests++;
+          assert.fail('the two-turn fixture cannot dispatch a provider request');
+        } }),
+        onRequest(request, response) {
+          if (request.url !== '/acceptance') return false;
+          driverProfileObserved = readdirSync(scratch).some(name => name.startsWith('arcanos-daemon-live-validation-')
+            && existsSync(path.join(scratch, name, 'profile', 'local', 'ARCANOS', '.env')));
+          abort.abort();
+          response.writeHead(503);
+          response.end('{}');
+          return true;
+        }
+      });
+    }
+  });
+  assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_CANCELLED');
+  assert.equal(driverProfileObserved, true);
+  assert.equal(upstreamRequests, 0);
+  assert.equal(result.actualUsage.requests, 0);
+  assert.deepEqual(result.cleanup, { status: 'PASS', listenerClosed: true, processClosed: true, scratchRemoved: true, stopped: true });
+  assert.equal(existsSync(scratch), false);
+  assert.deepEqual(readdirSync(ambientTemp), ['sentinel.txt']);
+  assert.equal(readFileSync(path.join(ambientTemp, 'sentinel.txt'), 'utf8'), 'existing ambient temp content');
 });
 
 test('native rehearsal receipts bind the admitted runtime and keep synthetic usage separate', async () => {
