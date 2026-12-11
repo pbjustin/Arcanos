@@ -10,7 +10,7 @@ import test from 'node:test';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { assessLiveValidationDaemonRestart, exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
-  runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
+  resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
 import { LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE,
   LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCoreCriteriaCheckNames,
   liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
@@ -373,8 +373,17 @@ test('native Windows CLI drives the existing validation runtime through guarded 
   const runtime = fixture(t);
   const executeCase = await runtime.admit();
   const driver = resolveLiveValidationDaemonDriver({ root, python: windowsPython });
+  let tempDirectory;
+  if (process.platform === 'linux' && process.env.WSL_INTEROP) {
+    const linuxScratch = mkdtempSync('/tmp/arcanos-daemon-wsl-test-');
+    t.after(() => rmdirSync(linuxScratch));
+    const scratchRoot = resolveLiveValidationDaemonScratchRoot(driver, linuxScratch);
+    assert.notEqual(scratchRoot, linuxScratch);
+    tempDirectory = mkdtempSync(path.join(scratchRoot, 'arcanos-daemon-test-'));
+    t.after(() => rmdirSync(tempDirectory));
+  }
   const result = await exerciseLiveValidationDaemon({ profiles: suite.profiles, executeCase,
-    runDriver: (input, options) => runNativeLiveValidationDaemon(driver, input, options) });
+    runDriver: (input, options) => runNativeLiveValidationDaemon(driver, input, { ...options, tempDirectory }) });
   assert.equal(result.client.recoveredTurns, 1);
   assert.equal(result.transport.continuityVerified, true);
   assert.equal((await runtime.getUsage()).usage.providerCalls, 5);

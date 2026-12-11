@@ -9,9 +9,10 @@ const DRIVER = 'daemon-python/scripts/run_windows_daemon_live_validation.py';
 const OUTPUT_LIMIT = 4_096;
 const DRIVER_TIMEOUT_MS = 540_000;
 const DRIVER_ERROR = 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED';
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:\\/u;
 
-function wslWindowsPath(location, env) {
-  return execFileSync('/usr/bin/wslpath', ['-w', location], {
+function wslPath(direction, location, env) {
+  return execFileSync('/usr/bin/wslpath', [direction, location], {
     encoding: 'utf8', timeout: 5_000, env, maxBuffer: 4_096
   }).trim();
 }
@@ -22,7 +23,7 @@ function safeDriverEnv(tempDirectory) {
     && (tempDirectory === undefined || !/^(?:TEMP|TMP)$/iu.test(key))));
   if (tempDirectory === undefined) return inherited;
   const wsl = process.platform === 'linux' && Boolean(inherited.WSL_INTEROP);
-  const windowsTemp = wsl ? wslWindowsPath(tempDirectory, inherited) : tempDirectory;
+  const windowsTemp = wsl ? wslPath('-w', tempDirectory, inherited) : tempDirectory;
   requireValidation(path.win32.isAbsolute(windowsTemp), DRIVER_ERROR);
   return { ...inherited, TEMP: windowsTemp, TMP: windowsTemp, TMPDIR: windowsTemp,
     // Override the interop allowlist only for the three run-owned temp variables.
@@ -41,10 +42,31 @@ export function resolveLiveValidationDaemonDriver({ root, python }) {
     // native Windows process. No remote launcher or extra service is needed.
     requireValidation(process.platform === 'linux' && process.env.WSL_INTEROP,
       'LIVE_VALIDATION_DAEMON_WINDOWS_REQUIRED');
-    windowsPath = wslWindowsPath(script, safeDriverEnv());
-    requireValidation(/^[A-Za-z]:\\/u.test(windowsPath), 'LIVE_VALIDATION_DAEMON_WINDOWS_CHECKOUT_REQUIRED');
+    windowsPath = wslPath('-w', script, safeDriverEnv());
+    requireValidation(WINDOWS_DRIVE_PATH.test(windowsPath), 'LIVE_VALIDATION_DAEMON_WINDOWS_CHECKOUT_REQUIRED');
   }
   return { interpreter, windowsPath, root };
+}
+
+export function resolveLiveValidationDaemonScratchRoot(driver, directory) {
+  if (process.platform !== 'linux' || !process.env.WSL_INTEROP) return directory;
+  const env = safeDriverEnv();
+  const code = 'LIVE_VALIDATION_DAEMON_WINDOWS_SCRATCH_REQUIRED';
+  try {
+    if (WINDOWS_DRIVE_PATH.test(wslPath('-w', directory, env))) return directory;
+    // Native SQLite cannot lock its history database on the WSL UNC share.
+    // Read Windows TEMP without translating the controller's temp overrides.
+    const windowsTemp = execFileSync(driver.interpreter, ['-I', '-B', '-X', 'utf8', '-c',
+      'import os; print(os.environ.get("TEMP") or os.environ.get("TMP") or "")'],
+    { cwd: driver.root, env: { ...env, WSLENV: '' }, stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8', timeout: 5_000, maxBuffer: 4_096 }).trim();
+    requireValidation(WINDOWS_DRIVE_PATH.test(windowsTemp), code);
+    const scratchRoot = realpathSync(wslPath('-u', windowsTemp, env));
+    requireValidation(lstatSync(scratchRoot).isDirectory() && WINDOWS_DRIVE_PATH.test(wslPath('-w', scratchRoot, env)), code);
+    return scratchRoot;
+  } catch {
+    requireValidation(false, code);
+  }
 }
 
 export function runNativeLiveValidationDaemon(driver, input, { signal, includeFailureReceipt = false, tempDirectory } = {}) {

@@ -40,6 +40,7 @@ function createLoopbackChild(config, { scratch }, { providerFactory, onRequest, 
     profiles, buildManifest: config.manifest, testToken: config.token, apiKey: config.credential,
     createCoreAdapter,
     resolveResponseModelIdentity: () => () => assert.fail('No provider response expected'),
+    resolveReplacementProfileInstructions: async () => 'ARCANOS Behavioral Profile arcanos-behavior/v1\nOffline behavioral instructions.',
     createProvider: providerFactory ?? (() => { throw new Error('No provider execution expected'); }) });
   const server = createServer((request, response) => {
     if (!onRequest?.(request, response)) return app.handler(request, response);
@@ -101,7 +102,7 @@ test('provider-free live app rehearsal verifies authenticated loopback readiness
   assert.equal(existsSync(scratch), false);
 });
 
-test('the isolated child rejects changed workspace output before loading it', async t => {
+test('the isolated child verifies the authorized workspace artifact before loading it', async t => {
   const candidate = mkdtempSync(path.join(tmpdir(), 'arcanos-validation-workspace-'));
   t.after(() => rmSync(candidate, { recursive: true, force: true }));
   const git = args => execFileSync('git', args, { cwd: candidate, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -114,12 +115,16 @@ test('the isolated child rejects changed workspace output before loading it', as
   git(['remote', 'add', 'origin', 'https://github.com/pbjustin/Arcanos.git']);
   write('.gitignore', 'dist/\n');
   write('package.json', '{"type":"module"}\n');
-  write('scripts/start-live-validation-runtime.mjs', 'export const createValidationRuntimeApplication = () => {};\n');
+  write('scripts/start-live-validation-runtime.mjs', `
+    import { createValidationRuntimeApplication as fixture } from ${JSON.stringify(new URL('./start-live-validation-runtime.mjs', import.meta.url).href)};
+    export const createValidationRuntimeApplication = fixture;
+  `);
   write('examples/live-validation/profiles.json', JSON.stringify(suite));
   write('dist/start-server.js', 'export {};\n');
   const packageEntry = 'packages/arcanos-runtime/dist/index.js';
-  const importMarker = 'throw Object.assign(new Error(), { code: "LIVE_VALIDATION_TEST_UNVERIFIED_IMPORT" });\n';
-  write(packageEntry, importMarker);
+  const packageContents = 'export const getRequestRemainingMs = () => null;\n'
+    + 'export const runWithRequestAbortTimeout = (_options, work) => work();\n';
+  write(packageEntry, packageContents);
   git(['add', '.']);
   git(['-c', 'user.name=Validation fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-m', 'test fixture']);
   const sha = git(['rev-parse', 'HEAD']);
@@ -127,15 +132,19 @@ test('the isolated child rejects changed workspace output before loading it', as
   const builtManifest = createValidationBuildManifest(candidate, sha, 'runtime');
   const rehearsal = { ...args, repositoryRoot: candidate, commitSha: sha, rehearse: true,
     readCredential: () => assert.fail('rehearsal requested a credential') };
+  const artifact = { ...builtManifest, workspaceArtifactSha256: build.artifactDigest };
+  const matchingArtifact = await runLocalLiveValidation({ ...rehearsal, artifact });
+  assert.equal(matchingArtifact.code, 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS');
+  assert.equal(matchingArtifact.cleanup.status, 'PASS');
   const wrongDigest = (build.artifactDigest[0] === '0' ? '1' : '0') + build.artifactDigest.slice(1);
   const wrongArtifact = await runLocalLiveValidation({ ...rehearsal,
     artifact: { ...builtManifest, workspaceArtifactSha256: wrongDigest } });
   assert.equal(wrongArtifact.status, 'BLOCKED');
   assert.equal(wrongArtifact.code, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
-  const result = await runLocalLiveValidation({ ...rehearsal,
-    artifact: { ...builtManifest, workspaceArtifactSha256: build.artifactDigest } }, {
+  const result = await runLocalLiveValidation({ ...rehearsal, artifact }, {
     readProfiles: () => {
-      write(packageEntry, importMarker + '// workspace build changed\n');
+      write(packageEntry, packageContents
+        + 'throw Object.assign(new Error(), { code: "LIVE_VALIDATION_TEST_UNVERIFIED_IMPORT" });\n');
       assert.deepEqual(createValidationBuildManifest(candidate, sha, 'runtime'), builtManifest);
       return suite;
     },
@@ -221,6 +230,56 @@ test('a failed teardown withholds a passing provider-free rehearsal', async () =
   assert.equal(result.status, 'BLOCKED');
   assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED');
   assert.equal(result.cleanup.listenerClosed, false);
+});
+
+test('a daemon case head check settling after relay cancellation leaves the receipt unchanged', {
+  timeout: 10_000
+}, async t => {
+  const profile = LIVE_VALIDATION_DAEMON_PROFILE;
+  const profiles = readLiveValidationProfiles(root, profile);
+  const target = { profile, models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_LIMITS };
+  const abort = new AbortController();
+  const caseHeadCheckStarted = Promise.withResolvers();
+  const currentHead = Promise.withResolvers();
+  let headChecks = 0;
+  let acceptanceRequests = 0;
+  t.after(() => currentHead.resolve());
+  const result = await runLocalLiveValidation({ ...args, profile, target, profileHash: validationHash(profiles),
+    paidAuthorized: true, readCredential: credential, signal: abort.signal,
+    async assertCurrentHead() {
+      if (++headChecks !== 3) return;
+      caseHeadCheckStarted.resolve();
+      await currentHead.promise;
+    }
+  }, {
+    ...dependencies, resolveDaemonDriver: () => ({}),
+    startChild: (config, options) => createLoopbackChild(config, options, {
+      profiles, createCoreAdapter: () => ({ execute: () => assert.fail('the cancelled case must not execute') }),
+      providerFactory: options => createLiveValidationProvider({ ...options,
+        fetchImplementation: () => assert.fail('the fixture must not dispatch a provider request') }),
+      onRequest(request) {
+        if (request.url === '/acceptance') acceptanceRequests++;
+        return false;
+      }
+    }),
+    async runDaemonDriver(_driver, { origin, prompts, writingToken }, { signal }) {
+      const chat = fetch(origin + '/gpt/arcanos-daemon', { method: 'POST', signal,
+        headers: { authorization: 'Bearer ' + writingToken, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: prompts[0], stream: false, messages: [{ role: 'user', content: prompts[0] }],
+          sessionId: '11111111-1111-4111-8111-111111111111' }) });
+      await Promise.race([caseHeadCheckStarted.promise,
+        chat.then(response => assert.fail('the relay answered before the head check: ' + response.status))]);
+      abort.abort();
+      return chat;
+    }
+  });
+  assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_CANCELLED');
+  assert.equal(result.cleanup.status, 'PASS');
+  assert.deepEqual(result.cases, []);
+  currentHead.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(result.cases, []);
+  assert.equal(acceptanceRequests, 0);
 });
 
 const windowsPython = process.env.ARCANOS_VALIDATION_WINDOWS_PYTHON;

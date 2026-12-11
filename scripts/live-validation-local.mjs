@@ -20,7 +20,8 @@ import {
   projectLiveValidationCoreObservation
 } from './live-validation-core-policy.mjs';
 import {
-  exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver, runNativeLiveValidationDaemon
+  exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot,
+  runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
@@ -347,6 +348,10 @@ export async function runLocalLiveValidation({
       'LIVE_VALIDATION_LOCAL_SCRATCH_INSIDE_SOURCE');
     const resolveDriver = dependencies.resolveDaemonDriver ?? resolveLiveValidationDaemonDriver;
     const driver = native || daemon ? resolveDriver({ root, python: windowsPython }) : undefined;
+    if (daemon && paidAuthorized && !dependencies.runDaemonDriver) {
+      scratchRoot = resolveLiveValidationDaemonScratchRoot(driver, scratchRoot);
+      requireValidation(isOutside(root, scratchRoot), 'LIVE_VALIDATION_LOCAL_SCRATCH_INSIDE_SOURCE');
+    }
     if (paidAuthorized) {
       await assertCurrentHead();
       signal?.throwIfAborted();
@@ -404,6 +409,7 @@ export async function runLocalLiveValidation({
           'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED');
         const executeCase = async (entry, requestSignal = signal) => {
           await assertCurrentHead();
+          requestSignal?.throwIfAborted();
           const caseStarted = performance.now();
           const observed = { caseId: entry.id, status: 'FAILED' };
           result.cases.push(observed);
