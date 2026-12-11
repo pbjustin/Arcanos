@@ -268,6 +268,64 @@ test('an occupied Markdown destination preserves the old report and rolls back t
   assert.equal(existsSync(path.join(directory, 'universal-live-validation.json')), false);
 });
 
+for (const failedFormat of ['json', 'markdown']) {
+  test(`a failed ${failedFormat} write preserves canonical evidence and the permanent claim`, async t => {
+    const f = fixture(t);
+    const authorization = await f.authorize();
+    const directory = mkdtempSync(path.join(f.directory, 'report-failure-'));
+    const jsonFile = path.join(directory, 'universal-live-validation.json');
+    const markdownFile = path.join(directory, 'universal-live-validation.md');
+    f.dependencies.writeReportFile = (fd, text) => {
+      const format = text.startsWith('{') ? 'json' : 'markdown';
+      if (format === failedFormat) {
+        writeFileSync(fd, text.slice(0, 12));
+        throw Object.assign(new Error('simulated partial report write'), { code: 'EFBIG' });
+      }
+      writeFileSync(fd, text);
+    };
+    await assert.rejects(f.run([...authorization, '--evidence-dir', directory]), error => {
+      assert.equal(error.code, 'LIVE_VALIDATION_REPORT_WRITE_FAILED');
+      assert.equal(error.jsonFile, jsonFile);
+      assert.equal(error.markdownFile, markdownFile);
+      assert.deepEqual(error.failedFiles, [failedFormat === 'json' ? jsonFile : markdownFile]);
+      const report = failedFormat === 'json' ? error.recoveryReport : JSON.parse(readFileSync(jsonFile, 'utf8'));
+      assert.equal(report.planSha256, authorization[1]);
+      assert.deepEqual(report.executions.map(job => job.receipt.status), ['PASS', 'PASS']);
+      if (failedFormat === 'json') assert.match(readFileSync(markdownFile, 'utf8'), /LIVE_VALIDATION_TEST_PASS/u);
+      else assert.equal(error.recoveryReport, undefined);
+      return true;
+    });
+    delete f.dependencies.writeReportFile;
+    const replay = await f.run(authorization);
+    assert.equal(replay.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+    assert.equal(f.seen.filter(step => step === 'claim').length, 1);
+    assert.equal(f.seen.filter(step => step === 'local').length, 1);
+    assert.equal(f.seen.filter(step => step === 'railway').length, 1);
+  });
+}
+
+test('rehearsal requires a planned local job and works with both targets', async t => {
+  const railway = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'railway');
+  const docs = fixture(t, ['docs/LIVE_VALIDATION.md']);
+  for (const f of [railway, docs]) {
+    assert.equal((await f.run(['--offline-only'])).report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
+    const { report } = await f.run(['--offline-only', '--rehearse']);
+    assert.equal(report.code, 'LIVE_VALIDATION_REHEARSAL_LOCAL_JOB_REQUIRED');
+    assert.equal(report.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
+    assert.deepEqual(f.seen, []);
+  }
+  const both = fixture(t);
+  both.dependencies.runLocal = async job => {
+    assert.equal(job.rehearse, true);
+    both.seen.push('local-rehearsal');
+    return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS' };
+  };
+  const { report } = await both.run(['--offline-only', '--rehearse']);
+  assert.equal(report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
+  assert.deepEqual(both.seen, ['local-rehearsal']);
+  assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'REHEARSED'], ['railway', 'NOT_RUN']]);
+});
+
 test('a head change after local acceptance invalidates the evidence and blocks Railway dispatch', async t => {
   const f = fixture(t);
   f.dependencies.runLocal = async () => { f.moveHead(); return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_PASS' }; };

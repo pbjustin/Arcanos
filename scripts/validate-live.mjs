@@ -382,7 +382,7 @@ function reserveReport(directory) {
   }
 }
 
-function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }) {
+function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, write = writeFileSync) {
   const markdown = ['# ARCANOS live validation', '', `PR #${report.prNumber} at \`${report.commitSha}\`.`, '',
     `Target **${report.target}**. Recommendation **${report.mergeRecommendation}**.`, '',
     `Plan SHA-256 \`${report.planSha256}\`.`, '',
@@ -419,12 +419,20 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }) {
       ];
     }), '',
     '## Remaining acceptance', '', ...report.remaining.map(item => `- ${item}`), ''].join('\n');
-  try {
-    writeFileSync(jsonFd, JSON.stringify(report, null, 2) + '\n');
-    writeFileSync(markdownFd, markdown);
-  } finally {
-    closeSync(jsonFd);
-    closeSync(markdownFd);
+  const failedFiles = [];
+  for (const [file, fd, content] of [[jsonFile, jsonFd, JSON.stringify(report, null, 2) + '\n'],
+    [markdownFile, markdownFd, markdown]]) {
+    try {
+      try { write(fd, content); } finally { closeSync(fd); }
+    } catch {
+      failedFiles.push(file);
+    }
+  }
+  if (failedFiles.length > 0) {
+    throw Object.assign(new Error('LIVE_VALIDATION_REPORT_WRITE_FAILED'), {
+      code: 'LIVE_VALIDATION_REPORT_WRITE_FAILED', jsonFile, markdownFile, failedFiles,
+      ...(failedFiles.includes(jsonFile) ? { recoveryReport: report } : {}),
+    });
   }
   return { jsonFile, markdownFile };
 }
@@ -518,6 +526,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });
   const results = planned.map(job => job.status === 'PLANNED'
     ? { ...job, status: 'NOT_RUN', code: job.target === 'local' && artifactCode || 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' } : { ...job });
+  const rehearsalSupported = !args.rehearse || planned.some(job => job.status === 'PLANNED' && job.target === 'local');
   let currentHead = 'UNVERIFIED';
   let code = 'LIVE_VALIDATION_PLAN_READY';
   let credential;
@@ -530,6 +539,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     if (offlineRequested) code = offline.length > 0 && offline.some(gate => gate.status === 'PASS')
       ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_GATE_FAILED';
     if (args.rehearse) {
+      requireUniversal(rehearsalSupported, 'LIVE_VALIDATION_REHEARSAL_LOCAL_JOB_REQUIRED');
       for (const [index, job] of planned.entries()) {
         if (job.status !== 'PLANNED' || job.target !== 'local') continue;
         const target = executionTarget(baseTarget, job);
@@ -641,8 +651,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     controllerRevision, target: args.target, currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
     planSha256, envelope, offline, executions: results, remaining,
     mergeRecommendation: currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
-      : offlinePassed && (selection.documentationOnly || paidPassed) ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };
-  return { report, ...(candidate ? { candidateDirectory: candidate } : {}), ...publishReport(report, reportFiles) };
+      : rehearsalSupported && offlinePassed && (selection.documentationOnly || paidPassed)
+        ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };
+  return { report, ...(candidate ? { candidateDirectory: candidate } : {}),
+    ...publishReport(report, reportFiles, dependencies.writeReportFile) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -652,13 +664,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   process.once('SIGTERM', cancel);
   try {
     const { report, jsonFile, markdownFile, candidateDirectory } = await runUniversalLiveValidation(process.argv.slice(2), { signal: abort.signal });
-    console.log(JSON.stringify({ code: report.code, commitSha: report.commitSha, planSha256: report.planSha256,
+    console.log(JSON.stringify({ code: report.code, commitSha: report.commitSha, baseSha: report.baseSha, planSha256: report.planSha256,
       envelope: report.envelope, jsonFile, markdownFile, candidateDirectory }));
     if (!['LIVE_VALIDATION_PLAN_READY', 'LIVE_VALIDATION_OFFLINE_COMPLETE', 'LIVE_VALIDATION_EXECUTION_COMPLETE'].includes(report.code)
       || report.offline.some(gate => ['FAILED', 'BLOCKED'].includes(gate.status))
       || report.executions.some(job => job.receipt && !['PASS', 'REHEARSED'].includes(job.status))) process.exitCode = 1;
   } catch (error) {
-    console.error(JSON.stringify({ status: 'BLOCKED', code: errorCode(error) }));
+    const code = errorCode(error);
+    if (code === 'LIVE_VALIDATION_REPORT_WRITE_FAILED') {
+      console.error(JSON.stringify({ status: 'BLOCKED', code, jsonFile: error.jsonFile, markdownFile: error.markdownFile,
+        failedFiles: error.failedFiles }));
+      if (error.recoveryReport) console.log(JSON.stringify({ status: 'BLOCKED', code, recoveryReport: error.recoveryReport }));
+    } else console.error(JSON.stringify({ status: 'BLOCKED', code }));
     process.exitCode = 1;
   }
 }
