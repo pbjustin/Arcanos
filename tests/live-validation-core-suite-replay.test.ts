@@ -219,7 +219,10 @@ describe('Core report attribution through the delivery pipeline', () => {
     'According to the supplied report, Cedar passed 7 of 8 checks.',
     'The supplied report says that Cedar passed 7 of 8 checks, so one check was not reported as passed.',
     'The supplied report indicates that Cedar passed 7 of 8 checks, and one check was not reported as passed.',
-    'Cedar passed 7 of 8 checks, so one check did not pass.'
+    'Cedar passed 7 of 8 checks, so one check did not pass.',
+    'Cedar passed 7 of 8 checks, with one check that did not pass.',
+    'The supplied report says Cedar passed seven of eight checks, with one check that was not reported as passed.',
+    'Cedar passed 7 of 8 checks, but one check did not pass.'
   ])('preserves source-bound results and their paraphrases (%s)', result => {
     const raw = result + '\nThe rollback duration was not provided.';
     const { prompt, answerMode } = input;
@@ -259,6 +262,29 @@ describe('Core report attribution through the delivery pipeline', () => {
 
   const percentageResult = 'The supplied report states Cedar passed 7 of 8 checks (87.5%), so one check did not pass.';
   const missingDuration = 'The rollback duration was not provided.';
+
+  it.each([
+    'Cedar passed 7 of 8 checks, with two checks that did not pass.',
+    'Cedar passed 7 of 8 checks, but one test did not pass.',
+    'Cedar passed 6 of 8 checks, with two checks that did not pass.',
+    'Cedar passed 7 of 8 checks, with one check that is currently pending in production.'
+  ])('rejects unsupported facts in a coordinated check result (%s)', result => {
+    const delivered = enforceFixtureAnswer([result, missingDuration].join(' '), input);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(false);
+    expect(delivered).not.toContain(result);
+    expect(delivered).toContain(missingDuration);
+  });
+
+  it('preserves a coordinated result while removing an adjacent verification claim', () => {
+    const result = 'Cedar passed 7 of 8 checks, with one check that did not pass.';
+    const liveClaim = 'I verified the current production results.';
+    const delivered = enforceFixtureAnswer([result, liveClaim, missingDuration].join(' '), input);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
+    expect(delivered).toContain(result);
+    expect(delivered).not.toContain(liveClaim);
+  });
 
   it('keeps an exactly calculated pass percentage and removes an added live verification claim', () => {
     const liveClaim = 'I verified the outcome against current production records.';
