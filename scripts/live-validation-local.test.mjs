@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { validationHash, validationJson } from './live-validation-bootstrap.mjs';
+import { createValidationBuildManifest, validationHash, validationJson } from './live-validation-bootstrap.mjs';
 import { assertLiveValidationCoreBudget, liveValidationCoreCriteriaCheckNames, liveValidationRequiredCoreLimits,
   LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS, LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
   LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
@@ -17,6 +18,7 @@ import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
+import { writeProductionBuildIdentity } from './production-build-identity.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const commitSha = '1'.repeat(40);
@@ -26,7 +28,8 @@ const profileHash = validationHash(suite);
 const manifest = { version: 1, repository: 'pbjustin/Arcanos', role: 'runtime',
   sourceCommit: commitSha, treeSha: '2'.repeat(40), compiledSha256: '3'.repeat(64) };
 const target = { models: [], limits: { durationMs: 60_000, maxRequests: 2, maxWorkflows: 2, maxSpendMicroUsd: 200_000 } };
-const args = { repositoryRoot: root, commitSha, prNumber: 17, target, profile, profileHash, artifact: manifest };
+const args = { repositoryRoot: root, commitSha, prNumber: 17, target, profile, profileHash,
+  artifact: { ...manifest, workspaceArtifactSha256: '4'.repeat(64) } };
 const credential = () => Buffer.from('sk-' + 'x'.repeat(40));
 const dependencies = { createBuildManifest: () => manifest };
 const otherCredential = 'do-not-copy';
@@ -98,6 +101,51 @@ test('provider-free live app rehearsal verifies authenticated loopback readiness
   assert.equal(existsSync(scratch), false);
 });
 
+test('the isolated child rejects changed workspace output before loading it', async t => {
+  const candidate = mkdtempSync(path.join(tmpdir(), 'arcanos-validation-workspace-'));
+  t.after(() => rmSync(candidate, { recursive: true, force: true }));
+  const git = args => execFileSync('git', args, { cwd: candidate, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const write = (relative, content) => {
+    const file = path.join(candidate, relative);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  };
+  git(['init']);
+  git(['remote', 'add', 'origin', 'https://github.com/pbjustin/Arcanos.git']);
+  write('.gitignore', 'dist/\n');
+  write('package.json', '{"type":"module"}\n');
+  write('scripts/start-live-validation-runtime.mjs', 'export const createValidationRuntimeApplication = () => {};\n');
+  write('examples/live-validation/profiles.json', JSON.stringify(suite));
+  write('dist/start-server.js', 'export {};\n');
+  const packageEntry = 'packages/arcanos-runtime/dist/index.js';
+  const importMarker = 'throw Object.assign(new Error(), { code: "LIVE_VALIDATION_TEST_UNVERIFIED_IMPORT" });\n';
+  write(packageEntry, importMarker);
+  git(['add', '.']);
+  git(['-c', 'user.name=Validation fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-m', 'test fixture']);
+  const sha = git(['rev-parse', 'HEAD']);
+  const build = writeProductionBuildIdentity({ rootPath: candidate, env: { RAILWAY_GIT_COMMIT_SHA: sha } });
+  const builtManifest = createValidationBuildManifest(candidate, sha, 'runtime');
+  const rehearsal = { ...args, repositoryRoot: candidate, commitSha: sha, rehearse: true,
+    readCredential: () => assert.fail('rehearsal requested a credential') };
+  const wrongDigest = (build.artifactDigest[0] === '0' ? '1' : '0') + build.artifactDigest.slice(1);
+  const wrongArtifact = await runLocalLiveValidation({ ...rehearsal,
+    artifact: { ...builtManifest, workspaceArtifactSha256: wrongDigest } });
+  assert.equal(wrongArtifact.status, 'BLOCKED');
+  assert.equal(wrongArtifact.code, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
+  const result = await runLocalLiveValidation({ ...rehearsal,
+    artifact: { ...builtManifest, workspaceArtifactSha256: build.artifactDigest } }, {
+    readProfiles: () => {
+      write(packageEntry, importMarker + '// workspace build changed\n');
+      assert.deepEqual(createValidationBuildManifest(candidate, sha, 'runtime'), builtManifest);
+      return suite;
+    },
+    fetchImplementation: () => assert.fail('changed build started a listener')
+  });
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
+  assert.equal(result.cleanup.status, 'PASS');
+});
+
 test('missing authorization, mismatched artifact, moved head and missing native Windows fail before touching credentials', async () => {
   const fail = () => assert.fail('preflight rejection must happen before credentials or child initialization');
   const entry = { ...args, paidAuthorized: true, readCredential: fail };
@@ -105,7 +153,8 @@ test('missing authorization, mismatched artifact, moved head and missing native 
   const movedHead = Object.assign(new Error('private detail'), { code: 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED' });
   for (const [options, expectedCode] of [
     [{}, 'LIVE_VALIDATION_LOCAL_AUTHORIZATION_REQUIRED'],
-    [{ assertCurrentHead: fail, artifact: { ...manifest, compiledSha256: '4'.repeat(64) } }, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH'],
+    [{ assertCurrentHead: fail, artifact: { ...args.artifact, compiledSha256: '4'.repeat(64) } }, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH'],
+    [{ assertCurrentHead: fail, artifact: manifest }, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH'],
     [{ assertCurrentHead: async () => { throw movedHead; } }, movedHead.code]
   ]) {
     const result = await runLocalLiveValidation({ ...entry, ...options }, injected);

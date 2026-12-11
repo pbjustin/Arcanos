@@ -23,6 +23,7 @@ import {
   exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { readProductionBuildIdentity } from './production-build-identity.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
   projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
 
@@ -206,6 +207,10 @@ async function childMain(config, signal) {
   const root = realpathSync(config.repositoryRoot);
   const manifest = createValidationBuildManifest(root, config.commitSha, 'runtime');
   requireValidation(validationHash(manifest) === validationHash(config.manifest), 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
+  const build = readProductionBuildIdentity({ rootPath: root, env: { RAILWAY_GIT_COMMIT_SHA: config.commitSha } });
+  requireValidation(build.status !== 'mismatch' && build.buildConfiguredGitSha === config.commitSha
+    && build.artifactStatus === 'matches_build_receipt' && build.artifactDigest === config.workspaceArtifactSha256,
+    'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
   requireValidation(readdirSync(process.cwd()).length === 0, 'LIVE_VALIDATION_EMPTY_RUNTIME_DIRECTORY_REQUIRED');
   assertValidationRoleCredentials('runtime', process.env);
   const suite = readLiveValidationProfiles(root, config.profile);
@@ -315,7 +320,9 @@ export async function runLocalLiveValidation({
     signal?.throwIfAborted();
     const root = realpathSync(repositoryRoot);
     const manifest = makeManifest(root, commitSha, 'runtime');
+    const workspaceArtifactSha256 = artifact?.workspaceArtifactSha256;
     requireValidation(manifest.sourceCommit === commitSha && HASH.test(manifest.compiledSha256)
+      && HASH.test(workspaceArtifactSha256 ?? '')
       && (!paidAuthorized || artifact?.compiledSha256 === manifest.compiledSha256 && artifact?.treeSha === manifest.treeSha),
     'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
     const suite = readSuite(controllerRoot, profile);
@@ -355,7 +362,7 @@ export async function runLocalLiveValidation({
     const identity = { role: 'runtime', sourceCommit: commitSha, target: 'local',
       deploymentId: randomUUID(), buildManifestSha256: validationHash(manifest) };
     const config = { mode: native ? 'native' : 'runtime', repositoryRoot: root, scratch,
-      commitSha, prNumber, profile, target, profileHash: reviewedHash, manifest, identity, token,
+      commitSha, prNumber, profile, target, profileHash: reviewedHash, manifest, workspaceArtifactSha256, identity, token,
       ...(native && evidenceDirectory !== undefined ? { evidenceDirectory: scratchRoot } : {}),
       ...(driver ? { windowsPython: driver.interpreter } : {}), ...(credential ? { credential } : {}) };
     Object.assign(result, { artifact: manifest, profileHash: reviewedHash, modelRoster: target.models, runtimeIdentity: identity });
