@@ -418,7 +418,7 @@ test('native Windows restart displays an accepted job failure and clears only it
   assert.equal(client.retrievedJobFingerprint, transport.jobFingerprint);
 });
 
-function rehearseNativeResilience(t, mode, cancel = false) {
+function rehearseNativeResilience(t, mode, cancelAt = '') {
   const temporary = realpathSync(tmpdir());
   const directory = mkdtempSync(path.join(temporary, 'arcanos-native-resilience-test-'));
   const scratch = mkdtempSync(path.join(directory, 'scratch-'));
@@ -434,11 +434,11 @@ function rehearseNativeResilience(t, mode, cancel = false) {
     import { existsSync, readdirSync } from 'node:fs';
     import path from 'node:path';
     import { runLocalDaemonResilienceValidation } from './scripts/run-local-daemon-resilience-validation.mjs';
-    const [mode, python, scratch, evidenceDirectory, cancel] = process.argv.slice(1);
+    const [mode, python, scratch, evidenceDirectory, cancelAt] = process.argv.slice(1);
     const abort = new AbortController();
     let authorizationChecks = 0;
     let driverProfileObserved = false;
-    const beforeDispatch = cancel === 'true' ? async () => {
+    const beforeDispatch = cancelAt === 'dispatch' ? async () => {
       authorizationChecks++;
       const owned = readdirSync(scratch, { withFileTypes: true })
         .find(entry => entry.isDirectory() && entry.name.startsWith('daemon-driver-'));
@@ -451,11 +451,16 @@ function rehearseNativeResilience(t, mode, cancel = false) {
       await new Promise(resolve => setImmediate(resolve));
       abort.abort();
     } : undefined;
+    const checkRelayListenerClosed = cancelAt.startsWith('cleanup') ? async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      abort.abort();
+      return cancelAt === 'cleanup';
+    } : undefined;
     const receipt = await runLocalDaemonResilienceValidation([mode, python, scratch], {
-      evidenceDirectory, signal: abort.signal, beforeDispatch
+      evidenceDirectory, signal: abort.signal, beforeDispatch, checkRelayListenerClosed
     });
     process.stdout.write(JSON.stringify({ receipt, authorizationChecks, driverProfileObserved }) + '\\n', () => process.exit(0));
-  `, '--', mode, windowsPython, scratch, evidence, String(cancel)], { cwd: root, encoding: 'utf8',
+  `, '--', mode, windowsPython, scratch, evidence, cancelAt], { cwd: root, encoding: 'utf8',
     env: { ...localValidationChildEnvironment(process.env, scratch), TEMP: ambientTemp, TMP: ambientTemp, TMPDIR: ambientTemp },
     timeout: 45_000, windowsHide: true });
   assert.equal(child.status, 0);
@@ -485,7 +490,7 @@ test('native quality-failure capture survives removal of disposable runtime stat
 test('native cancellation prevents dispatch and removes the owned driver profile without using ambient temp', {
   skip: nativeResilienceUnavailable, timeout: 60_000
 }, t => {
-  const { receipt, authorizationChecks, driverProfileObserved, scratch, ambientTemp } = rehearseNativeResilience(t, '--offline', true);
+  const { receipt, authorizationChecks, driverProfileObserved, scratch, ambientTemp } = rehearseNativeResilience(t, '--offline', 'dispatch');
   assert.equal(authorizationChecks, 1);
   assert.equal(driverProfileObserved, true);
   assert.equal(receipt.status, 'FAIL');
@@ -497,4 +502,22 @@ test('native cancellation prevents dispatch and removes the owned driver profile
   assert.ok(readdirSync(scratch).every(name => !name.startsWith('daemon-driver-')));
   assert.deepEqual(readdirSync(ambientTemp), ['sentinel.txt']);
   assert.equal(readFileSync(path.join(ambientTemp, 'sentinel.txt'), 'utf8'), 'existing ambient temp content');
+});
+
+test('native cleanup reports a late interrupt and preserves a concrete listener failure', {
+  skip: nativeResilienceUnavailable, timeout: 90_000
+}, t => {
+  for (const [cancelAt, code, listenerClosed] of [
+    ['cleanup', 'LIVE_VALIDATION_CANCELLED', true],
+    ['cleanup-failed', 'LOCAL_DAEMON_FIXTURE_LISTENER_NOT_CLOSED', false]
+  ]) {
+    const { receipt } = rehearseNativeResilience(t, '--offline', cancelAt);
+    assert.equal(receipt.status, 'FAIL');
+    assert.equal(receipt.code, code);
+    assert.equal(receipt.fixtureListenerClosed, listenerClosed);
+    assert.equal(receipt.driverScratchRemoved, true);
+    assert.equal(receipt.generationRequests, 0);
+    assert.equal(receipt.syntheticRequests, 1);
+    assert.equal(receipt.client.passed, true);
+  }
 });

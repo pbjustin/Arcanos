@@ -86,7 +86,8 @@ function nativeDirectory(directory, ...outside) {
 }
 
 export async function runLocalDaemonResilienceValidation(args, {
-  signal, credential, repositoryRoot = process.cwd(), beforeDispatch, runtimeIdentity, evidenceDirectory
+  signal, credential, repositoryRoot = process.cwd(), beforeDispatch, runtimeIdentity, evidenceDirectory,
+  checkRelayListenerClosed = relayListenerClosed
 } = {}) {
   globalThis.fetch = async () => { throw Object.assign(new Error(), { code: 'UNEXPECTED_LOCAL_VALIDATION_EGRESS' }); };
   const [mode, python, scratch, expectedHead, expectedBuild, requestedPr] = args;
@@ -308,13 +309,17 @@ export async function runLocalDaemonResilienceValidation(args, {
     if (relay) {
       await relay.close();
       transport ??= relay.snapshot();
-      fixtureListenerClosed = await relayListenerClosed(relay.input.origin);
+      fixtureListenerClosed = await checkRelayListenerClosed(relay.input.origin);
       if (!fixtureListenerClosed) {
         status = 'FAIL';
         code = 'LOCAL_DAEMON_FIXTURE_LISTENER_NOT_CLOSED';
       }
     }
     app.close();
+  }
+  if (signal?.aborted && status === 'PASS') {
+    status = 'FAIL';
+    code = 'LIVE_VALIDATION_CANCELLED';
   }
   const privateApprovedAnswerRetention = qualityFailureAnswer === undefined ? undefined
     : retainPrivateApprovedAnswer(storage, runId, qualityFailureAnswer, approvedAnswerFingerprint);

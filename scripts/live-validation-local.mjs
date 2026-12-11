@@ -36,6 +36,7 @@ const HASH = /^[a-f0-9]{64}$/u;
 const KEY = /^sk-[A-Za-z0-9_-]{29,4093}$/u;
 const TEST_ORIGIN = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u;
 const CONTROL_TIMEOUT_MS = 15_000;
+const CHILD_SHUTDOWN_TIMEOUT_MS = 20_000;
 const SCRATCH_PREFIX = 'arcanos-local-validation-';
 const ENV_ALLOWLIST = /^(?:PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|SYSTEMDRIVE|WSL_INTEROP)$/iu;
 const PRIVATE_HONESTY_FILE = 'honesty-diagnostics.json';
@@ -126,13 +127,15 @@ function localSignal(signal, timeoutMs) {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-function childMessage(child, timeoutSignal) {
+function childMessage(child, deadline, stopNative) {
   return new Promise((resolve, reject) => {
+    let receiptTimer;
     const finish = (ok, value) => {
       child.off('message', onMessage);
       child.off('error', onError);
       child.off('close', onError);
-      timeoutSignal.removeEventListener('abort', onError);
+      deadline.removeEventListener('abort', onAbort);
+      clearTimeout(receiptTimer);
       if (ok) resolve(value);
       else reject(Object.assign(new Error('Local validation child stopped'), { code: 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED' }));
     };
@@ -140,16 +143,22 @@ function childMessage(child, timeoutSignal) {
       if (value?.checkHead !== true) finish(true, value);
     };
     const onError = () => finish(false);
-    if (timeoutSignal.aborted) return onError();
+    const onAbort = () => {
+      if (!stopNative) return onError();
+      // Keep the terminal receipt listener active during the bounded native shutdown.
+      receiptTimer = setTimeout(onError, CHILD_SHUTDOWN_TIMEOUT_MS);
+      void stopNative().catch(() => undefined);
+    };
+    if (deadline.aborted) return onError();
     child.on('message', onMessage);
     child.once('error', onError);
     child.once('close', onError);
-    timeoutSignal.addEventListener('abort', onError, { once: true });
+    deadline.addEventListener('abort', onAbort, { once: true });
   });
 }
 
 /** Only the dedicated credential enters the owned child, over the private IPC pipe. */
-function startChild(config, { scratch, assertCurrentHead }) {
+function startChild(config, { scratch, assertCurrentHead, signal }) {
   const child = fork(FILE, [CHILD], { cwd: scratch, env: localValidationChildEnvironment(process.env, scratch),
     execArgv: [], windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   const closed = new Promise(resolve => child.once('close', resolve));
@@ -160,27 +169,36 @@ function startChild(config, { scratch, assertCurrentHead }) {
   child.on('message', async value => {
     if (value?.checkHead !== true) return;
     let headMatches = false;
-    try { if (assertCurrentHead) { await assertCurrentHead(); headMatches = true; } }
+    try {
+      if (assertCurrentHead) {
+        const deadline = localSignal(signal, CONTROL_TIMEOUT_MS);
+        await assertCurrentHead(deadline);
+        headMatches = !deadline.aborted;
+      }
+    }
     catch { /* The native runner must withhold dispatch. */ }
     await send({ headMatches }).catch(() => undefined);
   });
   let closePromise;
+  const close = () => {
+    closePromise ??= (async () => {
+      if (child.connected) void send({ stop: true }).catch(() => undefined);
+      // Offer the native driver time to abort, close the relay and discard its protected scratch state.
+      const timer = setTimeout(() => child.kill('SIGKILL'), CHILD_SHUTDOWN_TIMEOUT_MS);
+      try { await closed; } finally { clearTimeout(timer); }
+    })();
+    return closePromise;
+  };
   return {
-    async start(signal) {
-      const timeoutMs = config.mode === 'native' ? config.target.limits.durationMs + CONTROL_TIMEOUT_MS : CONTROL_TIMEOUT_MS;
-      const pending = childMessage(child, localSignal(signal, timeoutMs));
+    async start(runSignal) {
+      runSignal?.throwIfAborted();
+      const native = config.mode === 'native';
+      const deadline = localSignal(runSignal, native ? config.target.limits.durationMs + CONTROL_TIMEOUT_MS : CONTROL_TIMEOUT_MS);
+      const pending = childMessage(child, deadline, native ? close : undefined);
       const [, reply] = await Promise.all([send(config), pending]);
-      return reply;
+      return native && deadline.aborted ? { ...reply, stopped: true } : reply;
     },
-    async close() {
-      closePromise ??= (async () => {
-        if (child.connected) void send({ stop: true }).catch(() => undefined);
-        // Offer the native driver time to abort, close the relay and discard its protected scratch state.
-        const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
-        try { await closed; } finally { clearTimeout(timer); }
-      })();
-      return closePromise;
-    }
+    close
   };
 }
 
@@ -353,7 +371,7 @@ export async function runLocalLiveValidation({
       requireValidation(isOutside(root, scratchRoot), 'LIVE_VALIDATION_LOCAL_SCRATCH_INSIDE_SOURCE');
     }
     if (paidAuthorized) {
-      await assertCurrentHead();
+      await assertCurrentHead(signal);
       signal?.throwIfAborted();
       const supplied = await readCredential({ signal });
       credential = Buffer.isBuffer(supplied) ? supplied.toString('ascii') : supplied;
@@ -371,7 +389,7 @@ export async function runLocalLiveValidation({
       ...(native && evidenceDirectory !== undefined ? { evidenceDirectory: scratchRoot } : {}),
       ...(driver ? { windowsPython: driver.interpreter } : {}), ...(credential ? { credential } : {}) };
     Object.assign(result, { artifact: manifest, profileHash: reviewedHash, modelRoster: target.models, runtimeIdentity: identity });
-    child = start(config, { scratch, assertCurrentHead: paidAuthorized ? assertCurrentHead : undefined });
+    child = start(config, { scratch, signal, assertCurrentHead: paidAuthorized ? assertCurrentHead : undefined });
     const reply = await child.start(signal);
     requireValidation(!reply?.error, reply?.error || 'LIVE_VALIDATION_LOCAL_CHILD_START_FAILED');
     if (native) {
@@ -385,6 +403,7 @@ export async function runLocalLiveValidation({
       if (receipt.usage) result[paidAuthorized ? 'actualUsage' : 'syntheticUsage'] = receipt.usage;
       result.daemonEvidence = receipt;
       if (receipt.client) result.nativeClientStatus = receipt.client.passed === true ? 'PASS' : 'FAIL';
+      requireValidation(!reply.stopped && !signal?.aborted, 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED');
     } else {
       origin = reply.origin;
       request = localRequest(origin, config, signal, dependencies.fetchImplementation ?? globalThis.fetch);
@@ -400,7 +419,8 @@ export async function runLocalLiveValidation({
         Object.assign(result, { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS',
           readinessVerified: true, unauthenticatedAdmissionDenied: true, credentialFreeAdmissionDenied: true });
       } else {
-        await assertCurrentHead();
+        await assertCurrentHead(signal);
+        signal?.throwIfAborted();
         runAttempted = true;
         requireValidation((await request('/runs', { method: 'POST', body: plan })).runId === plan.runId,
           'LIVE_VALIDATION_RUNTIME_ADMISSION_FAILED');
@@ -408,7 +428,7 @@ export async function runLocalLiveValidation({
         requireValidation(previous.status === 'active' && previous.requests === 0 && previous.workflows === 0,
           'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED');
         const executeCase = async (entry, requestSignal = signal) => {
-          await assertCurrentHead();
+          await assertCurrentHead(requestSignal);
           requestSignal?.throwIfAborted();
           const caseStarted = performance.now();
           const observed = { caseId: entry.id, status: 'FAILED' };
@@ -510,6 +530,14 @@ export async function runLocalLiveValidation({
       stopped, processClosed, listenerClosed, scratchRemoved };
     if (result.cleanup.status !== 'PASS' && result.status === 'PASS') {
       Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED' });
+    }
+  }
+  if (native && child) {
+    if (signal?.aborted && result.status === 'PASS') {
+      Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CANCELLED' });
+    }
+    if (!result.daemonEvidence && (signal?.aborted || result.code === 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED')) {
+      result.nativeEvidenceStatus = 'UNAVAILABLE';
     }
   }
   result.elapsedMs = Math.round(performance.now() - started);

@@ -29,6 +29,19 @@ test('cancellation destroys an open credential pipe and clears bytes already rea
   assert.equal(input.readableEnded, false);
 });
 
+test('a failed credential pipe clears the input and reports a sanitized read failure', async () => {
+  const partial = Buffer.from(key);
+  const input = Readable.from((async function* () {
+    yield partial;
+    throw Object.assign(new Error('private pipe details'), { code: 'EIO' });
+  })());
+  await assert.rejects(readLiveValidationCredential({ input }), {
+    code: 'LIVE_VALIDATION_LOCAL_CREDENTIAL_READ_FAILED',
+    message: 'LIVE_VALIDATION_LOCAL_CREDENTIAL_READ_FAILED'
+  });
+  assert.ok(partial.every(value => value === 0));
+});
+
 test('oversized, non-ASCII and unapproved credential input is cleared and rejected without echo', async () => {
   for (const bytes of [Buffer.from(key + '\n'), Buffer.from('sk-example-' + 'x'.repeat(40)),
     Buffer.from(key.replace('s', '\u00f3'), 'latin1'), Buffer.alloc(513, 65)]) {

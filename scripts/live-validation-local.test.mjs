@@ -102,7 +102,7 @@ test('provider-free live app rehearsal verifies authenticated loopback readiness
   assert.equal(existsSync(scratch), false);
 });
 
-test('the isolated child verifies the authorized workspace artifact before loading it', async t => {
+function createCandidateFixture(t, files) {
   const candidate = mkdtempSync(path.join(tmpdir(), 'arcanos-validation-workspace-'));
   t.after(() => rmSync(candidate, { recursive: true, force: true }));
   const git = args => execFileSync('git', args, { cwd: candidate, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -115,21 +115,29 @@ test('the isolated child verifies the authorized workspace artifact before loadi
   git(['remote', 'add', 'origin', 'https://github.com/pbjustin/Arcanos.git']);
   write('.gitignore', 'dist/\n');
   write('package.json', '{"type":"module"}\n');
-  write('scripts/start-live-validation-runtime.mjs', `
-    import { createValidationRuntimeApplication as fixture } from ${JSON.stringify(new URL('./start-live-validation-runtime.mjs', import.meta.url).href)};
-    export const createValidationRuntimeApplication = fixture;
-  `);
-  write('examples/live-validation/profiles.json', JSON.stringify(suite));
   write('dist/start-server.js', 'export {};\n');
-  const packageEntry = 'packages/arcanos-runtime/dist/index.js';
-  const packageContents = 'export const getRequestRemainingMs = () => null;\n'
-    + 'export const runWithRequestAbortTimeout = (_options, work) => work();\n';
-  write(packageEntry, packageContents);
+  mkdirSync(path.join(candidate, 'packages'));
+  for (const [relative, contents] of Object.entries(files)) write(relative, contents);
   git(['add', '.']);
   git(['-c', 'user.name=Validation fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-m', 'test fixture']);
   const sha = git(['rev-parse', 'HEAD']);
   const build = writeProductionBuildIdentity({ rootPath: candidate, env: { RAILWAY_GIT_COMMIT_SHA: sha } });
   const builtManifest = createValidationBuildManifest(candidate, sha, 'runtime');
+  return { candidate, write, sha, build, builtManifest };
+}
+
+test('the isolated child verifies the authorized workspace artifact before loading it', async t => {
+  const packageEntry = 'packages/arcanos-runtime/dist/index.js';
+  const packageContents = 'export const getRequestRemainingMs = () => null;\n'
+    + 'export const runWithRequestAbortTimeout = (_options, work) => work();\n';
+  const { candidate, write, sha, build, builtManifest } = createCandidateFixture(t, {
+    'examples/live-validation/profiles.json': JSON.stringify(suite),
+    'scripts/start-live-validation-runtime.mjs': `
+      import { createValidationRuntimeApplication as fixture } from ${JSON.stringify(new URL('./start-live-validation-runtime.mjs', import.meta.url).href)};
+      export const createValidationRuntimeApplication = fixture;
+    `,
+    [packageEntry]: packageContents
+  });
   const rehearsal = { ...args, repositoryRoot: candidate, commitSha: sha, rehearse: true,
     readCredential: () => assert.fail('rehearsal requested a credential') };
   const artifact = { ...builtManifest, workspaceArtifactSha256: build.artifactDigest };
@@ -241,13 +249,19 @@ test('a daemon case head check settling after relay cancellation leaves the rece
   const abort = new AbortController();
   const caseHeadCheckStarted = Promise.withResolvers();
   const currentHead = Promise.withResolvers();
+  let caseHeadSignal;
+  const runHeadSignals = [];
   let headChecks = 0;
   let acceptanceRequests = 0;
   t.after(() => currentHead.resolve());
   const result = await runLocalLiveValidation({ ...args, profile, target, profileHash: validationHash(profiles),
     paidAuthorized: true, readCredential: credential, signal: abort.signal,
-    async assertCurrentHead() {
-      if (++headChecks !== 3) return;
+    async assertCurrentHead(headSignal) {
+      if (++headChecks !== 3) {
+        runHeadSignals.push(headSignal);
+        return;
+      }
+      caseHeadSignal = headSignal;
       caseHeadCheckStarted.resolve();
       await currentHead.promise;
     }
@@ -276,6 +290,9 @@ test('a daemon case head check settling after relay cancellation leaves the rece
   assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_CANCELLED');
   assert.equal(result.cleanup.status, 'PASS');
   assert.deepEqual(result.cases, []);
+  assert.deepEqual(runHeadSignals, [abort.signal, abort.signal]);
+  assert.notEqual(caseHeadSignal, abort.signal);
+  assert.equal(caseHeadSignal?.aborted, true);
   currentHead.resolve();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(result.cases, []);
@@ -368,6 +385,53 @@ test('native rehearsal receipts bind the admitted runtime and keep synthetic usa
     assert.equal(result.actualUsage, undefined);
     assert.equal(result.syntheticUsage?.requests, wrongIdentity ? undefined : 1);
     assert.equal(result.nativeClientStatus, wrongIdentity ? 'NOT_RUN' : 'PASS');
+  }
+});
+
+test('the owned native IPC child can report terminal evidence during cancellation', { timeout: 15_000 }, async t => {
+  const profile = LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
+  const target = { profile, models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS };
+  const nativeSuite = readLiveValidationProfiles(root, profile);
+  const { candidate, sha, build, builtManifest } = createCandidateFixture(t, {
+    'examples/live-validation/daemon-windows-resilience-profiles.json': JSON.stringify(nativeSuite),
+    'scripts/run-local-daemon-resilience-validation.mjs': `
+      export async function runLocalDaemonResilienceValidation(_args, { signal, runtimeIdentity }) {
+        await new Promise(resolve => {
+          signal.addEventListener('abort', resolve, { once: true });
+          process.send({ checkHead: true });
+        });
+        const [, , , sourceCommit, compiledSha256, pr] = _args;
+        const prNumber = Number(pr);
+        if (prNumber === 19) process.exit(1);
+        if (prNumber === 18) runtimeIdentity = { ...runtimeIdentity, deploymentId: 'foreign' };
+        return { status: 'PASS', sourceCommit, compiledSha256, prNumber, runtimeIdentity, scope: 'LOCAL_LIVE_OPENAI',
+          usage: { requests: 1 }, fixtureListenerClosed: true, driverScratchRemoved: true,
+          receiptWriteFailure: 'LOCAL_DAEMON_RECEIPT_WRITE_FAILED' };
+      }
+    `
+  });
+  const evidenceDirectory = mkdtempSync(path.join(tmpdir(), 'arcanos-native-evidence-'));
+  t.after(() => rmdirSync(evidenceDirectory));
+  for (const prNumber of [17, 18, 19]) {
+    const abort = new AbortController();
+    let headChecks = 0;
+    const result = await runLocalLiveValidation({ ...args, repositoryRoot: candidate, commitSha: sha,
+      artifact: { ...builtManifest, workspaceArtifactSha256: build.artifactDigest }, prNumber,
+      profile, target, profileHash: validationHash(nativeSuite), evidenceDirectory, signal: abort.signal,
+      paidAuthorized: true, readCredential: credential,
+      async assertCurrentHead(headSignal) {
+        if (++headChecks === 2) abort.abort();
+        headSignal?.throwIfAborted();
+      }
+    }, { platform: 'win32', resolveDaemonDriver: () => ({ interpreter: 'unused-fixture-python.exe' }) });
+    assert.equal(headChecks, 2);
+    assert.equal(result.status, 'BLOCKED');
+    assert.equal(result.code, 'LIVE_VALIDATION_LOCAL_CANCELLED');
+    assert.equal(result.cleanup.status, 'PASS');
+    assert.equal(result.nativeEvidenceStatus, prNumber === 17 ? undefined : 'UNAVAILABLE');
+    assert.equal(result.actualUsage?.requests, prNumber === 17 ? 1 : undefined);
+    assert.equal(result.daemonEvidence?.driverScratchRemoved, prNumber === 17 ? true : undefined);
+    assert.equal(result.daemonEvidence?.receiptWriteFailure, prNumber === 17 ? 'LOCAL_DAEMON_RECEIPT_WRITE_FAILED' : undefined);
   }
 });
 

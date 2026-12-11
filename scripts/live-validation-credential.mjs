@@ -1,6 +1,7 @@
 import { LiveValidationBootstrapError, requireValidation } from './live-validation-bootstrap.mjs';
 
 const CREDENTIAL_ERROR = 'LIVE_VALIDATION_LOCAL_CREDENTIAL_REQUIRED';
+const INPUT_READ_ERROR = 'LIVE_VALIDATION_LOCAL_CREDENTIAL_READ_FAILED';
 const CANCELLED = 'LIVE_VALIDATION_CANCELLED';
 
 /** Read one dedicated validation key to EOF and transfer ownership of the resulting buffer. */
@@ -34,8 +35,10 @@ export async function readLiveValidationCredential({
     requireValidation(/^sk-[A-Za-z0-9_-]{29,4093}$/u.test(key)
       && !/^sk-(?:test|mock|example|placeholder|change[-_]?me|replace)(?:[-_]|$)/iu.test(key), CREDENTIAL_ERROR);
     return Buffer.from(bytes.subarray(0, length));
-  } catch {
-    throw new LiveValidationBootstrapError(signal?.aborted ? CANCELLED : CREDENTIAL_ERROR);
+  } catch (error) {
+    if (signal?.aborted) throw new LiveValidationBootstrapError(CANCELLED);
+    if (error instanceof LiveValidationBootstrapError && error.code === CREDENTIAL_ERROR) throw error;
+    throw new LiveValidationBootstrapError(INPUT_READ_ERROR);
   } finally {
     signal?.removeEventListener('abort', abort);
     bytes.fill(0);
