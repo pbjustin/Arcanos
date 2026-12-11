@@ -156,7 +156,8 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     'The supplied report says that Nacre passed 12 of 13 checks, meaning one check did not pass.',
     'According to the supplied report, Nacre passed 12 of 13 checks, therefore one check did not pass.',
     'The supplied report says Nacre passed twelve of thirteen checks, only one check did not pass.',
-    'The report states Nacre passed 12/13 checks, so exactly one check did not pass.'
+    'The report states Nacre passed 12/13 checks, so exactly one check did not pass.',
+    'The supplied report says that Nacre passed 12 of 13 checks, so one check was not passed.'
   ])('preserves the attributed result and acknowledges missing information in %s', reported => {
     const answer = [reported, missing].join('\n');
     const { first, final } = inspect(answer);
@@ -165,6 +166,16 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     expect(first.text).toBe(answer);
     expect(final.blockedOrRewrittenClaims).toEqual([]);
     expect(final.text).toBe(answer);
+  });
+
+  it('retains a plural remainder in the same reported measure', () => {
+    const result = 'In the integration suite, Alder passed 5 of 8 checks, so three checks were not passed.';
+    const userPrompt = 'Use only this report: In the integration suite, Alder passed 5 of 8 checks.';
+    const { first, final, delivered } = inspect(result, userPrompt);
+
+    expect(first.blocked).toBe(false);
+    expect(final.blockedOrRewrittenClaims).toEqual([]);
+    expect([first.text, final.text, delivered.text]).toEqual([result, result, result]);
   });
 
   it.each([
@@ -181,6 +192,9 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     'Nacre passed 12 of 13 checks, meaning two checks did not pass.',
     'Nacre passed 12 of 13 checks, meaning one test did not pass.',
     'Nacre passed 11 of 13 checks, meaning exactly two checks did not pass.',
+    'Nacre passed 12 of 13 checks, so two checks were not passed.',
+    'Nacre passed 12 of 13 checks, so one test was not passed.',
+    'Nacre passed 11 of 13 checks, so two checks were not passed.',
     'Nacre passed 12 of 13 checks, twenty one check did not pass.',
     'Nacre passed 12 of 13 checks, minus one check did not pass.',
     'Nacre passed 12 of 13 checks, unless one check did not pass.'
@@ -211,17 +225,22 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     }
   });
 
-  it('retains an explained score when a separable verification claim is withheld', () => {
-    const supported = 'Nacre passed 12 of 13 checks, meaning one check did not pass.';
-    const unsupported = 'I independently verified the live result.';
-    const answer = supported.slice(0, -1) + '; ' + unsupported + '\n' + missing;
+  it.each([
+    'Nacre passed 12 of 13 checks, meaning one check did not pass.',
+    'Nacre passed 12 of 13 checks, meaning one check was not passed.'
+  ])('retains %s while withholding separate unsupported claims', supported => {
+    const verification = 'I independently verified the live result.';
+    const operation = 'I ran the integration tests.';
+    const answer = supported.slice(0, -1) + '; ' + verification + ' ' + operation + '\n' + missing;
     const { first, final, delivered } = inspect(answer);
 
     expect(first.blockedCategories).toContain('live_verification');
-    expect(final.blockedOrRewrittenClaims).toContain(unsupported);
+    expect(first.blockedCategories).toContain('backend_action');
+    expect(final.blockedOrRewrittenClaims).toEqual(expect.arrayContaining([verification, operation]));
     for (const text of [first.text, final.text, delivered.text]) {
       expect(text).toContain(supported);
-      expect(text).not.toContain(unsupported);
+      expect(text).not.toContain(verification);
+      expect(text).not.toContain(operation);
       expect(text).toContain(missing);
     }
   });
