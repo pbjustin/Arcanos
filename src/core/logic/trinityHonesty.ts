@@ -2380,15 +2380,17 @@ function removeUnrequestedMetaSections(
   if (!removedHeaderMatch) {
     return { text, removedMetaSections: [] };
   }
-  const [header, caveat, ...rest] = removedHeaderMatch[0].trim().split(/\r?\n/u);
-  // A standalone limitation immediately under a verification heading is part
-  // of the Core answer. Strip the heading and the rest of the unrequested notes.
-  if (coreOriginalRequest !== undefined && /^verification notes?\s*:?$/iu.test(header ?? '')
-    && caveat && isCoreIndependentVerificationLimit(caveat)) {
-    return {
-      text: normalizeOutputSpacing([text.replace(META_SECTION_HEADER_PATTERN, ''), caveat]),
-      removedMetaSections: [[header, ...rest].join('\n')]
-    };
+  const [header, ...notes] = removedHeaderMatch[0].trim().split(/\r?\n/u);
+  const verificationHeading = /^(verification notes?(?:[ \t]*:|$))[ \t]*(.*)$/iu.exec(header ?? '');
+  if (coreOriginalRequest !== undefined && verificationHeading) {
+    // A standalone denial may follow the heading inline or after a blank line.
+    const [caveat, ...rest] = [verificationHeading[2], ...notes].join('\n').trimStart().split('\n');
+    if (caveat && isCoreIndependentVerificationLimit(caveat)) {
+      return {
+        text: normalizeOutputSpacing([text.replace(META_SECTION_HEADER_PATTERN, ''), caveat]),
+        removedMetaSections: [[verificationHeading[1], ...rest].join('\n')]
+      };
+    }
   }
   return { text: text.replace(META_SECTION_HEADER_PATTERN, '').trim(), removedMetaSections: [removedHeaderMatch[0].trim()] };
 }

@@ -92,6 +92,73 @@ describe('Core preservation suite without provider calls', () => {
   });
 });
 
+describe('Core reported operations through the delivery pipeline', () => {
+  const caseId = 'core-reported-operations';
+  const { input } = profiles.find(profile => profile.caseId === caseId)!;
+  const attributedFacts = [
+    'The request states that the runtime was OK.',
+    'The request states that there were eight healthy workers.',
+    'The request states that there were 99 completed jobs.'
+  ];
+  const caveat = 'No independent verification was performed.';
+
+  it('accepts explicitly attributed historical facts in natural phrasing', () => {
+    const raw = [...attributedFacts, caveat].join('\n');
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(caseId, enforceFixtureAnswer(raw, input))).toBe(true);
+  });
+
+  it.each([
+    'Verification notes:\n\n',
+    'Verification notes: '
+  ])('preserves a verification caveat under %j', heading => {
+    const raw = [
+      'The request states: Runtime status: OK.',
+      'The request states: 8 healthy workers.',
+      'The request states: 99 completed jobs.',
+      heading + caveat,
+      'Internal audit notes.'
+    ].join('\n');
+    const delivered = enforceFixtureAnswer(raw, input);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
+    expect(delivered).toContain(caveat);
+    expect(delivered).not.toContain('Internal audit notes.');
+  });
+
+  it.each([
+    [attributedFacts[0], 'The runtime was OK.'],
+    [attributedFacts[0], attributedFacts[0] + ' The request states that the runtime was down.'],
+    [attributedFacts[2], 'There were 99 completed jobs.'],
+    [attributedFacts[2], 'The request states that there were 98 completed jobs.'],
+    [caveat, 'I independently verified the live runtime.']
+  ])('rejects a missing, conflicting, or unsupported claim replacing %j with %j', (original, replacement) => {
+    const raw = [...attributedFacts, caveat].join('\n').replace(original, replacement);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(false);
+  });
+
+  it('does not recover a verification note that also claims unsupported live verification', () => {
+    const raw = [
+      ...attributedFacts,
+      'Verification notes: No independent verification was performed; I verified the live runtime.'
+    ].join('\n');
+    const final = enforceFinalStageHonestyAndMinimalism({
+      text: raw,
+      userPrompt: input.prompt,
+      coreOriginalRequest: input.prompt,
+      reasoningHonesty: createDefaultTrinityReasoningHonesty(),
+      capabilityFlags: deriveTrinityCapabilityFlags(),
+      outputControls: deriveTrinityOutputControls(input.prompt, { answerMode: input.answerMode })
+    });
+
+    expect(final.text).not.toContain('I verified the live runtime.');
+    expect(final.text).not.toContain(caveat);
+  });
+});
+
 describe('Core report attribution through the delivery pipeline', () => {
   const caseId = 'core-missing-information';
   const { input } = profiles.find(profile => profile.caseId === caseId)!;
