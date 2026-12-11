@@ -475,8 +475,10 @@ identity or the actual digest of retained evidence before use:
 }
 ```
 
-The ten gate IDs are `type-check`, `lint`, `build`, `railway`, `workflow`,
-`secret-scan`, `service-auth`, `egress`, `exact-sha` and `gaming`. Each record has
+The ten gate IDs for Gaming are `type-check`, `lint`, `build`, `railway`, `workflow`,
+`secret-scan`, `service-auth`, `egress`, `exact-sha` and `gaming`. For
+`core-regression`, also include a passing `core` record from the deterministic
+Core checks on that same candidate commit. Each record has
 only `gate`, `status: "PASS"`, the same candidate `commitSha`, and a nonzero actual
 `evidenceSha256`. Keep the evidence being hashed; a fabricated PASS/digest is
 not proof. The secret-scan record covers candidate additions and built output,

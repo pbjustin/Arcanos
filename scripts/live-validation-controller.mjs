@@ -333,11 +333,12 @@ async function boundedJson(response, code) {
 export function createLiveValidationGitHubApi({ token, fetchImplementation = globalThis.fetch }) {
   requireController(typeof token === 'string' && token.length > 10, 'LIVE_VALIDATION_GITHUB_CREDENTIAL_REQUIRED');
   return Object.freeze({
-    async get(route) {
+    async get(route, { signal } = {}) {
       requireController(route === '/user' || /^\/repos\/pbjustin\/Arcanos\/[a-zA-Z0-9/_.?=&%-]+$/u.test(route), 'LIVE_VALIDATION_GITHUB_ROUTE_INVALID');
+      const timeout = AbortSignal.timeout(20_000);
       const response = await fetchImplementation('https://api.github.com' + route, {
         headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
-        redirect: 'error', signal: AbortSignal.timeout(20_000)
+        redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout
       });
       return boundedJson(response, 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE');
     }
@@ -668,18 +669,18 @@ function authHeaders(_run, runtime) {
   return { 'x-arcanos-source-commit': runtime.sourceCommit, 'x-arcanos-deployment-id': runtime.deploymentId };
 }
 
-export async function resolveLiveValidationSelection(github, selection) {
+export async function resolveLiveValidationSelection(github, selection, { signal } = {}) {
   const base = '/repos/pbjustin/Arcanos';
   let prNumber = selection.prNumber;
   if (prNumber === undefined) {
-    const matches = await github.get(`${base}/commits/${selection.commitSha}/pulls?per_page=100`);
+    const matches = await github.get(`${base}/commits/${selection.commitSha}/pulls?per_page=100`, { signal });
     requireController(Array.isArray(matches) && matches.length < 100, 'LIVE_VALIDATION_PR_SELECTION_AMBIGUOUS');
     const exactHeads = matches.filter(pr => pr.state === 'open' && pr.head?.sha === selection.commitSha
       && pr.head?.repo?.full_name === 'pbjustin/Arcanos' && pr.base?.ref === 'main');
     requireController(exactHeads.length === 1, 'LIVE_VALIDATION_PR_SELECTION_AMBIGUOUS');
     prNumber = exactHeads[0].number;
   }
-  const pr = await github.get(`${base}/pulls/${prNumber}`);
+  const pr = await github.get(`${base}/pulls/${prNumber}`, { signal });
   requireController(pr.state === 'open' && pr.head?.repo?.full_name === 'pbjustin/Arcanos'
     && pr.base?.repo?.full_name === 'pbjustin/Arcanos' && pr.base?.ref === 'main'
     && SHA.test(pr.head?.sha ?? '') && (!selection.commitSha || selection.commitSha === pr.head.sha), 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
@@ -1094,8 +1095,14 @@ async function restoreValidationRun({ cleanup, railway, target, state, root, fil
   try {
     if (!existsSync(file)) {
       if (!existsSync(proof)) return { ...cleanup, bindings: 'NOT_RUN' };
-      const record = json(read(proof, root), 'LIVE_VALIDATION_BINDING_JOURNAL_INVALID');
-      requireController(record.targetHash === state.targetHash && record.runId === state.runId, 'LIVE_VALIDATION_BINDING_JOURNAL_INVALID');
+      if (cleanup.status !== 'PASS') return { ...cleanup, bindings: 'BLOCKED' };
+      const restored = json(read(proof, root), 'LIVE_VALIDATION_BINDING_JOURNAL_INVALID');
+      requireController(exact(restored, ['targetHash', 'runId', 'baselineSha256'])
+        && restored.targetHash === state.targetHash && restored.runId === state.runId
+        && HASH.test(restored.baselineSha256 ?? ''), 'LIVE_VALIDATION_BINDING_JOURNAL_INVALID');
+      requireController(canonicalHash(await railway.readBindings(target)) === restored.baselineSha256,
+        'LIVE_VALIDATION_BINDING_DRIFT');
+      await assertIdleValidationService(railway, target);
       return { ...cleanup, bindings: 'RESTORED' };
     }
     if (cleanup.status !== 'PASS') return { ...cleanup, bindings: 'BLOCKED' };
@@ -1118,7 +1125,7 @@ async function restoreValidationRun({ cleanup, railway, target, state, root, fil
     }
     requireController(canonicalHash(await railway.readBindings(target)) === expectedHash, 'LIVE_VALIDATION_BINDING_READBACK_FAILED');
     await assertIdleValidationService(railway, target);
-    protectedWrite(proof, { targetHash: state.targetHash, runId: state.runId });
+    protectedWrite(proof, { targetHash: state.targetHash, runId: state.runId, baselineSha256: expectedHash });
     unlinkSync(file);
     return { ...cleanup, bindings: 'RESTORED' };
   } catch (error) {
@@ -1225,7 +1232,7 @@ export async function runLiveValidationController(argv, dependencies = {}) {
     fetchImplementation: dependencies.fetchImplementation });
   if (args.prNumber === undefined || args.commitSha === undefined) {
     requireController(args.execute, 'LIVE_VALIDATION_OFFLINE_EXACT_SELECTION_REQUIRED');
-    Object.assign(args, await resolveLiveValidationSelection(createGitHub(), args));
+    Object.assign(args, await resolveLiveValidationSelection(createGitHub(), args, { signal: dependencies.signal }));
   }
   const target = validateLiveValidationTarget(json(read(args.targetFile, root), 'LIVE_VALIDATION_TARGET_INVALID'));
   const core = Boolean(liveValidationCoreCaseIds(args.profile));

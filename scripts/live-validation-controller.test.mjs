@@ -9,7 +9,7 @@ import test from 'node:test';
 import { parseLiveValidationControllerArguments, runLiveValidationController, validateLiveValidationArtifact,
   normalizeLiveValidationInventory, assertLiveValidationDeployment, createLiveValidationRailwayApi,
   cleanupLiveValidationRun, sanitizeLiveValidationObservation, sanitizeLiveValidationUsage, validateLiveValidationOperatorArtifact,
-  LIVE_VALIDATION_OPERATOR_GATE_IDS, resolveLiveValidationSelection, createLiveValidationServiceClient,
+  LIVE_VALIDATION_OPERATOR_GATE_IDS, resolveLiveValidationSelection, createLiveValidationServiceClient, createLiveValidationGitHubApi,
   readTrustedRunnerGitState } from './live-validation-controller.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_HARD_LIMITS, LIVE_VALIDATION_PRODUCTION_ENVIRONMENT_ID } from './live-validation-target.mjs';
 import { canonicalLiveValidationJson, validationHash } from './live-validation-bootstrap.mjs';
@@ -252,6 +252,39 @@ test('scoped Railway run binds before deploy and restores the exact previous bin
   assert.deepEqual(b.current(), b.baseline);
   assert.equal(existsSync(b.journal), false);
   assert.equal(JSON.stringify(result).includes(b.baseline[tokenBinding]), false);
+});
+
+test('cleanup replay verifies both restored bindings without writing and rejects legacy proof', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const b = bindingFixture(f, e);
+  const result = await execute(f, e, '--restore-bindings');
+  assert.equal(result.cleanup.bindings, 'RESTORED');
+  const cleanup = () => runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
+  const unchanged = await cleanup();
+  assert.equal(unchanged.status, 'PASS');
+  assert.equal(unchanged.bindings, 'RESTORED');
+
+  for (const binding of [targetBinding, tokenBinding]) {
+    const changed = { ...b.baseline, [binding]: 'fixture operator change' };
+    b.change(changed);
+    const drift = await cleanup();
+    assert.equal(drift.status, 'FAIL');
+    assert.equal(drift.bindings, 'BLOCKED');
+    assert.ok(drift.failures.includes('LIVE_VALIDATION_BINDING_DRIFT'));
+    assert.deepEqual(b.current(), changed);
+  }
+  assert.equal(b.writes.length, 2);
+
+  const proof = path.join(path.dirname(b.journal), 'binding-restored.json');
+  const { runId, targetHash } = JSON.parse(readFileSync(proof, 'utf8'));
+  writeFileSync(proof, JSON.stringify({ runId, targetHash }));
+  b.change(b.baseline);
+  e.railway.readBindings = () => assert.fail('legacy proof must fail before binding readback');
+  const legacy = await cleanup();
+  assert.equal(legacy.bindings, 'BLOCKED');
+  assert.ok(legacy.failures.includes('LIVE_VALIDATION_BINDING_JOURNAL_INVALID'));
+  assert.equal(b.writes.length, 2);
 });
 
 test('an unacknowledged apply retains its journal while a delayed binding write could still settle', async t => {
@@ -702,6 +735,25 @@ test('PR resolution allows the authorized draft, rejects moved heads and ambiguo
   await assert.rejects(resolveLiveValidationSelection(ghFixture(f, { ambiguous: true }), { commitSha: sha }), { code: 'LIVE_VALIDATION_PR_SELECTION_AMBIGUOUS' });
   await assert.rejects(resolveLiveValidationSelection(github, { prNumber: 1528, commitSha: 'f'.repeat(40) }));
 });
+
+test('authenticated GitHub resolution carries cancellation through both lookup requests', async t => {
+  const fixtureGitHub = ghFixture(fixture(t));
+  const abort = new AbortController();
+  const reason = new Error('fixture cancellation');
+  const signals = [];
+  const github = createLiveValidationGitHubApi({ token: sha,
+    async fetchImplementation(url, { signal }) {
+      signals.push(signal);
+      if (signals.length === 2) abort.abort(reason);
+      signal.throwIfAborted();
+      return new Response(JSON.stringify(await fixtureGitHub.get(url.replace('https://api.github.com', ''))));
+    } });
+  await assert.rejects(resolveLiveValidationSelection(github, { commitSha: sha }, { signal: abort.signal }),
+    error => error === reason);
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every(signal => signal.aborted && signal.reason === reason));
+});
+
 test('trusted checkout accepts exact GitHub HTTPS origins and rejects lookalikes and dirty checkouts', async t => {
   const checkout = path.join(fixture(t).directory, 'checkout'); mkdirSync(checkout);
   const checkoutGit = (...args) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8', windowsHide: true }).trim();
