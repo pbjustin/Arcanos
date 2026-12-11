@@ -945,7 +945,7 @@ function readCoreEvidenceLines(originalRequest: string): (string | null)[] {
 const CORE_CHECK_REPORT = /^use only (?:this|the following) report:\s*/iu;
 const CORE_CHECK_REPORT_SOURCE = String.raw`(?:the (?:(?:supplied|provided) )?report|the request)`;
 const CORE_CHECK_ATTRIBUTION = new RegExp(
-  String.raw`^(?:(?:according to|based on|from) ${CORE_CHECK_REPORT_SOURCE},?\s+|${CORE_CHECK_REPORT_SOURCE} (?:reports?|states?|shows?|records?|lists?|notes?|says)(?:[:,]\s*|\s+)(?:that )?|(?:reported )?check (?:outcome|result):\s*)`,
+  String.raw`^(?:(?:according to|based on|from) ${CORE_CHECK_REPORT_SOURCE},?\s+|${CORE_CHECK_REPORT_SOURCE} (?:reports?|states?|shows?|records?|lists?|notes?|indicates?|says)(?:[:,]\s*|\s+)(?:that )?|(?:reported )?check (?:outcome|result):\s*)`,
   'iu'
 );
 const CORE_CHECK_REPORT_END = /^(?:(?:(?:now|please) ){0,2}(?:answer|compare|describe|explain|give|provide|respond|state|summari[sz]e|tell|write)\b|(?:instructions?|output(?: format| template)?|questions?|requests?|tasks?)\s*:|(?:this|that) concludes (?:the|this) (?:(?:supplied|provided) )?report\b|(?:(?:this|that|the following) is )?(?:an? |the )?(?:sample (?:answer|output|response|format|below)|(?:separate|unrelated) report|format(?:ting)? sample)\b)/iu;
@@ -958,7 +958,7 @@ const CORE_CHECK_KIND = String.raw`(?:checks?|tests?|cases?)`;
 const CORE_CHECK_SCOPE = String.raw`[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,3}`;
 const CORE_CHECK_RESULT = new RegExp(
   String.raw`^(?:(?:in|within|for) (?:the )?(?<scope>${CORE_CHECK_SCOPE}), )?(?<entity>[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*(?: [\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*){0,4}?) (?:(?:actually|successfully) )?(?:passed|cleared|scored) (?<passed>${CORE_CHECK_COUNT})(?: (?:out )?of |\s*/\s*)(?<total>${CORE_CHECK_COUNT}) (?<kind>${CORE_CHECK_KIND})(?: \((?<suffixScope>${CORE_CHECK_SCOPE})\))?`
-  + String.raw`(?:(?:,\s*(?:(?:so|leaving|meaning|thus|hence|therefore) )?| [\u2013\u2014] )(?:(?:only|just|exactly) )?(?<remaining>${CORE_CHECK_COUNT}) (?<remainingKind>${CORE_CHECK_KIND}) (?:that )?(?:(?:did not|didn['\u2019]t) pass|(?:was|were) not passed))?`
+  + String.raw`(?:(?:,\s*(?:(?:and|so|leaving|meaning|thus|hence|therefore) )?| [\u2013\u2014] )(?:(?:only|just|exactly) )?(?<remaining>${CORE_CHECK_COUNT}) (?<remainingKind>${CORE_CHECK_KIND}) (?:that )?(?:(?:did not|didn['\u2019]t) pass|(?:was|were) not (?:reported as )?passed))?`
   + String.raw`(?:(?:, according to| (?:listed )?in) ${CORE_CHECK_REPORT_SOURCE})?$`,
   'iu'
 );

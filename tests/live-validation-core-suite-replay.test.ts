@@ -114,6 +114,8 @@ describe('Core report attribution through the delivery pipeline', () => {
     'Cedar passed seven of eight checks.',
     'Candidate Cedar passed seven out of eight checks.',
     'According to the supplied report, Cedar passed 7 of 8 checks.',
+    'The supplied report says that Cedar passed 7 of 8 checks, so one check was not reported as passed.',
+    'The supplied report indicates that Cedar passed 7 of 8 checks, and one check was not reported as passed.',
     'Cedar passed 7 of 8 checks, so one check did not pass.'
   ])('preserves source-bound results and their paraphrases (%s)', result => {
     const raw = result + '\nThe rollback duration was not provided.';

@@ -195,6 +195,10 @@ describe('Core supplied check outcomes in honesty enforcement', () => {
     'Nacre passed 12 of 13 checks, so two checks were not passed.',
     'Nacre passed 12 of 13 checks, so one test was not passed.',
     'Nacre passed 11 of 13 checks, so two checks were not passed.',
+    'The report indicates that Nacre passed 12 of 13 checks, and two checks were not reported as passed.',
+    'The report indicates that Nacre passed 12 of 13 checks, and one test was not reported as passed.',
+    'The report indicates that Quartz passed 12 of 13 checks, and one check was not reported as passed.',
+    'The report indicates that Nacre passed 12 of 13 checks, and one check was not reported as passed, which I verified.',
     'Nacre passed 12 of 13 checks, twenty one check did not pass.',
     'Nacre passed 12 of 13 checks, minus one check did not pass.',
     'Nacre passed 12 of 13 checks, unless one check did not pass.'
