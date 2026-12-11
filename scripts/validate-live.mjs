@@ -81,9 +81,11 @@ export function parseUniversalLiveArguments(argv) {
 
 function publicGitHub(fetchImplementation = globalThis.fetch) {
   return {
-    async get(route) {
+    async get(route, { signal } = {}) {
+      const timeout = AbortSignal.timeout(20_000);
       const response = await fetchImplementation('https://api.github.com' + route, {
-        headers: { accept: 'application/vnd.github+json' }, redirect: 'error', signal: AbortSignal.timeout(20_000),
+        headers: { accept: 'application/vnd.github+json' }, redirect: 'error',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       requireUniversal(response.ok, 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE');
       const body = await response.text();
@@ -93,11 +95,16 @@ function publicGitHub(fetchImplementation = globalThis.fetch) {
   };
 }
 
-export async function inspectUniversalPr(github, selection, { includeFiles = true } = {}) {
-  const exact = await resolveLiveValidationSelection(github, selection);
+export async function inspectUniversalPr(github, selection, { includeFiles = true, signal } = {}) {
+  const get = async route => {
+    requireUniversal(!signal?.aborted, 'LIVE_VALIDATION_CANCELLED');
+    try { return await github.get(route, { signal }); }
+    finally { requireUniversal(!signal?.aborted, 'LIVE_VALIDATION_CANCELLED'); }
+  };
+  const exact = await resolveLiveValidationSelection({ get }, selection, { signal });
   const route = `${REPO_API}/pulls/${exact.prNumber}`;
   const read = async () => {
-    const pr = await github.get(route);
+    const pr = await get(route);
     requireUniversal(pr.state === 'open' && pr.head?.sha === exact.commitSha
       && pr.head?.repo?.full_name === 'pbjustin/Arcanos' && pr.base?.repo?.full_name === 'pbjustin/Arcanos'
       && pr.base?.ref === 'main' && SHA.test(pr.base?.sha ?? ''), 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
@@ -109,7 +116,7 @@ export async function inspectUniversalPr(github, selection, { includeFiles = tru
     'LIVE_VALIDATION_PR_FILES_INCOMPLETE');
   const files = [];
   for (let page = 1; files.length < before.changed_files; page++) {
-    const rows = await github.get(`${route}/files?per_page=100&page=${page}`);
+    const rows = await get(`${route}/files?per_page=100&page=${page}`);
     requireUniversal(Array.isArray(rows) && rows.length === Math.min(100, before.changed_files - files.length)
       && rows.every(row => typeof row.filename === 'string' && row.filename.length > 0
         && (!row.previous_filename || typeof row.previous_filename === 'string')), 'LIVE_VALIDATION_PR_FILES_INCOMPLETE');
@@ -232,6 +239,17 @@ function npmInvocation(args, environment) {
   return [process.execPath, [cli, ...args]];
 }
 
+function offlineScratchEnvironment(scratch) {
+  return { HOME: scratch, USERPROFILE: scratch, LOCALAPPDATA: scratch, APPDATA: scratch, XDG_CONFIG_HOME: scratch,
+    DATA_DIR: path.join(scratch, 'data'), TEMP: scratch, TMP: scratch, TMPDIR: scratch };
+}
+
+function removeOfflineScratch(scratch, scratchRoot) {
+  requireUniversal(path.dirname(realpathSync(scratch)) === scratchRoot && !lstatSync(scratch).isSymbolicLink(),
+    'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED');
+  rmSync(scratch, { recursive: true, force: true });
+}
+
 async function runOfflineGates({ gates, candidate, root, commitSha, environment, signal, windowsPython, hostedSandbox, run = runProcess }) {
   const results = [];
   for (const gate of gates) {
@@ -244,9 +262,7 @@ async function runOfflineGates({ gates, candidate, root, commitSha, environment,
     }
     const scratchRoot = realpathSync(tmpdir());
     const scratch = mkdtempSync(path.join(scratchRoot, 'arcanos-offline-gate-'));
-    const env = { ...universalOfflineEnvironment(environment), HOME: scratch, USERPROFILE: scratch,
-      LOCALAPPDATA: scratch, APPDATA: scratch, XDG_CONFIG_HOME: scratch, DATA_DIR: path.join(scratch, 'data'),
-      TEMP: scratch, TMP: scratch, TMPDIR: scratch };
+    const env = { ...universalOfflineEnvironment(environment), ...offlineScratchEnvironment(scratch) };
     if (gate.runner === 'python') Object.assign(env, { PYTHONPATH: path.join(candidate, 'daemon-python'), PYTHONNOUSERSITE: '1' });
     if (gate.id === 'live-runtime-regressions' && process.platform === 'win32' && windowsPython) {
       env.ARCANOS_VALIDATION_WINDOWS_PYTHON = windowsPython;
@@ -290,9 +306,8 @@ async function runOfflineGates({ gates, candidate, root, commitSha, environment,
       results.push({ id: gate.id, status: 'BLOCKED', code: errorCode(error) });
     } finally {
       try {
-        requireUniversal(!retainScratch && path.dirname(realpathSync(scratch)) === scratchRoot && !lstatSync(scratch).isSymbolicLink(),
-          'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED');
-        rmSync(scratch, { recursive: true, force: true });
+        requireUniversal(!retainScratch, 'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED');
+        removeOfflineScratch(scratch, scratchRoot);
       } catch {
         results.push({ id: gate.id + '-cleanup', status: 'BLOCKED', code: 'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED' });
       }
@@ -361,11 +376,22 @@ async function prepareCandidate({ pr, directory, environment, signal, documentat
   assertCandidateHasNoLocalSettings(candidate);
   const evidence = [];
   if (!documentationOnly) {
-    for (const [id, args] of [['candidate-install', ['ci', '--include=dev', '--no-audit', '--no-fund']],
-      ['candidate-build', ['run', 'build']]]) {
-      const result = await run(...npmInvocation(args, environment), { cwd: candidate, env: { ...env, RAILWAY_GIT_COMMIT_SHA: pr.commitSha }, signal });
-      evidence.push({ id, ...result });
-      requireUniversal(result.status === 'PASS', 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED');
+    const scratchRoot = realpathSync(tmpdir());
+    const scratch = mkdtempSync(path.join(scratchRoot, 'arcanos-candidate-npm-'));
+    const npmEnv = { ...env, ...offlineScratchEnvironment(scratch), RAILWAY_GIT_COMMIT_SHA: pr.commitSha,
+      npm_config_userconfig: path.join(scratch, 'user.npmrc'), npm_config_globalconfig: path.join(scratch, 'global.npmrc') };
+    let retainScratch = false;
+    try {
+      for (const [id, args] of [['candidate-install', ['ci', '--include=dev', '--no-audit', '--no-fund']],
+        ['candidate-build', ['run', 'build']]]) {
+        const result = await run(...npmInvocation(args, environment), { cwd: candidate, env: npmEnv, signal });
+        evidence.push({ id, ...result });
+        retainScratch = result.code === PROCESS_TREE_STOP_FAILED;
+        requireUniversal(!retainScratch, PROCESS_TREE_STOP_FAILED);
+        requireUniversal(result.status === 'PASS', 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED');
+      }
+    } finally {
+      if (!retainScratch) removeOfflineScratch(scratch, scratchRoot);
     }
   }
   return { candidate, evidence };
@@ -389,7 +415,8 @@ function claimPaidPlan(planSha256, directory = path.join(homedir(), '.arcanos-li
   requireUniversal(stat.isDirectory() && !stat.isSymbolicLink()
     && (process.platform === 'win32' || (stat.mode & 0o077) === 0 && stat.uid === process.getuid()),
   'LIVE_VALIDATION_CLAIM_DIRECTORY_UNSAFE');
-  try { writeFileSync(path.join(directory, planSha256 + '.claim'), planSha256 + '\n', { flag: 'wx', mode: 0o600 }); }
+  // The digest in the marker name is sufficient, so exclusive creation needs no payload write.
+  try { writeFileSync(path.join(directory, planSha256 + '.claim'), '', { flag: 'wx', mode: 0o600 }); }
   catch (error) {
     requireUniversal(error.code !== 'EEXIST', 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
     throw error;
@@ -483,11 +510,20 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const readFile = dependencies.readOperatorFile ?? readTrustedOperatorFile;
   const github = dependencies.github ?? (environment.GITHUB_TOKEN
     ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
-  const pr = await inspectUniversalPr(github, args);
-  const assertCurrentHead = async () => {
-    requireUniversal(!dependencies.signal?.aborted, 'LIVE_VALIDATION_CANCELLED');
-    const observed = await inspectUniversalPr(github, pr, { includeFiles: false });
-    requireUniversal(pr.baseSha === observed.baseSha, 'LIVE_VALIDATION_PR_BASE_MOVED');
+  const pr = await inspectUniversalPr(github, args, { signal: dependencies.signal });
+  let currentHead = 'UNVERIFIED';
+  const assertCurrentHead = async (requestSignal = dependencies.signal) => {
+    currentHead = 'UNVERIFIED';
+    const signal = dependencies.signal && requestSignal !== dependencies.signal
+      ? AbortSignal.any([dependencies.signal, requestSignal]) : requestSignal;
+    try {
+      const observed = await inspectUniversalPr(github, pr, { includeFiles: false, signal });
+      requireUniversal(pr.baseSha === observed.baseSha, 'LIVE_VALIDATION_PR_BASE_MOVED');
+      currentHead = 'CURRENT';
+    } catch (error) {
+      if (['LIVE_VALIDATION_PR_HEAD_GATE_FAILED', 'LIVE_VALIDATION_PR_BASE_MOVED'].includes(error?.code)) currentHead = 'MOVED';
+      throw error;
+    }
   };
   let candidate = args.candidateDirectory;
   const gitState = dependencies.readGitState ?? readTrustedRunnerGitState;
@@ -566,14 +602,12 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const results = planned.map(job => job.status === 'PLANNED'
     ? { ...job, status: 'NOT_RUN', code: job.target === 'local' && artifactCode || 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' } : { ...job });
   const rehearsalSupported = !args.rehearse || planned.some(job => job.status === 'PLANNED' && job.target === 'local');
-  let currentHead = 'UNVERIFIED';
   let code = 'LIVE_VALIDATION_PLAN_READY';
   let credential;
   // Keep both exclusive handles so a concurrent run cannot take either report path.
   const reportFiles = reserveReport(directory);
   try {
     await assertCurrentHead();
-    currentHead = 'CURRENT';
     requireUniversal(!preparationCode, preparationCode);
     if (offlineRequested) code = offline.length > 0 && offline.some(gate => gate.status === 'PASS')
       ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_GATE_FAILED';
@@ -653,7 +687,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       });
       for (const [dispatchIndex, { index, run }] of jobs.entries()) {
         await assertCurrentHead();
-        if (dispatchIndex === 0) (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256);
+        if (dispatchIndex === 0) (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256, dependencies.claimDirectory);
         const receipt = await Promise.resolve().then(run).catch(error => ({ status: 'BLOCKED', code: errorCode(error) }));
         results[index] = { ...results[index], status: receipt.status, code: receipt.code, receipt };
         if (hosted && receipt.hostedOfflineGate?.status === 'PASS') offline[0] = {
@@ -663,17 +697,15 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       }
       code = 'LIVE_VALIDATION_EXECUTION_COMPLETE';
     }
-    currentHead = 'UNVERIFIED';
     await assertCurrentHead();
-    currentHead = 'CURRENT';
   } catch (error) {
     code = errorCode(error);
-    if (['LIVE_VALIDATION_PR_HEAD_GATE_FAILED', 'LIVE_VALIDATION_PR_BASE_MOVED'].includes(code)) currentHead = 'MOVED';
-    else if (code === 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE' || dependencies.signal?.aborted) currentHead = 'UNVERIFIED';
+    if (dependencies.signal?.aborted) currentHead = 'UNVERIFIED';
   } finally { if (Buffer.isBuffer(credential)) credential.fill(0); }
   const offlinePassed = (offlineRequested || hosted) && offline.some(gate => gate.status === 'PASS')
     && offline.every(gate => gate.status === 'PASS' || gate.status === 'NOT_RUN' && gate.optional);
-  const paidPassed = results.some(job => job.receipt) && results.every(job => job.status === 'PASS');
+  const paidPassed = results.some(job => job.receipt) && results.every(job => job.status === 'PASS'
+    || job.status === 'NOT_SUPPORTED' && job.reason === 'PROVIDER_FREE_PROFILE_ONLY');
   const remaining = ['Installed-plugin acceptance requires separate host evidence.', 'Production integration requires separate authorization and evidence.'];
   if (offline.some(gate => gate.evaluation?.acceptance === 'incomplete')) {
     remaining.unshift('The provider-free backend evaluation reports incomplete acceptance beyond its observed assertions.');

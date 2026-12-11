@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -97,6 +97,31 @@ test('resolves immutable PR identity and rejects a moved or truncated comparison
     { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
 });
 
+test('cancels an in-flight public GitHub file-list lookup', { timeout: 5_000 }, async t => {
+  const f = fixture(t);
+  const { github } = f.dependencies;
+  delete f.dependencies.github;
+  delete f.dependencies.environment.GITHUB_TOKEN;
+  const cancel = new AbortController();
+  f.dependencies.signal = cancel.signal;
+  const fileLookupStarted = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    if (url.includes('/files?')) {
+      const pending = new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+      fileLookupStarted.resolve();
+      return pending;
+    }
+    return Response.json(await github.get(url));
+  });
+  const run = f.run();
+  await fileLookupStarted.promise;
+  cancel.abort();
+  await assert.rejects(run, { code: 'LIVE_VALIDATION_CANCELLED' });
+  assert.deepEqual(f.seen, []);
+});
+
 test('provider-free plan counts both lanes and never reads the provider credential or calls lifecycle adapters', async t => {
   const f = fixture(t);
   const { report, jsonFile, markdownFile } = await f.run();
@@ -107,6 +132,46 @@ test('provider-free plan counts both lanes and never reads the provider credenti
   assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'NOT_RUN'], ['railway', 'NOT_RUN']]);
   assert.deepEqual(JSON.parse(readFileSync(jsonFile, 'utf8')), report);
   assert.match(readFileSync(markdownFile, 'utf8'), new RegExp(report.planSha256, 'u'));
+});
+
+test('auto-preparation uses a single private npm home and cleans it after success or failure', async t => {
+  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'local');
+  const runOfflineGate = f.dependencies.runProcess;
+  const operatorHome = path.join(f.directory, 'operator');
+  Object.assign(f.dependencies.environment, { HOME: operatorHome, USERPROFILE: operatorHome,
+    npm_config_userconfig: path.join(operatorHome, '.npmrc') });
+  const preparations = [];
+  for (const buildStatus of ['PASS', 'FAILED']) {
+    const directory = path.join(f.directory, buildStatus);
+    const candidate = path.join(directory, 'candidate');
+    f.dependencies.readGitState = cwd => ({ head: cwd === candidate ? head : base, clean: true });
+    f.dependencies.runProcess = async (executable, argv, options) => {
+      if (executable === 'git') {
+        if (argv[0] === 'clone') mkdirSync(candidate);
+        return { status: 'PASS' };
+      }
+      if (options.env.RAILWAY_GIT_COMMIT_SHA === head) {
+        preparations.push({ command: argv[1], env: options.env, scratchExists: existsSync(options.env.HOME) });
+        return { status: argv[1] === 'ci' ? 'PASS' : buildStatus };
+      }
+      return runOfflineGate(executable, argv, options);
+    };
+    const { report } = await runUniversalLiveValidation(['--pr', '9910', '--target', 'local', '--offline-only',
+      '--evidence-dir', directory], f.dependencies);
+    assert.equal(report.code, buildStatus === 'PASS' ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED');
+    const [install, build] = preparations.splice(0);
+    assert.equal(install.command, 'ci');
+    assert.equal(build.command, 'run');
+    assert.ok(install.scratchExists && build.scratchExists);
+    const scratch = install.env.HOME;
+    assert.equal(build.env.HOME, scratch);
+    assert.equal(install.env.USERPROFILE, scratch);
+    assert.equal(install.env.XDG_CONFIG_HOME, scratch);
+    assert.notEqual(scratch, operatorHome);
+    assert.equal(install.env.npm_config_userconfig, path.join(scratch, 'user.npmrc'));
+    assert.equal(install.env.npm_config_globalconfig, path.join(scratch, 'global.npmrc'));
+    assert.equal(existsSync(scratch), false);
+  }
 });
 
 test('cancelling an offline gate stops its descendants before removing the gate scratch', { timeout: 10_000 }, async t => {
@@ -180,7 +245,7 @@ test('checks the first dispatch head before claiming and has no redundant lookup
   const authorization = await f.authorize();
   const { github, claimPaidPlan, readCredential, runLocal } = f.dependencies;
   const get = github.get;
-  const unavailable = Object.assign(new Error('fixture GitHub outage'), { code: 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE' });
+  const unavailable = new TypeError('fixture GitHub transport failure');
   let headLookupAvailable = true;
   github.get = route => {
     if (!headLookupAvailable) throw unavailable;
@@ -191,7 +256,9 @@ test('checks the first dispatch head before claiming and has no redundant lookup
     return readCredential();
   };
   const blocked = await f.run(authorization);
-  assert.equal(blocked.report.code, unavailable.code);
+  assert.equal(blocked.report.code, 'LIVE_VALIDATION_UNIVERSAL_BLOCKED');
+  assert.equal(blocked.report.currentHead, 'UNVERIFIED');
+  assert.equal(blocked.report.mergeRecommendation, 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE');
   assert.deepEqual(f.seen, ['railway-preflight', 'credential']);
 
   headLookupAvailable = true;
@@ -208,6 +275,39 @@ test('checks the first dispatch head before claiming and has no redundant lookup
   assert.equal(report.code, 'LIVE_VALIDATION_EXECUTION_COMPLETE');
   assert.deepEqual(report.executions.map(job => job.status), ['PASS', 'PASS']);
   assert.deepEqual(f.seen.slice(2), ['railway-preflight', 'credential', 'claim', 'local', 'railway']);
+});
+
+test('an empty permanent exclusive claim blocks replay', async t => {
+  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'local');
+  delete f.dependencies.claimPaidPlan;
+  f.dependencies.claimDirectory = path.join(f.directory, 'claims');
+  const authorization = await f.authorize();
+  const claimPath = path.join(f.dependencies.claimDirectory, authorization[1] + '.claim');
+  const { report } = await f.run(authorization);
+  assert.equal(report.code, 'LIVE_VALIDATION_EXECUTION_COMPLETE');
+  const claim = statSync(claimPath);
+  assert.equal(claim.isFile(), true);
+  assert.equal(claim.size, 0);
+  const replay = await f.run(authorization);
+  assert.equal(replay.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.seen.filter(step => step === 'local').length, 1);
+});
+
+test('a provider-free profile stays visible without blocking paid readiness', async t => {
+  for (const [profiles, expectation] of [['core-regression', 'READY_FOR_REQUIRED_REVIEW'],
+    ['core-regression,daemon-windows', 'ACCEPTANCE_INCOMPLETE']]) {
+    const f = fixture(t, ['src/app.ts'], 'local');
+    const args = ['--profile', profiles];
+    const { report: plan } = await f.run([...args, '--plan-only']);
+    const { report } = await f.run([...args, '--authorize-plan', plan.planSha256, '--max-spend-micro-usd', '4000000',
+      '--max-provider-requests', '64', '--local-key-stdin']);
+    assert.equal(report.executions.find(job => job.profile === 'core-regression').status, 'PASS');
+    assert.equal(report.executions.find(job => job.profile === 'cross-domain-regression').reason, 'PROVIDER_FREE_PROFILE_ONLY');
+    assert.equal(report.mergeRecommendation, expectation);
+    if (profiles.includes('daemon-windows')) {
+      assert.equal(report.executions.find(job => job.profile === 'daemon-windows').reason, 'NATIVE_WINDOWS_REQUIRED');
+    }
+  }
 });
 
 test('preflights the local daemon interpreter before claiming or dispatching a mixed plan', async t => {
@@ -402,9 +502,11 @@ test('protected hosted routing consumes controller provenance without executing 
     const result = await lowerRunner(argv);
     return argv.includes('--execute') ? { ...result, hostedOfflineGate: { status: 'PASS', workflowRunId: '42', offlineJobId: 17 } } : result;
   };
-  const { report: plan } = await runUniversalLiveValidation([...hosted, '--plan-only'], f.dependencies);
+  const { report: plan } = await runUniversalLiveValidation([...hosted, '--plan-only',
+    '--evidence-dir', path.join(directory, 'plan')], f.dependencies);
   const { report } = await runUniversalLiveValidation([...hosted, '--authorize-plan', plan.planSha256,
-    '--max-spend-micro-usd', '2000000', '--max-provider-requests', '32'], f.dependencies);
+    '--max-spend-micro-usd', '2000000', '--max-provider-requests', '32',
+    '--evidence-dir', path.join(directory, 'execute')], f.dependencies);
   assert.deepEqual(f.seen, ['railway-preflight', 'claim', 'railway']);
   assert.deepEqual(report.offline, [{ id: 'github-exact-candidate-offline', status: 'PASS', workflowRunId: '42', offlineJobId: 17 }]);
   assert.equal(report.executions[0].receipt.cleanup.bindings, 'RESTORED');
