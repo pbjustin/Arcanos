@@ -1217,14 +1217,16 @@ function readCoreHistoricalSnapshot(sourceLines: (string | null)[]): Map<string,
 }
 
 const CORE_DENIED_OPERATION = String.raw`(?:independent (?:verification|checks?)|external evidence|(?:live )?(?:(?:runtime(?: or backend)?|backend|status) )?(?:checks?|tests?|verification)|backend (?:actions?|execution|calls?|commands?|operations?|diagnostics?))`;
-const CORE_VERIFICATION_TARGET = String.raw`(?:(?:any of )?(?:the |its |this |these |those |any )?(?:(?:reported |supplied |current |present |live |runtime |deployment |worker |service |queue |operational |operations ){0,4})(?:status|state|health|runtime|backend|service|snapshot|record|evaluation|figures|numbers|results|observations|data|claims|costs|prices|measurements|condition|anything)(?: of the (?:runtime|deployment|workers?|service|queue))?|them|it)`;
+const CORE_VERIFICATION_TARGET = String.raw`(?:(?:any of )?(?:the |its |this |these |those |any )?(?:(?:reported |supplied |current |present |live |runtime |deployment |worker |service |queue |operational |operations ){0,4})(?:status|state|health|runtime|backend|service|snapshot|record|evaluation|figures|numbers|results|observations|data|claims|costs|prices|measurements|condition|anything)(?: of the (?:runtime|deployment|workers?|service|queue))?|current external state|them|it)`;
 const CORE_CLAUSE_JOINER = String.raw`(?:, (?:or |and )?| (?:or|and) )`;
 const CORE_OPERATION_TARGETS = String.raw`${CORE_VERIFICATION_TARGET}(?:${CORE_CLAUSE_JOINER}${CORE_VERIFICATION_TARGET})*`;
 const CORE_PASSIVE_DENIAL = new RegExp(String.raw`^no ${CORE_DENIED_OPERATION}(?:(?: of ${CORE_OPERATION_TARGETS})|(?: (?:or|and) ${CORE_DENIED_OPERATION})*) (?:was|were|has been|have been) (?:performed|made|run|executed|done|carried out|checked)(?: (?:here|for this answer))?$`, 'iu');
 const CORE_DENIAL_QUALIFIER = String.raw`(?: (?:here|independently|in this (?:validation|answer|run)))?`;
 function coreActiveDenial(auxiliary: string, executionVerbs: string, verificationVerbs: string): RegExp {
   const executionTarget = String.raw`(?:any |an? |the )?${CORE_DENIED_OPERATION}`;
-  const action = String.raw`(?:(?:${executionVerbs}) ${executionTarget}|(?:independently )?(?:${verificationVerbs})${CORE_DENIAL_QUALIFIER}(?: ${CORE_OPERATION_TARGETS})?${CORE_DENIAL_QUALIFIER})`;
+  const verificationLimit = String.raw`(?: without live access| against (?:current runtime|live) logs)?`;
+  const verificationAction = String.raw`(?:independently )?(?:${verificationVerbs})${CORE_DENIAL_QUALIFIER}(?: ${CORE_OPERATION_TARGETS})?${CORE_DENIAL_QUALIFIER}${verificationLimit}`;
+  const action = String.raw`(?:(?:${executionVerbs}) ${executionTarget}|${verificationAction})`;
   const purpose = String.raw`(?: to (?:verify|confirm|check) ${CORE_OPERATION_TARGETS})?`;
   return new RegExp(String.raw`^(?:i|we) (?:${auxiliary}) ${action}(?:${CORE_CLAUSE_JOINER}${action})*${purpose}$`, 'iu');
 }
@@ -1244,6 +1246,7 @@ function isCoreIndependentVerificationLimit(text: string): boolean {
     ? sentence.replace(/^((?:i|we)) neither /iu, '$1 have not ').replace(/\bnor\b/giu, 'or').replace(/\bran\b/giu, 'run')
     : sentence;
   const isDenial = (clause: string) => CORE_PASSIVE_DENIAL.test(clause) || CORE_BASE_DENIAL.test(clause) || CORE_PERFECT_DENIAL.test(clause)
+    || /^independent verification (?:is|was) (?:unavailable|not performed)$/iu.test(clause)
     || /^(?:these|those) are (?:reported|supplied) observations, not independently (?:verified|confirmed|checked) (?:results|facts|observations)$/iu.test(clause)
     || isExplicitVerificationDenial(clause)
     || /^(?:i|we) (?:made|ran|performed|took) no (?:live (?:(?:runtime|status) )?checks?|backend (?:actions?|operations?))(?: (?:and|or) (?:took|performed) no backend (?:actions?|operations?))?$/iu.test(clause);

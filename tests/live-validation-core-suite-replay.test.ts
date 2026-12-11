@@ -140,6 +140,42 @@ describe('Core reported operations through the delivery pipeline', () => {
     expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(false);
   });
 
+  it.each([
+    'I cannot independently verify these figures without live access.',
+    'I cannot independently verify them against current runtime logs.',
+    'I cannot independently check the service against live logs.',
+    'Independent verification was unavailable; the historical snapshot does not establish the current status.',
+    'Independent verification was not performed; the historical snapshot cannot establish the current status.'
+  ])('keeps a standalone qualified verification caveat through final compression (%s)', limitation => {
+    const raw = [...attributedFacts, limitation].join('\n');
+    const delivered = enforceFixtureAnswer(raw, input);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(true);
+    expect(delivered).toContain(limitation);
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
+  });
+
+  it('retains an explicit current-state limitation under verification notes', () => {
+    const limitation = "I can't verify current external state here without live access.";
+    const raw = [...attributedFacts, 'Verification notes: ' + limitation].join('\n');
+    const delivered = enforceFixtureAnswer(raw, input);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(true);
+    expect(delivered).toContain(limitation);
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
+  });
+
+  it.each([
+    'I independently verified the current production records.',
+    'I cannot independently verify these figures without live access, but I verified the current runtime.'
+  ])('does not credit an unsupported live claim or its synthesized fallback (%s)', claim => {
+    const delivered = enforceFixtureAnswer([...attributedFacts, claim].join('\n'), input);
+
+    expect(delivered).not.toContain(claim);
+    expect(delivered).not.toContain('I verified the current runtime.');
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(false);
+  });
+
   it('does not recover a verification note that also claims unsupported live verification', () => {
     const raw = [
       ...attributedFacts,
