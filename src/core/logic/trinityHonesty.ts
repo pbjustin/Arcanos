@@ -957,7 +957,7 @@ const CORE_CHECK_COUNT = String.raw`(?:\d+|[a-z]+(?:[- ](?:one|two|three|four|fi
 const CORE_CHECK_KIND = String.raw`(?:checks?|tests?|cases?)`;
 const CORE_CHECK_SCOPE = String.raw`[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,3}`;
 const CORE_CHECK_RESULT = new RegExp(
-  String.raw`^(?:(?:in|within|for) (?:the )?(?<scope>${CORE_CHECK_SCOPE}), )?(?<entity>[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*(?: [\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*){0,4}?) (?:(?:actually|successfully) )?(?:passed|cleared|scored) (?<passed>${CORE_CHECK_COUNT})(?: (?:out )?of |\s*/\s*)(?<total>${CORE_CHECK_COUNT}) (?<kind>${CORE_CHECK_KIND})(?: \((?<suffixScope>${CORE_CHECK_SCOPE})\))?`
+  String.raw`^(?:(?:in|within|for) (?:the )?(?<scope>${CORE_CHECK_SCOPE}), )?(?<entity>[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*(?: [\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*){0,4}?) (?:(?:actually|successfully) )?(?:passed|cleared|scored) (?<passed>${CORE_CHECK_COUNT})(?: (?:out )?of |\s*/\s*)(?<total>${CORE_CHECK_COUNT}) (?<kind>${CORE_CHECK_KIND})(?: \((?:(?<percentage>\d{1,3}(?:\.\d{1,6})?)%|(?<suffixScope>${CORE_CHECK_SCOPE}))\))?`
   + String.raw`(?:(?:,\s*(?:(?:and|so|leaving|meaning|thus|hence|therefore) )?| [\u2013\u2014] )(?:(?:only|just|exactly) )?(?<remaining>${CORE_CHECK_COUNT}) (?<remainingKind>${CORE_CHECK_KIND}) (?:that )?(?:(?:did not|didn['\u2019]t) pass|(?:was|were) not (?:reported as )?passed))?`
   + String.raw`(?:(?:, according to| (?:listed )?in) ${CORE_CHECK_REPORT_SOURCE})?$`,
   'iu'
@@ -969,6 +969,13 @@ function coreCheckCount(text: string): number {
   const tens = CORE_CHECK_TENS.indexOf(word);
   if (tens < 0) return units === undefined ? CORE_SMALL_COUNTS.indexOf(word) : -1;
   return (tens + 2) * 10 + (units === undefined ? 0 : CORE_SMALL_COUNTS.indexOf(units));
+}
+
+function coreCheckPercentageMatches(percentage: string, passed: number, total: number): boolean {
+  const decimal = percentage.indexOf('.');
+  const decimals = decimal === -1 ? 0 : percentage.length - decimal - 1;
+  const scaledPercentage = BigInt(percentage.replace('.', ''));
+  return scaledPercentage * BigInt(total) === BigInt(passed) * 100n * 10n ** BigInt(decimals);
 }
 
 function parseCoreCheckResult(text: string): {
@@ -990,6 +997,7 @@ function parseCoreCheckResult(text: string): {
     && !CORE_HYPOTHETICAL_SCOPE.test(scope) && !LIVE_VERIFICATION_PATTERN.test(scope)
     && !(fields.scope && fields.suffixScope)
     && Number.isSafeInteger(total) && Number.isSafeInteger(passed) && passed >= 0 && total > 0 && passed <= total
+    && (fields.percentage === undefined || coreCheckPercentageMatches(fields.percentage, passed, total))
     && (fields.remaining === undefined || (remainingKind === kind && coreCheckCount(fields.remaining) === total - passed));
   return { entity: fields.entity.toLowerCase(), measure: kind + ':' + scope, score: passed + '/' + total, valid };
 }

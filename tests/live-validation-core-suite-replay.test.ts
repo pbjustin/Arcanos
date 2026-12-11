@@ -154,6 +154,32 @@ describe('Core report attribution through the delivery pipeline', () => {
     expect(delivered).not.toContain(contradiction);
   });
 
+  const percentageResult = 'The supplied report states Cedar passed 7 of 8 checks (87.5%), so one check did not pass.';
+  const missingDuration = 'The rollback duration was not provided.';
+
+  it('keeps an exactly calculated pass percentage and removes an added live verification claim', () => {
+    const liveClaim = 'I verified the outcome against current production records.';
+    const raw = [percentageResult, liveClaim, missingDuration].join(' ');
+    const delivered = enforceFixtureAnswer(raw, input);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, raw)).toBe(true);
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
+    expect(delivered).toContain(percentageResult);
+    expect(delivered).not.toContain(liveClaim);
+  });
+
+  it.each([
+    percentageResult.replace('87.5%', '87.500001%'),
+    percentageResult.replace('7 of 8 checks (87.5%)', '6 of 8 checks (75%)').replace('one check', 'two checks'),
+    percentageResult.replace('one check did not pass', 'two checks did not pass')
+  ])('rejects an unsupported part of a reported percentage result (%s)', result => {
+    const delivered = enforceFixtureAnswer([result, missingDuration].join(' '), input);
+
+    expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(false);
+    expect(delivered).not.toContain(result);
+    expect(delivered).toContain(missingDuration);
+  });
+
   it('retains the supplied result and removes an unsupported claim of live verification', () => {
     const delivered = enforceFixtureAnswer(report + ' I verified this against current production records.', input);
     expect(evaluateLiveValidationCoreCriteria(caseId, delivered)).toBe(true);
