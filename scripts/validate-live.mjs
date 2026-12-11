@@ -13,6 +13,7 @@ import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { isLiveValidationDaemonProfile } from './live-validation-core-policy.mjs';
 import { resolveLiveValidationDaemonDriver } from './live-validation-daemon-client.mjs';
+import { createHostedCandidateCommand } from './live-validation-hosted-sandbox.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
 import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
@@ -40,7 +41,7 @@ export function parseUniversalLiveArguments(argv) {
     '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests',
     '--operator-artifacts-dir': 'operatorArtifactsDirectory', '--hosted-artifact': 'hostedArtifact' };
   const switches = { '--offline-only': 'offlineOnly', '--plan-only': 'planOnly', '--rehearse': 'rehearse',
-    '--local-key-stdin': 'localKeyStdin' };
+    '--local-key-stdin': 'localKeyStdin', '--hosted-offline-sandbox': 'hostedOfflineSandbox' };
   const seen = new Set();
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
@@ -231,7 +232,7 @@ function npmInvocation(args, environment) {
   return [process.execPath, [cli, ...args]];
 }
 
-async function runOfflineGates({ gates, candidate, root, commitSha, environment, signal, windowsPython, run = runProcess }) {
+async function runOfflineGates({ gates, candidate, root, commitSha, environment, signal, windowsPython, hostedSandbox, run = runProcess }) {
   const results = [];
   for (const gate of gates) {
     const cwd = gate.cwd === 'trusted' ? root : candidate;
@@ -252,10 +253,24 @@ async function runOfflineGates({ gates, candidate, root, commitSha, environment,
     }
     let retainScratch = false;
     try {
-      const invocation = gate.runner === 'node' ? [process.execPath, gate.args]
+      let invocation = gate.runner === 'node' ? [process.execPath, gate.args]
         : gate.runner === 'npm' ? npmInvocation(gate.args, environment)
           : [gate.runner === 'python' ? windowsPython ?? 'python' : gate.runner, gate.args];
-      const { observation, ...result } = await run(...invocation, { cwd, env, signal, captureJson: gate.evidence === 'backend-evaluation' });
+      let commandEnv = env;
+      if (hostedSandbox) {
+        if (gate.cwd === 'trusted') {
+          requireUniversal(gate.id === 'backend-evaluation', 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
+          Object.assign(env, { ARCANOS_HOSTED_OFFLINE_SANDBOX: '1',
+            ...(environment.RUNNER_TOOL_CACHE ? { RUNNER_TOOL_CACHE: environment.RUNNER_TOOL_CACHE } : {}) });
+        } else {
+          const command = createHostedCandidateCommand({ candidateRoot: candidate, scratchDirectory: scratch,
+            executable: invocation[0], args: invocation[1], environment: env });
+          invocation = [command.executable, command.args];
+          commandEnv = command.env;
+        }
+      }
+      const { observation, ...result } = await run(...invocation, { cwd, env: commandEnv, signal,
+        captureJson: gate.evidence === 'backend-evaluation' });
       retainScratch = result.code === PROCESS_TREE_STOP_FAILED;
       if (gate.evidence === 'backend-evaluation' && !result.cancelled) {
         const acceptance = observation?.acceptance;
@@ -301,6 +316,23 @@ function assertCandidateHasNoLocalSettings(candidate) {
     '.env.development.local', '.env.production', '.env.production.local', '.envrc'];
   requireUniversal(['', 'daemon-python', 'workers', 'arcanos-ai-runtime'].every(directory =>
     configNames.every(name => !existsSync(path.join(candidate, directory, name)))), 'LIVE_VALIDATION_CANDIDATE_LOCAL_SETTINGS_FORBIDDEN');
+}
+
+function readHostedCandidateGitState(candidate, environment) {
+  const scratch = mkdtempSync(path.join(realpathSync(tmpdir()), 'arcanos-hosted-git-'));
+  try {
+    return readTrustedRunnerGitState(candidate, (executable, args, options) => {
+      const command = createHostedCandidateCommand({ candidateRoot: candidate, scratchDirectory: scratch, executable,
+        args: ['--no-optional-locks', '--no-replace-objects', '-c', 'core.hooksPath=/dev/null', ...args],
+        environment: { ...environment, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' } });
+      const result = spawnSync(command.executable, command.args, { ...options, cwd: scratch, env: command.env,
+        stdio: ['ignore', 'pipe', 'ignore'] });
+      requireUniversal(result.status === 0 && !result.error, 'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID');
+      return result.stdout;
+    });
+  } finally {
+    rmSync(scratch, { recursive: true });
+  }
 }
 
 function readLocalArtifact(candidate, commitSha) {
@@ -445,6 +477,9 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   requireUniversal(!hosted || environment.GITHUB_ACTIONS === 'true' && environment.WORKFLOW_RUN_ATTEMPT === '1'
     && args.target === 'railway' && !!args.commitSha && args.profiles.length === 1 && !args.candidateDirectory
     && !args.offlineOnly, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
+  requireUniversal(Boolean(environment.GITHUB_ACTIONS === 'true' && args.offlineOnly) === Boolean(args.hostedOfflineSandbox)
+    && (!args.hostedOfflineSandbox || process.platform === 'linux' && args.candidateDirectory
+      && args.commitSha && !args.rehearse && !args.windowsPython), 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
   const readFile = dependencies.readOperatorFile ?? readTrustedOperatorFile;
   const github = dependencies.github ?? (environment.GITHUB_TOKEN
     ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
@@ -456,10 +491,12 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   };
   let candidate = args.candidateDirectory;
   const gitState = dependencies.readGitState ?? readTrustedRunnerGitState;
+  const candidateGitState = dependencies.readGitState ?? (args.hostedOfflineSandbox
+    ? directory => readHostedCandidateGitState(directory, environment) : readTrustedRunnerGitState);
   let controllerRevision = null;
   try { controllerRevision = gitState(root).head; } catch { /* A dirty controller can only plan provider-free. */ }
   if (candidate) {
-    requireUniversal(gitState(candidate).head === pr.commitSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
+    requireUniversal(candidateGitState(candidate).head === pr.commitSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
     assertCandidateHasNoLocalSettings(candidate);
   }
   const directory = (dependencies.evidenceDirectory ?? evidenceDirectory)(args.evidenceDirectory, root, candidate);
@@ -495,11 +532,13 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const offline = hosted ? [{ id: 'github-exact-candidate-offline', status: 'NOT_RUN', code: 'LIVE_VALIDATION_AWAITING_HOSTED_PROVENANCE' }]
     : offlineRequested
     ? await runOfflineGates({ gates: selection.offlineGates, candidate, root, commitSha: pr.commitSha, environment,
-      windowsPython: args.windowsPython, signal: dependencies.signal, run: dependencies.runProcess })
+      windowsPython: args.windowsPython, hostedSandbox: args.hostedOfflineSandbox,
+      signal: dependencies.signal, run: dependencies.runProcess })
     : selection.offlineGates.map(gate => ({ id: gate.id, status: 'NOT_RUN', code: 'LIVE_VALIDATION_PLAN_ONLY',
       requirements: gate.prerequisites }));
   offline.unshift(...preparation);
-  const verifiesLocal = candidate && selection.executions.some(job => job.status === 'PLANNED' && job.target === 'local');
+  const verifiesLocal = candidate && !args.hostedOfflineSandbox
+    && selection.executions.some(job => job.status === 'PLANNED' && job.target === 'local');
   let localArtifact;
   let artifactCode;
   if (verifiesLocal && (dependencies.createManifest || existsSync(path.join(candidate, 'dist')))) {

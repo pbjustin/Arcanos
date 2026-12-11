@@ -185,9 +185,14 @@ explicit supported profile, the exact expected SHA, and a
 Set `paid_authorized=true` and obtain the protected environment approval.
 The hosted runner cannot supply native Windows or paid local evidence. Use
 the CLI for aggregate multi-profile or dual-target paid execution. The
-candidate job builds and tests without protected validation credentials;
-the independent protected job uses the default-branch controller and
-opaque candidate artifacts. The protected plan must match the base commit
+candidate job builds and tests without protected validation credentials.
+The trusted checkout fetches dependencies, then the candidate installs from
+that cache with network access disabled. A candidate that needs dependencies
+outside the trusted cache stops at installation. Candidate scripts and tests
+run in a private Linux sandbox with read-only Git metadata and writable
+candidate files and scratch. The trusted checkout computes the verdict and
+attestation outside that sandbox. The independent protected job uses the
+default-branch controller and opaque candidate artifacts. The protected plan must match the base commit
 used by the candidate scan and the passing offline report. The revised
 dispatch contract takes effect only when this workflow is present on the
 default branch.

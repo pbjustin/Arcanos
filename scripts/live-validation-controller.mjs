@@ -233,8 +233,8 @@ export function readTrustedOperatorFile(file, root) {
     return readFileSync(fd, 'utf8');
   } finally { closeSync(fd); }
 }
-export function readTrustedRunnerGitState(root) {
-  const git = args => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.pager=cat', ...args], {
+export function readTrustedRunnerGitState(root, executeGit = execFileSync) {
+  const git = args => executeGit('git', ['-c', 'core.fsmonitor=false', '-c', 'core.pager=cat', ...args], {
     cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 5000, maxBuffer: 128 * 1024 }).trim();
   const head = git(['rev-parse', 'HEAD']);
   const origin = git(['config', '--get', 'remote.origin.url']);

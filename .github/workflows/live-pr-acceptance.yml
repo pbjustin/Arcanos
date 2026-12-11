@@ -54,7 +54,7 @@ jobs:
       github.repository == 'pbjustin/Arcanos'
       && github.event_name == 'workflow_dispatch'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -225,8 +225,26 @@ jobs:
           "${RUNNER_TEMP}/live-validation-scanner/gitleaks" git . --log-opts="${BASE_SHA}..${EXPECTED_SHA}" --redact --no-banner
 
       - name: Install candidate dependencies without live credentials
-        working-directory: candidate
-        run: npm ci
+        working-directory: controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            sudo apt-get update
+            sudo apt-get install --yes bubblewrap
+          fi
+          if ! env -i PATH=/usr/bin:/bin /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --ro-bind / / -- /bin/true; then
+            sudo apt-get update
+            sudo apt-get install --yes apparmor-profiles
+            sudo apparmor_parser --replace /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          fi
+          env -i PATH=/usr/bin:/bin /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --ro-bind / / -- /bin/true
+          dependency_cache="$(mktemp -d "${RUNNER_TEMP}/validation-dependencies.XXXXXXXX")"
+          sandbox=(node scripts/live-validation-hosted-sandbox.mjs)
+          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/controller" --registry-install --npm-cache-dir "${dependency_cache}" -- npm ci
+          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/candidate" --npm-cache-dir "${dependency_cache}" -- npm ci
+          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- node scripts/postinstall.cjs
+          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- node node_modules/@prisma/client/scripts/postinstall.js
 
       - name: Set up Python for provider-free daemon and transport tests
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -239,20 +257,23 @@ jobs:
           "cryptography>=41.0.0" "prompt_toolkit>=3.0.51,<4" "jsonschema>=4.23.0,<5" "referencing>=0.35.1,<1"
 
       - name: Validate candidate build and static contracts
-        working-directory: candidate
+        working-directory: controller
+        shell: bash
         run: |
-          npm run type-check
-          npm run lint
-          RAILWAY_GIT_COMMIT_SHA="${EXPECTED_SHA}" npm run build
-          npm run validate:railway
+          set -euo pipefail
+          sandbox=(node scripts/live-validation-hosted-sandbox.mjs --candidate-dir "${GITHUB_WORKSPACE}/candidate")
+          "${sandbox[@]}" -- npm run type-check
+          "${sandbox[@]}" -- npm run lint
+          RAILWAY_GIT_COMMIT_SHA="${EXPECTED_SHA}" "${sandbox[@]}" -- npm run build
+          "${sandbox[@]}" -- npm run validate:railway
 
       - name: Run offline positive and negative acceptance regressions
-        working-directory: candidate
-        run: node --test scripts/live-pr-preview-verifier.test.mjs
+        working-directory: controller
+        run: node scripts/live-validation-hosted-sandbox.mjs --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- node --test scripts/live-pr-preview-verifier.test.mjs
 
       - name: Validate persistent acceptance controls offline
-        working-directory: candidate
-        run: npm run test:live-validation:offline
+        working-directory: controller
+        run: node scripts/live-validation-hosted-sandbox.mjs --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- npm run test:live-validation:offline
 
       - name: Run selected provider-free domain gates and publish verdict
         working-directory: controller
@@ -260,7 +281,8 @@ jobs:
         run: |
           set -euo pipefail
           args=(--pr "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --target "${ACCEPTANCE_TARGET}"
-            --candidate-dir "${GITHUB_WORKSPACE}/candidate" --offline-only --evidence-dir "${RUNNER_TEMP}/universal-live-validation")
+            --candidate-dir "${GITHUB_WORKSPACE}/candidate" --offline-only --hosted-offline-sandbox
+            --evidence-dir "${RUNNER_TEMP}/universal-live-validation")
           if [[ -n "${ACCEPTANCE_DOMAIN}" ]]; then args+=(--domain "${ACCEPTANCE_DOMAIN}"); fi
           if [[ -n "${ACCEPTANCE_PROFILE}" ]]; then args+=(--profile "${ACCEPTANCE_PROFILE}"); fi
           node scripts/validate-live.mjs "${args[@]}"
@@ -299,24 +321,28 @@ jobs:
           NODE
 
       - name: Scan built output before artifact retention
-        working-directory: candidate
+        working-directory: controller
         shell: bash
         run: |
           set -euo pipefail
-          "${RUNNER_TEMP}/live-validation-scanner/gitleaks" dir dist --redact --no-banner
+          candidate="${GITHUB_WORKSPACE}/candidate"
+          node scripts/live-validation-hosted-artifacts.mjs "${candidate}" dist
+          "${RUNNER_TEMP}/live-validation-scanner/gitleaks" dir "${candidate}/dist" --redact --no-banner
 
       - name: Record candidate source and build hashes
         if: steps.eligibility.outputs.paid_eligible == 'true'
-        working-directory: candidate
+        working-directory: controller
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
+          candidate="${GITHUB_WORKSPACE}/candidate"
+          test "$(git -C "${candidate}" rev-parse HEAD)" = "${EXPECTED_SHA}"
+          build_outputs=(dist packages/protocol/dist packages/cli/dist packages/arcanos-runtime/dist packages/arcanos-openai/dist workers/dist)
+          node scripts/live-validation-hosted-artifacts.mjs "${candidate}" "${build_outputs[@]}"
           candidate_artifact="${RUNNER_TEMP}/live-validation-candidate"
           mkdir -m 700 "${candidate_artifact}"
-          git archive --format=tar "${EXPECTED_SHA}" -- . ':(exclude)release/*.zip' > "${candidate_artifact}/source.tar"
-          tar -cf "${candidate_artifact}/build.tar" dist packages/protocol/dist packages/cli/dist \
-            packages/arcanos-runtime/dist packages/arcanos-openai/dist workers/dist
+          git -C "${candidate}" archive --format=tar "${EXPECTED_SHA}" -- . ':(exclude)release/*.zip' > "${candidate_artifact}/source.tar"
+          tar -C "${candidate}" -cf "${candidate_artifact}/build.tar" "${build_outputs[@]}"
           node --input-type=module <<'NODE'
           import { createHash } from 'node:crypto';
           import { readFileSync, writeFileSync } from 'node:fs';
@@ -324,14 +350,15 @@ jobs:
           import { execFileSync } from 'node:child_process';
           import { validationDirectoryHash } from './scripts/live-validation-bootstrap.mjs';
           const e = process.env;
+          const candidate = path.join(e.GITHUB_WORKSPACE, 'candidate');
           const directory = path.join(e.RUNNER_TEMP, 'live-validation-candidate');
           const sha256 = name => createHash('sha256').update(readFileSync(path.join(directory, name))).digest('hex');
           const attestation = { version: 1, repository: 'pbjustin/Arcanos', sourceCommit: e.EXPECTED_SHA,
             prNumber: Number(e.PR_NUMBER), profile: e.ACCEPTANCE_PROFILE,
             workflowRunId: e.WORKFLOW_RUN_ID, workflowRunAttempt: Number(e.WORKFLOW_RUN_ATTEMPT),
             controllerRevision: e.CONTROLLER_REVISION,
-            treeSha: execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim(),
-            compiledSha256: validationDirectoryHash('dist'),
+            treeSha: execFileSync('git', ['-C', candidate, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim(),
+            compiledSha256: validationDirectoryHash(path.join(candidate, 'dist')),
             files: { 'source.tar': sha256('source.tar'), 'build.tar': sha256('build.tar') } };
           writeFileSync(path.join(directory, 'candidate-attestation.json'), JSON.stringify(attestation) + '\n',
             { mode: 0o600, flag: 'wx' });

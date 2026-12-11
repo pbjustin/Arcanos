@@ -73,7 +73,7 @@ jobs:
 
   build:
     name: Build (Node ${{ matrix.node-version }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [lint-and-typecheck]
 
     strategy:
@@ -91,6 +91,23 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+
+      - name: Verify kernel isolation of hosted validation verdicts
+        env:
+          ARCANOS_HOSTED_ISOLATION_REQUIRED: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            sudo apt-get update
+            sudo apt-get install --yes bubblewrap
+          fi
+          if ! env -i PATH=/usr/bin:/bin /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --ro-bind / / -- /bin/true; then
+            sudo apt-get update
+            sudo apt-get install --yes apparmor-profiles
+            sudo apparmor_parser --replace /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          fi
+          node --test scripts/live-validation-hosted-isolation.test.mjs
 
       - name: 📦 Install dependencies
         run: npm ci

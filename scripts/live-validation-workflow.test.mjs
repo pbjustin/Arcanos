@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import yaml from 'js-yaml';
 import { parseLiveValidationControllerArguments } from './live-validation-controller.mjs';
+import { verifyHostedBuildOutputs } from './live-validation-hosted-artifacts.mjs';
 import { selectUniversalValidation, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 import { parseUniversalLiveArguments } from './validate-live.mjs';
 
@@ -87,7 +88,7 @@ test('manual paid admission uses default-branch trust and one Railway HTTPS vali
   assert.match(live.if, /inputs\.paid_authorized == true/u);
   assert.match(live.if, /inputs\.target == 'railway'/u);
   assert.equal(live.environment, 'live-pr-acceptance');
-  assert.equal(offline['runs-on'], 'ubuntu-latest');
+  assert.equal(offline['runs-on'], 'ubuntu-24.04');
   assert.equal(live['runs-on'], 'ubuntu-latest');
   assert.doesNotMatch(JSON.stringify(live), /self-hosted|MTLS_|APPROVAL_SIGNING|supervisor/);
   assert.deepEqual(offline.permissions, { contents: 'read' });
@@ -195,7 +196,13 @@ test('candidate code stays isolated from control-plane, signing and provider cre
     path: 'candidate', 'fetch-depth': 0, 'persist-credentials': false });
   for (const command of ['npm ci', 'npm run type-check', 'npm run lint', 'npm run build',
     'npm run validate:railway', 'node --test scripts/live-pr-preview-verifier.test.mjs', 'npm run test:live-validation:offline'])
-    assert.ok(offline.steps.some(step => step.run?.includes(command)), `Missing offline check ${command}`);
+    assert.ok(offline.steps.some(step => step['working-directory'] === 'controller'
+      && step.run?.includes(`-- ${command}`) && step.run.includes('node scripts/live-validation-hosted-sandbox.mjs')),
+    `Missing isolated check ${command}`);
+  const install = named(offline, 'Install candidate dependencies without live credentials');
+  assert.match(install.run, /\/controller" --registry-install .* -- npm ci/u);
+  assert.match(install.run, /\/candidate" --npm-cache-dir .* -- npm ci/u);
+  assert.doesNotMatch(install.run, /\/candidate" .*--registry-install/u);
   const trustedCheckouts = live.steps.filter(step => step.uses?.startsWith('actions/checkout@'));
   assert.equal(trustedCheckouts.length, 1);
   assert.deepEqual(trustedCheckouts[0].with, { ref: '${{ github.workflow_sha }}', 'persist-credentials': false });
@@ -244,7 +251,7 @@ test('protected execution eligibility comes from the exact provider-free report 
 
 test('hosted build binds its build identity to the same candidate SHA as Railway', () => {
   const build = named(offline, 'Validate candidate build and static contracts');
-  assert.match(build.run, /^RAILWAY_GIT_COMMIT_SHA="\$\{EXPECTED_SHA\}" npm run build$/mu);
+  assert.match(build.run, /^RAILWAY_GIT_COMMIT_SHA="\$\{EXPECTED_SHA\}" "\$\{sandbox\[@\]\}" -- npm run build$/mu);
 });
 
 test('actions and scanner stay pinned; candidate scans block while historical triage stays independent', () => {
@@ -261,8 +268,10 @@ test('actions and scanner stay pinned; candidate scans block while historical tr
   assert.match(candidateScan.run, /--log-opts="\$\{BASE_SHA\}\.\.\$\{EXPECTED_SHA\}" --redact/);
   assert.equal(candidateScan['continue-on-error'], undefined);
   assert.match(scan.run, /--log-opts='--all' --redact --no-banner/u);
-  assert.ok(offline.steps.indexOf(scan) < offline.steps.findIndex(step => step.run === 'npm ci'));
-  assert.match(named(offline, 'Scan built output before artifact retention').run, /gitleaks" dir dist --redact/u);
+  assert.ok(offline.steps.indexOf(candidateScan) < offline.steps.indexOf(named(offline, 'Install candidate dependencies without live credentials')));
+  const builtScan = named(offline, 'Scan built output before artifact retention');
+  assert.equal(builtScan['working-directory'], 'controller');
+  assert.match(builtScan.run, /live-validation-hosted-artifacts\.mjs .* dist\s+.*gitleaks" dir "\$\{candidate\}\/dist" --redact/u);
 });
 
 test('required CI scans every exact PR commit beyond the first API page and blocks invalid refs or findings', () => {
@@ -559,7 +568,8 @@ test('hosted source archive records the exact commit and omits only release ZIPs
   const directory = mkdtempSync(path.join(tmpdir(), 'live-workflow-source-'));
   const git = args => execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const step = named(offline, 'Record candidate source and build hashes');
-  const command = step.run.split('\n').find(line => line.startsWith('git archive '));
+  assert.equal(step['working-directory'], 'controller');
+  const command = step.run.split('\n').find(line => line.includes(' archive --format=tar '));
   assert.ok(command, 'Expected hosted source archive command');
   try {
     git(['init', '--template=']);
@@ -573,13 +583,31 @@ test('hosted source archive records the exact commit and omits only release ZIPs
     const commit = git(['rev-parse', 'HEAD']);
     writeFileSync(path.join(directory, 'source.ts'), 'uncommitted change');
     const result = spawnSync('bash', ['-c', command], { cwd: directory, encoding: 'utf8',
-      env: { ...baseEnvironment(), EXPECTED_SHA: commit, candidate_artifact: '.' } });
+      env: { ...baseEnvironment(), EXPECTED_SHA: commit, candidate: '.', candidate_artifact: '.' } });
     assert.equal(result.status, 0, result.stderr);
     const archive = path.join(directory, 'source.tar');
     assert.equal(execFileSync('git', ['get-tar-commit-id'], { input: readFileSync(archive), encoding: 'utf8' }).trim(), commit);
     const archived = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split(/\r?\n/);
     assert.deepEqual(archived, ['release/', 'release/README.md', 'source.ts']);
     assert.equal(execFileSync('tar', ['-xOf', archive, 'source.ts'], { encoding: 'utf8' }), 'const original = true;');
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('trusted artifact intake accepts regular build files and rejects redirected directories', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'live-workflow-build-'));
+  try {
+    const candidate = path.join(directory, 'candidate');
+    const unrelated = path.join(directory, 'unrelated');
+    mkdirSync(path.join(candidate, 'dist'), { recursive: true });
+    mkdirSync(path.join(unrelated, 'protocol', 'dist'), { recursive: true });
+    writeFileSync(path.join(candidate, 'dist', 'app.js'), 'fixture');
+    assert.doesNotThrow(() => verifyHostedBuildOutputs(candidate, ['dist']));
+    symlinkSync(unrelated, path.join(candidate, 'packages'), 'junction');
+    assert.throws(() => verifyHostedBuildOutputs(candidate, ['packages/protocol/dist']), /LIVE_VALIDATION_BUILD_OUTPUT_INVALID/u);
+    if (process.platform !== 'win32') {
+      symlinkSync(path.join(unrelated, 'protocol'), path.join(candidate, 'dist', 'redirected'));
+      assert.throws(() => verifyHostedBuildOutputs(candidate, ['dist']), /LIVE_VALIDATION_BUILD_OUTPUT_INVALID/u);
+    }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -684,6 +712,7 @@ test('hosted paid command and cleanup follow protected artifact and authorizatio
   const offlineGate = named(offline, 'Run selected provider-free domain gates and publish verdict');
   assert.equal(offlineGate['working-directory'], 'controller');
   assert.match(offlineGate.run, /--candidate-dir.*--offline-only/u);
+  assert.match(offlineGate.run, /--hosted-offline-sandbox/u);
   assert.match(offlineGate.run, /node scripts\/validate-live\.mjs/u);
   assert.match(offlineGate.run, /--domain /u);
   assert.match(offlineGate.run, /--profile /u);

@@ -409,3 +409,40 @@ test('protected hosted routing consumes controller provenance without executing 
   assert.deepEqual(report.offline, [{ id: 'github-exact-candidate-offline', status: 'PASS', workflowRunId: '42', offlineJobId: 17 }]);
   assert.equal(report.executions[0].receipt.cleanup.bindings, 'RESTORED');
 });
+
+test('GitHub Actions offline validation requires the explicit hosted sandbox', async t => {
+  const f = fixture(t);
+  const sandbox = ['--offline-only', '--commit-sha', head, '--hosted-offline-sandbox'];
+  await assert.rejects(f.run(sandbox), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
+  f.dependencies.environment.GITHUB_ACTIONS = 'true';
+  await assert.rejects(f.run(sandbox.slice(0, -1)), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
+  await assert.rejects(f.run([...sandbox, '--rehearse']), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
+  if (process.platform !== 'linux') return;
+
+  const git = path.join(f.directory, 'candidate', '.git');
+  mkdirSync(git);
+  let manifestReads = 0;
+  f.dependencies.createManifest = () => { manifestReads++; };
+  const originalRun = f.dependencies.runProcess;
+  const seen = [];
+  f.dependencies.runProcess = (executable, argv, options) => {
+    if (options.captureJson) {
+      assert.equal(executable, process.execPath);
+      assert.equal(argv[0], 'scripts/evaluation/run.mjs');
+      assert.equal(options.env.ARCANOS_HOSTED_OFFLINE_SANDBOX, '1');
+      seen.push('evaluator');
+    } else {
+      assert.equal(executable, '/usr/bin/bwrap');
+      assert.ok(argv.includes('--unshare-net'));
+      assert.ok(argv.includes(git));
+      assert.equal(options.env.ARCANOS_HOSTED_OFFLINE_SANDBOX, undefined);
+      seen.push('candidate');
+    }
+    return originalRun(executable, argv, options);
+  };
+  const { report } = await f.run(sandbox);
+  assert.equal(report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
+  assert.equal(manifestReads, 0);
+  assert.ok(seen.includes('evaluator'));
+  assert.ok(seen.includes('candidate'));
+});
