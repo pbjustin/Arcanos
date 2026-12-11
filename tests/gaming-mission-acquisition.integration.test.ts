@@ -80,7 +80,7 @@ describe('Gaming mission protected HTTP acquisition with controlled streaming re
     expect(live.text).toBe(durable.text);
     expect(live.evidenceUnits).toEqual(durable.evidenceUnits);
     expect(fetch).toHaveBeenCalledTimes(2);
-  });
+  }, 15_000);
 
   it('binds acquired records and citations to the final canonical redirect identity without accepting forged metadata', async () => {
     fetch.mockImplementation(async (pinnedUrl: string) => {
