@@ -612,10 +612,9 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       if (args.localKeyStdin) credential = await (dependencies.readCredential ?? readLiveValidationCredential)({
         signal: dependencies.signal, maximumBytes: 512, allowTrailingNewline: true,
       });
-      await assertCurrentHead();
-      (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256);
-      for (const { index, run } of jobs) {
+      for (const [dispatchIndex, { index, run }] of jobs.entries()) {
         await assertCurrentHead();
+        if (dispatchIndex === 0) (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256);
         const receipt = await Promise.resolve().then(run).catch(error => ({ status: 'BLOCKED', code: errorCode(error) }));
         results[index] = { ...results[index], status: receipt.status, code: receipt.code, receipt };
         if (hosted && receipt.hostedOfflineGate?.status === 'PASS') offline[0] = {

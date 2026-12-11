@@ -175,6 +175,41 @@ test('authorized dual-target rehearsal uses one aggregate claim and separates of
   assert.equal(f.seen.filter(value => value === 'railway').length, 1);
 });
 
+test('checks the first dispatch head before claiming and has no redundant lookup before invoking the runner', async t => {
+  const f = fixture(t);
+  const authorization = await f.authorize();
+  const { github, claimPaidPlan, readCredential, runLocal } = f.dependencies;
+  const get = github.get;
+  const unavailable = Object.assign(new Error('fixture GitHub outage'), { code: 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE' });
+  let headLookupAvailable = true;
+  github.get = route => {
+    if (!headLookupAvailable) throw unavailable;
+    return get(route);
+  };
+  f.dependencies.readCredential = () => {
+    headLookupAvailable = false;
+    return readCredential();
+  };
+  const blocked = await f.run(authorization);
+  assert.equal(blocked.report.code, unavailable.code);
+  assert.deepEqual(f.seen, ['railway-preflight', 'credential']);
+
+  headLookupAvailable = true;
+  f.dependencies.readCredential = readCredential;
+  f.dependencies.claimPaidPlan = digest => {
+    claimPaidPlan(digest);
+    headLookupAvailable = false;
+  };
+  f.dependencies.runLocal = options => {
+    headLookupAvailable = true;
+    return runLocal(options);
+  };
+  const { report } = await f.run(authorization);
+  assert.equal(report.code, 'LIVE_VALIDATION_EXECUTION_COMPLETE');
+  assert.deepEqual(report.executions.map(job => job.status), ['PASS', 'PASS']);
+  assert.deepEqual(f.seen.slice(2), ['railway-preflight', 'credential', 'claim', 'local', 'railway']);
+});
+
 test('preflights the local daemon interpreter before claiming or dispatching a mixed plan', async t => {
   const f = fixture(t, ['scripts/live-validation-universal-policy.mjs'], 'local');
   f.dependencies.platform = 'win32';
