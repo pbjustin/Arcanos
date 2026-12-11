@@ -37,6 +37,8 @@ removed after the rehearsal. For a separately prepared candidate, check out
 with `core.autocrlf=false`, install with `npm ci`, and build from the clean
 checkout with `RAILWAY_GIT_COMMIT_SHA` set to its exact HEAD. The planner
 verifies the build receipt and hashes the local compiled and workspace outputs.
+Rehearsal requires a planned local job. Use `--offline-only` by itself for
+Railway-only or documentation-only checks.
 
 ### Single-fixture Core honesty diagnostic
 
@@ -70,6 +72,9 @@ For native Windows coverage, pass the absolute interpreter path from a
 disposable daemon test environment. Install the candidate's documented daemon
 development dependencies into that environment. The native driver, loopback
 relay and synthetic restart checks use disposable Windows storage.
+Under WSL, when `daemon-windows` evidence is on the Linux filesystem, the
+driver uses an owned scratch directory on the native Windows temporary
+drive. Its receipt remains in the requested evidence directory.
 
 ```powershell
 $ValidationPython = 'C:\validation\venv\Scripts\python.exe'
@@ -182,13 +187,22 @@ The hosted runner cannot supply native Windows or paid local evidence. Use
 the CLI for aggregate multi-profile or dual-target paid execution. The
 candidate job builds and tests without protected validation credentials;
 the independent protected job uses the default-branch controller and
-opaque candidate artifacts. The revised dispatch contract takes effect only
-when this workflow is present on the default branch.
+opaque candidate artifacts. The protected plan must match the base commit
+used by the candidate scan and the passing offline report. The revised
+dispatch contract takes effect only when this workflow is present on the
+default branch.
 
 If hosted cleanup remains blocked after its final scoped retry, the operator
-must recover from the independently safeguarded baseline bindings. The
-hosted evidence artifact contains the sanitized cleanup status and excludes
-the private recovery journal.
+must recover from the independently safeguarded baseline bindings. Read
+`ownedDeployment` in the hosted artifact's `cleanup-summary.json` for the
+acknowledged deployment ID, run ID, source commit and target hash. Match that
+record against the exact validation project, environment and service's
+Railway inventory. Confirm that the identified deployment is terminal and
+the service is idle before restoring the two baseline bindings under separate
+operational authorization. If the record is absent and deployment outcome is
+uncertain, investigate the scoped Railway history and keep restoration blocked
+until the outcome is established. The hosted artifact excludes the private
+recovery journal and test bearer.
 
 ## Profile and target coverage
 
@@ -220,6 +234,13 @@ value. Durable-worker, installed-plugin, MCP delivery and production
 integration require their own acceptance evidence. If the head changes, use
 the prior output as historical evidence and run the gates again against
 the current head.
+
+On `LIVE_VALIDATION_REPORT_WRITE_FAILED`, the CLI exits with an error and
+prints both report paths and the failed destinations to stderr. Use the
+JSON receipt if it was written successfully. If its write failed, save the
+`recoveryReport` object from stdout as the canonical JSON receipt. A failed
+destination may contain partial output. The one-shot claim still applies
+after a report write failure.
 
 Core regression receipts report criterion booleans for the raw authority
 answer, translation, honesty filtering, final enforcement, and the evaluated

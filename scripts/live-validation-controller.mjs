@@ -1083,6 +1083,7 @@ async function bindValidationRun(railway, target, testToken, journal) {
   requireController(canonicalHash(await railway.readBindings(target)) === canonicalHash(baseline), 'LIVE_VALIDATION_BINDING_DRIFT');
   journal({ baseline, applied, phase: 'apply-in-flight' }, { exclusive: true });
   await writeValidationBindings(railway, target, applied);
+  journal({ baseline, applied, phase: 'apply-acknowledged' });
   requireController(canonicalHash(await railway.readBindings(target)) === canonicalHash(applied), 'LIVE_VALIDATION_BINDING_READBACK_FAILED');
   journal({ baseline, applied, phase: 'applied' });
   await assertIdleValidationService(railway, target);
@@ -1101,11 +1102,14 @@ async function restoreValidationRun({ cleanup, railway, target, state, root, fil
     const transaction = openBindingTransaction(read(file, root), token, state);
     const { baseline, applied, phase } = transaction;
     // A previous baseline read cannot rule out a delayed write. Older journals lack write acknowledgement.
-    requireController(phase === 'applied' || phase === 'restore-acknowledged', 'LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN');
+    requireController(['apply-acknowledged', 'applied', 'restore-acknowledged'].includes(phase),
+      'LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN');
     await assertIdleValidationService(railway, target);
     const expectedHash = canonicalHash(baseline);
     const observedHash = canonicalHash(await railway.readBindings(target));
-    if (phase === 'applied' && observedHash !== expectedHash) {
+    requireController(phase !== 'apply-acknowledged' || observedHash !== expectedHash,
+      'LIVE_VALIDATION_BINDING_READBACK_FAILED');
+    if (phase !== 'restore-acknowledged' && observedHash !== expectedHash) {
       requireController(observedHash === canonicalHash(applied), 'LIVE_VALIDATION_BINDING_DRIFT');
       const recordPhase = phase => saveBindingTransaction(file, token, state, { ...transaction, phase });
       recordPhase('restore-in-flight');
@@ -1204,6 +1208,8 @@ export async function cleanupLiveValidationRun({ target, args, state, railway, r
   state.cleanupComplete = stopped && runClosed && failures.length === 0; writeState(state);
   return { version: SUMMARY_VERSION, status: state.cleanupComplete ? 'PASS' : 'FAIL',
     code: state.cleanupComplete ? 'LIVE_VALIDATION_CLEANUP_PASS' : 'LIVE_VALIDATION_CLEANUP_BLOCKED',
+    ...(state.runtimeCreated ? { ownedDeployment: { id: state.runtimeDeploymentId, runId: state.runId,
+      sourceCommit: state.commitSha, targetHash: state.targetHash } } : {}),
     runtimeDeploymentStopped: stopped, runClosed, definitionsRetained: failures.length === 0, failures };
 }
 
@@ -1268,12 +1274,12 @@ export async function runLiveValidationController(argv, dependencies = {}) {
     artifactAuthority: args.operatorBootstrap ? 'operator_bootstrap' : 'github_actions',
     ...(captureCoreFailures ? { captureCoreFailures } : {}),
     ...(core ? { coreBudget, executionPath: 'core-trinity-stateless', durableJobStatus: 'not_run' } : {}) };
-  if (!args.execute) return { version: SUMMARY_VERSION, status: 'PASS', code: 'LIVE_VALIDATION_OFFLINE_PREFLIGHT_PASS',
-    paidProviderEnabled: false, infrastructureMutation: false, ...localGate };
   if (daemon) requireController(git.head === args.commitSha, 'LIVE_VALIDATION_DAEMON_CHECKOUT_MISMATCH');
   const daemonDriver = daemon
     ? (dependencies.resolveDaemonDriver ?? resolveLiveValidationDaemonDriver)({ root, python: args.windowsPython })
     : undefined;
+  if (!args.execute) return { version: SUMMARY_VERSION, status: 'PASS', code: 'LIVE_VALIDATION_OFFLINE_PREFLIGHT_PASS',
+    paidProviderEnabled: false, infrastructureMutation: false, ...localGate };
   if (!args.operatorBootstrap) requireController(environment.WORKFLOW_RUN_ATTEMPT === '1', 'LIVE_VALIDATION_RERUN_FORBIDDEN');
   const githubGate = await assertLiveValidationGitHubGate({ github: createGitHub(), args, artifact, environment, git });
   requireController(!existsSync(stateFile), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');

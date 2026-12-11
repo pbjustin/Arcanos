@@ -179,7 +179,8 @@ test('authoritative dispatch selection resolves PR-only and SHA-only requests an
         input: `globalThis.fetch = async url => ({ok:true, json:async() => String(url).includes('/commits/') ? ${JSON.stringify(input.ambiguous ? [pr, pr] : [pr])} : ${JSON.stringify(pr)}});\n` + extractNode(selection),
         env: { ...baseEnvironment(), ...input, GITHUB_TOKEN: 'test-only-fixture', GITHUB_ENV: path.join(directory, 'env-' + index), GITHUB_OUTPUT: path.join(directory, 'out-' + index) } });
       assert.equal(result.status, index < 2 ? 0 : 1, result.stderr);
-      if (index < 2) assert.match(readFileSync(path.join(directory, 'out-' + index), 'utf8'), new RegExp('commit_sha=' + SHA));
+      if (index < 2) assert.deepEqual(readEnvironment(path.join(directory, 'out-' + index)),
+        { commit_sha: SHA, pr_number: '42', base_sha: CONTROLLER_SHA });
       else assert.equal(result.stderr.trim(), 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
@@ -203,6 +204,8 @@ test('candidate code stays isolated from control-plane, signing and provider cre
   assert.doesNotMatch(JSON.stringify(live), /secrets\.(?:OPENAI_API_KEY|ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY|RAILWAY_PRODUCTION)/u);
   assert.equal(candidateProfile.if, 'inputs.paid_authorized');
   assert.equal(offline.outputs.paid_eligible, '${{ steps.eligibility.outputs.paid_eligible }}');
+  assert.equal(offline.outputs.verified_base_sha, '${{ steps.eligibility.outputs.verified_base_sha }}');
+  assert.deepEqual(eligibility.env, { BASE_SHA: '${{ steps.selection.outputs.base_sha }}' });
   for (const name of ['Record candidate source and build hashes', 'Retain exact candidate evidence'])
     assert.equal(named(offline, name).if, "steps.eligibility.outputs.paid_eligible == 'true'");
 });
@@ -212,7 +215,7 @@ test('protected execution eligibility comes from the exact provider-free report 
   try {
     mkdirSync(path.join(directory, 'universal-live-validation'));
     const report = path.join(directory, 'universal-live-validation', 'universal-live-validation.json');
-    const verdict = { version: 'arcanos-universal-live-validation/v1', prNumber: 42, commitSha: SHA,
+    const verdict = { version: 'arcanos-universal-live-validation/v1', prNumber: 42, commitSha: SHA, baseSha: CONTROLLER_SHA,
       currentHead: 'CURRENT', target: 'railway', documentationOnly: false, executions: [
         { target: 'railway', profile: 'gaming-guide', status: 'NOT_RUN', code: 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' },
       ] };
@@ -221,17 +224,19 @@ test('protected execution eligibility comes from the exact provider-free report 
       [1, 'false', { documentationOnly: true }],
       [2, 'false', { executions: [] }],
       [3, null, { commitSha: CONTROLLER_SHA }],
+      [4, null, { baseSha: 'c'.repeat(40) }],
+      [5, null, { baseSha: undefined }],
     ]) {
       writeFileSync(report, JSON.stringify({ ...verdict, ...overrides }));
       const output = path.join(directory, 'outputs-' + index);
-      const result = runInline(eligibility, { RUNNER_TEMP: directory, GITHUB_OUTPUT: output });
+      const result = runInline(eligibility, { RUNNER_TEMP: directory, GITHUB_OUTPUT: output, BASE_SHA: CONTROLLER_SHA });
       if (expected === null) {
         assert.equal(result.status, 1);
         assert.match(result.stderr, /LIVE_VALIDATION_OFFLINE_REPORT_MISMATCH/u);
         assert.equal(existsSync(output), false);
       } else {
         assert.equal(result.status, 0, result.stderr);
-        assert.equal(readEnvironment(output).paid_eligible, expected);
+        assert.deepEqual(readEnvironment(output), { paid_eligible: expected, verified_base_sha: CONTROLLER_SHA });
       }
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
@@ -435,7 +440,7 @@ test('validated tightened target limits reach protected artifact preflight and s
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('hosted plan and execution route through the unified interface and reject a changed spend envelope', () => {
+test('hosted plan and execution route through the unified interface and reject a changed base or spend envelope', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'live-workflow-universal-plan-'));
   const bin = path.join(directory, 'bin');
   const planner = named(live, 'Prepare protected universal validation plan');
@@ -444,7 +449,7 @@ test('hosted plan and execution route through the unified interface and reject a
   const output = path.join(directory, 'output');
   const planSha256 = '9'.repeat(64);
   const envelope = { maxSpendMicroUsd: 1_000_000, maxRequests: 31, maxWorkflows: 2, durationMs: 300_000 };
-  const planResult = { code: 'LIVE_VALIDATION_PLAN_READY', commitSha: SHA, planSha256, envelope };
+  const planResult = { code: 'LIVE_VALIDATION_PLAN_READY', commitSha: SHA, baseSha: CONTROLLER_SHA, planSha256, envelope };
   const guard = path.join(directory, 'offline-guard.jsonl');
   const fakeCommand = path.join(directory, 'capture-command.mjs');
   const env = { ...baseEnvironment(), PATH: bin + path.delimiter + process.env.PATH, RUNNER_TEMP: directory,
@@ -453,7 +458,7 @@ test('hosted plan and execution route through the unified interface and reject a
     LIVE_VALIDATION_MAX_SPEND_MICRO_USD: String(envelope.maxSpendMicroUsd),
     LIVE_VALIDATION_MAX_PROVIDER_REQUESTS: String(envelope.maxRequests),
     LIVE_VALIDATION_MAX_WORKFLOWS: String(envelope.maxWorkflows), LIVE_VALIDATION_DURATION_MS: String(envelope.durationMs),
-    AUTHORIZED_SPEND_MICRO_USD: String(envelope.maxSpendMicroUsd), PAID_AUTHORIZED: 'true',
+    AUTHORIZED_SPEND_MICRO_USD: String(envelope.maxSpendMicroUsd), PAID_AUTHORIZED: 'true', VERIFIED_BASE_SHA: CONTROLLER_SHA,
     WORKFLOW_TEST_REAL_NODE: process.execPath, WORKFLOW_TEST_FAKE_COMMAND: fakeCommand, TARGET_FILE: path.join(directory, 'target.json'),
     ARTIFACT_FILE: path.join(directory, 'artifact.json'), ARGS_FILE: argsFile, GITHUB_OUTPUT: output };
   const run = (step, changes = {}) => spawnSync('bash', ['-c', step.run], { encoding: 'utf8', timeout: 5_000,
@@ -495,6 +500,7 @@ test('hosted plan and execution route through the unified interface and reject a
     assert.equal(paid.commitSha, SHA);
 
     for (const response of [{ ...planResult, commitSha: 'f'.repeat(40) },
+      { ...planResult, baseSha: 'c'.repeat(40) }, { ...planResult, baseSha: undefined },
       { ...planResult, planSha256: 'untrusted\\nmarker' },
       { ...planResult, envelope: { ...envelope, maxRequests: envelope.maxRequests + 1 } }]) {
       rmSync(output);
@@ -661,6 +667,7 @@ test('hosted paid command and cleanup follow protected artifact and authorizatio
   }
   assert.equal(execute.env.RAILWAY_LIVE_VALIDATION_TOKEN, '${{ secrets.RAILWAY_LIVE_VALIDATION_TOKEN }}');
   assert.equal(execute.env.AUTHORIZED_PLAN, '${{ steps.plan.outputs.plan_sha }}');
+  assert.equal(planner.env.VERIFIED_BASE_SHA, '${{ needs.candidate-offline.outputs.verified_base_sha }}');
   assert.match(preflight.run, /--artifact-attestation-file "\$\{ARTIFACT_FILE\}"/u);
   for (const step of [planner, execute]) {
     assert.equal(step.env.LIVE_VALIDATION_ARTIFACT_DIRECTORY, '${{ runner.temp }}/live-validation-candidate');
