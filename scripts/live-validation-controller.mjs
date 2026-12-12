@@ -21,7 +21,7 @@ import { assertLiveValidationCoreBudget, liveValidationCoreCaseBounds, liveValid
   LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES, LIVE_VALIDATION_METADATA_RESERVED_CODES } from './live-validation-provider.mjs';
 import { execFileSync } from 'node:child_process';
-import { exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
+import { exerciseLiveValidationDaemon, liveValidationDaemonFailureCode, resolveLiveValidationDaemonDriver,
   runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
 
 export const liveValidationTargetSha256 = target => canonicalHash(validateLiveValidationTarget(target));
@@ -1423,9 +1423,11 @@ export async function runLiveValidationController(argv, dependencies = {}) {
   } catch (error) {
     let usageReadback = 'unavailable';
     if (plan && state.runStarted) try { actualUsage = sanitizeLiveValidationUsage(await serviceJson(runtime, '/usage', { headers: authHeaders(plan, runtimeIdentity) }), { plan, target }); usageReadback = 'PASS'; } catch { /* Preserve original failure. */ }
+    const driverFailureCode = daemon ? liveValidationDaemonFailureCode(error) : undefined;
     summary = { version: SUMMARY_VERSION, status: cases.length > 0 ? 'FAILED' : 'BLOCKED', code: safeCode(error), ...localGate,
       runId: state.runId, prNumber: args.prNumber, elapsedMs: Math.max(0, now() - started), observedCases: cases,
       ...(runtimeIdentity ? { runtimeIdentity } : {}), ...(actualUsage ? { actualUsage } : {}),
+      ...(driverFailureCode ? { driverFailureCode } : {}),
       ...(error instanceof LiveValidationControllerError && error.admissionFailure ? { admissionFailure: error.admissionFailure } : {}),
       usageReadback };
   } finally {

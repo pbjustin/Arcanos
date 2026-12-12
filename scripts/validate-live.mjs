@@ -461,6 +461,8 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
         ...(Number.isFinite(receipt?.elapsedMs) ? [`  - Elapsed ${receipt.elapsedMs} ms.`] : []),
         ...(usage ? [`  - Usage ${usage.requests ?? 'unavailable'} requests, ${usage.observedSpendMicroUsd ?? 'unavailable'} microUSD estimated.`] : []),
         ...metadataFailures.map(({ code }) => `  - Model metadata lookup failed (${code}).`),
+        ...(receipt?.driverFailureCode ? [`  - Native daemon driver failed (${receipt.driverFailureCode}).`] : []),
+        ...(receipt?.daemonCaseRevisionFailureCode ? [`  - Daemon case revision check failed (${receipt.daemonCaseRevisionFailureCode}).`] : []),
         ...cases.map(item => {
           const outcome = item.observation?.outcome;
           const criteria = item.observation?.criteriaChecks;

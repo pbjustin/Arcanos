@@ -440,6 +440,43 @@ test('failed local Core Markdown reports the sanitized HTTP 401 metadata code', 
   assert.ok(readFileSync(markdownFile, 'utf8').includes('Model metadata lookup failed (' + metadataFailure.code + ').'));
 });
 
+test('daemon reports retain both failure codes when the independent final revision check fails', {
+  skip: process.platform !== 'win32'
+}, async t => {
+  const f = fixture(t, ['scripts/live-validation-daemon-client.mjs'], 'local');
+  f.dependencies.platform = 'win32';
+  const interpreter = path.join(f.directory, 'python.exe');
+  writeFileSync(interpreter, '');
+  const selection = ['--profile', 'daemon-windows,daemon-windows-resilience', '--windows-python', interpreter];
+  const { report: plan } = await f.run([...selection, '--plan-only']);
+  const revisionFailure = 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE';
+  let finalCheck = false;
+  const github = f.dependencies.github;
+  f.dependencies.github = {
+    get(route, options) {
+      if (finalCheck) throw Object.assign(new Error('private lookup failure detail'), { code: revisionFailure });
+      return github.get(route, options);
+    }
+  };
+  f.dependencies.runLocal = async job => {
+    assert.equal(job.profile, 'daemon-windows');
+    await job.assertCurrentHead();
+    finalCheck = true;
+    return { status: 'BLOCKED', code: 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED', driverFailureCode: 'DIRECT_DELIVERY_FAILED',
+      daemonCaseRevisionFailureCode: revisionFailure };
+  };
+  const { report, markdownFile } = await f.run([...selection, '--authorize-plan', plan.planSha256,
+    '--max-spend-micro-usd', '4000000', '--max-provider-requests', '7', '--local-key-stdin']);
+  assert.equal(report.currentHead, 'UNVERIFIED');
+  assert.equal(report.code, revisionFailure);
+  assert.equal(report.mergeRecommendation, 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE');
+  assert.deepEqual(report.executions.slice(0, 2).map(job => job.status), ['BLOCKED', 'NOT_RUN']);
+  const markdown = readFileSync(markdownFile, 'utf8');
+  assert.match(markdown, /Native daemon driver failed \(DIRECT_DELIVERY_FAILED\)/u);
+  assert.ok(markdown.includes('Daemon case revision check failed (' + revisionFailure + ')'));
+  assert.ok(!markdown.includes('private lookup failure detail'));
+});
+
 test('a prior plan report reserves its destination against paid dispatch and claim', async t => {
   const f = fixture(t);
   const previous = await f.run(['--plan-only']);

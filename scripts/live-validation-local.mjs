@@ -20,8 +20,8 @@ import {
   projectLiveValidationCoreObservation
 } from './live-validation-core-policy.mjs';
 import {
-  exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot,
-  runNativeLiveValidationDaemon
+  exerciseLiveValidationDaemon, isLiveValidationDaemonFailureCode, liveValidationDaemonFailureCode,
+  resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
@@ -35,6 +35,8 @@ const SHA = /^[a-f0-9]{40}$/u;
 const HASH = /^[a-f0-9]{64}$/u;
 const KEY = /^sk-[A-Za-z0-9_-]{29,4093}$/u;
 const TEST_ORIGIN = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u;
+const DAEMON_CASE_REVISION_FAILURES = ['LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE',
+  'LIVE_VALIDATION_PR_HEAD_GATE_FAILED', 'LIVE_VALIDATION_PR_BASE_MOVED'];
 const CONTROL_TIMEOUT_MS = 15_000;
 const CHILD_SHUTDOWN_TIMEOUT_MS = 20_000;
 const SCRATCH_PREFIX = 'arcanos-local-validation-';
@@ -403,6 +405,9 @@ export async function runLocalLiveValidation({
       if (receipt.usage) result[paidAuthorized ? 'actualUsage' : 'syntheticUsage'] = receipt.usage;
       result.daemonEvidence = receipt;
       if (receipt.client) result.nativeClientStatus = receipt.client.passed === true ? 'PASS' : 'FAIL';
+      if (result.nativeClientStatus === 'FAIL' && isLiveValidationDaemonFailureCode(receipt.client.failureCode)) {
+        result.driverFailureCode = receipt.client.failureCode;
+      }
       requireValidation(!reply.stopped && !signal?.aborted, 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED');
     } else {
       origin = reply.origin;
@@ -428,7 +433,15 @@ export async function runLocalLiveValidation({
         requireValidation(previous.status === 'active' && previous.requests === 0 && previous.workflows === 0,
           'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED');
         const executeCase = async (entry, requestSignal = signal) => {
-          await assertCurrentHead(requestSignal);
+          try {
+            await assertCurrentHead(requestSignal);
+          } catch (error) {
+            // The relay deliberately hides upstream exceptions from the native CLI.
+            if (daemon && !requestSignal?.aborted && DAEMON_CASE_REVISION_FAILURES.includes(error?.code)) {
+              result.daemonCaseRevisionFailureCode = error.code;
+            }
+            throw error;
+          }
           requestSignal?.throwIfAborted();
           const caseStarted = performance.now();
           const observed = { caseId: entry.id, status: 'FAILED' };
@@ -501,6 +514,8 @@ export async function runLocalLiveValidation({
   } catch (error) {
     result.status = result.cases.length ? 'FAILED' : 'BLOCKED';
     result.code = signal?.aborted ? 'LIVE_VALIDATION_LOCAL_CANCELLED' : code(error);
+    const driverFailureCode = daemon && !signal?.aborted ? liveValidationDaemonFailureCode(error) : undefined;
+    if (driverFailureCode) Object.assign(result, { driverFailureCode, nativeClientStatus: 'FAIL' });
     if (runAttempted) {
       try { result.actualUsage = sanitizeLiveValidationUsage(await request('/usage', { signal: null }), { plan, target }); }
       catch { result.usageReadback = 'unavailable'; }

@@ -10,6 +10,45 @@ const OUTPUT_LIMIT = 4_096;
 const DRIVER_TIMEOUT_MS = 540_000;
 const DRIVER_ERROR = 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED';
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:\\/u;
+const CLIENT_FLAGS = ['passed', 'directDisplayed', 'asyncDisplayed', 'protectedPendingObserved', 'pendingCleared', 'gracefulExit'];
+const CLIENT_COUNTS = ['directTurns', 'recoveredTurns', 'unexpectedEgress'];
+const RESTART_FLAGS = ['restartObserved', 'terminalFailureDisplayed', 'fixtureProcessesStopped', 'finalMarkerVerified', 'fullAnswerDisplayed'];
+const RESTART_COUNTS = ['answerBytes', 'sectionCount', 'retrievedTokens', 'retrievedCostMicroUsd', 'durableTokens', 'durableCostMicroUsd'];
+const RESTART_FINGERPRINTS = ['retrievedJobFingerprint', 'retrievedAnswerFingerprint', 'answerFingerprint',
+  'deliveryFingerprint', 'terminalRenderFingerprint'];
+const DRIVER_FAILURE_CODES = new Set([
+  'DRIVER_FAILED', 'NATIVE_WINDOWS_REQUIRED', 'DRIVER_INPUT_INVALID', 'SCRATCH_PROFILE_FAILED', 'SCRATCH_CLEANUP_FAILED',
+  'CONSOLE_STARTUP_FAILED', 'DIRECT_DELIVERY_FAILED', 'ASYNC_DELIVERY_FAILED', 'PENDING_STATE_NOT_CLEARED',
+  'CONSOLE_EXIT_FAILED', 'NETWORK_OBSERVATION_UNAVAILABLE', 'NONFIXTURE_EGRESS_OBSERVED', 'HISTORY_OBSERVATION_UNAVAILABLE',
+  'RESTART_ORIGINAL_ADMISSION_FAILED', 'RESTART_ORIGINAL_PROCESS_STILL_RUNNING', 'RESTART_PENDING_STATE_MISSING',
+  'RESTART_DELIVERY_FAILED', 'RESTART_FAILED_JOB_PERSISTED_ANSWER', 'RESTART_FIXTURE_PROCESS_STILL_RUNNING',
+  'RESTART_RETRIEVAL_OBSERVATION_FAILED', 'RESTART_FULL_TERMINAL_TEXT_MISSING'
+]);
+
+class NativeDaemonDriverError extends Error {
+  constructor(driverFailureCode) {
+    super(DRIVER_ERROR);
+    this.code = DRIVER_ERROR;
+    this.driverFailureCode = driverFailureCode;
+  }
+}
+
+export const isLiveValidationDaemonFailureCode = code => DRIVER_FAILURE_CODES.has(code);
+
+export function liveValidationDaemonFailureCode(error) {
+  return error instanceof NativeDaemonDriverError && isLiveValidationDaemonFailureCode(error.driverFailureCode)
+    ? error.driverFailureCode : undefined;
+}
+
+function isDriverFailureReceipt(receipt, restart) {
+  if (receipt?.passed !== false || !isLiveValidationDaemonFailureCode(receipt.failureCode)) return false;
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  return CLIENT_FLAGS.every(key => typeof receipt[key] === 'boolean') && CLIENT_COUNTS.every(key => count(receipt[key]))
+    && Object.entries(receipt).every(([key, value]) => key === 'failureCode' || CLIENT_FLAGS.includes(key)
+      || CLIENT_COUNTS.includes(key) || restart && (RESTART_FLAGS.includes(key) && typeof value === 'boolean'
+        || RESTART_COUNTS.includes(key) && count(value)
+        || RESTART_FINGERPRINTS.includes(key) && typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value)));
+}
 
 function wslPath(direction, location, env) {
   return execFileSync('/usr/bin/wslpath', [direction, location], {
@@ -77,7 +116,7 @@ export function runNativeLiveValidationDaemon(driver, input, { signal, includeFa
       env: safeDriverEnv(tempDirectory), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], signal: abort });
     let output = Buffer.alloc(0);
     let tooLarge = false;
-    const fail = () => reject(Object.assign(new Error(DRIVER_ERROR), { code: DRIVER_ERROR }));
+    const fail = driverFailureCode => reject(new NativeDaemonDriverError(driverFailureCode));
     let childError = false;
     // The abort signal can report an error before Windows has closed the
     // child and its pipes. Let the close event finish that cleanup first.
@@ -92,10 +131,13 @@ export function runNativeLiveValidationDaemon(driver, input, { signal, includeFa
       output = Buffer.concat([output, chunk]);
     });
     child.on('close', code => {
-      if (childError || tooLarge || code !== 0 && !includeFailureReceipt) return fail();
+      if (abort.aborted || childError || tooLarge || code !== 0 && code !== 1) return fail();
       try {
         const receipt = JSON.parse(output.toString('utf8'));
-        if (code !== 0 && (code !== 1 || receipt?.passed !== false)) return fail();
+        if (code === 1) {
+          if (!isDriverFailureReceipt(receipt, input?.prompts?.length === 1)) return fail();
+          if (!includeFailureReceipt) return fail(receipt.failureCode);
+        } else if (receipt?.passed !== true || receipt.failureCode !== null) return fail();
         resolve(receipt);
       } catch { fail(); }
     });
@@ -104,12 +146,10 @@ export function runNativeLiveValidationDaemon(driver, input, { signal, includeFa
 }
 
 function projectClientReceipt(report) {
-  const flags = ['passed', 'directDisplayed', 'asyncDisplayed', 'protectedPendingObserved', 'pendingCleared', 'gracefulExit'];
-  const counts = ['directTurns', 'recoveredTurns', 'unexpectedEgress'];
-  requireValidation(report && Object.keys(report).length === flags.length + counts.length + 1
-    && flags.every(key => report[key] === true) && report.directTurns === 1 && report.recoveredTurns === 1
+  requireValidation(report && Object.keys(report).length === CLIENT_FLAGS.length + CLIENT_COUNTS.length + 1
+    && CLIENT_FLAGS.every(key => report[key] === true) && report.directTurns === 1 && report.recoveredTurns === 1
     && report.unexpectedEgress === 0 && report.failureCode === null, DRIVER_ERROR);
-  return Object.fromEntries([...flags, ...counts].map(key => [key, report[key]]));
+  return Object.fromEntries([...CLIENT_FLAGS, ...CLIENT_COUNTS].map(key => [key, report[key]]));
 }
 
 /** Judge native restart evidence without conflating the backend verdict, recovery, and delivery. */

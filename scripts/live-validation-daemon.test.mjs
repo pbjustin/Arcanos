@@ -264,6 +264,33 @@ for (const options of [{ retry: true }, { oversize: true }]) {
 
 const windowsPython = process.env.ARCANOS_VALIDATION_WINDOWS_PYTHON;
 
+test('native subprocess failures keep only an allowlisted code from a closed failure receipt', {
+  skip: !windowsPython || process.platform !== 'win32', timeout: 30_000
+}, async t => {
+  const temporary = realpathSync(tmpdir());
+  const directory = mkdtempSync(path.join(temporary, 'arcanos-daemon-failure-'));
+  t.after(() => {
+    assert.equal(path.dirname(realpathSync(directory)), temporary);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const driver = resolveLiveValidationDaemonDriver({ root, python: windowsPython });
+  await assert.rejects(runNativeLiveValidationDaemon(driver, {}, { tempDirectory: directory }), {
+    message: 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED', driverFailureCode: 'DRIVER_INPUT_INVALID'
+  });
+
+  const script = path.join(directory, 'driver.py');
+  const failed = { passed: false, directTurns: 0, recoveredTurns: 0, directDisplayed: false, asyncDisplayed: false,
+    protectedPendingObserved: false, pendingCleared: false, gracefulExit: false, unexpectedEgress: 0,
+    failureCode: 'DIRECT_DELIVERY_FAILED' };
+  for (const receipt of [{ ...failed, failureCode: 'PRIVATE_UNRECOGNIZED_CODE' },
+    { ...failed, privateDetail: 'Never expose private subprocess output.' }, { ...failed, passed: true }]) {
+    writeFileSync(script, `import sys\nsys.stdin.buffer.read()\nprint(${JSON.stringify(JSON.stringify(receipt))})\nraise SystemExit(1)\n`);
+    await assert.rejects(runNativeLiveValidationDaemon({ ...driver, windowsPath: script }, {}, {
+      includeFailureReceipt: true, tempDirectory: directory
+    }), { message: 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED', driverFailureCode: undefined });
+  }
+});
+
 test('the Windows private writer preserves exact bytes and removes an artifact that fails verification', {
   skip: process.platform !== 'win32', timeout: 45_000
 }, t => {

@@ -304,6 +304,41 @@ const windowsPython = process.env.ARCANOS_VALIDATION_WINDOWS_PYTHON;
 const windowsDriverAvailable = windowsPython
   && (process.platform === 'win32' || process.platform === 'linux' && process.env.WSL_INTEROP);
 
+test('a blocked case revision check preserves the native failure phase without exposing relay errors', {
+  skip: !windowsDriverAvailable, timeout: 60_000
+}, async () => {
+  const profile = LIVE_VALIDATION_DAEMON_PROFILE;
+  const profiles = readLiveValidationProfiles(root, profile);
+  const target = { profile, models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_LIMITS };
+  const revisionFailure = 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE';
+  const privateDetail = 'private fixture failure detail';
+  let headChecks = 0;
+  const result = await runLocalLiveValidation({ ...args, profile, target, profileHash: validationHash(profiles),
+    windowsPython, paidAuthorized: true, readCredential: credential,
+    async assertCurrentHead() {
+      if (++headChecks === 3) throw Object.assign(new Error(privateDetail), { code: revisionFailure });
+    }
+  }, {
+    ...dependencies,
+    startChild: (config, options) => createLoopbackChild(config, options, {
+      profiles,
+      createCoreAdapter: () => ({ execute: () => assert.fail('failed case revision verification must block Core execution') }),
+      providerFactory: policy => createLiveValidationProvider({ ...policy,
+        fetchImplementation: () => assert.fail('the blocked case must not dispatch a provider request') })
+    })
+  });
+  assert.equal(headChecks, 3);
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED');
+  assert.equal(result.nativeClientStatus, 'FAIL');
+  assert.equal(result.driverFailureCode, 'DIRECT_DELIVERY_FAILED');
+  assert.equal(result.daemonCaseRevisionFailureCode, revisionFailure);
+  assert.deepEqual(result.cases, []);
+  assert.equal(result.actualUsage.requests, 0);
+  assert.deepEqual(result.cleanup, { status: 'PASS', listenerClosed: true, processClosed: true, scratchRemoved: true, stopped: true });
+  assert.ok(!JSON.stringify(result).includes(privateDetail));
+});
+
 test('two-turn cancellation owns the Windows driver profile until cleanup', {
   skip: !windowsDriverAvailable, timeout: 60_000
 }, async t => {
