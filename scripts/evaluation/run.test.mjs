@@ -87,56 +87,19 @@ writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResul
   git('-c', 'core.hooksPath=' + join(directory, 'no-hooks'), '-c', 'user.name=Test',
     '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Fixture');
   const revision = git('rev-parse', 'HEAD');
-  const launch = (environment, ...args) => {
+  const execute = (...args) => {
     const run = spawnSync(process.execPath, ['scripts/evaluation/run.mjs', '--baseline', baseline, ...args], {
-      cwd: checkout, env: environment, encoding: 'utf8', timeout: 15_000, windowsHide: true
+      cwd: checkout, encoding: 'utf8', timeout: 15_000, windowsHide: true
     });
     assert.ifError(run.error);
     return { ...run, report: run.stdout && JSON.parse(run.stdout) };
   };
-  const execute = (...args) => launch(process.env, ...args);
-  const executeHosted = (...args) => launch({ ...process.env, ARCANOS_HOSTED_OFFLINE_SANDBOX: '1' }, ...args);
-  return { directory, checkout, holdout, baseline, baselineHoldout, revision, catalog, devCatalog, execute, executeHosted, writeJson };
+  return { directory, checkout, holdout, baseline, baselineHoldout, revision, catalog, devCatalog, execute, writeJson };
 }
 
-test('the hosted evaluator delegates candidate work, bounds reads, and preserves assertions after a failed stage probe', t => {
-  const { directory, checkout, executeHosted } = setup(t, { oversizedStageProbe: true });
-  const trace = join(directory, 'launches.jsonl');
-  const launcher = join(checkout, 'scripts/live-validation-hosted-sandbox.mjs');
-  writeFileSync(launcher, 'export {};');
-  const unavailable = executeHosted();
-  assert.equal(unavailable.status, 2);
-  assert.match(unavailable.stderr, /EVALUATION_HOSTED_SANDBOX_UNAVAILABLE/u);
-
-  // This fixture models the trusted launcher interface. OS containment is exercised by the launcher tests.
-  writeFileSync(launcher, `
-    import { appendFileSync } from 'node:fs';
-    import { fileURLToPath } from 'node:url';
-    import { spawnSync } from 'node:child_process';
-    if (import.meta.main) {
-      const [cwd, executable, ...args] = process.argv.slice(2);
-      const result = spawnSync(executable, args, { cwd, stdio: 'inherit' });
-      process.exitCode = result.status ?? 1;
-    }
-    export function createHostedCandidateCommand({ candidateRoot, scratchDirectory, executable, args, environment }) {
-      const git = executable === '/usr/bin/git';
-      appendFileSync(${JSON.stringify(trace)}, JSON.stringify({ git, args, scratchDirectory }) + '\\n');
-      return { executable: process.execPath,
-        args: [fileURLToPath(import.meta.url), candidateRoot, git ? 'git' : executable, ...args], env: environment };
-    }
-  `);
-  const passed = executeHosted();
-  assert.equal(passed.status, 0, passed.stderr);
-  assert.equal(passed.report.runner.observedTests, 1);
-  const launches = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  const git = launches.filter(command => command.git);
-  assert.deepEqual(git.map(({ args }) => args.find(arg => ['rev-parse', 'status', 'ls-files'].includes(arg))),
-    ['rev-parse', 'rev-parse', 'status', 'ls-files', 'rev-parse', 'rev-parse', 'status']);
-  const [jest] = launches.filter(command => !command.git);
-  assert.equal(launches.length, git.length + 1);
-  assert.equal(jest.args[jest.args.indexOf('--outputFile') + 1], join(jest.scratchDirectory, 'jest-0.json'));
-
-  const oversizedStage = executeHosted('--observe-core-stages');
+test('a failed optional Core stage probe preserves the local assertion results', t => {
+  const { execute } = setup(t, { oversizedStageProbe: true });
+  const oversizedStage = execute('--observe-core-stages');
   assert.equal(oversizedStage.status, 1, oversizedStage.stderr);
   assert.equal(oversizedStage.report.acceptance, 'incomplete');
   assert.equal(oversizedStage.report.domains[0].acceptance, 'passed');
@@ -145,31 +108,6 @@ test('the hosted evaluator delegates candidate work, bounds reads, and preserves
     status: 'failed', source: 'scoped-jest-run', selectedTests: 1, observedTests: 1, failedTests: 0,
     stageObservation: 'unavailable', errors: ['EVALUATION_STAGE_TEST_UNAVAILABLE']
   });
-
-  const jestExecutable = join(checkout, 'node_modules/jest/bin/jest.js');
-  writeFileSync(jestExecutable, `
-    const { writeFileSync, truncateSync } = require('node:fs');
-    const output = process.argv[process.argv.indexOf('--outputFile') + 1];
-    writeFileSync(output, '{}');
-    truncateSync(output, 32 * 1024 * 1024 + 1);
-  `);
-  const oversized = executeHosted();
-  assert.equal(oversized.status, 1, oversized.stderr);
-  assert.equal(oversized.report.runner.observedTests, 0);
-  assert.ok(oversized.report.runner.errors.includes('EVALUATION_JEST_RECEIPT_UNAVAILABLE'));
-
-  if (process.platform === 'linux') {
-    const outsideReceipt = join(directory, 'host.json');
-    writeFileSync(outsideReceipt, JSON.stringify({ testResults: [{ name: join(checkout, 'tests/development.test.js'),
-      assertionResults: [{ fullName: 'development', status: 'passed' }] }] }));
-    writeFileSync(jestExecutable, `
-      require('node:fs').symlinkSync(${JSON.stringify(outsideReceipt)}, process.argv[process.argv.indexOf('--outputFile') + 1]);
-    `);
-    const linked = executeHosted();
-    assert.equal(linked.status, 1, linked.stderr);
-    assert.equal(linked.report.runner.observedTests, 0);
-    assert.ok(linked.report.runner.errors.includes('EVALUATION_JEST_RECEIPT_UNAVAILABLE'));
-  }
 });
 
 test('explicit scoped holdout capture saves separate reviewable evidence and passes', t => {

@@ -12,7 +12,8 @@ import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase, 
 import { assessLiveValidationDaemonRestart, exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
   resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
 import { LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE,
-  LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCoreCriteriaCheckNames,
+  LIVE_VALIDATION_DAEMON_PR_NUMBER, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
+  liveValidationCoreCriteriaCheckNames,
   liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
 import { localValidationChildEnvironment } from './live-validation-local.mjs';
 import { startLiveValidationDaemonRelay } from './live-validation-daemon-relay.mjs';
@@ -72,11 +73,13 @@ function fixture(t, options = {}) {
   const buildManifest = { version: 1, repository: 'pbjustin/Arcanos', sourceCommit, role: 'runtime',
     treeSha: 'd'.repeat(40), compiledSha256: 'e'.repeat(64) };
   const identity = { role: 'runtime', sourceCommit, deploymentId: value(13), buildManifestSha256: validationHash(buildManifest),
-    ...(!localLong ? { projectId: target.projectId, environmentId: target.environmentId, serviceId: target.runtimeServiceId } : {}) };
+    ...(localLong || options.localDelivery ? { target: 'local' }
+      : { projectId: target.projectId, environmentId: target.environmentId, serviceId: target.runtimeServiceId }) };
   const headers = { authorization: 'Bearer ' + testToken, 'x-arcanos-source-commit': sourceCommit,
     'x-arcanos-deployment-id': identity.deploymentId };
   const now = () => 100_000;
-  const plan = { runId: 'daemon-offline', prNumber: 1620, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
+  const plan = { runId: 'daemon-offline', prNumber: localLong || options.localDelivery ? 1620 : LIVE_VALIDATION_DAEMON_PR_NUMBER,
+    commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
     profileHash: validationHash(selectedSuite), expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
   const calls = []; let activeProvider;
   const app = createValidationRuntimeApplication({ target, identity, profileSuites: [selectedSuite], buildManifest, testToken, apiKey, now,
@@ -215,7 +218,7 @@ test('the local long runtime refuses to publish an oversized answer even with ma
   }
 });
 
-test('daemon operator selection accepts an exact current PR, the fixed cap and distinct paid authorization', () => {
+test('Railway daemon operator selection retains the historical PR, fixed cap and distinct paid authorization', () => {
   const files = ['--target-file', path.join(root, 'isolated-target.json'),
     '--artifact-attestation-file', path.join(root, 'isolated-attestation.json'),
     '--evidence-dir', path.join(root, 'isolated-evidence')];
@@ -230,8 +233,8 @@ test('daemon operator selection accepts an exact current PR, the fixed cap and d
   assert.throws(() => parseLiveValidationControllerArguments([...selection, ...python, '--execute']),
     { code: 'LIVE_VALIDATION_PAID_AUTHORIZATION_REQUIRED' });
   const currentPr = selection.map(value => value === '1618' ? '1620' : value);
-  assert.equal(parseLiveValidationControllerArguments(currentPr).prNumber, 1620);
-  const unpinned = currentPr.filter(value => value !== '--commit-sha' && value !== 'c'.repeat(40));
+  assert.throws(() => parseLiveValidationControllerArguments(currentPr), { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
+  const unpinned = selection.filter(value => value !== '--commit-sha' && value !== 'c'.repeat(40));
   assert.throws(() => parseLiveValidationControllerArguments(unpinned), { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
 });
 
@@ -239,6 +242,11 @@ test('daemon profile keeps the hosted routes closed and bounds five model dispat
   const runtime = fixture(t);
   assert.equal((await runtime.send('POST', '/gpt/arcanos-daemon', {})).status, 401);
   assert.equal((await runtime.send('POST', '/acceptance', {})).status, 403);
+  assert.equal((await runtime.send('GET', '/ready')).status, 200);
+  const wrongPr = await runtime.send('POST', '/runs', { ...runtime.plan, prNumber: 1620 });
+  assert.equal(wrongPr.status, 403);
+  assert.equal(wrongPr.value.error.code, 'LIVE_VALIDATION_RUN_IDENTITY_MISMATCH');
+  assert.deepEqual(runtime.calls, []);
   const execute = await runtime.admit();
   assert.equal(await execute(suite.profiles[0]), answers[0]);
   assert.equal(await execute(suite.profiles[1]), answers[1]);
@@ -397,7 +405,7 @@ test('native restart evidence keeps delivery, storage, usage, and resilience ind
 test('native Windows CLI drives the existing validation runtime through guarded synthetic provider dispatch', {
   skip: !windowsPython, timeout: 90_000
 }, async t => {
-  const runtime = fixture(t);
+  const runtime = fixture(t, { localDelivery: true });
   const executeCase = await runtime.admit();
   const driver = resolveLiveValidationDaemonDriver({ root, python: windowsPython });
   let tempDirectory;

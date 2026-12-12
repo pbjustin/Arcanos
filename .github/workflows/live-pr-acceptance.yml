@@ -11,35 +11,23 @@ on:
         required: false
         type: string
       expected_sha:
-        description: Exact reviewed PR head SHA (required for paid execution)
-        required: false
-        type: string
-      domain:
-        description: Comma-separated domains for offline validation (empty detects changes)
+        description: Exact reviewed 40-character PR head SHA
         required: false
         type: string
       profile:
-        description: Reviewed profile IDs (one explicit Railway profile for a paid run)
-        required: false
-        type: string
-      target:
-        description: Railway can run paid validation. Hosted local execution is provider-free.
+        description: Gaming acceptance suite
         required: true
         type: choice
         options:
-          - railway
-          - local
-          - both
-        default: railway
+          - gaming-guide
+          - gaming-gta-iv
+          - gaming-gta-iv-dual
+        default: gaming-guide
       paid_authorized:
-        description: Authorize one bounded paid Railway run after offline validation
+        description: Authorize the bounded paid run after offline validation
         required: true
         type: boolean
         default: false
-      max_spend_micro_usd:
-        description: Maximum total authorized spend in microUSD (required for a paid run)
-        required: false
-        type: string
 
 permissions: {}
 
@@ -54,25 +42,19 @@ jobs:
       github.repository == 'pbjustin/Arcanos'
       && github.event_name == 'workflow_dispatch'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
       commit_sha: ${{ steps.selection.outputs.commit_sha }}
       pr_number: ${{ steps.selection.outputs.pr_number }}
-      paid_eligible: ${{ steps.eligibility.outputs.paid_eligible }}
-      verified_base_sha: ${{ steps.eligibility.outputs.verified_base_sha }}
       artifact_id: ${{ steps.artifact.outputs.artifact-id }}
       artifact_digest: ${{ steps.artifact.outputs.artifact-digest }}
     env:
       PR_NUMBER: ${{ inputs.pr_number }}
       EXPECTED_SHA: ${{ inputs.expected_sha }}
       ACCEPTANCE_PROFILE: ${{ inputs.profile }}
-      ACCEPTANCE_DOMAIN: ${{ inputs.domain }}
-      ACCEPTANCE_TARGET: ${{ inputs.target }}
-      PAID_AUTHORIZED: ${{ inputs.paid_authorized }}
-      AUTHORIZED_SPEND_MICRO_USD: ${{ inputs.max_spend_micro_usd }}
       WORKFLOW_RUN_ID: ${{ github.run_id }}
       WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
       CONTROLLER_REVISION: ${{ github.workflow_sha }}
@@ -87,22 +69,12 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           const e = process.env;
-          const selection = /^(?:[a-z][a-z0-9-]{0,47})(?:,[a-z][a-z0-9-]{0,47}){0,15}$/;
-          const singleProfile = /^[a-z][a-z0-9-]{0,47}$/;
-          const paid = e.PAID_AUTHORIZED === 'true';
           if ((!e.PR_NUMBER && !e.EXPECTED_SHA)
             || (e.PR_NUMBER && !/^[1-9][0-9]{0,8}$/.test(e.PR_NUMBER))
             || (e.EXPECTED_SHA && !/^[0-9a-f]{40}$/.test(e.EXPECTED_SHA))
             || !/^[0-9a-f]{40}$/.test(e.CONTROLLER_REVISION ?? '')
             || !/^[1-9][0-9]*$/.test(e.WORKFLOW_RUN_ID ?? '')
-            || e.WORKFLOW_RUN_ATTEMPT !== '1'
-            || !['true', 'false'].includes(e.PAID_AUTHORIZED)
-            || !['local', 'railway', 'both'].includes(e.ACCEPTANCE_TARGET)
-            || (e.ACCEPTANCE_DOMAIN && !selection.test(e.ACCEPTANCE_DOMAIN))
-            || (e.ACCEPTANCE_PROFILE && !selection.test(e.ACCEPTANCE_PROFILE))
-            || (paid && (!e.EXPECTED_SHA || e.ACCEPTANCE_TARGET !== 'railway'
-              || !singleProfile.test(e.ACCEPTANCE_PROFILE ?? '') || !/^[1-9][0-9]{0,8}$/.test(e.AUTHORIZED_SPEND_MICRO_USD ?? '')))
-            || (!paid && e.AUTHORIZED_SPEND_MICRO_USD)) {
+            || e.WORKFLOW_RUN_ATTEMPT !== '1' || !['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual'].includes(e.ACCEPTANCE_PROFILE)) {
             console.error('LIVE_VALIDATION_DISPATCH_INVALID');
             process.exitCode = 1;
           }
@@ -110,6 +82,8 @@ jobs:
 
       - name: Resolve unambiguous current PR head
         id: selection
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'NODE'
           import { appendFileSync } from 'node:fs';
@@ -117,7 +91,7 @@ jobs:
           try {
             const get = async route => {
               const response = await fetch('https://api.github.com/repos/pbjustin/Arcanos' + route, {
-                headers: { accept: 'application/vnd.github+json' },
+                headers: { authorization: 'Bearer ' + e.GITHUB_TOKEN, accept: 'application/vnd.github+json' },
                 redirect: 'error', signal: AbortSignal.timeout(20000) });
               if (!response.ok) throw new Error('metadata unavailable');
               return response.json();
@@ -137,55 +111,46 @@ jobs:
               || !/^[0-9a-f]{40}$/.test(pr.head?.sha ?? '') || !/^[0-9a-f]{40}$/.test(pr.base?.sha ?? '')
               || (e.EXPECTED_SHA && e.EXPECTED_SHA !== pr.head.sha)) throw new Error('moved head');
             appendFileSync(e.GITHUB_ENV, `EXPECTED_SHA=${pr.head.sha}\nPR_NUMBER=${number}\nBASE_SHA=${pr.base.sha}\n`);
-            appendFileSync(e.GITHUB_OUTPUT, `commit_sha=${pr.head.sha}\npr_number=${number}\nbase_sha=${pr.base.sha}\n`);
+            appendFileSync(e.GITHUB_OUTPUT, `commit_sha=${pr.head.sha}\npr_number=${number}\n`);
           } catch { console.error('LIVE_VALIDATION_PR_HEAD_GATE_FAILED'); process.exitCode = 1; }
           NODE
-
-      - name: Check out trusted profile policy
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: controller
-          persist-credentials: false
 
       - name: Check out exact candidate for credential-free validation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: pbjustin/Arcanos
           ref: ${{ steps.selection.outputs.commit_sha }}
-          path: candidate
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify candidate checkout identity
-        working-directory: candidate
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
           test -z "$(git status --porcelain --untracked-files=all)"
 
-      - name: Verify the selected paid profile is in the exact candidate
-        if: inputs.paid_authorized
-        working-directory: controller
+      - name: Verify the selected profile is in the exact candidate
         run: |
           node --input-type=module <<'NODE'
           import { execFileSync } from 'node:child_process';
-          import path from 'node:path';
-          import { UNIVERSAL_PROFILES } from './scripts/live-validation-universal-policy.mjs';
-          import { validationHash } from './scripts/live-validation-bootstrap.mjs';
           const e = process.env;
+          const files = new Map([
+            ['gaming-guide', 'examples/live-validation/profiles.json'],
+            ['gaming-gta-iv', 'examples/live-validation/gta-iv-profiles.json'],
+            ['gaming-gta-iv-dual', 'examples/live-validation/gta-iv-dual-profiles.json']
+          ]);
           try {
-            const name = e.ACCEPTANCE_PROFILE;
-            const selected = Object.hasOwn(UNIVERSAL_PROFILES, name) && UNIVERSAL_PROFILES[name];
-            if (!selected?.fixture || !selected.targets.includes('railway') || selected.nativeWindows
-              || selected.historicalPrNumber !== undefined || !/^[0-9a-f]{40}$/.test(e.EXPECTED_SHA ?? ''))
+            const file = files.get(e.ACCEPTANCE_PROFILE);
+            if (!file || !/^[0-9a-f]{40}$/.test(e.EXPECTED_SHA ?? ''))
               throw new Error('candidate profile identity');
-            const profileAt = (directory, sha) => JSON.parse(execFileSync('git',
-              ['-C', directory, 'show', sha + ':' + selected.fixture],
+            const profile = JSON.parse(execFileSync('git', ['show', e.EXPECTED_SHA + ':' + file],
               { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16_384 }));
-            if (validationHash(profileAt(path.join(e.GITHUB_WORKSPACE, 'candidate'), e.EXPECTED_SHA))
-              !== validationHash(profileAt(process.cwd(), e.CONTROLLER_REVISION))) throw new Error('candidate profile drift');
+            const expectedProfile = e.ACCEPTANCE_PROFILE === 'gaming-gta-iv-dual'
+              ? 'paired-gta-iv-v1' : 'grounded-presented-answer-v2';
+            if (profile?.version !== 2 || profile.acceptanceProfile !== expectedProfile
+              || !Array.isArray(profile.profiles) || profile.profiles.length !== 2)
+              throw new Error('candidate profile format');
           } catch {
             console.error('LIVE_VALIDATION_CANDIDATE_PROFILE_UNAVAILABLE');
             process.exitCode = 1;
@@ -210,7 +175,6 @@ jobs:
           test "$("${scanner_bin}/gitleaks" version)" = "${GITLEAKS_VERSION}"
 
       - name: Triage historical findings without blocking unrelated simplification
-        working-directory: candidate
         continue-on-error: true
         shell: bash
         run: |
@@ -218,157 +182,69 @@ jobs:
           "${RUNNER_TEMP}/live-validation-scanner/gitleaks" git . --log-opts='--all' --redact --no-banner
 
       - name: Scan candidate changes before installation
-        working-directory: candidate
         shell: bash
         run: |
           set -euo pipefail
           "${RUNNER_TEMP}/live-validation-scanner/gitleaks" git . --log-opts="${BASE_SHA}..${EXPECTED_SHA}" --redact --no-banner
 
       - name: Install candidate dependencies without live credentials
-        working-directory: controller
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -x /usr/bin/bwrap ]]; then
-            sudo apt-get update
-            sudo apt-get install --yes bubblewrap
-          fi
-          if ! env -i PATH=/usr/bin:/bin /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --ro-bind / / -- /bin/true; then
-            sudo apt-get update
-            sudo apt-get install --yes apparmor-profiles
-            sudo apparmor_parser --replace /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
-          fi
-          env -i PATH=/usr/bin:/bin /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --ro-bind / / -- /bin/true
-          dependency_cache="$(mktemp -d "${RUNNER_TEMP}/validation-dependencies.XXXXXXXX")"
-          sandbox=(node scripts/live-validation-hosted-sandbox.mjs)
-          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/controller" --registry-install --npm-cache-dir "${dependency_cache}" -- npm ci
-          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/candidate" --npm-cache-dir "${dependency_cache}" -- npm ci
-          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- node scripts/postinstall.cjs
-          "${sandbox[@]}" --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- node node_modules/@prisma/client/scripts/postinstall.js
-
-      - name: Set up Python for provider-free daemon and transport tests
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.11'
-
-      - name: Install offline Python test dependencies without live credentials
-        run: >-
-          python -m pip install openai requests python-dotenv tenacity sentry-sdk pytest pytest-mock rich
-          "cryptography>=41.0.0" "prompt_toolkit>=3.0.51,<4" "jsonschema>=4.23.0,<5" "referencing>=0.35.1,<1"
+        run: npm ci
 
       - name: Validate candidate build and static contracts
-        working-directory: controller
-        shell: bash
         run: |
-          set -euo pipefail
-          sandbox=(node scripts/live-validation-hosted-sandbox.mjs --candidate-dir "${GITHUB_WORKSPACE}/candidate")
-          "${sandbox[@]}" -- npm run type-check
-          "${sandbox[@]}" -- npm run lint
-          RAILWAY_GIT_COMMIT_SHA="${EXPECTED_SHA}" "${sandbox[@]}" -- npm run build
-          "${sandbox[@]}" -- npm run validate:railway
+          npm run type-check
+          npm run lint
+          RAILWAY_GIT_COMMIT_SHA="${EXPECTED_SHA}" npm run build
+          npm run validate:railway
 
       - name: Run offline positive and negative acceptance regressions
-        working-directory: controller
-        run: node scripts/live-validation-hosted-sandbox.mjs --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- node --test scripts/live-pr-preview-verifier.test.mjs
+        run: node --test scripts/live-pr-preview-verifier.test.mjs
 
       - name: Validate persistent acceptance controls offline
-        working-directory: controller
-        run: node scripts/live-validation-hosted-sandbox.mjs --candidate-dir "${GITHUB_WORKSPACE}/candidate" -- npm run test:live-validation:offline
+        run: npm run test:live-validation:offline
 
-      - name: Run selected provider-free domain gates and publish verdict
-        working-directory: controller
-        shell: bash
-        run: |
-          set -euo pipefail
-          args=(--pr "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --target "${ACCEPTANCE_TARGET}"
-            --candidate-dir "${GITHUB_WORKSPACE}/candidate" --offline-only --hosted-offline-sandbox
-            --evidence-dir "${RUNNER_TEMP}/universal-live-validation")
-          if [[ -n "${ACCEPTANCE_DOMAIN}" ]]; then args+=(--domain "${ACCEPTANCE_DOMAIN}"); fi
-          if [[ -n "${ACCEPTANCE_PROFILE}" ]]; then args+=(--profile "${ACCEPTANCE_PROFILE}"); fi
-          node scripts/validate-live.mjs "${args[@]}"
-
-      - name: Retain provider-free validation report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: live-validation-offline-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/universal-live-validation/universal-live-validation.json
-            ${{ runner.temp }}/universal-live-validation/universal-live-validation.md
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Confirm selected profile is eligible for paid Railway execution
-        if: inputs.paid_authorized
-        id: eligibility
-        env:
-          BASE_SHA: ${{ steps.selection.outputs.base_sha }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from 'node:fs';
-          import path from 'node:path';
-          const e = process.env;
-          const report = JSON.parse(readFileSync(path.join(e.RUNNER_TEMP,
-            'universal-live-validation', 'universal-live-validation.json'), 'utf8'));
-          if (report.version !== 'arcanos-universal-live-validation/v1' || report.prNumber !== Number(e.PR_NUMBER)
-            || report.commitSha !== e.EXPECTED_SHA || !/^[a-f0-9]{40}$/.test(e.BASE_SHA ?? '')
-            || report.baseSha !== e.BASE_SHA || report.currentHead !== 'CURRENT' || report.target !== 'railway')
-            throw new Error('LIVE_VALIDATION_OFFLINE_REPORT_MISMATCH');
-          const eligible = report.documentationOnly === false && report.executions.some(job =>
-            job.target === 'railway' && job.profile === e.ACCEPTANCE_PROFILE
-              && job.status === 'NOT_RUN' && job.code === 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED');
-          appendFileSync(e.GITHUB_OUTPUT, 'paid_eligible=' + eligible + '\nverified_base_sha=' + e.BASE_SHA + '\n');
-          NODE
+      - name: Validate Gaming acceptance adapter offline
+        run: >-
+          node scripts/run-jest.mjs --runTestsByPath
+          tests/live-validation-gaming-adapter.test.ts tests/trinity-gaming-intake.test.ts --coverage=false
 
       - name: Scan built output before artifact retention
-        working-directory: controller
         shell: bash
         run: |
           set -euo pipefail
-          candidate="${GITHUB_WORKSPACE}/candidate"
-          node scripts/live-validation-hosted-artifacts.mjs "${candidate}" dist
-          "${RUNNER_TEMP}/live-validation-scanner/gitleaks" dir "${candidate}/dist" --redact --no-banner
+          "${RUNNER_TEMP}/live-validation-scanner/gitleaks" dir dist --redact --no-banner
 
       - name: Record candidate source and build hashes
-        if: steps.eligibility.outputs.paid_eligible == 'true'
-        working-directory: controller
         shell: bash
         run: |
           set -euo pipefail
-          candidate="${GITHUB_WORKSPACE}/candidate"
-          test "$(git -C "${candidate}" rev-parse HEAD)" = "${EXPECTED_SHA}"
-          build_outputs=(dist packages/protocol/dist packages/cli/dist packages/arcanos-runtime/dist packages/arcanos-openai/dist workers/dist)
-          node scripts/live-validation-hosted-artifacts.mjs "${candidate}" "${build_outputs[@]}"
+          test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
           candidate_artifact="${RUNNER_TEMP}/live-validation-candidate"
           mkdir -m 700 "${candidate_artifact}"
-          git -C "${candidate}" archive --format=tar "${EXPECTED_SHA}" -- . ':(exclude)release/*.zip' > "${candidate_artifact}/source.tar"
-          tar -C "${candidate}" -cf "${candidate_artifact}/build.tar" "${build_outputs[@]}"
+          git archive --format=tar "${EXPECTED_SHA}" -- . ':(exclude)release/*.zip' > "${candidate_artifact}/source.tar"
+          tar -cf "${candidate_artifact}/build.tar" dist packages/protocol/dist packages/cli/dist \
+            packages/arcanos-runtime/dist packages/arcanos-openai/dist workers/dist
           node --input-type=module <<'NODE'
           import { createHash } from 'node:crypto';
           import { readFileSync, writeFileSync } from 'node:fs';
           import path from 'node:path';
           import { execFileSync } from 'node:child_process';
           import { validationDirectoryHash } from './scripts/live-validation-bootstrap.mjs';
-          import { verifyHostedArtifactFileBounds } from './scripts/live-validation-hosted-artifacts.mjs';
           const e = process.env;
-          const candidate = path.join(e.GITHUB_WORKSPACE, 'candidate');
           const directory = path.join(e.RUNNER_TEMP, 'live-validation-candidate');
-          const archives = ['source.tar', 'build.tar'];
-          verifyHostedArtifactFileBounds(directory, archives);
           const sha256 = name => createHash('sha256').update(readFileSync(path.join(directory, name))).digest('hex');
           const attestation = { version: 1, repository: 'pbjustin/Arcanos', sourceCommit: e.EXPECTED_SHA,
             prNumber: Number(e.PR_NUMBER), profile: e.ACCEPTANCE_PROFILE,
             workflowRunId: e.WORKFLOW_RUN_ID, workflowRunAttempt: Number(e.WORKFLOW_RUN_ATTEMPT),
             controllerRevision: e.CONTROLLER_REVISION,
-            treeSha: execFileSync('git', ['-C', candidate, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim(),
-            compiledSha256: validationDirectoryHash(path.join(candidate, 'dist')),
-            files: Object.fromEntries(archives.map(name => [name, sha256(name)])) };
+            treeSha: execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim(),
+            compiledSha256: validationDirectoryHash('dist'),
+            files: { 'source.tar': sha256('source.tar'), 'build.tar': sha256('build.tar') } };
           writeFileSync(path.join(directory, 'candidate-attestation.json'), JSON.stringify(attestation) + '\n',
             { mode: 0o600, flag: 'wx' });
           NODE
 
       - name: Retain exact candidate evidence
-        if: steps.eligibility.outputs.paid_eligible == 'true'
         id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -385,9 +261,7 @@ jobs:
     needs: candidate-offline
     if: >-
       needs.candidate-offline.result == 'success'
-      && needs.candidate-offline.outputs.paid_eligible == 'true'
       && inputs.paid_authorized == true
-      && inputs.target == 'railway'
       && github.repository == 'pbjustin/Arcanos'
       && github.event_name == 'workflow_dispatch'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -404,8 +278,6 @@ jobs:
       PR_NUMBER: ${{ needs.candidate-offline.outputs.pr_number }}
       EXPECTED_SHA: ${{ needs.candidate-offline.outputs.commit_sha }}
       ACCEPTANCE_PROFILE: ${{ inputs.profile }}
-      PAID_AUTHORIZED: ${{ inputs.paid_authorized }}
-      AUTHORIZED_SPEND_MICRO_USD: ${{ inputs.max_spend_micro_usd }}
       WORKFLOW_RUN_ID: ${{ github.run_id }}
       WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
       CONTROLLER_REVISION: ${{ github.workflow_sha }}
@@ -431,7 +303,7 @@ jobs:
           path: ${{ runner.temp }}/live-validation-candidate
           merge-multiple: true
 
-      - name: Verify explicit paid authorization before materializing the target
+      - name: Materialize protected operator configuration
         id: bootstrap
         env:
           LIVE_VALIDATION_TARGET_JSON: ${{ vars.LIVE_VALIDATION_TARGET_JSON }}
@@ -440,20 +312,9 @@ jobs:
           import { mkdtempSync, writeFileSync, appendFileSync } from 'node:fs';
           import path from 'node:path';
           import { validateLiveValidationTarget } from './scripts/live-validation-target.mjs';
-          import { UNIVERSAL_PROFILES } from './scripts/live-validation-universal-policy.mjs';
           const e = process.env;
           try {
-            const name = e.ACCEPTANCE_PROFILE;
-            const selected = Object.hasOwn(UNIVERSAL_PROFILES, name) && UNIVERSAL_PROFILES[name];
-            if (!selected?.fixture || !selected.targets.includes('railway') || selected.nativeWindows
-              || selected.historicalPrNumber !== undefined || !/^[1-9][0-9]{0,8}$/.test(e.AUTHORIZED_SPEND_MICRO_USD ?? ''))
-              throw new Error('paid authorization missing');
-            const baseline = validateLiveValidationTarget(JSON.parse(e.LIVE_VALIDATION_TARGET_JSON));
-            if (baseline.profile !== undefined) throw new Error('invalid facility baseline');
-            const target = selected.models
-              ? validateLiveValidationTarget({ ...baseline, profile: name, models: selected.models, limits: selected.limits })
-              : baseline;
-            if (target.limits.maxSpendMicroUsd > Number(e.AUTHORIZED_SPEND_MICRO_USD)) throw new Error('paid authorization too small');
+            const target = validateLiveValidationTarget(JSON.parse(e.LIVE_VALIDATION_TARGET_JSON));
             const directory = mkdtempSync(path.join(e.RUNNER_TEMP, 'live-validation-operator-'));
             const targetFile = path.join(directory, 'target.json');
             writeFileSync(targetFile, JSON.stringify(target) + '\n', { mode: 0o600, flag: 'wx' });
@@ -474,29 +335,27 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { createHash } from 'node:crypto';
-          import { readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
+          import { lstatSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
           import path from 'node:path';
-          import { verifyHostedArtifactFileBounds } from './scripts/live-validation-hosted-artifacts.mjs';
-          import { UNIVERSAL_PROFILES } from './scripts/live-validation-universal-policy.mjs';
           const e = process.env;
           try {
-            const name = e.ACCEPTANCE_PROFILE;
-            const selected = Object.hasOwn(UNIVERSAL_PROFILES, name) && UNIVERSAL_PROFILES[name];
-            if (!selected?.fixture || !selected.targets.includes('railway') || selected.nativeWindows
-              || selected.historicalPrNumber !== undefined) throw new Error('artifact profile');
             const directory = path.join(e.RUNNER_TEMP, 'live-validation-candidate');
             const names = ['build.tar', 'candidate-attestation.json', 'source.tar'];
             if (JSON.stringify(readdirSync(directory).sort()) !== JSON.stringify(names)
               || !/^[1-9][0-9]*$/.test(e.ARTIFACT_ID ?? '')
               || !/^[0-9a-f]{64}$/.test(e.ARTIFACT_DIGEST ?? '')) throw new Error('artifact identity');
-            verifyHostedArtifactFileBounds(directory, names);
+            for (const name of names) {
+              const stat = lstatSync(path.join(directory, name));
+              if (!stat.isFile() || stat.isSymbolicLink() || stat.size < 1
+                || stat.size > (name.endsWith('.json') ? 16_384 : 128 * 1024 * 1024)) throw new Error('artifact bounds');
+            }
             const manifest = JSON.parse(readFileSync(path.join(directory, 'candidate-attestation.json'), 'utf8'));
             const keys = ['version', 'repository', 'sourceCommit', 'prNumber', 'profile', 'workflowRunId',
               'workflowRunAttempt', 'controllerRevision', 'treeSha', 'compiledSha256', 'files'];
             if (!manifest || Object.keys(manifest).length !== keys.length || keys.some(key => !Object.hasOwn(manifest, key))
               || manifest.version !== 1 || manifest.repository !== 'pbjustin/Arcanos'
               || manifest.sourceCommit !== e.EXPECTED_SHA || manifest.prNumber !== Number(e.PR_NUMBER)
-              || manifest.profile !== name
+              || !['gaming-guide', 'gaming-gta-iv', 'gaming-gta-iv-dual'].includes(manifest.profile) || manifest.profile !== e.ACCEPTANCE_PROFILE
               || manifest.workflowRunId !== e.WORKFLOW_RUN_ID || manifest.workflowRunAttempt !== 1
               || e.WORKFLOW_RUN_ATTEMPT !== '1' || manifest.controllerRevision !== e.CONTROLLER_REVISION
               || !/^[0-9a-f]{40}$/.test(manifest.treeSha ?? '') || !/^[0-9a-f]{64}$/.test(manifest.compiledSha256 ?? '')
@@ -528,73 +387,39 @@ jobs:
           --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}"
           --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}"
           --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}"
-          --evidence-dir "${RUNNER_TEMP}/live-validation-preflight"
-
-      - name: Prepare protected universal validation plan
-        id: plan
-        shell: bash
-        env:
-          VERIFIED_BASE_SHA: ${{ needs.candidate-offline.outputs.verified_base_sha }}
-          TARGET_FILE: ${{ steps.bootstrap.outputs.target_file }}
-          ARTIFACT_FILE: ${{ steps.binding.outputs.artifact_file }}
-          LIVE_VALIDATION_ARTIFACT_DIRECTORY: ${{ runner.temp }}/live-validation-candidate
-        run: |
-          set -euo pipefail
-          node scripts/validate-live.mjs --pr "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" \
-            --target railway --profile "${ACCEPTANCE_PROFILE}" \
-            --hosted-artifact "${ARTIFACT_FILE}" --target-file "${TARGET_FILE}" \
-            --plan-only --evidence-dir "${RUNNER_TEMP}/live-validation-plan" |
-          node --input-type=module -e '
-            import { appendFileSync, readFileSync } from "node:fs";
-            const e = process.env;
-            const plan = JSON.parse(readFileSync(0, "utf8"));
-            if (e.PAID_AUTHORIZED !== "true" || plan.code !== "LIVE_VALIDATION_PLAN_READY"
-              || plan.commitSha !== e.EXPECTED_SHA
-              || !/^[a-f0-9]{40}$/.test(e.VERIFIED_BASE_SHA ?? "") || plan.baseSha !== e.VERIFIED_BASE_SHA
-              || !/^[a-f0-9]{64}$/.test(plan.planSha256 ?? "")
-              || plan.envelope?.maxSpendMicroUsd !== Number(e.LIVE_VALIDATION_MAX_SPEND_MICRO_USD)
-              || plan.envelope?.maxRequests !== Number(e.LIVE_VALIDATION_MAX_PROVIDER_REQUESTS)
-              || plan.envelope?.maxWorkflows !== Number(e.LIVE_VALIDATION_MAX_WORKFLOWS)
-              || plan.envelope?.durationMs !== Number(e.LIVE_VALIDATION_DURATION_MS)
-              || plan.envelope.maxSpendMicroUsd > Number(e.AUTHORIZED_SPEND_MICRO_USD))
-              throw new Error("LIVE_VALIDATION_HOSTED_PLAN_MISMATCH");
-            appendFileSync(e.GITHUB_OUTPUT, "plan_sha=" + plan.planSha256 + "\n");'
+          --evidence-dir "${RUNNER_TEMP}/live-validation-evidence"
 
       - name: Execute bounded live acceptance through trusted controller
-        id: execute
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RAILWAY_LIVE_VALIDATION_TOKEN: ${{ secrets.RAILWAY_LIVE_VALIDATION_TOKEN }}
           TARGET_FILE: ${{ steps.bootstrap.outputs.target_file }}
           ARTIFACT_FILE: ${{ steps.binding.outputs.artifact_file }}
           LIVE_VALIDATION_ARTIFACT_DIRECTORY: ${{ runner.temp }}/live-validation-candidate
-          AUTHORIZED_PLAN: ${{ steps.plan.outputs.plan_sha }}
         run: >-
-          node scripts/validate-live.mjs --pr "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}"
-          --target railway --profile "${ACCEPTANCE_PROFILE}"
-          --hosted-artifact "${ARTIFACT_FILE}" --target-file "${TARGET_FILE}"
-          --authorize-plan "${AUTHORIZED_PLAN}" --max-spend-micro-usd "${AUTHORIZED_SPEND_MICRO_USD}"
+          node scripts/live-validation-controller.mjs
+          --target-file "${TARGET_FILE}" --artifact-attestation-file "${ARTIFACT_FILE}"
+          --pr-number "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --profile "${ACCEPTANCE_PROFILE}"
+          --execute --allow-paid-provider
+          --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}"
           --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}"
+          --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}"
           --evidence-dir "${RUNNER_TEMP}/live-validation-evidence"
 
       - name: Close the paid run and verify cleanup while retaining facility
-        if: always() && steps.bootstrap.outcome == 'success' && steps.execute.outcome != 'skipped'
+        if: always() && steps.bootstrap.outcome == 'success'
         timeout-minutes: 5
         env:
           RAILWAY_LIVE_VALIDATION_TOKEN: ${{ secrets.RAILWAY_LIVE_VALIDATION_TOKEN }}
           TARGET_FILE: ${{ steps.bootstrap.outputs.target_file }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          evidence="${RUNNER_TEMP}/live-validation-evidence/railway-${ACCEPTANCE_PROFILE}"
-          if [[ ! -d "${evidence}" ]]; then exit 0; fi
-          node scripts/live-validation-controller.mjs cleanup --restore-bindings \
-            --target-file "${TARGET_FILE}" \
-            --pr-number "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --profile "${ACCEPTANCE_PROFILE}" \
-            --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}" \
-            --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}" \
-            --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}" \
-            --evidence-dir "${evidence}"
+        run: >-
+          node scripts/live-validation-controller.mjs cleanup
+          --target-file "${TARGET_FILE}"
+          --pr-number "${PR_NUMBER}" --commit-sha "${EXPECTED_SHA}" --profile "${ACCEPTANCE_PROFILE}"
+          --max-spend-micro-usd "${LIVE_VALIDATION_MAX_SPEND_MICRO_USD}"
+          --max-provider-requests "${LIVE_VALIDATION_MAX_PROVIDER_REQUESTS}"
+          --max-workflows "${LIVE_VALIDATION_MAX_WORKFLOWS}" --duration-ms "${LIVE_VALIDATION_DURATION_MS}"
+          --evidence-dir "${RUNNER_TEMP}/live-validation-evidence"
 
       # Only the controller's reviewed sanitized projections are retained.
       # Operator configuration, service credentials, candidate stderr and
@@ -605,10 +430,8 @@ jobs:
         with:
           name: live-validation-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/live-validation-evidence/universal-live-validation.json
-            ${{ runner.temp }}/live-validation-evidence/universal-live-validation.md
-            ${{ runner.temp }}/live-validation-evidence/railway-${{ env.ACCEPTANCE_PROFILE }}/acceptance-summary.json
-            ${{ runner.temp }}/live-validation-evidence/railway-${{ env.ACCEPTANCE_PROFILE }}/cleanup-summary.json
+            ${{ runner.temp }}/live-validation-evidence/acceptance-summary.json
+            ${{ runner.temp }}/live-validation-evidence/cleanup-summary.json
           if-no-files-found: warn
           retention-days: 14
 

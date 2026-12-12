@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { closeSync, constants, fstatSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync,
-  readSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,9 +18,6 @@ const stageTest = {
 const stageVariable = 'ARCANOS_EVALUATION_STAGE_OUTPUT';
 const inputLimit = 10 * 1024 * 1024;
 const jestReceiptLimit = 32 * 1024 * 1024;
-const hostedSandbox = process.env.ARCANOS_HOSTED_OFFLINE_SANDBOX === '1';
-const hostedCandidateLauncher = hostedSandbox
-  ? (await import('../live-validation-hosted-sandbox.mjs').catch(() => null))?.createHostedCandidateCommand : null;
 const environmentKeys = new Set([
   'PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
   'PROGRAMW6432', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ', 'NUMBER_OF_PROCESSORS'
@@ -72,34 +68,13 @@ function isolatedEnvironment() {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => environmentKeys.has(key.toUpperCase())));
 }
 
-function candidateLaunch(scratch) {
-  if (!hostedSandbox) return spawnSync;
-  if (typeof hostedCandidateLauncher !== 'function') throw new Error('EVALUATION_HOSTED_SANDBOX_UNAVAILABLE');
-  return (executable, args, { cwd, env, ...options }) => {
-    const command = hostedCandidateLauncher({
-      candidateRoot: cwd, scratchDirectory: scratch, executable, args, environment: env
-    });
-    return spawnSync(command.executable, command.args, { ...options, cwd: scratch, env: command.env });
-  };
-}
-
 function git(checkout, ...args) {
-  const scratch = hostedSandbox && mkdtempSync(join(tmpdir(), 'arcanos-evaluation-git-'));
-  try {
-    const result = candidateLaunch(scratch)(scratch ? '/usr/bin/git' : 'git', [
-      '-c', 'core.fsmonitor=false', ...(scratch ? ['--no-optional-locks', '--no-replace-objects', '-c', 'core.hooksPath=/dev/null'] : []),
-      ...args
-    ], {
-      cwd: checkout, env: { ...isolatedEnvironment(),
-        ...(scratch ? { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' } : {}) },
-      encoding: 'utf8',
-      windowsHide: true, timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore']
-    });
-    if (result.status !== 0 || result.error) throw new Error('EVALUATION_GIT_FAILED');
-    return result.stdout;
-  } finally {
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
-  }
+  const result = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], {
+    cwd: checkout, env: isolatedEnvironment(), encoding: 'utf8',
+    windowsHide: true, timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore']
+  });
+  if (result.status !== 0 || result.error) throw new Error('EVALUATION_GIT_FAILED');
+  return result.stdout;
 }
 
 function inspectCheckout(directory) {
@@ -112,40 +87,19 @@ function inspectCheckout(directory) {
   return { checkout, revision, changes };
 }
 
-function readJson(path, label, limit = inputLimit) {
+function readBoundedText(path, label, limit = inputLimit) {
   const status = statSync(path);
   if (!status.isFile() || status.size > limit) throw new Error('EVALUATION_INVALID_' + label);
+  return readFileSync(path, 'utf8');
+}
+
+function readJson(path, label, limit = inputLimit) {
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    return JSON.parse(readBoundedText(path, label, limit));
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error('EVALUATION_INVALID_' + label);
     throw error;
   }
-}
-
-/** The sandbox may create arbitrary directory entries at its output paths. */
-function readCandidateText(path, label, limit = inputLimit) {
-  const invalid = () => new Error('EVALUATION_INVALID_' + label);
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const status = fstatSync(fd);
-    if (!status.isFile() || status.nlink !== 1 || status.size > limit) throw invalid();
-    const bytes = Buffer.allocUnsafe(status.size + 1);
-    let length = 0;
-    while (length < bytes.length) {
-      const count = readSync(fd, bytes, length, bytes.length - length, null);
-      if (!count) break;
-      length += count;
-    }
-    if (length !== status.size) throw invalid();
-    return bytes.toString('utf8', 0, length);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function readCandidateJson(path, label, limit) {
-  return hostedSandbox ? JSON.parse(readCandidateText(path, label, limit)) : readJson(path, label, limit);
 }
 
 function readOptionalHoldout(path, label, limit) {
@@ -243,11 +197,7 @@ function runChecks(catalog, start, { observeStages, jestReportPath, holdout = fa
   const tracked = new Set(git(checkout, 'ls-files', '--stage', '-z', '--', 'tests').split('\0')
     .filter(entry => /^100(?:644|755) [0-9a-f]{40} 0\t/u.test(entry))
     .map(entry => entry.slice(entry.indexOf('\t') + 1)));
-  const hasTest = file => {
-    const location = join(checkout, file);
-    return tracked.has(file) && lstatSync(location, { throwIfNoEntry: false })?.isFile()
-      && (!hostedSandbox || relative(checkout, realpathSync(location)).split(sep).join('/') === file);
-  };
+  const hasTest = file => tracked.has(file) && lstatSync(join(checkout, file), { throwIfNoEntry: false })?.isFile();
   const checks = catalog.cases.filter(fixture => (fixture.purpose === 'holdout') === holdout)
     .flatMap(fixture => fixture.checks.filter(check => check.test).map(check => ({ caseId: fixture.id, check })));
   // An independently reviewed receipt can describe private tests outside the tracked development checkout.
@@ -258,8 +208,7 @@ function runChecks(catalog, start, { observeStages, jestReportPath, holdout = fa
   if (observeStages && catalog.cases.some(item => item.id === stageCaseId && item.stageChecks.length)) {
     const stageFile = join(checkout, stageTest.file);
     try {
-      stageAvailable = hasTest(stageTest.file) && (hostedSandbox ? readCandidateText(stageFile, 'STAGE_TEST')
-        : readFileSync(stageFile, 'utf8')).includes(stageVariable);
+      stageAvailable = hasTest(stageTest.file) && readBoundedText(stageFile, 'STAGE_TEST').includes(stageVariable);
     } catch {
       // Preserve the runner failure and report independent assertion results.
       errors.add('EVALUATION_STAGE_TEST_UNAVAILABLE');
@@ -293,11 +242,10 @@ function runChecks(catalog, start, { observeStages, jestReportPath, holdout = fa
       const files = [...new Set(batch.map(test => test.file))];
       const child = runScopedJest(checkout, [
         '--coverage=false', '--json', '--outputFile', output, '--testNamePattern', pattern, '--runTestsByPath', ...files
-      ], { ...isolatedEnvironment(), ...(observeBatch ? { [stageVariable]: stageOutput } : {}) },
-      undefined, candidateLaunch(directory));
+      ], { ...isolatedEnvironment(), ...(observeBatch ? { [stageVariable]: stageOutput } : {}) });
       let failedAssertions = false;
       try {
-        const receipt = readCandidateJson(output, 'JEST_RECEIPT', jestReceiptLimit);
+        const receipt = readJson(output, 'JEST_RECEIPT', jestReceiptLimit);
         const actual = projectAssertions(receipt, checkout, batch);
         for (const [key, result] of actual) {
           statuses.set(key, statuses.get(key) === 'fail' ? 'fail' : result);
@@ -313,7 +261,7 @@ function runChecks(catalog, start, { observeStages, jestReportPath, holdout = fa
     if (stageResult === 'fail') errors.add('EVALUATION_STAGE_ASSERTION_FAILED');
     if (stageResult) {
       try {
-        const evidence = readCandidateJson(stageOutput, 'STAGE_RECEIPT');
+        const evidence = readJson(stageOutput, 'STAGE_RECEIPT');
         if (evidence.caseId !== stageCaseId) throw new Error('EVALUATION_INVALID_STAGE_RECEIPT');
         const projection = { caseId: evidence.caseId, models: evidence.models,
           behavioralProfileVersion: evidence.behavioralProfileVersion, stages: evidence.stages };

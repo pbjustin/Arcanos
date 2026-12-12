@@ -12,8 +12,11 @@ import { parseLiveValidationControllerArguments, runLiveValidationController, va
   LIVE_VALIDATION_OPERATOR_GATE_IDS, resolveLiveValidationSelection, createLiveValidationServiceClient, createLiveValidationGitHubApi,
   readTrustedRunnerGitState } from './live-validation-controller.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_HARD_LIMITS, LIVE_VALIDATION_PRODUCTION_ENVIRONMENT_ID } from './live-validation-target.mjs';
-import { canonicalLiveValidationJson, validationHash } from './live-validation-bootstrap.mjs';
-import { LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS } from './live-validation-core-policy.mjs';
+import { validationHash } from './live-validation-bootstrap.mjs';
+import {
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_DAEMON_LIMITS,
+  LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PR_NUMBER
+} from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CASE_MANIFEST,
   sanitizeLiveValidationAuditRejection } from './live-pr-preview-verifier.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
@@ -204,255 +207,6 @@ function executionFixture(f, options = {}) {
   return { dependencies, seen, railway, service, admitted: () => admitted, stopped: () => stopped, plan: () => plan };
 }
 const execute = (f, e, ...flags) => runLiveValidationController([...f.argv, '--execute', '--allow-paid-provider', ...flags], e.dependencies);
-const targetBinding = 'ARCANOS_LIVE_VALIDATION_TARGET_JSON';
-const tokenBinding = 'ARCANOS_LIVE_VALIDATION_TEST_TOKEN';
-
-function bindingFixture(f, e) {
-  const baseline = { [targetBinding]: JSON.stringify(f.target, null, 2), [tokenBinding]: 'b'.repeat(64) };
-  const journal = path.join(f.directory, 'evidence', 'binding-recovery.private.json');
-  const writes = [];
-  const readInventory = e.railway.inventory;
-  e.railway.inventory = async () => {
-    const raw = await readInventory();
-    raw.environment.variables = connection([{
-      name: 'ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY', environmentId: envId, serviceId: runtimeId,
-    }]);
-    return raw;
-  };
-  let observed = structuredClone(baseline);
-  e.railway.readBindings = async target => {
-    assert.equal(target.runtimeServiceId, runtimeId);
-    return structuredClone(observed);
-  };
-  e.railway.writeBindings = async (target, value) => {
-    assert.equal(target.runtimeServiceId, runtimeId);
-    writes.push(structuredClone(value));
-    observed = structuredClone(value);
-    if (writes.length === 1) await e.railway.bindTestToken(target, value[tokenBinding]);
-  };
-  return { baseline, journal, writes, current: () => observed, change: value => { observed = value; } };
-}
-
-test('scoped Railway run binds before deploy and restores the exact previous bindings after owned cleanup', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const originalWrite = e.railway.writeBindings;
-  e.railway.writeBindings = async (target, value) => {
-    if (b.writes.length > 0) assert.equal(e.stopped(), true, 'restoration requires a verified idle service');
-    await originalWrite(target, value);
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'PASS');
-  assert.equal(result.cleanup.bindings, 'RESTORED');
-  assert.deepEqual(b.writes, [
-    { [targetBinding]: canonicalLiveValidationJson(f.target), [tokenBinding]: Buffer.alloc(32, 17).toString('hex') },
-    b.baseline,
-  ]);
-  assert.deepEqual(b.current(), b.baseline);
-  assert.equal(existsSync(b.journal), false);
-  assert.equal(JSON.stringify(result).includes(b.baseline[tokenBinding]), false);
-});
-
-test('cleanup replay verifies both restored bindings without writing and rejects legacy proof', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.cleanup.bindings, 'RESTORED');
-  const cleanup = () => runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
-  const unchanged = await cleanup();
-  assert.equal(unchanged.status, 'PASS');
-  assert.equal(unchanged.bindings, 'RESTORED');
-
-  for (const binding of [targetBinding, tokenBinding]) {
-    const changed = { ...b.baseline, [binding]: 'fixture operator change' };
-    b.change(changed);
-    const drift = await cleanup();
-    assert.equal(drift.status, 'FAIL');
-    assert.equal(drift.bindings, 'BLOCKED');
-    assert.ok(drift.failures.includes('LIVE_VALIDATION_BINDING_DRIFT'));
-    assert.deepEqual(b.current(), changed);
-  }
-  assert.equal(b.writes.length, 2);
-
-  const proof = path.join(path.dirname(b.journal), 'binding-restored.json');
-  const { runId, targetHash } = JSON.parse(readFileSync(proof, 'utf8'));
-  writeFileSync(proof, JSON.stringify({ runId, targetHash }));
-  b.change(b.baseline);
-  e.railway.readBindings = () => assert.fail('legacy proof must fail before binding readback');
-  const legacy = await cleanup();
-  assert.equal(legacy.bindings, 'BLOCKED');
-  assert.ok(legacy.failures.includes('LIVE_VALIDATION_BINDING_JOURNAL_INVALID'));
-  assert.equal(b.writes.length, 2);
-});
-
-test('an unacknowledged apply retains its journal while a delayed binding write could still settle', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  let lateBinding;
-  e.railway.writeBindings = async (_target, value) => {
-    assert.equal(existsSync(b.journal), true, 'recoverable intent is durable before the remote write');
-    lateBinding = structuredClone(value);
-    b.writes.push(lateBinding);
-    throw new Error('fixture lost binding response');
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.code, 'LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN');
-  assert.equal(result.cleanup.bindings, 'BLOCKED');
-  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
-  assert.deepEqual(e.seen, []);
-  assert.deepEqual(b.current(), b.baseline, 'the timed-out mutation has not settled yet');
-  const journal = readFileSync(b.journal, 'utf8');
-  assert.equal(existsSync(path.join(path.dirname(b.journal), 'binding-restored.json')), false);
-
-  const finish = () => runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
-  const beforeSettlement = await finish();
-  assert.ok(beforeSettlement.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
-  b.change(lateBinding);
-  const afterSettlement = await finish();
-  assert.ok(afterSettlement.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
-  assert.equal(b.writes.length, 1, 'the controller does not guess the outcome from either snapshot');
-  assert.deepEqual(b.current(), lateBinding);
-  assert.equal(readFileSync(b.journal, 'utf8'), journal);
-  assert.equal(existsSync(path.join(path.dirname(b.journal), 'binding-restored.json')), false);
-});
-
-test('an acknowledged apply reconciles only after exact applied bindings become visible', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const write = e.railway.writeBindings;
-  const read = e.railway.readBindings;
-  let firstReadFailed = false;
-  e.railway.writeBindings = async (target, value) => {
-    await write(target, value);
-    if (b.writes.length === 1) b.change(b.baseline); // The acknowledged change has not propagated to reads.
-  };
-  e.railway.readBindings = async target => {
-    if (b.writes.length === 1 && !firstReadFailed) {
-      firstReadFailed = true;
-      throw Object.assign(new Error('fixture readback unavailable'), { code: 'LIVE_VALIDATION_RAILWAY_REQUEST_FAILED' });
-    }
-    return read(target);
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.code, 'LIVE_VALIDATION_RAILWAY_REQUEST_FAILED');
-  assert.equal(result.cleanup.bindings, 'BLOCKED');
-  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_READBACK_FAILED'));
-  assert.equal(b.writes.length, 1);
-  assert.deepEqual(e.seen, ['bind']);
-  assert.ok(existsSync(b.journal));
-
-  const finish = () => runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
-  b.change({ ...b.writes[0], [tokenBinding]: 'c'.repeat(64) });
-  const drift = await finish();
-  assert.ok(drift.failures.includes('LIVE_VALIDATION_BINDING_DRIFT'));
-  assert.equal(b.writes.length, 1);
-  b.change(b.writes[0]);
-  const reconciled = await finish();
-  assert.equal(reconciled.status, 'PASS');
-  assert.equal(reconciled.bindings, 'RESTORED');
-  assert.deepEqual(b.writes, [b.writes[0], b.baseline]);
-  assert.deepEqual(b.current(), b.baseline);
-  assert.equal(existsSync(b.journal), false);
-});
-
-test('an unacknowledged restore retains the journal without retrying even if baseline becomes visible', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const write = e.railway.writeBindings;
-  const stop = e.railway.stop;
-  let appliedJournal;
-  e.railway.stop = async id => {
-    appliedJournal = readFileSync(b.journal, 'utf8');
-    await stop(id);
-  };
-  e.railway.writeBindings = async (target, value) => {
-    if (b.writes.length === 0) {
-      await write(target, value);
-      return;
-    }
-    assert.notEqual(readFileSync(b.journal, 'utf8'), appliedJournal, 'restoration intent is recorded before the remote write');
-    await write(target, value);
-    throw new Error('fixture lost restoration response');
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.cleanup.code, 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED');
-  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
-  assert.deepEqual(b.current(), b.baseline);
-  const replay = await runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
-  assert.ok(replay.failures.includes('LIVE_VALIDATION_BINDING_WRITE_OUTCOME_UNKNOWN'));
-  assert.equal(b.writes.length, 2);
-  assert.equal(existsSync(b.journal), true);
-  assert.equal(existsSync(path.join(path.dirname(b.journal), 'binding-restored.json')), false);
-});
-
-test('an acknowledged restore with delayed readback is verified without repeating the mutation', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const write = e.railway.writeBindings;
-  e.railway.writeBindings = async (target, value) => {
-    if (b.writes.length === 0) await write(target, value);
-    else b.writes.push(structuredClone(value)); // Acknowledged, but the read replica still shows the applied binding.
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_READBACK_FAILED'));
-  const finish = () => runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
-  const pending = await finish();
-  assert.ok(pending.failures.includes('LIVE_VALIDATION_BINDING_READBACK_FAILED'));
-  assert.equal(b.writes.length, 2);
-  b.change(b.baseline);
-  const reconciled = await finish();
-  assert.equal(reconciled.bindings, 'RESTORED');
-  assert.equal(b.writes.length, 2);
-  assert.equal(existsSync(b.journal), false);
-});
-
-test('cancellation after writing the binding restores it without deploying', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const abort = new AbortController();
-  e.dependencies.signal = abort.signal;
-  const write = e.railway.writeBindings;
-  e.railway.writeBindings = async (target, value) => {
-    await write(target, value);
-    if (b.writes.length === 1) abort.abort();
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.cleanup.bindings, 'RESTORED');
-  assert.deepEqual(e.seen, ['bind']);
-  assert.deepEqual(b.current(), b.baseline);
-});
-
-test('a PR head that moves after dispatch invalidates acceptance and preserves cleanup evidence', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const github = ghFixture(f);
-  e.dependencies.createGitHubApi = () => ({ async get(route) {
-    const response = await github.get(route);
-    if (route.endsWith('/pulls/1528') && e.stopped()) response.head.sha = 'f'.repeat(40);
-    return response;
-  } });
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.code, 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
-  assert.equal(result.currentHead, 'MOVED');
-  assert.equal(result.cleanup.bindings, 'RESTORED');
-  assert.deepEqual(b.current(), b.baseline);
-  assert.equal(e.seen.filter(value => value === '/acceptance').length, 2);
-});
-
 test('authorized base movement before the first controller gate rejects before binding or deployment', async t => {
   const f = fixture(t);
   const e = executionFixture(f);
@@ -462,135 +216,90 @@ test('authorized base movement before the first controller gate rejects before b
   assert.deepEqual(e.seen, []);
 });
 
-test('authorized base movement after deployment blocks paid admission and restores the owned facility', async t => {
+test('authorized base movement after deployment blocks paid admission and stops the owned deployment', async t => {
   const f = fixture(t);
   const e = executionFixture(f);
-  const b = bindingFixture(f, e);
   const github = ghFixture(f);
   e.dependencies.createGitHubApi = () => ({ async get(route) {
     const response = await github.get(route);
     if (route.endsWith('/pulls/1528') && e.seen.includes('/ready')) response.base.sha = 'f'.repeat(40);
     return response;
   } });
-  const result = await execute(f, e, '--restore-bindings', '--expected-base-sha', trustedSha);
+  const result = await execute(f, e, '--expected-base-sha', trustedSha);
   assert.equal(result.status, 'BLOCKED');
   assert.equal(result.code, 'LIVE_VALIDATION_PR_BASE_MOVED');
-  assert.equal(result.currentHead, 'MOVED');
-  assert.equal(result.cleanup.bindings, 'RESTORED');
-  assert.deepEqual(b.current(), b.baseline);
+  assert.equal(result.cleanup.runtimeDeploymentStopped, true);
+  assert.equal(result.cleanup.status, 'PASS');
   assert.equal(e.admitted(), false);
   assert.deepEqual(e.seen, ['bind', 'deploy', '/ready', 'stop']);
-});
-
-test('missing service provider credential blocks before reading or mutating bindings', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const readInventory = e.railway.inventory;
-  e.railway.inventory = async () => {
-    const raw = await readInventory();
-    raw.environment.variables = connection([]);
-    return raw;
-  };
-  e.railway.readBindings = async () => assert.fail('missing inventory name must reject before reading bindings');
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.code, 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED');
-  assert.equal(result.cleanup.bindings, 'NOT_RUN');
-  assert.deepEqual(b.writes, []);
-  assert.deepEqual(e.seen, []);
-});
-
-test('a pre-mutation binding change rejects dispatch without overwriting the changed configuration', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const read = e.railway.readBindings;
-  let reads = 0;
-  e.railway.readBindings = async target => {
-    if (++reads === 2) b.change({ ...b.baseline, [tokenBinding]: 'c'.repeat(64) });
-    return read(target);
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.code, 'LIVE_VALIDATION_BINDING_DRIFT');
-  assert.equal(result.cleanup.bindings, 'NOT_RUN');
-  assert.deepEqual(b.writes, []);
-  assert.deepEqual(e.seen, []);
-  assert.equal(existsSync(b.journal), false);
-});
-
-test('foreign configuration drift blocks restoration after an owned stop and keeps an encrypted recovery journal', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f);
-  const b = bindingFixture(f, e);
-  const stop = e.railway.stop;
-  e.railway.stop = async id => {
-    assert.equal(id, runtimeDeploymentId);
-    await stop(id);
-    b.change({ ...b.current(), [tokenBinding]: 'c'.repeat(64) });
-  };
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.cleanup.code, 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED');
-  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_BINDING_DRIFT'));
-  assert.equal(result.cleanup.runtimeDeploymentStopped, true);
-  assert.equal(b.writes.length, 1);
-  assert.equal(b.current()[tokenBinding], 'c'.repeat(64));
-  const journal = readFileSync(b.journal, 'utf8');
-  assert.equal(lstatSync(b.journal).mode & 0o077, 0);
-  assert.deepEqual(Object.keys(JSON.parse(journal)).sort(), ['ciphertext', 'iv', 'tag']);
-  for (const secret of [b.baseline[tokenBinding], b.writes[0][tokenBinding], f.environment.RAILWAY_LIVE_VALIDATION_TOKEN])
-    assert.equal(journal.includes(secret) || JSON.stringify(result).includes(secret), false);
-  b.change(b.writes[0]);
-  const cleanup = await runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
-  assert.equal(cleanup.status, 'PASS');
-  assert.equal(cleanup.bindings, 'RESTORED');
-  assert.deepEqual(b.current(), b.baseline);
-  assert.equal(existsSync(b.journal), false);
-});
-
-test('lost Railway deployment acknowledgement leaves the applied bindings for scoped recovery and never guesses ownership', async t => {
-  const f = fixture(t);
-  const e = executionFixture(f, { lostDeployResponse: true });
-  const b = bindingFixture(f, e);
-  const result = await execute(f, e, '--restore-bindings');
-  assert.equal(result.status, 'BLOCKED');
-  assert.equal(result.cleanup.bindings, 'BLOCKED');
-  assert.ok(result.cleanup.failures.includes('LIVE_VALIDATION_CLEANUP_DEPLOYMENT_OUTCOME_UNKNOWN'));
-  assert.equal(result.cleanup.ownedDeployment, undefined);
-  assert.equal(b.writes.length, 1);
-  assert.deepEqual(b.current(), b.writes[0]);
-  assert.deepEqual(e.seen, ['bind', 'deploy']);
-  assert.equal(existsSync(b.journal), true);
 });
 
 test('failed readiness and final stop retain only the acknowledged deployment identity for recovery', async t => {
   const f = fixture(t);
   const e = executionFixture(f, { wrongManifest: true });
-  const b = bindingFixture(f, e);
   const stopAttempts = [];
   e.railway.stop = async id => {
     stopAttempts.push(id);
     throw Object.assign(new Error('fixture stop unavailable'), { code: 'LIVE_VALIDATION_RAILWAY_REQUEST_FAILED' });
   };
-  const result = await execute(f, e, '--restore-bindings');
+  const result = await execute(f, e);
   assert.equal(result.status, 'BLOCKED');
   assert.equal(result.runtimeIdentity, undefined);
   assert.equal(e.admitted(), false);
   const ownedDeployment = { id: runtimeDeploymentId, runId: result.runId, sourceCommit: sha, targetHash: result.targetHash };
   assert.deepEqual(result.cleanup.ownedDeployment, ownedDeployment);
-  const finalCleanup = await runLiveValidationController(['cleanup', ...f.argv, '--restore-bindings'], e.dependencies);
+  const finalCleanup = await runLiveValidationController(['cleanup', ...f.argv], e.dependencies);
   assert.equal(finalCleanup.status, 'FAIL');
   assert.equal(finalCleanup.runtimeDeploymentStopped, false);
-  assert.equal(finalCleanup.bindings, 'BLOCKED');
   assert.deepEqual(finalCleanup.ownedDeployment, ownedDeployment);
   assert.deepEqual(stopAttempts, [runtimeDeploymentId, runtimeDeploymentId]);
-  assert.equal(b.writes.length, 1);
   const retained = readFileSync(path.join(f.directory, 'evidence', 'cleanup-summary.json'), 'utf8');
   assert.deepEqual(JSON.parse(retained), finalCleanup);
-  for (const value of [b.baseline[tokenBinding], b.writes[0][tokenBinding], f.environment.RAILWAY_LIVE_VALIDATION_TOKEN]) {
-    assert.equal(retained.includes(value), false);
+  assert.equal(retained.includes(f.environment.RAILWAY_LIVE_VALIDATION_TOKEN), false);
+});
+
+test('Railway controller denies new profiles and removed binding options before I/O', async t => {
+  const f = fixture(t);
+  const profiles = [LIVE_VALIDATION_CORE_REGRESSION_PROFILE, 'daemon-windows'];
+  for (const profile of profiles) {
+    const argv = f.argv.map(value => value === 'gaming-guide' ? profile : value);
+    const code = profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
+      ? 'LIVE_VALIDATION_CORE_REGRESSION_LOCAL_ONLY' : 'LIVE_VALIDATION_CORE_SELECTION_INVALID';
+    for (const command of [argv, [...argv, '--operator-bootstrap'], ['cleanup', ...argv]]) {
+      await assert.rejects(runLiveValidationController(command, {
+        readGitState: () => assert.fail('unsupported Railway profile must fail before any I/O')
+      }), { code });
+    }
+  }
+  for (const prefix of [[], ['cleanup']]) {
+    assert.throws(() => parseLiveValidationControllerArguments([...prefix, ...f.argv, '--restore-bindings']),
+      { code: 'LIVE_VALIDATION_ARGUMENT_INVALID' });
+  }
+});
+
+test('a persisted binding journal is retained without reading it, restoring it or contacting Railway', async t => {
+  const f = fixture(t);
+  const directory = path.join(f.directory, 'evidence');
+  mkdirSync(directory, { mode: 0o700 });
+  const journal = path.join(directory, 'binding-recovery.private.json');
+  const sentinel = 'retained journal bytes';
+  writeFileSync(journal, sentinel, { mode: 0o600 });
+  const failNetwork = () => assert.fail('binding recovery deferral must not contact a remote service');
+  const dependencies = { environment: f.environment, readGitState: () => git,
+    createGitHubApi: failNetwork, createRailwayApi: failNetwork, createServiceClient: failNetwork,
+    readOperatorFile(file) {
+      assert.equal(file, f.targetFile, 'only target configuration may be read');
+      return readFileSync(file, 'utf8');
+    } };
+  await assert.rejects(runLiveValidationController(f.argv, dependencies),
+    { code: 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED' });
+  for (const stateExists of [false, true]) {
+    if (stateExists) writeFileSync(path.join(directory, 'controller-state.private.json'), '{}', { mode: 0o600 });
+    const cleanup = await runLiveValidationController(['cleanup', ...f.argv], dependencies);
+    assert.equal(cleanup.status, 'BLOCKED');
+    assert.equal(cleanup.code, 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED');
+    assert.equal(readFileSync(journal, 'utf8'), sentinel);
+    assert.equal(JSON.stringify(cleanup).includes(sentinel), false);
   }
 });
 
@@ -654,43 +363,49 @@ test('default preflight validates exact opaque artifacts without network, creden
   assert.equal(result.status, 'PASS'); assert.equal(result.infrastructureMutation, false); assert.equal(result.paidProviderEnabled, false);
 });
 
-test('Railway daemon preflight checks the exact controller checkout and native interpreter before any dispatch', async t => {
+test('historical Railway daemon launch checks the exact controller checkout and native interpreter before dispatch', async t => {
   const profile = 'daemon-windows';
   const f = fixture(t, profile);
   Object.assign(f.target, { profile, limits: LIVE_VALIDATION_DAEMON_LIMITS, models: LIVE_VALIDATION_DAEMON_MODELS });
   writeFileSync(f.targetFile, JSON.stringify(f.target));
   writeFileSync(f.artifactFile, JSON.stringify({ version: 'arcanos-live-validation-operator-bootstrap/v1',
-    repository: f.target.repository, sourceCommit: sha, prNumber: 1528, profile, trustedControllerSha: sha,
+    repository: f.target.repository, sourceCommit: sha, prNumber: LIVE_VALIDATION_DAEMON_PR_NUMBER, profile, trustedControllerSha: sha,
     treeSha, compiledSha256, files: f.binding.files, offlineGateRecords: [...LIVE_VALIDATION_OPERATOR_GATE_IDS, 'core', 'daemon']
       .map(gate => ({ gate, status: 'PASS', commitSha: sha, evidenceSha256: compiledSha256 })) }));
   const { maxSpendMicroUsd, maxRequests, maxWorkflows, durationMs } = f.target.limits;
-  const argv = [...f.argv, '--operator-bootstrap', '--max-spend-micro-usd', String(maxSpendMicroUsd),
+  const legacyArgs = f.argv.map(value => value === '1528' ? String(LIVE_VALIDATION_DAEMON_PR_NUMBER) : value);
+  const argv = [...legacyArgs, '--operator-bootstrap', '--max-spend-micro-usd', String(maxSpendMicroUsd),
     '--max-provider-requests', String(maxRequests), '--max-workflows', String(maxWorkflows), '--duration-ms', String(durationMs)];
+  const paid = [...argv, '--execute', '--allow-paid-provider'];
   const failNetwork = () => assert.fail('daemon preflight must stay offline');
   const deps = { environment: f.environment, readGitState: () => ({ ...git, head: sha }),
     createGitHubApi: failNetwork, createRailwayApi: failNetwork, createServiceClient: failNetwork };
   const invalidPython = path.join(f.directory, 'python-custom.exe');
   writeFileSync(invalidPython, 'fixture for basename validation, never executed');
-  await assert.rejects(runLiveValidationController(argv, deps), { code: 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED' });
-  await assert.rejects(runLiveValidationController([...argv, '--windows-python', invalidPython], deps),
+  const preflight = await runLiveValidationController(argv, deps);
+  assert.equal(preflight.code, 'LIVE_VALIDATION_OFFLINE_PREFLIGHT_PASS');
+  assert.equal(preflight.infrastructureMutation, false);
+  await assert.rejects(runLiveValidationController(paid, deps), { code: 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED' });
+  await assert.rejects(runLiveValidationController([...paid, '--windows-python', invalidPython], deps),
     { code: 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED' });
 
   const binding = JSON.parse(readFileSync(f.artifactFile, 'utf8'));
   writeFileSync(f.artifactFile, JSON.stringify({ ...binding, trustedControllerSha: trustedSha }));
   const python = path.join(f.directory, 'python.exe');
-  const withPython = [...argv, '--windows-python', python];
+  const withPython = [...paid, '--windows-python', python];
   await assert.rejects(runLiveValidationController(withPython, { ...deps, readGitState: () => git }),
     { code: 'LIVE_VALIDATION_DAEMON_CHECKOUT_MISMATCH' });
   writeFileSync(f.artifactFile, JSON.stringify(binding));
   let driverChecks = 0;
-  const valid = await runLiveValidationController(withPython, { ...deps, resolveDaemonDriver: input => {
-    assert.deepEqual(input, { root: ROOT, python });
-    driverChecks++;
-    return {};
-  } });
+  await assert.rejects(runLiveValidationController(withPython, { ...deps,
+    resolveDaemonDriver: input => {
+      assert.deepEqual(input, { root: ROOT, python });
+      driverChecks++;
+      return {};
+    },
+    createGitHubApi: () => { throw new Error('fixture stopped before hosted metadata'); }
+  }), /fixture stopped before hosted metadata/u);
   assert.equal(driverChecks, 1);
-  assert.equal(valid.code, 'LIVE_VALIDATION_OFFLINE_PREFLIGHT_PASS');
-  assert.equal(valid.infrastructureMutation, false);
   assert.equal(existsSync(path.join(f.directory, 'evidence', 'controller-state.private.json')), false);
 });
 
@@ -1547,39 +1262,13 @@ test('Railway API requests only variable names and explicitly pinned deploy and 
   } });
   await client.bindTestToken(f.target, 'a'.repeat(64)); await client.deploy(f.target, 'runtime', sha); await client.inventory(f.target);
   assert.equal(calls[0].variables.input.skipDeploys, true); assert.equal(calls[0].variables.input.name, 'ARCANOS_LIVE_VALIDATION_TEST_TOKEN');
+  assert.equal(Object.hasOwn(client, 'readBindings'), false);
+  assert.equal(Object.hasOwn(client, 'writeBindings'), false);
   assert.equal(calls[1].variables.commitSha, sha); assert.match(calls[2].query, /decryptVariables:false/); assert.doesNotMatch(calls[2].query, /variablesForServiceDeployment|node\{name.*value/);
   await client.cancel(runtimeDeploymentId); await client.stop(runtimeDeploymentId);
   assert.match(calls[3].query, /deploymentCancel\(id:\$id\)/); assert.equal(calls[3].variables.id, runtimeDeploymentId);
   assert.match(calls[4].query, /deploymentStop\(id:\$id\)/); assert.equal(calls[4].variables.id, runtimeDeploymentId);
 });
-test('scope binding transport rejects a retrievable provider credential and only writes the two owned variables', async t => {
-  const f = fixture(t);
-  const baseline = { [targetBinding]: JSON.stringify(f.target), [tokenBinding]: 'c'.repeat(64) };
-  const secret = 'mock-unsealed-key';
-  const requests = [];
-  let providerKey = secret;
-  const client = createLiveValidationRailwayApi({ token: 'fixture-test-scoped-token', fetchImplementation: async (_url, init) => {
-    const request = JSON.parse(init.body);
-    requests.push(request);
-    const data = request.query.startsWith('query')
-      ? { variables: { ...baseline, ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY: providerKey } }
-      : { variableCollectionUpsert: true };
-    return new Response(JSON.stringify({ data }));
-  } });
-  await assert.rejects(client.readBindings(f.target), error =>
-    error.code === 'LIVE_VALIDATION_RAILWAY_PROVIDER_KEY_MUST_BE_SEALED' && !String(error).includes(secret));
-  providerKey = null;
-  assert.deepEqual(await client.readBindings(f.target), baseline);
-  await assert.rejects(client.writeBindings(f.target, { ...baseline, ARCANOS_LIVE_PREVIEW_OPENAI_API_KEY: secret }));
-  await client.writeBindings(f.target, baseline);
-  const scope = { projectId: f.target.projectId, environmentId: envId, serviceId: runtimeId };
-  assert.deepEqual(requests.map(request => request.variables), [
-    scope, scope, { input: { ...scope, variables: baseline, replace: false, skipDeploys: true } },
-  ]);
-  assert.match(requests[1].query, /unrendered:true/);
-  assert.match(requests[2].query, /variableCollectionUpsert/);
-});
-
 test('normal HTTPS service client rejects aliases/redirects and never sends bearer to an arbitrary route', async () => {
   let calls = 0; const client = createLiveValidationServiceClient({ origin: targetFixture().publicOrigin, token: 'a'.repeat(64), fetchImplementation: async (_url, init) => {
     calls++; assert.equal(init.redirect, 'error'); assert.equal(init.headers.authorization, 'Bearer ' + 'a'.repeat(64)); return new Response('{}', { status: 200 });

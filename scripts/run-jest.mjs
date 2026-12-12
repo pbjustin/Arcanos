@@ -26,9 +26,9 @@ function makeJestArgs(forwardedArgs, env) {
   ];
 }
 
-export function runScopedJest(checkout, args, env, timeout = 240_000, launch = spawnSync) {
+export function runScopedJest(checkout, args, env, timeout = 240_000) {
   // The deadline belongs to Jest itself so it has exited before the caller removes evidence.
-  return launch(process.execPath, [
+  return spawnSync(process.execPath, [
     '--import', './scripts/test-env.mjs',
     ...makeJestArgs(['--runInBand', ...args], env)
   ], {

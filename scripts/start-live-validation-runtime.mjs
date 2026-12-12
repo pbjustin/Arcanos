@@ -16,7 +16,8 @@ import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, 
   liveValidationCoreCaseIds, liveValidationCorePrNumber, liveValidationCoreStageModels, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure,
   projectLiveValidationCoreObservation, projectLiveValidationDaemonLongResponseEvidence, matchesLiveValidationDaemonApprovedAnswer,
   LIVE_VALIDATION_CORE_FAILURE_CODES,
-  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_PR_NUMBER,
+  LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
   isLiveValidationDaemonProfile,
   isLiveValidationSolAuthorityProfile } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
@@ -75,12 +76,17 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
   requireValidation(TOKEN.test(testToken ?? ''), 'LIVE_VALIDATION_TEST_TOKEN_REQUIRED');
   const coreTarget = Boolean(liveValidationCoreCaseIds(target.profile));
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target.profile);
+  const local = identity.target === 'local';
   const coreHonestyDiagnostic = target.profile === CORE_HONESTY_DIAGNOSTIC_PROFILE;
-  requireValidation(!coreHonestyDiagnostic || identity.target === 'local', 'LIVE_VALIDATION_CORE_HONESTY_LOCAL_ONLY');
+  requireValidation(!coreHonestyDiagnostic || local, 'LIVE_VALIDATION_CORE_HONESTY_LOCAL_ONLY');
+  requireValidation(target.profile !== LIVE_VALIDATION_CORE_REGRESSION_PROFILE || local,
+    'LIVE_VALIDATION_CORE_REGRESSION_LOCAL_ONLY');
   const solAuthority = isLiveValidationSolAuthorityProfile(target.profile);
   const checkOnly = target.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
   const daemon = isLiveValidationDaemonProfile(target.profile);
-  const corePrNumber = liveValidationCorePrNumber(target.profile);
+  // Only the legacy isolated Railway daemon lane is bound to its original PR.
+  const corePrNumber = target.profile === LIVE_VALIDATION_DAEMON_PROFILE && !local
+    ? LIVE_VALIDATION_DAEMON_PR_NUMBER : liveValidationCorePrNumber(target.profile);
   const captureCoreFailures = target.captureCoreFailures === true;
   const coreBudget = coreTarget ? assertLiveValidationCoreBudget(target) : undefined;
   requireValidation(Array.isArray(profileSuites) && profileSuites.length > 0

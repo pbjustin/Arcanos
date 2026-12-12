@@ -5,9 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { aggregateLiveLimits, inspectUniversalPr, parseUniversalLiveArguments, runProcess, runUniversalLiveValidation } from './validate-live.mjs';
-import { liveValidationTargetSha256 } from './live-validation-controller.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
-import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_HARD_LIMITS, LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
 
 const head = 'a'.repeat(40);
@@ -29,24 +27,25 @@ function mockGitHub(paths, current = () => head) {
   } };
 }
 
-function fixture(t, changed = ['src/services/gamingDocumentResolution.ts'], executionTarget = 'both') {
+function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
   const dir = mkdtempSync(path.join(tmpdir(), 'arcanos-universal-fixture-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const candidate = path.join(dir, 'candidate');
   mkdirSync(candidate);
-  const files = new Map([[path.join(dir, 'target.json'), JSON.stringify(target)]]);
+  const targetFile = path.join(dir, 'target.json');
   const seen = [];
   let revision = head;
   let duplicate = false;
-  const args = ['--pr', '9910', '--target', executionTarget, '--candidate-dir', candidate,
-    '--target-file', path.join(dir, 'target.json'), '--operator-artifacts-dir', dir];
-  files.set(path.join(dir, 'gaming-guide.json'), JSON.stringify({ exact: head }));
+  const args = ['--pr', '9910', '--target', 'local', '--candidate-dir', candidate, '--target-file', targetFile];
   const dependencies = {
     platform: 'linux',
-    environment: { PATH: process.env.PATH, npm_execpath: process.env.npm_execpath, RAILWAY_LIVE_VALIDATION_TOKEN: 'railway-fixture-secret',
+    environment: { PATH: process.env.PATH, npm_execpath: process.env.npm_execpath,
       GITHUB_TOKEN: 'mock-github-token', OPENAI_API_KEY: 'mock-production-credential', DATABASE_URL: 'mock-database-url' },
     github: mockGitHub(changed, () => revision),
-    readOperatorFile: file => files.get(file),
+    readOperatorFile(file) {
+      assert.equal(file, targetFile);
+      return JSON.stringify(target);
+    },
     readGitState: directory => ({ head: directory === candidate ? head : base, clean: true }),
     createManifest: () => ({ sourceCommit: head, treeSha: base, compiledSha256: 'd'.repeat(64) }),
     claimPaidPlan() {
@@ -66,22 +65,13 @@ function fixture(t, changed = ['src/services/gamingDocumentResolution.ts'], exec
       seen.push('local');
       return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_PASS', cleanup: { status: 'PASS' } };
     },
-    async runRailway(argv) {
-      assert.ok(argv.includes('--restore-bindings'));
-      assert.equal(argv[argv.indexOf('--expected-base-sha') + 1], base);
-      const paid = argv.includes('--execute');
-      seen.push(paid ? 'railway' : 'railway-preflight');
-      if (paid) assert.ok(argv.includes('--allow-paid-provider'));
-      return { status: 'PASS', code: 'LIVE_VALIDATION_TEST_PASS', profileHash: validationHash(readLiveValidationProfiles(process.cwd(), 'gaming-guide')),
-        targetHash: liveValidationTargetSha256(target), cleanup: { status: 'PASS', bindings: 'RESTORED' } };
-    },
   };
   const run = (extra = []) => runUniversalLiveValidation([...args, ...extra, ...(extra.includes('--evidence-dir')
     ? [] : ['--evidence-dir', mkdtempSync(path.join(dir, 'receipts-'))])], dependencies);
-  const authorize = async (limit = '4000000') => {
-    const { report } = await run(['--plan-only']);
-    return ['--authorize-plan', report.planSha256, '--max-spend-micro-usd', limit,
-      '--max-provider-requests', '64', '--local-key-stdin'];
+  const authorize = async ({ selection = [], maxSpendMicroUsd } = {}) => {
+    const { report } = await run([...selection, '--plan-only']);
+    return ['--authorize-plan', report.planSha256, '--max-spend-micro-usd', String(maxSpendMicroUsd ?? report.envelope.maxSpendMicroUsd),
+      '--max-provider-requests', String(report.envelope.maxRequests), '--local-key-stdin'];
   };
   return { directory: dir, dependencies, seen, run, authorize, moveHead: () => { revision = 'c'.repeat(40); } };
 }
@@ -93,8 +83,30 @@ test('resolves immutable PR identity and rejects a moved or truncated comparison
   let reads = 0;
   await assert.rejects(inspectUniversalPr(mockGitHub(['docs/API.md'], () => ++reads > 2 ? base : head), { prNumber: 9910 }),
     { code: 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED' });
-  assert.throws(() => parseUniversalLiveArguments(['--pr', '9910', '--target', 'both', '--authorize-plan', 'f'.repeat(64)]),
+  assert.throws(() => parseUniversalLiveArguments(['--pr', '9910', '--target', 'local', '--authorize-plan', 'f'.repeat(64)]),
     { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
+});
+
+test('rejects deferred targets and removed hosted options before accessing operator resources', async t => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-deferred-target-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const evidence = path.join(directory, 'evidence');
+  const forbidden = () => assert.fail('an invalid target or option must stop before I/O');
+  const dependencies = { github: { get: forbidden }, readOperatorFile: forbidden, readGitState: forbidden,
+    createManifest: forbidden, readCredential: forbidden, claimPaidPlan: forbidden, runProcess: forbidden, runLocal: forbidden };
+  const authority = ['--authorize-plan', 'f'.repeat(64), '--max-spend-micro-usd', '2000000',
+    '--max-provider-requests', '32', '--local-key-stdin'];
+  for (const requested of ['railway', 'both']) {
+    for (const mode of [['--plan-only'], ['--offline-only'], authority]) {
+      await assert.rejects(runUniversalLiveValidation(['--pr', '9910', '--target', requested,
+        '--evidence-dir', evidence, ...mode], dependencies), { code: 'LIVE_VALIDATION_RAILWAY_DEFERRED' });
+    }
+  }
+  for (const options of [['--operator-artifacts-dir', directory], ['--hosted-artifact', evidence], ['--hosted-offline-sandbox']]) {
+    await assert.rejects(runUniversalLiveValidation(['--pr', '9910', '--target', 'local', '--plan-only',
+      '--evidence-dir', evidence, ...options], dependencies), { code: 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID' });
+  }
+  assert.equal(existsSync(evidence), false);
 });
 
 test('cancels an in-flight public GitHub file-list lookup', { timeout: 5_000 }, async t => {
@@ -122,20 +134,20 @@ test('cancels an in-flight public GitHub file-list lookup', { timeout: 5_000 }, 
   assert.deepEqual(f.seen, []);
 });
 
-test('provider-free plan counts both lanes and never reads the provider credential or calls lifecycle adapters', async t => {
+test('provider-free local plan never reads the provider credential or calls lifecycle adapters', async t => {
   const f = fixture(t);
   const { report, jsonFile, markdownFile } = await f.run();
   assert.deepEqual(f.seen, []);
   assert.deepEqual(report.domains, ['gaming']);
-  assert.equal(report.envelope.maxSpendMicroUsd, 4_000_000);
-  assert.equal(report.envelope.maxRequests, 64);
-  assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'NOT_RUN'], ['railway', 'NOT_RUN']]);
+  assert.equal(report.envelope.maxSpendMicroUsd, 2_000_000);
+  assert.equal(report.envelope.maxRequests, 32);
+  assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'NOT_RUN']]);
   assert.deepEqual(JSON.parse(readFileSync(jsonFile, 'utf8')), report);
   assert.match(readFileSync(markdownFile, 'utf8'), new RegExp(report.planSha256, 'u'));
 });
 
 test('auto-preparation uses a single private npm home and cleans it after success or failure', async t => {
-  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'local');
+  const f = fixture(t);
   const runOfflineGate = f.dependencies.runProcess;
   const operatorHome = path.join(f.directory, 'operator');
   Object.assign(f.dependencies.environment, { HOME: operatorHome, USERPROFILE: operatorHome,
@@ -175,7 +187,7 @@ test('auto-preparation uses a single private npm home and cleans it after succes
 });
 
 test('cancelling an offline gate stops its descendants before removing the gate scratch', { timeout: 10_000 }, async t => {
-  const f = fixture(t, ['src/liveValidationCoreAdapter.ts'], 'local');
+  const f = fixture(t, ['src/liveValidationCoreAdapter.ts']);
   const abort = new AbortController();
   f.dependencies.signal = abort.signal;
   const ready = path.join(f.directory, 'descendant-ready');
@@ -227,17 +239,17 @@ test('cancelling an offline gate stops its descendants before removing the gate 
   }
 });
 
-test('authorized dual-target rehearsal uses one aggregate claim and separates offline, local and Railway receipts', async t => {
+test('authorized local execution uses one claim and separates offline and paid receipts', async t => {
   const f = fixture(t);
   const auth = await f.authorize();
   const { report } = await f.run(auth);
-  assert.deepEqual(f.seen, ['railway-preflight', 'credential', 'claim', 'local', 'railway']);
-  assert.deepEqual(report.executions.map(job => job.status), ['PASS', 'PASS']);
+  assert.deepEqual(f.seen, ['credential', 'claim', 'local']);
+  assert.deepEqual(report.executions.map(job => job.status), ['PASS']);
   assert.equal(report.offline.find(gate => gate.id === 'backend-evaluation').evaluation.acceptance, 'incomplete');
   assert.equal(report.currentHead, 'CURRENT');
   const second = await f.run(auth);
   assert.equal(second.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
-  assert.equal(f.seen.filter(value => value === 'railway').length, 1);
+  assert.equal(f.seen.filter(value => value === 'local').length, 1);
 });
 
 test('checks the first dispatch head before claiming and has no redundant lookup before invoking the runner', async t => {
@@ -259,7 +271,7 @@ test('checks the first dispatch head before claiming and has no redundant lookup
   assert.equal(blocked.report.code, 'LIVE_VALIDATION_UNIVERSAL_BLOCKED');
   assert.equal(blocked.report.currentHead, 'UNVERIFIED');
   assert.equal(blocked.report.mergeRecommendation, 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE');
-  assert.deepEqual(f.seen, ['railway-preflight', 'credential']);
+  assert.deepEqual(f.seen, ['credential']);
 
   headLookupAvailable = true;
   f.dependencies.readCredential = readCredential;
@@ -273,12 +285,12 @@ test('checks the first dispatch head before claiming and has no redundant lookup
   };
   const { report } = await f.run(authorization);
   assert.equal(report.code, 'LIVE_VALIDATION_EXECUTION_COMPLETE');
-  assert.deepEqual(report.executions.map(job => job.status), ['PASS', 'PASS']);
-  assert.deepEqual(f.seen.slice(2), ['railway-preflight', 'credential', 'claim', 'local', 'railway']);
+  assert.deepEqual(report.executions.map(job => job.status), ['PASS']);
+  assert.deepEqual(f.seen, ['credential', 'credential', 'claim', 'local']);
 });
 
 test('does not consume a claim when the first local artifact changes during credential input', async t => {
-  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'local');
+  const f = fixture(t);
   const authorization = await f.authorize();
   const { createManifest, readCredential } = f.dependencies;
   let changed = false;
@@ -304,42 +316,8 @@ test('does not consume a claim when the first local artifact changes during cred
   assert.deepEqual(f.seen, ['credential', 'credential', 'claim', 'local']);
 });
 
-test('does not consume a claim when the first Railway artifact changes during the final head lookup', async t => {
-  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'railway');
-  const authorization = (await f.authorize()).filter(arg => arg !== '--local-key-stdin');
-  const { github, readOperatorFile, runRailway } = f.dependencies;
-  const get = github.get;
-  let changeDuringLookup = true;
-  let checkedPreflight = false;
-  let changed = false;
-  f.dependencies.runRailway = async (argv, options) => {
-    const result = await runRailway(argv, options);
-    if (!argv.includes('--execute')) checkedPreflight = true;
-    return result;
-  };
-  github.get = async route => {
-    const response = await get(route);
-    if (checkedPreflight && changeDuringLookup && !route.includes('/files?')) changed = true;
-    return response;
-  };
-  f.dependencies.readOperatorFile = file => changed && path.basename(file) === 'gaming-guide.json'
-    ? '{"artifact":"changed"}' : readOperatorFile(file);
-
-  const blocked = await f.run(authorization);
-  assert.equal(blocked.report.currentHead, 'CURRENT');
-  assert.equal(blocked.report.executions[0].status, 'BLOCKED');
-  assert.equal(blocked.report.executions[0].code, 'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
-  assert.deepEqual(f.seen, ['railway-preflight']);
-
-  changeDuringLookup = false;
-  changed = false;
-  const restored = await f.run(authorization);
-  assert.equal(restored.report.executions[0].status, 'PASS');
-  assert.deepEqual(f.seen, ['railway-preflight', 'railway-preflight', 'claim', 'railway']);
-});
-
 test('an empty permanent exclusive claim blocks replay', async t => {
-  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'local');
+  const f = fixture(t);
   delete f.dependencies.claimPaidPlan;
   f.dependencies.claimDirectory = path.join(f.directory, 'claims');
   const authorization = await f.authorize();
@@ -357,7 +335,7 @@ test('an empty permanent exclusive claim blocks replay', async t => {
 test('a provider-free profile stays visible without blocking paid readiness', async t => {
   for (const [profiles, expectation] of [['core-regression', 'READY_FOR_REQUIRED_REVIEW'],
     ['core-regression,daemon-windows', 'ACCEPTANCE_INCOMPLETE']]) {
-    const f = fixture(t, ['src/app.ts'], 'local');
+    const f = fixture(t, ['src/app.ts']);
     const args = ['--profile', profiles];
     const { report: plan } = await f.run([...args, '--plan-only']);
     const { report } = await f.run([...args, '--authorize-plan', plan.planSha256, '--max-spend-micro-usd', '4000000',
@@ -372,7 +350,7 @@ test('a provider-free profile stays visible without blocking paid readiness', as
 });
 
 test('preflights the local daemon interpreter before claiming or dispatching a mixed plan', async t => {
-  const f = fixture(t, ['scripts/live-validation-universal-policy.mjs'], 'local');
+  const f = fixture(t, ['scripts/live-validation-universal-policy.mjs']);
   f.dependencies.platform = 'win32';
   const selection = ['--profile', 'core-regression,daemon-windows'];
   const { report: plan } = await f.run([...selection, '--plan-only']);
@@ -389,15 +367,19 @@ test('preflights the local daemon interpreter before claiming or dispatching a m
   assert.deepEqual(f.seen, []);
 });
 
-test('rejects aggregate overspend and never dispatches the second target after a failure', async t => {
+test('rejects aggregate overspend and stops local profiles after a failure', async t => {
   const f = fixture(t);
-  const under = await f.run(await f.authorize('3999999'));
+  const selection = ['--profile', 'gaming-guide,gaming-gta-iv'];
+  const under = await f.run([...selection, ...await f.authorize({ selection, maxSpendMicroUsd: 3_999_999 })]);
   assert.equal(under.report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
   assert.deepEqual(f.seen, []);
-  f.dependencies.runLocal = async () => ({ status: 'FAILED', code: 'LIVE_VALIDATION_FIXTURE_FAILURE' });
-  const failed = await f.run(await f.authorize());
+  f.dependencies.runLocal = async job => {
+    f.seen.push(job.profile);
+    return { status: 'FAILED', code: 'LIVE_VALIDATION_FIXTURE_FAILURE' };
+  };
+  const failed = await f.run([...selection, ...await f.authorize({ selection })]);
   assert.deepEqual(failed.report.executions.map(job => job.status), ['FAILED', 'NOT_RUN']);
-  assert.equal(f.seen.includes('railway'), false);
+  assert.deepEqual(f.seen, ['credential', 'claim', 'gaming-guide']);
 });
 
 test('failed local Core receipts publish case reasons and verified provider stages', async t => {
@@ -421,7 +403,7 @@ test('failed local Core receipts publish case reasons and verified provider stag
 });
 
 test('failed local Core Markdown reports the sanitized HTTP 401 metadata code', async t => {
-  const f = fixture(t, ['src/liveValidationCoreAdapter.ts'], 'local');
+  const f = fixture(t, ['src/liveValidationCoreAdapter.ts']);
   f.dependencies.platform = 'win32';
   const metadataFailure = { stage: 'metadata', outcome: 'failed', elapsedMs: 307, reserved: true,
     code: 'LIVE_VALIDATION_METADATA_UNAUTHORIZED' };
@@ -443,7 +425,7 @@ test('failed local Core Markdown reports the sanitized HTTP 401 metadata code', 
 test('daemon reports retain both failure codes when the independent final revision check fails', {
   skip: process.platform !== 'win32'
 }, async t => {
-  const f = fixture(t, ['scripts/live-validation-daemon-client.mjs'], 'local');
+  const f = fixture(t, ['scripts/live-validation-daemon-client.mjs']);
   f.dependencies.platform = 'win32';
   const interpreter = path.join(f.directory, 'python.exe');
   writeFileSync(interpreter, '');
@@ -523,8 +505,8 @@ for (const failedFormat of ['json', 'markdown']) {
       assert.deepEqual(error.failedFiles, [failedFormat === 'json' ? jsonFile : markdownFile]);
       const report = failedFormat === 'json' ? error.recoveryReport : JSON.parse(readFileSync(jsonFile, 'utf8'));
       assert.equal(report.planSha256, authorization[1]);
-      assert.deepEqual(report.executions.map(job => job.receipt.status), ['PASS', 'PASS']);
-      if (failedFormat === 'json') assert.match(readFileSync(markdownFile, 'utf8'), /LIVE_VALIDATION_TEST_PASS/u);
+      assert.deepEqual(report.executions.map(job => job.receipt.status), ['PASS']);
+      if (failedFormat === 'json') assert.match(readFileSync(markdownFile, 'utf8'), /LIVE_VALIDATION_LOCAL_PASS/u);
       else assert.equal(error.recoveryReport, undefined);
       return true;
     });
@@ -533,39 +515,42 @@ for (const failedFormat of ['json', 'markdown']) {
     assert.equal(replay.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
     assert.equal(f.seen.filter(step => step === 'claim').length, 1);
     assert.equal(f.seen.filter(step => step === 'local').length, 1);
-    assert.equal(f.seen.filter(step => step === 'railway').length, 1);
   });
 }
 
-test('rehearsal requires a planned local job and works with both targets', async t => {
-  const railway = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'railway');
+test('rehearsal requires a planned local job', async t => {
   const docs = fixture(t, ['docs/LIVE_VALIDATION.md']);
-  for (const f of [railway, docs]) {
-    assert.equal((await f.run(['--offline-only'])).report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
-    const { report } = await f.run(['--offline-only', '--rehearse']);
-    assert.equal(report.code, 'LIVE_VALIDATION_REHEARSAL_LOCAL_JOB_REQUIRED');
-    assert.equal(report.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
-    assert.deepEqual(f.seen, []);
-  }
-  const both = fixture(t);
-  both.dependencies.runLocal = async job => {
+  assert.equal((await docs.run(['--offline-only'])).report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
+  const { report: blocked } = await docs.run(['--offline-only', '--rehearse']);
+  assert.equal(blocked.code, 'LIVE_VALIDATION_REHEARSAL_LOCAL_JOB_REQUIRED');
+  assert.equal(blocked.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
+  assert.deepEqual(docs.seen, []);
+
+  const local = fixture(t);
+  local.dependencies.runLocal = async job => {
     assert.equal(job.rehearse, true);
-    both.seen.push('local-rehearsal');
+    local.seen.push('local-rehearsal');
     return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS' };
   };
-  const { report } = await both.run(['--offline-only', '--rehearse']);
+  const { report } = await local.run(['--offline-only', '--rehearse']);
   assert.equal(report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
-  assert.deepEqual(both.seen, ['local-rehearsal']);
-  assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'REHEARSED'], ['railway', 'NOT_RUN']]);
+  assert.deepEqual(local.seen, ['local-rehearsal']);
+  assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'REHEARSED']]);
 });
 
-test('a head change after local acceptance invalidates the evidence and blocks Railway dispatch', async t => {
+test('a head change after local acceptance invalidates evidence and blocks the next profile', async t => {
   const f = fixture(t);
-  f.dependencies.runLocal = async () => { f.moveHead(); return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_PASS' }; };
-  const { report } = await f.run(await f.authorize());
+  const selection = ['--profile', 'gaming-guide,gaming-gta-iv'];
+  f.dependencies.runLocal = async job => {
+    f.seen.push(job.profile);
+    f.moveHead();
+    return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_PASS' };
+  };
+  const { report } = await f.run([...selection, ...await f.authorize({ selection })]);
   assert.equal(report.currentHead, 'MOVED');
   assert.equal(report.mergeRecommendation, 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE');
-  assert.equal(f.seen.includes('railway'), false);
+  assert.deepEqual(report.executions.map(job => job.status), ['PASS', 'NOT_RUN']);
+  assert.deepEqual(f.seen, ['credential', 'claim', 'gaming-guide']);
 });
 
 test('arithmetic rejects malformed or overflowing limits and documentation has no paid jobs', async t => {
@@ -584,69 +569,17 @@ test('arithmetic rejects malformed or overflowing limits and documentation has n
   assert.deepEqual(f.seen, []);
 });
 
-test('protected hosted routing consumes controller provenance without executing candidate code', async t => {
+test('GitHub Actions can read a local plan but cannot execute offline or paid validation', async t => {
   const f = fixture(t);
-  const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-hosted-universal-fixture-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const hosted = ['--pr', '9910', '--commit-sha', head, '--target', 'railway', '--profile', 'gaming-guide',
-    '--hosted-artifact', path.join(directory, 'binding.json'), '--target-file', path.join(directory, 'target.json')];
-  f.dependencies.readOperatorFile = file => file.endsWith('target.json') ? JSON.stringify(target) : JSON.stringify({ exact: head });
-  await assert.rejects(runUniversalLiveValidation(hosted, f.dependencies), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
-  Object.assign(f.dependencies.environment, { GITHUB_ACTIONS: 'true', WORKFLOW_RUN_ATTEMPT: '1', CONTROLLER_REVISION: base });
-  f.dependencies.runProcess = () => assert.fail('protected job must not execute candidate code');
-  const lowerRunner = f.dependencies.runRailway;
-  f.dependencies.runRailway = async argv => {
-    assert.equal(argv.includes('--operator-bootstrap'), false);
-    const result = await lowerRunner(argv);
-    return argv.includes('--execute') ? { ...result, hostedOfflineGate: { status: 'PASS', workflowRunId: '42', offlineJobId: 17 } } : result;
-  };
-  const { report: plan } = await runUniversalLiveValidation([...hosted, '--plan-only',
-    '--evidence-dir', path.join(directory, 'plan')], f.dependencies);
-  const { report } = await runUniversalLiveValidation([...hosted, '--authorize-plan', plan.planSha256,
-    '--max-spend-micro-usd', '2000000', '--max-provider-requests', '32',
-    '--evidence-dir', path.join(directory, 'execute')], f.dependencies);
-  assert.deepEqual(f.seen, ['railway-preflight', 'claim', 'railway']);
-  assert.deepEqual(report.offline, [{ id: 'github-exact-candidate-offline', status: 'PASS', workflowRunId: '42', offlineJobId: 17 }]);
-  assert.equal(report.executions[0].receipt.cleanup.bindings, 'RESTORED');
-});
-
-test('GitHub Actions offline validation requires the explicit hosted sandbox', async t => {
-  const f = fixture(t);
-  const sandbox = ['--offline-only', '--commit-sha', head, '--hosted-offline-sandbox'];
-  await assert.rejects(f.run(sandbox), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
   f.dependencies.environment.GITHUB_ACTIONS = 'true';
-  await assert.rejects(f.run(sandbox.slice(0, -1)), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
-  await assert.rejects(f.run([...sandbox, '--rehearse']), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
-  if (process.platform !== 'linux') return;
-
-  const git = path.join(f.directory, 'candidate', '.git');
-  mkdirSync(git);
-  let manifestReads = 0;
-  f.dependencies.createManifest = () => { manifestReads++; };
-  const originalRun = f.dependencies.runProcess;
-  const seen = [];
-  f.dependencies.runProcess = (executable, argv, options) => {
-    if (options.captureJson) {
-      assert.equal(executable, process.execPath);
-      assert.equal(argv[0], 'scripts/evaluation/run.mjs');
-      assert.equal(options.env.ARCANOS_HOSTED_OFFLINE_SANDBOX, '1');
-      seen.push('evaluator');
-    } else {
-      assert.equal(executable, '/usr/bin/bwrap');
-      assert.ok(argv.includes('--unshare-net'));
-      assert.ok(argv.includes(git));
-      assert.equal(options.env.ARCANOS_HOSTED_OFFLINE_SANDBOX, undefined);
-      seen.push('candidate');
-    }
-    return originalRun(executable, argv, options);
-  };
-  const { report } = await f.run(sandbox);
-  assert.equal(report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
-  assert.equal(manifestReads, 0);
-  assert.deepEqual(seen, ['evaluator', 'candidate', 'candidate']);
-  assert.deepEqual(report.offline.map(({ id, status }) => ({ id, status })), [
-    { id: 'backend-evaluation', status: 'PASS' },
-    { id: 'live-runtime-regressions', status: 'PASS' },
-    { id: 'gaming-regressions', status: 'PASS' },
-  ]);
+  const authorization = await f.authorize();
+  const forbidden = () => assert.fail('hosted execution must stop before I/O');
+  Object.assign(f.dependencies, { github: { get: forbidden }, readOperatorFile: forbidden, readGitState: forbidden,
+    createManifest: forbidden, readCredential: forbidden, claimPaidPlan: forbidden, runProcess: forbidden, runLocal: forbidden });
+  const evidenceDir = path.join(f.directory, 'hosted-execution');
+  for (const mode of [['--offline-only'], ['--offline-only', '--rehearse'], authorization]) {
+    await assert.rejects(f.run([...mode, '--evidence-dir', evidenceDir]), { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
+  }
+  assert.equal(existsSync(evidenceDir), false);
+  assert.deepEqual(f.seen, []);
 });

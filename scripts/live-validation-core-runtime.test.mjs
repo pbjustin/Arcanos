@@ -401,7 +401,13 @@ test('reusable Core binds the current PR source and prompt before guarded provid
   const profiles = readLiveValidationProfiles(root, target.profile);
   const [entry] = profiles.profiles;
   const now = () => 100_000;
-  const identity = { sourceCommit: commit, deploymentId: uuid(3) };
+  const identity = { target: 'local', sourceCommit: commit, deploymentId: uuid(3) };
+  for (const unavailableTarget of [undefined, 'railway']) {
+    assert.throws(() => createValidationRuntimeApplication({ target, profiles,
+      identity: { ...identity, target: unavailableTarget }, testToken: fixtureBearer, apiKey: credential,
+      createProvider: () => assert.fail('nonlocal Core regression must not create a provider') }),
+    { code: 'LIVE_VALIDATION_CORE_REGRESSION_LOCAL_ONLY' });
+  }
   const headers = { authorization: 'Bearer ' + fixtureBearer, 'x-arcanos-source-commit': commit,
     'x-arcanos-deployment-id': identity.deploymentId };
   const plan = { runId: 'offline-regression-run', prNumber: 1620, commitSha: commit,

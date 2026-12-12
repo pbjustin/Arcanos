@@ -7,13 +7,12 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createValidationBuildManifest, validationHash } from './live-validation-bootstrap.mjs';
-import { createLiveValidationGitHubApi, liveValidationTargetSha256, readTrustedOperatorFile, readTrustedRunnerGitState,
-  resolveLiveValidationSelection, runLiveValidationController } from './live-validation-controller.mjs';
+import { createLiveValidationGitHubApi, readTrustedOperatorFile, readTrustedRunnerGitState,
+  resolveLiveValidationSelection } from './live-validation-controller.mjs';
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { isLiveValidationDaemonProfile } from './live-validation-core-policy.mjs';
 import { resolveLiveValidationDaemonDriver } from './live-validation-daemon-client.mjs';
-import { createHostedCandidateCommand } from './live-validation-hosted-sandbox.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
 import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
@@ -31,17 +30,15 @@ function requireUniversal(condition, code) {
 
 const errorCode = error => SAFE_CODE.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_UNIVERSAL_BLOCKED';
 const isPositiveInteger = value => /^[1-9][0-9]*$/u.test(value ?? '') && Number.isSafeInteger(Number(value));
-const bytesHash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function parseUniversalLiveArguments(argv) {
   const args = { domains: [], profiles: [] };
   const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domains',
     '--profile': 'profiles', '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory',
     '--target-file': 'targetFile', '--windows-python': 'windowsPython', '--authorize-plan': 'authorization',
-    '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests',
-    '--operator-artifacts-dir': 'operatorArtifactsDirectory', '--hosted-artifact': 'hostedArtifact' };
+    '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests' };
   const switches = { '--offline-only': 'offlineOnly', '--plan-only': 'planOnly', '--rehearse': 'rehearse',
-    '--local-key-stdin': 'localKeyStdin', '--hosted-offline-sandbox': 'hostedOfflineSandbox' };
+    '--local-key-stdin': 'localKeyStdin' };
   const seen = new Set();
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
@@ -55,18 +52,18 @@ export function parseUniversalLiveArguments(argv) {
       args[fields[flag]] = value;
     }
   }
-  requireUniversal(isPositiveInteger(args.prNumber) && ['local', 'railway', 'both'].includes(args.target)
+  requireUniversal(!['railway', 'both'].includes(args.target), 'LIVE_VALIDATION_RAILWAY_DEFERRED');
+  requireUniversal(isPositiveInteger(args.prNumber) && args.target === 'local'
     && (!args.commitSha || SHA.test(args.commitSha)) && (!args.authorization || HASH.test(args.authorization))
     && !(args.offlineOnly && args.planOnly) && !(args.authorization && (args.offlineOnly || args.planOnly))
-    && (!args.rehearse || args.offlineOnly) && (!args.localKeyStdin || args.authorization && args.target !== 'railway')
-    && !(args.hostedArtifact && args.operatorArtifactsDirectory), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
+    && (!args.rehearse || args.offlineOnly) && (!args.localKeyStdin || args.authorization), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   args.prNumber = Number(args.prNumber);
   for (const field of ['domains', 'profiles']) {
     if (typeof args[field] === 'string') args[field] = args[field].split(',');
     requireUniversal(args[field].every(value => /^[a-z][a-z0-9-]*$/u.test(value))
       && new Set(args[field]).size === args[field].length, 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   }
-  for (const field of ['targetFile', 'candidateDirectory', 'evidenceDirectory', 'windowsPython', 'operatorArtifactsDirectory', 'hostedArtifact']) {
+  for (const field of ['targetFile', 'candidateDirectory', 'evidenceDirectory', 'windowsPython']) {
     requireUniversal(!args[field] || path.isAbsolute(args[field]), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   }
   const capsProvided = args.maxSpendMicroUsd || args.maxRequests;
@@ -250,7 +247,7 @@ function removeOfflineScratch(scratch, scratchRoot) {
   rmSync(scratch, { recursive: true, force: true });
 }
 
-async function runOfflineGates({ gates, candidate, root, commitSha, environment, signal, windowsPython, hostedSandbox, run = runProcess }) {
+async function runOfflineGates({ gates, candidate, root, commitSha, environment, signal, windowsPython, run = runProcess }) {
   const results = [];
   for (const gate of gates) {
     const cwd = gate.cwd === 'trusted' ? root : candidate;
@@ -269,23 +266,10 @@ async function runOfflineGates({ gates, candidate, root, commitSha, environment,
     }
     let retainScratch = false;
     try {
-      let invocation = gate.runner === 'node' ? [process.execPath, gate.args]
+      const invocation = gate.runner === 'node' ? [process.execPath, gate.args]
         : gate.runner === 'npm' ? npmInvocation(gate.args, environment)
           : [gate.runner === 'python' ? windowsPython ?? 'python' : gate.runner, gate.args];
-      let commandEnv = env;
-      if (hostedSandbox) {
-        if (gate.cwd === 'trusted') {
-          requireUniversal(gate.id === 'backend-evaluation', 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
-          Object.assign(env, { ARCANOS_HOSTED_OFFLINE_SANDBOX: '1',
-            ...(environment.RUNNER_TOOL_CACHE ? { RUNNER_TOOL_CACHE: environment.RUNNER_TOOL_CACHE } : {}) });
-        } else {
-          const command = createHostedCandidateCommand({ candidateRoot: candidate, scratchDirectory: scratch,
-            executable: invocation[0], args: invocation[1], environment: env });
-          invocation = [command.executable, command.args];
-          commandEnv = command.env;
-        }
-      }
-      const { observation, ...result } = await run(...invocation, { cwd, env: commandEnv, signal,
+      const { observation, ...result } = await run(...invocation, { cwd, env, signal,
         captureJson: gate.evidence === 'backend-evaluation' });
       retainScratch = result.code === PROCESS_TREE_STOP_FAILED;
       if (gate.evidence === 'backend-evaluation' && !result.cancelled) {
@@ -318,12 +302,10 @@ async function runOfflineGates({ gates, candidate, root, commitSha, environment,
 
 function executionTarget(base, job) {
   const policy = UNIVERSAL_PROFILES[job.profile];
-  if (job.target === 'local' && policy?.models) return { profile: job.profile, models: policy.models, limits: job.limits };
+  if (policy?.models) return { profile: job.profile, models: policy.models, limits: job.limits };
   if (!base) return undefined;
   const { profile: _profile, captureCoreFailures: _capture, ...coordinates } = base;
-  return validateLiveValidationTarget(policy?.models
-    ? { ...coordinates, profile: job.profile, models: policy.models, limits: job.limits }
-    : { ...coordinates, ...(job.domain === 'core' ? { profile: job.profile } : {}), limits: job.limits });
+  return validateLiveValidationTarget({ ...coordinates, limits: job.limits });
 }
 
 function assertCandidateHasNoLocalSettings(candidate) {
@@ -331,23 +313,6 @@ function assertCandidateHasNoLocalSettings(candidate) {
     '.env.development.local', '.env.production', '.env.production.local', '.envrc'];
   requireUniversal(['', 'daemon-python', 'workers', 'arcanos-ai-runtime'].every(directory =>
     configNames.every(name => !existsSync(path.join(candidate, directory, name)))), 'LIVE_VALIDATION_CANDIDATE_LOCAL_SETTINGS_FORBIDDEN');
-}
-
-function readHostedCandidateGitState(candidate, environment) {
-  const scratch = mkdtempSync(path.join(realpathSync(tmpdir()), 'arcanos-hosted-git-'));
-  try {
-    return readTrustedRunnerGitState(candidate, (executable, args, options) => {
-      const command = createHostedCandidateCommand({ candidateRoot: candidate, scratchDirectory: scratch, executable,
-        args: ['--no-optional-locks', '--no-replace-objects', '-c', 'core.hooksPath=/dev/null', ...args],
-        environment: { ...environment, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' } });
-      const result = spawnSync(command.executable, command.args, { ...options, cwd: scratch, env: command.env,
-        stdio: ['ignore', 'pipe', 'ignore'] });
-      requireUniversal(result.status === 0 && !result.error, 'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID');
-      return result.stdout;
-    });
-  } finally {
-    rmSync(scratch, { recursive: true });
-  }
 }
 
 function readLocalArtifact(candidate, commitSha) {
@@ -395,18 +360,6 @@ async function prepareCandidate({ pr, directory, environment, signal, documentat
     }
   }
   return { candidate, evidence };
-}
-
-function railwayArguments(args, job, pr, targetFile, artifactFile, directory) {
-  const { maxSpendMicroUsd, maxRequests, maxWorkflows, durationMs } = job.limits;
-  return [
-    ...(args.hostedArtifact ? [] : ['--operator-bootstrap']),
-    '--restore-bindings', '--target-file', targetFile, '--artifact-attestation-file', artifactFile,
-    '--pr-number', String(pr.prNumber), '--commit-sha', pr.commitSha, '--expected-base-sha', pr.baseSha, '--profile', job.profile,
-    '--max-spend-micro-usd', String(maxSpendMicroUsd), '--max-provider-requests', String(maxRequests),
-    '--max-workflows', String(maxWorkflows), '--duration-ms', String(durationMs), '--evidence-dir', directory,
-    ...(args.windowsPython && job.profile === 'daemon-windows' ? ['--windows-python', args.windowsPython] : []),
-  ];
 }
 
 function claimPaidPlan(planSha256, directory = path.join(homedir(), '.arcanos-live-validation-claims')) {
@@ -502,14 +455,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const args = parseUniversalLiveArguments(argv);
   const root = dependencies.repositoryRoot ?? ROOT;
   const environment = dependencies.environment ?? process.env;
-  const hosted = Boolean(args.hostedArtifact);
-  requireUniversal(!hosted || environment.GITHUB_ACTIONS === 'true' && environment.WORKFLOW_RUN_ATTEMPT === '1'
-    && args.target === 'railway' && !!args.commitSha && args.profiles.length === 1 && !args.candidateDirectory
-    && !args.offlineOnly, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
-  requireUniversal(Boolean(environment.GITHUB_ACTIONS === 'true' && args.offlineOnly) === Boolean(args.hostedOfflineSandbox)
-    && (!args.hostedOfflineSandbox || process.platform === 'linux' && args.candidateDirectory
-      && args.commitSha && !args.rehearse && !args.windowsPython), 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
-  const readFile = dependencies.readOperatorFile ?? readTrustedOperatorFile;
+  requireUniversal(environment.GITHUB_ACTIONS !== 'true' || !(args.offlineOnly || args.authorization),
+    'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
   const github = dependencies.github ?? (environment.GITHUB_TOKEN
     ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
   const pr = await inspectUniversalPr(github, args, { signal: dependencies.signal });
@@ -529,12 +476,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   };
   let candidate = args.candidateDirectory;
   const gitState = dependencies.readGitState ?? readTrustedRunnerGitState;
-  const candidateGitState = dependencies.readGitState ?? (args.hostedOfflineSandbox
-    ? directory => readHostedCandidateGitState(directory, environment) : readTrustedRunnerGitState);
   let controllerRevision = null;
   try { controllerRevision = gitState(root).head; } catch { /* A dirty controller can only plan provider-free. */ }
   if (candidate) {
-    requireUniversal(candidateGitState(candidate).head === pr.commitSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
+    requireUniversal(gitState(candidate).head === pr.commitSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
     assertCandidateHasNoLocalSettings(candidate);
   }
   const directory = (dependencies.evidenceDirectory ?? evidenceDirectory)(args.evidenceDirectory, root, candidate);
@@ -564,46 +509,36 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       return readFileSync(file, 'utf8');
     } : readTrustedOperatorFile);
   const baseTarget = args.targetFile ? validateLiveValidationTarget(JSON.parse(readConfiguration(args.targetFile, root))) : undefined;
-  const offlineRequested = args.offlineOnly || !!args.authorization && !hosted;
+  const offlineRequested = args.offlineOnly || !!args.authorization;
   const createManifest = dependencies.createManifest ?? readLocalArtifact;
-  const railwayRunner = dependencies.runRailway ?? runLiveValidationController;
-  const offline = hosted ? [{ id: 'github-exact-candidate-offline', status: 'NOT_RUN', code: 'LIVE_VALIDATION_AWAITING_HOSTED_PROVENANCE' }]
-    : offlineRequested
+  const offline = offlineRequested
     ? await runOfflineGates({ gates: selection.offlineGates, candidate, root, commitSha: pr.commitSha, environment,
-      windowsPython: args.windowsPython, hostedSandbox: args.hostedOfflineSandbox,
+      windowsPython: args.windowsPython,
       signal: dependencies.signal, run: dependencies.runProcess })
     : selection.offlineGates.map(gate => ({ id: gate.id, status: 'NOT_RUN', code: 'LIVE_VALIDATION_PLAN_ONLY',
       requirements: gate.prerequisites }));
   offline.unshift(...preparation);
-  const verifiesLocal = candidate && !args.hostedOfflineSandbox
-    && selection.executions.some(job => job.status === 'PLANNED' && job.target === 'local');
+  const verifiesLocal = candidate && selection.executions.some(job => job.status === 'PLANNED');
   let localArtifact;
   let artifactCode;
   if (verifiesLocal && (dependencies.createManifest || existsSync(path.join(candidate, 'dist')))) {
     try { localArtifact = createManifest(candidate, pr.commitSha); }
     catch (error) { artifactCode = errorCode(error); }
   }
-  const planned = selection.executions.map(selected => {
-    if (selected.status !== 'PLANNED') return selected;
-    const job = hosted && baseTarget ? { ...selected, limits: baseTarget.limits } : selected;
+  const planned = selection.executions.map(job => {
+    if (job.status !== 'PLANNED') return job;
     const target = executionTarget(baseTarget, job);
     const profileHash = validationHash(readLiveValidationProfiles(root, job.profile));
-    const artifactFile = job.target === 'railway' ? args.hostedArtifact ?? (args.operatorArtifactsDirectory
-      ? path.join(args.operatorArtifactsDirectory, job.profile + '.json') : undefined) : undefined;
-    const artifactSha256 = artifactFile ? bytesHash(readFile(artifactFile, root))
-      : job.target === 'local' && localArtifact ? validationHash(localArtifact) : null;
-    return { ...job, requirements: [...job.requirements, ...(job.target === 'railway'
-      ? ['posix-controller', 'sealed-validation-provider-key', hosted ? 'protected-workflow-artifact' : 'operator-bootstrap-attestation']
-      : ['clean-candidate-build', 'dedicated-key-stdin'])], profileHash, artifactSha256,
-      targetHash: target ? (job.target === 'local' ? validationHash(target) : liveValidationTargetSha256(target)) : null,
-      modelIds: target ? target.models.map(model => model.id) : [] };
+    return { ...job, requirements: [...job.requirements, 'clean-candidate-build', 'dedicated-key-stdin'],
+      profileHash, artifactSha256: localArtifact ? validationHash(localArtifact) : null,
+      targetHash: target ? validationHash(target) : null, modelIds: target ? target.models.map(model => model.id) : [] };
   });
   const envelope = aggregateLiveLimits(planned);
   const planSha256 = validationHash({ prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
     controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });
   const results = planned.map(job => job.status === 'PLANNED'
-    ? { ...job, status: 'NOT_RUN', code: job.target === 'local' && artifactCode || 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' } : { ...job });
-  const rehearsalSupported = !args.rehearse || planned.some(job => job.status === 'PLANNED' && job.target === 'local');
+    ? { ...job, status: 'NOT_RUN', code: artifactCode || 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' } : { ...job });
+  const rehearsalSupported = !args.rehearse || planned.some(job => job.status === 'PLANNED');
   let code = 'LIVE_VALIDATION_PLAN_READY';
   let credential;
   // Keep both exclusive handles so a concurrent run cannot take either report path.
@@ -616,7 +551,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     if (args.rehearse) {
       requireUniversal(rehearsalSupported, 'LIVE_VALIDATION_REHEARSAL_LOCAL_JOB_REQUIRED');
       for (const [index, job] of planned.entries()) {
-        if (job.status !== 'PLANNED' || job.target !== 'local') continue;
+        if (job.status !== 'PLANNED') continue;
         const target = executionTarget(baseTarget, job);
         requireUniversal(target && localArtifact, 'LIVE_VALIDATION_REHEARSAL_PREREQUISITE_REQUIRED');
         const jobDirectory = path.join(directory, job.target + '-' + job.profile);
@@ -632,12 +567,12 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       requireUniversal(planned.some(job => job.status === 'PLANNED') && args.authorization === planSha256
         && args.maxSpendMicroUsd >= envelope.maxSpendMicroUsd && args.maxRequests >= envelope.maxRequests,
       'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
-      requireUniversal(hosted || offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
+      requireUniversal(offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
         || gate.status === 'NOT_RUN' && gate.optional), 'LIVE_VALIDATION_OFFLINE_GATE_FAILED');
       const trusted = gitState(root);
-      requireUniversal(trusted.clean === true && trusted.head === controllerRevision && (environment.GITHUB_ACTIONS
-        ? environment.WORKFLOW_RUN_ATTEMPT === '1' && trusted.head === environment.CONTROLLER_REVISION
-        : SHA.test(trusted.head ?? '')), 'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID');
+      requireUniversal(trusted.clean === true && trusted.head === controllerRevision && SHA.test(trusted.head ?? ''),
+        'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID');
+      requireUniversal(candidate && localArtifact && args.localKeyStdin, 'LIVE_VALIDATION_LOCAL_CREDENTIAL_REQUIRED');
       const jobs = [];
       for (const [index, job] of planned.entries()) {
         if (job.status !== 'PLANNED') continue;
@@ -645,45 +580,22 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         requireUniversal(target && job.artifactSha256, 'LIVE_VALIDATION_PAID_PREREQUISITE_REQUIRED');
         const jobDirectory = path.join(directory, job.target + '-' + job.profile);
         mkdirSync(jobDirectory, { mode: 0o700 });
-        if (job.target === 'local') {
-          requireUniversal(candidate && localArtifact && !environment.GITHUB_ACTIONS && args.localKeyStdin,
-            'LIVE_VALIDATION_LOCAL_CREDENTIAL_REQUIRED');
-          const windowsPython = isLiveValidationDaemonProfile(job.profile)
-            ? resolveLiveValidationDaemonDriver({ root: realpathSync(candidate), python: args.windowsPython }).interpreter
-            : args.windowsPython;
-          const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
-          jobs.push({
-            index,
-            assertArtifact: () => requireUniversal(validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256,
-              'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH'),
-            run: () => local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
-              prNumber: pr.prNumber, target, profile: job.profile, artifact: localArtifact, profileHash: job.profileHash,
-              evidenceDirectory: jobDirectory, windowsPython, paidAuthorized: true,
-              signal: dependencies.signal, assertCurrentHead,
-              readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential }),
-          });
-        } else {
-          requireUniversal((dependencies.platform ?? process.platform) !== 'win32', 'LIVE_VALIDATION_RAILWAY_POSIX_CONTROLLER_REQUIRED');
-          requireUniversal(typeof environment.RAILWAY_LIVE_VALIDATION_TOKEN === 'string' && typeof environment.GITHUB_TOKEN === 'string'
-            && (!!args.hostedArtifact === !!environment.GITHUB_ACTIONS), 'LIVE_VALIDATION_RAILWAY_PREREQUISITE_REQUIRED');
-          const targetFile = path.join(jobDirectory, 'target.private.json');
-          writeFileSync(targetFile, JSON.stringify(target), { flag: 'wx', mode: 0o600 });
-          const artifactFile = args.hostedArtifact ?? path.join(args.operatorArtifactsDirectory, job.profile + '.json');
-          const command = railwayArguments(args, job, pr, targetFile, artifactFile, jobDirectory);
-          const settings = { environment: { ...environment,
-            LIVE_VALIDATION_ARTIFACT_DIRECTORY: args.operatorArtifactsDirectory ?? environment.LIVE_VALIDATION_ARTIFACT_DIRECTORY },
-          repositoryRoot: root, signal: dependencies.signal };
-          const assertArtifact = () => requireUniversal(bytesHash(readFile(artifactFile, root)) === job.artifactSha256,
-            'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
-          assertArtifact();
-          const preflight = await railwayRunner(command, settings);
-          requireUniversal(preflight.status === 'PASS' && preflight.profileHash === job.profileHash
-            && preflight.targetHash === job.targetHash, 'LIVE_VALIDATION_ARTIFACT_PREFLIGHT_FAILED');
-          jobs.push({ index, assertArtifact,
-            run: () => railwayRunner([...command, '--execute', '--allow-paid-provider'], settings) });
-        }
+        const windowsPython = isLiveValidationDaemonProfile(job.profile)
+          ? resolveLiveValidationDaemonDriver({ root: realpathSync(candidate), python: args.windowsPython }).interpreter
+          : args.windowsPython;
+        const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
+        jobs.push({
+          index,
+          assertArtifact: () => requireUniversal(validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256,
+            'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH'),
+          run: () => local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
+            prNumber: pr.prNumber, target, profile: job.profile, artifact: localArtifact, profileHash: job.profileHash,
+            evidenceDirectory: jobDirectory, windowsPython, paidAuthorized: true,
+            signal: dependencies.signal, assertCurrentHead,
+            readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential }),
+        });
       }
-      if (args.localKeyStdin) credential = await (dependencies.readCredential ?? readLiveValidationCredential)({
+      credential = await (dependencies.readCredential ?? readLiveValidationCredential)({
         signal: dependencies.signal, maximumBytes: 512, allowTrailingNewline: true,
       });
       for (const [dispatchIndex, { index, assertArtifact, run }] of jobs.entries()) {
@@ -703,9 +615,6 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
           receipt = { status: 'BLOCKED', code: errorCode(error) };
         }
         results[index] = { ...results[index], status: receipt.status, code: receipt.code, receipt };
-        if (hosted && receipt.hostedOfflineGate?.status === 'PASS') offline[0] = {
-          id: 'github-exact-candidate-offline', ...receipt.hostedOfflineGate,
-        };
         if (receipt.status !== 'PASS') break;
       }
       code = 'LIVE_VALIDATION_EXECUTION_COMPLETE';
@@ -715,7 +624,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     code = errorCode(error);
     if (dependencies.signal?.aborted) currentHead = 'UNVERIFIED';
   } finally { if (Buffer.isBuffer(credential)) credential.fill(0); }
-  const offlinePassed = (offlineRequested || hosted) && offline.some(gate => gate.status === 'PASS')
+  const offlinePassed = offlineRequested && offline.some(gate => gate.status === 'PASS')
     && offline.every(gate => gate.status === 'PASS' || gate.status === 'NOT_RUN' && gate.optional);
   const paidPassed = results.some(job => job.receipt) && results.every(job => job.status === 'PASS'
     || job.status === 'NOT_SUPPORTED' && job.reason === 'PROVIDER_FREE_PROFILE_ONLY');

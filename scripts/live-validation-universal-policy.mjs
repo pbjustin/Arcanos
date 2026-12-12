@@ -1,4 +1,4 @@
-/** Reviewed domain coverage shared by the operator and the protected workflow. */
+/** Reviewed coverage for the local universal validation controller. */
 import {
   LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
   LIVE_VALIDATION_CORE_HONESTY_LIMITS, LIVE_VALIDATION_CORE_HONESTY_PROFILE,
@@ -11,7 +11,6 @@ import {
 } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_HARD_LIMITS } from './live-validation-target.mjs';
 
-const BOTH = Object.freeze(['local', 'railway']);
 const RAILWAY = Object.freeze(['railway']);
 const LOCAL = Object.freeze(['local']);
 const OFFLINE = Object.freeze([]);
@@ -33,10 +32,10 @@ function historicalCore(name, filename, { models, limits } = {}) {
 }
 
 export const UNIVERSAL_PROFILES = Object.freeze({
-  'gaming-guide': profile('gaming', BOTH, 'profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
-  'gaming-gta-iv': profile('gaming', BOTH, 'gta-iv-profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
-  'gaming-gta-iv-dual': profile('gaming', BOTH, 'gta-iv-dual-profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
-  [LIVE_VALIDATION_CORE_REGRESSION_PROFILE]: profile('core', BOTH, 'core-regression-profiles.json', {
+  'gaming-guide': profile('gaming', LOCAL, 'profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
+  'gaming-gta-iv': profile('gaming', LOCAL, 'gta-iv-profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
+  'gaming-gta-iv-dual': profile('gaming', LOCAL, 'gta-iv-dual-profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
+  [LIVE_VALIDATION_CORE_REGRESSION_PROFILE]: profile('core', LOCAL, 'core-regression-profiles.json', {
     limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS
   }),
   [LIVE_VALIDATION_CORE_HONESTY_PROFILE]: profile('core', LOCAL, undefined, {
@@ -47,7 +46,7 @@ export const UNIVERSAL_PROFILES = Object.freeze({
   [LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE]: historicalCore(LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, 'core-context-diagnostic-profiles.json', {
     limits: LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, models: LIVE_VALIDATION_CORE_REPLACEMENT_MODELS
   }),
-  [LIVE_VALIDATION_DAEMON_PROFILE]: profile('daemon', BOTH, 'daemon-windows-profiles.json', {
+  [LIVE_VALIDATION_DAEMON_PROFILE]: profile('daemon', LOCAL, 'daemon-windows-profiles.json', {
     nativeWindows: true, limits: LIVE_VALIDATION_DAEMON_LIMITS, models: LIVE_VALIDATION_DAEMON_MODELS
   }),
   [LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE]: profile('daemon', LOCAL, 'daemon-windows-resilience-profiles.json', {
@@ -171,14 +170,12 @@ function execution(name, target, prNumber, platform, nativeWindows) {
   const requirements = [
     'exact-pr-head', 'reviewed-profile', 'verified-artifact',
     ...(requiresWindows ? ['native-windows-driver'] : []),
-    ...(target === 'railway' ? ['isolated-railway-service'] : []),
     ...(limits ? ['dedicated-validation-provider-credential', 'aggregate-paid-authorization'] : [])
   ];
   let reason;
   if (historicalPrNumber !== undefined && historicalPrNumber !== prNumber) reason = 'HISTORICAL_PR_REQUIRED';
   else if (targets.length === 0) reason = 'PROVIDER_FREE_PROFILE_ONLY';
   else if (!targets.includes(target)) reason = 'PROFILE_TARGET_UNSUPPORTED';
-  else if (target === 'railway' && platform === 'win32') reason = 'LIVE_VALIDATION_RAILWAY_POSIX_CONTROLLER_REQUIRED';
   else if ((nativeHostOnly && platform !== 'win32') || (requiresWindows && !nativeWindows)) reason = 'NATIVE_WINDOWS_REQUIRED';
   return {
     domain, profile: name, target, requirements,
@@ -193,9 +190,9 @@ export function selectUniversalValidation({
   if (!Array.isArray(changedFiles) || !changedFiles.every(file => typeof file === 'string' && file.length > 0)
     || !Array.isArray(domains) || domains.some(domain => !UNIVERSAL_DOMAINS.includes(domain))
     || !Array.isArray(profiles) || profiles.some(name => !Object.hasOwn(UNIVERSAL_PROFILES, name))
-    || ![...BOTH, 'both'].includes(target)
+    || target !== 'local'
     || (profiles.includes(LIVE_VALIDATION_CORE_HONESTY_PROFILE)
-      && (profiles.length !== 1 || target !== 'local' || domains.some(domain => domain !== 'core')))) {
+      && (profiles.length !== 1 || domains.some(domain => domain !== 'core')))) {
     throw Object.assign(new Error('LIVE_VALIDATION_SELECTION_INVALID'), { code: 'LIVE_VALIDATION_SELECTION_INVALID' });
   }
 
@@ -227,8 +224,7 @@ export function selectUniversalValidation({
   return {
     domains: chosen, detectedDomains, documentationOnly: false,
     offlineGates: offlineGates(chosen, checkout, platform, gamingInstructionsChanged),
-    executions: [...names].flatMap(name => (target === 'both' ? BOTH : [target])
-      .map(lane => execution(name, lane, prNumber, platform, nativeWindows)))
+    executions: [...names].map(name => execution(name, target, prNumber, platform, nativeWindows))
   };
 }
 
