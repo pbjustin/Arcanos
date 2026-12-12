@@ -442,6 +442,36 @@ describe('isolated Core replacement Authority evidence', () => {
     expect(JSON.stringify([outcome, projected])).not.toMatch(/Cedar passed|The rollback duration|sha256|privateAnswer|diagnosticEvidence/iu);
   });
 
+  it('requires the structured authority path without scoring or projecting its internal carrier', async () => {
+    const entry = profileSuite.profiles[2];
+    const raw = '{"version":"core-authority-output/v1","claims":["fact_1","fact_2"]}';
+    const completed = result({ activeModel: replacement, result: gapAnswer,
+      clearAudit: { clarity: 5, leverage: 5, efficiency: 5, alignment: 5, resilience: 5, overall: 5 },
+      routingStages: ['ARCANOS-INTAKE:gpt-6-luna', 'GPT5-REASONING', 'ARCANOS-FINAL'] });
+    const runCore = jest.fn<LiveValidationCoreExecutor>()
+      .mockImplementationOnce(async ({ runOptions }) => {
+        expect(runOptions?.coreAuthorityOutputPolicy).toBe('core-authority-output/v1');
+        const observe = runOptions?.observeCoreFixtureStage;
+        observe?.('raw-core-authority-contract', raw);
+        observe?.('translated', gapAnswer);
+        observe?.('honesty-filtered', gapAnswer);
+        observe?.('enforced', gapAnswer);
+        return completed;
+      }).mockResolvedValueOnce(completed);
+    const adapter = createLiveValidationCoreAdapter(runCore, {
+      authorityModel: replacement, replacementAuthority: true, deliverReplacementAnswer: true,
+      recordRegressionCriteria: true, structuredCoreAuthority: true,
+    });
+
+    const accepted = await adapter.execute(entry.input, entry.expected);
+    expect(accepted).toMatchObject({ accepted: true, observation: { rawCriteriaChecks: null,
+      stageCriteriaChecks: { translated: { cedarResult: true }, enforced: { cedarResult: true } } } });
+    expect(JSON.stringify(accepted)).not.toMatch(/core-authority-output|fact_1/u);
+    await expect(adapter.execute(entry.input, entry.expected)).resolves.toMatchObject({
+      accepted: false, failureCode: 'CORE_VALIDATION_EXECUTION_FAILED', observation: { rawCriteriaChecks: null },
+    });
+  });
+
   it('admits a Core regression answer when stage checks are withheld and rejects unexpected checkpoint evidence', async () => {
     const entry = profileSuite.profiles[1];
     const clearAudit = { clarity: 4.5, leverage: 4, efficiency: 3.5, alignment: 4, resilience: 4, overall: 4 };

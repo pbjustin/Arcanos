@@ -70,6 +70,22 @@ timeout, dry-run, fallback, blank, and oversized results before sealing the
 terminal answer. Clients continue the
 accepted job only through `getCoreJobResult`. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
+### Core authority output policy
+
+Private Core jobs with GPT-6.2 Sol primary reasoning and GPT-6.1 Sol final
+authority use `core-authority-output/v1` for supported explained requests.
+The bounded inputs are scored candidate comparisons with costs, supplied
+check reports with a requested duration, and explicitly historical runtime
+observations. Core reads the complete recognized evidence region, derives
+comparison results and information gaps, and builds a request-scoped catalog.
+The existing final authority call returns a closed set of claim references.
+Core checks every required reference against the catalog before rendering
+natural language. Source values and verification limits come from the validated
+catalog. Either honesty pass or final output safety can still withhold delivery.
+Unsupported request shapes and ordinary direct answers continue through their
+existing paths. The internal policy leaves `arcanos-behavior/v1` and public
+domain output contracts intact.
+
 ## Required Environment
 Use placeholders in docs, scripts, and tickets. Never paste real bearer tokens, OpenAI keys, Railway tokens, cookies, database URLs, or passwords.
 

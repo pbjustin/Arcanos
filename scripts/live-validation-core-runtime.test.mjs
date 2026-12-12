@@ -8,13 +8,14 @@ import path from 'node:path';
 import test from 'node:test';
 import OpenAI from 'openai';
 import { validationHash } from './live-validation-bootstrap.mjs';
-import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
+import { configureLiveValidationModelRuntime, createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE } from './live-validation-core-honesty-evidence.mjs';
 import { LIVE_VALIDATION_OPERATOR_GATE_IDS, parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
   runLiveValidationController, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { liveValidationCoreCriteriaCheckNames, liveValidationRequiredCoreLimits, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
+  LIVE_VALIDATION_CORE_HONESTY_MODELS,
   LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
   LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
   LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE } from './live-validation-core-policy.mjs';
@@ -69,7 +70,7 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
     configured.limits.maxWorkflows = 2;
     configured.limits.maxRequests = 6;
   }
-  const target = honesty ? { profile: CORE_HONESTY_DIAGNOSTIC_PROFILE, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS,
+  const target = honesty ? { profile: CORE_HONESTY_DIAGNOSTIC_PROFILE, models: LIVE_VALIDATION_CORE_HONESTY_MODELS,
     limits: liveValidationRequiredCoreLimits(CORE_HONESTY_DIAGNOSTIC_PROFILE) } : validateLiveValidationTarget(configured);
   const model = honesty ? 'gpt-6.1-sol' : authority;
   const buildManifest = { version: 1, repository: configured.repository, sourceCommit: commit, role: 'runtime',
@@ -406,13 +407,16 @@ test('reusable Core binds the current PR source and prompt before guarded provid
   const plan = { runId: 'offline-regression-run', prNumber: 1620, commitSha: commit,
     runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(profiles),
     expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
+  const format = { type: 'json_schema', name: 'core_authority_output_v1', strict: true, schema: { type: 'object' } };
   let calls = 0;
   let providerStarts = 0;
   const app = createValidationRuntimeApplication({
     target, identity, profiles, testToken: fixtureBearer, apiKey: credential, now,
     resolveResponseModelIdentity: async () => body => body.model,
     resolveReplacementProfileInstructions: async () => 'Synthetic behavioral instructions',
-    createProvider: () => {
+    resolveCoreAuthorityOutputFormat: async () => format,
+    createProvider: options => {
+      assert.equal(options.coreAuthorityOutputFormat, format);
       providerStarts++;
       return {
         beginWorkflow(caseId, prompt) {
@@ -461,6 +465,24 @@ test('reusable Core binds the current PR source and prompt before guarded provid
   assert.equal((await request(app, 'POST', '/acceptance', body, headers)).status, 403);
   assert.equal(providerStarts, 1);
   assert.equal(calls, 4);
+});
+
+test('the Core regression runtime configures independent reasoning and authority identities', () => {
+  const write = (authority, profile) => {
+    const values = {};
+    configureLiveValidationModelRuntime(authority, (key, value) => { values[key] = value; }, 'arcanos-behavior/v1', profile);
+    return values;
+  };
+  assert.deepEqual(write('gpt-6.1-sol', LIVE_VALIDATION_CORE_REGRESSION_PROFILE), {
+    ARCANOS_GPT61_AUTHORITY_MODEL: 'gpt-6.1-sol',
+    ARCANOS_BEHAVIORAL_PROFILE_ID: 'arcanos-behavior/v1',
+    TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.2-sol',
+    ARCANOS_GPT61_AUTHORITY_ENABLED: 'true',
+    TRINITY_REASONING_MAX_OUTPUT_TOKENS: '4096'
+  });
+  for (const profile of [CORE_HONESTY_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE]) {
+    assert.equal(write('gpt-6.1-sol', profile).TRINITY_PRIMARY_REASONING_MODEL, 'gpt-6.1-sol');
+  }
 });
 
 test('replacement runtime admits only PR #1616 and projects check-only diagnostics', async t => {

@@ -4,6 +4,7 @@
  */
 
 import type OpenAI from 'openai';
+import type { CoreAuthorityOutputPolicy } from './coreAuthorityOutput.js';
 import { getConfig } from '@platform/runtime/unifiedConfig.js';
 import {
   classifyWorkerAiBudgetError,
@@ -408,7 +409,8 @@ export function buildFinalArcanosMessages(
   systemPromptOverride?: string,
   finalInstructionOverride?: string,
   generationSystemPolicy?: string,
-  preserveOriginalRequestContext = false
+  preserveOriginalRequestContext = false,
+  coreAuthorityOutputPolicy?: CoreAuthorityOutputPolicy
 ): ChatCompletionMessageParam[] {
   const systemContent =
     systemPromptOverride ||
@@ -425,9 +427,9 @@ export function buildFinalArcanosMessages(
     reasoningHonesty,
     readIntentMode(outputControls)
   );
-  const finalInstructionContent = ensureStringContent(
-    [getFinalResponseInstruction(), finalInstructionOverride].filter(Boolean).join('\n\n')
-  ) || 'Provide the final response.';
+  const finalInstructionContent = coreAuthorityOutputPolicy ? 'Select the catalog entries required by the Core output policy.'
+    : ensureStringContent([getFinalResponseInstruction(), finalInstructionOverride].filter(Boolean).join('\n\n'))
+      || 'Provide the final response.';
 
   const originalRequestReview = preserveOriginalRequestContext ? [
     'Review prior analysis and proposed limitations against the original request.',
@@ -439,9 +441,11 @@ export function buildFinalArcanosMessages(
   ].join('\n') : undefined;
 
   return [
-    { role: 'system', content: [systemContent, generationSystemPolicy, originalRequestReview].filter(Boolean).join('\n\n') },
+    { role: 'system', content: [systemContent, generationSystemPolicy, originalRequestReview, coreAuthorityOutputPolicy?.instructions]
+      .filter(Boolean).join('\n\n') },
     ...buildSessionContextMessages(),
     { role: 'user', content: userRequestContent },
+    ...(coreAuthorityOutputPolicy ? [{ role: 'user' as const, content: coreAuthorityOutputPolicy.sourceCatalog }] : []),
     { role: 'assistant', content: assistantContent },
     { role: 'user', content: honestyInstructionContent },
     { role: 'user', content: finalInstructionContent }
@@ -753,6 +757,7 @@ export async function runFinalStage(
   redactSensitiveDiagnostics?: boolean,
   preserveOriginalRequestContext = false,
   useQueuedCoreFinalOutputCapacity = false,
+  coreAuthorityOutputPolicy?: CoreAuthorityOutputPolicy,
 ): Promise<TrinityFinalOutput> {
   if (runtimeBudget) assertBudgetAvailable(runtimeBudget);
 
@@ -779,7 +784,8 @@ export async function runFinalStage(
         reasoningHonesty
       }),
       generationSystemPolicy,
-      preserveOriginalRequestContext
+      preserveOriginalRequestContext,
+      coreAuthorityOutputPolicy
     ),
     temperature,
     model: complexModel,
@@ -787,7 +793,11 @@ export async function runFinalStage(
       ? { reasoning_effort: normalizeTrinityReasoningEffort(complexModel, 'none') }
       : {}),
     timeoutMs: resolveFinalStageTimeoutMs(runtimeBudget, explicitTimeoutMs),
-    ...(generationSystemPolicy ? { requireCompletedTextOutput: true, redactErrorDetails: true, maxRetries: 0 as const } : {}),
+    ...(generationSystemPolicy || coreAuthorityOutputPolicy
+      ? { requireCompletedTextOutput: true, redactErrorDetails: true, maxRetries: 0 as const } : {}),
+    ...(coreAuthorityOutputPolicy ? {
+      responsesTextFormat: { type: coreAuthorityOutputPolicy.format.type, ...coreAuthorityOutputPolicy.format.json_schema }
+    } : {}),
     ...(redactSensitiveDiagnostics ? { redactErrorDetails: true } : {}),
     ...finalTokenParams
   }, finalLane === 'escalation' ? 'final-escalation' : 'final');

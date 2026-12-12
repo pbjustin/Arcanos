@@ -4,8 +4,10 @@ import { test } from 'node:test';
 import OpenAI from 'openai';
 import { createLiveValidationProvider, LiveValidationProviderError } from './live-validation-provider.mjs';
 import { LIVE_VALIDATION_BUDGET_CAPS, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
-import { LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
-  LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE } from './live-validation-core-policy.mjs';
+import { LIVE_VALIDATION_CORE_DIAGNOSTIC_CASE_IDS, LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS,
+  LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS, LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+  LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
+  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 
 const MODEL = 'approved:model';
@@ -128,6 +130,70 @@ test('replacement model identity is checked before returning results or admittin
     assert.equal(dispatched, 5);
     assert.equal(provider.snapshot().closed, false);
     assert.equal(provider.snapshot().counts.pendingRequests, 0);
+  }
+});
+
+test('Core regression pins unprofiled GPT-6.2 reasoning and strict GPT-6.1 final output', async context => {
+  const target = { profile: LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+    limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
+  const instructions = 'ARCANOS Behavioral Profile arcanos-behavior/v1\nSynthetic policy fixture.';
+  const prompt = 'Evaluate this synthetic report.';
+  const coreAuthorityOutputFormat = { type: 'json_schema', name: 'core_authority_output_v1', strict: true,
+    schema: { type: 'object', properties: {}, required: [], additionalProperties: false } };
+  const intake = { model: 'gpt-6-luna', input: prompt, reasoning: { effort: 'none' } };
+  const reasoning = { model: 'gpt-6.2-sol', input: prompt, reasoning: { effort: 'medium' }, service_tier: 'default',
+    text: { format: { ...coreAuthorityOutputFormat, name: 'trinity_structured_reasoning' } } };
+  const clear = { ...intake, instructions: 'Evaluate the following Reasoning Ledger based on the CLEAR principles.' };
+  const final = { model: 'gpt-6.1-sol', input: prompt, instructions, reasoning: { effort: 'low' },
+    metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' }, text: { format: coreAuthorityOutputFormat } };
+  const options = { target, replacementProfileInstructions: instructions,
+    observation: () => ({ moduleId: 'core', stage: 'generation' }) };
+  assert.throws(() => fixture(context, options), code('LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID'));
+  const start = ({ reportedModel } = {}) => {
+    const dispatched = [];
+    const { provider } = fixture(context, { ...options, coreAuthorityOutputFormat, fetchImplementation: async (_url, init) => {
+      const { model } = JSON.parse(init.body);
+      dispatched.push(model);
+      return Response.json({ ...responseBody, model: reportedModel?.(model) ?? model });
+    } });
+    provider.beginWorkflow(LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS[0], prompt);
+    return { provider, dispatched };
+  };
+  const accepted = start();
+  for (const request of [intake, reasoning, clear, final]) {
+    assert.equal((await invoke(accepted.provider, request)).status, 200);
+  }
+  accepted.provider.endWorkflow();
+  assert.deepEqual(accepted.dispatched, ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna', 'gpt-6.1-sol']);
+  assert.equal(accepted.provider.snapshot().limits.maxRetries, 0);
+
+  for (const invalid of [
+    { ...reasoning, instructions, metadata: final.metadata },
+    { ...reasoning, service_tier: undefined }
+  ]) {
+    const denied = start();
+    await invoke(denied.provider, intake);
+    await assert.rejects(invoke(denied.provider, invalid), code('LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID'));
+    assert.deepEqual(denied.dispatched, ['gpt-6-luna']);
+  }
+
+  const wrongReasoner = start();
+  await invoke(wrongReasoner.provider, intake);
+  await assert.rejects(invoke(wrongReasoner.provider, { ...reasoning, model: 'gpt-6.1-sol' }),
+    code('LIVE_VALIDATION_CORE_MODEL_STAGE_MISMATCH'));
+  assert.deepEqual(wrongReasoner.dispatched, ['gpt-6-luna']);
+
+  const unexpectedSnapshot = start({ reportedModel: model => model === 'gpt-6.2-sol' ? model + '-2026-12-01' : model });
+  await invoke(unexpectedSnapshot.provider, intake);
+  await assert.rejects(invoke(unexpectedSnapshot.provider, reasoning), code('LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH'));
+  assert.deepEqual(unexpectedSnapshot.dispatched, ['gpt-6-luna', 'gpt-6.2-sol']);
+
+  for (const format of [undefined, { ...coreAuthorityOutputFormat, schema: { type: 'object' } }]) {
+    const denied = start();
+    for (const request of [intake, reasoning, clear]) await invoke(denied.provider, request);
+    await assert.rejects(invoke(denied.provider, { ...final, text: format ? { format } : undefined }),
+      code('LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID'));
+    assert.deepEqual(denied.dispatched, ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna']);
   }
 });
 

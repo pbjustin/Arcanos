@@ -7,6 +7,7 @@ import { CORE_GPT_ID, CORE_GPT_JOB_PATH, CORE_GPT_JOB_REASON } from '../src/shar
 import { ARCANOS_BEHAVIORAL_PROFILE, ARCANOS_BEHAVIORAL_PROFILE_ID } from '../src/shared/gpt/arcanosBehavioralProfile.js';
 import { assertGenerativeModelResponseIdentity } from '../src/shared/gpt/generativeModelPolicyCore.js';
 import {
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
   LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS,
   LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
 } from '../scripts/live-validation-core-policy.mjs';
@@ -370,7 +371,7 @@ function runQueuedCore(prompt: string, {
     allowTimeoutFallback: false,
     runOptions: {
       answerMode, maxWords, queuedCoreFinalOutputCapacity: true,
-      preserveOriginalRequestContext: true, disableMemoryAccess: true,
+      preserveOriginalRequestContext: true, coreAuthorityOutputPolicy: 'core-authority-output/v1', disableMemoryAccess: true,
       disableOptionalSideEffects: true, redactAuditContent: true,
     },
   }));
@@ -391,8 +392,113 @@ const { profiles: coreLiveProfiles } = JSON.parse(readFileSync(
     expected: { requiredModelStages: string[] };
   }>;
 };
+const { profiles: coreAuthorityRegressionProfiles } = JSON.parse(readFileSync(
+  new URL('../examples/live-validation/core-regression-profiles.json', import.meta.url), 'utf8'
+)) as { profiles: typeof coreLiveProfiles };
 
 describe('Core context and provenance through the real SDK and loopback HTTP', () => {
+  it('runs the four-case Core regression through the SDK and actual provider guard on loopback', async () => {
+    enableMigration();
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    process.env.TRINITY_REASONING_MAX_OUTPUT_TOKENS = '4096';
+    const { CORE_AUTHORITY_OUTPUT_FORMAT, prepareCoreAuthorityOutput } = await import('../src/core/logic/coreAuthorityOutput.js');
+    const format = { type: CORE_AUTHORITY_OUTPUT_FORMAT.type, ...CORE_AUTHORITY_OUTPUT_FORMAT.json_schema };
+    const provider = createLiveValidationProvider({
+      target: { profile: LIVE_VALIDATION_CORE_REGRESSION_PROFILE, limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS,
+        models: LIVE_VALIDATION_CORE_REGRESSION_MODELS },
+      identity: { sourceCommit: 'a'.repeat(40), deploymentId: '11111111-1111-4111-8111-111111111111' },
+      apiKey: fixture.apiKey,
+      observation: () => ({ moduleId: 'core', stage: 'generation' }),
+      replacementProfileInstructions: ARCANOS_BEHAVIORAL_PROFILE.instructions,
+      coreAuthorityOutputFormat: format,
+      responseModelIdentity: assertGenerativeModelResponseIdentity,
+      fetchImplementation: (url: string, init: RequestInit) => fixture.fetch(new URL(new URL(url).pathname, fixture.baseURL), init),
+    });
+    const client = adapter.createOpenAIAdapter({ apiKey: 'validation-provider-placeholder',
+      baseURL: 'https://api.openai.com/v1', fetch: provider.fetch, maxRetries: 0, timeout: 120_000 }).getClient();
+    const { createLiveValidationCoreAdapter } = await import('../src/liveValidationCoreAdapter.js');
+    const validation = createLiveValidationCoreAdapter(
+      params => core.runArcanosCoreQuery({ ...params, client }),
+      { authorityModel: 'gpt-6.1-sol', replacementAuthority: true, deliverReplacementAnswer: true,
+        structuredCoreAuthority: true, recordRegressionCriteria: true }
+    );
+    try {
+      for (const { id, input, expected } of coreAuthorityRegressionProfiles) {
+        const policy = prepareCoreAuthorityOutput(input.prompt);
+        if (input.answerMode === 'explained') {
+          expect(policy).toBeDefined();
+          const claims = [...new Set(policy!.sourceCatalog.match(/\bfact_\d+\b/gu))];
+          expect(claims.length).toBeGreaterThan(0);
+          enqueueCoreExplained({ final: JSON.stringify({ version: 'core-authority-output/v1', claims }) });
+        } else {
+          expect(policy).toBeUndefined();
+          fixture.enqueue({ kind: 'completion', text: 'A week has seven days.' });
+        }
+        const precedingCalls = responseRequests().length;
+        provider.beginWorkflow(id, input.prompt);
+        const outcome = await validation.execute(input, expected);
+        expect(outcome).toMatchObject({ accepted: true, observation: { rawCriteriaChecks: policy ? null : {
+          sevenDays: true, noDenial: true,
+        }, checks: { [id]: true } } });
+        expect(outcome.accepted && evaluateLiveValidationCoreCriteria(id, outcome.privateAnswer)).toBe(true);
+        expect(JSON.stringify(outcome)).not.toContain('fact_');
+        provider.endWorkflow();
+
+        const calls = responseRequests().slice(precedingCalls);
+        const authority = calls.at(-1)!.body;
+        expect(authority).toMatchObject({ store: false, service_tier: 'default' });
+        expect(authority.instructions).toEqual(expect.stringContaining(ARCANOS_BEHAVIORAL_PROFILE.instructions));
+        expect(privilegedProviderText(authority)).not.toContain(input.prompt);
+        expect(authority.input).toEqual(expect.arrayContaining([
+          expect.objectContaining({ role: 'user', content: [{ type: 'input_text', text: expect.stringContaining(input.prompt) }] }),
+        ]));
+        if (policy) {
+          expect(calls.map(({ model }) => model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna', 'gpt-6.1-sol']);
+          expect(authority.text).toEqual({ format });
+          expect(outcome.observation.clear).toMatchObject({ overall: 5, escalated: false });
+          for (const checkpoint of Object.values(outcome.observation.stageCriteriaChecks ?? {})) {
+            expect(checkpoint).not.toBeNull();
+            expect(Object.values(checkpoint!).every(Boolean)).toBe(true);
+          }
+          expect(authority.input).toEqual(expect.arrayContaining([
+            expect.objectContaining({ role: 'user', content: [{ type: 'input_text', text: policy.sourceCatalog }] }),
+          ]));
+          expect(privilegedProviderText(authority)).toContain(policy.instructions);
+          expect(privilegedProviderText(authority)).not.toContain(policy.sourceCatalog);
+        } else {
+          expect(calls.map(({ model }) => model)).toEqual(['gpt-6.1-sol']);
+          expect(authority).not.toHaveProperty('text.format');
+        }
+      }
+      expect(provider.snapshot().usage).toMatchObject({ generationCalls: 13, metadataRequests: 1 });
+    } finally {
+      provider.close();
+    }
+  });
+
+  it('rejects an invented authority selection without a prose fallback or another inference', async () => {
+    enableMigration('worker');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    const { input } = coreLiveProfiles.find(entry => entry.id === 'core-missing-information')!;
+    enqueueCoreExplained({ final: JSON.stringify({ version: 'core-authority-output/v1', claims: ['fact_999'] }) });
+
+    await expect(runQueuedCore(input.prompt)).rejects.toMatchObject({ code: 'TRINITY_STRUCTURED_OUTPUT_INVALID' });
+    expect(responseRequests().map(({ model }) => model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6-luna', 'gpt-6.1-sol']);
+  });
+
+  it('withholds a rendered Core answer that cannot preserve its required facts within the caller limit', async () => {
+    enableMigration('worker');
+    process.env.TRINITY_PRIMARY_REASONING_MODEL = 'gpt-6.2-sol';
+    const { input } = coreAuthorityRegressionProfiles.find(entry => entry.id === 'core-missing-information')!;
+    enqueueCoreExplained({ final: JSON.stringify({ version: 'core-authority-output/v1', claims: ['fact_1', 'fact_2'] }) });
+
+    await expect(runQueuedCore(input.prompt, { maxWords: 5 })).rejects.toMatchObject({
+      code: 'TRINITY_STRUCTURED_OUTPUT_INVALID', reason: 'unsupported_claim',
+    });
+    expect(responseRequests()).toHaveLength(4);
+    expect(responseRequests()[3].body).toHaveProperty('text.format.name', 'core_authority_output_v1');
+  });
+
   it.each([
     ['direct', 'direct', false],
     ['explained', 'explained', false],
@@ -1022,6 +1128,7 @@ describe('Trinity model policy through the real SDK and loopback HTTP', () => {
     expect(authority.body).toMatchObject({
       reasoning: { effort: 'low' }, max_output_tokens: finalCapacity,
     });
+    expect(authority.body).not.toHaveProperty('text.format');
     expect(result).toMatchObject({
       activeModel: 'gpt-6.1-sol', fallbackFlag: false, clearAudit: scores,
       tierInfo: { tier, reasoningEffort: effort }, outputControls: { answerMode: 'explained' },

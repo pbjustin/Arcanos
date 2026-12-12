@@ -25,16 +25,22 @@ export const LIVE_VALIDATION_DAEMON_RESILIENCE_CASE = 'daemon-long-restart';
 export const LIVE_VALIDATION_DAEMON_PR_NUMBER = 1618;
 const CORE_LUNA_MODEL = 'gpt-6-luna';
 const CORE_SOL_MODEL = 'gpt-6.1-sol';
+const CORE_REASONING_MODEL = 'gpt-6.2-sol';
 export const LIVE_VALIDATION_CORE_REPLACEMENT_MODELS = Object.freeze([
   Object.freeze({ id: CORE_LUNA_MODEL, inputMicroUsdPerToken: 0.125, outputMicroUsdPerToken: 0.5 }),
   Object.freeze({ id: CORE_SOL_MODEL, inputMicroUsdPerToken: 2.5, outputMicroUsdPerToken: 10 })
 ]);
 // Standard short-context rates including the published 12-hour cache-write ceiling.
-export const LIVE_VALIDATION_CORE_REGRESSION_MODELS = Object.freeze([
+const CORE_STANDARD_MODELS = Object.freeze([
   Object.freeze({ id: CORE_LUNA_MODEL, inputMicroUsdPerToken: 0.25, outputMicroUsdPerToken: 0.5 }),
   Object.freeze({ id: CORE_SOL_MODEL, inputMicroUsdPerToken: 5, outputMicroUsdPerToken: 10 })
 ]);
-export const LIVE_VALIDATION_DAEMON_MODELS = LIVE_VALIDATION_CORE_REGRESSION_MODELS;
+export const LIVE_VALIDATION_CORE_REGRESSION_MODELS = Object.freeze([
+  ...CORE_STANDARD_MODELS,
+  Object.freeze({ id: CORE_REASONING_MODEL, inputMicroUsdPerToken: 5, outputMicroUsdPerToken: 10 })
+]);
+export const LIVE_VALIDATION_CORE_HONESTY_MODELS = CORE_STANDARD_MODELS;
+export const LIVE_VALIDATION_DAEMON_MODELS = CORE_STANDARD_MODELS;
 export const LIVE_VALIDATION_CORE_CASE_IDS = Object.freeze([
   'core-authority-incident',
   'core-named-candidates',
@@ -93,7 +99,8 @@ export function isLiveValidationSolAuthorityProfile(profile) {
 export function matchesLiveValidationSolModelRoster(models, profile) {
   if (!isLiveValidationSolAuthorityProfile(profile) || !Array.isArray(models)) return false;
   const expectedModels = profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE
-    ? LIVE_VALIDATION_CORE_REPLACEMENT_MODELS : LIVE_VALIDATION_CORE_REGRESSION_MODELS;
+    ? LIVE_VALIDATION_CORE_REPLACEMENT_MODELS
+    : profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE ? LIVE_VALIDATION_CORE_REGRESSION_MODELS : CORE_STANDARD_MODELS;
   return models.length === expectedModels.length
     && expectedModels.every(expected => models.some(model =>
       hasExactKeys(model, Object.keys(expected)) && Object.entries(expected).every(([key, value]) => model[key] === value)));
@@ -142,6 +149,9 @@ export function liveValidationCoreAuthorityModel({ profile, models } = {}) {
 export function matchesLiveValidationCoreProviderModel(expected, actual, profile) {
   if (typeof expected !== 'string' || typeof actual !== 'string') return false;
   if (!isLiveValidationSolAuthorityProfile(profile)) return actual === expected;
+  if (expected === CORE_REASONING_MODEL) {
+    return profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE && actual === CORE_REASONING_MODEL;
+  }
   if (expected !== CORE_LUNA_MODEL && expected !== CORE_SOL_MODEL) return false;
   if (actual === expected) return true;
   const prefix = expected + '-';
@@ -162,9 +172,11 @@ const EXPLAINED = Object.freeze({
 });
 const DIRECT = Object.freeze({ generation: 1, metadata: 0, stages: Object.freeze(['direct-answer']) });
 
-export function liveValidationCoreStageModels(authorityModelId) {
+export function liveValidationCoreStageModels(authorityModelId, profile) {
   return Object.freeze({
-    intake: CORE_LUNA_MODEL, reasoning: CORE_SOL_MODEL, 'clear-audit': CORE_LUNA_MODEL,
+    intake: CORE_LUNA_MODEL,
+    reasoning: profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE ? CORE_REASONING_MODEL : CORE_SOL_MODEL,
+    'clear-audit': CORE_LUNA_MODEL,
     final: authorityModelId, 'direct-answer': authorityModelId
   });
 }
@@ -186,7 +198,7 @@ export function assertLiveValidationCoreBudget({ profile, limits, models } = {})
   const maxReservedOutputTokens = providerCalls * LIVE_VALIDATION_CORE_TOKEN_LIMITS.maxOutputTokensPerRequest;
   const maxReservedTokens = maxReservedInputTokens + maxReservedOutputTokens;
   const authority = liveValidationCoreAuthorityModel({ profile, models });
-  const stageModels = liveValidationCoreStageModels(authority);
+  const stageModels = liveValidationCoreStageModels(authority, profile);
   const validModels = authority && models.every(model => [model?.inputMicroUsdPerToken, model?.outputMicroUsdPerToken]
       .every(rate => Number.isFinite(rate) && rate > 0));
   // Round each reservation up just as the transport budget does. The reserved

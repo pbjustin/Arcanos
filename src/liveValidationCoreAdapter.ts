@@ -214,12 +214,13 @@ function evaluateDaemonLongCriterion(checks: DaemonLongChecks): DaemonLongCriter
 export function createLiveValidationCoreAdapter(
   runCore: LiveValidationCoreExecutor,
   { authorityModel, replacementAuthority = false, deliverReplacementAnswer = false,
-    longResponseFixture = false, recordRegressionCriteria = false, now = Date.now }: {
+    longResponseFixture = false, recordRegressionCriteria = false, structuredCoreAuthority = false, now = Date.now }: {
     authorityModel: string;
     replacementAuthority?: boolean;
     deliverReplacementAnswer?: boolean;
     longResponseFixture?: boolean;
     recordRegressionCriteria?: boolean;
+    structuredCoreAuthority?: boolean;
     now?: () => number;
   }
 ) {
@@ -273,6 +274,8 @@ export function createLiveValidationCoreAdapter(
         return fail('CORE_VALIDATION_INPUT_INVALID');
       }
       const { prompt, answerMode } = parsed.input;
+      const requireCoreAuthorityContract = structuredCoreAuthority && answerMode === 'explained';
+      let observedCoreAuthorityContract = false;
       const fixtureScore = captureCoreHonesty && /^Use only this report: ([a-z]+) passed (\d+) of (\d+) checks\./iu.exec(prompt);
       if (captureCoreHonesty && (!fixtureScore || diagnostic || captureCoreFailures || checkOnly || !recordRegressionCriteria
         || expected.criteria !== honestyContract.caseId || digestText(prompt).sha256 !== honestyContract.promptSha256)) {
@@ -325,6 +328,10 @@ export function createLiveValidationCoreAdapter(
         : undefined;
       const observe = (stage: TrinityCoreFixtureStage | 'clear-outcome' | 'evaluated', text: string,
         clear?: CoreFixtureStageEvidence['clear']) => {
+        if (stage === 'raw-core-authority-contract') {
+          observedCoreAuthorityContract = requireCoreAuthorityContract;
+          return;
+        }
         if (longEvidence && stage === 'raw-authority') {
           longEvidence.extractedChars = Math.min(text.length, MAX_ANSWER_CHARS + 1);
           if (text.length <= MAX_ANSWER_CHARS) {
@@ -387,6 +394,7 @@ export function createLiveValidationCoreAdapter(
           executionModeOverride: 'background', executionModeReason: CORE_GPT_JOB_REASON, allowTimeoutFallback: false,
           runOptions: {
             answerMode, preserveOriginalRequestContext: true, disableMemoryAccess: true,
+            ...(requireCoreAuthorityContract ? { coreAuthorityOutputPolicy: 'core-authority-output/v1' as const } : {}),
             ...(daemonLongResponse ? {
               requestedVerbosity: 'detailed', maxWords: 650,
               directAnswerTokenLimitOverride: 3_200, directAnswerTokenCapOverride: 3_200
@@ -394,12 +402,15 @@ export function createLiveValidationCoreAdapter(
             disableOptionalSideEffects: true, redactAuditContent: true,
             ...(replacementAuthority ? { requireValidCoreFixtureClearScores: true } : {}),
             ...(captureCoreHonesty ? { observeCoreFixtureHonesty: observeHonesty } : {}),
-            ...(diagnosticEvidence || failureEvidence || daemonLongResponse || recordRegressionCriteria
+            ...(diagnosticEvidence || failureEvidence || daemonLongResponse || recordRegressionCriteria || requireCoreAuthorityContract
               ? { observeCoreFixtureStage: observe } : {})
           }
         }));
         signal?.throwIfAborted();
       } catch {
+        return fail('CORE_VALIDATION_EXECUTION_FAILED', 'CORE_EXECUTION');
+      }
+      if (requireCoreAuthorityContract && !observedCoreAuthorityContract) {
         return fail('CORE_VALIDATION_EXECUTION_FAILED', 'CORE_EXECUTION');
       }
       if (replacementAuthority) {

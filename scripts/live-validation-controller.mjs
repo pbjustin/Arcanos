@@ -903,7 +903,7 @@ export function projectStoppedLiveValidationCoreStages({ entry, target, usageBef
   if (ledger.slice(0, usageBefore.generationCalls).some(stage => stage.caseId === entry.id)
     || stages.length === 0 || stages.length > count || stages.length < count - pending
     || (pending === 1 && stages.length === count && stages.at(-1).outcome !== 'failed')) return undefined;
-  const assignedModels = liveValidationCoreStageModels(liveValidationCoreAuthorityModel(target));
+  const assignedModels = liveValidationCoreStageModels(liveValidationCoreAuthorityModel(target), target.profile);
   const projected = [];
   for (const [index, stage] of stages.entries()) {
     const name = required[index];
@@ -984,7 +984,7 @@ export function projectLiveValidationCoreCase(response, { entry, target, usageBe
     && providerDelta?.auditCalls === 0 && providerDelta.providerCalls === usage.providerCalls
     && providerDelta.generationCalls === usage.generationCalls && Array.isArray(rawUsage.stages)
     && rawUsage.stages.length <= target.limits.maxRequests, 'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED');
-  const assignedModels = liveValidationCoreStageModels(authority);
+  const assignedModels = liveValidationCoreStageModels(authority, target.profile);
   const paidStages = rawUsage.stages.filter(stage => stage?.caseId === entry.id && stage.stage !== 'metadata');
   requireController(paidStages.length === requiredModelStages.length, 'LIVE_VALIDATION_CORE_PROVIDER_EVIDENCE_FAILED');
   const providerStages = paidStages.map((stage, index) => {

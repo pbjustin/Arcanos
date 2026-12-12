@@ -270,7 +270,7 @@ export interface TrinityStageObservation {
 }
 
 export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' | 'raw-authority'
-  | 'translated' | 'honesty-filtered' | 'enforced';
+  | 'raw-core-authority-contract' | 'translated' | 'honesty-filtered' | 'enforced';
 
 export interface TrinityRunOptions {
   /** In-process only. The isolated fixture adapter reduces these values before any evidence leaves runtime. */
@@ -281,6 +281,8 @@ export interface TrinityRunOptions {
   requireValidCoreFixtureClearScores?: boolean;
   /** Server-owned Core policy for original request retention and final review of reasoning limitations. */
   preserveOriginalRequestContext?: boolean;
+  /** Backend-selected, internally rendered output policy for eligible explained Core jobs. */
+  coreAuthorityOutputPolicy?: 'core-authority-output/v1';
   /** Server-owned final JSON contract, never selected from public request data or evidence. */
   finalOutputContract?: TrinityStructuredOutputContract;
   /** Optional diagnostic observer for the intake, reasoning and final stages. */

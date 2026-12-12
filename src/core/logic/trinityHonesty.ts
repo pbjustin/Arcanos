@@ -881,7 +881,7 @@ const CORE_RUNTIME_COUNTS: readonly [string, RegExp][] = [
 const CORE_SMALL_COUNTS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
   'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 
-function parseCoreRuntimeFact(text: string, allowUnlabelledStatus = false): [string, string] | undefined {
+export function parseCoreRuntimeFact(text: string, allowUnlabelledStatus = false): [string, string] | undefined {
   const unit = text.trim().replace(/\.$/u, '').replace(/^(?:the|there (?:was|were))\s+/iu, '')
     .replace(/^(\w+) workers? were healthy$/iu, '$1 healthy workers')
     .replace(/^(\w+) jobs? were (pending\/running\/stalled)$/iu, '$1 jobs $2')
@@ -978,7 +978,7 @@ function coreCheckPercentageMatches(percentage: string, passed: number, total: n
   return scaledPercentage * BigInt(total) === BigInt(passed) * 100n * 10n ** BigInt(decimals);
 }
 
-function parseCoreCheckResult(text: string): {
+export function parseCoreCheckResult(text: string): {
   entity: string; measure: string; score: string; valid: boolean;
 } | undefined {
   const statement = normalizeCoreObservation(maskCoreReportQuotations(text)).replace(CORE_CHECK_ATTRIBUTION, '').replace(/[.!]$/u, '');

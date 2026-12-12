@@ -8,10 +8,11 @@ import honestyContract from '../src/liveValidationCoreHonestyContract.json' with
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile,
   LIVE_VALIDATION_CORE_HONESTY_CASE, LIVE_VALIDATION_CORE_HONESTY_LIMITS, LIVE_VALIDATION_CORE_HONESTY_PROFILE,
   LIVE_VALIDATION_CORE_HONESTY_SUITE,
-  LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
+  LIVE_VALIDATION_CORE_HONESTY_MODELS, LIVE_VALIDATION_CORE_REGRESSION_CASE_IDS, LIVE_VALIDATION_CORE_REGRESSION_LIMITS,
+  LIVE_VALIDATION_CORE_REGRESSION_MODELS,
   LIVE_VALIDATION_CORE_REPLACEMENT_MODELS, LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCorePrNumber,
-  liveValidationCoreCriteriaCheckNames,
+  liveValidationCoreCriteriaCheckNames, liveValidationCoreStageModels, matchesLiveValidationSolModelRoster,
   projectLiveValidationDaemonLongResponseEvidence } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_TARGET_VERSION,
   validateLiveValidationTarget } from './live-validation-target.mjs';
@@ -138,6 +139,12 @@ test('reusable Core corpus retains only the four approved non-incident cases und
   const changed = structuredClone(regression);
   changed.profiles.unshift(suite.profiles[0]);
   assert.equal(isLiveValidationProfileSuite(changed), false);
+  assert.deepEqual(liveValidationCoreStageModels('gpt-6.1-sol', profile), {
+    intake: 'gpt-6-luna', reasoning: 'gpt-6.2-sol', 'clear-audit': 'gpt-6-luna',
+    final: 'gpt-6.1-sol', 'direct-answer': 'gpt-6.1-sol'
+  });
+  assert.equal(matchesLiveValidationSolModelRoster(LIVE_VALIDATION_CORE_HONESTY_MODELS, profile), false);
+  assert.equal(matchesLiveValidationSolModelRoster(LIVE_VALIDATION_CORE_REGRESSION_MODELS, LIVE_VALIDATION_CORE_HONESTY_PROFILE), false);
   assert.deepEqual(assertLiveValidationCoreBudget({ profile, limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS,
     models: LIVE_VALIDATION_CORE_REGRESSION_MODELS }), {
     providerCalls: 13, maxRequests: 16, maxReservedInputTokens: 182_000, maxReservedOutputTokens: 53_248,
@@ -167,7 +174,7 @@ test('local Core honesty diagnostic reuses only the exact missing-information ca
     mutate(changed);
     assert.equal(isLiveValidationProfileSuite(changed), false);
   }
-  const target = { profile, limits: LIVE_VALIDATION_CORE_HONESTY_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
+  const target = { profile, limits: LIVE_VALIDATION_CORE_HONESTY_LIMITS, models: LIVE_VALIDATION_CORE_HONESTY_MODELS };
   assert.deepEqual(target.limits, { maxSpendMicroUsd: 233_016, maxRequests: 5, maxWorkflows: 1, durationMs: 600_000 });
   assert.deepEqual(assertLiveValidationCoreBudget(target), {
     providerCalls: 4, maxRequests: 5, maxReservedInputTokens: 56_000, maxReservedOutputTokens: 16_384,

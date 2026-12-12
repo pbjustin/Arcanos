@@ -47,7 +47,8 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
     && new Set(models.map(model => model.id)).size === models.length, 'LIVE_VALIDATION_BUDGET_MODELS_INVALID');
   const approvedModels = models.map(model => ({ ...model }));
   if (core) assertLiveValidationCoreBudget({ profile, limits: configured, models: approvedModels });
-  const coreStageModels = core ? liveValidationCoreStageModels(liveValidationCoreAuthorityModel({ profile, models: approvedModels })) : undefined;
+  const coreStageModels = core
+    ? liveValidationCoreStageModels(liveValidationCoreAuthorityModel({ profile, models: approvedModels }), profile) : undefined;
   const tokenLimits = core ? LIVE_VALIDATION_CORE_TOKEN_LIMITS : LIVE_VALIDATION_TOKEN_LIMITS;
   const limits = Object.freeze({ ...tokenLimits, ...configured, maxConcurrency: 1, maxRetries: 0 });
   const startedAtMs = now(); let lastSeenAtMs = startedAtMs;

@@ -121,8 +121,7 @@ export function validateLiveValidationTarget(input) {
     && (!isLiveValidationCoreDiagnosticProfile(target.profile) || target.limits.maxRequests === LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS)
     && (!requiredLimits || Object.entries(requiredLimits).every(([key, value]) => target.limits[key] === value)),
   'LIVE_VALIDATION_TARGET_LIMITS_INVALID');
-  requireTarget(Array.isArray(target.models) && target.models.length === (solAuthority ? 2 : 3)
-    && target.models.every(model => exactKeys(model, ['id', 'inputMicroUsdPerToken', 'outputMicroUsdPerToken'])
+  requireTarget(Array.isArray(target.models) && target.models.length <= 3 && target.models.every(model => exactKeys(model, ['id', 'inputMicroUsdPerToken', 'outputMicroUsdPerToken'])
       && typeof model.id === 'string' && MODEL_ID.test(model.id)
       && [model.inputMicroUsdPerToken, model.outputMicroUsdPerToken].every(rate => typeof rate === 'number'
         && Number.isFinite(rate) && rate > 0 && rate <= 100_000)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');

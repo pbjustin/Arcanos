@@ -47,8 +47,8 @@ diagnose the reviewed `core-missing-information` fixture. The controller
 binds the exact open PR head, compiled artifact, fixture and model roster to
 the plan digest. The one-workflow envelope is $0.233016, at most four model
 generations and one model metadata request, a 600-second deadline, and zero
-automatic provider retries. The ordinary `core-regression` profile retains
-its existing suite and behavior.
+automatic provider retries. The `core-regression` profile uses its own model
+roster and runs all four Core acceptance cases.
 
 The diagnostic records the failed criteria and bounded first-pass honesty
 review decisions after a completed semantic rejection. Each unit identifies
@@ -213,7 +213,7 @@ recovery journal and test bearer.
 
 | Domain | Reviewed coverage | Local paid | Railway paid |
 | --- | --- | --- | --- |
-| Core | `core-regression`, four existing cases, raw and approved criteria, CLEAR stage evidence | Stateless adapter | Stateless adapter |
+| Core | `core-regression`, four existing cases, checked authority output, approved criteria, CLEAR stage evidence | Stateless adapter | Stateless adapter |
 | Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual` | Transient hybrid adapter | Transient hybrid adapter |
 | Python daemon | `daemon-windows` and `daemon-windows-resilience` | Native Windows delivery and restart | `daemon-windows` with a native Windows client from the operator controller |
 | Tutor and Booker | Existing provider-free domain evaluations | NOT_SUPPORTED | NOT_SUPPORTED |
@@ -247,9 +247,19 @@ JSON receipt if it was written successfully. If its write failed, save the
 destination may contain partial output. The one-shot claim still applies
 after a report write failure.
 
-Core regression receipts report criterion booleans for the raw authority
-answer, translation, honesty filtering, final enforcement, and the evaluated
-answer. An unavailable or privacy-withheld checkpoint has a null value.
+The three explained Core regression cases run GPT-6 Luna intake, GPT-6.2 Sol
+reasoning, GPT-6 Luna CLEAR and GPT-6.1 Sol final authority in order. The everyday
+question uses one GPT-6.1 Sol direct answer. The explained final stage uses
+the [Core authority output policy](TRINITY_PIPELINE.md#core-authority-output-policy).
+The fixed reservation covers 13 generation requests and up to three model
+metadata requests across four workflows, $0.810008, 600 seconds, one in-flight
+request, and zero automatic retries.
+
+Core regression receipts report criterion booleans for translation, honesty
+filtering, final enforcement, and the evaluated answer. The explained raw
+authority checkpoint carries internal claim references, so its raw prose criteria
+are null. The direct case retains its raw prose check. An unavailable or
+privacy-withheld checkpoint has a null value.
 The intermediate evidence holds no answer text. When a local Core workflow
 stops, the failed case records the runtime's allowlisted reason and any
 verified generation stages available for that case. These stages report

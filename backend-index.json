@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T18:23:31.106Z",
+  "generatedAt": "2026-12-12T04:23:26.455Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -627,6 +627,9 @@
         },
         {
           "relativePath": "src/core/logic/assistantSyncCron.ts"
+        },
+        {
+          "relativePath": "src/core/logic/coreAuthorityOutput.ts"
         },
         {
           "relativePath": "src/core/logic/trinity.ts"
@@ -4319,6 +4322,9 @@
         },
         {
           "relativePath": "tests/converge-plan.test.ts"
+        },
+        {
+          "relativePath": "tests/core-authority-output.test.ts"
         },
         {
           "relativePath": "tests/cors-config.test.ts"

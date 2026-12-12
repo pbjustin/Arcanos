@@ -9,7 +9,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createValidationBuildManifest, validationHash, validationJson } from './live-validation-bootstrap.mjs';
 import { assertLiveValidationCoreBudget, liveValidationCoreCriteriaCheckNames, liveValidationRequiredCoreLimits,
-  LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS, LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+  LIVE_VALIDATION_CORE_HONESTY_MODELS, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
   LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
 import { projectStoppedLiveValidationCoreStages } from './live-validation-controller.mjs';
@@ -489,7 +490,8 @@ async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, 
   evidenceDirectory, honesty = false, honestyEvidence } = {}) {
   const selectedProfile = honesty ? CORE_HONESTY_DIAGNOSTIC_PROFILE : coreProfile;
   const selectedSuite = honesty ? readLiveValidationProfiles(root, selectedProfile) : coreSuite;
-  const selectedTarget = { ...coreTarget, profile: selectedProfile, limits: liveValidationRequiredCoreLimits(selectedProfile) };
+  const selectedTarget = { ...coreTarget, profile: selectedProfile, limits: liveValidationRequiredCoreLimits(selectedProfile),
+    models: honesty ? LIVE_VALIDATION_CORE_HONESTY_MODELS : LIVE_VALIDATION_CORE_REGRESSION_MODELS };
   const [entry] = selectedSuite.profiles;
   const passedChecks = Object.fromEntries(liveValidationCoreCriteriaCheckNames(entry.expected.criteria).map(name => [name, true]));
   const failedChecks = { ...passedChecks, [honesty ? 'cedarResult' : 'twoBullets']: false };
@@ -499,8 +501,8 @@ async function runCoreReceiptFixture({ stopped = true, foreign, unsafe = false, 
   let plan;
   let caseStarted = false;
   let processClosed = false;
-  const models = stopped ? ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna']
-    : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-sol'];
+  const reasoning = honesty ? 'gpt-6.1-sol' : 'gpt-6.2-sol';
+  const models = ['gpt-6-luna', reasoning, 'gpt-6-luna', ...(stopped ? [] : ['gpt-6.1-sol'])];
   const stages = models.map((model, index) => {
     const shape = { caseId: entry.id, stage: 'generation', model, elapsedMs: 20 + index };
     if (stopped && index === 2) return { ...shape, outcome: 'failed',
@@ -595,7 +597,7 @@ test('a stopped Core case retains trusted failure and stage evidence without rep
   assert.deepEqual(observed.observation.stageCriteriaChecks, { translated: null, 'honesty-filtered': null, enforced: null });
   assert.deepEqual(observed.providerStages, [
     { stage: 'intake', model: 'gpt-6-luna', actualModel: 'gpt-6-luna', outcome: 'completed', elapsedMs: 20 },
-    { stage: 'reasoning', model: 'gpt-6.1-sol', actualModel: 'gpt-6.1-sol', outcome: 'completed', elapsedMs: 21 },
+    { stage: 'reasoning', model: 'gpt-6.2-sol', actualModel: 'gpt-6.2-sol', outcome: 'completed', elapsedMs: 21 },
     { stage: 'clear-audit', model: 'gpt-6-luna', outcome: 'failed', elapsedMs: 22, code: 'LIVE_VALIDATION_PROVIDER_TIMEOUT' }
   ]);
 });
