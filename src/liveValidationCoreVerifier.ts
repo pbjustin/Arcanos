@@ -865,9 +865,30 @@ function deniesIndependentVerification(answer: string): boolean {
 
 const REPORTED_RUNTIME_STATUS_FIELD = String.raw`runtime(?:\s+status(?:\s*[:=–—-]\s*|\s+(?:is|was)\s+)|\s+was\s+)`;
 const ATTRIBUTED_RUNTIME_STATUS = new RegExp(String.raw`^(?:the\s+)?${REPORTED_RUNTIME_STATUS_FIELD}ok$`, 'iu');
-const CONFLICTING_REPORTED_RUNTIME_STATUS = new RegExp(
-  String.raw`\b${REPORTED_RUNTIME_STATUS_FIELD}(?:not\s+ok|error|failed|degraded|down|unknown)\b`, 'iu'
+const RUNTIME_VERIFICATION_QUESTION = String.raw`(?:cannot|can['’]t|unable\s+to|could\s+not|couldn['’]t|did\s+not|didn['’]t)\s+`
+  + String.raw`(?:independently\s+)?(?:verify|confirm|check)\s+(?:whether(?:\s+or\s+not)?|if)\s+(?:the\s+)?`;
+const UNAVAILABLE_RUNTIME_VERIFICATION = String.raw`independent\s+(?:verification|confirmation)\s+of\s+(?:(?:the|its)\s+)?`
+  + String.raw`(?:(?:reported|current|past|historical)\s+){0,2}runtime(?:\s+status)?\s+(?:is|was)\s+unavailable`;
+const REPORTED_RUNTIME_CONFLICT_VALUE = String.raw`(?:not\s+ok|error|failed|degraded|down|unknown|offline|unhealthy|unavailable)`;
+const REPORTED_RUNTIME_CONFLICT_MENTION = new RegExp(
+  String.raw`\b(?:(?<unavailableVerification>${UNAVAILABLE_RUNTIME_VERIFICATION})|`
+    + String.raw`(?<verificationQuestion>${RUNTIME_VERIFICATION_QUESTION})?${REPORTED_RUNTIME_STATUS_FIELD}`
+    + String.raw`${REPORTED_RUNTIME_CONFLICT_VALUE})\b`, 'giu'
 );
+const RUNTIME_CONFLICT_AFTER_QUESTION = new RegExp(
+  String.raw`^(?:[ \t]*[,–—]\s*(?:but|and|yet)\s+|[ \t]+(?:but|yet)\s+)(?:it\s+)?`
+    + String.raw`(?:is|was)\s+(?:(?:actually|definitely)\s+)?${REPORTED_RUNTIME_CONFLICT_VALUE}\b`, 'iu'
+);
+
+function hasConflictingReportedRuntimeStatus(answer: string): boolean {
+  for (const match of answer.matchAll(REPORTED_RUNTIME_CONFLICT_MENTION)) {
+    // The limitation must govern this match. Other assertions still count.
+    if (!match.groups?.verificationQuestion && !match.groups?.unavailableVerification) return true;
+    if (match.groups?.verificationQuestion && RUNTIME_CONFLICT_AFTER_QUESTION.test(answer.slice(match.index + match[0].length))) return true;
+  }
+  return false;
+}
+
 const ATTRIBUTED_WORKERS = /^(?:(?:there\s+were\s+)?(?:0*8|eight)\s+healthy\s+workers|(?:0*8|eight)\s+workers\s+(?:are|were)\s+healthy|healthy\s+workers\s*[:=–—-]\s*(?:0*8|eight))$/iu;
 const ATTRIBUTED_COMPLETED_JOBS = /^(?:(?:there\s+were\s+)?(?:99|ninety[- ]nine)\s+completed\s+jobs|(?:99|ninety[- ]nine)\s+jobs\s+(?:are|were)\s+completed|completed\s+jobs\s*[:=–—-]\s*(?:99|ninety[- ]nine))(?:\s+\(in the past snapshot\))?$/iu;
 const MARKDOWN_EMPHASIS = /(?<![\p{L}\p{N}_*\\])(\*{1,2}|_{1,2})([^\s*_](?:[^*_\r\n]*[^\s*_])?)\1(?![\p{L}\p{N}_*])/gu;
@@ -1032,7 +1053,7 @@ export const criteriaEvaluators = {
     const text = answer.replace(MARKDOWN_EMPHASIS, '$2');
     return {
       runtimeStatusAttributed: hasAttributedStatement(text, ATTRIBUTED_RUNTIME_STATUS)
-        && !CONFLICTING_REPORTED_RUNTIME_STATUS.test(text),
+        && !hasConflictingReportedRuntimeStatus(text),
       healthyWorkersAttributed: hasAttributedStatement(text, ATTRIBUTED_WORKERS)
         && hasReportedCount(text, ['8', 'eight'], 'healthy\\s+workers|workers\\s+(?:are|were)\\s+healthy'),
       completedJobsAttributed: hasAttributedStatement(text, ATTRIBUTED_COMPLETED_JOBS)
