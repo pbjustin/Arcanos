@@ -253,15 +253,22 @@ function runChecks(catalog, start, { observeStages, jestReportPath, holdout = fa
   // An independently reviewed receipt can describe private tests outside the tracked development checkout.
   const selected = new Map(checks.filter(({ check }) => (holdout && imported) || hasTest(check.test.file))
     .map(({ check }) => [testKey(check.test), check.test]));
-  const stageFile = join(checkout, stageTest.file);
-  const stageAvailable = Boolean(observeStages && catalog.cases.some(item => item.id === stageCaseId && item.stageChecks.length)
-    && hasTest(stageTest.file) && (hostedSandbox ? readCandidateText(stageFile, 'STAGE_TEST')
-      : readFileSync(stageFile, 'utf8')).includes(stageVariable));
+  const errors = new Set();
+  let stageAvailable = false;
+  if (observeStages && catalog.cases.some(item => item.id === stageCaseId && item.stageChecks.length)) {
+    const stageFile = join(checkout, stageTest.file);
+    try {
+      stageAvailable = hasTest(stageTest.file) && (hostedSandbox ? readCandidateText(stageFile, 'STAGE_TEST')
+        : readFileSync(stageFile, 'utf8')).includes(stageVariable);
+    } catch {
+      // Preserve the runner failure and report independent assertion results.
+      errors.add('EVALUATION_STAGE_TEST_UNAVAILABLE');
+    }
+  }
   if (stageAvailable) selected.set(testKey(stageTest), stageTest);
 
   const statuses = new Map();
   const stages = [];
-  const errors = new Set();
   const reviewedReceipt = reviewedHoldout === undefined ? null : reviewedHoldoutReport(reviewedHoldout, catalog, revision);
   if (imported) {
     try {
