@@ -7,14 +7,18 @@ import { assertValidationRoleCredentials, readValidationJson, requireValidation,
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
+import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
+  projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
 import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS } from './live-validation-budget.mjs';
 import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite,
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel,
-  liveValidationCoreCaseIds, liveValidationCorePrNumber, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure,
+  liveValidationCoreCaseIds, liveValidationCorePrNumber, liveValidationCoreStageModels, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure,
   projectLiveValidationCoreObservation, projectLiveValidationDaemonLongResponseEvidence, matchesLiveValidationDaemonApprovedAnswer,
   LIVE_VALIDATION_CORE_FAILURE_CODES,
-  LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationDaemonProfile,
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, LIVE_VALIDATION_DAEMON_PR_NUMBER,
+  LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
+  isLiveValidationDaemonProfile,
   isLiveValidationSolAuthorityProfile } from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_PROFILE,
   sanitizeLivePreviewPresentation,
@@ -64,13 +68,25 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
   createProvider = createLiveValidationProvider, createAdapter = realGamingAdapter, createCoreAdapter = realCoreAdapter,
   resolveResponseModelIdentity = async () => (await import('../dist/shared/gpt/generativeModelPolicyCore.js')).assertGenerativeModelResponseIdentity,
   resolveReplacementProfileInstructions = async () => (await import('../dist/shared/gpt/arcanosBehavioralProfile.js')).ARCANOS_BEHAVIORAL_PROFILE.instructions,
+  resolveCoreAuthorityOutputFormat = async () => {
+    const { CORE_AUTHORITY_OUTPUT_FORMAT } = await import('../dist/core/logic/coreAuthorityOutput.js');
+    return { type: CORE_AUTHORITY_OUTPUT_FORMAT.type, ...CORE_AUTHORITY_OUTPUT_FORMAT.json_schema };
+  },
   runRequest = async (_options, work) => work(), getRemainingMs = () => null, now = Date.now }) {
   requireValidation(TOKEN.test(testToken ?? ''), 'LIVE_VALIDATION_TEST_TOKEN_REQUIRED');
   const coreTarget = Boolean(liveValidationCoreCaseIds(target.profile));
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target.profile);
+  const local = identity.target === 'local';
+  const coreHonestyDiagnostic = target.profile === CORE_HONESTY_DIAGNOSTIC_PROFILE;
+  requireValidation(!coreHonestyDiagnostic || local, 'LIVE_VALIDATION_CORE_HONESTY_LOCAL_ONLY');
+  requireValidation(target.profile !== LIVE_VALIDATION_CORE_REGRESSION_PROFILE || local,
+    'LIVE_VALIDATION_CORE_REGRESSION_LOCAL_ONLY');
+  const solAuthority = isLiveValidationSolAuthorityProfile(target.profile);
   const checkOnly = target.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE;
   const daemon = isLiveValidationDaemonProfile(target.profile);
-  const corePrNumber = liveValidationCorePrNumber(target.profile);
+  // Only the legacy isolated Railway daemon lane is bound to its original PR.
+  const corePrNumber = target.profile === LIVE_VALIDATION_DAEMON_PROFILE && !local
+    ? LIVE_VALIDATION_DAEMON_PR_NUMBER : liveValidationCorePrNumber(target.profile);
   const captureCoreFailures = target.captureCoreFailures === true;
   const coreBudget = coreTarget ? assertLiveValidationCoreBudget(target) : undefined;
   requireValidation(Array.isArray(profileSuites) && profileSuites.length > 0
@@ -125,7 +141,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
             'expiresAtMs', 'paidAuthorized'].every(key => Object.hasOwn(body, key))
           && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(body.runId ?? '')
           && Number.isSafeInteger(body.prNumber) && body.prNumber > 0 && body.prNumber <= 1_000_000_000
-          && (!coreTarget || body.prNumber === corePrNumber)
+          && (corePrNumber === undefined || body.prNumber === corePrNumber)
           && body.commitSha === identity.sourceCommit
           && body.runtimeDeploymentId === identity.deploymentId && profileSuite
           && body.paidAuthorized === true,
@@ -138,12 +154,15 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         runClaimed = true;
         const observation = { moduleId: coreTarget ? 'core' : 'gaming', stage: 'generation', generationCalls: 0, auditCalls: 0 };
         const responseModelIdentity = await resolveResponseModelIdentity();
-        const replacementProfileInstructions = isLiveValidationSolAuthorityProfile(target.profile)
+        const replacementProfileInstructions = solAuthority
           ? await resolveReplacementProfileInstructions() : undefined;
+        const coreAuthorityOutputFormat = target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
+          ? await resolveCoreAuthorityOutputFormat() : undefined;
         requireValidation(body.expiresAtMs > now(), 'LIVE_VALIDATION_RUN_EXPIRED');
         const provider = createProvider({ target, identity, apiKey, now, expiresAtMs: body.expiresAtMs,
           observation: () => observation, getRemainingMs, responseModelIdentity, generationOnly: true,
           ...(replacementProfileInstructions ? { replacementProfileInstructions } : {}),
+          ...(coreAuthorityOutputFormat ? { coreAuthorityOutputFormat } : {}),
           pairedGtaIv: isPairedLiveValidationSuite(profileSuite) });
         admitted = { ...body, profileSuite, provider, observation };
         try {
@@ -182,7 +201,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
       active = true; ownsExecution = true; completed.add(profile.id);
       admitted.observation.stage = 'generation';
       delete admitted.observation.timeoutStage; delete admitted.observation.budgetExhausted;
-      admitted.provider.beginWorkflow(profile.id, diagnostic || daemon ? profile.input.prompt : undefined);
+      admitted.provider.beginWorkflow(profile.id, diagnostic || solAuthority ? profile.input.prompt : undefined);
       const before = admitted.provider.snapshot();
       const stages = { source_acquisition: 'not_run', source_validation: 'not_run' };
       let moduleResult = { accepted: false }; let failed = false; let diagnosticWireStages;
@@ -194,7 +213,9 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           const execution = Promise.resolve().then(() => coreTarget
             ? (diagnostic ? admitted.adapter.execute(parsed.input, profile.expected, { diagnostic: true, ...(checkOnly ? { checkOnly } : {}) })
               : captureCoreFailures ? admitted.adapter.execute(parsed.input, profile.expected, { captureCoreFailures: true })
-                : admitted.adapter.execute(parsed.input, profile.expected))
+                : coreHonestyDiagnostic && matchesCoreHonestyDiagnosticCase(profile)
+                  ? admitted.adapter.execute(parsed.input, profile.expected, { captureCoreHonesty: true })
+                  : admitted.adapter.execute(parsed.input, profile.expected))
             : admitted.adapter.execute(parsed.input, {
               onSourceAcquisition: status => { stages.source_acquisition = status; },
               onSourceValidation: status => { stages.source_validation = status; },
@@ -242,6 +263,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           admitted.provider.close();
           requireValidation(false, 'LIVE_VALIDATION_CORE_FAILURE_EVIDENCE_INVALID');
         }
+        const honestyEvidence = coreHonestyDiagnostic && completedSemanticRejection
+          ? projectLiveValidationCoreHonestyEvidence(moduleResult.honestyEvidence, profile, observation) : null;
         const longResponseEvidence = localLong && moduleResult.longResponseEvidence !== undefined
           ? projectLiveValidationDaemonLongResponseEvidence(moduleResult.longResponseEvidence) : null;
         if ((moduleResult.longResponseEvidence !== undefined && !longResponseEvidence)
@@ -261,6 +284,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
           ...(localLong ? { approvedAnswerAvailable } : {}),
           ...(longResponseEvidence ? { longResponseEvidence } : {}),
           ...(diagnosticEvidence ? { diagnosticEvidence } : {}), ...(failureEvidence ? { failureEvidence } : {}),
+          ...(honestyEvidence ? { honestyEvidence } : {}),
           ...(!diagnostic && (localLong ? approvedAnswerAvailable : profilePassed) && typeof moduleResult.privateAnswer === 'string'
             ? { privateAnswer: moduleResult.privateAnswer } : {}) };
         const serialized = JSON.stringify(coreValue);
@@ -314,11 +338,11 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
 }
 
 /** Match the real Trinity allocation to the paid guard before importing its consumers. */
-export function configureLiveValidationModelRuntime(authority, writeRuntimeEnv, replacementBehavioralProfile) {
+export function configureLiveValidationModelRuntime(authority, writeRuntimeEnv, replacementBehavioralProfile, profile) {
   if (replacementBehavioralProfile) {
     writeRuntimeEnv('ARCANOS_GPT61_AUTHORITY_MODEL', authority);
     writeRuntimeEnv('ARCANOS_BEHAVIORAL_PROFILE_ID', replacementBehavioralProfile);
-    writeRuntimeEnv('TRINITY_PRIMARY_REASONING_MODEL', authority);
+    writeRuntimeEnv('TRINITY_PRIMARY_REASONING_MODEL', liveValidationCoreStageModels(authority, profile).reasoning);
     writeRuntimeEnv('ARCANOS_GPT61_AUTHORITY_ENABLED', 'true');
   } else {
     writeRuntimeEnv('AI_MODEL', authority);
@@ -352,7 +376,7 @@ async function realCoreAdapter({ target, provider }) {
   const replacementBehavioralProfile = replacementAuthority
     ? (await import('../dist/shared/gpt/arcanosBehavioralProfile.js')).ARCANOS_BEHAVIORAL_PROFILE_ID : undefined;
   const { writeRuntimeEnv } = await import('../dist/platform/runtime/env.js');
-  configureLiveValidationModelRuntime(authorityModel, writeRuntimeEnv, replacementBehavioralProfile);
+  configureLiveValidationModelRuntime(authorityModel, writeRuntimeEnv, replacementBehavioralProfile, target.profile);
   for (const [name, value] of [['RUN_WORKERS', 'false'], ['ALLOW_MOCK_OPENAI', 'false'], ['LOG_LEVEL', 'error']]) writeRuntimeEnv(name, value);
   const { createOpenAIAdapter } = await import('../dist/core/adapters/openai.adapter.js');
   const { runArcanosCoreQuery } = await import('../dist/services/arcanos-core.js');
@@ -360,7 +384,11 @@ async function realCoreAdapter({ target, provider }) {
   const client = createOpenAIAdapter({ apiKey: 'validation-provider-placeholder', maxRetries: 0, timeout: 120_000,
     fetch: provider.fetch }).getClient();
   return createLiveValidationCoreAdapter(params => runArcanosCoreQuery({ ...params, client }), {
-    authorityModel, replacementAuthority, deliverReplacementAnswer: isLiveValidationDaemonProfile(target.profile),
+    authorityModel, replacementAuthority,
+    structuredCoreAuthority: target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+    deliverReplacementAnswer: isLiveValidationDaemonProfile(target.profile) || target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
+      || target.profile === CORE_HONESTY_DIAGNOSTIC_PROFILE,
+    recordRegressionCriteria: target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE || target.profile === CORE_HONESTY_DIAGNOSTIC_PROFILE,
     longResponseFixture: target.profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE
   });
 }

@@ -93,7 +93,7 @@ function escapeRegExpCharacters(rawValue: string): string {
  * Inputs/Outputs: untrusted text + optional fallback -> sanitized text.
  * Edge cases: returns fallback when value is null/undefined/blank after trim.
  */
-function sanitizeInterpolatedPromptValue(rawValue: string | null | undefined, fallbackValue = ''): string {
+export function sanitizeInterpolatedPromptValue(rawValue: string | null | undefined, fallbackValue = ''): string {
   const normalizedValue = typeof rawValue === 'string' ? rawValue.trim() : '';
   //audit Assumption: null/blank input indicates missing content; risk is empty prompt sections that break downstream logic; invariant is non-null string output; handling strategy uses explicit fallback text.
   if (!normalizedValue) {

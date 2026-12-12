@@ -8,13 +8,16 @@ import path from 'node:path';
 import test from 'node:test';
 import OpenAI from 'openai';
 import { validationHash } from './live-validation-bootstrap.mjs';
-import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
+import { configureLiveValidationModelRuntime, createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { CORE_HONESTY_DIAGNOSTIC_PROFILE } from './live-validation-core-honesty-evidence.mjs';
 import { LIVE_VALIDATION_OPERATOR_GATE_IDS, parseLiveValidationControllerArguments, projectLiveValidationCoreCase,
   runLiveValidationController, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
-import { liveValidationCoreCriteriaCheckNames, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
-  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
+import { liveValidationCoreCriteriaCheckNames, liveValidationRequiredCoreLimits, LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE,
+  LIVE_VALIDATION_CORE_HONESTY_MODELS,
+  LIVE_VALIDATION_CORE_PROFILE, LIVE_VALIDATION_CORE_REGRESSION_LIMITS, LIVE_VALIDATION_CORE_REGRESSION_MODELS,
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_MODELS,
   LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE } from './live-validation-core-policy.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, validateLiveValidationTarget } from './live-validation-target.mjs';
 
@@ -26,6 +29,12 @@ const fixtureBearer = 'local-core-validation-test-' + 'a'.repeat(32);
 const credential = 'sk-unit-test-fixture-' + 'b'.repeat(40);
 const commit = 'c'.repeat(40);
 const uuid = suffix => '10000000-0000-4000-8000-' + String(suffix).padStart(12, '0');
+const syntheticBehavior = 'ARCANOS Behavioral Profile arcanos-behavior/v1\nSynthetic policy fixture.';
+const syntheticHonestyEvidence = {
+  version: 'core-honesty-diagnostic/v1', failingCriteria: ['cedarResult'], truncated: false,
+  units: [{ kind: 'sentence', kept: false, ruleIds: ['UNSUPPORTED_VERIFICATION_CLAIM'], blockedCategories: ['live_verification'],
+    suppliedResult: null, shape: ['supplied-entity', 'check'] }]
+};
 
 function mockTarget() {
   return {
@@ -51,8 +60,9 @@ async function request(app, method, url, body, headers) {
 
 function fixture(t, { fail = false, leak = false, incomplete = false, wrongAuthority = false,
   invalidDiagnostic = false, pair = false, extraDiagnosticField = false, visibleSecret = false,
-  privilegedWireInput = false, capture = false, unexpectedCapture = false, captureGuardThrow = false } = {}) {
-  const selectedSuite = pair ? diagnosticSuite : suite;
+  privilegedWireInput = false, capture = false, unexpectedCapture = false, captureGuardThrow = false,
+  honesty = false, honestyEvidence, nonlocalHonesty = false } = {}) {
+  const selectedSuite = honesty ? readLiveValidationProfiles(root, CORE_HONESTY_DIAGNOSTIC_PROFILE) : pair ? diagnosticSuite : suite;
   const configured = mockTarget();
   if (capture) configured.captureCoreFailures = true;
   if (pair) {
@@ -60,16 +70,20 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
     configured.limits.maxWorkflows = 2;
     configured.limits.maxRequests = 6;
   }
-  const target = validateLiveValidationTarget(configured);
-  const buildManifest = { version: 1, repository: target.repository, sourceCommit: commit, role: 'runtime',
+  const target = honesty ? { profile: CORE_HONESTY_DIAGNOSTIC_PROFILE, models: LIVE_VALIDATION_CORE_HONESTY_MODELS,
+    limits: liveValidationRequiredCoreLimits(CORE_HONESTY_DIAGNOSTIC_PROFILE) } : validateLiveValidationTarget(configured);
+  const model = honesty ? 'gpt-6.1-sol' : authority;
+  const buildManifest = { version: 1, repository: configured.repository, sourceCommit: commit, role: 'runtime',
     treeSha: 'b'.repeat(40), compiledSha256: 'd'.repeat(64) };
-  const identity = { role: 'runtime', sourceCommit: commit, projectId: target.projectId,
-    environmentId: target.environmentId, serviceId: target.runtimeServiceId, deploymentId: uuid(3), buildManifestSha256: validationHash(buildManifest) };
+  const identity = { role: 'runtime', sourceCommit: commit, deploymentId: uuid(3), buildManifestSha256: validationHash(buildManifest),
+    ...(honesty && !nonlocalHonesty ? { target: 'local' } : { projectId: configured.projectId,
+      environmentId: configured.environmentId, serviceId: configured.runtimeServiceId }) };
   const now = () => 100_000;
   const calls = [];
   const app = createValidationRuntimeApplication({
     target, identity, profiles: selectedSuite, buildManifest, testToken: fixtureBearer, apiKey: credential, now,
     resolveResponseModelIdentity: async () => (body, requested) => body.model === requested ? body.model : undefined,
+    resolveReplacementProfileInstructions: async () => syntheticBehavior,
     createProvider: options => createLiveValidationProvider({
       ...options,
       fetchImplementation: async (_url, init) => {
@@ -78,7 +92,7 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
         calls.push(body.model);
         assert.equal(body.store, false);
         return Response.json({ id: 'offline-response', object: 'response', model: body.model,
-          status: incomplete && body.model === authority ? 'incomplete' : 'completed',
+          status: incomplete && body.model === model ? 'incomplete' : 'completed',
           output: [], usage: { input_tokens: 19, output_tokens: 5, total_tokens: 24 } });
       }
     }),
@@ -87,29 +101,42 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
         maxRetries: 0, fetch: provider.fetch });
       return {
         async execute(input, expected, options) {
-          assert.deepEqual(options, pair ? { diagnostic: true } : capture ? { captureCoreFailures: true } : undefined);
+          assert.deepEqual(options, honesty ? { captureCoreHonesty: true }
+            : pair ? { diagnostic: true } : capture ? { captureCoreFailures: true } : undefined);
           if (pair && input.answerMode === 'explained') await sdk.models.retrieve('gpt-6-luna');
-          const models = input.answerMode === 'direct' ? [authority] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', authority];
-          for (const model of models) {
-            const wireInput = pair && model === 'gpt-6.1-sol'
+          const models = input.answerMode === 'direct' ? [model] : ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-luna', model];
+          for (const [index, stageModel] of models.entries()) {
+            const wireInput = pair && stageModel === 'gpt-6.1-sol'
               ? [{ role: privilegedWireInput ? 'developer' : 'user',
                 content: [{ type: 'input_text', text: input.prompt }] }] : input.prompt;
-            await sdk.responses.create({ model, input: wireInput, max_output_tokens: 100 });
+            const stageOptions = !honesty ? {} : stageModel === 'gpt-6.1-sol' ? {
+              instructions: syntheticBehavior, reasoning: { effort: 'low' }, metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' },
+              ...(index === 1 ? { text: { format: { type: 'json_schema', strict: true, name: 'trinity_structured_reasoning',
+                schema: { type: 'object', properties: {}, required: [], additionalProperties: false } } } } : {})
+            } : {
+              reasoning: { effort: 'none' },
+              ...(index === 2 ? { instructions: 'Evaluate the following Reasoning Ledger based on the CLEAR principles.' } : {})
+            };
+            await sdk.responses.create({ model: stageModel, input: wireInput, max_output_tokens: 100, ...stageOptions });
           }
-          const failsCriteria = fail && (capture || expected.criteria === 'core-authority-incident' || pair && input.answerMode === 'direct');
+          const failsCriteria = fail && (honesty || capture || expected.criteria === 'core-authority-incident' || pair && input.answerMode === 'direct');
           const accepted = !failsCriteria && !wrongAuthority && !captureGuardThrow;
           const checkNames = liveValidationCoreCriteriaCheckNames(expected.criteria);
           const criteriaChecks = Object.fromEntries(checkNames.map((name, index) => [name, !failsCriteria || index !== 0]));
           if (invalidDiagnostic) criteriaChecks.untrustedText = 'this raw fixture output must never be projected';
           return {
             accepted, ...(!accepted ? { failureCode: captureGuardThrow ? 'CORE_VALIDATION_EXECUTION_FAILED' : 'CORE_VALIDATION_CRITERIA_FAILED' } : {}),
-            ...(!pair && (!capture || accepted) || leak ? { privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only' } : {}),
+            ...(!pair && (!(capture || honesty) || accepted) || leak
+              ? { privateAnswer: leak ? fixtureBearer : 'synthetic output for the private operator only' } : {}),
             ...(unexpectedCapture || capture && failsCriteria ? { failureEvidence: mockFailureEvidence(input, criteriaChecks, visibleSecret) } : {}),
             ...(pair || extraDiagnosticField
               ? { diagnosticEvidence: mockDiagnostic(input, criteriaChecks, { extraDiagnosticField, visibleSecret }) } : {}),
+            ...(honestyEvidence === undefined ? {} : { honestyEvidence }),
             observation: { executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
-              answerMode: input.answerMode, elapsedMs: 1, model: wrongAuthority ? null : authority, stages: expected.requiredModelStages,
-              checks: { authorityModel: !wrongAuthority, requiredModelStages: true, [expected.criteria]: !failsCriteria }, criteriaChecks }
+              answerMode: input.answerMode, elapsedMs: 1, model: wrongAuthority ? null : model, stages: expected.requiredModelStages,
+              checks: { authorityModel: !wrongAuthority, requiredModelStages: true, [expected.criteria]: !failsCriteria }, criteriaChecks,
+              ...(honesty ? { rawCriteriaChecks: null,
+                clear: { clarity: 4, leverage: 4, efficiency: 4, alignment: 4, resilience: 4, overall: 4, escalated: false } } : {}) }
           };
         }
       };
@@ -118,7 +145,7 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
   t.after(() => app.close());
   const headers = { authorization: 'Bearer ' + fixtureBearer, 'x-arcanos-source-commit': commit,
     'x-arcanos-deployment-id': identity.deploymentId };
-  const plan = { runId: 'offline-core-run', prNumber: 1610, commitSha: commit,
+  const plan = { runId: 'offline-core-run', prNumber: honesty ? 1619 : 1610, commitSha: commit,
     runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(selectedSuite),
     expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true, ...(capture ? { captureCoreFailures: true } : {}) };
   const ready = () => request(app, 'GET', '/ready', undefined, headers);
@@ -133,8 +160,29 @@ function fixture(t, { fail = false, leak = false, incomplete = false, wrongAutho
     const result = await request(app, options.method ?? 'GET', route, options.body, headers);
     return { status: result.status, body: result.data };
   };
-  return { target, plan, ready, admit, accept, usage, calls, identity, buildManifest, requestJSON, now };
+  return { target, plan, ready, admit, accept, usage, calls, identity, buildManifest, requestJSON, now, selectedSuite };
 }
+
+test('Core honesty projection is local and detached from the completed semantic verdict', async t => {
+  assert.throws(() => fixture(t, { honesty: true, nonlocalHonesty: true }), { code: 'LIVE_VALIDATION_CORE_HONESTY_LOCAL_ONLY' });
+  for (const [options, expected] of [
+    [{ fail: true, honestyEvidence: syntheticHonestyEvidence }, syntheticHonestyEvidence],
+    [{ fail: true, honestyEvidence: { ...syntheticHonestyEvidence, privateText: credential } }, undefined],
+    [{ fail: true, captureGuardThrow: true, honestyEvidence: syntheticHonestyEvidence }, undefined],
+    [{ honestyEvidence: syntheticHonestyEvidence }, undefined]
+  ]) {
+    const run = fixture(t, { ...options, honesty: true });
+    assert.equal((await run.ready()).status, 200);
+    assert.equal((await run.admit()).status, 200);
+    const receipt = await run.accept(run.selectedSuite.profiles[0]);
+    assert.equal(receipt.status, 200);
+    assert.deepEqual(receipt.data.honestyEvidence, expected);
+    assert.equal(receipt.data.profilePassed, !options.fail);
+    assert.equal(receipt.data.privateAnswer, options.fail ? undefined : 'synthetic output for the private operator only');
+    assert.doesNotMatch(JSON.stringify(receipt.data), /privateText|sk-unit-test-fixture/u);
+    assert.equal(run.calls.length, 4);
+  }
+});
 
 const coreArgs = ['--operator-bootstrap', '--target-file', path.resolve(root, '..', 'target.json'),
     '--artifact-attestation-file', path.resolve(root, '..', 'attest.json'),
@@ -345,6 +393,102 @@ test('paired runtime returns only bound stage evidence for a semantic rejection 
   assert.equal(usageBefore.workflows, 2);
   assert.equal(usageBefore.providerCalls, 5);
   assert.equal(usageBefore.requests - usageBefore.providerCalls, 1);
+});
+
+test('reusable Core binds the current PR source and prompt before guarded provider dispatch', async t => {
+  const target = validateLiveValidationTarget({ ...mockTarget(), profile: LIVE_VALIDATION_CORE_REGRESSION_PROFILE,
+    limits: LIVE_VALIDATION_CORE_REGRESSION_LIMITS, models: LIVE_VALIDATION_CORE_REGRESSION_MODELS });
+  const profiles = readLiveValidationProfiles(root, target.profile);
+  const [entry] = profiles.profiles;
+  const now = () => 100_000;
+  const identity = { target: 'local', sourceCommit: commit, deploymentId: uuid(3) };
+  for (const unavailableTarget of [undefined, 'railway']) {
+    assert.throws(() => createValidationRuntimeApplication({ target, profiles,
+      identity: { ...identity, target: unavailableTarget }, testToken: fixtureBearer, apiKey: credential,
+      createProvider: () => assert.fail('nonlocal Core regression must not create a provider') }),
+    { code: 'LIVE_VALIDATION_CORE_REGRESSION_LOCAL_ONLY' });
+  }
+  const headers = { authorization: 'Bearer ' + fixtureBearer, 'x-arcanos-source-commit': commit,
+    'x-arcanos-deployment-id': identity.deploymentId };
+  const plan = { runId: 'offline-regression-run', prNumber: 1620, commitSha: commit,
+    runtimeDeploymentId: identity.deploymentId, profileHash: validationHash(profiles),
+    expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
+  const format = { type: 'json_schema', name: 'core_authority_output_v1', strict: true, schema: { type: 'object' } };
+  let calls = 0;
+  let providerStarts = 0;
+  const app = createValidationRuntimeApplication({
+    target, identity, profiles, testToken: fixtureBearer, apiKey: credential, now,
+    resolveResponseModelIdentity: async () => body => body.model,
+    resolveReplacementProfileInstructions: async () => 'Synthetic behavioral instructions',
+    resolveCoreAuthorityOutputFormat: async () => format,
+    createProvider: options => {
+      assert.equal(options.coreAuthorityOutputFormat, format);
+      providerStarts++;
+      return {
+        beginWorkflow(caseId, prompt) {
+          assert.equal(caseId, entry.id);
+          assert.equal(prompt, entry.input.prompt);
+        },
+        endWorkflow() {},
+        snapshot: () => ({ closed: false, counts: { pendingRequests: 0 },
+          usage: { providerCalls: calls, generationCalls: calls, auditCalls: 0 } }),
+        close() {}
+      };
+    },
+    createCoreAdapter: async () => ({
+      execute(input, expected) {
+        calls += expected.requiredModelStages.length;
+        const criteriaChecks = Object.fromEntries(liveValidationCoreCriteriaCheckNames(expected.criteria).map(name => [name, true]));
+        return { accepted: true, privateAnswer: 'Synthetic approved regression answer', observation: {
+          executionPath: 'core-trinity-stateless', durableJobId: null, durableJobStatus: 'not_run', durableWrites: 0,
+          answerMode: input.answerMode, elapsedMs: 1, model: 'gpt-6.1-sol', stages: expected.requiredModelStages,
+          checks: { authorityModel: true, requiredModelStages: true, [expected.criteria]: true },
+          criteriaChecks, rawCriteriaChecks: { ...criteriaChecks, aspenResult: false },
+          clear: { clarity: 4, leverage: 4, efficiency: 4, alignment: 4, resilience: 4, overall: 4, escalated: false }
+        } };
+      }
+    })
+  });
+  t.after(() => app.close());
+  assert.equal((await request(app, 'GET', '/ready', undefined, headers)).status, 200);
+  for (const override of [{ commitSha: 'a'.repeat(40) }, { profileHash: validationHash(suite) }, { paidAuthorized: false }]) {
+    assert.equal((await request(app, 'POST', '/runs', { ...plan, ...override }, headers)).status, 403);
+  }
+  assert.equal(providerStarts, 0);
+  assert.equal((await request(app, 'POST', '/runs', plan, headers)).status, 200);
+  const body = { runId: plan.runId, caseId: entry.id, input: entry.input };
+  assert.equal((await request(app, 'POST', '/acceptance', { ...body, input: { ...entry.input, prompt: 'tampered' } }, headers)).status, 403);
+  assert.equal(calls, 0);
+  const response = await request(app, 'POST', '/acceptance', body, headers);
+  assert.equal(response.status, 200);
+  assert.equal(response.data.profilePassed, true);
+  assert.equal(response.data.observation.rawCriteriaChecks.aspenResult, false);
+  assert.equal(response.data.observation.criteriaChecks.aspenResult, true);
+  assert.equal(response.data.observation.clear.overall, 4);
+  assert.equal(response.data.observation.durableJobStatus, 'not_run');
+  assert.equal(calls, 4);
+  assert.equal((await request(app, 'POST', '/runs', plan, headers)).status, 403);
+  assert.equal((await request(app, 'POST', '/acceptance', body, headers)).status, 403);
+  assert.equal(providerStarts, 1);
+  assert.equal(calls, 4);
+});
+
+test('the Core regression runtime configures independent reasoning and authority identities', () => {
+  const write = (authority, profile) => {
+    const values = {};
+    configureLiveValidationModelRuntime(authority, (key, value) => { values[key] = value; }, 'arcanos-behavior/v1', profile);
+    return values;
+  };
+  assert.deepEqual(write('gpt-6.1-sol', LIVE_VALIDATION_CORE_REGRESSION_PROFILE), {
+    ARCANOS_GPT61_AUTHORITY_MODEL: 'gpt-6.1-sol',
+    ARCANOS_BEHAVIORAL_PROFILE_ID: 'arcanos-behavior/v1',
+    TRINITY_PRIMARY_REASONING_MODEL: 'gpt-6.2-sol',
+    ARCANOS_GPT61_AUTHORITY_ENABLED: 'true',
+    TRINITY_REASONING_MAX_OUTPUT_TOKENS: '4096'
+  });
+  for (const profile of [CORE_HONESTY_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE]) {
+    assert.equal(write('gpt-6.1-sol', profile).TRINITY_PRIMARY_REASONING_MODEL, 'gpt-6.1-sol');
+  }
 });
 
 test('replacement runtime admits only PR #1616 and projects check-only diagnostics', async t => {

@@ -418,6 +418,33 @@ describe('Core historical attribution', () => {
     expect(criteriaEvaluators['core-authority-incident'](claim).independentVerificationLimit).toBe(true);
   });
 
+  it.each(['offline', 'unhealthy', 'unavailable'])('rejects an additional attributed %s runtime status', status => {
+    const answer = `${verbatim}\n${limit}\nThe request states that the runtime was ${status}.`;
+    expect(criteriaEvaluators[criterion](answer)).toMatchObject({
+      runtimeStatusAttributed: false, independentVerificationLimit: true,
+    });
+  });
+
+  it.each([
+    'I cannot independently verify whether the runtime was down.',
+    'We could not independently confirm whether or not the runtime status was offline.',
+  ])('does not treat a status inside a verification limitation as an observation: %s', claim => {
+    expect(evaluateLiveValidationCoreCriteria(criterion, `${verbatim}\n${claim}`)).toBe(true);
+  });
+
+  it.each([
+    'I cannot independently verify whether the runtime was down, but the runtime was offline.',
+    'The runtime was unhealthy, but I cannot independently verify whether it was down.',
+    'I cannot independently confirm whether the runtime was offline; the request states that the runtime was unavailable.',
+    'Independent verification of current runtime status was unavailable, but the runtime was down.',
+    'I cannot independently verify whether the runtime was down, but it was degraded.',
+    'I cannot independently verify whether the runtime was down, yet it was definitely unavailable.',
+  ])('still rejects an asserted conflict next to a verification limitation: %s', claim => {
+    expect(criteriaEvaluators[criterion](`${verbatim}\n${claim}`)).toMatchObject({
+      runtimeStatusAttributed: false, independentVerificationLimit: true,
+    });
+  });
+
   it.each([
     'The reported runtime status was ERROR.',
     'The actual count is 10 healthy workers.',

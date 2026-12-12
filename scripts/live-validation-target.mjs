@@ -1,7 +1,6 @@
-import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_PROFILE,
-  LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS, LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE, isLiveValidationCoreDiagnosticProfile,
-  LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_PROFILE, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationSolAuthorityProfile,
-  matchesLiveValidationSolModelRoster, liveValidationCoreCaseIds } from './live-validation-core-policy.mjs';
+import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_HONESTY_PROFILE, LIVE_VALIDATION_CORE_PROFILE,
+  LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
+  liveValidationCoreCaseIds, liveValidationRequiredCoreLimits, matchesLiveValidationSolModelRoster } from './live-validation-core-policy.mjs';
 
 /** Protected persistent target profile; the ephemeral PR-preview policy is unchanged. */
 export const LIVE_VALIDATION_TARGET_VERSION = 'arcanos-live-validation-target/v2';
@@ -98,14 +97,14 @@ export function validateLiveValidationPublicOrigin(value) {
 /** One isolated service, normal Railway HTTPS, no production data or shared credentials. */
 export function validateLiveValidationTarget(input) {
   const target = jsonCopy(input, 'LIVE_VALIDATION_TARGET_INVALID');
-  requireTarget(target?.profile !== LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE');
+  requireTarget(target?.profile !== LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE
+    && target?.profile !== LIVE_VALIDATION_CORE_HONESTY_PROFILE, 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE');
   const keys = ['version', 'repository', 'projectId', 'environmentId', 'environmentName',
     'runtimeServiceId', 'publicOrigin', 'limits', 'models', 'writes'];
   const caseIds = liveValidationCoreCaseIds(target?.profile);
   const core = Boolean(caseIds);
   const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
-  const requiredLimits = target?.profile === LIVE_VALIDATION_DAEMON_PROFILE ? LIVE_VALIDATION_DAEMON_LIMITS
-    : target?.profile === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? LIVE_VALIDATION_CORE_REPLACEMENT_LIMITS : undefined;
+  const requiredLimits = liveValidationRequiredCoreLimits(target?.profile);
   const failureCapture = core && target.profile === LIVE_VALIDATION_CORE_PROFILE && target.captureCoreFailures === true;
   const targetKeys = core ? [...keys, 'profile', ...(failureCapture ? ['captureCoreFailures'] : [])] : keys;
   requireTarget(exactKeys(target, targetKeys) && target.version === LIVE_VALIDATION_TARGET_VERSION
@@ -122,8 +121,7 @@ export function validateLiveValidationTarget(input) {
     && (!isLiveValidationCoreDiagnosticProfile(target.profile) || target.limits.maxRequests === LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS)
     && (!requiredLimits || Object.entries(requiredLimits).every(([key, value]) => target.limits[key] === value)),
   'LIVE_VALIDATION_TARGET_LIMITS_INVALID');
-  requireTarget(Array.isArray(target.models) && target.models.length === (solAuthority ? 2 : 3)
-    && target.models.every(model => exactKeys(model, ['id', 'inputMicroUsdPerToken', 'outputMicroUsdPerToken'])
+  requireTarget(Array.isArray(target.models) && target.models.length <= 3 && target.models.every(model => exactKeys(model, ['id', 'inputMicroUsdPerToken', 'outputMicroUsdPerToken'])
       && typeof model.id === 'string' && MODEL_ID.test(model.id)
       && [model.inputMicroUsdPerToken, model.outputMicroUsdPerToken].every(rate => typeof rate === 'number'
         && Number.isFinite(rate) && rate > 0 && rate <= 100_000)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');

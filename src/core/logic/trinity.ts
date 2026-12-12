@@ -19,13 +19,14 @@ import { logArcanosRouting, logRoutingSummary } from "@platform/logging/aiLogger
 import { generateRequestId } from "@shared/idGenerator.js";
 import { countWords } from '@shared/text/countWords.js';
 import { markFinalizedPublicAnswer } from '@shared/http/clientResponseCommon.js';
+import { CORE_GPT_JOB_PATH } from '@shared/chatgpt/coreJob.js';
 import { resolveGamingGuideIntakeEndpointPolicy } from '@shared/gaming/gamingGuideIntakeCore.js';
 import {
   buildGamingClearPresentationPolicy,
   GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
   resolveGamingPresentationPolicy,
 } from '@shared/gaming/gamingPromptCore.js';
-import { getTrinityMessages } from "@platform/runtime/prompts.js";
+import { getTrinityMessages, sanitizeInterpolatedPromptValue } from "@platform/runtime/prompts.js";
 import { MidLayerTranslator } from "@services/midLayerTranslator.js";
 import {
   getAuditSafeConfig,
@@ -113,6 +114,7 @@ import {
   readIntentMode
 } from './trinityHonesty.js';
 import { assertTrinityFinalOutputIsPublic, createTrinityStructuredOutputValidator, TrinityStructuredOutputError } from './trinityStructuredOutput.js';
+import { CORE_AUTHORITY_OUTPUT_POLICY, prepareCoreAuthorityOutput } from './coreAuthorityOutput.js';
 import {
   appendTrinityIntegrityContinuation,
   buildTrinityIntegrityRepairSystemPolicy,
@@ -850,8 +852,10 @@ export async function runThroughBrain(
   const gamingPresentationSystemPrompt = gamingPresentationPolicy ? buildGamingClearPresentationPolicy() : undefined;
   const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
   const coreOriginalRequest = preserveOriginalRequestContext && !options.finalOutputContract ? prompt : undefined;
-  const observeCoreFixtureStage = coreOriginalRequest !== undefined && options.disableMemoryAccess
-    && options.disableOptionalSideEffects && options.redactAuditContent ? options.observeCoreFixtureStage : undefined;
+  const hasStatelessCoreContext = coreOriginalRequest !== undefined && options.disableMemoryAccess
+    && options.disableOptionalSideEffects && options.redactAuditContent;
+  const observeCoreFixtureStage = hasStatelessCoreContext ? options.observeCoreFixtureStage : undefined;
+  const observeCoreFixtureHonesty = hasStatelessCoreContext ? options.observeCoreFixtureHonesty : undefined;
   const directAnswerSystemPolicyPrompt = [
     options.directAnswerSystemPolicyPrompt,
     gamingPresentationSystemPrompt,
@@ -1063,7 +1067,7 @@ export async function runThroughBrain(
   }
 
   // Validate final authority before helper work, while deterministic shortcuts stay provider-free.
-  resolveGenerativeModel('final', options.directAnswerModelOverride);
+  const configuredFinalAuthority = resolveGenerativeModel('final', options.directAnswerModelOverride);
 
   // --- Concurrency governor + watchdog ---
   let releaseTierSlot: (() => void) | undefined;
@@ -2163,6 +2167,14 @@ export async function runThroughBrain(
       && outputControls.answerMode === 'explained'
       && tier !== 'simple'
       && !selfHealingMitigation.bypassFinalStage;
+    const coreAuthoritySource = options.coreAuthorityOutputPolicy === CORE_AUTHORITY_OUTPUT_POLICY
+      && options.sourceEndpoint === CORE_GPT_JOB_PATH && hasStatelessCoreContext
+      && outputControls.answerMode === 'explained' && !internalMode && !selfHealingMitigation.bypassFinalStage
+      && configuredFinalAuthority === 'gpt-6.1-sol' && getTrinityReasoningModel() === 'gpt-6.2-sol'
+      ? sanitizeInterpolatedPromptValue(prompt) : undefined;
+    // Keep audit metadata out of the catalog and use only source text preserved by the final prompt sanitizer.
+    const coreAuthorityOutputPolicy = coreAuthoritySource === prompt.trim()
+      ? prepareCoreAuthorityOutput(coreAuthoritySource) : undefined;
     let finalRecoveryAction: TrinitySelfHealingAction | null = selfHealingMitigation.bypassFinalStage
       ? 'bypass_final_stage'
       : null;
@@ -2244,12 +2256,14 @@ export async function runThroughBrain(
               gamingPresentationSystemPrompt,
               options.redactAuditContent,
               preserveOriginalRequestContext,
-              useQueuedCoreFinalOutputCapacity
+              useQueuedCoreFinalOutputCapacity,
+              coreAuthorityOutputPolicy
             )
         });
       } catch (error) {
         throwIfRequestAborted();
-        if (!gamingPresentationPolicy && !gamingGuideIntakePolicy && tier === 'simple' && isAbortError(error)) {
+        if (!coreAuthorityOutputPolicy && !gamingPresentationPolicy && !gamingGuideIntakePolicy
+          && tier === 'simple' && isAbortError(error)) {
           finalRecoveryAction = await recordAuthorizedTrinityStageFailure({
             stage: 'final',
             error: options.redactAuditContent ? 'Sensitive-context generation failed.' : resolveErrorMessage(error),
@@ -2281,17 +2295,18 @@ export async function runThroughBrain(
     if (providerBlocker) throw new TrinityStructuredOutputError(providerBlocker);
     if (!validateStructuredOutput) assertTrinityFinalOutputIsPublic(finalOutput.output, trustedPolicyPrompt);
     if (gamingPresentationPolicy) assertGamingPresentationOutputIsPublic(finalOutput.output);
-    const preserveFinalPresentation = Boolean(gamingGuideIntakePolicy || gamingPresentationPolicy)
+    const preserveFinalPresentation = Boolean(coreAuthorityOutputPolicy || gamingGuideIntakePolicy || gamingPresentationPolicy)
       || EXPLICIT_CODE_PRESENTATION_REQUEST.test(trustedPolicyPrompt)
       || CODE_PRESENTATION_OUTPUT.test(finalOutput.output)
       || preserveContinuationPresentation;
     const presentationIntent = preserveFinalPresentation ? 'code' : userIntent === 'code' ? 'default' : userIntent;
-    const translatedFinalText = validateStructuredOutput ? finalOutput.output : gamingGuideIntakePolicy || gamingPresentationPolicy
-      ? finalOutput.output.trim()
-      : MidLayerTranslator.translate({ raw: finalOutput.output }, presentationIntent, {
-          preserveCoreResponse: coreOriginalRequest !== undefined
-        });
-    observeCoreFixtureStage?.('raw-authority', finalOutput.output);
+    observeCoreFixtureStage?.(coreAuthorityOutputPolicy ? 'raw-core-authority-contract' : 'raw-authority', finalOutput.output);
+    const translatedFinalText = coreAuthorityOutputPolicy ? coreAuthorityOutputPolicy.render(finalOutput.output)
+      : validateStructuredOutput ? finalOutput.output : gamingGuideIntakePolicy || gamingPresentationPolicy
+        ? finalOutput.output.trim()
+        : MidLayerTranslator.translate({ raw: finalOutput.output }, presentationIntent, {
+            preserveCoreResponse: coreOriginalRequest !== undefined
+          });
     observeCoreFixtureStage?.('translated', translatedFinalText);
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
@@ -2305,7 +2320,8 @@ export async function runThroughBrain(
       outputControls.instructionalVerificationPolicy,
       trustedPolicyPrompt,
       Boolean(gamingPresentationPolicy),
-      coreOriginalRequest
+      coreOriginalRequest,
+      observeCoreFixtureHonesty
     );
     observeCoreFixtureStage?.('honesty-filtered', honestyFilteredFinal.text);
     if (preserveOriginalRequestContext && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
@@ -2327,7 +2343,7 @@ export async function runThroughBrain(
     if (coreOriginalRequest && enforcedFinalOutput.preLimitationCandidate === '') {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }
-    if (!validateStructuredOutput && !gamingGuideIntakePolicy && !gamingPresentationPolicy && preserveFinalPresentation
+    if (!coreAuthorityOutputPolicy && !validateStructuredOutput && !gamingGuideIntakePolicy && !gamingPresentationPolicy && preserveFinalPresentation
       && effectiveWordLimit !== null && countWords(enforcedFinalOutput.text) > effectiveWordLimit) {
       const limitedOutput = enforceFinalStageHonestyAndMinimalism({
         ...finalOutputEnforcement, text: enforcedFinalOutput.text, preservePresentation: false,
@@ -2339,6 +2355,10 @@ export async function runThroughBrain(
       };
     }
     const finalText = enforcedFinalOutput.text;
+    if (coreAuthorityOutputPolicy && (honestyFilteredFinal.blocked || enforcedFinalOutput.blockedOrRewrittenClaims.length > 0
+      || !finalText.includes(translatedFinalText) || (effectiveWordLimit !== null && countWords(finalText) > effectiveWordLimit))) {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
     observeCoreFixtureStage?.('enforced', finalText);
     if (!validateStructuredOutput) assertTrinityFinalOutputIsPublic(finalText, trustedPolicyPrompt);
     if (gamingPresentationPolicy && finalText !== finalOutput.output) assertGamingPresentationOutputIsPublic(finalText);
@@ -2368,7 +2388,9 @@ export async function runThroughBrain(
     }
 
     const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig);
-    if (validateStructuredOutput && !finalProcessedSafely) throw new TrinityStructuredOutputError('unsupported_claim');
+    if ((coreAuthorityOutputPolicy || validateStructuredOutput) && !finalProcessedSafely) {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
     if (!finalProcessedSafely) {
       auditFlags.push('FINAL_OUTPUT_VALIDATION_FAILED');
     }
@@ -2549,7 +2571,7 @@ export async function runThroughBrain(
         })
     );
 
-    if (outputControls.debugPipeline) {
+    if (outputControls.debugPipeline && !coreAuthorityOutputPolicy) {
       result.pipelineDebug = {
         capabilityFlags,
         outputControls,

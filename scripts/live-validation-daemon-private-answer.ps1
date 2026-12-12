@@ -1,3 +1,8 @@
+param(
+    [ValidateSet('approved-answer.txt', 'honesty-diagnostics.json')]
+    [string]$ArtifactName = 'approved-answer.txt'
+)
+
 $ErrorActionPreference = 'Stop'
 $directory = $env:ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY
 $expectedHash = $env:ARCANOS_DAEMON_PRIVATE_ANSWER_SHA256
@@ -39,7 +44,7 @@ try {
     $item.SetAccessControl($directorySecurity)
     Assert-OwnerOnlyDescriptor ($item.GetAccessControl()) $containerRules
 
-    $file = [IO.Path]::Combine($item.FullName, 'approved-answer.txt')
+    $file = [IO.Path]::Combine($item.FullName, $ArtifactName)
     $fileSecurity = [Security.AccessControl.FileSecurity]::new()
     Set-OwnerOnlyDescriptor $fileSecurity $fileRules
     $stream = [IO.FileStream]::new($file, [IO.FileMode]::CreateNew, $fullControl,

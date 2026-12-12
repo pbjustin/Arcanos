@@ -53,6 +53,16 @@ export interface FinalClaimBlockResult {
   ruleIds: TrinityHonestyRuleId[];
 }
 
+/** In-process fixture observation. The receiver must project and sanitize the review text. */
+export interface TrinityCoreFixtureHonestyUnit {
+  text: string;
+  kind: 'list' | 'heading' | 'sentence' | 'fragment';
+  kept: boolean;
+  ruleIds: readonly TrinityHonestyRuleId[];
+  blockedCategories: readonly FinalClaimBlockResult['blockedCategories'][number][];
+  suppliedResult: { recognized: boolean; entityMatched: boolean | null; countsMatched: boolean | null } | null;
+}
+
 export type TrinityHonestyRuleId =
   | 'LIVE_VERIFICATION_MODEL_CLAIM'
   | 'UNSUPPORTED_VERIFICATION_CLAIM'

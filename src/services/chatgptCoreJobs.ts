@@ -220,6 +220,7 @@ export async function executeCoreQueuedJob(jobId: string, rawInput: unknown, sig
         answerMode: query.answerMode,
         queuedCoreFinalOutputCapacity: true,
         preserveOriginalRequestContext: true,
+        coreAuthorityOutputPolicy: 'core-authority-output/v1',
         disableMemoryAccess: true,
         disableOptionalSideEffects: true,
         redactAuditContent: true,

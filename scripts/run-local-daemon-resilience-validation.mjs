@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { lstatSync, mkdirSync, realpathSync, rmdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getRequestRemainingMs, runWithRequestAbortTimeout } from '@arcanos/runtime';
 import { validationDirectoryHash, validationHash } from './live-validation-bootstrap.mjs';
+import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { projectLiveValidationCoreCase, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE } from './live-validation-core-policy.mjs';
@@ -72,55 +73,58 @@ function retainPrivateApprovedAnswer(storage, runId, answer, fingerprint) {
   }
 }
 
-async function readCredential() {
-  const buffer = Buffer.alloc(4_096);
-  let length = 0;
-  try {
-    for await (const chunk of process.stdin) {
-      try {
-        assert.ok(length + chunk.length <= buffer.length);
-        chunk.copy(buffer, length);
-        length += chunk.length;
-      } finally { chunk.fill(0); }
-    }
-    const key = buffer.toString('ascii', 0, length);
-    assert.match(key, /^sk-[A-Za-z0-9_-]{29,4093}$/u);
-    return key;
-  } finally { buffer.fill(0); }
+function nativeDirectory(directory, ...outside) {
+  const resolved = realpathSync(directory);
+  const stat = lstatSync(directory);
+  assert.ok(stat.isDirectory() && !stat.isSymbolicLink());
+  for (const parent of outside) {
+    const relative = path.relative(parent, resolved);
+    assert.ok(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative),
+      'Use a protected directory outside the checkout and disposable runtime state.');
+  }
+  return resolved;
 }
 
-async function run() {
+export async function runLocalDaemonResilienceValidation(args, {
+  signal, credential, repositoryRoot = process.cwd(), beforeDispatch, runtimeIdentity, evidenceDirectory,
+  checkRelayListenerClosed = relayListenerClosed
+} = {}) {
   globalThis.fetch = async () => { throw Object.assign(new Error(), { code: 'UNEXPECTED_LOCAL_VALIDATION_EGRESS' }); };
-  const [mode, python, scratch, expectedHead, expectedBuild] = process.argv.slice(2);
+  const [mode, python, scratch, expectedHead, expectedBuild, requestedPr] = args;
   const paid = mode === '--paid-authorized';
   const offlineRejected = mode === '--offline-rejected';
   const offlineQualityFailure = mode === '--offline-quality-failure';
   assert.ok((paid || mode === '--offline' || offlineRejected || offlineQualityFailure)
-    && process.argv.length === (paid ? 7 : 5));
+    && (args.length === (paid ? 5 : 3) || args.length === 6));
   assert.equal(process.platform, 'win32');
-  const root = process.cwd();
-  const storage = realpathSync(scratch);
-  assert.ok(lstatSync(scratch).isDirectory() && !lstatSync(scratch).isSymbolicLink());
-  const relative = path.relative(root, storage);
-  assert.ok(relative === '..' || relative.startsWith('..' + path.sep), 'Use a private evidence directory outside the checkout.');
+  const root = realpathSync(repositoryRoot);
+  const runtimeDirectory = nativeDirectory(scratch, root);
+  const storage = evidenceDirectory === undefined ? runtimeDirectory : nativeDirectory(evidenceDirectory, root, runtimeDirectory);
   const git = args => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args],
     { cwd: root, encoding: 'utf8', timeout: 10_000 }).trim();
   const sourceCommit = git(['rev-parse', 'HEAD']);
   const compiledSha256 = validationDirectoryHash(path.join(root, 'dist'));
-  if (paid) {
+  const prNumber = requestedPr === undefined ? 1618 : Number(requestedPr);
+  assert.ok(Number.isSafeInteger(prNumber) && prNumber > 0 && prNumber <= 1_000_000_000);
+  if (paid || expectedHead !== undefined) {
     assert.equal(sourceCommit, expectedHead);
     assert.equal(compiledSha256, expectedBuild);
     assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '');
   }
-  process.env.ARC_LOG_PATH = path.join(storage, 'logs');
+  process.env.ARC_LOG_PATH = path.join(runtimeDirectory, 'logs');
   const driver = resolveLiveValidationDaemonDriver({ root, python });
   const suite = readLiveValidationProfiles(root, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE);
   const target = { profile: LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
     models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS };
-  const identity = { role: 'runtime', sourceCommit, deploymentId: randomUUID() };
+  const identity = runtimeIdentity ?? { role: 'runtime', sourceCommit, deploymentId: randomUUID() };
+  assert.equal(identity.role, 'runtime');
+  assert.equal(identity.sourceCommit, sourceCommit);
   const runId = randomUUID();
   const testToken = randomBytes(32).toString('hex');
-  const apiKey = paid ? await readCredential() : 'sk-local-fixture-' + randomBytes(24).toString('hex');
+  const stdinKey = paid && credential === undefined ? await readLiveValidationCredential({ signal }) : undefined;
+  const apiKey = paid ? credential ?? stdinKey.toString('ascii') : 'sk-local-fixture-' + randomBytes(24).toString('hex');
+  stdinKey?.fill(0);
+  signal?.throwIfAborted();
   const paragraphs = [
     'Aperture describes the relative size of the opening in a lens. A wider aperture admits more light and produces a shallower depth of field. The f-number represents the focal length divided by the diameter of that opening, so a smaller f-number means a wider aperture. This inverse relationship makes f/2 brighter than f/4 at the same shutter speed. At the same distance and focal length, stopping down can help keep both a landmark and nearby plants in acceptable focus.',
     'Shutter speed controls exposure duration, the time during which the sensor collects light. A faster shutter can freeze motion. A slower shutter can blur motion because the projected image of a moving subject travels across more pixels during a longer exposure. Try both shutter speeds with falling rain to see individual droplets or translucent streaks.',
@@ -180,7 +184,8 @@ async function run() {
       } };
     }
   });
-  async function invoke(method, url, body, signal) {
+  async function invoke(method, url, body, requestSignal) {
+    requestSignal?.throwIfAborted();
     const request = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
     Object.assign(request, { method, url, headers: { authorization: 'Bearer ' + testToken,
       'content-type': 'application/json', 'x-arcanos-source-commit': sourceCommit,
@@ -189,20 +194,25 @@ async function run() {
     let status, value;
     response.writeHead = code => { status = code; };
     response.end = json => { value = JSON.parse(json); response.writableEnded = true; };
-    const disconnect = () => response.emit('close');
-    signal?.addEventListener('abort', disconnect, { once: true });
+    const disconnect = () => {
+      app.close();
+      response.emit('close');
+    };
+    requestSignal?.addEventListener('abort', disconnect, { once: true });
     try { await app.handler(request, response); }
-    finally { signal?.removeEventListener('abort', disconnect); }
+    finally { requestSignal?.removeEventListener('abort', disconnect); }
     return { status, value };
   }
   let relay;
+  let driverDirectory;
+  let driverScratchRemoved;
   let status = 'FAIL';
   let code;
   try {
     const ready = await invoke('GET', '/ready');
     assert.equal(ready.status, 200);
     assert.equal(ready.value.readiness.coreBudget.maxReservedSpendMicroUsd, 110_960);
-    const plan = { runId, prNumber: 1618, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
+    const plan = { runId, prNumber, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
       profileHash: validationHash(suite), expiresAtMs: Date.now() + target.limits.durationMs, paidAuthorized: true };
     assert.equal((await invoke('POST', '/runs', plan)).status, 200);
     const readUsage = async () => (await invoke('GET', '/usage')).value;
@@ -217,8 +227,11 @@ async function run() {
         JSON.stringify({ sourceCommit, compiledSha256, runId }), { flag: 'wx', mode: 0o600 });
       claimed = true;
     }
-    relay = await startLiveValidationDaemonRelay({ profiles: suite.profiles, executeCase: async (entry, signal) => {
-      const result = await invoke('POST', '/acceptance', { runId, caseId: entry.id, input: entry.input }, signal);
+    relay = await startLiveValidationDaemonRelay({ profiles: suite.profiles, executeCase: async (entry, caseSignal) => {
+      const dispatchSignal = signal ? AbortSignal.any([signal, caseSignal]) : caseSignal;
+      await beforeDispatch?.(dispatchSignal);
+      dispatchSignal.throwIfAborted();
+      const result = await invoke('POST', '/acceptance', { runId, caseId: entry.id, input: entry.input }, dispatchSignal);
       const rawUsage = await readUsage();
       usage = sanitizeLiveValidationUsage(rawUsage, { plan, target });
       const observed = rawUsage.stages[0];
@@ -244,7 +257,9 @@ async function run() {
       return { answer: projected.privateAnswer, tokens: stage.inputTokens + stage.outputTokens,
         costMicroUsd: stage.estimatedCostMicroUsd, model: stage.actualModel };
     } });
-    client = await runNativeLiveValidationDaemon(driver, relay.input, { includeFailureReceipt: true });
+    driverDirectory = mkdtempSync(path.join(runtimeDirectory, 'daemon-driver-'));
+    client = await runNativeLiveValidationDaemon(driver, relay.input,
+      { includeFailureReceipt: true, signal, tempDirectory: driverDirectory });
     transport = relay.snapshot();
     outcomes = assessLiveValidationDaemonRestart(client, transport,
       { approved: approvedAnswerFingerprint, serialized: serializedAnswerFingerprint, usage, calls });
@@ -274,18 +289,37 @@ async function run() {
       code = upstream?.failureCode ?? 'LOCAL_DAEMON_QUALITY_EVIDENCE_FAILED';
     }
   } catch (error) {
-    code = safeCode(error);
+    code = signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : safeCode(error);
   } finally {
+    if (driverDirectory) {
+      try {
+        // The driver may be terminated before Python can remove its profile.
+        const resolved = realpathSync(driverDirectory);
+        const stat = lstatSync(driverDirectory);
+        assert.ok(stat.isDirectory() && !stat.isSymbolicLink()
+          && resolved === driverDirectory && path.dirname(resolved) === runtimeDirectory);
+        rmSync(resolved, { recursive: true, maxRetries: 3, retryDelay: 100 });
+        driverScratchRemoved = true;
+      } catch {
+        driverScratchRemoved = false;
+        status = 'FAIL';
+        code = 'LOCAL_DAEMON_DRIVER_SCRATCH_CLEANUP_FAILED';
+      }
+    }
     if (relay) {
       await relay.close();
       transport ??= relay.snapshot();
-      fixtureListenerClosed = await relayListenerClosed(relay.input.origin);
+      fixtureListenerClosed = await checkRelayListenerClosed(relay.input.origin);
       if (!fixtureListenerClosed) {
         status = 'FAIL';
         code = 'LOCAL_DAEMON_FIXTURE_LISTENER_NOT_CLOSED';
       }
     }
     app.close();
+  }
+  if (signal?.aborted && status === 'PASS') {
+    status = 'FAIL';
+    code = 'LIVE_VALIDATION_CANCELLED';
   }
   const privateApprovedAnswerRetention = qualityFailureAnswer === undefined ? undefined
     : retainPrivateApprovedAnswer(storage, runId, qualityFailureAnswer, approvedAnswerFingerprint);
@@ -310,15 +344,15 @@ async function run() {
     failureCode: client.failureCode === null ? null : safeCode({ code: client.failureCode })
   };
   if (outcomes) outcomes.listenerCleanup = fixtureListenerClosed ? 'PASS' : 'FAIL';
-  const result = { status, code, scope: paid ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE',
-    sourceCommit, compiledSha256, runId, elapsedMs: Math.round(performance.now() - start),
+  const result = { status, code, scope: paid ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE', prNumber,
+    sourceCommit, compiledSha256, runtimeIdentity: identity, runId, elapsedMs: Math.round(performance.now() - start),
     generationRequests: paid ? calls : 0, syntheticRequests: paid ? 0 : calls,
     retries: 0, spendCeilingMicroUsd: 2_000_000, upstream, wire, usage, stage, providerOutcome, providerFailure,
     approvedAnswerFingerprint: fingerprint(approvedAnswerFingerprint),
     serializedAnswerFingerprint: fingerprint(serializedAnswerFingerprint),
     privateApprovedAnswerRetention,
     transport, client: safeClient, outcomes, terminalFailureVerified: outcomes?.terminalFailureRecovery === 'PASS',
-    fixtureListenerClosed };
+    fixtureListenerClosed, driverScratchRemoved };
   if (claimed) {
     try {
       writeFileSync(path.join(storage, 'receipt-' + runId + '.json'), JSON.stringify(result, null, 2) + '\n',
@@ -331,8 +365,7 @@ async function run() {
       }
     }
   }
-  await printReceipt(result);
-  return result.status === 'PASS' ? 0 : 1;
+  return result;
 }
 
 function printReceipt(result) {
@@ -341,9 +374,15 @@ function printReceipt(result) {
   });
 }
 
-let exitCode = 1;
-try { exitCode = await run(); }
-catch (error) { await printReceipt({ status: 'BLOCKED', code: safeCode(error) }); }
-// Relay sockets and the native child are already closed. Do not retain
-// unrelated backend timers after publishing the final receipt.
-process.exit(exitCode);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const abort = new AbortController();
+  const cancel = () => abort.abort();
+  process.once('SIGINT', cancel);
+  process.once('SIGTERM', cancel);
+  let result;
+  try { result = await runLocalDaemonResilienceValidation(process.argv.slice(2), { signal: abort.signal }); }
+  catch (error) { result = { status: 'BLOCKED', code: safeCode(error) }; }
+  await printReceipt(result);
+  // The relay and native child are closed. Release unrelated backend timers.
+  process.exit(result.status === 'PASS' ? 0 : 1);
+}

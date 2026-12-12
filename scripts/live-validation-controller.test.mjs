@@ -9,10 +9,14 @@ import test from 'node:test';
 import { parseLiveValidationControllerArguments, runLiveValidationController, validateLiveValidationArtifact,
   normalizeLiveValidationInventory, assertLiveValidationDeployment, createLiveValidationRailwayApi,
   cleanupLiveValidationRun, sanitizeLiveValidationObservation, sanitizeLiveValidationUsage, validateLiveValidationOperatorArtifact,
-  LIVE_VALIDATION_OPERATOR_GATE_IDS, resolveLiveValidationSelection, createLiveValidationServiceClient,
+  LIVE_VALIDATION_OPERATOR_GATE_IDS, resolveLiveValidationSelection, createLiveValidationServiceClient, createLiveValidationGitHubApi,
   readTrustedRunnerGitState } from './live-validation-controller.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_HARD_LIMITS, LIVE_VALIDATION_PRODUCTION_ENVIRONMENT_ID } from './live-validation-target.mjs';
-import { canonicalLiveValidationJson, validationHash } from './live-validation-bootstrap.mjs';
+import { validationHash } from './live-validation-bootstrap.mjs';
+import {
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, LIVE_VALIDATION_DAEMON_LIMITS,
+  LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PR_NUMBER
+} from './live-validation-core-policy.mjs';
 import { createLivePreviewEvidence, LIVE_PREVIEW_CASE_MANIFEST,
   sanitizeLiveValidationAuditRejection } from './live-pr-preview-verifier.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
@@ -202,7 +206,102 @@ function executionFixture(f, options = {}) {
     randomBytes: () => Buffer.alloc(32, 17), sleep: async () => {} };
   return { dependencies, seen, railway, service, admitted: () => admitted, stopped: () => stopped, plan: () => plan };
 }
-const execute = (f, e) => runLiveValidationController([...f.argv, '--execute', '--allow-paid-provider'], e.dependencies);
+const execute = (f, e, ...flags) => runLiveValidationController([...f.argv, '--execute', '--allow-paid-provider', ...flags], e.dependencies);
+test('authorized base movement before the first controller gate rejects before binding or deployment', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  e.dependencies.createRailwayApi = () => assert.fail('moved base must reject before creating the Railway API');
+  await assert.rejects(execute(f, e, '--expected-base-sha', 'f'.repeat(40)),
+    { code: 'LIVE_VALIDATION_PR_BASE_MOVED' });
+  assert.deepEqual(e.seen, []);
+});
+
+test('authorized base movement after deployment blocks paid admission and stops the owned deployment', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f);
+  const github = ghFixture(f);
+  e.dependencies.createGitHubApi = () => ({ async get(route) {
+    const response = await github.get(route);
+    if (route.endsWith('/pulls/1528') && e.seen.includes('/ready')) response.base.sha = 'f'.repeat(40);
+    return response;
+  } });
+  const result = await execute(f, e, '--expected-base-sha', trustedSha);
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.code, 'LIVE_VALIDATION_PR_BASE_MOVED');
+  assert.equal(result.cleanup.runtimeDeploymentStopped, true);
+  assert.equal(result.cleanup.status, 'PASS');
+  assert.equal(e.admitted(), false);
+  assert.deepEqual(e.seen, ['bind', 'deploy', '/ready', 'stop']);
+});
+
+test('failed readiness and final stop retain only the acknowledged deployment identity for recovery', async t => {
+  const f = fixture(t);
+  const e = executionFixture(f, { wrongManifest: true });
+  const stopAttempts = [];
+  e.railway.stop = async id => {
+    stopAttempts.push(id);
+    throw Object.assign(new Error('fixture stop unavailable'), { code: 'LIVE_VALIDATION_RAILWAY_REQUEST_FAILED' });
+  };
+  const result = await execute(f, e);
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.runtimeIdentity, undefined);
+  assert.equal(e.admitted(), false);
+  const ownedDeployment = { id: runtimeDeploymentId, runId: result.runId, sourceCommit: sha, targetHash: result.targetHash };
+  assert.deepEqual(result.cleanup.ownedDeployment, ownedDeployment);
+  const finalCleanup = await runLiveValidationController(['cleanup', ...f.argv], e.dependencies);
+  assert.equal(finalCleanup.status, 'FAIL');
+  assert.equal(finalCleanup.runtimeDeploymentStopped, false);
+  assert.deepEqual(finalCleanup.ownedDeployment, ownedDeployment);
+  assert.deepEqual(stopAttempts, [runtimeDeploymentId, runtimeDeploymentId]);
+  const retained = readFileSync(path.join(f.directory, 'evidence', 'cleanup-summary.json'), 'utf8');
+  assert.deepEqual(JSON.parse(retained), finalCleanup);
+  assert.equal(retained.includes(f.environment.RAILWAY_LIVE_VALIDATION_TOKEN), false);
+});
+
+test('Railway controller denies new profiles and removed binding options before I/O', async t => {
+  const f = fixture(t);
+  const profiles = [LIVE_VALIDATION_CORE_REGRESSION_PROFILE, 'daemon-windows'];
+  for (const profile of profiles) {
+    const argv = f.argv.map(value => value === 'gaming-guide' ? profile : value);
+    const code = profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
+      ? 'LIVE_VALIDATION_CORE_REGRESSION_LOCAL_ONLY' : 'LIVE_VALIDATION_CORE_SELECTION_INVALID';
+    for (const command of [argv, [...argv, '--operator-bootstrap'], ['cleanup', ...argv]]) {
+      await assert.rejects(runLiveValidationController(command, {
+        readGitState: () => assert.fail('unsupported Railway profile must fail before any I/O')
+      }), { code });
+    }
+  }
+  for (const prefix of [[], ['cleanup']]) {
+    assert.throws(() => parseLiveValidationControllerArguments([...prefix, ...f.argv, '--restore-bindings']),
+      { code: 'LIVE_VALIDATION_ARGUMENT_INVALID' });
+  }
+});
+
+test('a persisted binding journal is retained without reading it, restoring it or contacting Railway', async t => {
+  const f = fixture(t);
+  const directory = path.join(f.directory, 'evidence');
+  mkdirSync(directory, { mode: 0o700 });
+  const journal = path.join(directory, 'binding-recovery.private.json');
+  const sentinel = 'retained journal bytes';
+  writeFileSync(journal, sentinel, { mode: 0o600 });
+  const failNetwork = () => assert.fail('binding recovery deferral must not contact a remote service');
+  const dependencies = { environment: f.environment, readGitState: () => git,
+    createGitHubApi: failNetwork, createRailwayApi: failNetwork, createServiceClient: failNetwork,
+    readOperatorFile(file) {
+      assert.equal(file, f.targetFile, 'only target configuration may be read');
+      return readFileSync(file, 'utf8');
+    } };
+  await assert.rejects(runLiveValidationController(f.argv, dependencies),
+    { code: 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED' });
+  for (const stateExists of [false, true]) {
+    if (stateExists) writeFileSync(path.join(directory, 'controller-state.private.json'), '{}', { mode: 0o600 });
+    const cleanup = await runLiveValidationController(['cleanup', ...f.argv], dependencies);
+    assert.equal(cleanup.status, 'BLOCKED');
+    assert.equal(cleanup.code, 'LIVE_VALIDATION_CONFIG_RESTORATION_BLOCKED');
+    assert.equal(readFileSync(journal, 'utf8'), sentinel);
+    assert.equal(JSON.stringify(cleanup).includes(sentinel), false);
+  }
+});
 
 test('controller leaves a competing one-shot claim intact before runtime mutation', async t => {
   const f = fixture(t); const e = executionFixture(f);
@@ -238,8 +337,10 @@ test('controller rejects a malformed authenticated runtime clock before admissio
 test('CLI accepts PR, exact SHA or both, and requires paired paid flags with hard ceilings', t => {
   const f = fixture(t);
   assert.equal(parseLiveValidationControllerArguments(f.argv).execute, false);
+  assert.equal(parseLiveValidationControllerArguments([...f.argv, '--expected-base-sha', trustedSha]).expectedBaseSha, trustedSha);
   for (const pair of [['--execute'], ['--allow-paid-provider'], ['--duration-ms', '600001'], ['--max-provider-requests', '33'],
-    ['--max-spend-micro-usd', '2000001'], ['--max-workflows', '3']]) assert.throws(() => parseLiveValidationControllerArguments([...f.argv, ...pair]));
+    ['--max-spend-micro-usd', '2000001'], ['--max-workflows', '3'], ['--expected-base-sha', '0'.repeat(40)],
+    ['--expected-base-sha', 'main']]) assert.throws(() => parseLiveValidationControllerArguments([...f.argv, ...pair]));
   const without = key => f.argv.filter((_, index) => f.argv[index] !== key && f.argv[index - 1] !== key);
   assert.equal(parseLiveValidationControllerArguments(without('--commit-sha')).prNumber, 1528);
   assert.equal(parseLiveValidationControllerArguments(without('--pr-number')).commitSha, sha);
@@ -261,6 +362,53 @@ test('default preflight validates exact opaque artifacts without network, creden
     createGitHubApi: () => { throw new Error('must remain offline'); }, createRailwayApi: () => { throw new Error('must remain offline'); } });
   assert.equal(result.status, 'PASS'); assert.equal(result.infrastructureMutation, false); assert.equal(result.paidProviderEnabled, false);
 });
+
+test('historical Railway daemon launch checks the exact controller checkout and native interpreter before dispatch', async t => {
+  const profile = 'daemon-windows';
+  const f = fixture(t, profile);
+  Object.assign(f.target, { profile, limits: LIVE_VALIDATION_DAEMON_LIMITS, models: LIVE_VALIDATION_DAEMON_MODELS });
+  writeFileSync(f.targetFile, JSON.stringify(f.target));
+  writeFileSync(f.artifactFile, JSON.stringify({ version: 'arcanos-live-validation-operator-bootstrap/v1',
+    repository: f.target.repository, sourceCommit: sha, prNumber: LIVE_VALIDATION_DAEMON_PR_NUMBER, profile, trustedControllerSha: sha,
+    treeSha, compiledSha256, files: f.binding.files, offlineGateRecords: [...LIVE_VALIDATION_OPERATOR_GATE_IDS, 'core', 'daemon']
+      .map(gate => ({ gate, status: 'PASS', commitSha: sha, evidenceSha256: compiledSha256 })) }));
+  const { maxSpendMicroUsd, maxRequests, maxWorkflows, durationMs } = f.target.limits;
+  const legacyArgs = f.argv.map(value => value === '1528' ? String(LIVE_VALIDATION_DAEMON_PR_NUMBER) : value);
+  const argv = [...legacyArgs, '--operator-bootstrap', '--max-spend-micro-usd', String(maxSpendMicroUsd),
+    '--max-provider-requests', String(maxRequests), '--max-workflows', String(maxWorkflows), '--duration-ms', String(durationMs)];
+  const paid = [...argv, '--execute', '--allow-paid-provider'];
+  const failNetwork = () => assert.fail('daemon preflight must stay offline');
+  const deps = { environment: f.environment, readGitState: () => ({ ...git, head: sha }),
+    createGitHubApi: failNetwork, createRailwayApi: failNetwork, createServiceClient: failNetwork };
+  const invalidPython = path.join(f.directory, 'python-custom.exe');
+  writeFileSync(invalidPython, 'fixture for basename validation, never executed');
+  const preflight = await runLiveValidationController(argv, deps);
+  assert.equal(preflight.code, 'LIVE_VALIDATION_OFFLINE_PREFLIGHT_PASS');
+  assert.equal(preflight.infrastructureMutation, false);
+  await assert.rejects(runLiveValidationController(paid, deps), { code: 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED' });
+  await assert.rejects(runLiveValidationController([...paid, '--windows-python', invalidPython], deps),
+    { code: 'LIVE_VALIDATION_DAEMON_PYTHON_REQUIRED' });
+
+  const binding = JSON.parse(readFileSync(f.artifactFile, 'utf8'));
+  writeFileSync(f.artifactFile, JSON.stringify({ ...binding, trustedControllerSha: trustedSha }));
+  const python = path.join(f.directory, 'python.exe');
+  const withPython = [...paid, '--windows-python', python];
+  await assert.rejects(runLiveValidationController(withPython, { ...deps, readGitState: () => git }),
+    { code: 'LIVE_VALIDATION_DAEMON_CHECKOUT_MISMATCH' });
+  writeFileSync(f.artifactFile, JSON.stringify(binding));
+  let driverChecks = 0;
+  await assert.rejects(runLiveValidationController(withPython, { ...deps,
+    resolveDaemonDriver: input => {
+      assert.deepEqual(input, { root: ROOT, python });
+      driverChecks++;
+      return {};
+    },
+    createGitHubApi: () => { throw new Error('fixture stopped before hosted metadata'); }
+  }), /fixture stopped before hosted metadata/u);
+  assert.equal(driverChecks, 1);
+  assert.equal(existsSync(path.join(f.directory, 'evidence', 'controller-state.private.json')), false);
+});
+
 test('offline preflight binds the checked-in GTA IV suite to the attested name', async t => {
   const f = fixture(t, 'gaming-gta-iv');
   const dependencies = { environment: f.environment, readGitState: () => git,
@@ -302,6 +450,25 @@ test('PR resolution allows the authorized draft, rejects moved heads and ambiguo
   await assert.rejects(resolveLiveValidationSelection(ghFixture(f, { ambiguous: true }), { commitSha: sha }), { code: 'LIVE_VALIDATION_PR_SELECTION_AMBIGUOUS' });
   await assert.rejects(resolveLiveValidationSelection(github, { prNumber: 1528, commitSha: 'f'.repeat(40) }));
 });
+
+test('authenticated GitHub resolution carries cancellation through both lookup requests', async t => {
+  const fixtureGitHub = ghFixture(fixture(t));
+  const abort = new AbortController();
+  const reason = new Error('fixture cancellation');
+  const signals = [];
+  const github = createLiveValidationGitHubApi({ token: sha,
+    async fetchImplementation(url, { signal }) {
+      signals.push(signal);
+      if (signals.length === 2) abort.abort(reason);
+      signal.throwIfAborted();
+      return new Response(JSON.stringify(await fixtureGitHub.get(url.replace('https://api.github.com', ''))));
+    } });
+  await assert.rejects(resolveLiveValidationSelection(github, { commitSha: sha }, { signal: abort.signal }),
+    error => error === reason);
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every(signal => signal.aborted && signal.reason === reason));
+});
+
 test('trusted checkout accepts exact GitHub HTTPS origins and rejects lookalikes and dirty checkouts', async t => {
   const checkout = path.join(fixture(t).directory, 'checkout'); mkdirSync(checkout);
   const checkoutGit = (...args) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8', windowsHide: true }).trim();
@@ -1095,6 +1262,8 @@ test('Railway API requests only variable names and explicitly pinned deploy and 
   } });
   await client.bindTestToken(f.target, 'a'.repeat(64)); await client.deploy(f.target, 'runtime', sha); await client.inventory(f.target);
   assert.equal(calls[0].variables.input.skipDeploys, true); assert.equal(calls[0].variables.input.name, 'ARCANOS_LIVE_VALIDATION_TEST_TOKEN');
+  assert.equal(Object.hasOwn(client, 'readBindings'), false);
+  assert.equal(Object.hasOwn(client, 'writeBindings'), false);
   assert.equal(calls[1].variables.commitSha, sha); assert.match(calls[2].query, /decryptVariables:false/); assert.doesNotMatch(calls[2].query, /variablesForServiceDeployment|node\{name.*value/);
   await client.cancel(runtimeDeploymentId); await client.stop(runtimeDeploymentId);
   assert.match(calls[3].query, /deploymentCancel\(id:\$id\)/); assert.equal(calls[3].variables.id, runtimeDeploymentId);

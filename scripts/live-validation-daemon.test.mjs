@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -10,10 +10,12 @@ import test from 'node:test';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { parseLiveValidationControllerArguments, projectLiveValidationCoreCase, sanitizeLiveValidationUsage } from './live-validation-controller.mjs';
 import { assessLiveValidationDaemonRestart, exerciseLiveValidationDaemon, resolveLiveValidationDaemonDriver,
-  runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
+  resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon } from './live-validation-daemon-client.mjs';
 import { LIVE_VALIDATION_DAEMON_LIMITS, LIVE_VALIDATION_DAEMON_MODELS, LIVE_VALIDATION_DAEMON_PROFILE,
-  LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, liveValidationCoreCriteriaCheckNames,
+  LIVE_VALIDATION_DAEMON_PR_NUMBER, LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
+  liveValidationCoreCriteriaCheckNames,
   liveValidationCoreStageModels } from './live-validation-core-policy.mjs';
+import { localValidationChildEnvironment } from './live-validation-local.mjs';
 import { startLiveValidationDaemonRelay } from './live-validation-daemon-relay.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
@@ -71,11 +73,13 @@ function fixture(t, options = {}) {
   const buildManifest = { version: 1, repository: 'pbjustin/Arcanos', sourceCommit, role: 'runtime',
     treeSha: 'd'.repeat(40), compiledSha256: 'e'.repeat(64) };
   const identity = { role: 'runtime', sourceCommit, deploymentId: value(13), buildManifestSha256: validationHash(buildManifest),
-    ...(!localLong ? { projectId: target.projectId, environmentId: target.environmentId, serviceId: target.runtimeServiceId } : {}) };
+    ...(localLong || options.localDelivery ? { target: 'local' }
+      : { projectId: target.projectId, environmentId: target.environmentId, serviceId: target.runtimeServiceId }) };
   const headers = { authorization: 'Bearer ' + testToken, 'x-arcanos-source-commit': sourceCommit,
     'x-arcanos-deployment-id': identity.deploymentId };
   const now = () => 100_000;
-  const plan = { runId: 'daemon-offline', prNumber: 1618, commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
+  const plan = { runId: 'daemon-offline', prNumber: localLong || options.localDelivery ? 1620 : LIVE_VALIDATION_DAEMON_PR_NUMBER,
+    commitSha: sourceCommit, runtimeDeploymentId: identity.deploymentId,
     profileHash: validationHash(selectedSuite), expiresAtMs: now() + target.limits.durationMs, paidAuthorized: true };
   const calls = []; let activeProvider;
   const app = createValidationRuntimeApplication({ target, identity, profileSuites: [selectedSuite], buildManifest, testToken, apiKey, now,
@@ -214,7 +218,7 @@ test('the local long runtime refuses to publish an oversized answer even with ma
   }
 });
 
-test('daemon operator selection requires PR 1618, the fixed cap, and distinct paid authorization', () => {
+test('Railway daemon operator selection retains the historical PR, fixed cap and distinct paid authorization', () => {
   const files = ['--target-file', path.join(root, 'isolated-target.json'),
     '--artifact-attestation-file', path.join(root, 'isolated-attestation.json'),
     '--evidence-dir', path.join(root, 'isolated-evidence')];
@@ -228,14 +232,21 @@ test('daemon operator selection requires PR 1618, the fixed cap, and distinct pa
   const python = ['--windows-python', path.join(root, 'daemon-python', '.venv', 'Scripts', 'python.exe')];
   assert.throws(() => parseLiveValidationControllerArguments([...selection, ...python, '--execute']),
     { code: 'LIVE_VALIDATION_PAID_AUTHORIZATION_REQUIRED' });
-  const wrongPr = selection.map(value => value === '1618' ? '1617' : value);
-  assert.throws(() => parseLiveValidationControllerArguments(wrongPr), { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
+  const currentPr = selection.map(value => value === '1618' ? '1620' : value);
+  assert.throws(() => parseLiveValidationControllerArguments(currentPr), { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
+  const unpinned = selection.filter(value => value !== '--commit-sha' && value !== 'c'.repeat(40));
+  assert.throws(() => parseLiveValidationControllerArguments(unpinned), { code: 'LIVE_VALIDATION_CORE_SELECTION_INVALID' });
 });
 
 test('daemon profile keeps the hosted routes closed and bounds five model dispatches', async t => {
   const runtime = fixture(t);
   assert.equal((await runtime.send('POST', '/gpt/arcanos-daemon', {})).status, 401);
   assert.equal((await runtime.send('POST', '/acceptance', {})).status, 403);
+  assert.equal((await runtime.send('GET', '/ready')).status, 200);
+  const wrongPr = await runtime.send('POST', '/runs', { ...runtime.plan, prNumber: 1620 });
+  assert.equal(wrongPr.status, 403);
+  assert.equal(wrongPr.value.error.code, 'LIVE_VALIDATION_RUN_IDENTITY_MISMATCH');
+  assert.deepEqual(runtime.calls, []);
   const execute = await runtime.admit();
   assert.equal(await execute(suite.profiles[0]), answers[0]);
   assert.equal(await execute(suite.profiles[1]), answers[1]);
@@ -260,6 +271,33 @@ for (const options of [{ retry: true }, { oversize: true }]) {
 }
 
 const windowsPython = process.env.ARCANOS_VALIDATION_WINDOWS_PYTHON;
+
+test('native subprocess failures keep only an allowlisted code from a closed failure receipt', {
+  skip: !windowsPython || process.platform !== 'win32', timeout: 30_000
+}, async t => {
+  const temporary = realpathSync(tmpdir());
+  const directory = mkdtempSync(path.join(temporary, 'arcanos-daemon-failure-'));
+  t.after(() => {
+    assert.equal(path.dirname(realpathSync(directory)), temporary);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const driver = resolveLiveValidationDaemonDriver({ root, python: windowsPython });
+  await assert.rejects(runNativeLiveValidationDaemon(driver, {}, { tempDirectory: directory }), {
+    message: 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED', driverFailureCode: 'DRIVER_INPUT_INVALID'
+  });
+
+  const script = path.join(directory, 'driver.py');
+  const failed = { passed: false, directTurns: 0, recoveredTurns: 0, directDisplayed: false, asyncDisplayed: false,
+    protectedPendingObserved: false, pendingCleared: false, gracefulExit: false, unexpectedEgress: 0,
+    failureCode: 'DIRECT_DELIVERY_FAILED' };
+  for (const receipt of [{ ...failed, failureCode: 'PRIVATE_UNRECOGNIZED_CODE' },
+    { ...failed, privateDetail: 'Never expose private subprocess output.' }, { ...failed, passed: true }]) {
+    writeFileSync(script, `import sys\nsys.stdin.buffer.read()\nprint(${JSON.stringify(JSON.stringify(receipt))})\nraise SystemExit(1)\n`);
+    await assert.rejects(runNativeLiveValidationDaemon({ ...driver, windowsPath: script }, {}, {
+      includeFailureReceipt: true, tempDirectory: directory
+    }), { message: 'LIVE_VALIDATION_DAEMON_DRIVER_FAILED', driverFailureCode: undefined });
+  }
+});
 
 test('the Windows private writer preserves exact bytes and removes an artifact that fails verification', {
   skip: process.platform !== 'win32', timeout: 45_000
@@ -367,11 +405,20 @@ test('native restart evidence keeps delivery, storage, usage, and resilience ind
 test('native Windows CLI drives the existing validation runtime through guarded synthetic provider dispatch', {
   skip: !windowsPython, timeout: 90_000
 }, async t => {
-  const runtime = fixture(t);
+  const runtime = fixture(t, { localDelivery: true });
   const executeCase = await runtime.admit();
   const driver = resolveLiveValidationDaemonDriver({ root, python: windowsPython });
+  let tempDirectory;
+  if (process.platform === 'linux' && process.env.WSL_INTEROP) {
+    const linuxScratch = mkdtempSync('/tmp/arcanos-daemon-wsl-test-');
+    t.after(() => rmdirSync(linuxScratch));
+    const scratchRoot = resolveLiveValidationDaemonScratchRoot(driver, linuxScratch);
+    assert.notEqual(scratchRoot, linuxScratch);
+    tempDirectory = mkdtempSync(path.join(scratchRoot, 'arcanos-daemon-test-'));
+    t.after(() => rmdirSync(tempDirectory));
+  }
   const result = await exerciseLiveValidationDaemon({ profiles: suite.profiles, executeCase,
-    runDriver: (input, options) => runNativeLiveValidationDaemon(driver, input, options) });
+    runDriver: (input, options) => runNativeLiveValidationDaemon(driver, input, { ...options, tempDirectory }) });
   assert.equal(result.client.recoveredTurns, 1);
   assert.equal(result.transport.continuityVerified, true);
   assert.equal((await runtime.getUsage()).usage.providerCalls, 5);
@@ -404,4 +451,108 @@ test('native Windows restart displays an accepted job failure and clears only it
   assert.equal(transport.completedReads, 0);
   assert.equal(transport.duplicateGenerationAttempts, 0);
   assert.equal(client.retrievedJobFingerprint, transport.jobFingerprint);
+});
+
+function rehearseNativeResilience(t, mode, cancelAt = '') {
+  const temporary = realpathSync(tmpdir());
+  const directory = mkdtempSync(path.join(temporary, 'arcanos-native-resilience-test-'));
+  const scratch = mkdtempSync(path.join(directory, 'scratch-'));
+  const evidence = mkdtempSync(path.join(directory, 'evidence-'));
+  const ambientTemp = mkdtempSync(path.join(directory, 'ambient-temp-'));
+  writeFileSync(path.join(ambientTemp, 'sentinel.txt'), 'existing ambient temp content');
+  t.after(() => {
+    assert.equal(path.dirname(realpathSync(directory)), temporary);
+    assert.ok(path.basename(directory).startsWith('arcanos-native-resilience-test-'));
+    rmSync(directory, { recursive: true });
+  });
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { existsSync, readdirSync } from 'node:fs';
+    import path from 'node:path';
+    import { runLocalDaemonResilienceValidation } from './scripts/run-local-daemon-resilience-validation.mjs';
+    const [mode, python, scratch, evidenceDirectory, cancelAt] = process.argv.slice(1);
+    const abort = new AbortController();
+    let authorizationChecks = 0;
+    let driverProfileObserved = false;
+    const beforeDispatch = cancelAt === 'dispatch' ? async () => {
+      authorizationChecks++;
+      const owned = readdirSync(scratch, { withFileTypes: true })
+        .find(entry => entry.isDirectory() && entry.name.startsWith('daemon-driver-'));
+      if (owned) {
+        const directory = path.join(scratch, owned.name);
+        const profile = readdirSync(directory, { withFileTypes: true })
+          .find(entry => entry.isDirectory() && entry.name.startsWith('arcanos-daemon-live-validation-'));
+        driverProfileObserved = !!profile && existsSync(path.join(directory, profile.name, 'profile/local/ARCANOS/.env'));
+      }
+      await new Promise(resolve => setImmediate(resolve));
+      abort.abort();
+    } : undefined;
+    const checkRelayListenerClosed = cancelAt.startsWith('cleanup') ? async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      abort.abort();
+      return cancelAt === 'cleanup';
+    } : undefined;
+    const receipt = await runLocalDaemonResilienceValidation([mode, python, scratch], {
+      evidenceDirectory, signal: abort.signal, beforeDispatch, checkRelayListenerClosed
+    });
+    process.stdout.write(JSON.stringify({ receipt, authorizationChecks, driverProfileObserved }) + '\\n', () => process.exit(0));
+  `, '--', mode, windowsPython, scratch, evidence, cancelAt], { cwd: root, encoding: 'utf8',
+    env: { ...localValidationChildEnvironment(process.env, scratch), TEMP: ambientTemp, TMP: ambientTemp, TMPDIR: ambientTemp },
+    timeout: 45_000, windowsHide: true });
+  assert.equal(child.status, 0);
+  const { receipt, authorizationChecks, driverProfileObserved } = JSON.parse(child.stdout.trim().split('\n').at(-1));
+  return { receipt, authorizationChecks, driverProfileObserved, scratch, evidence, ambientTemp };
+}
+
+const nativeResilienceUnavailable = !windowsPython || process.platform !== 'win32'
+  || !existsSync(path.join(root, 'dist/liveValidationCoreAdapter.js'));
+
+test('native quality-failure capture survives removal of disposable runtime state', {
+  skip: nativeResilienceUnavailable, timeout: 60_000
+}, t => {
+  const { receipt, scratch, evidence } = rehearseNativeResilience(t, '--offline-quality-failure');
+  assert.equal(receipt.status, 'PASS', receipt.code);
+  assert.equal(receipt.fixtureListenerClosed, true);
+  assert.equal(receipt.generationRequests, 0);
+  assert.equal(receipt.syntheticRequests, 1);
+  assert.equal(receipt.privateApprovedAnswerRetention.status, 'RETAINED');
+  assert.equal(path.dirname(realpathSync(scratch)), path.dirname(evidence));
+  rmSync(scratch, { recursive: true });
+  const bytes = readFileSync(path.join(evidence, 'private-approved-' + receipt.runId, 'approved-answer.txt'));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), receipt.privateApprovedAnswerRetention.sha256);
+  assert.ok(!JSON.stringify(receipt).includes(bytes.toString('utf8')));
+});
+
+test('native cancellation prevents dispatch and removes the owned driver profile without using ambient temp', {
+  skip: nativeResilienceUnavailable, timeout: 60_000
+}, t => {
+  const { receipt, authorizationChecks, driverProfileObserved, scratch, ambientTemp } = rehearseNativeResilience(t, '--offline', 'dispatch');
+  assert.equal(authorizationChecks, 1);
+  assert.equal(driverProfileObserved, true);
+  assert.equal(receipt.status, 'FAIL');
+  assert.equal(receipt.code, 'LIVE_VALIDATION_CANCELLED');
+  assert.equal(receipt.generationRequests, 0);
+  assert.equal(receipt.syntheticRequests, 0);
+  assert.equal(receipt.fixtureListenerClosed, true);
+  assert.equal(receipt.driverScratchRemoved, true);
+  assert.ok(readdirSync(scratch).every(name => !name.startsWith('daemon-driver-')));
+  assert.deepEqual(readdirSync(ambientTemp), ['sentinel.txt']);
+  assert.equal(readFileSync(path.join(ambientTemp, 'sentinel.txt'), 'utf8'), 'existing ambient temp content');
+});
+
+test('native cleanup reports a late interrupt and preserves a concrete listener failure', {
+  skip: nativeResilienceUnavailable, timeout: 90_000
+}, t => {
+  for (const [cancelAt, code, listenerClosed] of [
+    ['cleanup', 'LIVE_VALIDATION_CANCELLED', true],
+    ['cleanup-failed', 'LOCAL_DAEMON_FIXTURE_LISTENER_NOT_CLOSED', false]
+  ]) {
+    const { receipt } = rehearseNativeResilience(t, '--offline', cancelAt);
+    assert.equal(receipt.status, 'FAIL');
+    assert.equal(receipt.code, code);
+    assert.equal(receipt.fixtureListenerClosed, listenerClosed);
+    assert.equal(receipt.driverScratchRemoved, true);
+    assert.equal(receipt.generationRequests, 0);
+    assert.equal(receipt.syntheticRequests, 1);
+    assert.equal(receipt.client.passed, true);
+  }
 });

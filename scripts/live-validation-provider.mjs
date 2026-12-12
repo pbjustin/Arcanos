@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
 import { isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
-  liveValidationCoreCaseBounds, liveValidationCoreCaseIds, matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
+  LIVE_VALIDATION_CORE_REGRESSION_PROFILE, liveValidationCoreCaseBounds, liveValidationCoreCaseIds,
+  matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX,
   LIVE_VALIDATION_RESPONSES_URL, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
 
@@ -13,6 +15,7 @@ const REPLACEMENT_PROFILE_ID = 'arcanos-behavior/v1';
 const REPLACEMENT_PROFILE_HEADER = 'ARCANOS Behavioral Profile ' + REPLACEMENT_PROFILE_ID;
 const CLEAR_AUDIT_MARKER = 'Evaluate the following Reasoning Ledger based on the CLEAR principles.';
 const STRUCTURED_REASONING_SCHEMAS = ['trinity_structured_reasoning', 'trinity_structured_reasoning_compact'];
+const DYNAMIC_REASONING_EFFORTS = ['low', 'medium', 'high'];
 export const LIVE_VALIDATION_METADATA_RESERVED_CODES = Object.freeze([
   'LIVE_VALIDATION_METADATA_UNAUTHORIZED', 'LIVE_VALIDATION_METADATA_FORBIDDEN',
   'LIVE_VALIDATION_METADATA_NOT_FOUND', 'LIVE_VALIDATION_METADATA_RATE_LIMITED',
@@ -47,7 +50,7 @@ function containsUserPrompt(input, prompt) {
   return typeof input === 'string' ? input.includes(prompt) : containsInputText(input, prompt, ['user']);
 }
 
-function assertReplacementStage(body, stage, prompt, instructions) {
+function assertReplacementStage(body, stage, prompt, instructions, coreAuthorityOutputFormat) {
   const systemContains = text => body.instructions?.includes(text)
     || containsInputText(body.input, text, ['system', 'developer']);
   const profileId = body.metadata?.arcanos_behavioral_profile;
@@ -59,11 +62,17 @@ function assertReplacementStage(body, stage, prompt, instructions) {
   const validContext = containsUserPrompt(body.input, prompt) && !systemContains(prompt);
   const exactProfile = profileId === REPLACEMENT_PROFILE_ID
     && (body.instructions === instructions || body.instructions?.startsWith(instructions + '\n\n'));
-  const validSol = exactProfile && !clear && validContext && body.reasoning?.effort === 'low'
-    && (reasoning ? format?.type === 'json_schema' && format.strict === true
-      && STRUCTURED_REASONING_SCHEMAS.includes(format.name) : prose);
-  const validLuna = profileId === undefined && !systemContains(REPLACEMENT_PROFILE_HEADER)
-    && prose && body.reasoning?.effort === 'none'
+  const noBehavioralProfile = profileId === undefined && !systemContains(REPLACEMENT_PROFILE_HEADER);
+  const reasoningFormat = format?.type === 'json_schema' && format.strict === true
+    && STRUCTURED_REASONING_SCHEMAS.includes(format.name);
+  const dynamicReasoning = reasoning && coreAuthorityOutputFormat !== undefined;
+  const authorityFormat = stage === 'final' && coreAuthorityOutputFormat !== undefined
+    ? isDeepStrictEqual(format, coreAuthorityOutputFormat) : prose;
+  const validSol = !clear && validContext && (dynamicReasoning
+    ? noBehavioralProfile && reasoningFormat && DYNAMIC_REASONING_EFFORTS.includes(body.reasoning?.effort)
+      && body.service_tier === 'default'
+    : exactProfile && body.reasoning?.effort === 'low' && (reasoning ? reasoningFormat : authorityFormat));
+  const validLuna = noBehavioralProfile && prose && body.reasoning?.effort === 'none'
     && (stage === 'intake' ? !clear && validContext : stage === 'clear-audit' && clear);
   requireProvider((reasoning || authority) ? validSol : validLuna, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
 }
@@ -79,7 +88,8 @@ function diagnosticWirePoint(body, prompt) {
 /** Direct SDK fetch with one non-resettable paid budget, ordinary public TLS, and no broker. */
 export function createLiveValidationProvider({ target, identity, apiKey, now = Date.now,
   fetchImplementation = globalThis.fetch, getRemainingMs = () => null, observation = () => ({ moduleId: 'gaming', stage: 'generation' }),
-  expiresAtMs, responseModelIdentity, generationOnly = false, pairedGtaIv = false, replacementProfileInstructions } = {}) {
+  expiresAtMs, responseModelIdentity, generationOnly = false, pairedGtaIv = false, replacementProfileInstructions,
+  coreAuthorityOutputFormat } = {}) {
   requireProvider(typeof apiKey === 'string' && apiKey.length >= 32 && apiKey.length <= 4_096
     && /^sk-[A-Za-z0-9_-]+$/u.test(apiKey)
     && !/^sk-(?:test|mock|example|placeholder|change[-_]?me|replace)(?:[-_]|$)/iu.test(apiKey),
@@ -92,6 +102,11 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target?.profile);
   const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
+  const coreRegression = target?.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE;
+  requireProvider(coreRegression ? coreAuthorityOutputFormat?.type === 'json_schema'
+    && coreAuthorityOutputFormat.name === 'core_authority_output_v1' && coreAuthorityOutputFormat.strict === true
+    && coreAuthorityOutputFormat.schema?.type === 'object'
+    : coreAuthorityOutputFormat === undefined, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
   requireProvider(solAuthority ? typeof replacementProfileInstructions === 'string'
     && replacementProfileInstructions.length <= 8_192
     && replacementProfileInstructions.startsWith(REPLACEMENT_PROFILE_HEADER + '\n')
@@ -99,6 +114,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
   const budget = createLiveValidationBudget({ profile: target?.profile, limits: target?.limits, models: target?.models, now, expiresAtMs });
   const models = structuredClone(target.models);
   const transport = createLiveValidationProviderTransport({ approvedModels: models, fetchImplementation });
+  const reviewedAuthorityFormat = coreRegression ? JSON.parse(JSON.stringify(coreAuthorityOutputFormat)) : undefined;
   let credential = apiKey; let workflow; let active = false; let activeAbort; let closed = false;
   const stages = [];
   let expiryTimer = setTimeout(() => close(), budget.remainingMs()); expiryTimer.unref();
@@ -221,7 +237,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       const content = stage === 'metadata' ? { inputTokens: 0, outputTokens: 0 } : contentRequest(request.body);
       if (solAuthority && stage === 'generation') {
         const modelStage = liveValidationCoreCaseBounds(workflow.caseId).stages[workflow.generationCompleted];
-        assertReplacementStage(request.body, modelStage, workflow.diagnosticPrompt, replacementProfileInstructions);
+        assertReplacementStage(request.body, modelStage, workflow.diagnosticPrompt, replacementProfileInstructions,
+          reviewedAuthorityFormat);
       }
       const remaining = getRemainingMs();
       requireProvider(remaining === null || remaining === undefined || typeof remaining === 'number' && Number.isFinite(remaining),

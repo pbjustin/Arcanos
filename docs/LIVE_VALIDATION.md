@@ -1,7 +1,192 @@
-# Live PR validation on Railway
+# ARCANOS live validation
 
-> Companion operations runbook. Last reviewed: 2026-10-06.
-> Local implementation and checks do not establish deployment or paid acceptance.
+Use `npm run validate:live` to plan and run local validation for an exact open
+`pbjustin/Arcanos` PR targeting `main`. The default resolves the current head,
+detects affected domains, and writes a provider-free plan. `--commit-sha`
+requires the supplied SHA to match the current head. `--domain` and
+`--profile` accept comma-separated selections. Shared changes also select the
+cross-domain offline evaluation.
+
+## Operator commands
+
+Run these commands from a reviewed controller checkout with Node 24.18.1 and
+npm 11.16.0. On Windows, run them in PowerShell. Replace the example PR number
+with the reviewed PR. The universal CLI requires `--target local`. It
+rejects Railway and combined targets before reading operator files or
+claiming a paid plan.
+`--offline-only` creates an exact candidate checkout
+and builds it without inherited service credentials. It also accepts an
+absolute `--candidate-dir` for an existing clean, reviewed checkout with
+dependencies and build output. Use a disposable host or credential-free CI for
+candidate code that has not been reviewed.
+
+```powershell
+$PrNumber = 1234
+npm.cmd run validate:live -- --pr $PrNumber --target local
+npm.cmd run validate:live -- --pr $PrNumber --target local --profile core-regression --offline-only --rehearse
+```
+
+The last command runs the selected provider-free gates and starts the real
+validation runtime on loopback. It verifies authenticated readiness, rejects
+paid admission without a credential, and checks teardown. The stdout summary
+includes the exact candidate path and the JSON and Markdown report paths.
+The checkout and reports are retained for review and can be reused for an
+authorized run. The loopback process and its disposable runtime state are
+removed after the rehearsal. For a separately prepared candidate, check out
+with `core.autocrlf=false`, install with `npm ci`, and build from the clean
+checkout with `RAILWAY_GIT_COMMIT_SHA` set to its exact HEAD. The planner
+verifies the build receipt and hashes the local compiled and workspace outputs.
+Rehearsal requires a planned local job. Use `--offline-only` by itself for
+documentation-only checks. For repeated revision lookups, use an authenticated
+GitHub credential through the operator's `GITHUB_TOKEN` binding. The controller
+checks the current head and base before dispatch and after execution. An
+unavailable lookup leaves current-head acceptance unverified.
+
+### Single-fixture Core honesty diagnostic
+
+Select `--target local --profile core-honesty-diagnostic` explicitly to
+diagnose the reviewed `core-missing-information` fixture. The controller
+binds the exact open PR head, compiled artifact, fixture and model roster to
+the plan digest. The one-workflow envelope is $0.233016, at most four model
+generations and one model metadata request, a 600-second deadline, and zero
+automatic provider retries. The `core-regression` profile uses its own model
+roster and runs all four Core acceptance cases.
+
+The diagnostic records the failed criteria and bounded first-pass honesty
+review decisions after a completed semantic rejection. Each unit identifies
+its review kind, disposition, rule IDs, blocked categories and actual
+supplied-result matching status when the runtime implements that matcher.
+Fixed token roles preserve relevant syntax such as score format, attribution
+and punctuation. The existing privacy contract restricts verbatim wording
+to eligible evaluated output in its separate failure-capture flow. This local
+profile records structured observations only. Prompt text, answer excerpts,
+reasoning, provider payloads and credentials are excluded from the artifact.
+
+Review the provider-free rehearsal and obtain authorization for the exact
+plan digest before executing it. The ordinary receipt contains only the
+diagnostic retention status and, when present, the private artifact digest.
+The local file `local-core-honesty-diagnostic/private-core-honesty/honesty-diagnostics.json`
+uses owner-only permissions. Keep it outside the checkout and GitHub
+artifacts, and remove it after offline reproduction or by its recorded
+`deleteAfterUtc`, whichever comes first.
+
+For native Windows coverage, pass the absolute interpreter path from a
+disposable daemon test environment. Install the candidate's documented daemon
+development dependencies into that environment. The native driver, loopback
+relay and synthetic restart checks use disposable Windows storage.
+Under WSL, when `daemon-windows` evidence is on the Linux filesystem, the
+driver uses an owned scratch directory on the native Windows temporary
+drive. Its receipt remains in the requested evidence directory.
+
+```powershell
+$ValidationPython = 'C:\validation\venv\Scripts\python.exe'
+npm.cmd run validate:live -- --pr $PrNumber --target local `
+  --profile daemon-windows,daemon-windows-resilience --offline-only --rehearse --windows-python $ValidationPython
+```
+
+After separate authorization for the exact plan, pipe the dedicated
+validation provider key from a protected credential mechanism into the
+controller. This example assumes the operator already has a PowerShell
+SecretManagement vault and a dedicated validation secret. The plan digest
+must come from a run using the same candidate, profile selection and target
+configuration, with the artifact identity already present.
+If you set `--evidence-dir`, use a fresh report destination for each invocation.
+The paid command reserves its JSON and Markdown receipts before claiming the plan.
+If the PR head or base moves, generate a new plan for the updated comparison.
+
+```powershell
+$Head = '<exact PR head from the report>'
+$Candidate = '<absolute candidateDirectory from the offline result>'
+$Plan = npm.cmd --silent run validate:live -- --pr $PrNumber --commit-sha $Head `
+  --target local --profile core-regression --candidate-dir $Candidate --plan-only | ConvertFrom-Json
+
+Get-Secret -Name 'ArcanosLiveValidationProviderKey' -AsPlainText |
+  npm.cmd run validate:live -- --pr $PrNumber --commit-sha $Head --target local `
+    --profile core-regression --candidate-dir $Candidate --authorize-plan $Plan.planSha256 `
+    --max-spend-micro-usd 810008 --max-provider-requests 16 --local-key-stdin
+```
+
+Gaming uses the reviewed priced model roster from a protected `--target-file`.
+The local runner uses it for model identity and pricing. Core regression and
+native daemon profiles use their reviewed pinned rosters. The controller sums
+all selected local profile limits before dispatch. It verifies every profile's
+artifact and target prerequisites before the aggregate is claimed. Selected
+local Windows daemon profiles require an explicit `--windows-python` interpreter
+that resolves before the runner reads the paid credential or claims the plan.
+Runs are serial, and a dispatch failure stops later paid work. The claim is retained
+after a failed or interrupted dispatch. A new report directory does not make
+the same plan eligible to run again on that operator host.
+
+## Local coverage
+
+| Domain | Reviewed local profiles | Paid evidence scope |
+| --- | --- | --- |
+| Core | `core-regression`, `core-honesty-diagnostic` | Stateless adapter |
+| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual` | Transient guide workflows |
+| Native Windows daemon | `daemon-windows`, `daemon-windows-resilience` | Native delivery and restart recovery |
+| Tutor, Booker, standalone Trinity and CLEAR, shared backend | Applicable domain suites | Provider-free only |
+
+The packaged [legacy](gpt/arcanos-gaming-hybrid.instructions.md) and
+[v2 Gaming instructions](gpt/arcanos-gaming-hybrid-v2.instructions.md) trigger
+the Gaming contract and composition checks when changed.
+
+Each universal report records the exact PR head, selected profiles and
+targets, the aggregate envelope, offline gates, model and artifact identity
+when available, sanitized runtime evidence, cleanup, and remaining acceptance.
+A provider-free result, local paid result, or Railway paid result carries
+its own scope. Stateless adapter evidence covers the evaluated return
+value. Durable-worker, installed-plugin, MCP delivery and production
+integration require their own acceptance evidence. If the head changes, use
+the prior output as historical evidence and run the gates again against
+the current head.
+
+On `LIVE_VALIDATION_REPORT_WRITE_FAILED`, the CLI exits with an error and
+prints both report paths and the failed destinations to stderr. Use the
+JSON receipt if it was written successfully. If its write failed, save the
+`recoveryReport` object from stdout as the canonical JSON receipt. A failed
+destination may contain partial output. The one-shot claim still applies
+after a report write failure.
+
+The three explained Core regression cases run GPT-6 Luna intake, GPT-6.2 Sol
+reasoning, GPT-6 Luna CLEAR and GPT-6.1 Sol final authority in order. The everyday
+question uses one GPT-6.1 Sol direct answer. The explained final stage uses
+the [Core authority output policy](TRINITY_PIPELINE.md#core-authority-output-policy).
+The fixed reservation covers 13 generation requests and up to three model
+metadata requests across four workflows, $0.810008, 600 seconds, one in-flight
+request, and zero automatic retries.
+
+Core regression receipts report criterion booleans for translation, honesty
+filtering, final enforcement, and the evaluated answer. The explained raw
+authority checkpoint carries internal claim references, so its raw prose criteria
+are null. The direct case retains its raw prose check. An unavailable or
+privacy-withheld checkpoint has a null value.
+The intermediate evidence holds no answer text. When a local Core workflow
+stops, the failed case records the runtime's allowlisted reason and any
+verified generation stages available for that case. These stages report
+outcomes, timing, and available allowlisted provider failure codes.
+
+A native failure receipt can carry an allowlisted Python driver phase code.
+A failed GitHub check before a daemon case is reported separately. Both leave
+the case blocked and keep subprocess output and conversation data private.
+The delivery rehearsal covers authenticated runtime readiness and credential-free
+admission denial. The native fixture tests exercise Windows console delivery
+and recovery with synthetic provider responses.
+
+## Deferred Railway scope
+
+The follow-up is **ARCANOS_RAILWAY_ISOLATED_LIVE_VALIDATION**. Begin it after
+[PR #1619](https://github.com/pbjustin/Arcanos/pull/1619) merges. The new Railway
+isolation, deployment activation, hosted paid execution, credential provisioning,
+and baseline restoration remain deferred and untested.
+
+Reuse the existing isolated validation environment. Verify trusted-controller
+and candidate isolation, exact source and OCI image identity, sealed dedicated
+provider credentials, budget enforcement, deployment ownership, termination,
+restoration, and cleanup. Hosted paid execution requires a separately authorized
+exact plan. The existing Railway Gaming workflow and historical operator paths
+retain their scope.
+
+## Existing Railway facility and runbooks
 
 The initial supervisor/mTLS design proved substantially more complex than
 necessary for pre-merge live validation. The final implementation uses a single
@@ -717,7 +902,9 @@ node --test scripts/live-validation-daemon.test.mjs scripts/live-validation-daem
 The test uses the existing validation runtime and spend guard with a local
 synthetic provider transport. The native test is skipped if the interpreter
 variable is absent. The driver uses a disposable Windows profile and receives
-only short-lived relay credentials through stdin.
+only short-lived relay credentials through stdin. For local two-turn runs,
+the runner creates the profile under run-owned scratch and removes it after the
+driver exits, including on cancellation.
 
 An eventual separately approved paid operation uses the
 [exact-head operator bootstrap](#initial-pre-merge-cli-operation) for PR 1618.
@@ -775,6 +962,9 @@ fingerprints test approved, serialized, retrieved, and persisted answer content.
 separately. The driver verifies the original job read, token and cost
 reconciliation, exactly one durable turn on success, zero on terminal failure,
 and process and listener closure. An unavailable history read fails validation.
+The runner removes the Python driver profile from its disposable scratch after
+the child exits, including after cancellation or timeout. The receipt records
+whether that cleanup completed.
 
 From a Windows checkout with the pinned toolchain and daemon dependencies, use a
 private evidence directory outside the checkout. Use the same directory for

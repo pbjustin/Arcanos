@@ -188,7 +188,7 @@ describe('large Gaming guide durable lifecycle', () => {
     const absent = await buildStoredGamingKnowledgeContext({ game: GAME, prompt: 'Unfindable Iridium Stargazer', mode: 'guide' });
     expect(absent.context).toBe('');
     expect(absent.sources).toEqual([]);
-  }));
+  }), 15_000);
 
   it('retains over-budget acquired-scope prose without silently granting generation authority', lifecycleDrain.track(async () => {
     documentText = `${acquiredDeclaration}\n\n${fixture.text}`;

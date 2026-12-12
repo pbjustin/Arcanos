@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import { normalizeOpenAIResponseSemantics } from '@arcanos/openai';
-import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
+import type { ResponseCreateParamsNonStreaming, ResponseFormatTextJSONSchemaConfig } from 'openai/resources/responses/responses';
 import {
   assertValidResponsesCreateParams,
   classifyWorkerAiBudgetError,
@@ -54,6 +54,8 @@ type ChatCompletionParams = Omit<OpenAI.Chat.Completions.ChatCompletionCreatePar
   redactErrorDetails?: boolean;
   /** Require final text without refusal or tool output in a completed response. */
   requireCompletedTextOutput?: boolean;
+  /** Schema selected by an internal caller for a Responses-native output contract. */
+  responsesTextFormat?: ResponseFormatTextJSONSchemaConfig;
   /** Optional per-request transport retry cap; omitted preserves existing SDK behavior. */
   maxRetries?: 0;
 };
@@ -413,6 +415,7 @@ const executeChatCompletionRequest = async (
       ? { store: sensitiveProviderStore }
       : {})
   });
+  if (payload.responsesTextFormat) requestPayload.text = { format: payload.responsesTextFormat };
   const reasoningEffort = typeof payload.reasoning_effort === 'string'
     ? payload.reasoning_effort.trim()
     : '';

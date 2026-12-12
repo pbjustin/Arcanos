@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -33,7 +33,7 @@ function dataset(holdout) {
 
 const observation = caseId => ({ caseId, checkId: 'reliable', result: 'pass' });
 
-function setup(t) {
+function setup(t, { oversizedStageProbe = false } = {}) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'arcanos-evaluation-cli-test-')));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const checkout = join(directory, 'source');
@@ -62,6 +62,14 @@ const testResults = args.slice(args.indexOf('--runTestsByPath') + 1).map(file =>
 writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResults }));
 `);
   const development = dataset(false);
+  if (oversizedStageProbe) {
+    const fixture = development.cases[0];
+    fixture.id = 'core-context-checkpoints';
+    fixture.stageChecks = ['response-integrity'];
+    const stageProbe = join(checkout, 'tests/trinity-model-policy.e2e.test.ts');
+    writeFileSync(stageProbe, '// ARCANOS_EVALUATION_STAGE_OUTPUT\n');
+    truncateSync(stageProbe, 10 * 1024 * 1024 + 1);
+  }
   const independent = dataset(true);
   const holdout = join(directory, 'holdout.json');
   const baseline = join(directory, 'baseline.json');
@@ -72,7 +80,7 @@ writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResul
   writeJson(join(checkout, 'examples/evaluation/rubric-v1.json'), rubric);
   writeJson(join(checkout, 'examples/evaluation/datasets/development.json'), development);
   writeJson(holdout, independent);
-  writeJson(baseline, makeEvidence(devCatalog, baseRevision, 'provider-free', [observation('development')]));
+  writeJson(baseline, makeEvidence(devCatalog, baseRevision, 'provider-free', [observation(development.cases[0].id)]));
   writeJson(baselineHoldout, makeEvidence(catalog, baseRevision, 'provider-free', [observation('independent')]));
   git('init', '--quiet');
   git('add', '--', 'scripts', 'examples', 'tests');
@@ -88,6 +96,19 @@ writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResul
   };
   return { directory, checkout, holdout, baseline, baselineHoldout, revision, catalog, devCatalog, execute, writeJson };
 }
+
+test('a failed optional Core stage probe preserves the local assertion results', t => {
+  const { execute } = setup(t, { oversizedStageProbe: true });
+  const oversizedStage = execute('--observe-core-stages');
+  assert.equal(oversizedStage.status, 1, oversizedStage.stderr);
+  assert.equal(oversizedStage.report.acceptance, 'incomplete');
+  assert.equal(oversizedStage.report.domains[0].acceptance, 'passed');
+  assert.equal(oversizedStage.report.stageEvidence[0].stages.delivered, null);
+  assert.deepEqual(oversizedStage.report.runner, {
+    status: 'failed', source: 'scoped-jest-run', selectedTests: 1, observedTests: 1, failedTests: 0,
+    stageObservation: 'unavailable', errors: ['EVALUATION_STAGE_TEST_UNAVAILABLE']
+  });
+});
 
 test('explicit scoped holdout capture saves separate reviewable evidence and passes', t => {
   const { directory, holdout, baselineHoldout, revision, catalog, devCatalog, execute } = setup(t);

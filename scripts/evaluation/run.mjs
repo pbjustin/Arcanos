@@ -87,11 +87,15 @@ function inspectCheckout(directory) {
   return { checkout, revision, changes };
 }
 
-function readJson(path, label, limit = inputLimit) {
+function readBoundedText(path, label, limit = inputLimit) {
   const status = statSync(path);
   if (!status.isFile() || status.size > limit) throw new Error('EVALUATION_INVALID_' + label);
+  return readFileSync(path, 'utf8');
+}
+
+function readJson(path, label, limit = inputLimit) {
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    return JSON.parse(readBoundedText(path, label, limit));
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error('EVALUATION_INVALID_' + label);
     throw error;
@@ -199,13 +203,21 @@ function runChecks(catalog, start, { observeStages, jestReportPath, holdout = fa
   // An independently reviewed receipt can describe private tests outside the tracked development checkout.
   const selected = new Map(checks.filter(({ check }) => (holdout && imported) || hasTest(check.test.file))
     .map(({ check }) => [testKey(check.test), check.test]));
-  const stageAvailable = Boolean(observeStages && catalog.cases.some(item => item.id === stageCaseId && item.stageChecks.length)
-    && hasTest(stageTest.file) && readFileSync(join(checkout, stageTest.file), 'utf8').includes(stageVariable));
+  const errors = new Set();
+  let stageAvailable = false;
+  if (observeStages && catalog.cases.some(item => item.id === stageCaseId && item.stageChecks.length)) {
+    const stageFile = join(checkout, stageTest.file);
+    try {
+      stageAvailable = hasTest(stageTest.file) && readBoundedText(stageFile, 'STAGE_TEST').includes(stageVariable);
+    } catch {
+      // Preserve the runner failure and report independent assertion results.
+      errors.add('EVALUATION_STAGE_TEST_UNAVAILABLE');
+    }
+  }
   if (stageAvailable) selected.set(testKey(stageTest), stageTest);
 
   const statuses = new Map();
   const stages = [];
-  const errors = new Set();
   const reviewedReceipt = reviewedHoldout === undefined ? null : reviewedHoldoutReport(reviewedHoldout, catalog, revision);
   if (imported) {
     try {
