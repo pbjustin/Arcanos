@@ -349,9 +349,12 @@ jobs:
           import path from 'node:path';
           import { execFileSync } from 'node:child_process';
           import { validationDirectoryHash } from './scripts/live-validation-bootstrap.mjs';
+          import { verifyHostedArtifactFileBounds } from './scripts/live-validation-hosted-artifacts.mjs';
           const e = process.env;
           const candidate = path.join(e.GITHUB_WORKSPACE, 'candidate');
           const directory = path.join(e.RUNNER_TEMP, 'live-validation-candidate');
+          const archives = ['source.tar', 'build.tar'];
+          verifyHostedArtifactFileBounds(directory, archives);
           const sha256 = name => createHash('sha256').update(readFileSync(path.join(directory, name))).digest('hex');
           const attestation = { version: 1, repository: 'pbjustin/Arcanos', sourceCommit: e.EXPECTED_SHA,
             prNumber: Number(e.PR_NUMBER), profile: e.ACCEPTANCE_PROFILE,
@@ -359,7 +362,7 @@ jobs:
             controllerRevision: e.CONTROLLER_REVISION,
             treeSha: execFileSync('git', ['-C', candidate, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim(),
             compiledSha256: validationDirectoryHash(path.join(candidate, 'dist')),
-            files: { 'source.tar': sha256('source.tar'), 'build.tar': sha256('build.tar') } };
+            files: Object.fromEntries(archives.map(name => [name, sha256(name)])) };
           writeFileSync(path.join(directory, 'candidate-attestation.json'), JSON.stringify(attestation) + '\n',
             { mode: 0o600, flag: 'wx' });
           NODE
@@ -471,8 +474,9 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { createHash } from 'node:crypto';
-          import { lstatSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
+          import { readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
           import path from 'node:path';
+          import { verifyHostedArtifactFileBounds } from './scripts/live-validation-hosted-artifacts.mjs';
           import { UNIVERSAL_PROFILES } from './scripts/live-validation-universal-policy.mjs';
           const e = process.env;
           try {
@@ -485,11 +489,7 @@ jobs:
             if (JSON.stringify(readdirSync(directory).sort()) !== JSON.stringify(names)
               || !/^[1-9][0-9]*$/.test(e.ARTIFACT_ID ?? '')
               || !/^[0-9a-f]{64}$/.test(e.ARTIFACT_DIGEST ?? '')) throw new Error('artifact identity');
-            for (const name of names) {
-              const stat = lstatSync(path.join(directory, name));
-              if (!stat.isFile() || stat.isSymbolicLink() || stat.size < 1
-                || stat.size > (name.endsWith('.json') ? 16_384 : 128 * 1024 * 1024)) throw new Error('artifact bounds');
-            }
+            verifyHostedArtifactFileBounds(directory, names);
             const manifest = JSON.parse(readFileSync(path.join(directory, 'candidate-attestation.json'), 'utf8'));
             const keys = ['version', 'repository', 'sourceCommit', 'prNumber', 'profile', 'workflowRunId',
               'workflowRunAttempt', 'controllerRevision', 'treeSha', 'compiledSha256', 'files'];

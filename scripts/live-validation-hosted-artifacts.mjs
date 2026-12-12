@@ -2,6 +2,8 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+const HOSTED_ARCHIVE_MAX_BYTES = 128 * 1024 * 1024;
+
 // Validate candidate-owned data before the trusted host scans, hashes, or archives it.
 export function verifyHostedBuildOutputs(candidateDirectory, outputs) {
   const fail = () => { throw new Error('LIVE_VALIDATION_BUILD_OUTPUT_INVALID'); };
@@ -16,7 +18,7 @@ export function verifyHostedBuildOutputs(candidateDirectory, outputs) {
       const stat = lstatSync(entry);
       if (++entries > 100_000) fail();
       if (stat.isDirectory()) visit(entry, depth + 1);
-      else if (!stat.isFile() || stat.nlink !== 1 || (bytes += stat.size) > 128 * 1024 * 1024) fail();
+      else if (!stat.isFile() || stat.nlink !== 1 || (bytes += stat.size) > HOSTED_ARCHIVE_MAX_BYTES) fail();
     }
   }
   for (const output of outputs) {
@@ -27,6 +29,17 @@ export function verifyHostedBuildOutputs(candidateDirectory, outputs) {
       if (!lstatSync(directory).isDirectory()) fail();
     }
     visit(directory, 0);
+  }
+}
+
+// Tar metadata counts toward the wire limit independently of the tree payload.
+export function verifyHostedArtifactFileBounds(directory, names) {
+  for (const name of names) {
+    const stat = lstatSync(path.join(directory, name));
+    const maxBytes = name === 'candidate-attestation.json' ? 16_384 : HOSTED_ARCHIVE_MAX_BYTES;
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size < 1 || stat.size > maxBytes) {
+      throw new Error('LIVE_VALIDATION_CANDIDATE_ARTIFACT_INVALID');
+    }
   }
 }
 

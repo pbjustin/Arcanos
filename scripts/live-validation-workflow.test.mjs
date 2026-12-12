@@ -611,6 +611,32 @@ test('trusted artifact intake accepts regular build files and rejects redirected
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test('hosted artifact producer rejects a build archive whose packaging exceeds the wire limit', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'live-workflow-packed-build-'));
+  try {
+    const candidate = path.join(root, 'candidate');
+    const artifactDirectory = path.join(root, 'live-validation-candidate');
+    const output = path.join(candidate, 'dist', 'app.js');
+    mkdirSync(path.dirname(output), { recursive: true });
+    mkdirSync(artifactDirectory);
+    writeFileSync(output, '');
+    const wireLimit = 128 * 1024 * 1024;
+    truncateSync(output, wireLimit);
+    assert.doesNotThrow(() => verifyHostedBuildOutputs(candidate, ['dist']));
+
+    writeFileSync(path.join(artifactDirectory, 'source.tar'), 'opaque source fixture');
+    const archive = path.join(artifactDirectory, 'build.tar');
+    execFileSync('tar', ['-C', candidate, '-cf', archive, 'dist']);
+    assert.ok(statSync(archive).size > wireLimit);
+
+    const step = named(offline, 'Record candidate source and build hashes');
+    const result = runInline(step, { GITHUB_WORKSPACE: root, RUNNER_TEMP: root });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /LIVE_VALIDATION_CANDIDATE_ARTIFACT_INVALID/u);
+    assert.equal(existsSync(path.join(artifactDirectory, 'candidate-attestation.json')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('trusted artifact binding rejects archives and manifests above their individual limits', () => {
   for (const [name, size] of [
     ['source.tar', 128 * 1024 * 1024 + 1],
