@@ -36,6 +36,15 @@ function workflowRun(id, overrides = {}) {
 
 const reportFor = (runs, collection) => analyzeCiPerformance({ repository, generatedAt, runs, collection });
 
+function withoutJobCreationTime(runs, jobName) {
+  return runs.map((run) => ({ ...run, jobs: run.jobs.map((job) => {
+    if (job.name !== jobName) return job;
+    const partialJob = { ...job };
+    delete partialJob.created_at;
+    return partialJob;
+  }) }));
+}
+
 test('threshold boundaries apply to comparable significant samples and require two minutes for warning', () => {
   const profile = (oldSeconds, newSeconds, policy) => classifyCiRegression({
     baseline: timingSeries(8, oldSeconds), recent: timingSeries(5, newSeconds)
@@ -138,6 +147,11 @@ test('a parallel wait cannot mask a sustained increase in execution', () => {
   assert.equal(profile.regression.terminalJobP, 1 / 2002);
   assert.equal(profile.regression.classification, 'CRITICAL');
 
+  const [partialWaitProfile] = reportFor(withoutJobCreationTime(runs, 'Parallel checks')).profiles;
+  assert.equal(partialWaitProfile.regression.missingJobWaitCount, 14);
+  assert.equal(partialWaitProfile.regression.terminalJobDeltaSeconds, 350);
+  assert.equal(partialWaitProfile.regression.classification, 'CRITICAL');
+
   const ambiguous = runs.map((run) => ({ ...run, jobs: [run.jobs[0], { ...run.jobs[1], name: 'Terminal' }, run.jobs[2]] }));
   const [ambiguousProfile] = reportFor(ambiguous).profiles;
   assert.equal(ambiguousProfile.regression.terminalJobName, null);
@@ -174,26 +188,36 @@ test('unrelated parallel execution cannot turn a late terminal wait into an exec
 });
 
 for (const waitedJob of ['Terminal', 'Earlier check']) {
+  const runs = Array.from({ length: 13 }, (_, index) => {
+    const run = workflowRun(index + 1);
+    const origin = Date.parse(run.created_at);
+    const at = (seconds) => new Date(origin + seconds * 1000).toISOString();
+    const job = (name, created, started, completed) => ({ name, conclusion: 'success', labels: ['ubuntu-latest'],
+      created_at: at(created), started_at: at(started), completed_at: at(completed) });
+    const wait = index < 8 ? 0 : 350;
+    const earlierWait = waitedJob === 'Earlier check' ? wait : 0;
+    run.jobs = [job('Setup', 5, 10, 50), job('Short checks', 5, 10, 50), job('Parallel checks', 5, 10, 50),
+      job('Background', 10, 520, 550), job('Earlier check', 40, 50 + earlierWait, 100 + earlierWait),
+      job('Terminal', 100 + earlierWait, 110 + wait, 600 + wait)];
+    return run;
+  });
   test(`the ${waitedJob} wait is considered when an unrelated wait anchors the workflow maximum`, () => {
-    const runs = Array.from({ length: 13 }, (_, index) => {
-      const run = workflowRun(index + 1);
-      const origin = Date.parse(run.created_at);
-      const at = (seconds) => new Date(origin + seconds * 1000).toISOString();
-      const job = (name, created, started, completed) => ({ name, conclusion: 'success', labels: ['ubuntu-latest'],
-        created_at: at(created), started_at: at(started), completed_at: at(completed) });
-      const wait = index < 8 ? 0 : 350;
-      const earlierWait = waitedJob === 'Earlier check' ? wait : 0;
-      run.jobs = [job('Setup', 5, 10, 50), job('Short checks', 5, 10, 50), job('Parallel checks', 5, 10, 50),
-        job('Background', 10, 520, 550), job('Earlier check', 40, 50 + earlierWait, 100 + earlierWait),
-        job('Terminal', 100 + earlierWait, 110 + wait, 600 + wait)];
-      return run;
-    });
     const [profile] = reportFor(runs).profiles;
     assert.equal(profile.regression.deltaSeconds, 350);
     assert.equal(profile.regression.jobWaitDeltaSeconds, 0);
     assert.equal(profile.regression.longestJobWaitDeltaSeconds, 0);
     assert.equal(profile.regression.matchedJobWaitName, waitedJob);
     assert.equal(profile.regression.matchedJobWaitDeltaSeconds, 350);
+    assert.equal(profile.regression.classification, 'MONITOR');
+  });
+
+  test(`partial wait metadata for ${waitedJob} leaves an uncorroborated slowdown at MONITOR`, () => {
+    const [profile] = reportFor(withoutJobCreationTime(runs, waitedJob)).profiles;
+    assert.equal(profile.regression.deltaSeconds, 350);
+    assert.equal(profile.regression.longestJobWaitDeltaSeconds, 0);
+    assert.equal(profile.regression.matchedJobWaitDeltaSeconds, 0);
+    assert.equal(profile.regression.missingJobWaitCount, 13);
+    assert.equal(profile.regression.terminalJobDeltaSeconds, 0);
     assert.equal(profile.regression.classification, 'MONITOR');
   });
 }

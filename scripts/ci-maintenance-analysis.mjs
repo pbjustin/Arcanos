@@ -15,7 +15,7 @@ export const DEFAULT_CI_MAINTENANCE_POLICY = Object.freeze({
 const MEASUREMENT_LIMITS = [
   'Completion uses workflow creation through the latest timed job completion. GitHub does not expose an authoritative workflow completion timestamp in this dataset.',
   'Run activation and first-job waits include GitHub orchestration. Job creation-to-start includes dependencies and eligibility waits. These intervals cannot isolate runner congestion.',
-  'A large increase in typical, longest, or matched job waits, or unavailable comparable wait timing, holds an alert at MONITOR unless the same uniquely identified terminal job shows proportional, significant execution growth across both windows. Tied finish times and duplicate job names withhold terminal timing evidence.',
+  'When wait measurements are missing or observed waits grow materially, high-severity alerts require proportional, significant execution growth in the same uniquely identified terminal job. Tied finish times and duplicate job names withhold terminal timing evidence.',
   'Runner consumption sums observed job wall durations, including parallel work. GitHub billing and dependency attribution require separate evidence.',
   'The terminal-job and preceding-finish observations show timing order. REST job metadata does not expose the dependency graph, so it cannot establish the full critical path.',
   'Cache hit and miss counts require explicit evidence. Restore and installation step names and durations can identify work to investigate but cannot establish cache outcomes.',
@@ -165,9 +165,13 @@ function classify(baseline, recent, policy) {
     : distribution(recentActive).median - distribution(baselineActive).median;
   const matchedWaitChange = largestMatchedWaitChange(baseline, recent, enough);
   const waitChanges = [jobWaitDelta, longestJobWaitDelta, matchedWaitChange?.deltaSeconds].filter(Number.isFinite);
-  const waitAttributionUncertain = waitChanges.length === 0 || Math.max(...waitChanges) >= deltaSeconds / 2;
+  const comparisonSamples = [...baseline, ...recent];
+  const missingJobWaitCount = comparisonSamples.reduce((count, sample) => count + (sample.jobs ?? [])
+    .filter((job) => Number.isFinite(job.seconds) && !Number.isFinite(job.waitSeconds)).length, 0);
+  const waitAttributionUncertain = missingJobWaitCount > 0 || waitChanges.length === 0
+    || Math.max(...waitChanges) >= deltaSeconds / 2;
   const terminalName = baseline[0]?.terminalJob;
-  const terminalJobName = terminalName && [...baseline, ...recent].every((sample) =>
+  const terminalJobName = terminalName && comparisonSamples.every((sample) =>
     sample.terminalJob === terminalName && Number.isFinite(sample.terminalJobSeconds)) ? terminalName : null;
   const baselineTerminal = durations(baseline, 'terminalJobSeconds');
   const recentTerminal = durations(recent, 'terminalJobSeconds');
@@ -180,7 +184,7 @@ function classify(baseline, recent, policy) {
   const details = { ...evidence, activeP, activeDeltaSeconds: activeDelta,
     jobWaitDeltaSeconds: jobWaitDelta, longestJobWaitDeltaSeconds: longestJobWaitDelta,
     matchedJobWaitName: matchedWaitChange?.name ?? null, matchedJobWaitDeltaSeconds: matchedWaitChange?.deltaSeconds ?? null,
-    terminalJobName, terminalJobDeltaSeconds: terminalJobDelta, terminalJobP };
+    missingJobWaitCount, terminalJobName, terminalJobDeltaSeconds: terminalJobDelta, terminalJobP };
   if (activeP === null || activeP > policy.significanceLevel
     || activeDelta < deltaSeconds / 2 || waitsLackExecutionCorroboration) {
     return { classification: 'MONITOR', reason: 'EXECUTION_INCREASE_UNCORROBORATED_OR_WAIT_DOMINATED', ...details };
@@ -554,6 +558,8 @@ export function renderCiPerformanceMarkdown(report) {
       `Longest observed job creation-to-start per run ${displayDist(row.observed.longestJobCreationToStartSeconds)}.`, '',
       `Largest matched job-wait change ${row.regression.matchedJobWaitName
         ? `${markdown(row.regression.matchedJobWaitName)} (${duration(row.regression.matchedJobWaitDeltaSeconds)})` : 'Unavailable for the alert decision'}.`, '',
+      ...(row.regression.missingJobWaitCount
+        ? [`Missing wait measurements for ${row.regression.missingJobWaitCount} timed job observations in the comparison.`, ''] : []),
       `Recent totals by run include dependency install ${displayDist(row.observed.dependencyInstallSeconds)}, tests ${displayDist(row.observed.testSeconds)}, Docker builds ${displayDist(row.observed.dockerBuildSeconds)}, and artifact transfers ${displayDist(row.observed.artifactTransferSeconds)}.`, '',
       row.cache ? `Cache evidence covers ${row.cache.samples} observations with ${row.cache.hits} hits and ${row.cache.misses} misses.`
         : `Cache outcomes unavailable. Named cache steps ${displayDist(row.observed.cacheStepSeconds)}.`, '',

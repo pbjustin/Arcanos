@@ -182,12 +182,12 @@ It reports medians, nearest-rank p95, and weekly trends. An increase must recur
 across samples to raise an alert. An increase below 10% is `NORMAL`. A supported
 increase from 10% to below 25% is `MONITOR`. From 25% through 50% it is `WARNING`,
 and above 50% it is `CRITICAL`, when the increase is at least two minutes and
-execution evidence corroborates it. If job waits could account for the increase
-or comparable wait timings are unavailable, the higher classifications also
+execution evidence corroborates it. When waits could account for the increase
+or any timed job lacks a wait measurement, the higher classifications also
 require sustained execution growth in the same terminal job. Smaller or
-uncorroborated increases stay at `MONITOR`. Inadequate
-comparable data yields `INSUFFICIENT_BASELINE`. These are configurable
-monitoring thresholds and never gate a merge.
+uncorroborated increases stay at `MONITOR`. Inadequate comparable data yields
+`INSUFFICIENT_BASELINE`. These are configurable monitoring thresholds and
+never gate a merge.
 
 To investigate a slow profile, open its source runs and compare the terminal
 job, dependent jobs in the workflow definition, slow steps, and checkout and
