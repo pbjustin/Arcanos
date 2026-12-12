@@ -277,6 +277,67 @@ test('checks the first dispatch head before claiming and has no redundant lookup
   assert.deepEqual(f.seen.slice(2), ['railway-preflight', 'credential', 'claim', 'local', 'railway']);
 });
 
+test('does not consume a claim when the first local artifact changes during credential input', async t => {
+  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'local');
+  const authorization = await f.authorize();
+  const { createManifest, readCredential } = f.dependencies;
+  let changed = false;
+  f.dependencies.createManifest = (...args) => {
+    const manifest = createManifest(...args);
+    return changed ? { ...manifest, compiledSha256: 'e'.repeat(64) } : manifest;
+  };
+  f.dependencies.readCredential = () => {
+    changed = true;
+    return readCredential();
+  };
+
+  const blocked = await f.run(authorization);
+  assert.equal(blocked.report.currentHead, 'CURRENT');
+  assert.equal(blocked.report.executions[0].status, 'BLOCKED');
+  assert.equal(blocked.report.executions[0].code, 'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
+  assert.deepEqual(f.seen, ['credential']);
+
+  changed = false;
+  f.dependencies.readCredential = readCredential;
+  const restored = await f.run(authorization);
+  assert.equal(restored.report.executions[0].status, 'PASS');
+  assert.deepEqual(f.seen, ['credential', 'credential', 'claim', 'local']);
+});
+
+test('does not consume a claim when the first Railway artifact changes during the final head lookup', async t => {
+  const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'railway');
+  const authorization = (await f.authorize()).filter(arg => arg !== '--local-key-stdin');
+  const { github, readOperatorFile, runRailway } = f.dependencies;
+  const get = github.get;
+  let changeDuringLookup = true;
+  let checkedPreflight = false;
+  let changed = false;
+  f.dependencies.runRailway = async (argv, options) => {
+    const result = await runRailway(argv, options);
+    if (!argv.includes('--execute')) checkedPreflight = true;
+    return result;
+  };
+  github.get = async route => {
+    const response = await get(route);
+    if (checkedPreflight && changeDuringLookup && !route.includes('/files?')) changed = true;
+    return response;
+  };
+  f.dependencies.readOperatorFile = file => changed && path.basename(file) === 'gaming-guide.json'
+    ? '{"artifact":"changed"}' : readOperatorFile(file);
+
+  const blocked = await f.run(authorization);
+  assert.equal(blocked.report.currentHead, 'CURRENT');
+  assert.equal(blocked.report.executions[0].status, 'BLOCKED');
+  assert.equal(blocked.report.executions[0].code, 'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
+  assert.deepEqual(f.seen, ['railway-preflight']);
+
+  changeDuringLookup = false;
+  changed = false;
+  const restored = await f.run(authorization);
+  assert.equal(restored.report.executions[0].status, 'PASS');
+  assert.deepEqual(f.seen, ['railway-preflight', 'railway-preflight', 'claim', 'railway']);
+});
+
 test('an empty permanent exclusive claim blocks replay', async t => {
   const f = fixture(t, ['src/services/gamingDocumentResolution.ts'], 'local');
   delete f.dependencies.claimPaidPlan;

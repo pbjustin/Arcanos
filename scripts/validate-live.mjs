@@ -650,15 +650,16 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
             ? resolveLiveValidationDaemonDriver({ root: realpathSync(candidate), python: args.windowsPython }).interpreter
             : args.windowsPython;
           const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
-          jobs.push({ index, run: () => {
-            requireUniversal(validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256,
-              'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
-            return local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
-            prNumber: pr.prNumber, target, profile: job.profile, artifact: localArtifact, profileHash: job.profileHash,
-            evidenceDirectory: jobDirectory, windowsPython, paidAuthorized: true,
-            signal: dependencies.signal, assertCurrentHead,
-            readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential });
-          } });
+          jobs.push({
+            index,
+            assertArtifact: () => requireUniversal(validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256,
+              'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH'),
+            run: () => local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
+              prNumber: pr.prNumber, target, profile: job.profile, artifact: localArtifact, profileHash: job.profileHash,
+              evidenceDirectory: jobDirectory, windowsPython, paidAuthorized: true,
+              signal: dependencies.signal, assertCurrentHead,
+              readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential }),
+          });
         } else {
           requireUniversal((dependencies.platform ?? process.platform) !== 'win32', 'LIVE_VALIDATION_RAILWAY_POSIX_CONTROLLER_REQUIRED');
           requireUniversal(typeof environment.RAILWAY_LIVE_VALIDATION_TOKEN === 'string' && typeof environment.GITHUB_TOKEN === 'string'
@@ -676,19 +677,29 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
           const preflight = await railwayRunner(command, settings);
           requireUniversal(preflight.status === 'PASS' && preflight.profileHash === job.profileHash
             && preflight.targetHash === job.targetHash, 'LIVE_VALIDATION_ARTIFACT_PREFLIGHT_FAILED');
-          jobs.push({ index, run: async () => {
-            assertArtifact();
-            return railwayRunner([...command, '--execute', '--allow-paid-provider'], settings);
-          } });
+          jobs.push({ index, assertArtifact,
+            run: () => railwayRunner([...command, '--execute', '--allow-paid-provider'], settings) });
         }
       }
       if (args.localKeyStdin) credential = await (dependencies.readCredential ?? readLiveValidationCredential)({
         signal: dependencies.signal, maximumBytes: 512, allowTrailingNewline: true,
       });
-      for (const [dispatchIndex, { index, run }] of jobs.entries()) {
+      for (const [dispatchIndex, { index, assertArtifact, run }] of jobs.entries()) {
         await assertCurrentHead();
+        try {
+          assertArtifact();
+        } catch (error) {
+          const receipt = { status: 'BLOCKED', code: errorCode(error) };
+          results[index] = { ...results[index], ...receipt, receipt };
+          break;
+        }
         if (dispatchIndex === 0) (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256, dependencies.claimDirectory);
-        const receipt = await Promise.resolve().then(run).catch(error => ({ status: 'BLOCKED', code: errorCode(error) }));
+        let receipt;
+        try {
+          receipt = await run();
+        } catch (error) {
+          receipt = { status: 'BLOCKED', code: errorCode(error) };
+        }
         results[index] = { ...results[index], status: receipt.status, code: receipt.code, receipt };
         if (hosted && receipt.hostedOfflineGate?.status === 'PASS') offline[0] = {
           id: 'github-exact-candidate-offline', ...receipt.hostedOfflineGate,
