@@ -37,12 +37,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --upgrade "jsonschema>=4.23.0,<5" "referencing>=0.35.1,<1" "requests>=2.31.0"
 
-      - name: Boundary checks
-        run: |
-          npm run check:boundaries
-          npm run check:cef-layer-access
-
       - name: Type check
+        # The canonical command starts with both boundary checks.
         run: npm run type-check
 
       - name: Lint
