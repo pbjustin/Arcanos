@@ -15,7 +15,7 @@ export const DEFAULT_CI_MAINTENANCE_POLICY = Object.freeze({
 const MEASUREMENT_LIMITS = [
   'Completion uses workflow creation through the latest timed job completion. GitHub does not expose an authoritative workflow completion timestamp in this dataset.',
   'Run activation and first-job waits include GitHub orchestration. Job creation-to-start includes dependencies and eligibility waits. These intervals cannot isolate runner congestion.',
-  'A large increase in typical or longest job waits holds an alert at MONITOR unless summed job wall time also grew proportionally and consistently.',
+  'A large increase in typical, longest, or matched job waits, or unavailable comparable wait timing, holds an alert at MONITOR unless the same uniquely identified terminal job shows proportional, significant execution growth across both windows. Tied finish times and duplicate job names withhold terminal timing evidence.',
   'Runner consumption sums observed job wall durations, including parallel work. GitHub billing and dependency attribution require separate evidence.',
   'The terminal-job and preceding-finish observations show timing order. REST job metadata does not expose the dependency graph, so it cannot establish the full critical path.',
   'Cache hit and miss counts require explicit evidence. Restore and installation step names and durations can identify work to investigate but cannot establish cache outcomes.',
@@ -38,6 +38,7 @@ const STEP_TIMING_KEYS = [
 const TIMING_KEYS = [
   'completionSeconds', 'activationLagSeconds', 'firstJobWaitSeconds',
   'activeWindowSeconds', 'runnerSeconds', 'jobCreationToStartSeconds', 'longestJobCreationToStartSeconds',
+  'terminalJobSeconds',
   ...STEP_TIMING_KEYS
 ];
 
@@ -103,6 +104,26 @@ function oneSidedRankProbability(baseline, recent) {
   return atLeastObserved / permutations;
 }
 
+function largestMatchedWaitChange(baseline, recent, enough) {
+  const collect = (samples) => groupBy(samples.flatMap((sample) =>
+    [...groupBy(sample.jobs ?? [], (job) => job.name)].flatMap(([name, jobs]) => {
+      const [job] = jobs;
+      return jobs.length === 1 && name && !['[unnamed]', '[redacted label]'].includes(name)
+        && Number.isFinite(job.waitSeconds) ? [job] : [];
+    })), (job) => job.name);
+  const baselineJobs = collect(baseline);
+  const recentJobs = collect(recent);
+  let largest = null;
+  for (const [name, older] of baselineJobs) {
+    const newer = recentJobs.get(name) ?? [];
+    if (!enough(older, newer)) continue;
+    const deltaSeconds = distribution(newer.map((job) => job.waitSeconds)).median
+      - distribution(older.map((job) => job.waitSeconds)).median;
+    if (!largest || deltaSeconds > largest.deltaSeconds) largest = { name, deltaSeconds };
+  }
+  return largest;
+}
+
 function classify(baseline, recent, policy) {
   const durations = (samples, key) => samples.map((sample) => sample[key]).filter(Number.isFinite);
   const enough = (older, newer) => older.length >= policy.minimumBaselineSamples
@@ -142,18 +163,24 @@ function classify(baseline, recent, policy) {
     ? oneSidedRankProbability(baselineActive, recentActive) : null;
   const activeDelta = activeP === null ? null
     : distribution(recentActive).median - distribution(baselineActive).median;
-  const waitsGrewWithCompletion = Math.max(jobWaitDelta ?? 0, longestJobWaitDelta ?? 0) >= deltaSeconds / 2;
-  const baselineRunner = durations(baseline, 'runnerSeconds');
-  const recentRunner = durations(recent, 'runnerSeconds');
-  const runnerDelta = enough(baselineRunner, recentRunner)
-    ? distribution(recentRunner).median - distribution(baselineRunner).median : null;
-  const runnerP = waitsGrewWithCompletion && runnerDelta !== null && runnerDelta >= deltaSeconds / 2
-    ? oneSidedRankProbability(baselineRunner, recentRunner) : null;
-  const waitsLackExecutionCorroboration = waitsGrewWithCompletion
-    && (runnerP === null || runnerP > policy.significanceLevel);
+  const matchedWaitChange = largestMatchedWaitChange(baseline, recent, enough);
+  const waitChanges = [jobWaitDelta, longestJobWaitDelta, matchedWaitChange?.deltaSeconds].filter(Number.isFinite);
+  const waitAttributionUncertain = waitChanges.length === 0 || Math.max(...waitChanges) >= deltaSeconds / 2;
+  const terminalName = baseline[0]?.terminalJob;
+  const terminalJobName = terminalName && [...baseline, ...recent].every((sample) =>
+    sample.terminalJob === terminalName && Number.isFinite(sample.terminalJobSeconds)) ? terminalName : null;
+  const baselineTerminal = durations(baseline, 'terminalJobSeconds');
+  const recentTerminal = durations(recent, 'terminalJobSeconds');
+  const terminalJobDelta = terminalJobName && enough(baselineTerminal, recentTerminal)
+    ? distribution(recentTerminal).median - distribution(baselineTerminal).median : null;
+  const terminalJobP = waitAttributionUncertain && terminalJobDelta !== null && terminalJobDelta >= deltaSeconds / 2
+    ? oneSidedRankProbability(baselineTerminal, recentTerminal) : null;
+  const waitsLackExecutionCorroboration = waitAttributionUncertain
+    && (terminalJobP === null || terminalJobP > policy.significanceLevel);
   const details = { ...evidence, activeP, activeDeltaSeconds: activeDelta,
     jobWaitDeltaSeconds: jobWaitDelta, longestJobWaitDeltaSeconds: longestJobWaitDelta,
-    runnerDeltaSeconds: runnerDelta, runnerP };
+    matchedJobWaitName: matchedWaitChange?.name ?? null, matchedJobWaitDeltaSeconds: matchedWaitChange?.deltaSeconds ?? null,
+    terminalJobName, terminalJobDeltaSeconds: terminalJobDelta, terminalJobP };
   if (activeP === null || activeP > policy.significanceLevel
     || activeDelta < deltaSeconds / 2 || waitsLackExecutionCorroboration) {
     return { classification: 'MONITOR', reason: 'EXECUTION_INCREASE_UNCORROBORATED_OR_WAIT_DOMINATED', ...details };
@@ -246,6 +273,9 @@ function observedRun(run) {
   const jobs = Array.isArray(run.jobs) ? run.jobs.map(observedJob) : [];
   const timedJobs = jobs.filter((job) => job.seconds !== null);
   const terminal = timedJobs.reduce((latest, job) => !latest || job.end > latest.end ? job : latest, null);
+  const uniqueTerminal = terminal && !['[unnamed]', '[redacted label]'].includes(terminal.name)
+    && timedJobs.every((job) => job === terminal || job.end !== terminal.end)
+    && jobs.every((job) => job === terminal || job.name !== terminal.name);
   const firstJobStart = timedJobs.length ? Math.min(...timedJobs.map((job) => job.start)) : null;
   const preceding = timedJobs.filter((job) => job !== terminal && job.end <= terminal?.start)
     .reduce((latest, job) => !latest || job.end > latest.end ? job : latest, null);
@@ -277,7 +307,8 @@ function observedRun(run) {
     jobCreationToStartSeconds: distribution(waits).median,
     longestJobCreationToStartSeconds: waits.length ? Math.max(...waits) : null,
     ...timings,
-    terminalJob: terminal?.name ?? null, precedingJob: preceding?.name ?? null,
+    terminalJob: terminal?.name ?? null, terminalJobSeconds: uniqueTerminal ? terminal.seconds : null,
+    precedingJob: preceding?.name ?? null,
     precedingFinishGapSeconds: terminal && preceding ? seconds(preceding.end, terminal.start) : null,
     jobs: jobs.map((job) => ({ name: job.name, runnerClasses: job.runnerClasses,
       conclusion: job.conclusion, seconds: job.seconds, waitSeconds: job.waitSeconds, steps: job.steps })) };
@@ -521,10 +552,14 @@ export function renderCiPerformanceMarkdown(report) {
       `${DECISION_TEXT[row.regression.reason]}.${difference}`, '',
       `Recent activation lag ${displayDist(row.observed.activationLagSeconds)}. First-job wait ${displayDist(row.observed.firstJobWaitSeconds)}. Job creation-to-start ${displayDist(row.observed.jobCreationToStartSeconds)}.`, '',
       `Longest observed job creation-to-start per run ${displayDist(row.observed.longestJobCreationToStartSeconds)}.`, '',
+      `Largest matched job-wait change ${row.regression.matchedJobWaitName
+        ? `${markdown(row.regression.matchedJobWaitName)} (${duration(row.regression.matchedJobWaitDeltaSeconds)})` : 'Unavailable for the alert decision'}.`, '',
       `Recent totals by run include dependency install ${displayDist(row.observed.dependencyInstallSeconds)}, tests ${displayDist(row.observed.testSeconds)}, Docker builds ${displayDist(row.observed.dockerBuildSeconds)}, and artifact transfers ${displayDist(row.observed.artifactTransferSeconds)}.`, '',
       row.cache ? `Cache evidence covers ${row.cache.samples} observations with ${row.cache.hits} hits and ${row.cache.misses} misses.`
         : `Cache outcomes unavailable. Named cache steps ${displayDist(row.observed.cacheStepSeconds)}.`, '',
       `Observed terminal jobs ${markdown(row.terminalWindows.map((entry) => `${entry.job} (${entry.count})`).join(', ') || null)}. Last earlier timed finishes ${markdown(row.terminalWindows.flatMap((entry) => entry.precedingTimedFinishes).join(', ') || null)}.`, '',
+      `Terminal-job execution evidence ${row.regression.terminalJobName && row.regression.terminalJobDeltaSeconds !== null
+        ? `${markdown(row.regression.terminalJobName)} changed by ${duration(row.regression.terminalJobDeltaSeconds)}` : 'Unavailable for the alert decision'}.`, '',
       `Slowest jobs ${markdown(row.jobs.slice(0, 4).map((entry) => `${entry.label} ${duration(entry.median)}`).join(' · ') || null)}.`, '',
       `Slowest observable steps ${markdown(row.slowestSteps.slice(0, 4).map((entry) => `${entry.label} ${duration(entry.median)}`).join(' · ') || null)}.`, '',
       `Weekly completion by UTC Monday ${row.weeklyTrend.slice(0, 5).map((entry) => `${entry.weekOfUtc} (${displayDist(entry.completionSeconds)})`).join(', ') || 'Unavailable'}.`, '',

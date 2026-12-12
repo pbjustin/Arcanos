@@ -63,6 +63,7 @@ test('insufficient, overlapping, and wait-dominated samples cannot raise warning
   assert.equal(classify(mixed, older).reason, 'INCREASE_NOT_REPRODUCED_ACROSS_SAMPLES');
   assert.equal(classify(timingSeries(5, 950, 590)).classification, 'MONITOR');
   assert.equal(classify(timingSeries(5, 950, 940, 200)).classification, 'MONITOR');
+  assert.equal(classify(timingSeries(5, 950, 940, null), timingSeries(8, 600, 590, null)).classification, 'MONITOR');
 });
 
 test('observations retain disjoint recent and baseline series with timing, run IDs and head SHAs', () => {
@@ -111,17 +112,18 @@ test('a repeated late-job wait suppresses warnings when it accounts for the comp
   assert.equal(profile.regression.deltaSeconds, 350);
   assert.equal(profile.regression.jobWaitDeltaSeconds, 0);
   assert.equal(profile.regression.longestJobWaitDeltaSeconds, 350);
-  assert.equal(profile.regression.runnerDeltaSeconds, 0);
-  assert.equal(profile.regression.runnerP, null);
+  assert.equal(profile.regression.terminalJobName, 'Terminal');
+  assert.equal(profile.regression.terminalJobDeltaSeconds, 0);
+  assert.equal(profile.regression.terminalJobP, null);
   assert.equal(profile.regression.classification, 'MONITOR');
 });
 
 test('a parallel wait cannot mask a sustained increase in execution', () => {
-  const runs = Array.from({ length: 13 }, (_, index) => {
+  const runs = Array.from({ length: 14 }, (_, index) => {
     const run = workflowRun(index + 1);
     const origin = Date.parse(run.created_at);
     const at = (seconds) => new Date(origin + seconds * 1000).toISOString();
-    const increase = index < 8 ? 0 : 350;
+    const increase = index < 9 ? 0 : 350;
     const job = (name, created, started, completed) => ({ name, conclusion: 'success', labels: ['ubuntu-latest'],
       created_at: at(created), started_at: at(started), completed_at: at(completed) });
     run.jobs = [job('Setup', 5, 10, 50), job('Parallel checks', 0, 10 + increase, 50 + increase),
@@ -131,10 +133,70 @@ test('a parallel wait cannot mask a sustained increase in execution', () => {
   const [profile] = reportFor(runs).profiles;
   assert.equal(profile.regression.deltaSeconds, 350);
   assert.equal(profile.regression.longestJobWaitDeltaSeconds, 350);
-  assert.equal(profile.regression.runnerDeltaSeconds, 350);
-  assert.equal(profile.regression.runnerP, 1 / 1287);
+  assert.equal(profile.regression.terminalJobName, 'Terminal');
+  assert.equal(profile.regression.terminalJobDeltaSeconds, 350);
+  assert.equal(profile.regression.terminalJobP, 1 / 2002);
   assert.equal(profile.regression.classification, 'CRITICAL');
+
+  const ambiguous = runs.map((run) => ({ ...run, jobs: [run.jobs[0], { ...run.jobs[1], name: 'Terminal' }, run.jobs[2]] }));
+  const [ambiguousProfile] = reportFor(ambiguous).profiles;
+  assert.equal(ambiguousProfile.regression.terminalJobName, null);
+  assert.equal(ambiguousProfile.regression.classification, 'MONITOR');
+
+  const run = runs[0];
+  const tied = { ...run, jobs: [run.jobs[0], { ...run.jobs[1], completed_at: run.jobs[2].completed_at }, run.jobs[2]] };
+  const [tiedProfile] = reportFor([tied, ...runs.slice(1)]).profiles;
+  assert.equal(tiedProfile.baseline.terminalJobSeconds.count, 8);
+  assert.equal(tiedProfile.regression.terminalJobName, null);
+  assert.equal(tiedProfile.regression.classification, 'MONITOR');
 });
+
+test('unrelated parallel execution cannot turn a late terminal wait into an execution alert', () => {
+  const runs = Array.from({ length: 13 }, (_, index) => {
+    const run = workflowRun(index + 1);
+    const origin = Date.parse(run.created_at);
+    const at = (seconds) => new Date(origin + seconds * 1000).toISOString();
+    const job = (name, created, started, completed) => ({ name, conclusion: 'success', labels: ['ubuntu-latest'],
+      created_at: at(created), started_at: at(started), completed_at: at(completed) });
+    const terminalWait = index < 8 ? 0 : 350;
+    const parallelWork = index < 8 ? 0 : 200;
+    run.jobs = [job('Setup', 5, 10, 50), job('Parallel checks', 5, 10, 50 + parallelWork),
+      job('Terminal', 40, 50 + terminalWait, 600 + terminalWait)];
+    return run;
+  });
+  const [profile] = reportFor(runs).profiles;
+  assert.equal(profile.regression.deltaSeconds, 350);
+  assert.equal(profile.regression.longestJobWaitDeltaSeconds, 350);
+  assert.equal(profile.recent.runnerSeconds.median - profile.baseline.runnerSeconds.median, 200);
+  assert.equal(profile.regression.terminalJobName, 'Terminal');
+  assert.equal(profile.regression.terminalJobDeltaSeconds, 0);
+  assert.equal(profile.regression.classification, 'MONITOR');
+});
+
+for (const waitedJob of ['Terminal', 'Earlier check']) {
+  test(`the ${waitedJob} wait is considered when an unrelated wait anchors the workflow maximum`, () => {
+    const runs = Array.from({ length: 13 }, (_, index) => {
+      const run = workflowRun(index + 1);
+      const origin = Date.parse(run.created_at);
+      const at = (seconds) => new Date(origin + seconds * 1000).toISOString();
+      const job = (name, created, started, completed) => ({ name, conclusion: 'success', labels: ['ubuntu-latest'],
+        created_at: at(created), started_at: at(started), completed_at: at(completed) });
+      const wait = index < 8 ? 0 : 350;
+      const earlierWait = waitedJob === 'Earlier check' ? wait : 0;
+      run.jobs = [job('Setup', 5, 10, 50), job('Short checks', 5, 10, 50), job('Parallel checks', 5, 10, 50),
+        job('Background', 10, 520, 550), job('Earlier check', 40, 50 + earlierWait, 100 + earlierWait),
+        job('Terminal', 100 + earlierWait, 110 + wait, 600 + wait)];
+      return run;
+    });
+    const [profile] = reportFor(runs).profiles;
+    assert.equal(profile.regression.deltaSeconds, 350);
+    assert.equal(profile.regression.jobWaitDeltaSeconds, 0);
+    assert.equal(profile.regression.longestJobWaitDeltaSeconds, 0);
+    assert.equal(profile.regression.matchedJobWaitName, waitedJob);
+    assert.equal(profile.regression.matchedJobWaitDeltaSeconds, 350);
+    assert.equal(profile.regression.classification, 'MONITOR');
+  });
+}
 
 test('workflow config, event, ref scope, job layout, runner, caches and reruns remain distinct', () => {
   const historical = Array.from({ length: 13 }, (_, index) => workflowRun(index + 1));
