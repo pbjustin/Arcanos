@@ -225,8 +225,8 @@ These checks do not claim full-root Windows Jest coverage or live-provider proof
 toolchain, or a tested commit or tree that differs from the exact PR source.
 It verifies source identity and tracked cleanliness before and after commands
 and when assembling the final report. Required selections must contain every
-expected suite, consistent counts and only passing cases; the YAML selection
-requires all 125 security and consumer cases with no skips.
+expected suite, consistent counts, and only passing cases. The YAML selection
+requires all 127 security and consumer cases with zero skips.
 The Windows job explicitly checks out the PR head (or the event SHA for pushes),
 so advancing main does not invalidate this receipt. Other CI jobs retain their
 existing synthetic-merge checkout behavior.

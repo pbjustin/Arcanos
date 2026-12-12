@@ -69,8 +69,8 @@ export function validateWindowsJest(name, summary) {
     || summary.numTotalTestSuites !== selected.length || summary.numPassedTestSuites !== selected.length) {
     errors.push('JEST_COUNTS_MISMATCH');
   }
-  // The automation signal and target workflows each add a case to both real YAML parsers.
-  if (name === 'yaml' && assertions.length !== 125) errors.push('YAML_REQUIRED_CASES_MISSING');
+  // The CI maintenance workflow adds a case to both real YAML parser selections.
+  if (name === 'yaml' && assertions.length !== 127) errors.push('YAML_REQUIRED_CASES_MISSING');
   return errors;
 }
 
