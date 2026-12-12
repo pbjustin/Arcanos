@@ -15,8 +15,8 @@ export const DEFAULT_CI_MAINTENANCE_POLICY = Object.freeze({
 const MEASUREMENT_LIMITS = [
   'Completion uses workflow creation through the latest timed job completion. GitHub does not expose an authoritative workflow completion timestamp in this dataset.',
   'Run activation and first-job waits include GitHub orchestration. Job creation-to-start includes dependencies and eligibility waits. These intervals cannot isolate runner congestion.',
-  'A sustained increase in either typical or longest observed job waits can withhold warning-level classification when it explains a substantial share of the completion-time increase.',
-  'Runner consumption sums observed job wall durations. It includes parallel jobs and is not a GitHub billing measurement.',
+  'A large increase in typical or longest job waits holds an alert at MONITOR unless summed job wall time also grew proportionally and consistently.',
+  'Runner consumption sums observed job wall durations, including parallel work. GitHub billing and dependency attribution require separate evidence.',
   'The terminal-job and preceding-finish observations show timing order. REST job metadata does not expose the dependency graph, so it cannot establish the full critical path.',
   'Cache hit and miss counts require explicit evidence. Restore and installation step names and durations can identify work to investigate but cannot establish cache outcomes.',
   'Step category totals use recognizable labels. They omit categories absent from those labels and can sum concurrent work.',
@@ -142,11 +142,20 @@ function classify(baseline, recent, policy) {
     ? oneSidedRankProbability(baselineActive, recentActive) : null;
   const activeDelta = activeP === null ? null
     : distribution(recentActive).median - distribution(baselineActive).median;
+  const waitsGrewWithCompletion = Math.max(jobWaitDelta ?? 0, longestJobWaitDelta ?? 0) >= deltaSeconds / 2;
+  const baselineRunner = durations(baseline, 'runnerSeconds');
+  const recentRunner = durations(recent, 'runnerSeconds');
+  const runnerDelta = enough(baselineRunner, recentRunner)
+    ? distribution(recentRunner).median - distribution(baselineRunner).median : null;
+  const runnerP = waitsGrewWithCompletion && runnerDelta !== null && runnerDelta >= deltaSeconds / 2
+    ? oneSidedRankProbability(baselineRunner, recentRunner) : null;
+  const waitsLackExecutionCorroboration = waitsGrewWithCompletion
+    && (runnerP === null || runnerP > policy.significanceLevel);
   const details = { ...evidence, activeP, activeDeltaSeconds: activeDelta,
-    jobWaitDeltaSeconds: jobWaitDelta, longestJobWaitDeltaSeconds: longestJobWaitDelta };
+    jobWaitDeltaSeconds: jobWaitDelta, longestJobWaitDeltaSeconds: longestJobWaitDelta,
+    runnerDeltaSeconds: runnerDelta, runnerP };
   if (activeP === null || activeP > policy.significanceLevel
-    || activeDelta < deltaSeconds / 2
-    || Math.max(jobWaitDelta ?? 0, longestJobWaitDelta ?? 0) >= deltaSeconds / 2) {
+    || activeDelta < deltaSeconds / 2 || waitsLackExecutionCorroboration) {
     return { classification: 'MONITOR', reason: 'EXECUTION_INCREASE_UNCORROBORATED_OR_WAIT_DOMINATED', ...details };
   }
 

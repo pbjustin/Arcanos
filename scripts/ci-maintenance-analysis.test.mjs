@@ -111,7 +111,29 @@ test('a repeated late-job wait suppresses warnings when it accounts for the comp
   assert.equal(profile.regression.deltaSeconds, 350);
   assert.equal(profile.regression.jobWaitDeltaSeconds, 0);
   assert.equal(profile.regression.longestJobWaitDeltaSeconds, 350);
+  assert.equal(profile.regression.runnerDeltaSeconds, 0);
+  assert.equal(profile.regression.runnerP, null);
   assert.equal(profile.regression.classification, 'MONITOR');
+});
+
+test('a parallel wait cannot mask a sustained increase in execution', () => {
+  const runs = Array.from({ length: 13 }, (_, index) => {
+    const run = workflowRun(index + 1);
+    const origin = Date.parse(run.created_at);
+    const at = (seconds) => new Date(origin + seconds * 1000).toISOString();
+    const increase = index < 8 ? 0 : 350;
+    const job = (name, created, started, completed) => ({ name, conclusion: 'success', labels: ['ubuntu-latest'],
+      created_at: at(created), started_at: at(started), completed_at: at(completed) });
+    run.jobs = [job('Setup', 5, 10, 50), job('Parallel checks', 0, 10 + increase, 50 + increase),
+      job('Terminal', 40, 50, 600 + increase)];
+    return run;
+  });
+  const [profile] = reportFor(runs).profiles;
+  assert.equal(profile.regression.deltaSeconds, 350);
+  assert.equal(profile.regression.longestJobWaitDeltaSeconds, 350);
+  assert.equal(profile.regression.runnerDeltaSeconds, 350);
+  assert.equal(profile.regression.runnerP, 1 / 1287);
+  assert.equal(profile.regression.classification, 'CRITICAL');
 });
 
 test('workflow config, event, ref scope, job layout, runner, caches and reruns remain distinct', () => {
