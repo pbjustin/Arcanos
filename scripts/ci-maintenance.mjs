@@ -35,7 +35,7 @@ function createGithubReader(repository, token, fetchImpl) {
       });
       status = response.status;
       if (response.ok) return await response.json();
-      limited = response.status === 429 || (response.status === 403 &&
+      limited ||= response.status === 429 || (response.status === 403 &&
         (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')));
       await response.body?.cancel();
     } catch {

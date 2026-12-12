@@ -115,6 +115,35 @@ test('publishes a sanitized report when GitHub denies access or rate limits coll
   }
 });
 
+test('a concurrent non-rate-limit error cannot resume requests after a rate limit', async () => {
+  const secondRequestStarted = Promise.withResolvers();
+  const rateLimitObserved = Promise.withResolvers();
+  const secondSha = 'c'.repeat(40);
+  let jobRequests = 0;
+  const fetchImpl = async request => {
+    const url = new URL(request);
+    if (url.pathname.endsWith('/actions/runs')) {
+      return Response.json({ total_count: 2, workflow_runs: [run(9), run(8, { head_sha: secondSha })] });
+    }
+    if (url.searchParams.get('ref') === sha) {
+      await secondRequestStarted.promise;
+      return new Response(new ReadableStream({ cancel: rateLimitObserved.resolve }), { status: 429 });
+    }
+    if (url.searchParams.get('ref') === secondSha) {
+      secondRequestStarted.resolve();
+      await rateLimitObserved.promise;
+      return new Response('transient error', { status: 503 });
+    }
+    jobRequests += 1;
+    return Response.json({ total_count: 1, jobs: [job()] });
+  };
+  const input = await collectCiMetadata({ ...collectionInput, fetchImpl });
+  assert.equal(input.collection.rateLimited, true);
+  assert.equal(jobRequests, 0);
+  assert.equal(input.collection.runsEnriched, 0);
+  assert.deepEqual(input.collection.errors.map(error => error.status).sort(), [429, 503]);
+});
+
 test('maintains the trusted schedule, read-only token, immutable actions and bounded artifacts', () => {
   const workflow = yaml.load(readFileSync(new URL('../.github/workflows/ci-maintenance.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(workflow.on).sort(), ['schedule', 'workflow_dispatch']);
