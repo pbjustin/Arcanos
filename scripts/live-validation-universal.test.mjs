@@ -606,6 +606,10 @@ test('GitHub Actions offline validation requires the explicit hosted sandbox', a
   const { report } = await f.run(sandbox);
   assert.equal(report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
   assert.equal(manifestReads, 0);
-  assert.ok(seen.includes('evaluator'));
-  assert.ok(seen.includes('candidate'));
+  assert.deepEqual(seen, ['evaluator', 'candidate', 'candidate']);
+  assert.deepEqual(report.offline.map(({ id, status }) => ({ id, status })), [
+    { id: 'backend-evaluation', status: 'PASS' },
+    { id: 'live-runtime-regressions', status: 'PASS' },
+    { id: 'gaming-regressions', status: 'PASS' },
+  ]);
 });
