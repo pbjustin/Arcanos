@@ -94,6 +94,26 @@ test('observations retain disjoint recent and baseline series with timing, run I
   assert.match(renderCiPerformanceMarkdown(report), /Cache outcomes unavailable/);
 });
 
+test('a repeated late-job wait suppresses warnings when it accounts for the completion increase', () => {
+  const runs = Array.from({ length: 13 }, (_, index) => {
+    const run = workflowRun(index + 1);
+    const origin = Date.parse(run.created_at);
+    const at = (seconds) => new Date(origin + seconds * 1000).toISOString();
+    const wait = index < 8 ? 0 : 350;
+    const job = (name, created, started, completed) => ({ name, conclusion: 'success', labels: ['ubuntu-latest'],
+      created_at: at(created), started_at: at(started), completed_at: at(completed) });
+    run.jobs = [job('Setup', 5, 10, 50), job('Parallel checks', 5, 10, 50), job('Terminal', 40, 50 + wait, 600 + wait)];
+    return run;
+  });
+  const [profile] = reportFor(runs).profiles;
+  assert.equal(profile.baseline.runnerSeconds.median, 630);
+  assert.equal(profile.recent.runnerSeconds.median, 630);
+  assert.equal(profile.regression.deltaSeconds, 350);
+  assert.equal(profile.regression.jobWaitDeltaSeconds, 0);
+  assert.equal(profile.regression.longestJobWaitDeltaSeconds, 350);
+  assert.equal(profile.regression.classification, 'MONITOR');
+});
+
 test('workflow config, event, ref scope, job layout, runner, caches and reruns remain distinct', () => {
   const historical = Array.from({ length: 13 }, (_, index) => workflowRun(index + 1));
   const report = reportFor([

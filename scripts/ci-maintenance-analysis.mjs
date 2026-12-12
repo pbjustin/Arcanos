@@ -15,6 +15,7 @@ export const DEFAULT_CI_MAINTENANCE_POLICY = Object.freeze({
 const MEASUREMENT_LIMITS = [
   'Completion uses workflow creation through the latest timed job completion. GitHub does not expose an authoritative workflow completion timestamp in this dataset.',
   'Run activation and first-job waits include GitHub orchestration. Job creation-to-start includes dependencies and eligibility waits. These intervals cannot isolate runner congestion.',
+  'A sustained increase in either typical or longest observed job waits can withhold warning-level classification when it explains a substantial share of the completion-time increase.',
   'Runner consumption sums observed job wall durations. It includes parallel jobs and is not a GitHub billing measurement.',
   'The terminal-job and preceding-finish observations show timing order. REST job metadata does not expose the dependency graph, so it cannot establish the full critical path.',
   'Cache hit and miss counts require explicit evidence. Restore and installation step names and durations can identify work to investigate but cannot establish cache outcomes.',
@@ -30,11 +31,14 @@ const CONCLUSIONS = new Set([
   'neutral', 'stale', 'startup_failure'
 ]);
 const FAILURE_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure']);
-const TIMING_KEYS = [
-  'completionSeconds', 'activationLagSeconds', 'firstJobWaitSeconds',
-  'activeWindowSeconds', 'runnerSeconds', 'jobCreationToStartSeconds',
+const STEP_TIMING_KEYS = [
   'dependencyInstallSeconds', 'testSeconds', 'dockerBuildSeconds', 'artifactTransferSeconds',
   'cacheStepSeconds', 'pythonSetupSeconds', 'compileSeconds', 'securitySeconds', 'runnerSetupSeconds'
+];
+const TIMING_KEYS = [
+  'completionSeconds', 'activationLagSeconds', 'firstJobWaitSeconds',
+  'activeWindowSeconds', 'runnerSeconds', 'jobCreationToStartSeconds', 'longestJobCreationToStartSeconds',
+  ...STEP_TIMING_KEYS
 ];
 
 function selectPolicy(overrides) {
@@ -126,18 +130,23 @@ function classify(baseline, recent, policy) {
 
   const baselineActive = durations(baseline, 'activeWindowSeconds');
   const recentActive = durations(recent, 'activeWindowSeconds');
-  const baselineWaits = durations(baseline, 'jobCreationToStartSeconds');
-  const recentWaits = durations(recent, 'jobCreationToStartSeconds');
-  const jobWaitDelta = enough(baselineWaits, recentWaits)
-    ? distribution(recentWaits).median - distribution(baselineWaits).median : null;
+  const waitChange = (key) => {
+    const baselineWaits = durations(baseline, key);
+    const recentWaits = durations(recent, key);
+    return enough(baselineWaits, recentWaits)
+      ? distribution(recentWaits).median - distribution(baselineWaits).median : null;
+  };
+  const jobWaitDelta = waitChange('jobCreationToStartSeconds');
+  const longestJobWaitDelta = waitChange('longestJobCreationToStartSeconds');
   const activeP = enough(baselineActive, recentActive)
     ? oneSidedRankProbability(baselineActive, recentActive) : null;
   const activeDelta = activeP === null ? null
     : distribution(recentActive).median - distribution(baselineActive).median;
   const details = { ...evidence, activeP, activeDeltaSeconds: activeDelta,
-    jobWaitDeltaSeconds: jobWaitDelta };
+    jobWaitDeltaSeconds: jobWaitDelta, longestJobWaitDeltaSeconds: longestJobWaitDelta };
   if (activeP === null || activeP > policy.significanceLevel
-    || activeDelta < deltaSeconds / 2 || (jobWaitDelta !== null && jobWaitDelta >= deltaSeconds / 2)) {
+    || activeDelta < deltaSeconds / 2
+    || Math.max(jobWaitDelta ?? 0, longestJobWaitDelta ?? 0) >= deltaSeconds / 2) {
     return { classification: 'MONITOR', reason: 'EXECUTION_INCREASE_UNCORROBORATED_OR_WAIT_DOMINATED', ...details };
   }
 
@@ -244,7 +253,8 @@ function observedRun(run) {
   const complete = run.status === 'completed' && jobs.length > 0 && terminal
     && jobs.every((job) => job.conclusion !== 'unknown' && (job.seconds !== null || job.conclusion === 'skipped'));
   const steps = timedJobs.flatMap((job) => job.steps);
-  const timings = Object.fromEntries(TIMING_KEYS.slice(6).map((key) => [key,
+  const waits = timedJobs.map((job) => job.waitSeconds).filter(Number.isFinite);
+  const timings = Object.fromEntries(STEP_TIMING_KEYS.map((key) => [key,
     optionalSum(steps.filter((step) => step.kind === key).map((step) => step.seconds))]));
 
   return { runId: run.id, headSha: validSha(run.head_sha), workflow, workflowConfigSha, event, refScope, attempt,
@@ -255,7 +265,8 @@ function observedRun(run) {
     firstJobWaitSeconds: attempt === 1 ? seconds(started, firstJobStart) : null,
     activeWindowSeconds: complete ? seconds(firstJobStart, terminal.end) : null,
     runnerSeconds: optionalSum(timedJobs.map((job) => job.seconds)),
-    jobCreationToStartSeconds: distribution(timedJobs.map((job) => job.waitSeconds)).median,
+    jobCreationToStartSeconds: distribution(waits).median,
+    longestJobCreationToStartSeconds: waits.length ? Math.max(...waits) : null,
     ...timings,
     terminalJob: terminal?.name ?? null, precedingJob: preceding?.name ?? null,
     precedingFinishGapSeconds: terminal && preceding ? seconds(preceding.end, terminal.start) : null,
@@ -500,6 +511,7 @@ export function renderCiPerformanceMarkdown(report) {
       `Definition ${markdown(row.workflowConfigSha)}. Runner labels ${markdown(row.runnerClasses.join(', ') || null)}.`, '',
       `${DECISION_TEXT[row.regression.reason]}.${difference}`, '',
       `Recent activation lag ${displayDist(row.observed.activationLagSeconds)}. First-job wait ${displayDist(row.observed.firstJobWaitSeconds)}. Job creation-to-start ${displayDist(row.observed.jobCreationToStartSeconds)}.`, '',
+      `Longest observed job creation-to-start per run ${displayDist(row.observed.longestJobCreationToStartSeconds)}.`, '',
       `Recent totals by run include dependency install ${displayDist(row.observed.dependencyInstallSeconds)}, tests ${displayDist(row.observed.testSeconds)}, Docker builds ${displayDist(row.observed.dockerBuildSeconds)}, and artifact transfers ${displayDist(row.observed.artifactTransferSeconds)}.`, '',
       row.cache ? `Cache evidence covers ${row.cache.samples} observations with ${row.cache.hits} hits and ${row.cache.misses} misses.`
         : `Cache outcomes unavailable. Named cache steps ${displayDist(row.observed.cacheStepSeconds)}.`, '',
