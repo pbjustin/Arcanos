@@ -143,10 +143,10 @@ verification. Advisory AI reports do not authorize merge or deployment.
 
 ## CI execution order and performance monitoring
 
-The pipeline starts lint and type checking, the unit and integration matrix,
-Security Audit, the Linux sandbox, and PostgreSQL fencing independently. Each
-test matrix job checks out and builds its own source. The pinned Windows suite,
-Convergence Gate, Build, and Redis admission start after lint and type checking.
+The pipeline starts lint and type checking, Security Audit, the Linux sandbox,
+and PostgreSQL fencing independently. The unit and integration matrix, pinned
+Windows suite, Convergence Gate, Build, and Redis admission start after lint and
+type checking. Each test matrix job checks out and builds its own source.
 Railway Compatibility follows Build. Deployment Readiness waits for Build, both
 test jobs, and Railway Compatibility. `All Checks Complete` evaluates every
 required pipeline job and retains the existing exact-SHA verification receipts

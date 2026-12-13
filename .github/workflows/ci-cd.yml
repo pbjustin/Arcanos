@@ -113,7 +113,7 @@ jobs:
   test:
     name: Test Suite
     runs-on: ubuntu-latest
-    # Both matrix jobs build in their own checkout. The aggregate still requires lint and both test results.
+    needs: [lint-and-typecheck]
     
     strategy:
       matrix:
