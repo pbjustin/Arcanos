@@ -792,6 +792,16 @@ describe('gaming guide output hardening', () => {
     expect(mockBuildStoredGamingKnowledgeContext).not.toHaveBeenCalled();
   });
 
+  it('retains nonnumeric brackets while removing only invalid numeric citations', () => {
+    const text = '- [ ] Open the map.  \r\n- [ ] Press [,] to switch tabs.';
+    expect(normalizeGamingInlineSourceReferences(text, 0)).toEqual({
+      response: text, applied: false, maxInlineSourceRef: 0
+    });
+    expect(normalizeGamingInlineSourceReferences('Press [,] [0] then [ ] [1, 9].', 1)).toEqual({
+      response: 'Press [,] then [ ] [1].', applied: true, maxInlineSourceRef: 9
+    });
+  });
+
   it.each([
     ['Use [99] [98] for the route.', 'Use for the route.'],
     ['Use [Sources 99] for prep (source 98), then go.', 'Use for prep, then go.'],

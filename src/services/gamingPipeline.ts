@@ -439,7 +439,8 @@ export function normalizeGamingInlineSourceReferences(response: string, sourceCo
   let normalized = replaceReferences(response, /\[(?:sources?)\s+([\d,\s]+)\]/gi, (fullMatch, rawNumbers: string) =>
       normalizeMatch(fullMatch, rawNumbers, "bracket")
     );
-  normalized = replaceReferences(normalized, /\[([\d,\s]+)\]/g, (fullMatch, rawNumbers: string) => {
+  // Bare brackets need a digit to be a citation. Preserve checkboxes [ ] and key labels like [,].
+  normalized = replaceReferences(normalized, /\[([,\s]*\d[\d,\s]*)\]/g, (fullMatch, rawNumbers: string) => {
       const numbers = parseCitationNumbers(rawNumbers);
       for (const number of numbers) {
         maxInlineSourceRef = Math.max(maxInlineSourceRef, number);
