@@ -18,6 +18,8 @@ type RequestId = string | number;
 export interface GamingMcpPreviewResponse {
   statusCode: number;
   payload?: Record<string, unknown>;
+  /** Only the fixed tools/list result needs the larger catalog budget. */
+  catalog?: true;
   /** Success-only component evidence; never part of the tool output. */
   gamingVerified?: true;
   migrationVerified?: true;
@@ -42,8 +44,7 @@ function requireProof(value: unknown): asserts value { if (!value) throw new Err
 export function assertGamingMcpPreviewFixture(): void {
   requireProof(JSON.stringify(gamingMcpTools.map(tool => tool.name)) === JSON.stringify(expectedNames));
   requireProof(gamingMcpTools.filter(tool => isGamingMcpWrite(tool.name)).length === 3);
-  // Exact reviewed catalog size; the unchanged HTTP/verifier cap remains 65,536 bytes.
-  requireProof(Buffer.byteLength(JSON.stringify(gamingMcpTools), 'utf8') === 65_351);
+  requireProof(Buffer.byteLength(JSON.stringify(gamingMcpTools), 'utf8') === 91_256);
   for (const tool of gamingMcpTools) {
     const write = isGamingMcpWrite(tool.name);
     requireProof(tool.inputSchema.type === 'object' && tool.outputSchema.type === 'object');
@@ -103,7 +104,7 @@ export function handleGamingMcpPreviewRequest(body: unknown): GamingMcpPreviewRe
       serverInfo: { name: 'arcanos-gaming-sealed-preview', version: '1.0.0' }, instructions: contract.instructions });
   }
   if (body.method === 'ping') return empty(params) ? rpcResult(id, {}) : rpcError(id, -32602, 'Invalid sealed Gaming preview parameters.');
-  if (body.method === 'tools/list') return empty(params) ? rpcResult(id, { tools: gamingMcpTools })
+  if (body.method === 'tools/list') return empty(params) ? { ...rpcResult(id, { tools: gamingMcpTools }), catalog: true }
     : rpcError(id, -32602, 'Invalid sealed Gaming preview parameters.');
   if (body.method !== 'tools/call') return rpcError(id, -32601, 'Sealed Gaming preview method unavailable.');
   if (!isRecord(params) || !only(params, ['name', 'arguments', '_meta']) || !validMeta(params) || typeof params.name !== 'string')

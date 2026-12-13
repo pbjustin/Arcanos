@@ -298,7 +298,7 @@ try {
     };
     const jobs = await load('core/db/repositories/jobRepository.js');
     const catalog = await rpc(undefined, undefined, undefined, 'tools/list');
-    check('actual MCP catalog ceiling', () => assert.ok(Buffer.byteLength(JSON.stringify(catalog.body)) <= 65536));
+    check('actual MCP catalog ceiling', () => assert.ok(Buffer.byteLength(JSON.stringify(catalog.body)) <= 92_160));
     const { executeQueuedGptRequest } = await load('workers/jobRunner.js');
     async function work(id, cancellationSignal) {
       const claimed = await jobs.claimNextPendingJob({ workerId: 'synthetic-gaming-http', leaseMs: 30000, priorityQueueEnabled: false });

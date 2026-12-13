@@ -49,9 +49,20 @@ describe('bounded Booker deployed verifier', () => {
     const receipt = await runBookerMcpPreviewE2e({ args: [...args, '--execute', '--allow-network'], localGitState,
       fetchImpl: fixtureFetch(), waitImpl });
     expect(receipt.summary.status).toBe('PASS'); expect(receipt.checks.length).toBeGreaterThan(50);
+    expect(receipt.limits).toMatchObject({ maxResponseBytes: 65_536, maxGamingCatalogResponseBytes: 92_160 });
     expect(waitImpl).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(receipt)).not.toContain('Bearer ');
     expect(receipt.effectEvidence).toMatchObject({ totalJobs: 3, terminalJobs: 3, pendingJobs: 0, canonWrites: 0, providerRequests: 0 });
+  }, 30_000);
+  it('reserves the larger Gaming regression response for the exact pinned catalog', async () => {
+    const realNow = Date.now.bind(Date); let offset = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    const fetchImpl = fixtureFetch((path, body) => {
+      if (path === '/chatgpt/gaming/mcp') body.result.tools[0].description += ' drift';
+    });
+    await expect(runBookerMcpPreviewE2e({ args: [...args, '--execute', '--allow-network'], localGitState,
+      fetchImpl, waitImpl: async (ms: number) => { offset += ms; } }))
+      .rejects.toThrow('BOOKER_PREVIEW_GAMING_CATALOG:gaming-regression');
   }, 30_000);
   it.each(['metadata', 'catalog', 'schema', 'read-permission'])('rejects drift in %s before accepting later fixtures', async kind => {
     const fetchImpl = fixtureFetch((path, body) => {

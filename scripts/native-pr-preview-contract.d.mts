@@ -17,6 +17,7 @@ export interface NativePrPreviewE2eContract {
     proofVersion: 'chatgpt-gaming-mcp-core/v1';
     compositionProofHeader: 'x-arcanos-preview-gaming-composition-version';
     compositionProofVersion: 'gaming-instruction-sections/v1';
+    maxCatalogResponseBytes: 92160;
     catalogSha256: string;
     protocolVersion: '2025-03-26';
     instructions: string;

@@ -47,16 +47,24 @@ describe('Gaming supplemental exact-head verifier fails closed', () => {
     expect(result.summary).toMatchObject({ status: 'PASS', requestsMade: plan.length });
     expect(result.checks.find((check: { caseId: string }) => check.caseId === 'catalog')).toMatchObject({ httpStatus: 200 });
     expect(result.limits.maxResponseBytes).toBe(65_536);
+    expect(result.limits.maxCatalogResponseBytes).toBe(65_536);
   });
   it('keeps exact catalog validation when the attested historical image contract is selected', async () => {
     const frozenImageContract = { candidateSha: '848d6be5fc7d73936bb7921bd496d3051e30752d', treeSha: 'd78ffd0a423e9755008784b6c244cafc131d1acf',
       sourceArchiveSha256: '5bc4713eb4842f5927354bebc9ae82f43f9c32516dd7f32b61a8c446db684123',
       catalogSha256: 'd43aa08b59e003f447bbb2e24e9bc116f67c0e66778cd3d9de1e6f1785de4953' };
     const frozenArgs = args.map(value => value === options.commitSha ? frozenImageContract.candidateSha : value);
+    const tools = JSON.parse(readFileSync(new URL('./fixtures/gaming-historical-catalog-848d6be5.json', import.meta.url), 'utf8'));
+    tools[0].description += ' changed';
+    await expect(runGamingMcpPreviewE2e({ args: frozenArgs, frozenImageContract,
+      localGitState: { ...localGitState, head: frozenImageContract.candidateSha },
+      fetchImpl: fakeFetch('catalog', body => { (body.result as { tools: unknown[] }).tools = tools; },
+        { ...options, commitSha: frozenImageContract.candidateSha }) }))
+      .rejects.toMatchObject({ code: 'GAMING_PREVIEW_EXACT_CATALOG', caseId: 'catalog' });
     await expect(runGamingMcpPreviewE2e({ args: frozenArgs, frozenImageContract,
       localGitState: { ...localGitState, head: frozenImageContract.candidateSha },
       fetchImpl: fakeFetch('unchanged', () => {}, { ...options, commitSha: frozenImageContract.candidateSha }) }))
-      .rejects.toMatchObject({ code: 'GAMING_PREVIEW_EXACT_CATALOG', caseId: 'catalog' });
+      .rejects.toMatchObject({ code: 'GAMING_PREVIEW_RESPONSE_BOUND', caseId: 'catalog' });
     let requests = 0;
     await expect(runGamingMcpPreviewE2e({ args, localGitState, frozenImageContract,
       fetchImpl: async () => { requests++; throw new Error('Must reject before transport'); } }))
@@ -67,7 +75,20 @@ describe('Gaming supplemental exact-head verifier fails closed', () => {
     const result = await runGamingMcpPreviewE2e({ args, localGitState, fetchImpl: fakeFetch('unchanged', () => {}) });
     expect(result.summary).toMatchObject({ status: 'PASS', requestsMade: plan.length });
     expect(result.limits.maxResponseBytes).toBe(65_536);
+    expect(result.limits.maxCatalogResponseBytes).toBe(92_160);
+    expect(result.limits.maxAggregateResponseBytes).toBe(131_072);
     expect(result.checks.find((check: { caseId: string }) => check.caseId === 'catalog')).toMatchObject({ httpStatus: 200 });
+  });
+  it.each([['catalog', 92_161], ['query', 65_537]] as const)('rejects one byte beyond the %s bound', async (id, length) => {
+    await expect(runGamingMcpPreviewE2e({ args: [...args, '--max-response-bytes', '131072'], localGitState,
+      fetchImpl: fakeFetch(id, body => {
+        body.padding = '';
+        body.padding = 'x'.repeat(length - Buffer.byteLength(JSON.stringify(body)));
+      }) })).rejects.toMatchObject({ code: 'GAMING_PREVIEW_RESPONSE_BOUND', caseId: id });
+  });
+  it('honors tighter caller bounds for the catalog', async () => {
+    await expect(runGamingMcpPreviewE2e({ args: [...args, '--max-response-bytes', '65536'], localGitState,
+      fetchImpl: fakeFetch('unchanged', () => {}) })).rejects.toMatchObject({ code: 'GAMING_PREVIEW_RESPONSE_BOUND', caseId: 'catalog' });
   });
   it.each(['description', 'outcome', 'scope'] as const)('rejects an unreviewed %s change to the released catalog', async field => {
     const mutate: Mutation = body => {

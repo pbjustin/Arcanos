@@ -26,7 +26,8 @@ export const NATIVE_PR_PREVIEW_E2E_CONTRACT = Object.freeze({
     proofVersion: 'chatgpt-gaming-mcp-core/v1',
     compositionProofHeader: 'x-arcanos-preview-gaming-composition-version',
     compositionProofVersion: 'gaming-instruction-sections/v1',
-    catalogSha256: '129769ff21b57cb42d31a2c00666da0f0d5a8021a05a2fe55e0328e2782d7694', // gitleaks:allow -- public synthetic catalog digest
+    maxCatalogResponseBytes: 92_160,
+    catalogSha256: '1cb042fc04992f712f4c0484b732ed1509c3d6e2d4d712bedbdd56df35f3e7d9', // gitleaks:allow -- public synthetic catalog digest
     protocolVersion: '2025-03-26',
     instructions: 'Synthetic Gaming preview only. Fixed query/hybrid fixtures; all writes denied. No OAuth, live providers, source acquisition or storage.',
     game: 'Synthetic Canal Adventure',

@@ -26,14 +26,17 @@ Its bundle stays in a dedicated subdirectory; the daemon's flat tool discovery
 continues to load only the existing input/output schema pairs.
 See [Gaming resource behavior](API.md#private-chatgpt-gaming-resource).
 
-The sealed Gaming MCP preview pins the exact eight-tool catalog at 65,347 JSON
+The sealed Gaming MCP preview pins the exact eight-tool catalog at 91,256 JSON
 bytes and its SHA-256, including v2 revision, recovery and
 semantic-assistance fields. Tool names, query/write OAuth scopes and consent
 checks retain their existing authority.
-The complete catalog and JSON-RPC envelope fit the unchanged 65,536-byte served
-and verifier response caps. Catalog description, schema or scope drift still
-fails verification; the preview does not truncate schemas or prove production
-activation, installed-client behavior or an OAuth grant.
+The only preview response with a 90 KiB ceiling is the current Gaming
+`tools/list` catalog, including its JSON-RPC envelope. The four self-contained
+output schemas repeat the expanded Unicode answer rule. Other Gaming MCP
+responses and the historical frozen catalog retain their 64 KiB ceiling.
+The verifier honors smaller explicit limits and the 128 KiB MCP aggregate.
+Catalog description, schema or scope drift fails verification. This local
+budget says nothing about hosted import limits or an OAuth grant.
 The compiled protocol package supplies discovery and server validation from the
 same schema. Published input patterns support whole-string matching without
 changing accepted values. Shared conditionals enforce paired workflow revisions
@@ -64,13 +67,28 @@ actor ownership, revision, expiry, immutable scope and idempotency remain checke
 The optional v2 `semanticAssistance` object is closed and versioned separately as
 `gaming-semantic-v1`. Interpretation text has a 400-code-point limit, requires
 a non-space character, and excludes Unicode control, format, line-separator
-and paragraph-separator characters. Its advertised pattern uses character
-classes supported by both Unicode ECMAScript and Rust regex engines. The object
+and paragraph-separator characters. For MCP inputs, the protocol package
+expands the Unicode properties in both the interpretation and source URL
+patterns into equivalent character ranges for Unicode ECMAScript (the `u`
+flag), Rust and Python. The object
 also carries an optional evidence requirement and one optional HTTP(S) source URL up to 2,048
 characters when the player supplied the link in conversation. The backend
 independently validates the required source. Omission of the assistance object
 preserves the grounded default.
-It cannot weaken grounding or authorize acquisition and storage. V2 model
+
+The canonical protocol and OpenAPI definitions retain their Unicode properties.
+The MCP projection also expands the answer rule into Unicode 17 ranges. A response
+must contain a letter, number or symbol. Punctuation or combining marks alone
+fail. Explicit whitespace ranges preserve ECMAScript handling of BOM and NEL
+in nonblank strings. A separate exclusion prevents Python's end anchor from
+admitting a trailing LF in identifiers, versions or semantic fields.
+The [contract tests](../tests/chatgpt-gaming-contract.test.ts) compare projected
+classes against the pinned Node Unicode tables across every code point.
+Recheck these tables, catalog length, digest and sealed preview pins together
+when changing the Node baseline. Hosted acceptance requires a successful
+refresh of the existing private app and inspection of its imported tools.
+
+Semantic assistance cannot weaken grounding or authorize acquisition and storage. V2 model
 answers carry an explicit `answer.grounding: model_knowledge` marker and no
 sources. The original question and unaltered hint object remain bound to
 clarification and idempotency where the workflow applies.
