@@ -26,7 +26,7 @@ Its bundle stays in a dedicated subdirectory; the daemon's flat tool discovery
 continues to load only the existing input/output schema pairs.
 See [Gaming resource behavior](API.md#private-chatgpt-gaming-resource).
 
-The sealed Gaming MCP preview pins the exact eight-tool catalog at 91,256 JSON
+The sealed Gaming MCP preview pins the exact eight-tool catalog at 91,336 JSON
 bytes and its SHA-256, including v2 revision, recovery and
 semantic-assistance fields. Tool names, query/write OAuth scopes and consent
 checks retain their existing authority.
@@ -69,8 +69,9 @@ The optional v2 `semanticAssistance` object is closed and versioned separately a
 a non-space character, and excludes Unicode control, format, line-separator
 and paragraph-separator characters. For MCP inputs, the protocol package
 expands the Unicode properties in both the interpretation and source URL
-patterns into equivalent character ranges for Unicode ECMAScript (the `u`
-flag), Rust and Python. The object
+patterns into equivalent character ranges for Unicode ECMAScript, Rust and
+Python. Use the ECMAScript `u` or `v` flag to interpret supplementary characters
+as code points. The object
 also carries an optional evidence requirement and one optional HTTP(S) source URL up to 2,048
 characters when the player supplied the link in conversation. The backend
 independently validates the required source. Omission of the assistance object

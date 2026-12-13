@@ -963,12 +963,12 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['scripts/skill-composition-core.d.mts', '08ca7185c7242734ab7015259990da9dd7eeec38432139a9eaecf03257c8810f'], // gitleaks:allow -- public source semantic SHA-256
   ['scripts/skill-composition-core.mjs', '669365ee5906d523ab1f841d4d25a5086ee8669f152eadfe01e466d939147982'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/chatgpt/gamingCompositionPreviewFixture.ts', '5c66dd4fb92143ea053c59663c845252324fd69e1c4709c47484eeb6e7bf7a45'], // gitleaks:allow -- public source semantic SHA-256
-  ['src/shared/chatgpt/gamingMcpPreviewFixture.ts', '4c53c446eee11266516ce9c64cb6ecd3a23515a7b0459394c2a8e1f6f42e11ea'], // gitleaks:allow -- public source semantic SHA-256
+  ['src/shared/chatgpt/gamingMcpPreviewFixture.ts', 'f38a8492b38d77e75f9da167fe13094aa1fcba7fb52abd55bef910ae16392662'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gpt/arcanosBehavioralProfile.ts', '2ac9faec4f59794867bbbc700a618812e1b9f81752a3f016044d4704ee770c4f'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gpt/generativeModelPolicyCore.ts', 'a6cd96aec28ee5d78a7f1c66753496bf642f004ff1a4aea720fecf7a6f2abf64'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gpt/generativeModelPolicyPreviewFixture.ts', '1e80a7ab20b20ec1dd0bb77bea3e7752aecb43f15212964dbe2f1e1af9b23d20'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/chatgpt/gamingMcpContract.ts', '1519c1256ccf1579c95ab0491d29cef8e48a609bce99b12e026ced7bd08bc615'], // gitleaks:allow -- public source semantic SHA-256
-  ['packages/protocol/src/chatgptGaming.ts', '8f8a6d70988caa31af6a586751f5a13a31b03d3ad815ca5b3cf044b6026d08b3'], // gitleaks:allow -- public source semantic SHA-256
+  ['packages/protocol/src/chatgptGaming.ts', '6540cd8915df0ad902a121a4b89e827a0695bb4d36950cfb5e4e90f4df951ec1'], // gitleaks:allow -- public source semantic SHA-256
   ['scripts/tutor-package-core.mjs', '1aa853e7dcc157d863dfe6f506e6c8779cd4a1defbea70b453d7d2954cfce2d8'], // gitleaks:allow -- public source semantic SHA-256
   ['scripts/tutor-package-core.d.mts', '4b2596dbe443c4f26069252eee614b810977632ac606c6d12d9c273b1db8ccb8'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/chatgpt/pluginMigrationPreviewFixture.ts', 'c723fbc47ff3faf54ada2c46b991ddcddc7b781076100335d3379c9fb9791b92'], // gitleaks:allow -- public source semantic SHA-256

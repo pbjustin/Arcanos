@@ -21,13 +21,15 @@ function semanticInputPattern(pattern: string): string {
   return pattern.replaceAll('\\p{Zs}', '[' + spaceSeparators + ']')
     .replaceAll('\\p{Cc}', '\\x00-\\x1f\\x7f-\\x9f').replaceAll('\\p{Cf}', formatCharacters)
     .replaceAll('\\p{Z}', spaceSeparators + '\\u2028\\u2029')
-    .replaceAll('\\p{Zl}', '\\u2028').replaceAll('\\p{Zp}', '\\u2029');
+    .replaceAll('\\p{Zl}', '\\u2028').replaceAll('\\p{Zp}', '\\u2029')
+    .replaceAll('[^/', '[^\\x2f');
 }
 
 // Precomputed contiguous Unicode 17 L/N/S ranges from the canonical response
 // pattern. Avoid scanning every code point on every protocol import. The
 // contract test compares the entire class with the pinned Node Unicode table.
-const responsePattern = '[\u{24}\u{2b}\u{30}-\u{39}\u{3c}-\u{3e}\u{41}-\u{5a}\u{5e}\u{60}-\u{7a}\u{7c}\u{7e}\u{a2}-\u{a6}'
+// Hex escapes keep literal |, / and - valid in Unicode Sets (v) classes too.
+const responsePattern = '[\u{24}\u{2b}\u{30}-\u{39}\u{3c}-\u{3e}\u{41}-\u{5a}\u{5e}\u{60}-\u{7a}\\x7c\u{7e}\u{a2}-\u{a6}'
   + '\u{a8}-\u{aa}\u{ac}\u{ae}-\u{b5}\u{b8}-\u{ba}\u{bc}-\u{be}\u{c0}-\u{2ff}\u{370}-\u{377}\u{37a}-\u{37d}'
   + '\u{37f}\u{384}-\u{386}\u{388}-\u{38a}\u{38c}\u{38e}-\u{3a1}\u{3a3}-\u{482}\u{48a}-\u{52f}\u{531}-\u{556}'
   + '\u{559}\u{560}-\u{588}\u{58d}-\u{58f}\u{5d0}-\u{5ea}\u{5ef}-\u{5f2}\u{606}-\u{608}\u{60b}\u{60e}\u{60f}'
@@ -190,6 +192,7 @@ function resolveSchema(schema: JsonSchema, compactOutput = false): JsonSchema & 
     if (field === 'pattern') {
       if (value === '\\S') return compactOutput ? nonWhitespace : '^[\\s\\S]*' + nonWhitespace + '[\\s\\S]*$';
       if (!compactOutput && value === '^https://') return '^https://[\\s\\S]*$';
+      if (typeof value === 'string') return value.replaceAll(':-]', ':\\x2d]');
     }
     if (Array.isArray(value)) return value.map(child => compact(child, field));
     if (!value || typeof value !== 'object') return value;

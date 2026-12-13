@@ -79,7 +79,8 @@ describe('Gaming supplemental exact-head verifier fails closed', () => {
     expect(result.limits.maxAggregateResponseBytes).toBe(131_072);
     expect(result.checks.find((check: { caseId: string }) => check.caseId === 'catalog')).toMatchObject({ httpStatus: 200 });
   });
-  it.each([['catalog', 92_161], ['query', 65_537]] as const)('rejects one byte beyond the %s bound', async (id, length) => {
+  // Exercise the ordinary bound before the catalog consumes the aggregate budget.
+  it.each([['catalog', 92_161], ['web-ready', 65_537]] as const)('rejects one byte beyond the %s bound', async (id, length) => {
     await expect(runGamingMcpPreviewE2e({ args: [...args, '--max-response-bytes', '131072'], localGitState,
       fetchImpl: fakeFetch(id, body => {
         body.padding = '';

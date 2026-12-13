@@ -27,7 +27,7 @@ export const NATIVE_PR_PREVIEW_E2E_CONTRACT = Object.freeze({
     compositionProofHeader: 'x-arcanos-preview-gaming-composition-version',
     compositionProofVersion: 'gaming-instruction-sections/v1',
     maxCatalogResponseBytes: 92_160,
-    catalogSha256: '1cb042fc04992f712f4c0484b732ed1509c3d6e2d4d712bedbdd56df35f3e7d9', // gitleaks:allow -- public synthetic catalog digest
+    catalogSha256: '11a54bf17cd1e022b378ed931560733e75dfb5004fbd135fe16309ad1cc3f94f', // gitleaks:allow -- public synthetic catalog digest
     protocolVersion: '2025-03-26',
     instructions: 'Synthetic Gaming preview only. Fixed query/hybrid fixtures; all writes denied. No OAuth, live providers, source acquisition or storage.',
     game: 'Synthetic Canal Adventure',

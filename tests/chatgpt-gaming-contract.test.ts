@@ -181,6 +181,16 @@ const v2Response = { statusCode: 200, result: { contractVersion: 'gaming-hybrid-
     remainingTotalAcquisitionMs: 18_000, remainingCandidateUrls: 4 } } };
 
 describe('explicit Gaming hybrid v2 contract compatibility', () => {
+  it('compiles every advertised pattern in both ECMAScript Unicode modes', () => {
+    for (const pattern of publishedPatterns) {
+      const unicode = new RegExp(pattern, 'u');
+      const sets = new RegExp(pattern, 'v');
+      for (const sample of ['-a', 'a-b', 'a:b', 'a/b', '|', '🎮', 'https://example.org/a', 'https:///x']) {
+        expect(sets.test(sample)).toBe(unicode.test(sample));
+      }
+    }
+  });
+
   it.each(gamingMcpTools)('compiles both directions for $name in draft-07 and 2020-12', tool => {
     for (const schema of [tool.inputSchema, tool.outputSchema]) {
       for (const dialect of [gamingInputSchemaValidator, mcpSchemaValidator]) {
@@ -496,6 +506,7 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
         const published = chatGptGamingSchemas[name][direction];
         const schema = JSON.parse(JSON.stringify(published, (key, value) => {
           if (key === 'pattern') {
+            if (typeof value === 'string' && value.includes(':\\x2d]')) return value.replaceAll(':\\x2d]', ':-]');
             if (direction === 'input') return inputPatterns.get(value) ?? value;
             if (value === responseFields[0].schema.pattern) return '[\\p{L}\\p{N}\\p{S}]';
             if (value === titlePattern) return '\\S';
