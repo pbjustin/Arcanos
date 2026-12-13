@@ -141,6 +141,73 @@ deployment workflow remains the authoritative promotion path, including its
 coordinated rollout hold, exact-commit checks, paired targets, and read-back
 verification. Advisory AI reports do not authorize merge or deployment.
 
+## CI execution order and performance monitoring
+
+The pipeline starts lint and type checking, Security Audit, the Linux sandbox,
+and PostgreSQL fencing independently. The unit and integration matrix, pinned
+Windows suite, Convergence Gate, Build, and Redis admission start after lint and
+type checking. Each test matrix job checks out and builds its own source.
+Railway Compatibility follows Build. Deployment Readiness waits for Build, both
+test jobs, and Railway Compatibility. `All Checks Complete` evaluates every
+required pipeline job and retains the existing exact-SHA verification receipts
+for eligible PRs. The separate `docs:check` workflow is also required. `npm run
+type-check` starts by enforcing both boundary checks in the pipeline and PR CI.
+[CI/CD pipeline](../.github/workflows/ci-cd.yml) · [PR CI](../.github/workflows/pr-ci.yml)
+
+[CI Performance & Maintenance](../.github/workflows/ci-maintenance.yml) runs on
+Sundays at 8:00 a.m. Eastern (`America/New_York`), which is 13:00 UTC in standard
+time and 12:00 UTC during daylight saving time. GitHub may queue scheduled runs.
+After GitHub registers the workflow on `main`, run it manually from **Actions →
+CI Performance & Maintenance → Run workflow** on the default branch, or use
+`gh workflow run ci-maintenance.yml --ref main`. It reads Actions and repository
+metadata with the hosted read token. It publishes an Actions summary and retains
+`ci-performance.json` and `ci-performance.md` together for 30 days. The artifact
+name binds the reporting SHA, run ID, and attempt. The monitor is advisory and
+uses no provider or Railway services. [GitHub workflow schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+
+The monitor lists up to six pages of completed runs from the last 60 days and
+retrieves detailed metadata for up to 300 attempts. The JSON retains individual
+source run IDs, reported Git SHAs, samples and distributions for analysis. The
+summary emphasizes current profiles and the highest-priority recommendations.
+Check the collection status and the sample counts first. API errors, rate
+limits, and collection bounds are recorded. Profile comparisons separate event,
+branch scope, workflow file at the reported head, observed jobs, runner labels,
+and known cache classes. First attempts establish the timing baseline and reruns
+contribute to health observations. PR merge trees and transitive scripts can
+still differ across observations.
+
+The [monitoring policy](../scripts/ci-maintenance-analysis.mjs) uses the latest
+five successful comparable first attempts against the preceding eight to 30.
+It reports medians, nearest-rank p95, and weekly trends. An increase must recur
+across samples to raise an alert. An increase below 10% is `NORMAL`. A supported
+increase from 10% to below 25% is `MONITOR`. From 25% through 50% it is `WARNING`,
+and above 50% it is `CRITICAL`, when the increase is at least two minutes and
+execution evidence corroborates it. When waits could account for the increase
+or any timed job lacks a wait measurement, the higher classifications also
+require sustained execution growth in the same terminal job. Smaller or
+uncorroborated increases stay at `MONITOR`. Inadequate comparable data yields
+`INSUFFICIENT_BASELINE`. These are configurable monitoring thresholds and
+never gate a merge.
+
+To investigate a slow profile, open its source runs and compare the terminal
+job, dependent jobs in the workflow definition, slow steps, and checkout and
+runner identity. The report separates run activation, time to first job, and
+observed job execution. GitHub job creation-to-start can include eligibility
+and orchestration waits, so a long gap needs investigation before attributing it
+to runner congestion or code. Runner consumption is the sum of observed job
+wall times. Cache and duplicate-operation hints come from step names and timing.
+Check logs for cache results and inspect commands and test selection before
+acting on either hint.
+
+For future optimizations, record the baseline workflow file, tested tree, event,
+runner, attempt, test counts, and required contexts. Compare cold-cache and
+warm-cache runs separately when cache outcomes are observable. Preserve both
+aggregate membership and acceptance receipts. Review exact-SHA artifact identity
+and trust boundaries before sharing any compiled output. Run the focused
+monitor tests with `node --test scripts/ci-maintenance.test.mjs
+scripts/ci-maintenance-analysis.test.mjs`. Use the measured job graph and
+comparable runs to substantiate any change in time to merge eligibility.
+
 ## Native Windows verification scope
 
 The existing `python-cli-windows` job runs on `windows-latest`. It preserves
@@ -161,8 +228,8 @@ These checks do not claim full-root Windows Jest coverage or live-provider proof
 toolchain, or a tested commit or tree that differs from the exact PR source.
 It verifies source identity and tracked cleanliness before and after commands
 and when assembling the final report. Required selections must contain every
-expected suite, consistent counts and only passing cases; the YAML selection
-requires all 125 security and consumer cases with no skips.
+expected suite, consistent counts, and only passing cases. The YAML selection
+requires all 127 security and consumer cases with zero skips.
 The Windows job explicitly checks out the PR head (or the event SHA for pushes),
 so advancing main does not invalidate this receipt. Other CI jobs retain their
 existing synthetic-merge checkout behavior.

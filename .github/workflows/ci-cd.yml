@@ -46,6 +46,9 @@ jobs:
       - name: Verify bounded self-heal acceptance controller contracts
         run: node --test scripts/self-heal-preview-acceptance.test.mjs
 
+      - name: Verify CI maintenance reporting contracts
+        run: node --test scripts/ci-maintenance.test.mjs scripts/ci-maintenance-analysis.test.mjs
+
       - name: 🧾 Validate backend/CLI contract manifest
         run: npm run validate:backend-cli:contract
 
@@ -60,12 +63,8 @@ jobs:
           env -i PATH=/usr/bin:/bin /usr/bin/bwrap --unshare-user --unshare-net --ro-bind / / -- /bin/true
           env -i PATH="$PATH" node --test scripts/documentation-offline.test.mjs
 
-      - name: 🧱 Enforce CEF boundaries
-        run: |
-          npm run check:boundaries
-          npm run check:cef-layer-access
-
       - name: 🔧 Type check
+        # The canonical command starts with both boundary checks.
         run: npm run type-check
 
       - name: 🧹 Lint code

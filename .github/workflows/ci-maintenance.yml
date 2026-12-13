@@ -1,0 +1,47 @@
+name: CI Performance & Maintenance
+
+on:
+  schedule:
+    - cron: '0 8 * * 0'
+      timezone: America/New_York
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-performance-maintenance
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report CI performance
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the trusted reporting revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.18.1'
+          package-manager-cache: false
+      - name: Collect GitHub timing metadata and publish the summary
+        env:
+          CI_MAINTENANCE_GITHUB_TOKEN: ${{ github.token }}
+          CI_MAINTENANCE_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node scripts/ci-maintenance.mjs "$RUNNER_TEMP/ci-maintenance-report"
+      - name: Retain the sanitized report and timing samples
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-performance-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ci-maintenance-report/ci-performance.json
+            ${{ runner.temp }}/ci-maintenance-report/ci-performance.md
+          if-no-files-found: error
+          retention-days: 30
