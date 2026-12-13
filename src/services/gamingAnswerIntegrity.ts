@@ -2,6 +2,9 @@ import citationSyntax from '../shared/gaming/gamingCitationSyntax.json' with { t
 import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
+import { buildGamingRequestRequirements, gamingMechanicClaims, gamingPatchClaims,
+  type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
+import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
@@ -91,6 +94,44 @@ export function checkGamingConversationalAnswerIntegrity(answer: string): string
     || /\b(?:according\s+to\s+(?:the\s+)?(?:official|wiki|guide|source|patch\s+notes)|(?:I|we)\s+(?:personally\s+)?(?:verified|confirmed|checked|looked\s+up|consulted|tested|searched))\b/iu.test(answer)) {
     return 'UNSUPPORTED_VERIFICATION_CLAIM';
   }
+}
+
+/** The final prose must address each recognized relation with the selected passage.
+ * An index citation cannot stand in for a claim in the patch article. */
+export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
+  knowledge: GamingStoredKnowledgeContext, support: GamingRequestCoverageAssessment['requirementSupport']): boolean {
+  const requirements = buildGamingRequestRequirements(input);
+  if (!requirements.some(item => item.relation && !['materials', 'acquisition'].includes(item.relation))) return true;
+  const attributed = answer.replace(MARKDOWN_QUOTED_BLOCK, ' ').replace(HTML_MARKUP, ' ').replace(QUOTED_EXCERPT, ' ');
+  const prose = attributed.replace(/\[[^\]\n]*\]\([^)]+\)|https?:\/\/\S+/giu, ' ').replace(NUMERIC_CITATION, ' ');
+  for (const requirement of requirements) {
+    const kind = requirement.relation;
+    if (!kind || kind === 'materials' || kind === 'acquisition') continue;
+    const ids = support.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
+    const passages = (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId));
+    if (/\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose)) return false;
+    if (kind === 'patch') {
+      const cited = new Set([...attributed.matchAll(NUMERIC_CITATION)].flatMap(match =>
+        (match[1] ?? match[2] ?? '').split(',').map(value => knowledge.sources[Number(value.trim()) - 1]?.url)));
+      for (const url of gamingHybridCitationTargets(attributed)) cited.add(url);
+      const balance = requirement.terms.includes('balance');
+      const claims = gamingPatchClaims(prose, balance);
+      const supported = passages.filter(chunk => cited.has(chunk.publicUrl));
+      if (!supported.length || !claims.length) return false;
+      const changes = supported.flatMap(chunk => gamingPatchClaims(chunk.text, balance));
+      // Only a scoped statement about the notes may accompany a documented
+      // combat fix. It cannot imply the patch had no effect on combat.
+      if (claims.includes('none') && !changes.includes('none')
+        && (changes.some(change => !change.startsWith('fix:')) || !claims.some(claim => claim.startsWith('fix:'))
+          || !/\b(?:lists?|listed|notes|documented)\b/iu.test(prose)
+          || knowledge.sources.some(isGamingSourcePartiallyExtracted))) return false;
+      if (claims.some(claim => claim !== 'none' && !changes.includes(claim))) return false;
+    } else {
+      const actions = gamingMechanicClaims(prose, requirement);
+      if (!passages.some(chunk => gamingMechanicClaims(chunk.text, requirement).some(action => actions.includes(action)))) return false;
+    }
+  }
+  return true;
 }
 
 /** Structural citation and applicability checks for the exact candidate. */

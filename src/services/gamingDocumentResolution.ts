@@ -451,7 +451,17 @@ export async function resolveGamingDocument(
     if (boundedRaw) options.onRawDocument?.(boundedRaw);
     const canonicalUrl = resolver.publicUrl(url) ?? acquired.finalUrl ?? description.publicUrl;
     const publicUrl = acquired.finalUrl ? projectGamingDocumentPublicUrl(canonicalUrl) : canonicalUrl;
-    const currentnessDocument = extractGamingCurrentnessDocument(canonicalUrl, boundedRaw);
+    const relatedCards = new Map<string, number>();
+    const currentnessDocument = extractGamingCurrentnessDocument(canonicalUrl, boundedRaw, undefined, (title, date) => {
+      const card = title + (projection.text.includes(title + ' Video ' + date) ? ' Video ' : ' ') + date;
+      relatedCards.set(card, (relatedCards.get(card) ?? 0) + 1);
+    });
+    // Keep offsets and full-body security inspection. Ambiguous repeats outside
+    // the publisher's sibling cards must still reach the identity checks.
+    for (const [card, count] of relatedCards) {
+      if (projection.text.split(card).length === count + 1)
+        projection.text = projection.text.replaceAll(card, ' '.repeat(card.length));
+    }
     const acquisition: GamingDocumentAcquisition | undefined = acquired.finalUrl ? {
       policyVersion: GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, requestedUrl: description.publicUrl,
       finalUrl: canonicalUrl, redirectCount: acquired.transitions?.length ?? 0,

@@ -79,7 +79,7 @@ export type GamingPipelineInput = Pick<
   region?: string;
   freshnessRequirement?: GamingFreshnessRequirement;
   /** Server-selected before retrieval. An empty object still selects conversation. */
-  conversation?: GamingPromptInput['conversation'];
+  conversation?: GamingPromptInput['conversation'] & { clarified?: boolean };
 };
 
 type GamingWebSource = GamingSuccessEnvelope["data"]["sources"][number];
@@ -627,6 +627,8 @@ function buildGamingRunOptions(mode: GamingMode, conversational: boolean) {
 }
 
 export interface GamingPreparedEvidence {
+  /** Tentative frontend reading, excluded from source and coverage decisions. */
+  interpretation?: string;
   /** Internal authorization scope; never accepted from the public request body. */
   actorScopeHash?: string;
   knowledge: GamingStoredKnowledgeContext;
@@ -1329,7 +1331,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         runTrinityWritingPipeline({
           input: {
             prompt: buildGamingTrinityPrompt(
-              prepared ? { ...resolvedParams, includePlayerContext: true } : resolvedParams,
+              prepared ? { ...resolvedParams, includePlayerContext: true, researchInterpretation: prepared.interpretation } : resolvedParams,
               webContext,
               retrievalAttempted || retrievalHadUsableSources,
               retrievalHadUsableSources
@@ -1357,7 +1359,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
               ...(prepared ? { disableOptionalSideEffects: true, redactAuditContent: true, gamingGuideIntakePolicy: 'compact-v1' as const } : {}),
               ...(runtime || conversation ? { disableOptionalSideEffects: true, redactAuditContent: true, disableMemoryAccess: true } : {}),
-              ...(conversation ? { directAnswerSystemPolicyPrompt: GAMING_CONVERSATIONAL_SYSTEM_POLICY } : {}),
+              ...(conversation ? { directAnswerSystemPolicyPrompt: conversation.clarified
+                ? GAMING_CONVERSATIONAL_SYSTEM_POLICY + '\nUse the player’s clarification in the updated context to answer the original request. Do not repeat a resolved question.'
+                : GAMING_CONVERSATIONAL_SYSTEM_POLICY } : {}),
               ...(params.mode === "guide" || conversation ? { trustedPolicyPrompt: resolvedParams.prompt, internalMode: false } : {}),
               intentMode: "EXECUTE_TASK",
               ...(retrievalHadUsableSources

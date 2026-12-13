@@ -477,3 +477,42 @@ describe('labeled Gaming CLEAR evidence calibration', () => {
     expect(assessment.decision === 'accept').toBe(fixture.label);
   });
 });
+
+describe('subject and relation coverage', () => {
+  const game = 'Elden Ring';
+  const prompt = 'What are Sites of Grace used for in Elden Ring? Explain briefly without spoilers.';
+  const location = 'In Elden Ring, Sites of Grace can be found near Limgrave and the main gate. The map shows their names and locations.';
+  const mechanic = 'Sites of Grace let you rest and restore health. Resting also replenishes flasks.';
+  const coverage = (question: string, ...passages: string[]) =>
+    assessGamingRequestCoverage({ game, mode: 'guide', prompt: question }, knowledge(game, passages));
+
+  test.each([location, 'What are Sites of Grace used for? Sites of Grace. Locations of Sites of Grace.',
+    'Sites of Grace are near a shrine that lets you rest. The shrine restores health.',
+    'Sites of Grace: functions and uses. The guide does not explain how Sites of Grace restore health.',
+    'Sites of Grace let you rest? Unconfirmed. The map shows the location.',
+    'Sites of Grace are used for something unknown.', 'Sites of Grace can be found on your map. You can rest at inns.'])(
+    'withholds functional credit for %s', passage => {
+      expect(coverage(prompt, passage)).toMatchObject({ coverageSatisfied: false, missingCoverage: ['requested function'] });
+    });
+
+  test('requires separate passage support for a location and a function', () => {
+    const both = 'Where are Sites of Grace and what are they used for?';
+    expect(coverage(both, location).missingCoverage).toEqual(['requested function']);
+    expect(coverage(both, mechanic).missingCoverage).toEqual(['requested location']);
+    expect(coverage(both, location, mechanic)).toMatchObject({ coverageSatisfied: true, requirementSupport: [
+      { requirement: 'requested location', evidenceIds: ['chunk-0'] }, { requirement: 'requested function', evidenceIds: ['chunk-1'] }
+    ] });
+    expect(coverage('Where are Sites of Grace?', location).coverageSatisfied).toBe(true);
+    expect(coverage('How do Sites of Grace work?', mechanic).coverageSatisfied).toBe(true);
+  });
+
+  test('requires an effect or tactic for other named entities', () => {
+    const beacon = 'What does the silver beacon do?';
+    expect(coverage(beacon, 'The silver beacon is beside the tower.').coverageSatisfied).toBe(false);
+    expect(coverage(beacon, 'The silver beacon unlocks a hidden door.').coverageSatisfied).toBe(true);
+    const strategy = 'What is the best strategy for Margit?';
+    expect(coverage(strategy, 'Margit guards the castle entrance.').coverageSatisfied).toBe(false);
+    expect(coverage(strategy, 'Against Margit, dodge the delayed strike and counter during recovery.').coverageSatisfied).toBe(true);
+    expect(coverage('What did the latest patch change about combat balance?', 'Combat balance changes. Increased attack power.').coverageSatisfied).toBe(false);
+  });
+});

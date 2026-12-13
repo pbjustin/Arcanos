@@ -9,7 +9,7 @@ import { readGamingSourceAuthoritySnapshot, type GamingSourceAuthoritySnapshot }
 import { classifyGamingDocumentQuality, isGamingDocumentOverviewOnly, selectGamingSourceAdmissionUrl } from '@shared/gaming/gamingDocumentIngestionCore.js';
 import { buildGamingRetrievalTerms, buildGamingRequestRequirements, hasGamingRelevantGuideContribution, gamingTermCoverage } from '@shared/gaming/gamingRetrievalPolicy.js';
 import {
-  assessGamingSourcePolicy, extractGamingFreshnessMetadata, classifyGamingQuestionFreshness, gamingSeasonalPatchRequired,
+  assessGamingSourcePolicy, extractGamingFreshnessMetadata, classifyGamingQuestionFreshness, gamingSeasonalPatchRequired, gamingReviewedPatchPlatforms,
   type GamingFreshnessEvidence
 } from '@shared/gaming/gamingFreshnessCore.js';
 import {
@@ -501,8 +501,18 @@ export async function evaluateGamingHybridCandidates(
       }
       const applies = (values: string[] | undefined, wanted: string | undefined) => !values?.length
         || values.some(value => value.toLowerCase() === 'all' || value.toLowerCase() === wanted?.toLowerCase());
-      if (freshness.platforms?.length && !gamingPlatformEvidenceMatchesRequest(freshness.platforms, input.platform) && (input.platform || gamingApplicabilityScopeRequired(input, 'platform')
-        || input.discoveryType === 'currentness_verification')) { reject(input.platform ? 'PLATFORM_MISMATCH' : 'PLATFORM_UNVERIFIED'); continue; }
+      if (freshness.platforms?.length && !gamingPlatformEvidenceMatchesRequest(freshness.platforms, input.platform)) {
+        if (input.platform || gamingApplicabilityScopeRequired(input, 'platform')) {
+          reject(input.platform ? 'PLATFORM_MISMATCH' : 'PLATFORM_UNVERIFIED'); continue;
+        }
+        if (input.discoveryType === 'currentness_verification') {
+          if (!v2 || !gamingReviewedPatchPlatforms(freshness, input.prompt)) {
+            reject('PLATFORM_UNVERIFIED'); continue;
+          }
+          // Reporting the publisher's listed platforms grants no durable source approval.
+          policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
+        }
+      }
       if (!applies(freshness.regions, input.region) && (input.region || gamingApplicabilityScopeRequired(input, 'region')
         || input.discoveryType === 'currentness_verification')) { reject(input.region ? 'REGION_MISMATCH' : 'REGION_UNVERIFIED'); continue; }
       if (freshness.metadataConflict) {

@@ -1,4 +1,4 @@
-import { classifyGamingQuestionFreshness, type GamingFreshnessRequirement, type GamingQuestionFreshness } from './gamingQuestionFreshnessPolicy.js';
+import { classifyGamingQuestionFreshness, isGamingPatchChangeQuestion, type GamingFreshnessRequirement, type GamingQuestionFreshness } from './gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingProsePlatformDeclarationPattern, normalizeGamingPlatformIdentity } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from './gamingGameDeclaration.js';
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent, canQualifyGamingUnrequestedEdition, normalizeGamingEditionIdentity, normalizeGamingGameIdentity, type GamingEditionRequestContext } from './gamingGameIdentity.js';
@@ -453,6 +453,29 @@ export interface GamingFreshnessEvaluation {
   guideApplicability?: GamingGuideApplicability[];
 }
 
+/** A release can be described for its complete reviewed list without asserting applicability to every platform. */
+export function gamingReviewedPatchPlatforms(item: GamingFreshnessEvidence, prompt: string): string[] | undefined {
+  const proof = item.currentnessMetadata;
+  if (!proof || !item.ruleId || proof.adapterVersion !== GAMING_CURRENTNESS_ADAPTER_VERSION || proof.ruleId !== item.ruleId
+    || item.authority !== 'official' || item.category !== 'official_updates' || !item.platforms?.length
+    || item.metadataConflict || item.metadataUnverified || proof.status === 'conflicting'
+    || assessGamingSourcePolicy(item.url, item.game).ruleId !== item.ruleId) return undefined;
+  // An unresolved player platform (including one outside the release) cannot be inferred from the notes.
+  if (!isGamingPatchChangeQuestion(prompt) || gamingApplicabilityScopeRequired({ prompt }, 'platform')
+    || /\b(?:platforms?|consoles?|ps[1-5]|playstation|xbox|nintendo|switch|steam|pc|linux|windows|mac(?:os)?|mobile)\b/iu.test(prompt)) return undefined;
+  const articleUrl = item.currentness === 'current_index' && proof.adapterId === 'article-index-v1' && proof.status === 'verified'
+    ? proof.requiredArticleUrl : item.currentness === 'article' && proof.adapterId === 'patch-article-v1' && proof.releaseActive
+      ? item.url : undefined;
+  if (!articleUrl || !proof.evidenceRefs?.some(ref => ref.url === articleUrl)) return undefined;
+  const article = assessGamingSourcePolicy(articleUrl, item.game);
+  const config = REVIEWED_GAMING_SOURCE_RULES.find(rule => rule.id === article.ruleId)?.metadataAdapterConfig;
+  if (config?.kind !== 'patch-article' || article.authority !== 'official') return undefined;
+  const labels = config.platforms.map(platform => platform.label);
+  const identities = new Set(item.platforms.map(normalizeGamingPlatformIdentity));
+  return identities.size === labels.length && labels.every(label => identities.has(normalizeGamingPlatformIdentity(label)))
+    ? labels : undefined;
+}
+
 /** A season identity alone cannot verify balance/build claims within that season. */
 export function gamingSeasonalPatchRequired(input: Pick<GamingFreshnessEvaluationInput, 'question' | 'mode' | 'requestedVersion' | 'freshnessRequirement'>): boolean {
   return classifyGamingQuestionFreshness({ ...input, prompt: input.question }) === 'seasonal'
@@ -495,7 +518,11 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
     if (!input.edition && (item.edition || extraContentRequested)
       && !gamingEditionEvidenceMatchesRequest(item.edition, undefined, input)) { reasons.add('EDITION_UNVERIFIED'); return false; }
     if (input.platform && item.platforms?.length && !gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform)) { reasons.add('PLATFORM_MISMATCH'); return false; }
-    if (!input.platform && (gamingApplicabilityScopeRequired(input, 'platform') || !isGamingGameplayFreshnessEvidence(item)) && item.platforms?.length && !gamingPlatformEvidenceMatchesRequest(item.platforms)) { reasons.add('PLATFORM_REQUIRED'); return false; }
+    if (!input.platform && (gamingApplicabilityScopeRequired(input, 'platform') || !isGamingGameplayFreshnessEvidence(item))
+      && item.platforms?.length && !gamingPlatformEvidenceMatchesRequest(item.platforms)
+      && (historical || classification !== 'patch_sensitive' || !gamingReviewedPatchPlatforms(item, input.question))) {
+      reasons.add('PLATFORM_REQUIRED'); return false;
+    }
     if (input.region && item.regions?.length && !item.regions.some(region => same(region, input.region) || same(region, 'all'))) { reasons.add('REGION_MISMATCH'); return false; }
     if (!input.region && (gamingApplicabilityScopeRequired(input, 'region') || !isGamingGameplayFreshnessEvidence(item)) && item.regions?.length && !item.regions.some(region => same(region, 'all'))) { reasons.add('REGION_REQUIRED'); return false; }
     const from = timestamp(item.effectiveFrom);

@@ -296,7 +296,13 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
     // A clause needs its own intact passage or record; words from unrelated rows
     // never fabricate the relationship requested by that clause.
     const supported = chunks.flatMap(chunk => {
-      const claims = chunkClaimText(chunk, knowledge.sources.find(source => source.sourceId === chunk.sourceId), input.game);
+      const source = knowledge.sources.find(item => item.sourceId === chunk.sourceId);
+      if (requirement.relation === 'patch') {
+        const metadata = source && sourceMetadata(source);
+        if (metadata?.authority !== 'official' || metadata.currentness !== 'article' || !metadata.patch
+          || source?.clearSourceAssessment?.sourceRole !== 'patch_authority') return [];
+      }
+      const claims = chunkClaimText(chunk, source, input.game);
       const eligibleClaims = filterProgressionTopicClaims
         ? gamingClearGuideTopicCoverageText(claims, input.game) : claims;
       if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text) ? [chunk] : [];

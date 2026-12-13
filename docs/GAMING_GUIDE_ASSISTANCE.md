@@ -16,12 +16,36 @@ plausible and the choice changes the answer, ask one targeted question.
 Trinity may qualify uncertain mechanics or progression and should respect
 the player's spoiler and depth choices. A completed conversational answer
 carries `answer.grounding: model_knowledge` and an empty `answer.sources`.
+An explicit request to ask about playstyle first opens a clarification before
+generation. A stand-alone Trinity question seeking a missing player preference
+can also keep the workflow open. An actionable answer with an optional follow-up
+remains complete.
 
 Requests for a specific source, citations, patch facts or live status use the
 grounded workflow. The frontend can reinforce these requirements, including
 in follow-ups, with `evidenceNeed`. A follow-up can refer to a specific link
 already supplied by the player using `requiredSourceUrl`. Each request can
 bind one exact patch scope.
+When a reviewed index identifies the companion article, a latest patch
+change request can start with `verify_currentness`. Submit that index within
+the grant. The backend checks the dated listing and follows its exact release
+link within the existing acquisition budget. Unrelated dated news cards have
+no authority over edition scope. The index establishes applicability. The cited
+article must support the change or an explicit negative finding. Distinguish a
+documented combat bug fix from a formal balance adjustment. Silence or an
+unrelated fix alone cannot establish a negative finding. For a release with
+the complete reviewed platform list, a player who omitted a platform can get
+a report scoped to that list. This exception grants no ingestion rights.
+Platform-specific requests still require matching scope.
+
+For recognized uses, mechanics, tactics and patch changes, a topical match
+alone never closes the gap. Each requirement needs a supporting passage or
+intact record. Different sources may establish the location and function.
+Grounded v2 delivery withholds answers that omit those requested relations,
+admit the gap or cite only an index for an article claim. These deterministic
+English checks cover bounded forms. They cannot certify arbitrary paraphrases
+or every factual detail.
+
 The backend checks source identity, applicability, CLEAR, coverage and citation
 integrity. When required evidence is unavailable, the workflow requests
 permitted discovery or reports what could be verified. It never switches to a
@@ -569,6 +593,12 @@ fetching again or renewing budgets. Unresolved choices ask one targeted question
 missing factual support still requires new evidence, and genuine conflicts stay
 blocked. Generic Samurai advice needs no preference question, and unknown patch
 compatibility retains its explicit qualification.
+
+On a clarification the frontend may update `semanticAssistance.interpretation`
+while preserving the version, evidence requirement and supplied URL. The
+player's reply belongs in the requested context field. The tentative reading
+can help Trinity interpret the question after selection. It cannot provide
+evidence, establish a preference by itself or renew discovery allowances.
 
 V2 allows at most eight clarification operations separately from the existing six
 acquisition/storage operations per workflow. This bounded clarification allowance
