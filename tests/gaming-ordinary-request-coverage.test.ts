@@ -18,6 +18,16 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 }
 
 describe('ordinary gameplay request coverage', () => {
+  test('distinguishes a verified game preamble from a material location condition', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Where is the Prism Loom?' };
+    for (const [prefix, ok] of [['In the game Tidal Archive', true], ['In Low Tide', false]] as const) {
+      const data = knowledge([prefix + ', the Prism Loom is inside the tower.'], input.game);
+      const coverage = assessGamingRequestCoverage(input, data);
+      expect(coverage.coverageSatisfied).toBe(true);
+      expect(gamingAnswerCoversRequest('The Prism Loom is inside the tower. [1]', input, data, coverage)).toBe(ok);
+    }
+  });
+
   test.each([
     ['Upgrade the Flux Kite at the dock. [1]', 'CONTRADICTORY_ACTION'],
     ['The Flux Kite can be upgraded. [1]', 'CONTRADICTORY_ACTION'],

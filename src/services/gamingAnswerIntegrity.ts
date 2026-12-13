@@ -3,7 +3,7 @@ import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkd
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
-  hasGamingReleaseWideBalanceAbsence,
+  gamingAttributableClaimText, hasGamingReleaseWideBalanceAbsence,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -224,8 +224,11 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
     const ids = coverage.requirementSupport.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
     const unitIds = coverage.requirementUnitSupport?.find(row => row.requirement === requirement.requirement)?.evidenceUnitIds ?? [];
     const passages = (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId)).flatMap(chunk => {
+      // Use the same game attribution as the coverage pass. A game preamble is
+      // already verified, while a condition such as a named phase must remain.
       const texts = chunk.evidenceUnits?.length ? chunk.evidenceUnits.filter(unit => unitIds.includes(unit.id))
-        .flatMap(unit => unit.fields.map(field => field.value)) : [chunk.text];
+        .flatMap(unit => unit.fields.map(field => field.value)) : [requirement.relation === 'patch' ? chunk.text
+          : gamingAttributableClaimText(chunk.text, input.game)];
       return texts.map(text => ({ text, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId }));
     });
     if (requirement.relation === 'patch') {
@@ -234,7 +237,8 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
     }
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));
     let covered = false;
-    for (const { prose, cited } of rows) {
+    for (const { prose: raw, cited } of rows) {
+      const prose = /^in\s+/iu.test(raw) ? gamingAttributableClaimText(raw, input.game) || raw : raw;
       const statement = covered ? prose.replace(/^(?:it|they|you can)\s+(?:also\s+)?/iu, requirement.terms.join(' ') + ' ') : prose;
       const claims = gamingMechanicClaims(statement, requirement);
       if (claims.some(claim => !supports.some(source => cited.has(source.url) && source.claims.includes(claim)))) return false;
