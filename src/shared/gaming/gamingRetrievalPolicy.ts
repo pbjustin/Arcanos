@@ -2,6 +2,7 @@ import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtrac
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
+import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
 import { gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 
 export const GAMING_RETRIEVAL_POLICY_VERSION = 'gaming-player-retrieval/v1';
@@ -427,7 +428,7 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
     return /,\s*$/u.test(prefix) || /\b(?:do\s+not|don['’]t|does\s+not|doesn['’]t|never|cannot|can['’]t|must\s+not|should\s+not|unless|only\s+if)\s*$/iu.test(prefix)
       ? ' ' : '\n';
   }) : prose;
-  const clauses = claimProse.split(/\n\s*\n/u).flatMap((paragraph, index) => {
+  const clauses = (metadata?.patchNotes ? unframePatchAbsence(claimProse) : claimProse).split(/\n\s*\n/u).flatMap((paragraph, index) => {
     const parts = splitGamingProse(paragraph, /\n+|(?<=[.!?])\s+|;\s*/u);
     return index === 0 ? parts : ['', ...parts];
   });
@@ -1001,9 +1002,13 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
     const before = prefix.slice(condition.length);
     const after = sentence.slice(match.index + match[0].length).trim().replace(/\s+([.!])$/u, '$1');
     if (requirement.relation === 'location') {
-      const place = LOCATION.exec(after);
-      if (place) for (const name of place[2].split(/\s+and\s+/iu)) {
-        if (claimDetail(name)) claims.push(place[1].toLowerCase() + ':' + claimDetail(name + ' ' + condition));
+      let relation = '';
+      for (const destination of after.split(/\s+and\s+/iu)) {
+        const place = LOCATION.exec(destination);
+        if (place) relation = place[1].toLowerCase();
+        if (!relation) break;
+        const name = place?.[2] ?? destination;
+        if (claimDetail(name)) claims.push(relation + ':' + claimDetail(name + ' ' + condition));
       }
       continue;
     }
@@ -1026,12 +1031,17 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
     }
     if (before && !/^(?:(?:at|using|activating|resting at|interact with)\s*)?(?:the|a|an)?$/iu.test(before)) continue;
     const predicate = after.replace(/^(?:(?:lets?|allows?|enables?)\s+(?:you|players?)\s+(?:to\s+)?|(?:is|are)\s+used\s+(?:to|for)\s+|(?:you\s+can|can|to)\s+|,\s*(?:you|players?)\s+can\s+|:\s*)/iu, '');
+    // A trailing restriction on coordinated objects applies to the shared
+    // predicate. Never project the first effect as unconditional.
+    const separator = /,\s+(?:and\s+)?|\s+and\s+/iu;
+    const suffix = /\s+(?:only\s+)?(?:when|while|if|unless|after|before|during|until)\s+.+$/iu.exec(predicate);
+    const shared = suffix && separator.test(predicate.slice(0, suffix.index)) ? suffix[0] : '';
     let previous = '';
-    for (const part of predicate.split(/,\s+(?:and\s+)?|\s+and\s+/iu)) {
+    for (const part of predicate.slice(0, predicate.length - shared.length).split(separator)) {
       const action = part.replace(/^(?:also|then)\s+/iu, '');
       const effect = mechanicAction(action, predicate !== after && !after.startsWith(':'));
       if (!effect) {
-        if (previous && claimDetail(part)) claims.push(previous + ':' + claimDetail(part + ' ' + condition));
+        if (previous && claimDetail(part)) claims.push(previous + ':' + claimDetail(part + shared + ' ' + condition));
         break;
       }
       const object = claimDetail(effect[2]);
@@ -1039,7 +1049,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
         && (!object || LOCATION.test(object) || /^(?:by|on|to|for|from|somewhere|nothing|something|unknown|unspecified)\b/iu.test(object))) break;
       const verb = effect[1].toLowerCase().replace('fast-travel', 'fast travel');
       previous = /^(?:replenish|refill|recover)$/u.test(verb) ? 'restore' : verb;
-      claims.push(previous + ':' + claimDetail(object + ' ' + condition));
+      claims.push(previous + ':' + claimDetail(object + shared + ' ' + condition));
       if (/\b(?:where|when|while|but|because|if|which|that|who|using)\b/iu.test(effect[2])) break;
     }
   }
@@ -1051,10 +1061,20 @@ const PATCH_ACTION = /\b(?:fixed|fixes|fix|corrected|resolved|bug fix|increased|
 const PATCH_ACTION_SEPARATOR = new RegExp('(?:,\\s*|\\s+(?:and|but|then)\\s+)(?=(?:also\\s+)?' + PATCH_ACTION.source + ')', 'iu');
 export const GAMING_BALANCE_ABSENCE = /\b(?:no\s+(?:(?:formal|explicit|other|combat|gameplay)\s+){0,3}balance (?:changes?|adjustments?|updates?)|(?:(?:combat|gameplay) )?balance (?:was |is |remains? )?unchanged)\b/iu;
 
+// Strip only reviewed metadata labels before their periods split the
+// assertion. A bare number or arbitrary scope must not disappear.
+const patchVersionLabels = GAMING_CURRENTNESS_SOURCE_DATA.rules.flatMap(({ metadataAdapterConfig: config }) =>
+  config?.kind === 'patch-article' ? [config.patchLabel, config.buildLabel] : []).map(gamingRegistryLiteralPattern);
+const PATCH_ABSENCE_HEADER = new RegExp('(^|[.!?;\\n])\\s*(?:(?:' + patchVersionLabels.join('|')
+  + ')\\s+\\d+(?:\\.\\d+){1,2}\\s+){1,2}(?=' + GAMING_BALANCE_ABSENCE.source + ')', 'giu');
+function unframePatchAbsence(text: string): string {
+  return patchVersionLabels.length ? text.replace(PATCH_ABSENCE_HEADER, '$1 ') : text;
+}
+
 /** A release-wide statement must stand alone. An item, platform, prediction or
  * exception anywhere in the clause narrows the assertion and cannot be lost. */
 export function hasGamingReleaseWideBalanceAbsence(text: string): boolean {
-  return text.split(/(?<=[.!?])\s+|[;\n]/u).some(sentence => {
+  return unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u).some(sentence => {
     const claim = sentence.trim().replace(/^[-*•]\s*/u, '')
       .replace(/^(?:(?:the )?(?:patch )?notes (?:list|report|document)|(?:in )?this (?:patch|update)(?: includes?| contains?| has)?),?\s+/iu, '')
       .replace(/(?: were made)?(?: (?:in|by) this (?:patch|update))?[.!]?$/iu, '');
@@ -1066,7 +1086,7 @@ export function hasGamingReleaseWideBalanceAbsence(text: string): boolean {
  * amount and restrictions. A fix can describe a previously possible effect. */
 export function gamingPatchClaims(text: string, requirement: GamingRequestRequirement): string[] {
   const claims: string[] = [];
-  for (const sentence of text.split(/(?<=[.!?])\s+|[;\n]/u)) {
+  for (const sentence of unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u)) {
     if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence)
       || /\b(?:will|would be|upcoming|scheduled|not|never|cannot|no longer|unknown|unclear|might|unconfirmed|expected|planned|rumou?red|missing|no .{1,80} (?:were |are )?confirmed)\b|n['’]t\b/iu.test(sentence)) continue;
     // Source extraction may flatten the platform header into the first
@@ -1089,7 +1109,10 @@ export function gamingPatchClaims(text: string, requirement: GamingRequestRequir
       // Ignore only the release frame, never item names, conditions or values.
       const change = completed.replace(PATCH_ACTION, ' ')
         .replace(/^.*?\b(?:targeted platforms|main update additions|bug fixes)\b\s*/iu, ' ')
-        .replace(/\b(?:(?:combat|gameplay) balance(?: adjustments?)?|(?:patch|version|update)\s+\d+(?:\.\d+)+|the (?:patch|update|notes)|they|also|was|were|has been|have been|now|by|of|in|for|on)\b/giu, ' ')
+        .replace(/\b(?:(?:combat|gameplay) balance(?: adjustments?)?|(?:patch|version|update)\s+\d+(?:\.\d+)+|the (?:patch|update|notes)|they|also|was|were|has been|have been|now)\b/giu, ' ')
+        // Only a quantity, mode or already-verified platform label can lose
+        // its preposition. Distinguish attacks by an actor from attacks on it.
+        .replace(/\bby\s+(?=[+-]?\d)|\bin\s+(?=pv[pe]\b)|^\s*on\s*,/giu, ' ')
         .replace(/\b(?:pvp|pve) only\b/giu, value => value.slice(0, 3));
       const detail = claimDetail(action === 'fix' ? change.replace(/\b(?:a bug|an issue|that|where|caused?|to|inflict|from|unintended|would)\b/giu, ' ') : change);
       if (!detail) continue;
@@ -1100,7 +1123,7 @@ export function gamingPatchClaims(text: string, requirement: GamingRequestRequir
       const stat = PATCH_STAT.exec(body)?.[0] ?? '';
       // A regular plural in "increased <stat> of <items>" can be a singular
       // modifier in "<item> <stat> was increased". Never stem arbitrary prose.
-      const target = body.replace(PATCH_STAT, '').replace(/\s+/gu, ' ').trim();
+      const target = body.replace(PATCH_STAT, '').replace(/\s+/gu, ' ').trim().replace(/^of\s+/u, '');
       const subject = stat && body.startsWith(stat + ' ') ? target.replace(/^([a-z]{2,}[bcdfghklmnprtwy])s(?=\s+\d|$)/u, '$1') : target;
       claims.push([action, stat, subject, ...scope].join(':'));
     }

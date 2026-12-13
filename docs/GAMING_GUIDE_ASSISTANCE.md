@@ -622,9 +622,11 @@ alternatives, identify the chosen option. A presentation preference such as
 `No spoilers` does not answer either question. An unresolved reply returns `CLARIFICATION_UNRESOLVED`
 without advancing the revision or calling Trinity. When `role` and all eight
 constraints are occupied, the returned `qualification` identifies one constraint
-by its one-based position. Append a semicolon, a space and the reply there,
-preserving the existing text and all other fields. The ordinary field and
-aggregate limits apply. If no room remains for a short reply, the workflow
+by its one-based position and gives the remaining space for the reply. Append
+a semicolon, a space and the reply there, preserving the existing text and all
+other fields. If needed, ask for a shorter equivalent before submitting.
+The ordinary field and aggregate limits apply. Oversized inputs fail schema
+validation without advancing the revision. If no room remains for a short reply, the workflow
 stops with `CLARIFICATION_CONTEXT_FULL`.
 
 V2 allows at most eight clarification operations separately from the existing six

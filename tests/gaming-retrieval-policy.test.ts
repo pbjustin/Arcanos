@@ -8,6 +8,36 @@ import { isGamingPatchChangeQuestion, resolveGamingFreshnessDisposition } from '
 describe('game-independent evidence relationships', () => {
   const mechanic = (prompt: string) => buildGamingRequestRequirements({ game: 'Tidal Archive', mode: 'guide', prompt })[0];
   const loom = mechanic('How does the Prism Loom work?');
+  test('keeps the preposition of each coordinated destination', () => {
+    const location = { ...loom, relation: 'location' as const };
+    const claims = gamingMechanicClaims('Prism Loom is near the inlet and behind the gate.', location);
+    expect(claims).toEqual(['near:inlet', 'behind:gate']);
+    expect(gamingMechanicClaims('Prism Loom is near the inlet and the gate.', location)).toEqual(['near:inlet', 'near:gate']);
+  });
+
+  test('applies a trailing condition to the entire coordinated effect', () => {
+    const source = gamingMechanicClaims('Prism Loom restores health and stamina only when charged.', loom);
+    expect(source).toEqual(['restore:health only when charged', 'restore:stamina only when charged']);
+    expect(source).not.toContain(gamingMechanicClaims('Prism Loom restores health.', loom)[0]);
+    expect(source).toContain(gamingMechanicClaims('Prism Loom restores health only when charged.', loom)[0]);
+  });
+
+  test('strips a passive release frame without losing a named topic', () => {
+    expect(mechanic('What changes were made in the latest patch?')).toMatchObject({ patchScope: 'release' });
+    expect(mechanic('What changes were made to the Prism Loom in the latest patch?')).toMatchObject({
+      patchScope: 'topic', terms: ['prism', 'loom']
+    });
+  });
+
+  test('distinguishes the actor from the affected target without losing amounts', () => {
+    const patch = mechanic('What changed in the latest patch?');
+    const source = gamingPatchClaims('Increased damage of attacks by summoned allies by 10%.', patch);
+    expect(source).toHaveLength(1);
+    expect(gamingPatchClaims('Damage of attacks by summoned allies was increased by 10 percent.', patch)).toEqual(source);
+    expect(gamingPatchClaims('Increased damage of attacks on summoned allies by 10%.', patch)).not.toEqual(source);
+    expect(gamingPatchClaims('Increased damage of attacks by summoned allies by 20%.', patch)).not.toEqual(source);
+  });
+
   test('keeps an object selected before an unfamiliar action attached to that action', () => {
     const action = gamingMechanicClaims('At the inlet, select Prism Loom and choose a fin to phase-lock.', loom);
     expect(action).toHaveLength(1);
@@ -73,6 +103,9 @@ describe('game-independent evidence relationships', () => {
 
   test.each([
     ['Combat balance was unchanged.', true], ['This update includes no balance adjustments.', true],
+    ['Regulation Ver. 1.17 No balance changes.', true], ['App Ver. 1.17 Regulation Ver. 1.17.1 No balance changes.', true],
+    ['Only on PC, Regulation Ver. 1.17 No balance changes.', false], ['1.17 No balance changes.', false],
+    ['Regulation Ver. 1.17 No balance changes for allies.', false],
     ['On the console, combat balance was unchanged.', false], ['No balance changes for the Prism Loom.', false],
     ['No other balance adjustments.', false], ['No balance changes are planned.', false],
     ['Combat balance was unchanged except in duels.', false], ['No balance changes?', false]
@@ -80,6 +113,7 @@ describe('game-independent evidence relationships', () => {
     expect(hasGamingReleaseWideBalanceAbsence(text)).toBe(expected);
     const balance = mechanic('What did the latest patch change about combat balance?');
     expect(gamingRequirementSupported(text, balance)).toBe(expected);
+    expect(gamingRequirementSupported(gamingAttributableClaimText(text, undefined, { patchNotes: true }), balance)).toBe(expected);
     expect(gamingRequirementSupported(text, mechanic('What did the latest patch change about the Prism Loom?'))).toBe(false);
   });
 });

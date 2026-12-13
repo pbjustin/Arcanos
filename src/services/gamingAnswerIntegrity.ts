@@ -138,7 +138,9 @@ export function gamingUnquotedText(text: string): string {
 function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext) {
   let text = gamingUnquotedText(answer);
   for (const link of gamingHybridCitationLinks(text).reverse()) {
-    const label = text.slice(link.start, link.end).match(/^\[([^\]\n]+)\]\(/u)?.[1] ?? '';
+    const markup = text.slice(link.start, link.end).match(/^\[([^\]\n]+)\]\(/u);
+    // Keep linked subject names. A citation number is metadata, never a claim amount.
+    const label = markup && !NUMBERED_CITATION_LABEL.test(markup[0]) ? markup[1] : '';
     const number = knowledge.sources.findIndex(source => source.url === link.url) + 1;
     text = text.slice(0, link.start) + label + ' [' + number + ']' + text.slice(link.end);
   }

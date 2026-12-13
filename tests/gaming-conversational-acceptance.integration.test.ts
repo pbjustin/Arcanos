@@ -403,6 +403,44 @@ describe('authenticated Gaming conversation', () => {
     expect(trinity).not.toHaveBeenCalled();
   });
 
+  it.each(['yes', 'no'])('accepts "%s" in a three-character compact slot without permitting an overlong append', async reply => {
+    const run = harness();
+    const constraints = Array.from({ length: 8 }, (_, index) => String(index).repeat(155));
+    const input = { question: 'Which path can I take?', role: 'scout', constraints };
+    completeWith('Have you opened the lock?');
+    const first = await run.query(input);
+    expect(first.result).toMatchObject({ nextAction: 'clarify', revision: 0,
+      qualification: expect.stringMatching(/constraint 8.*3 UTF-16/u) });
+    const amend = (value: string) => run.queryInput({ ...input, workflowId: first.result.workflowId, expectedRevision: 0,
+      idempotencyKey: 'compact-choice', constraints: [...constraints.slice(0, 7), constraints[7] + '; ' + value] });
+    expect(await run.invoke('arcanos_gaming_hybrid_query', amend('nope')))
+      .toMatchObject({ isError: true, content: [{ text: 'GAMING_INPUT_INVALID' }] });
+    expect(trinity).toHaveBeenCalledTimes(1);
+    completeWith(reply === 'yes' ? 'Use the gate.' : 'Take the long way.');
+    const result = await run.query(amend(reply));
+    expect(result.result).toMatchObject({ workflowId: first.result.workflowId, revision: 1, nextAction: 'answer' });
+    expect(await run.query(amend(reply))).toEqual(result);
+    expect(trinity).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports the smaller aggregate budget when the compact slot has room for more', async () => {
+    const run = harness();
+    const constraints = Array.from({ length: 8 }, (_, index) => String(index).repeat(155));
+    // The player fields, including spoilerTolerance, use 1,996 of 2,000 units.
+    const input = { question: 'Which path can I take?', role: 'r'.repeat(64), constraints, class: 'c'.repeat(64),
+      difficulty: 'd'.repeat(64), progressPoint: 'p'.repeat(160), currentArea: 'a'.repeat(160), lastCompletedObjective: 'o'.repeat(240) };
+    completeWith('Have you opened the lock?');
+    const first = await run.query(input);
+    expect(first.result).toMatchObject({ nextAction: 'clarify', qualification: expect.stringMatching(/constraint 8.*2 UTF-16/u) });
+    const continuation = { ...input, workflowId: first.result.workflowId, expectedRevision: 0, idempotencyKey: 'short-choice' };
+    const amend = (reply: string) => [...constraints.slice(0, 7), constraints[7] + '; ' + reply];
+    expect((await run.query({ ...continuation, constraints: amend('yes') })).statusCode).toBe(400);
+    expect(trinity).toHaveBeenCalledTimes(1);
+    completeWith('Take the long way.');
+    expect((await run.query({ ...continuation, constraints: amend('no') })).result)
+      .toMatchObject({ workflowId: first.result.workflowId, revision: 1, nextAction: 'answer' });
+  });
+
   it.each([
     ['Skybound Relay', 'Before answering, ask me about my flight cadence.', 'CFD + drift weaving', 'Use CFD on the straight and drift through the turns.'],
     ['Monster Hunter Wilds', 'Ask me which playstyle I prefer first.', 'I prefer HH support with bursts of DPS, not face-tanking', 'Pair the Hunting Horn with short damage windows.'],
@@ -459,6 +497,41 @@ describe('authenticated Gaming conversation', () => {
     completeWith('Tune the violet one.');
     expect((await run.query({ ...reply, role: 'violet phase-coil mk2' })).result)
       .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: initial.result.workflowId });
+    expect(trinity).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows a single unfamiliar constraint when the role is occupied and no interpretation is supplied', async () => {
+    const run = harness();
+    const input = { role: 'scout', game: 'Clockwork Grove', question: 'Recommend a setup. Ask me about my playstyle first.' };
+    const initial = await run.query(input);
+    const answer = { ...input, workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'one-word-choice' };
+    for (const invalid of ['No spoilers', 'not sure', 'maybe', 'Keep it short']) {
+      expect((await run.query({ ...answer, constraints: [invalid] })).result)
+        .toMatchObject({ reason: 'CLARIFICATION_UNRESOLVED', revision: 0 });
+    }
+    expect(trinity).not.toHaveBeenCalled();
+    completeWith('Use chronoweaving.');
+    expect((await run.query({ ...answer, constraints: ['chronoweaving'] })).result)
+      .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: initial.result.workflowId });
+    expect(trinity.mock.calls[0][0].input.body).toMatchObject({ role: 'scout', constraints: ['chronoweaving'] });
+  });
+
+  it('binds a standalone polite preference question to the offered options', async () => {
+    const run = harness();
+    const input = { game: 'Clockwork Grove', question: 'What strategy should I use?' };
+    const clarification = 'Would you prefer stealth or combat?';
+    completeWith(clarification);
+    const first = await run.query(input);
+    expect(first.result).toMatchObject({ state: 'clarification_required', nextAction: 'clarify', revision: 0, clarification });
+    const answer = { ...input, workflowId: first.result.workflowId, expectedRevision: 0, idempotencyKey: 'polite-choice' };
+    for (const invalid of ['yes', 'unsure', 'tea', 'I prefer chronoweaving']) {
+      expect((await run.query({ ...answer, constraints: [invalid] })).result)
+        .toMatchObject({ reason: 'CLARIFICATION_UNRESOLVED', revision: 0 });
+    }
+    expect(trinity).toHaveBeenCalledTimes(1);
+    completeWith('Use stealth.');
+    expect((await run.query({ ...answer, constraints: ['stealth'] })).result)
+      .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: first.result.workflowId });
     expect(trinity).toHaveBeenCalledTimes(2);
   });
 
@@ -571,6 +644,7 @@ describe('authenticated Gaming conversation', () => {
     ["I'm undecided between bleed and pure Dexterity. Pick one for me.", 'Try pure Dexterity.'],
     ["I'm undecided between aggressive and defensive. Don't ask me to decide.", 'Try defensive play.'],
     ['Recommend an early build.', "Try a Samurai. What's your preferred playstyle?"],
+    ['Recommend a strategy.', 'Avoid the patrols. Would you prefer stealth or combat?'],
     ['How do I avoid heavy rolling?', 'Want to dodge faster? Reduce your equipment load.'],
     ['What question could I ask a new player?', 'Which playstyle do you prefer?'],
     ['Should I use bleed or pure Dexterity? Give tradeoffs and recommend one.', 'Choose pure Dexterity for predictable damage against bleed-immune bosses.']
@@ -865,6 +939,8 @@ describe('grounded request coverage and delivery', () => {
     { content: locations + ' ' + functions, answer: incomplete, expected: 'stop', calls: 1 },
     { content: locations + ' ' + functions, answer: '[Sites of Grace](' + url + ') [1] let you rest.', expected: 'answer', calls: 1 },
     { content: locations + ' ' + functions, answer: 'Sites of Grace replenish health. [1]', expected: 'answer', calls: 1 },
+    { content: locations + ' ' + functions, answer: 'Sites of Grace replenish health [1](' + url + ').', expected: 'answer', calls: 1 },
+    { content: locations + ' ' + functions, answer: 'Sites of Grace replenish mana [1](' + url + ').', expected: 'stop', calls: 1 },
     { content: locations + ' Sites of Grace let you rest and nearby merchants replenish health.',
       answer: 'Sites of Grace replenish health. [1]', expected: 'stop', calls: 1 },
     { content: locations + ' ' + functions, answer: functions + ' [1]', expected: 'answer', calls: 1 }

@@ -11,7 +11,9 @@ import { redactString } from '@shared/redaction.js';
 import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMING_HYBRID_V2_LIMITS, gamingHybridLimitsForVersion, GAMING_HYBRID_LIMITS as LIMITS,
   gamingHybridQuerySchema, gamingHybridCandidatesSchema, gamingHybridIngestionSchema, gamingHybridRequestedContractVersion,
   type GamingHybridQuery, type GamingHybridResponse } from '@shared/gaming/gamingHybridContract.js';
-import { GAMING_CONTEXT_MAX_CONSTRAINTS, normalizeGamingVersionContext, resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
+import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
+  GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
+  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
 import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
@@ -485,6 +487,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (role && constraints?.length === GAMING_CONTEXT_MAX_CONSTRAINTS)
       return constraints.reduce((best, value, index) => value.length <= constraints[best].length ? index : best, 0);
   }
+  const preferencePair = (question: string) => /^(?:do|would) you prefer ([^,?]+) or ([^,?]+)\?$/iu.exec(question)?.slice(1);
+  const binaryQuestion = /^(?:are|have) you\b/iu;
   function clarification(workflow: Workflow, body: GamingHybridResponse, question: string): GamingHybridResult {
     workflow.pendingDiscovery = undefined;
     if (redactString(question) !== question || /\b\d{7,}\b|\b(?:password|credential|private key|api key|access token)\b/iu.test(question))
@@ -494,18 +498,28 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (workflow.pipeline.conversation) {
       const input = workflow.input;
       const slot = compactReplySlot(input);
+      const choices = preferencePair(question);
+      const minimum = choices ? Math.min(...choices.map(choice => choice.replace(/^(?:the|an?)\s+/iu, '').length))
+        : binaryQuestion.test(question) ? 'no'.length : 1;
+      // Reuse the public validator so the aggregate and per-field limits agree.
       const constraints = [...(input.constraints ?? [])];
-      // Reuse the per-field and aggregate limits before offering a continuation.
-      const choices = /^Do you prefer (?:an? )?(.+) or (.+)\?$/iu.exec(question);
-      const reserve = 'x'.repeat(choices ? Math.min(choices[1].length, choices[2].length) : 4);
+      const reserve = 'x'.repeat(minimum);
       if (slot !== undefined) constraints[slot] += '; ' + reserve;
       else constraints.push(reserve);
-      const probe = input.role ? { ...input, constraints } : { ...input, role: reserve };
+      const probe = constraints.length <= GAMING_CONTEXT_MAX_CONSTRAINTS ? { ...input, constraints } : { ...input, role: reserve };
       if (!probe.requestedVersion) delete probe.requestedVersion;
       if (validateGamingPlayerContextInput(probe))
         return { status: 409, body: { ...body, reason: 'CLARIFICATION_CONTEXT_FULL', nextAction: 'stop',
           qualification: 'The player context has no space for a clarification reply.' } };
-      if (slot !== undefined) pending.qualification = `Append "; " and the reply to constraint ${slot + 1}. Preserve the original text and all other fields.`;
+      if (slot !== undefined) {
+        const used = Object.entries(input).reduce((total, [field, value]) => {
+          if (field !== 'requestedVersion' && !GAMING_CONTEXT_PUBLIC_FIELDS.includes(field)) return total;
+          return total + (typeof value === 'string' ? value.length : Array.isArray(value) ? value.join('').length : 0);
+        }, 0);
+        const space = Math.min(GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS - input.constraints![slot].length,
+          GAMING_CONTEXT_MAX_CHARACTERS - used) - '; '.length;
+        pending.qualification = `Append "; " and the reply to constraint ${slot + 1}. You have ${space} UTF-16 code units for the reply. Preserve the original text and all other fields.`;
+      }
       return { status: 200, body: { ...pending, freshnessStatus: 'not_applicable' } };
     }
     return { status: 200, body: { ...pending,
@@ -945,10 +959,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
 
   function answersConversationQuestion(question: string, reply: string, explicitRole: boolean, interpretation?: string): boolean {
     const value = gamingUnquotedText(reply).trim();
-    if (/^(?:are|have) you\b/iu.test(question) && /^(?:yes|no)[.!]?$/iu.test(value)) return true;
+    if (binaryQuestion.test(question) && /^(?:yes|no)[.!]?$/iu.test(value)) return true;
     if (!value || /\?|\b(?:undecided|unsure|maybe|unknown|not sure|don['’]t know|or)\b/iu.test(value)) return false;
-    const pair = /^do you prefer ([^,?]+) or ([^,?]+)\?$/iu.exec(question);
-    if (pair) return gamingSelectedPreference(pair.slice(1), [value]);
+    const pair = preferencePair(question);
+    if (pair) return gamingSelectedPreference(pair, [value]);
     // The reply must itself contribute player context. A new interpretation
     // alone cannot answer a question. Leave unfamiliar labels and mixed
     // preferences intact for the existing Trinity turn.
@@ -967,7 +981,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const offered = question.split(':')[1] ?? '';
       const contextWords = new Set(gamingLexicalTokens(offered + ' ' + (interpretation ?? '')));
       if (words.length && words.every(word => contextWords.has(word))) return true;
-      return !/^I\b/iu.test(fragment) && (explicitRole || words.length > 1);
+      return !/^I\b/iu.test(fragment) && (explicitRole || !interpretation || words.length > 1);
     });
   }
 
@@ -988,7 +1002,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // A single request for missing player context can be the entire Trinity
     // result. Guidance with a follow-up or a rhetorical question stays intact.
     const question = response.trim();
-    const playerQuestion = /^(?=[^.!?\r\n]*\byou(?:r)?\b)(?:what|which|where|how|when|do you prefer|are you|have you)\b[^.!?\r\n]+\?$/iu;
+    const playerQuestion = /^(?=[^.!?\r\n]*\byou(?:r)?\b)(?:what|which|where|how|when|(?:do|would) you prefer|are you|have you)\b[^.!?\r\n]+\?$/iu;
     if (question.length <= 1_000 && playerQuestion.test(question)
       && !/\b(?:what|which|example|(?:write|suggest|give me) (?:a|one))\s+question\b/iu.test(prompt))
       return clarification(workflow, body, question);

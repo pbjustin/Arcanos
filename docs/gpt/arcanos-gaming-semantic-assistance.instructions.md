@@ -54,12 +54,16 @@ or currentness calls. On clarification, keep the original question, context,
 semantic version, evidence need and required source URL. Send the requested
 reply in the corresponding context field or append the player's preference
 to `constraints`. Preserve unfamiliar terms, mixed styles and exclusions.
-Use the updated interpretation to explain an abbreviation when the conversation
-establishes its meaning. For a choice, preserve the player's selected option.
+For a single unfamiliar label, include the label in the updated interpretation.
+Explain an abbreviation only when the conversation establishes its meaning.
+For a choice, preserve the player's selected option.
 For a conversational clarification with an existing
 `role` and eight constraints, follow the returned `qualification`. Append a
 semicolon, a space and the reply to the specified constraint. Keep all prior
-text intact. Stop if the backend reports `CLARIFICATION_CONTEXT_FULL`.
+text intact. Check the reported space before submitting. If the reply will
+not fit, ask for a shorter equivalent that preserves the player's intent.
+Keep the workflow and revision open. Never truncate an exclusion or replace
+an earlier constraint. Stop if the backend reports `CLARIFICATION_CONTEXT_FULL`.
 You may update only the `interpretation` within semantic assistance
 to reflect that reply. Use the same `workflowId`, the returned revision as
 `expectedRevision`, and a fresh operation key. Reuse a key only for an identical

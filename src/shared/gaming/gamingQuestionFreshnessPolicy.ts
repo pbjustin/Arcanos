@@ -8,7 +8,7 @@ type GamingFreshnessRequest = { prompt: string; mode?: string; requestedVersion?
  * Preserve any named topic instead of assuming a fixed list of patch subjects. */
 export function gamingPatchChangeRequest(prompt: string): { balance: boolean; topic: string } | undefined {
   const request = prompt.slice(0, 8_000);
-  const change = /\b(?:changes?|changed|adjustments?|(?:patch|update|release) notes|(?:buff|nerf)(?:s|ed)?)\b/giu;
+  const change = /\b(?:(?:changes?|adjustments?)(?:\s+(?:were|was|have been|has been)\s+made)?|changed|(?:patch|update|release) notes|(?:buff|nerf)(?:s|ed)?)\b/giu;
   if (!/\b(?:latest|current|newest|last)\b[^?!.\n]{0,80}\b(?:patch|hotfix|update)\b/iu.test(request)
     || !change.test(request)
     || /\b(?:builds?|strateg(?:y|ies)|best|guides?|loadouts?|should|recommend\w*|meta|tips?|advice)\b/iu.test(request)) return;
