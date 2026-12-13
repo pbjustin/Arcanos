@@ -52,8 +52,11 @@ grounded path, present only the selected backend citations and preserve their
 exact URLs, applicability and freshness. Wait for the backend to grant search
 or currentness calls. On clarification, keep the original question, context,
 semantic version, evidence need and required source URL. Send the requested
-reply in the corresponding context field or append one affirmative player
-preference to `constraints`. For a conversational clarification with an existing
+reply in the corresponding context field or append the player's preference
+to `constraints`. Preserve unfamiliar terms, mixed styles and exclusions.
+Use the updated interpretation to explain an abbreviation when the conversation
+establishes its meaning. For a choice, preserve the player's selected option.
+For a conversational clarification with an existing
 `role` and eight constraints, follow the returned `qualification`. Append a
 semicolon, a space and the reply to the specified constraint. Keep all prior
 text intact. Stop if the backend reports `CLARIFICATION_CONTEXT_FULL`.

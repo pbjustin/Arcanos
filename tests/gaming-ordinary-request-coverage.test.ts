@@ -1,5 +1,5 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
-import { gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
+import { checkGamingAnswerIntegrity, gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
@@ -18,6 +18,17 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 }
 
 describe('ordinary gameplay request coverage', () => {
+  test.each([
+    ['Upgrade the Flux Kite at the dock. [1]', 'CONTRADICTORY_ACTION'],
+    ['The Flux Kite can be upgraded. [1]', 'CONTRADICTORY_ACTION'],
+    ['Upgrade the Ion Kite at the dock. [1]', undefined],
+    ['The Flux Kite cannot be upgraded. [1]', undefined],
+    ['Do not upgrade the Flux Kite. [1]', undefined]
+  ])('checks the named target of an action against selected limitations: %s', (answer, reason) => {
+    const selected = knowledge(['The Flux Kite cannot be upgraded. Upgrade the Ion Kite at the dock.'], 'Wind Harbors');
+    expect(checkGamingAnswerIntegrity({ answer, prompt: 'Which kite can I upgrade?', knowledge: selected, advisory: false })).toBe(reason);
+  });
+
   test.each([
     'What should I do at the Church of Elleh before moving on?',
     'How do I avoid heavy rolling in Elden Ring?',

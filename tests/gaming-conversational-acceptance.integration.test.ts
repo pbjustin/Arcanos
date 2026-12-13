@@ -334,6 +334,9 @@ describe('authenticated Gaming conversation', () => {
       [{ constraints: ['ranged spellcasting'] }, 'QUERY_CONTEXT_CONFLICT'],
       [{ semanticAssistance: { version: semanticVersion, evidenceNeed: 'current_patch' } }, 'QUERY_CONTEXT_CONFLICT'],
       [{ constraints: ['Solo PvE', 'No spoilers'] }, 'CLARIFICATION_UNRESOLVED'],
+      [{ constraints: ['Solo PvE', 'pizza'] }, 'CLARIFICATION_UNRESOLVED'],
+      [{ constraints: ['Solo PvE', "it's raining"] }, 'CLARIFICATION_UNRESOLVED'],
+      [{ constraints: ['Solo PvE', 'I want a short answer'] }, 'CLARIFICATION_UNRESOLVED'],
       [{ constraints: ['Solo PvE', 'I am unsure about ranged spellcasting'] }, 'CLARIFICATION_UNRESOLVED'],
       [{ constraints: ['Solo PvE', 'not melee'] }, 'CLARIFICATION_UNRESOLVED'],
       [{ constraints: input.constraints, role: 'keep it short' }, 'CLARIFICATION_UNRESOLVED'],
@@ -397,6 +400,98 @@ describe('authenticated Gaming conversation', () => {
       role: 'x'.repeat(64), constraints: Array.from({ length: 8 }, (_, index) => String(index).repeat(160)) });
     expect(result.result).toMatchObject({ nextAction: 'stop', revision: 0, reason: 'CLARIFICATION_CONTEXT_FULL' });
     expect(result.result.clarification).toBeUndefined();
+    expect(trinity).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Skybound Relay', 'Before answering, ask me about my flight cadence.', 'CFD + drift weaving', 'Use CFD on the straight and drift through the turns.'],
+    ['Monster Hunter Wilds', 'Ask me which playstyle I prefer first.', 'I prefer HH support with bursts of DPS, not face-tanking', 'Pair the Hunting Horn with short damage windows.'],
+    ['Stardew Valley', 'Ask me what play style I like before you recommend one.', 'I don’t like rushing bundles', 'Grow seasonal crops at your own pace.'],
+    ['Clockwork Grove', 'Ask me which tuning I want first.', 'not overdrive, just dew-looping', 'Use dew-looping and skip overdrive.'],
+    ['Nightglass', 'Ask me about my discipline first.', 'sundancing', 'Build for sundancing and leave space to move.']
+  ])('takes a player-supplied preference without a game vocabulary in %s', async (game, instruction, reply, answer) => {
+    const run = harness();
+    const request = { game, question: 'Can you recommend a setup? ' + instruction };
+    const initial = await run.query(request);
+    expect(initial.result).toMatchObject({ revision: 0, nextAction: 'clarify', frontendOutcome: 'clarification_required' });
+    expect(trinity).not.toHaveBeenCalled();
+    completeWith(answer);
+    const followup = { ...request, workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'context-reply',
+      constraints: [reply], semanticAssistance: { version: semanticVersion, interpretation: 'The player specified ' + reply } };
+    const result = await run.query(followup);
+    expect(result.result).toMatchObject({ state: 'answer_ready', revision: 1, workflowId: initial.result.workflowId,
+      answer: { response: answer, grounding: 'model_knowledge' } });
+    expect(trinity.mock.calls[0][0].input.body).toMatchObject({ game, prompt: request.question, constraints: [reply] });
+    expect(trinity.mock.calls[0][0].input.prompt).toContain(followup.semanticAssistance.interpretation);
+    expect(await run.query(followup)).toEqual(result);
+    expect(trinity).toHaveBeenCalledTimes(1);
+    expect(run.retrieve).not.toHaveBeenCalled();
+  });
+
+  it('derives an unfamiliar choice from the player and requires a relevant reply even with an updated hint', async () => {
+    const run = harness();
+    const input = { game: 'Skybound Relay', question: "Help me tune my glider. I'm torn between sun skimming and dew-looping." };
+    const initial = await run.query(input);
+    expect(initial.result).toMatchObject({ nextAction: 'clarify', clarification: 'Do you prefer sun skimming or dew-looping?' });
+    const reply = { ...input, workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'glider-choice',
+      semanticAssistance: { version: semanticVersion, interpretation: 'The player prefers dew-looping.' } };
+    for (const constraint of ['not sun skimming', 'sun skimming or dew-looping', 'No spoilers', 'I prefer a blue glider', 'dew']) {
+      expect((await run.query({ ...reply, constraints: [constraint] })).result).toMatchObject({ revision: 0, reason: 'CLARIFICATION_UNRESOLVED' });
+    }
+    expect(trinity).not.toHaveBeenCalled();
+    completeWith('Tune for dew-looping.');
+    expect((await run.query({ ...reply, constraints: ['I prefer dew-looping, not sun skimming'] })).result)
+      .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: initial.result.workflowId });
+    expect(trinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts the named subject of a standalone Trinity question without game-specific capitalization', async () => {
+    const run = harness();
+    const input = { game: 'Clockwork Grove', question: 'Which one should I tune?' };
+    completeWith('Which resonator are you using?');
+    const initial = await run.query(input);
+    expect(initial.result).toMatchObject({ revision: 0, nextAction: 'clarify', clarification: 'Which resonator are you using?' });
+    const reply = { ...input, workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'resonator-choice' };
+    for (const role of ['No spoilers', 'Please use bullet points', 'keep it short', 'I am on PC', 'The sky is blue']) {
+      expect((await run.query({ ...reply, role })).result).toMatchObject({ revision: 0, reason: 'CLARIFICATION_UNRESOLVED' });
+    }
+    expect(trinity).toHaveBeenCalledTimes(1);
+    completeWith('Tune the violet one.');
+    expect((await run.query({ ...reply, role: 'violet phase-coil mk2' })).result)
+      .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: initial.result.workflowId });
+    expect(trinity).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows an unfamiliar one-word role without a second interpretation', async () => {
+    const run = harness();
+    const input = { game: 'Clockwork Grove', question: 'Recommend a setup. Ask me about my playstyle first.' };
+    const initial = await run.query(input);
+    expect(initial.result).toMatchObject({ revision: 0, nextAction: 'clarify' });
+    completeWith('Use chronoweaving.');
+    expect((await run.query({ ...input, workflowId: initial.result.workflowId, expectedRevision: 0,
+      idempotencyKey: 'role-reply', role: 'chronoweaving' })).result)
+      .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: initial.result.workflowId });
+    expect(trinity).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['yes', 'no'])('resumes a standalone yes-or-no question with "%s"', async reply => {
+    const run = harness();
+    const input = { game: 'Clockwork Grove', question: 'Can I take the other path?' };
+    completeWith('Have you opened the lock yet?');
+    const initial = await run.query(input);
+    expect(initial.result).toMatchObject({ revision: 0, nextAction: 'clarify' });
+    completeWith(reply === 'yes' ? 'Take the open path.' : 'Try the lower path.');
+    expect((await run.query({ ...input, workflowId: initial.result.workflowId, expectedRevision: 0,
+      idempotencyKey: 'lock-reply', constraints: [reply] })).result)
+      .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: initial.result.workflowId });
+    expect(trinity).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reflect private data in a preference question', async () => {
+    const run = harness();
+    const { result } = await run.query({ question: 'Recommend a setup. Ask me about my account 12345678 before you start.' });
+    expect(result.nextAction).toBe('stop');
+    expect(result.clarification).toBeUndefined();
     expect(trinity).not.toHaveBeenCalled();
   });
 
@@ -861,6 +956,8 @@ describe('grounded request coverage and delivery', () => {
   it.each([
     { notes: fix, answer: negative + ' [2]', ok: true },
     { notes: noChanges, answer: noChanges + ' [2]', ok: true },
+    { notes: 'Combat balance was unchanged.', answer: noChanges + ' [2]', ok: true },
+    { notes: 'No balance changes for Daggers.', answer: noChanges + ' [2]', ok: false, blocked: true },
     { notes: change, answer: change + ' [2]', ok: true },
     { notes: 'Increased attack power of Daggers.', answer: 'Increased attack power of Daggers. [2]', ok: true },
     { notes: daggers, answer: 'Increased attack power of colossal swords by 50%. [2]', ok: false },
@@ -890,6 +987,7 @@ describe('grounded request coverage and delivery', () => {
     { notes: daggers, answer: daggers + ' [2]', ok: true, prompt: buffs },
     { notes: daggers, answer: 'Increased attack power of swords. [2]', ok: false, prompt: comma },
     { notes: fix + ' Increased weapon damage.', answer: negative + ' [2]', ok: false },
+    { notes: fix + ' Increased resonance yield by 10%.', answer: negative + ' [2]', ok: false },
     { notes: noChanges + ' Increased weapon damage.', answer: noChanges + ' [2]', ok: false },
     { notes: 'Fixed a bug that could cause frost arrows to inflict unintended status buildup.', answer: negative + ' [2]', ok: true },
     { notes: 'A future update could increase weapon damage.', answer: change + ' [2]', ok: false, blocked: true },

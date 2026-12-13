@@ -1,4 +1,88 @@
-import { buildGamingRetrievalTerms, gamingTermCoverage, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import {
+  buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingAttributableClaimText, gamingMechanicClaims,
+  gamingPatchClaims, gamingRequirementSupported, gamingTermCoverage, hasGamingReleaseWideBalanceAbsence,
+  safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs
+} from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { isGamingPatchChangeQuestion, resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingQuestionFreshnessPolicy.js';
+
+describe('game-independent evidence relationships', () => {
+  const mechanic = (prompt: string) => buildGamingRequestRequirements({ game: 'Tidal Archive', mode: 'guide', prompt })[0];
+  const loom = mechanic('How does the Prism Loom work?');
+  test('keeps an object selected before an unfamiliar action attached to that action', () => {
+    const action = gamingMechanicClaims('At the inlet, select Prism Loom and choose a fin to phase-lock.', loom);
+    expect(action).toHaveLength(1);
+    expect(gamingMechanicClaims('At the inlet, use Prism Loom to phase-lock a fin.', loom)).toEqual(action);
+    expect(gamingMechanicClaims('At the inlet, use Prism Loom to phase-lock a buoy.', loom)).not.toEqual(action);
+  });
+
+  test.each(['What does the Prism Loom do?', 'What is the Prism Loom for?', 'Explain the purpose of the Prism Loom.'])(
+    'recognizes a named function without prescribing the gameplay action: %s', prompt => {
+      expect(mechanic(prompt)).toEqual(loom);
+      const source = gamingAttributableClaimText('The Prism Loom can phase-lock your relay fins.', 'Tidal Archive');
+      const actions = gamingMechanicClaims(source, loom);
+      expect(actions).toHaveLength(1);
+      expect(gamingMechanicClaims('Use the Prism Loom to phase-lock the relay fins.', loom)).toEqual(actions);
+      expect(gamingMechanicClaims('The Prism Loom phase-locks your relay fins.', loom)).toEqual(actions);
+      expect(gamingMechanicClaims('The Prism Loom lets you phase-lock tide markers.', loom)).not.toEqual(actions);
+    });
+
+  test.each(['What do Prism Looms and Flux Keys do?', 'What are Prism Looms and Flux Keys for?'])(
+    'binds a shared predicate to both subjects: %s', prompt => {
+      const requirements = buildGamingRequestRequirements({ game: 'Tidal Archive', prompt });
+      expect(requirements.map(item => item.relation)).toEqual(['function', 'function']);
+      const source = 'Prism Looms allow you to phase-lock relay fins. Flux Keys are found near the inlet.';
+      expect(requirements.map(item => gamingRequirementSupported(source, item))).toEqual([true, false]);
+    });
+
+  test.each(['The Prism Loom can be found at the inlet.', 'The Prism Loom is located in the workshop.',
+    'The Prism Loom can appear behind the gate.', 'The Prism Loom can only be found behind the gate.',
+    'The Prism Loom lets you read the guide.', 'Prism Loom: relay fins and tide markers.',
+    'The Prism Loom might phase-lock your relay fins.', 'The Prism Loom can phase-lock relay fins in a future update.'])(
+    'rejects unsupported effects in %s', source => {
+      expect(gamingRequirementSupported(source, loom)).toBe(false);
+    });
+
+  test('keeps unfamiliar conditions and ambiguous abbreviations literal', () => {
+    const claim = 'The Prism Loom restores FP.';
+    expect(gamingMechanicClaims('In Low Tide, ' + claim, loom)).not.toEqual(gamingMechanicClaims(claim, loom));
+    expect(gamingMechanicClaims(claim, loom)).not.toEqual(gamingMechanicClaims('The Prism Loom restores focus points.', loom));
+  });
+
+  test('takes an unfamiliar tactic from the credited action frame', () => {
+    const foe = buildGamingRequestRequirements({ game: 'Relay Siege', prompt: 'What is the best strategy for Nightveil?' })[0];
+    const step = 'Against Nightveil, weave-shift the final pulse.';
+    expect(gamingRequirementSupported(gamingAttributableClaimText(step, 'Relay Siege'), foe)).toBe(true);
+    expect(gamingMechanicClaims(step, foe)).not.toEqual(gamingMechanicClaims('Against Nightveil, weave-shift the first pulse.', foe));
+    expect(gamingRequirementSupported('Against Nightveil, visit this guide.', foe)).toBe(false);
+  });
+
+  test('separates basic mechanics, advisory recommendations and current release facts', () => {
+    const freshness = (prompt: string) => resolveGamingFreshnessDisposition({ mode: 'build', prompt });
+    expect(freshness('How does phase-locking work?')).toBe('NOT_REQUIRED');
+    expect(freshness('How does this build work?')).toBe('ADVISORY');
+    expect(freshness('How does phase-locking work in the latest patch?')).toBe('REQUIRED');
+    const prompt = 'What got buffed or nerfed in the last Tidal Archive update?';
+    expect(freshness(prompt)).toBe('REQUIRED');
+    expect(isGamingPatchChangeQuestion(prompt)).toBe(true);
+    const balance = mechanic(prompt);
+    expect(balance.patchScope).toBe('balance');
+    expect(gamingRequirementSupported('Nerfed the Prism Loom.', balance)).toBe(true);
+    expect(gamingRequirementSupported('Added a new gallery.', balance)).toBe(false);
+    expect(gamingPatchClaims('Nerfed the Prism Loom.', balance)).not.toEqual(gamingPatchClaims('Buffed the Prism Loom.', balance));
+  });
+
+  test.each([
+    ['Combat balance was unchanged.', true], ['This update includes no balance adjustments.', true],
+    ['On the console, combat balance was unchanged.', false], ['No balance changes for the Prism Loom.', false],
+    ['No other balance adjustments.', false], ['No balance changes are planned.', false],
+    ['Combat balance was unchanged except in duels.', false], ['No balance changes?', false]
+  ] as const)('checks the complete scope of an absence statement: %s', (text, expected) => {
+    expect(hasGamingReleaseWideBalanceAbsence(text)).toBe(expected);
+    const balance = mechanic('What did the latest patch change about combat balance?');
+    expect(gamingRequirementSupported(text, balance)).toBe(expected);
+    expect(gamingRequirementSupported(text, mechanic('What did the latest patch change about the Prism Loom?'))).toBe(false);
+  });
+});
 
 describe('request-scoped Gaming lexical retrieval policy', () => {
   const requiredGuideUrl = 'https://raw.githubusercontent.com/pbjustin/Arcanos/62fe94af217e375cd6a5a77d834f4dffd7c49675/tests/fixtures/gaming-samurai-pc-clarification-guide.html';

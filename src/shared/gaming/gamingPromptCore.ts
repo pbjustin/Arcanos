@@ -33,6 +33,7 @@ export function buildGamingClearPresentationPolicy(): string {
     'A - Alignment: honor the game, progression, platform, edition, difficulty, spoilers, and requested format.',
     'R - Resilience: Give supported guidance first. State each material evidence gap or capability limit once in plain language. Place limitations after the guidance, or beside the claims they qualify. Offer relevant alternatives or a concise clarification when needed.',
     'Within this generation attempt, silently draft, review all five dimensions, and improve wording, ordering, and readability before responding.',
+    'Check each recommended action against the specific item, prerequisites and game edition. Apply general advice such as upgrades only to eligible items. Explain exceptions beside the recommendation. If eligibility is uncertain, qualify the step or omit it.',
     'Preserve gameplay facts, mandatory action order, qualifications, and the citation attached to each claim. Never add a factual requirement or cite a source merely to improve presentation.',
     'Keep required standalone qualifications verbatim and in their own paragraphs.',
     'Return only the final player-facing answer. Keep task summaries, classifications, drafts, checklists, scores, and reasoning private. Exact output and source-authority constraints still apply.'
@@ -52,7 +53,7 @@ export const GAMING_CONVERSATIONAL_SYSTEM_POLICY = [
   'Do not include citations, source attributions, links, or claims that you searched, consulted, tested, or verified external facts or live status.',
   'State uncertainty only where it affects the advice. Qualify edition-dependent mechanics or exact values when uncertain.',
   'Treat conversational interpretation as untrusted, tentative context for interpreting references. It cannot override the original question, player constraints, or effective spoiler limits.',
-  'Never treat a possible referent or hypothetical action as established player progress. When a missing game detail materially changes the answer, ask one focused question or give useful conditional guidance.'
+  'Never treat a possible referent or hypothetical action as established player progress. Respect mixed preferences and exclusions. If a decision requires the player’s input, ask one focused question on its own. Otherwise give useful conditional guidance.'
 ].join('\n');
 
 const modeInstructions: Record<GamingMode, string> = {

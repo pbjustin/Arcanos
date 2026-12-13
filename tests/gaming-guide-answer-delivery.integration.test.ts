@@ -430,6 +430,35 @@ it('delivers a conversational reply through real Trinity orchestration with a sy
   expect(acquired).toEqual([]);
 });
 
+it.each([
+  ['Sky Orchard', 'The **Windglass Lure** cannot be upgraded.\n- Upgrade the Windglass Lure at the workshop.', false],
+  ['Tidal Loop', 'You can retune the Veil Coil. The Veil Coil cannot be retuned.', false],
+  ['Tidal Loop', 'The Veil Coil cannot be retuned. Retune it at the beacon.', false],
+  ['Sky Orchard', 'The Windglass Lure cannot be upgraded. Upgrade the Bloom Lure instead.', true],
+  ['Tidal Loop', 'The Veil Coil cannot be retuned until you unlock the beacon. Retune it after that.', true],
+  ['Tidal Loop', 'In Classic, the Veil Coil cannot be retuned. In Remix, you can retune the Veil Coil.', true]
+] as const)('reviews eligibility in the existing %s generation and withholds explicit contradictions: %s', async (game, answer, valid) => {
+  sdk.mockImplementation(async (payload: any) => ({
+    id: 'equipment-consistency', model: payload.model, status: 'completed', output: [], output_text: answer,
+    usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 }
+  }));
+  const result = await harness(false).query({ game, question: 'How should I improve my setup?', mode: 'build',
+    semanticAssistance: { version: 'gaming-semantic-v1', interpretation: 'The player wants to improve their current equipment.' } });
+  expect(sdk).toHaveBeenCalledTimes(1);
+  const payload = sdk.mock.calls[0][0] as any;
+  const policy = messageText({ input: payload.input.filter((message: any) =>
+    message.role === 'system' || message.role === 'developer') });
+  expect(policy).toContain('specific item, prerequisites and game edition');
+  expect(policy).toContain('If eligibility is uncertain');
+  expect(policy).not.toContain('The player wants to improve');
+  expect(acquired).toEqual([]);
+  if (valid) expect(result.result.answer).toMatchObject({ response: answer, grounding: 'model_knowledge' });
+  else {
+    expect(result.statusCode).toBe(503);
+    expect(result.result.answer).toBeUndefined();
+  }
+});
+
 it('preserves Markdown checkboxes and bracketed controls through conversational MCP delivery', async () => {
   const answer = '**First steps**\n\n- [ ] Follow the objective marker on the map.\n- [ ] Press [,] to switch tabs.';
   sdk.mockImplementation(async (payload: any) => ({

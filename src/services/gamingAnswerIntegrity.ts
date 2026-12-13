@@ -2,7 +2,8 @@ import citationSyntax from '../shared/gaming/gamingCitationSyntax.json' with { t
 import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
-import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, gamingMechanicClaims, gamingPatchClaims,
+import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
+  hasGamingReleaseWideBalanceAbsence,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -84,6 +85,32 @@ export function gamingQuestionRequestsCitations(question: string): boolean {
   return EXPLICIT_CITATION_REQUEST.test(scope);
 }
 
+/** Detect a direct conflict with an explicit, unconditional limitation. Match the
+ * same object and action only. Eligibility itself is never inferred from a name. */
+function contradictsActionLimit(answer: string, evidence: GamingStoredKnowledgeContext['evidence'] = []): boolean {
+  const restriction = /\b(?:cannot|can['’]t) be\b/iu;
+  if (!restriction.test(answer) && !evidence.some(chunk => restriction.test(chunk.text))) return false;
+  const statements = (text: string) => gamingUnquotedText(text).normalize('NFKC').toLowerCase()
+    .replace(NUMERIC_CITATION, '').replace(/[*_]/gu, '').split(/[.!?;\n]+/u)
+    .map(line => line.replace(/^\s*(?:[-+•]\s+)?(?:the |your )?/u, '').trim()).filter(Boolean);
+  const lines = statements(answer);
+  const limits = new Set<string>();
+  const limitation = /^([\p{L}\p{N}’' -]{1,80}) (?:cannot|can['’]t) be (\p{L}+ed)$/u;
+  for (const line of [...lines, ...evidence.flatMap(chunk => statements(chunk.text))]) {
+    const match = limitation.exec(line);
+    if (match) limits.add(match[1] + ':' + match[2]);
+  }
+  if (!limits.size) return false;
+  return lines.some((line, index) => {
+    const passive = /^(.{1,80}) can be (\p{L}+ed)$/u.exec(line);
+    if (passive) return limits.has(passive[1] + ':' + passive[2]);
+    const command = /^(?:you (?:can|should|must) )?(\p{L}+) (?:the |your )?(.{1,80}?)(?: (?:at|with|by|using) .+)?$/u.exec(line);
+    if (!command) return false;
+    const target = command[2] === 'it' ? limitation.exec(lines[index - 1] ?? '')?.[1] : command[2];
+    return Boolean(target && limits.has(target + ':' + command[1].replace(/e$/u, '') + 'ed'));
+  });
+}
+
 /** In conversation there are no selected sources to cite or claim to have verified. */
 export function checkGamingConversationalAnswerIntegrity(answer: string): string | undefined {
   if (!answer.trim() || answer.length > MAX_GAMING_ANSWER_CHARS) return 'INVALID_ANSWER_LENGTH';
@@ -97,6 +124,7 @@ export function checkGamingConversationalAnswerIntegrity(answer: string): string
     || /\b(?:according\s+to\s+(?:the\s+)?(?:official|wiki|guide|source|patch\s+notes)|(?:I|we)\s+(?:personally\s+)?(?:verified|confirmed|checked|looked\s+up|consulted|tested|searched))\b/iu.test(answer)) {
     return 'UNSUPPORTED_VERIFICATION_CLAIM';
   }
+  if (contradictsActionLimit(answer)) return 'CONTRADICTORY_ACTION';
 }
 
 /** A quoted example is not a player instruction or an authored claim. */
@@ -136,10 +164,14 @@ function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandida
   if (!doc || doc.metrics.truncated || doc.metrics.instructionFiltered || doc.currentnessDocument?.status !== 'complete'
     || doc.currentnessDocument.adapterId !== 'patch-article-v1'
     || doc.evidenceUnits?.some(unit => unit.integrity.status !== 'complete')) return false;
-  const release = gamingPatchClaims(doc.text, { requirement: '', terms: [], relation: 'patch', patchScope: 'balance' });
+  const header = doc.currentnessDocument.platformText;
+  const text = header ? doc.text.replace('Targeted Platforms ' + header, '') : doc.text;
+  // An unfamiliar adjustment must not be treated as silence just because its
+  // subject isn't one of the recognized balance attributes.
+  const release = gamingPatchClaims(text, { requirement: '', terms: [], relation: 'patch', patchScope: 'release' });
   if (release.some(claim => claim !== 'none' && !claim.startsWith('fix:'))) return false;
-  const explicit = /\bno (?:combat |gameplay )?balance (?:adjustments|changes)(?: were made)?(?: (?:in|by) this (?:patch|update))?(?=[.!;\n]|$)/iu.test(doc.text);
-  return release.includes('none') && explicit || hasFix && /\b(?:notes (?:list|report|document)|listed|documented)\b/iu.test(prose);
+  return hasGamingReleaseWideBalanceAbsence(text)
+    || hasFix && /\b(?:notes (?:list|report|document)|listed|documented)\b/iu.test(prose);
 }
 
 /** Compare every reported change against the exact article referenced by the
@@ -163,6 +195,7 @@ function supportedPatchAnswer(rows: ReturnType<typeof citedStatements>, passages
   for (const { prose, cited: sources } of rows) {
     for (const [platform] of prose.matchAll(PLATFORM)) if (!gamingPlatformEvidenceMatchesRequest(index.platforms, platform)) return false;
     const claims = gamingPatchClaims(prose.replace(PLATFORM, ''), allChanges);
+    if (GAMING_BALANCE_ABSENCE.test(prose) && !hasGamingReleaseWideBalanceAbsence(prose)) return false;
     if (!claims.length) continue;
     if (!sources.has(url)) return false;
     for (const claim of claims) {
@@ -223,6 +256,7 @@ export function checkGamingAnswerIntegrity(input: {
 }): string | undefined {
   const { answer, prompt, knowledge, advisory } = input;
   if (!answer.trim() || answer.length > MAX_GAMING_ANSWER_CHARS) return 'INVALID_ANSWER_LENGTH';
+  if (contradictsActionLimit(answer, knowledge.evidence)) return 'CONTRADICTORY_ACTION';
   const selected = selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) return 'CITATION_PROVENANCE_MISSING';
   const numeric = [...answer.matchAll(NUMERIC_CITATION)];

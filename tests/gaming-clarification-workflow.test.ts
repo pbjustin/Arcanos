@@ -79,8 +79,8 @@ function harness() {
 describe('Gaming user decisions retain the acquired evidence workflow', () => {
   it.each([
     ['bleed and pure Dexterity', 'pure Dexterity', 'Do you prefer bleed or pure Dexterity?'],
-    ['single katana and dual wield', 'single katana', 'Do you prefer a single katana or dual wielding?'],
-    ['aggressive and defensive', 'defensive', 'Do you prefer an aggressive or defensive playstyle?']
+    ['single katana and dual wield', 'single katana', 'Do you prefer single katana or dual wield?'],
+    ['aggressive and defensive', 'defensive', 'Do you prefer aggressive or defensive?']
   ])('clarifies %s once and resumes selected artifacts without acquisition or budget renewal', async (alternatives, preference, question) => {
     const run = harness();
     const request = { ...query, question: `${query.question} I'm undecided between ${alternatives}.` };
@@ -138,7 +138,7 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     const second = await run.workflow.query({ ...request, workflowId: first.body.workflowId, expectedRevision: 1,
       idempotencyKey: 'clarification-first-choice', constraints: ['pure Dexterity'] }, actor);
     expect(second.body).toMatchObject({ workflowId: first.body.workflowId, revision: 2,
-      frontendOutcome: 'clarification_required', clarification: 'Do you prefer a single katana or dual wielding?',
+      frontendOutcome: 'clarification_required', clarification: 'Do you prefer single katana or dual wield?',
       evidenceSelected: true, coverageSatisfied: true, selectedCandidateIds: first.body.selectedCandidateIds,
       selectedEvidenceIds: first.body.selectedEvidenceIds, discovery: first.body.discovery });
     const final = await run.workflow.query({ ...request, workflowId: first.body.workflowId, expectedRevision: 2,
@@ -217,6 +217,15 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     expect(resolveGamingUserDecisionGap({ ...input, constraints: ['pure Dexterity'] }).clarification).toBeUndefined();
     expect(resolveGamingUserDecisionGap({ ...input, prompt: 'Compare bleed versus pure Dexterity.' })).toEqual({ prompt: 'Compare bleed versus pure Dexterity.' });
     expect(resolveGamingUserDecisionGap({ ...input, prompt: query.question }).clarification).toBeUndefined();
+    for (const prompt of [
+      'I am unsure about star maps and navigation. Explain both mechanics.',
+      'Should I use sun crystals or moon crystals?',
+      'I am torn between A and B and need both locations.',
+      'I am undecided between whether to mine crystals or how to trade them.'
+    ]) expect(resolveGamingUserDecisionGap({ ...input, prompt })).toEqual({ prompt });
+    const prompt = "Help with a build. I'm undecided between Sunrise and Shifting Mist.";
+    expect(resolveGamingUserDecisionGap({ prompt, role: 'Sun' }).clarification).toBeDefined();
+    expect(resolveGamingUserDecisionGap({ prompt, role: 'SM' }).clarification).toBeUndefined();
     for (const constraint of ["I'm still undecided about bleed", 'do not use aggressive', 'not pure Dexterity', 'bleed or pure Dexterity'])
       expect(resolveGamingUserDecisionGap({ ...input, constraints: [constraint] }).clarification).toBeDefined();
   });

@@ -4,12 +4,22 @@ export type GamingFreshnessRequirement = 'current_patch' | 'live_status';
 type GamingFreshnessRequest = { prompt: string; mode?: string; requestedVersion?: string;
   freshnessRequirement?: GamingFreshnessRequirement };
 
-/** Release facts, separate from recommendations that need independent gameplay evidence. */
-export function isGamingPatchChangeQuestion(prompt: string): boolean {
+/** Keep discovery and each evidence requirement on the same release intent.
+ * Preserve any named topic instead of assuming a fixed list of patch subjects. */
+export function gamingPatchChangeRequest(prompt: string): { balance: boolean; topic: string } | undefined {
   const request = prompt.slice(0, 8_000);
-  return /\b(?:latest|current|newest|last)\b[^?!.\n]{0,80}\b(?:patch|hotfix|update)\b/iu.test(request)
-    && /\b(?:changes?|changed|adjustments?|patch notes|buffs?|nerfs?)\b/iu.test(request)
-    && !/\b(?:builds?|strateg(?:y|ies)|best|guides?|loadouts?|should|recommend\w*|meta|tips?|advice)\b/iu.test(request);
+  const change = /\b(?:changes?|changed|adjustments?|(?:patch|update|release) notes|(?:buff|nerf)(?:s|ed)?)\b/giu;
+  if (!/\b(?:latest|current|newest|last)\b[^?!.\n]{0,80}\b(?:patch|hotfix|update)\b/iu.test(request)
+    || !change.test(request)
+    || /\b(?:builds?|strateg(?:y|ies)|best|guides?|loadouts?|should|recommend\w*|meta|tips?|advice)\b/iu.test(request)) return;
+  return {
+    balance: /\b(?:balance|(?:buff|nerf)(?:s|ed)?)\b/iu.test(request),
+    topic: request.replace(change, ' ').replace(/\b(?:did|were|got|been|latest|last|newest|patch|update|hotfix|cite|official|notes|combat|balance|specifically|especially|terms)\b/giu, ' ')
+  };
+}
+
+export function isGamingPatchChangeQuestion(prompt: string): boolean {
+  return Boolean(gamingPatchChangeRequest(prompt));
 }
 
 /** Question policy is conservative even when an explicit client mode says "guide". */
@@ -26,7 +36,8 @@ export function classifyGamingQuestionFreshness(input: GamingFreshnessRequest): 
     || /\b(?:has|have|did)\b.{0,60}\b(?:event|maintenance)\b.{0,30}\b(?:end(?:ed)?|finish(?:ed)?|begun|started|cancelled|canceled|postponed)\b/iu.test(prompt)
     || /\b(?:what|which)\b.{0,60}\bevent\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt)) return 'live_status';
   if (/\b(?:season|seasonal|battle\s+pass|current\s+league)\b/iu.test(prompt)) return 'seasonal';
-  if (input.freshnessRequirement === 'current_patch' || asksAboutBalanceChanges(prompt)) return 'patch_sensitive';
+  if (input.freshnessRequirement === 'current_patch' || asksAboutBalanceChanges(prompt)
+    || isGamingPatchChangeQuestion(prompt)) return 'patch_sensitive';
   // A build label alone does not turn a basic mechanic or initial attribute
   // decision into a claim about current balance. This only narrows the mode
   // fallback; explicit optimization, version and live-state signals still win.
@@ -42,10 +53,13 @@ export function classifyGamingQuestionFreshness(input: GamingFreshnessRequest): 
     const attribute = /\b(?:stats?|attributes?|(?:stat|attribute)\s+points?)\b/iu.test(clause);
     const initialAllocation = attribute && /\b(?:level|raise|increase|allocate|spend|invest)\b/iu.test(clause)
       && /\b(?:first|initial|early[ -]game|starting|beginner)\b/iu.test(clause);
-    const mechanic = attribute || /\b(?:equip(?:ment)?\s+load|encumbrance|carrying\s+capacity|stamina|roll(?:s|ing)?)\b/iu.test(clause);
-    const explanation = /\b(?:how|what)\s+(?:does|do)(?!\s+(?:i|we)\b)\b.{0,160}\b(?:work|affect|mean|do)\b/iu.test(clause);
-    const basicAction = /\bhow\s+(?:do|can|should)\s+i\s+(?:avoid|reduce|lower|manage)\b/iu.test(clause);
-    return !buildRequest && (initialAllocation || mechanic && (explanation || basicAction));
+    // A question about how a named mechanic works needs no catalogue of
+    // mechanics. Keep a question about the build itself on the advisory path.
+    const subject = /\b(?:how|what)\s+(?:does|do)\s+(?!(?:i|we|you)\b)(.{1,160}?)\s+(?:work|affect|mean|do)\b/iu.exec(clause)?.[1];
+    const explanation = subject && !/\b(?:builds?|loadouts?|rotations?)\b/iu.test(subject);
+    const basicAction = /\bhow\s+(?:do|can|should)\s+i\s+(?:avoid|reduce|lower|manage)\b/iu.test(clause)
+      && !/\b(?:builds?|loadouts?|rotations?)\b/iu.test(clause);
+    return !buildRequest && (initialAllocation || explanation || basicAction);
   });
   // Strength questions occur in either order ("best build" / "which build is best").
   // Keep ordinary routes and puzzles stable unless their own question needs freshness.
@@ -92,6 +106,7 @@ export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest)
   });
   if (input.requestedVersion || input.freshnessRequirement
     || classification === 'live_status'
+    || isGamingPatchChangeQuestion(prompt)
     || asksAboutBalanceChanges(prompt)
     || currentRelease
     || explicitCurrentRecommendation

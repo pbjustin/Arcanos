@@ -16,11 +16,19 @@ plausible and the choice changes the answer, ask one targeted question.
 Trinity may qualify uncertain mechanics or progression and should respect
 the player's spoiler and depth choices. A completed conversational answer
 carries `answer.grounding: model_knowledge` and an empty `answer.sources`.
-An explicit request to ask about playstyle first opens a clarification before
-generation. A stand-alone Trinity question seeking a missing player preference
-can also keep the workflow open. Quoted or negated indecision and requests to
-choose for the player do not trigger a choice prompt. An actionable answer
-with an optional follow-up remains complete.
+A direct request to ask for a preference first can open a clarification before
+generation. A player who is undecided between two named options can choose
+between those options in their own terminology. A stand-alone Trinity question
+seeking missing player context can also keep the workflow open. Quoted or
+negated indecision and requests to choose for the player do not trigger a
+choice prompt. An actionable answer with an optional follow-up remains complete.
+
+Trinity reviews whether each suggested action applies to the recommended item,
+its prerequisites and the game edition during the existing CLEAR pass. It
+should explain exceptions and qualify or omit uncertain steps. The delivery
+check can withhold a direct contradiction between an unconditional limitation
+and an instruction for the same item in the answer or selected evidence.
+It cannot infer an unstated item restriction from the item's name.
 
 Requests for a specific source, citations, patch facts or live status use the
 grounded workflow. The frontend can reinforce these requirements, including
@@ -593,7 +601,7 @@ workflow budget; it does not authorize source storage. See
 V2 clarification keeps the workflow open and retains accepted artifacts, selected
 evidence, admitted URLs, coverage and remaining discovery/acquisition allowances.
 Repeat the original query with the returned `workflowId`, `expectedRevision`, a
-new `idempotencyKey`, and the requested context or affirmative preference in
+new `idempotencyKey`, and the requested context or player preference in
 `role`/`constraints`. The same actor and revision are required; game, question,
 version, storage policy and unrelated context cannot change. Continuation selects
 from retained artifacts and rechecks applicability and evidence binding without
@@ -608,9 +616,10 @@ player's reply belongs in the requested context field. The tentative reading
 can help Trinity interpret the question after selection. It cannot provide
 evidence, establish a preference by itself or renew discovery allowances.
 
-For a conversational playstyle question, send one affirmative preference such
-as `fast melee and dodging`. A presentation preference such as `No spoilers`
-does not answer it. An unresolved reply returns `CLARIFICATION_UNRESOLVED`
+For an open playstyle question, preserve the player's actual wording, including
+mixed preferences, abbreviations and exclusions. For a choice between two
+alternatives, identify the chosen option. A presentation preference such as
+`No spoilers` does not answer either question. An unresolved reply returns `CLARIFICATION_UNRESOLVED`
 without advancing the revision or calling Trinity. When `role` and all eight
 constraints are occupied, the returned `qualification` identifies one constraint
 by its one-based position. Append a semicolon, a space and the reply there,

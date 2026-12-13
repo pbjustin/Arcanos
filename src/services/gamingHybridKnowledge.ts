@@ -1,4 +1,4 @@
-import { normalizeGamingGameIdentity, resolveGamingRequestEdition, buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
+import { resolveGamingRequestEdition, buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 import { normalizeGamingRegistryEdition, gamingRegistryEditionChoices, gamingRegistrySourceGameMatchesRequest,
   resolveGamingRegistryGame, gamingRegistryLiteralPattern, GAMING_GAME_REGISTRY } from '@shared/gaming/gamingGameRegistry.js';
 import { createGamingSourceEvaluation, GAMING_SOURCE_EVALUATION_VERSION, GAMING_SOURCE_EVALUATION_RULE_VERSION } from '@shared/gaming/gamingSourceEvaluation.js';
@@ -13,7 +13,7 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   type GamingHybridQuery, type GamingHybridResponse } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CONSTRAINTS, normalizeGamingVersionContext, resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
-import { buildGamingRetrievalTerms, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
@@ -487,6 +487,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
   }
   function clarification(workflow: Workflow, body: GamingHybridResponse, question: string): GamingHybridResult {
     workflow.pendingDiscovery = undefined;
+    if (redactString(question) !== question || /\b\d{7,}\b|\b(?:password|credential|private key|api key|access token)\b/iu.test(question))
+      return { status: 400, body: { ...body, reason: 'INVALID_REQUEST', nextAction: 'stop' } };
     const pending: GamingHybridResponse = { ...body, evidenceSelected: (body.selectedEvidenceIds?.length ?? 0) > 0,
       state: 'clarification_required', nextAction: 'clarify', reason: 'REQUEST_CLARIFICATION_REQUIRED', clarification: question };
     if (workflow.pipeline.conversation) {
@@ -927,40 +929,53 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         url: source.url, title: source.title, sourceId: source.sourceId, patchVersion: source.patchVersion, fetchedAt: source.fetchedAt })),
       provenance: 'arcanos-trinity', requestId: body.requestId } } };
   }
-  function conversationDecision(input: GamingPipelineInput, unquoted = gamingUnquotedText(input.prompt)): string | undefined {
-    const prompt = unquoted.replaceAll('’', "'");
-    if (!/(?:^|[.!?;,\n])\s*(?:I(?:'m| am)?\s+)?(?:undecided|unsure|not sure|haven't decided|can't decide|cannot decide)\b/iu.test(prompt)
-      || /\b(?:(?:do not|don't|never) ask|you (?:choose|pick|decide)|(?:pick|choose|decide) (?:one|for me)|make the (?:choice|decision) for me)\b/iu.test(prompt)) return;
+  function conversationDecision(input: GamingPipelineInput, prompt = gamingUnquotedText(input.prompt)): string | undefined {
     return resolveGamingUserDecisionGap({ ...input, prompt,
       constraints: input.constraints?.flatMap(value => value.split('; ')) }).clarification;
   }
 
-  function answersConversationQuestion(question: string, reply: string): boolean {
+  // Only a direct instruction to ask first warrants skipping generation. Use
+  // the player's words for the missing detail. Trinity handles indirect wording.
+  function askFirstQuestion(prompt: string): string | undefined {
+    const ask = /(?:^|[.!?;\n])\s*(?:(first|before [^,.!?;\n]{1,80})[,:]?\s+)?(?:please\s+)?ask me (?:about )?(?:my |which |what )([\p{L}\p{N} ’'-]{1,60}?)(?: I (prefer|use|want|like))?(?:( before\b| first(?=[.!?,;]|$))|[.!?]|$)/iu.exec(prompt);
+    if (!ask || !(ask[1] || ask[4]) || /\bafter\b/iu.test(ask[2])) return;
+    const subject = ask[2].trim();
+    return ask[3] ? 'Which ' + subject + ' do you ' + ask[3].toLowerCase() + '?' : 'What is your ' + subject + '?';
+  }
+
+  function answersConversationQuestion(question: string, reply: string, explicitRole: boolean, interpretation?: string): boolean {
     const value = gamingUnquotedText(reply).trim();
-    if (!value || /\?|\b(?:no|not|never|don['’]t|avoid|dislike|undecided|unsure|maybe|unknown|or|spoilers?)\b/iu.test(value)) return false;
-    if (/^do you prefer\b/iu.test(question)) {
-      const choice = value.toLowerCase().replace(/^(?:i )?prefer /u, '').replace(/[.!]$/u, '');
-      return question.toLowerCase().slice('do you prefer '.length, -1).split(/,\s*(?:or )?| or /u).includes(choice);
-    }
-    if (/\b(?:play\s?style|build)\b/iu.test(question))
-      return /\b(?:melee|ranged?|magic|mage|spells?|spellcast(?:ing|er)|sorcer(?:y|er)|heavy weapons?|big hits?|shields?|dodg(?:e|ing)|tank|support|stealth|aggressive|defensive|hybrid|dual wield(?:ing)?|archery|bleed|dexterity|strength)\b/iu.test(value);
-    if (/\blevel\b/iu.test(question)) return /\b\d+\b/u.test(value);
-    // Weapon and item names are open-ended. Accept a named object or an
-    // explicit equipment claim, never an unrelated presentation instruction.
-    return /\b(?:using|equipped|wielding|weapon|item)[: ]+\S/iu.test(value)
-      || /^\p{Lu}[\p{L}\p{N}’'-]*(?: \p{Lu}[\p{L}\p{N}’'-]*){0,5}$/u.test(value);
+    if (/^(?:are|have) you\b/iu.test(question) && /^(?:yes|no)[.!]?$/iu.test(value)) return true;
+    if (!value || /\?|\b(?:undecided|unsure|maybe|unknown|not sure|don['’]t know|or)\b/iu.test(value)) return false;
+    const pair = /^do you prefer ([^,?]+) or ([^,?]+)\?$/iu.exec(question);
+    if (pair) return gamingSelectedPreference(pair.slice(1), [value]);
+    // The reply must itself contribute player context. A new interpretation
+    // alone cannot answer a question. Leave unfamiliar labels and mixed
+    // preferences intact for the existing Trinity turn.
+    return value.split(/[,;]|\bbut\b/iu).some(part => {
+      const fragment = part.trim();
+      if (!/[\p{L}\p{N}]/u.test(fragment) || /^(?:no|not|never|yes|ok|please)\b/iu.test(fragment)) return false;
+      const context = resolveGamingPlayerContext({}, fragment);
+      if (context.contextOrigins?.spoilerTolerance === 'question' || context.contextOrigins?.answerDepth === 'question'
+        || /\b(?:spoilers?|format|bullets?|paragraphs?)\b/iu.test(fragment)) return false;
+      if (/\b(?:what|which) level\b/iu.test(question)) return /\d/u.test(fragment);
+      if (/^I (?:don['’]t |do not )?(?:prefer|like|want|enjoy|use|play|avoid|dislike)\s+\S/iu.test(fragment)) return true;
+      if (/\b(?:is|am|are|was|were|you|your)\b|['’]s\b/iu.test(fragment)) return false;
+      // An unfamiliar short label can be echoed in the new frontend reading
+      // or the question. Require the actual reply, never an invented value.
+      const words = gamingLexicalTokens(fragment);
+      const offered = question.split(':')[1] ?? '';
+      const contextWords = new Set(gamingLexicalTokens(offered + ' ' + (interpretation ?? '')));
+      if (words.length && words.every(word => contextWords.has(word))) return true;
+      return !/^I\b/iu.test(fragment) && (explicitRole || words.length > 1);
+    });
   }
 
   async function answerConversation(context: GamingHybridCallContext, workflow: Workflow): Promise<GamingHybridResult> {
     const body = base(context, workflow);
     const prompt = gamingUnquotedText(workflow.input.question);
-    // Honor an explicit ask-first instruction before spending a generation. The
-    // original request stays verbatim on continuation, even after it is fulfilled.
-    const askFirst = /(?:^|[.!?;\n])\s*(?:please\s+)?ask\s+me\s+(?:(?:which|what|about)\s+)?(?:my\s+)?play\s?style(?:\s+I\s+(?:prefer|want|like))?\s+(?:before|first)\b/iu;
-    if (workflow.revision === 0 && askFirst.test(prompt))
-      return clarification(workflow, body, 'Which playstyle do you prefer?');
-    // Limit the closed-choice policy to unresolved preferences. Trinity can
-    // answer ordinary "should I use A or B?" requests directly.
+    const askFirst = workflow.revision === 0 && askFirstQuestion(prompt);
+    if (askFirst) return clarification(workflow, body, askFirst);
     const decision = conversationDecision(workflow.pipeline, prompt);
     if (decision) return clarification(workflow, body, decision);
     const generated = await deps.generate(workflow.pipeline);
@@ -973,7 +988,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // A single request for missing player context can be the entire Trinity
     // result. Guidance with a follow-up or a rhetorical question stays intact.
     const question = response.trim();
-    const playerQuestion = /^(?:(?:what|which)\s+(?:play\s?style|weapon|build|item|level)\b[^.!?\r\n]{0,60}\byou\b|what(?:['’]s| is) your (?:preferred )?play\s?style\b|do you prefer\b)[^.!?\r\n]*\?$/iu;
+    const playerQuestion = /^(?=[^.!?\r\n]*\byou(?:r)?\b)(?:what|which|where|how|when|do you prefer|are you|have you)\b[^.!?\r\n]+\?$/iu;
     if (question.length <= 1_000 && playerQuestion.test(question)
       && !/\b(?:what|which|example|(?:write|suggest|give me) (?:a|one))\s+question\b/iu.test(prompt))
       return clarification(workflow, body, question);
@@ -1174,8 +1189,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           if (pending === decision(pipeline)) return failure(context, 'CLARIFICATION_UNRESOLVED', 409, workflow);
         } else if (conversation) {
           const replies = suffix ? [suffix] : pipeline.constraints?.slice(workflow.pipeline.constraints?.length ?? 0) ?? [];
-          if (pipeline.role && pipeline.role !== workflow.pipeline.role) replies.push(pipeline.role);
-          if (replies.length !== 1 || !answersConversationQuestion(workflow.last.clarification ?? '', replies[0]))
+          const roleReply = pipeline.role !== workflow.pipeline.role ? pipeline.role : undefined;
+          if (roleReply) replies.push(roleReply);
+          const updated = conversation.interpretation !== workflow.pipeline.conversation?.interpretation
+            ? conversation.interpretation : undefined;
+          if (replies.length !== 1 || !answersConversationQuestion(workflow.last.clarification ?? '', replies[0], !!roleReply, updated))
             return failure(context, 'CLARIFICATION_UNRESOLVED', 409, workflow);
         }
         const operationKey = `clarify:${input.idempotencyKey}`;
