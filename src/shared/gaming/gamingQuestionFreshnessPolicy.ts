@@ -8,7 +8,7 @@ type GamingFreshnessRequest = { prompt: string; mode?: string; requestedVersion?
 export function isGamingPatchChangeQuestion(prompt: string): boolean {
   const request = prompt.slice(0, 8_000);
   return /\b(?:latest|current|newest|last)\b[^?!.\n]{0,80}\b(?:patch|hotfix|update)\b/iu.test(request)
-    && /\b(?:changes?|changed|adjustments?|patch notes)\b/iu.test(request)
+    && /\b(?:changes?|changed|adjustments?|patch notes|buffs?|nerfs?)\b/iu.test(request)
     && !/\b(?:builds?|strateg(?:y|ies)|best|guides?|loadouts?|should|recommend\w*|meta|tips?|advice)\b/iu.test(request);
 }
 

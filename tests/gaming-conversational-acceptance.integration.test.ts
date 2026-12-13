@@ -333,6 +333,10 @@ describe('authenticated Gaming conversation', () => {
       [{ question: 'Change the question.' }, 'QUERY_CONTEXT_CONFLICT'],
       [{ constraints: ['ranged spellcasting'] }, 'QUERY_CONTEXT_CONFLICT'],
       [{ semanticAssistance: { version: semanticVersion, evidenceNeed: 'current_patch' } }, 'QUERY_CONTEXT_CONFLICT'],
+      [{ constraints: ['Solo PvE', 'No spoilers'] }, 'CLARIFICATION_UNRESOLVED'],
+      [{ constraints: ['Solo PvE', 'I am unsure about ranged spellcasting'] }, 'CLARIFICATION_UNRESOLVED'],
+      [{ constraints: ['Solo PvE', 'not melee'] }, 'CLARIFICATION_UNRESOLVED'],
+      [{ constraints: input.constraints, role: 'keep it short' }, 'CLARIFICATION_UNRESOLVED'],
       [{ constraints: input.constraints }, 'CLARIFICATION_UNRESOLVED']
     ] as const) {
       expect(await run.query({ ...continuation, ...changes })).toMatchObject({ statusCode: 409, result: { reason, revision: 0 } });
@@ -359,6 +363,43 @@ describe('authenticated Gaming conversation', () => {
     expect(fetchDocument).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['Recommend a build. Ask me which playstyle I prefer first.', 'I prefer fast melee and dodging'],
+    ["Recommend a Samurai build. I'm undecided between bleed and pure Dexterity.", 'pure Dexterity']
+  ])('preserves a full role and eight constraints through an append-only clarification: %s', async (question, reply) => {
+    const run = harness();
+    const constraints = Array.from({ length: 8 }, (_, index) => 'Player constraint ' + index);
+    const input = { question, role: 'solo player', constraints };
+    const initial = await run.query(input);
+    expect(initial.result).toMatchObject({ nextAction: 'clarify', qualification: expect.stringContaining('constraint 8') });
+    const answer = { ...input, idempotencyKey: 'compact-reply', workflowId: initial.result.workflowId, expectedRevision: 0 };
+    const amend = (suffix: string) => [...constraints.slice(0, -1), constraints[7] + '; ' + suffix];
+    for (const [changed, reason] of [
+      [amend('No spoilers'), 'CLARIFICATION_UNRESOLVED'],
+      [[...constraints.slice(0, -1), reply], 'QUERY_CONTEXT_CONFLICT'],
+      [['Changed', ...amend(reply).slice(1)], 'QUERY_CONTEXT_CONFLICT']
+    ] as const) {
+      expect(await run.query({ ...answer, constraints: changed })).toMatchObject({ statusCode: 409, result: { revision: 0, reason } });
+    }
+    expect(trinity).not.toHaveBeenCalled();
+    completeWith('Start as a Samurai and keep your equipment load light enough to dodge.');
+    const continuation = { ...answer, constraints: amend(reply) };
+    const [first, replay] = await Promise.all([run.query(continuation), run.query(continuation)]);
+    expect(first.result).toMatchObject({ state: 'answer_ready', revision: 1, workflowId: answer.workflowId });
+    expect(replay).toEqual(first);
+    expect(trinity).toHaveBeenCalledTimes(1);
+    expect(trinity.mock.calls[0][0].input.body).toMatchObject({ role: input.role, constraints: continuation.constraints });
+  });
+
+  it('stops without a generation when the reply cannot fit in any permitted context field', async () => {
+    const run = harness();
+    const result = await run.query({ question: 'Recommend a build. Ask me which playstyle I prefer first.',
+      role: 'x'.repeat(64), constraints: Array.from({ length: 8 }, (_, index) => String(index).repeat(160)) });
+    expect(result.result).toMatchObject({ nextAction: 'stop', revision: 0, reason: 'CLARIFICATION_CONTEXT_FULL' });
+    expect(result.result.clarification).toBeUndefined();
+    expect(trinity).not.toHaveBeenCalled();
+  });
+
   it('requires the player to resolve an explicit decision before using their updated interpretation', async () => {
     const run = harness();
     const input = { question: "Recommend a Samurai build. I'm undecided between bleed and pure Dexterity." };
@@ -375,13 +416,19 @@ describe('authenticated Gaming conversation', () => {
     expect(run.retrieve).not.toHaveBeenCalled();
   });
 
-  it('recognizes a single material Trinity preference question without an explicit ask-first command', async () => {
+  it.each([
+    'Which playstyle do you prefer: heavy weapons with big hits, fast melee and dodging, a sturdy shield-and-weapon setup, ranged spellcasting, or a mix of melee and magic?',
+    "What's your preferred playstyle?", 'What is your preferred play style?', 'What’s your playstyle?'
+  ])('recognizes a single material Trinity preference question: %s', async clarification => {
     const run = harness();
     const question = 'What is the best build for me in Elden Ring?';
-    const clarification = 'Which playstyle do you prefer: heavy weapons with big hits, fast melee and dodging, a sturdy shield-and-weapon setup, ranged spellcasting, or a mix of melee and magic?';
     completeWith(clarification);
     const initial = await run.query({ question });
     expect(initial.result).toMatchObject({ state: 'clarification_required', nextAction: 'clarify', clarification });
+    const invalid = await run.query({ question, workflowId: initial.result.workflowId, expectedRevision: 0,
+      idempotencyKey: 'build-role-reply', role: 'No spoilers' });
+    expect(invalid.result).toMatchObject({ revision: 0, reason: 'CLARIFICATION_UNRESOLVED' });
+    expect(trinity).toHaveBeenCalledTimes(1);
     completeWith('For fast melee and dodging, try the Samurai with a light or medium load.');
     const resumed = await run.query({ question, workflowId: initial.result.workflowId, expectedRevision: 0,
       idempotencyKey: 'build-role-reply', role: 'fast melee and dodging' });
@@ -403,6 +450,8 @@ describe('authenticated Gaming conversation', () => {
     const provider = trinity.mock.calls[0][0];
     expect(provider.input.prompt).toContain(question);
     expect(provider.context.runOptions?.directAnswerSystemPolicyPrompt).toContain('ask one focused question');
+    expect((await run.query({ question, workflowId: result.result.workflowId, expectedRevision: 0,
+      idempotencyKey: 'weapon-reply', constraints: ['keep it short'] })).result.reason).toBe('CLARIFICATION_UNRESOLVED');
     completeWith('Keep the Uchigatana if you enjoy its speed.');
     const resumed = await run.query({ question, workflowId: result.result.workflowId, expectedRevision: 0,
       idempotencyKey: 'weapon-reply', constraints: ['Currently using the Uchigatana'] });
@@ -422,6 +471,11 @@ describe('authenticated Gaming conversation', () => {
       'The example asks for the player preference first.'],
     ['Explain the quote “The player says. Ask me which playstyle I prefer before recommending one.”',
       'It requests a preference.'],
+    ['Explain the quote “I am undecided between bleed and pure Dexterity.”', 'It describes two options.'],
+    ["I'm not undecided between bleed and pure Dexterity. I prefer bleed.", 'Focus on bleed.'],
+    ["I'm undecided between bleed and pure Dexterity. Pick one for me.", 'Try pure Dexterity.'],
+    ["I'm undecided between aggressive and defensive. Don't ask me to decide.", 'Try defensive play.'],
+    ['Recommend an early build.', "Try a Samurai. What's your preferred playstyle?"],
     ['How do I avoid heavy rolling?', 'Want to dodge faster? Reduce your equipment load.'],
     ['What question could I ask a new player?', 'Which playstyle do you prefer?'],
     ['Should I use bleed or pure Dexterity? Give tradeoffs and recommend one.', 'Choose pure Dexterity for predictable damage against bleed-immune bosses.']
@@ -734,18 +788,111 @@ describe('grounded request coverage and delivery', () => {
   });
 
   const index = 'https://en.bandainamcoent.eu/elden-ring/elden-ring/news';
+  const use = 'Sites of Grace restore health.';
+  const seeds = 'Golden Seeds increase flask charges.';
+  const both = 'How do Sites of Grace and Golden Seeds work?';
+  const loc = 'Where are Sites of Grace and what are they used for?';
+  const strategy = 'What is the best strategy for Margit?';
+  const tactic = 'Against Margit, dodge the delayed strike.';
+  const located = 'Sites of Grace are in Limgrave.';
+  it.each([
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore mana. [1]', ok: false },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health and grant immunity. [1]', ok: false },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. They also restore mana. [1]', ok: false },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health and mana. [1]', ok: false },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] You can also replenish mana. [1]', ok: false },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] Sites of Grace are in Liurnia. [1]', ok: false },
+    { prompt: question, facts: ['In PvP, Sites of Grace restore health.'], reply: use + ' [1]', ok: false },
+    { prompt: question, facts: ['Sites of Grace restore health only after resting.'], reply: use + ' [1]', ok: false },
+    { prompt: question, facts: [use], reply: '- **Sites of Grace** replenish your HP. [1]', ok: true },
+    { prompt: loc, facts: [located, use], reply: 'Sites of Grace are in Liurnia. [1] ' + use + ' [2]', ok: false },
+    { prompt: loc, facts: [located, use], reply: located + ' [2] ' + use + ' [1]', ok: false },
+    { prompt: 'Where are Sites of Grace?', facts: [located], reply: 'Sites of Grace are in Liurnia. [1]', ok: false },
+    { prompt: 'Where are Sites of Grace?', facts: [located], reply: 'Sites of Grace can be found in Limgrave. [1]', ok: true },
+    { prompt: both, facts: [use, seeds], reply: 'Sites of Grace restore health [1] and Golden Seeds increase flask charges [2].', ok: true },
+    { prompt: both, facts: [use, seeds], reply: 'Sites of Grace restore health [2] and Golden Seeds increase flask charges [1].', ok: false },
+    { prompt: loc, facts: [located, use], reply: '- ' + located + ' [1]\n- ' + use + ' [2]', ok: true },
+    { prompt: strategy, facts: [tactic], reply: 'Against Margit, block the delayed strike. [1]', ok: false },
+    { prompt: strategy, facts: [tactic], reply: 'Against Margit, dodge the first strike. [1]', ok: false },
+    { prompt: strategy, facts: [tactic], reply: tactic + ' [1]', ok: true },
+    { prompt: both, facts: [use, seeds], reply: use + ' [1]', ok: false },
+    { prompt: both, facts: [use, seeds], reply: use + ' [2]\n' + seeds + ' [1]', ok: false },
+    { prompt: both, facts: [use, seeds], reply: '- ' + use + ' [1]\n- ' + seeds + ' [2]', ok: true },
+    { prompt: both, facts: [use, 'Golden Seeds are near the gate.'], reply: use + ' [1]', ok: false, gap: true }
+  ])('binds gameplay details and local citations: $reply / $prompt', async ({ prompt, facts, reply, ok, gap }) => {
+    const run = harness();
+    const urls = facts.map((fact, i) => {
+      const path = '/acceptance/relation-' + i;
+      pages.set(path, '<html><title>Elden Ring guide</title><body><article><h1>Elden Ring</h1><p>Game: Elden Ring.</p>'
+        + '<p>In Elden Ring, follow the early path from the opening area to reach the ruined stone bridge. Check the map before leaving.</p>'
+        + '<p>' + fact + '</p></article></body></html>');
+      return 'https://guides.example.org' + path;
+    });
+    // The selector orders sources by cost. Interpret the test's [1] and
+    // [2] as fixture numbers, then translate to the delivered source order.
+    let rendered = reply;
+    trinity.mockImplementation(async provider => {
+      const order = [...urls].sort((left, right) => provider.input.prompt!.indexOf(left) - provider.input.prompt!.indexOf(right));
+      rendered = reply.replace(/\[(\d)\]/gu, (_, n) => '[' + (1 + order.indexOf(urls[Number(n) - 1])) + ']');
+      return { result: rendered, gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy,
+        meta: { provider: { finishReason: 'stop' } } };
+    });
+    const initial = await run.query({ question: prompt, semanticAssistance: { version: semanticVersion, evidenceNeed: 'required' } });
+    const { result } = await run.submit(initial.result, urls);
+    expect(trinity).toHaveBeenCalledTimes(gap ? 0 : 1);
+    if (gap) expect(result).toMatchObject({ coverageSatisfied: false, nextAction: 'search' });
+    else if (ok) {
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { response: rendered } });
+      if (facts.length > 1) expect(result.requirementSupport).toHaveLength(facts.length);
+    } else expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false });
+    if (!ok) expect(result.answer).toBeUndefined();
+  });
   const article = 'https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-110';
   const patchQuestion = 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.';
   const fix = 'Fixed a bug that caused frost arrows to inflict unintended status buildup.';
   const negative = 'The notes list no formal combat balance adjustments. They fixed unintended status buildup from frost arrows.';
   const change = 'Increased the attack power of charged sword strikes.';
   const noChanges = 'No combat balance changes were made in this patch.';
+  const daggers = 'Increased attack power of Daggers.';
+  const update = 'What changed in the latest Elden Ring patch? Cite the official patch notes.';
+  const comma = 'In the latest Elden Ring patch, what changed about combat balance? Cite the official patch notes.';
+  const buffs = 'What buffs or nerfs were in the latest patch?';
 
   it.each([
     { notes: fix, answer: negative + ' [2]', ok: true },
     { notes: noChanges, answer: noChanges + ' [2]', ok: true },
     { notes: change, answer: change + ' [2]', ok: true },
     { notes: 'Increased attack power of Daggers.', answer: 'Increased attack power of Daggers. [2]', ok: true },
+    { notes: daggers, answer: 'Increased attack power of colossal swords by 50%. [2]', ok: false },
+    { notes: daggers, answer: 'Increased attack power of Daggers by 50%. [2]', ok: false },
+    { notes: daggers, answer: 'On Nintendo Switch 2, increased attack power of Daggers. [2]', ok: false },
+    { notes: daggers, answer: 'On Steam, increased attack power of Daggers. [2]', ok: true },
+    { notes: daggers, answer: 'Dagger attack power was increased. [2]', ok: true },
+    { notes: daggers, answer: 'Increased attack power of Daggers and reduced stamina costs. [2]', ok: false },
+    { notes: daggers, answer: 'Increased attack power of Daggers. [2] Attack speed was also increased. [2]', ok: false },
+    { notes: daggers, answer: 'Increased attack power of Daggers. [2] Removed dodging. [1]', ok: false },
+    { notes: daggers, answer: 'Increased attack power of Daggers. [2] This applies to all platforms.', ok: false },
+    { notes: daggers, answer: 'Increased attack power of Daggers by 50%. [2]', ok: false, prompt: 'What did the latest Elden Ring patch change, specifically about combat balance?' },
+    { notes: daggers, answer: daggers + ' [2]', ok: true, prompt: 'What did the latest Elden Ring patch change, specifically about combat balance?' },
+    { notes: daggers, answer: daggers + ' [2]', ok: true, prompt: 'What changed in the latest patch, according to the official patch notes?' },
+    { notes: 'No balance changes for Daggers. ' + fix, answer: noChanges + ' [2]', ok: false },
+    { notes: 'No combat balance changes were made in this patch. ' + 'Updated menu descriptions. '.repeat(85) + 'Increased weapon damage by 5%.',
+      answer: noChanges + ' [2]', ok: false },
+    { notes: 'Increased damage from bows against shields.', answer: 'Increased damage from shields against bows. [2]', ok: false },
+    { notes: 'Increased attack power of Daggers from 10 to 20.', answer: 'Increased attack power of Daggers from 20 to 10. [2]', ok: false },
+    { notes: 'Reduced stamina consumption when blocking.', answer: 'Reduced stamina consumption when attacking. [2]', ok: false },
+    { notes: daggers, answer: 'Increased attack power of Daggers. [1] Reduced stamina costs. [2]', ok: false },
+    { notes: 'Increased attack power of Daggers by 10% in PvP only.', answer: 'Increased attack power of Daggers by 10%. [2]', ok: false },
+    { notes: 'Increased attack power of Daggers by 10% in PvP only.', answer: 'In PvP only, dagger attack power was increased by 10%. [2]', ok: true },
+    { notes: 'Added a new hairstyle.', answer: 'Removed dodging. [2]', ok: false, prompt: update },
+    { notes: 'Added a new hairstyle.', answer: 'Added a new hairstyle. [2]', ok: true, prompt: update },
+    { notes: daggers, answer: daggers + ' [2]', ok: true, prompt: comma },
+    { notes: daggers, answer: daggers + ' [2]', ok: true, prompt: buffs },
+    { notes: daggers, answer: 'Increased attack power of swords. [2]', ok: false, prompt: comma },
+    { notes: fix + ' Increased weapon damage.', answer: negative + ' [2]', ok: false },
+    { notes: noChanges + ' Increased weapon damage.', answer: noChanges + ' [2]', ok: false },
+    { notes: 'Fixed a bug that could cause frost arrows to inflict unintended status buildup.', answer: negative + ' [2]', ok: true },
+    { notes: 'A future update could increase weapon damage.', answer: change + ' [2]', ok: false, blocked: true },
     { notes: 'Combat balance: attack power will be increased in the next update.', answer: change + ' [2]', ok: false, blocked: true },
     { notes: 'Combat balance: attack power was not increased in this patch.', answer: change + ' [2]', ok: false, blocked: true },
     { notes: fix, answer: change + ' [2]', ok: false },
@@ -755,7 +902,7 @@ describe('grounded request coverage and delivery', () => {
     { notes: fix, answer: negative + ' [1]', ok: false },
     { notes: 'Corrected some text in the credits.', answer: noChanges + ' [2]', ok: false, blocked: true },
     { notes: fix, answer: negative + ' [2]', ok: false, blocked: true, articleOnly: true }
-  ])('checks release scope, support and article citation for $notes / $answer / $articleOnly', async ({ notes, answer, ok, blocked, articleOnly }) => {
+  ])('checks release scope, support and article citation for $notes / $answer / $prompt', async ({ notes, answer, ok, blocked, articleOnly, prompt = patchQuestion }) => {
     // Synthetic release data uses the reviewed HTML shape. The neighboring
     // expansion news is unrelated to the base game's patch-notes section.
     pages.set(new URL(index).pathname, `<html><title>Elden Ring news</title><body><main><h1>Latest News on ELDEN RING</h1>
@@ -770,7 +917,7 @@ describe('grounded request coverage and delivery', () => {
       </main></body></html>`);
     const run = harness();
     completeWith(answer);
-    const initial = await run.query({ question: patchQuestion, semanticAssistance: { version: semanticVersion, evidenceNeed: 'current_patch' } });
+    const initial = await run.query({ question: prompt, semanticAssistance: { version: semanticVersion, evidenceNeed: 'current_patch' } });
     expect(initial.result).toMatchObject({ nextAction: 'verify_currentness', frontendOutcome: 'need_new_source',
       searchHint: expect.stringMatching(/official latest patch/iu), discovery: { reviewedSources: [{ url: index }] } });
     const { result } = await run.submit(initial.result, [articleOnly ? article : index]);
@@ -782,7 +929,7 @@ describe('grounded request coverage and delivery', () => {
         answer: { response: answer, sources: [{ url: index }, { url: article }] } });
       expect(result.candidates?.[1]).toMatchObject({ decision: 'accepted_transient', origin: 'required_official_article' });
       expect(result.requirementSupport?.[0].candidateIds).toEqual([result.candidates?.[1].candidateId]);
-      expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(patchQuestion);
+      expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(prompt);
       expect(trinity.mock.calls[0][0].input.prompt).toContain(notes);
       expect(trinity.mock.calls[0][0].input.prompt).not.toContain('Global Release Timings');
     } else {

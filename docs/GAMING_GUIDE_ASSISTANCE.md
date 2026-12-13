@@ -18,8 +18,9 @@ the player's spoiler and depth choices. A completed conversational answer
 carries `answer.grounding: model_knowledge` and an empty `answer.sources`.
 An explicit request to ask about playstyle first opens a clarification before
 generation. A stand-alone Trinity question seeking a missing player preference
-can also keep the workflow open. An actionable answer with an optional follow-up
-remains complete.
+can also keep the workflow open. Quoted or negated indecision and requests to
+choose for the player do not trigger a choice prompt. An actionable answer
+with an optional follow-up remains complete.
 
 Requests for a specific source, citations, patch facts or live status use the
 grounded workflow. The frontend can reinforce these requirements, including
@@ -38,13 +39,20 @@ the complete reviewed platform list, a player who omitted a platform can get
 a report scoped to that list. This exception grants no ingestion rights.
 Platform-specific requests still require matching scope.
 
-For recognized uses, mechanics, tactics and patch changes, a topical match
-alone never closes the gap. Each requirement needs a supporting passage or
-intact record. Different sources may establish the location and function.
-Grounded v2 delivery withholds answers that omit those requested relations,
-admit the gap or cite only an index for an article claim. These deterministic
-English checks cover bounded forms. They cannot certify arbitrary paraphrases
-or every factual detail.
+For recognized uses, mechanics, tactics and patch changes, each requested
+subject needs its own supporting passage or intact record. Different sources
+may establish location and function. Cite each claim next to the sentence or
+list item it supports. Grounded v2 delivery checks the action and its object,
+destination or tactic against the credited evidence. A valid citation on a
+different sentence cannot substitute for that support.
+
+Patch answers must match the reviewed companion article, including the affected
+item, direction, amount, relevant conditions and platform scope. A completed
+fix can describe a bug that could cause an effect. Plans and predictions cannot
+prove an active change. A claim about the absence of balance adjustments needs
+the complete acquired release, including a check for contradictory changes
+outside the selected excerpts. These bounded English checks may withhold an
+unrecognized paraphrase. They cannot certify every factual detail.
 
 The backend checks source identity, applicability, CLEAR, coverage and citation
 integrity. When required evidence is unavailable, the workflow requests
@@ -599,6 +607,16 @@ while preserving the version, evidence requirement and supplied URL. The
 player's reply belongs in the requested context field. The tentative reading
 can help Trinity interpret the question after selection. It cannot provide
 evidence, establish a preference by itself or renew discovery allowances.
+
+For a conversational playstyle question, send one affirmative preference such
+as `fast melee and dodging`. A presentation preference such as `No spoilers`
+does not answer it. An unresolved reply returns `CLARIFICATION_UNRESOLVED`
+without advancing the revision or calling Trinity. When `role` and all eight
+constraints are occupied, the returned `qualification` identifies one constraint
+by its one-based position. Append a semicolon, a space and the reply there,
+preserving the existing text and all other fields. The ordinary field and
+aggregate limits apply. If no room remains for a short reply, the workflow
+stops with `CLARIFICATION_CONTEXT_FULL`.
 
 V2 allows at most eight clarification operations separately from the existing six
 acquisition/storage operations per workflow. This bounded clarification allowance

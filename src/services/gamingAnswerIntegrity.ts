@@ -2,9 +2,12 @@ import citationSyntax from '../shared/gaming/gamingCitationSyntax.json' with { t
 import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
-import { buildGamingRequestRequirements, gamingMechanicClaims, gamingPatchClaims,
+import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, gamingMechanicClaims, gamingPatchClaims,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
+import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
+import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
+import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
 
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
@@ -102,49 +105,114 @@ export function gamingUnquotedText(text: string): string {
     .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/gu, ' ');
 }
 
-/** The final prose must address each recognized relation with the selected passage.
- * An index citation cannot stand in for a claim in the patch article. */
-export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
-  knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment): boolean {
-  const requirements = buildGamingRequestRequirements(input);
-  if (!requirements.some(item => item.relation && !['materials', 'acquisition'].includes(item.relation))) return true;
-  const attributed = gamingUnquotedText(answer);
-  let visible = attributed;
-  for (const link of gamingHybridCitationLinks(attributed).reverse()) {
-    const label = attributed.slice(link.start, link.end).match(/^\[([^\]\n]+)\]\(/u)?.[1] ?? '';
-    visible = visible.slice(0, link.start) + label + visible.slice(link.end);
+/** Keep links beside their claims, including a citation just after a full stop.
+ * A sole citation may cover a paragraph or list. Never pool distinct citations. */
+function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext) {
+  let text = gamingUnquotedText(answer);
+  for (const link of gamingHybridCitationLinks(text).reverse()) {
+    const label = text.slice(link.start, link.end).match(/^\[([^\]\n]+)\]\(/u)?.[1] ?? '';
+    const number = knowledge.sources.findIndex(source => source.url === link.url) + 1;
+    text = text.slice(0, link.start) + label + ' [' + number + ']' + text.slice(link.end);
   }
-  const prose = visible.replace(NUMERIC_CITATION, ' ').replace(/[ \t]+/gu, ' ');
+  text = text.replace(NUMERIC_CITATION, (_, first, second) => '[' + (first ?? second ?? '') + ']')
+    .replace(/([.!?])((?:[ \t]*\[\d+(?:\s*,\s*\d+)*\])+)/gu, ' $2$1')
+    .replace(/^[ \t]*(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gmu, '');
+  const citations = (value: string) => new Set([...value.matchAll(NUMERIC_CITATION)].flatMap(match =>
+    match[1].split(',').map(index => knowledge.sources[Number(index) - 1]?.url)));
+  const all = citations(text);
+  return text.split(/\n+|(?<=[.!?;])\s+|(?<=\])\s+(?:and|but|then)\s+/iu).map(line => {
+    const cited = citations(line);
+    const prose = line.replace(NUMERIC_CITATION, ' ').replace(/[*_]/gu, '').replace(/[ \t]+/gu, ' ').replace(/ +([.!?])/gu, '$1').trim();
+    return { prose, cited: cited.size || all.size !== 1 ? cited : all };
+  }).filter(row => row.prose);
+}
+
+const PLATFORM = /\b(?:Nintendo Switch(?:\s*\d+)?|Switch(?:\s*\d+)?|PlayStation(?:\s*\d+)?|PS\d+|Xbox(?: One| 360| Series [XS](?:\|S)?)?|Steam|PC|MacOS|Linux|Windows|Android|iOS|all platforms|every platform|all consoles)\b/giu;
+
+/** A cited fix cannot certify a release-wide negative from a selected excerpt.
+ * Only the live, content-bound companion can supply this additional check. */
+function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandidate | undefined, hasFix: boolean): boolean {
+  const doc = article?.document;
+  if (!doc || doc.metrics.truncated || doc.metrics.instructionFiltered || doc.currentnessDocument?.status !== 'complete'
+    || doc.currentnessDocument.adapterId !== 'patch-article-v1'
+    || doc.evidenceUnits?.some(unit => unit.integrity.status !== 'complete')) return false;
+  const release = gamingPatchClaims(doc.text, { requirement: '', terms: [], relation: 'patch', patchScope: 'balance' });
+  if (release.some(claim => claim !== 'none' && !claim.startsWith('fix:'))) return false;
+  const explicit = /\bno (?:combat |gameplay )?balance (?:adjustments|changes)(?: were made)?(?: (?:in|by) this (?:patch|update))?(?=[.!;\n]|$)/iu.test(doc.text);
+  return release.includes('none') && explicit || hasFix && /\b(?:notes (?:list|report|document)|listed|documented)\b/iu.test(prose);
+}
+
+/** Compare every reported change against the exact article referenced by the
+ * verified index. Its role is corroboration, never support for a change. */
+function supportedPatchAnswer(rows: ReturnType<typeof citedStatements>, passages: Array<{ text: string; publicUrl: string; sourceId: string }>,
+  requirement: ReturnType<typeof buildGamingRequestRequirements>[number], index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
+  const proof = index?.currentnessMetadata;
+  const url = proof?.requiredArticleUrl;
+  if (!index || !url || proof.status !== 'verified' || !proof.evidenceRefs.some(ref => ref.url === url)) return false;
+  const cited = passages.filter(chunk => chunk.publicUrl === url && (!article || chunk.sourceId === article.candidateId));
+  if (!cited.length) return false;
+  const allChanges = { ...requirement, patchScope: 'release' as const };
+  const metadata = article?.document.currentnessDocument;
+  const platformHeader = metadata?.adapterId === 'patch-article-v1' && metadata.platformText
+    ? 'Targeted Platforms ' + metadata.platformText : undefined;
+  const supported = new Set(cited.flatMap(passage => gamingPatchClaims(
+    platformHeader ? passage.text.replace(platformHeader, '') : passage.text, allChanges)));
+  let covered = false;
+  let hasFix = false;
+  const negatives: string[] = [];
+  for (const { prose, cited: sources } of rows) {
+    for (const [platform] of prose.matchAll(PLATFORM)) if (!gamingPlatformEvidenceMatchesRequest(index.platforms, platform)) return false;
+    const claims = gamingPatchClaims(prose.replace(PLATFORM, ''), allChanges);
+    if (!claims.length) continue;
+    if (!sources.has(url)) return false;
+    for (const claim of claims) {
+      if (claim === 'none') negatives.push(prose);
+      else if (!supported.has(claim)) return false;
+      if (claim.startsWith('fix:')) hasFix = true;
+    }
+    covered ||= gamingPatchClaims(prose, requirement).length > 0;
+  }
+  return covered && negatives.every(prose => permitsPatchAbsence(prose, article, hasFix));
+}
+
+export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
+  knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
+  index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
+  const requirements = buildGamingRequestRequirements(input).filter(item => item.relation && !['materials', 'acquisition'].includes(item.relation));
+  if (!requirements.length && /^where (?:is|are) [^,;?!.\n]{1,120}\??$/iu.test(input.prompt.trim())
+    && coverage.requirementSupport.length === 1 && !knowledge.evidence?.some(chunk => chunk.evidenceUnits?.length)) {
+    requirements.push({ requirement: coverage.requirementSupport[0].requirement,
+      relation: 'location', terms: buildGamingClaimCoverageTerms(input) });
+  }
+  if (!requirements.length) return true;
+  const rows = citedStatements(answer, knowledge);
+  if (rows.some(({ prose }) => /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose))) return false;
   for (const requirement of requirements) {
-    const kind = requirement.relation;
-    if (!kind || kind === 'materials' || kind === 'acquisition') continue;
     const ids = coverage.requirementSupport.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
     const unitIds = coverage.requirementUnitSupport?.find(row => row.requirement === requirement.requirement)?.evidenceUnitIds ?? [];
     const passages = (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId)).flatMap(chunk => {
       const texts = chunk.evidenceUnits?.length ? chunk.evidenceUnits.filter(unit => unitIds.includes(unit.id))
         .flatMap(unit => unit.fields.map(field => field.value)) : [chunk.text];
-      return texts.map(text => ({ text, publicUrl: chunk.publicUrl }));
+      return texts.map(text => ({ text, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId }));
     });
-    if (/\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose)) return false;
-    if (kind === 'patch') {
-      const cited = new Set([...attributed.matchAll(NUMERIC_CITATION)].flatMap(match =>
-        (match[1] ?? match[2] ?? '').split(',').map(value => knowledge.sources[Number(value.trim()) - 1]?.url)));
-      for (const url of gamingHybridCitationTargets(attributed)) cited.add(url);
-      const claims = gamingPatchClaims(prose, requirement);
-      const supported = passages.filter(chunk => cited.has(chunk.publicUrl));
-      if (!supported.length || !claims.length) return false;
-      const changes = supported.flatMap(chunk => gamingPatchClaims(chunk.text, requirement));
-      // Only a scoped statement about the notes may accompany a documented
-      // combat fix. It cannot imply the patch had no effect on combat.
-      if (claims.includes('none') && !changes.includes('none')
-        && (changes.some(change => !change.startsWith('fix:')) || !claims.some(claim => claim.startsWith('fix:'))
-          || !/\b(?:lists?|listed|notes|documented)\b/iu.test(prose)
-          || knowledge.sources.some(isGamingSourcePartiallyExtracted))) return false;
-      if (claims.some(claim => claim !== 'none' && !changes.includes(claim))) return false;
-    } else {
-      const actions = gamingMechanicClaims(prose, requirement);
-      if (!passages.some(chunk => gamingMechanicClaims(chunk.text, requirement).some(action => actions.includes(action)))) return false;
+    if (requirement.relation === 'patch') {
+      if (!supportedPatchAnswer(rows, passages, requirement, index, article)) return false;
+      continue;
     }
+    const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));
+    let covered = false;
+    for (const { prose, cited } of rows) {
+      const statement = covered ? prose.replace(/^(?:it|they|you can)\s+(?:also\s+)?/iu, requirement.terms.join(' ') + ' ') : prose;
+      const claims = gamingMechanicClaims(statement, requirement);
+      if (claims.some(claim => !supports.some(source => cited.has(source.url) && source.claims.includes(claim)))) return false;
+      if (requirement.relation === 'function' && !requirements.some(item => item.relation === 'location')) {
+        const location = { ...requirement, relation: 'location' as const };
+        if (gamingMechanicClaims(statement, location).some(place => !passages.some(passage =>
+          cited.has(passage.publicUrl) && gamingMechanicClaims(passage.text, location).includes(place)))) return false;
+      }
+      covered ||= claims.length > 0;
+    }
+    if (!covered) return false;
   }
   return true;
 }
