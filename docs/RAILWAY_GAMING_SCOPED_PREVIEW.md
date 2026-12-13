@@ -202,8 +202,11 @@ Both roles must report exact-SHA readiness, expected hosts and bounded health.
 The controller rechecks both sole-active deployments before emitting its receipt
 and independently reattests them after all 84 verification requests.
 
-Request limits remain five seconds each, 60 seconds combined, 64 KiB per body,
-512 KiB combined, with the MCP phase's stricter 128 KiB aggregate limit. The
+Request limits remain five seconds each and 60 seconds combined. The 64 KiB
+response limit has one exception. The current digest-pinned Gaming MCP
+`tools/list` response can use 90 KiB for its eight self-contained schemas.
+An explicit lower caller ceiling still applies. The frozen image keeps the
+64 KiB limit. Combined limits stay at 512 KiB overall and 128 KiB for MCP. The
 second phase receives only remaining time. Abort and response reads are bounded.
 No Notion selector, live source retrieval, real inference or durable storage
 mutation is in the inventory. Nested proofs cover synthetic guide/build

@@ -116,6 +116,11 @@ test('Gaming dry-run needs no application credentials or network and preserves b
   assert.equal(result.limits.totalTimeoutMs, 60_000);
   assert.equal(result.limits.requestTimeoutMs, 5_000);
   assert.equal(result.limits.maxResponseBytes, 65_536);
+  assert.equal(result.limits.maxCatalogResponseBytes, 92_160);
+  for (const [extra, ceiling] of [[[], 92_160], [['--max-response-bytes', '65536'], 65_536]]) {
+    const scoped = await runGamingScopedPreviewE2e({ args: [...args, ...extra], localGitState });
+    assert.equal(scoped.limits.maxCatalogResponseBytes, ceiling);
+  }
   assert.equal(result.assertionInventory.plannedCaseIds.length, 84);
   assert.equal(result.assertionInventory.executedCaseIds.length, 0);
   assert.ok(result.assertionInventory.skippedCaseIds.includes('native:backstage-generation-notion-authority-rag'));

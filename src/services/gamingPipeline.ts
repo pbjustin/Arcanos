@@ -391,7 +391,9 @@ function formatCitationNumbers(numbers: number[], sourceCount: number, wrapper: 
   return `(${label} ${joined})`;
 }
 
-export function normalizeGamingInlineSourceReferences(response: string, sourceCount: number): GamingCitationNormalization {
+export function normalizeGamingInlineSourceReferences(
+  response: string, sourceCount: number, purpose: 'presentation' | 'substance' = 'presentation'
+): GamingCitationNormalization {
   let maxInlineSourceRef = 0;
   let applied = false;
   // Repair only the gap left by a removed citation. Preserve all other spacing,
@@ -439,7 +441,9 @@ export function normalizeGamingInlineSourceReferences(response: string, sourceCo
   let normalized = replaceReferences(response, /\[(?:sources?)\s+([\d,\s]+)\]/gi, (fullMatch, rawNumbers: string) =>
       normalizeMatch(fullMatch, rawNumbers, "bracket")
     );
-  normalized = replaceReferences(normalized, /\[([\d,\s]+)\]/g, (fullMatch, rawNumbers: string) => {
+  // Checkboxes and key labels are meaningful in presentation, but cannot turn a refusal into guidance.
+  const bareReferences = purpose === 'substance' ? /\[([\d,\s]+)\]/g : /\[([,\s]*\d[\d,\s]*)\]/g;
+  normalized = replaceReferences(normalized, bareReferences, (fullMatch, rawNumbers: string) => {
       const numbers = parseCitationNumbers(rawNumbers);
       for (const number of numbers) {
         maxInlineSourceRef = Math.max(maxInlineSourceRef, number);
@@ -1396,7 +1400,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     const withoutQualifications = answerQualifications.reduce(
       (text, qualification) => text.replaceAll(qualification, " "), gameplayCandidate);
     const substantiveCandidate = normalizeGamingInlineSourceReferences(
-      stripNumberedMarkdownCitations(withoutQualifications), 0
+      stripNumberedMarkdownCitations(withoutQualifications), 0, 'substance'
     ).response;
     if (
       trinityResult.reasoningHonesty?.responseMode === "refusal"

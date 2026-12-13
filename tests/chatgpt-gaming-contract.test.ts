@@ -91,8 +91,8 @@ describe('Gaming MCP contracts preserve the service contract', () => {
     }
   });
   it('keeps catalog bounded and distinct from private instructions or registration', () => {
-    const discovery = { jsonrpc: '2.0', id: 'gaming-preview', result: { tools: gamingMcpTools } };
-    expect(Buffer.byteLength(JSON.stringify(discovery))).toBeLessThan(65_536);
+    const discovery = { jsonrpc: '2.0', id: '"'.repeat(64), result: { tools: gamingMcpTools } };
+    expect(Buffer.byteLength(JSON.stringify(discovery))).toBeLessThan(92_160);
     expect(JSON.stringify(gamingMcpTools)).not.toMatch(/asdk_app_|ARCANOS_GAMING_SOURCE_ACCESS_TOKEN|arcanos:tutor/u);
   });
 
@@ -121,7 +121,36 @@ describe('Gaming MCP contracts preserve the service contract', () => {
 const workflowId = '4517e693-b592-43c8-a827-d4b74168c429';
 const v2Query = { contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'fixture-v2-query', question: 'Compare two routes', game: 'Fixture Game' };
 const historicalInterpretationPattern = /^(?![\s\S]*[\p{Cc}\p{Cf}\p{Zl}\p{Zp}])[\s\S]*\S\s*$/u;
-const interpretationSchema = contract.$defs.GamingHybridQueryRequest.properties.semanticAssistance.properties.interpretation;
+const canonicalHints = contract.$defs.GamingHybridQueryRequest.properties.semanticAssistance.properties;
+const publishedHints = (chatGptGamingSchemas.arcanos_gaming_hybrid_query.input.properties as {
+  semanticAssistance: { properties: Record<'interpretation' | 'requiredSourceUrl', { pattern: string; not: { pattern: string } }> }
+}).semanticAssistance.properties;
+const operationKey = (chatGptGamingSchemas.arcanos_gaming_hybrid_query.input.properties as {
+  idempotencyKey: { pattern: string; not: { pattern: string } }
+}).idempotencyKey;
+const gamePattern = (chatGptGamingSchemas.arcanos_gaming_ingest_sources.input.properties as {
+  game: { pattern: string }
+}).game.pattern;
+const titlePattern = (chatGptGamingSchemas.arcanos_gaming_query.output.$defs as {
+  GamingSource: { properties: { title: { pattern: string } } }
+}).GamingSource.properties.title.pattern;
+const interpretationSchema = publishedHints.interpretation;
+const responseFields = gamingMcpTools.flatMap(tool => {
+  const definitions = tool.outputSchema.$defs as Record<string, { properties: { response: { pattern: string } } }>;
+  return ['GamingResponseData', 'GamingHybridAnswer'].filter(key => definitions?.[key])
+    .map(key => ({ name: tool.name, schema: definitions[key].properties.response }));
+});
+const responseCases = [
+  ['', false], [' \n\t\u3000', false], ['...?!_', false], ['\u0301\u200d\ufe0f', false],
+  ['\0\u202e\u{e0020}', false], ['\ud800', false], ['\u{10ffff}', false],
+  ['Épée', true], ['\nあ\n', true], ['Ⅲ', true], ['٢', true], ['+', true],
+  ['!!\u{20000}...', true], ['🎮', true], ['\u{1faea}', true]
+] as const;
+const publishedPatterns = new Set<string>();
+JSON.stringify(gamingMcpTools, (key, value) => {
+  if (key === 'pattern') publishedPatterns.add(value);
+  return value;
+});
 const interpretationCases = [
   ['', false],
   [' \u00a0\u1680\u2007\u202f\u205f\u3000', false],
@@ -152,11 +181,101 @@ const v2Response = { statusCode: 200, result: { contractVersion: 'gaming-hybrid-
     remainingTotalAcquisitionMs: 18_000, remainingCandidateUrls: 4 } } };
 
 describe('explicit Gaming hybrid v2 contract compatibility', () => {
+  it('compiles every advertised pattern in both ECMAScript Unicode modes', () => {
+    for (const pattern of publishedPatterns) {
+      const unicode = new RegExp(pattern, 'u');
+      const sets = new RegExp(pattern, 'v');
+      for (const sample of ['-a', 'a-b', 'a:b', 'a/b', '|', '🎮', 'https://example.org/a', 'https:///x']) {
+        expect(sets.test(sample)).toBe(unicode.test(sample));
+      }
+    }
+  });
+
+  it.each(gamingMcpTools)('compiles both directions for $name in draft-07 and 2020-12', tool => {
+    for (const schema of [tool.inputSchema, tool.outputSchema]) {
+      for (const dialect of [gamingInputSchemaValidator, mcpSchemaValidator]) {
+        expect(dialect.validateSchema(schema)).toBe(true);
+        expect(dialect.compile(schema)({ untrusted: true })).toBe(false);
+      }
+    }
+  });
+
+  it('preserves the canonical letter, number or symbol rule in all four published responses', () => {
+    expect(responseFields.map(field => field.name)).toEqual(['arcanos_gaming_query', 'arcanos_gaming_hybrid_query',
+      'arcanos_gaming_submit_candidates', 'arcanos_gaming_ingest_candidates']);
+    const canonical = new RegExp(contract.$defs.GamingHybridAnswer.properties.response.pattern, 'u');
+    const published = new RegExp(responseFields[0].schema.pattern, 'u');
+    expect(published.source).not.toContain('\\p{');
+    for (const { schema } of responseFields) {
+      expect(schema.pattern).toBe(responseFields[0].schema.pattern);
+      for (const dialect of [gamingInputSchemaValidator, mcpSchemaValidator]) {
+        const validate = dialect.compile(schema);
+        for (const [text, accepted] of responseCases) expect(validate(text)).toBe(accepted);
+      }
+    }
+    for (let point = 0; point <= 0x10ffff; point++) {
+      const text = String.fromCodePoint(point);
+      if (canonical.test(text) !== published.test(text)) throw new Error('response drift at U+' + point.toString(16));
+    }
+  });
+
+  it('preserves the canonical semantic input character sets across the full Unicode range', () => {
+    const checks = [
+      ['interpretation', '', 'x'], ['interpretation', 'x', ''],
+      ['requiredSourceUrl', 'https://', 'a.org'], ['requiredSourceUrl', 'https://a.org/', '']
+    ] as const;
+    for (const [field, prefix, suffix] of checks) {
+      const canonical = new RegExp(canonicalHints[field].pattern, 'u');
+      const published = new RegExp(publishedHints[field].pattern, 'u');
+      expect(published.source).not.toContain('\\p{');
+      for (let point = 0; point <= 0x10ffff; point++) {
+        const text = prefix + String.fromCodePoint(point) + suffix;
+        if (canonical.test(text) !== published.test(text)) throw new Error(field + ' drift at U+' + point.toString(16));
+      }
+    }
+  }, 15_000);
+
+  it('retains ECMAScript whitespace and strict end anchors for operation keys', () => {
+    for (const pattern of [gamePattern, titlePattern]) {
+      const matches = new RegExp(pattern, 'u');
+      for (let point = 0; point <= 0x10ffff; point++) {
+        const text = String.fromCodePoint(point);
+        if (matches.test(text) !== /\S/u.test(text)) throw new Error('whitespace drift at U+' + point.toString(16));
+      }
+    }
+    expect(isGamingMcpInput('arcanos_gaming_hybrid_query', { ...v2Query, idempotencyKey: 'valid-key\n' })).toBe(false);
+  });
+
+  const python = ['python3', 'python'].find(command => spawnSync(command, ['-I', '--version']).status === 0);
+  (python ? it : it.skip)('compiles all advertised patterns in Python and checks semantic inputs and responses', () => {
+    const check = spawnSync(python!, ['-I', '-c', [
+      'import json, re, sys',
+      'hints, patterns, response, cases, key_schema, nonblank = json.loads(sys.stdin.buffer.read())',
+      'for pattern in patterns: re.compile(pattern)',
+      'for text, accepted in cases: assert bool(re.search(response, text)) == accepted',
+      'def accepts(schema, text):',
+      '    return bool(re.search(schema["pattern"], text)) and not re.search(schema["not"]["pattern"], text)',
+      'assert accepts(key_schema, "valid-key") and not accepts(key_schema, "valid-key\\n")',
+      'for pattern in nonblank:',
+      '    assert not re.search(pattern, "\\ufeff ")',
+      '    assert re.search(pattern, "\\u0085") and re.search(pattern, "\\u001c")',
+      'for key, good in [("interpretation", "  Épée 🎮 "), ("requiredSourceUrl", "https://example.org/guide")]:',
+      '    assert accepts(hints[key], good)',
+      '    for bad in ["\\n", "\\u202e", "\\U000e0020", "\\x00"]:',
+      '        assert not accepts(hints[key], good + bad)',
+      'assert not accepts(hints["interpretation"], "\\u3000 ")',
+      'assert not accepts(hints["requiredSourceUrl"], "https:///x")'
+    ].join('\n')], { input: JSON.stringify([publishedHints, [...publishedPatterns], responseFields[0].schema.pattern,
+      responseCases, operationKey, [gamePattern, titlePattern]]), encoding: 'utf8' });
+    expect([check.status, check.stderr]).toEqual([0, '']);
+  });
+
   it('preserves historical interpretation validation in the advertised pattern and both backend gates', () => {
     const hybrid = gamingMcpTools.find(tool => tool.name === 'arcanos_gaming_hybrid_query');
     expect(hybrid?.inputSchema.properties).toMatchObject({
       semanticAssistance: { properties: { interpretation: { pattern: interpretationSchema.pattern, maxLength: 400 } } }
     });
+    expect(JSON.stringify(publishedHints)).not.toMatch(/[\p{Bidi_Control}\p{Zl}\p{Zp}]/u);
     const currentPattern = new RegExp(interpretationSchema.pattern, 'u');
     for (const [interpretation, accepted] of interpretationCases) {
       const input = { ...v2Query, semanticAssistance: { version: 'gaming-semantic-v1', interpretation } };
@@ -166,7 +285,29 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
     }
   });
 
-  const ripgrepAvailable = spawnSync('rg', ['--version'], { encoding: 'utf8' }).error?.code !== 'ENOENT';
+  const ripgrepError = spawnSync('rg', ['--version'], { encoding: 'utf8' }).error;
+  const ripgrepAvailable = !(ripgrepError && 'code' in ripgrepError && ripgrepError.code === 'ENOENT');
+  (ripgrepAvailable ? it : it.skip)('compiles all advertised patterns in Rust and checks response search semantics', () => {
+    const match = (pattern: string, input: string) => spawnSync('rg', [
+      '--no-config', '--engine=default', '--multiline', '--text', '--quiet', '--encoding', 'none', '--regexp', pattern, '-'
+    ], { input, encoding: 'utf8' });
+    for (const pattern of publishedPatterns) expect([0, 1]).toContain(match(pattern, 'fixture').status);
+    for (const [text, accepted] of responseCases) {
+      if (text === '\ud800') continue; // Rust receives UTF-8 scalar values.
+      expect(match(responseFields[0].schema.pattern, text).status).toBe(accepted ? 0 : 1);
+    }
+    for (const pattern of [gamePattern, titlePattern]) {
+      expect(match(pattern, '\ufeff ').status).toBe(1);
+      expect(match(pattern, '\u0085').status).toBe(0);
+    }
+    const url = publishedHints.requiredSourceUrl;
+    for (const suffix of ['', '\n', '\u200d', '\u{e0020}', '\\', '\u2028']) {
+      const input = 'https://example.org/x' + suffix;
+      const statuses = [match(url.pattern, input).status, match(url.not.pattern, input).status];
+      expect(statuses).not.toContain(2);
+      expect(statuses[0] === 0 && statuses[1] === 1).toBe(suffix === '');
+    }
+  }, 15_000);
   (ripgrepAvailable ? it : it.skip)('reproduces the historical Rust regex failure and matches the portable pattern', () => {
     function rustMatch(pattern: string, input: string) {
       // Test the complete raw input, including embedded newlines and any leading BOM.
@@ -347,7 +488,7 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
     }
   });
 
-  it('preserves canonical validation apart from equivalent whole-string input patterns', () => {
+  it('preserves canonical validation after accounting for equivalent input and output patterns', () => {
     const canonical = contract.tools.arcanos_gaming_submit_candidates.output;
     expect(chatGptGamingSchemas.arcanos_gaming_submit_candidates.output.properties).toEqual(canonical.properties);
     const withoutDescriptions = (value: unknown): unknown => {
@@ -357,14 +498,26 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
         .map(([key, child]) => [key, withoutDescriptions(child)]));
     };
     const inputPatterns = new Map([
-      ['^[\\s\\S]*\\S[\\s\\S]*$', '\\S'],
+      [gamePattern, '\\S'],
       ['^https://[\\s\\S]*$', '^https://']
     ]);
     for (const name of CHATGPT_GAMING_TOOL_NAMES) {
       for (const direction of ['input', 'output'] as const) {
         const published = chatGptGamingSchemas[name][direction];
-        const schema = direction === 'input' ? JSON.parse(JSON.stringify(published, (key, value) =>
-          key === 'pattern' ? inputPatterns.get(value) ?? value : value)) as typeof published : published;
+        const schema = JSON.parse(JSON.stringify(published, (key, value) => {
+          if (key === 'pattern') {
+            if (typeof value === 'string' && value.includes(':\\x2d]')) return value.replaceAll(':\\x2d]', ':-]');
+            if (direction === 'input') return inputPatterns.get(value) ?? value;
+            if (value === responseFields[0].schema.pattern) return '[\\p{L}\\p{N}\\p{S}]';
+            if (value === titlePattern) return '\\S';
+          }
+          if (typeof value?.pattern === 'string' && value.pattern.endsWith('$') && !inputPatterns.has(value.pattern)) {
+            expect(value.not).toEqual({ pattern: '^[\\s\\S]*\\n$' });
+            const { not: _not, ...rest } = value;
+            return key === 'interpretation' || key === 'requiredSourceUrl' ? { ...rest, pattern: canonicalHints[key].pattern } : rest;
+          }
+          return value;
+        })) as typeof published;
         const { $defs: definitions = {}, ...root } = schema;
         const declaration = contract.tools[name][direction];
         const canonicalRoot = declaration.$ref ? contract.$defs[declaration.$ref.split('/').at(-1)] : declaration;

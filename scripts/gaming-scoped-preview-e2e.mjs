@@ -149,16 +149,20 @@ export function buildGamingScopedPreviewAssertionInventory() {
     buildGamingScopedPreviewRequestPlan(), buildGamingMcpPreviewRequestPlan());
 }
 
-function boundedArguments(args, options, totalTimeoutMs) {
+function boundedArguments(args, options, totalTimeoutMs, mcp = false) {
   const replaced = new Set(['--total-timeout-ms', '--request-timeout-ms', '--max-response-bytes']);
   const bounded = [];
   for (let index = 0; index < args.length; index += 1) {
     if (replaced.has(args[index])) { index += 1; continue; }
     bounded.push(args[index]);
   }
+  // MCP enforces its own distinct catalog and ordinary body ceilings. Forward
+  // any explicit caller bound without converting the native default into one.
+  if (!mcp || args.includes('--max-response-bytes')) {
+    bounded.push('--max-response-bytes', String(mcp ? options.maxResponseBytes : Math.min(options.maxResponseBytes, MAX_RESPONSE_BYTES)));
+  }
   return [...bounded, '--total-timeout-ms', String(totalTimeoutMs),
-    '--request-timeout-ms', String(Math.min(options.requestTimeoutMs, 5_000)),
-    '--max-response-bytes', String(Math.min(options.maxResponseBytes, MAX_RESPONSE_BYTES))];
+    '--request-timeout-ms', String(Math.min(options.requestTimeoutMs, 5_000))];
 }
 
 // This supplements a trusted controller; it cannot create or attest Railway resources.
@@ -232,7 +236,7 @@ export async function runGamingScopedPreviewE2e({
   // The shared argument guard has a 10s minimum. Fail rather than resetting the budget.
   if (options.execute && remainingMs < 10_000) fail('GAMING_SCOPED_PREVIEW_TOTAL_TIMEOUT');
   const mcp = await runGamingMcpPreviewE2e({
-    args: boundedArguments(args, options, options.execute ? remainingMs : totalTimeoutMs),
+    args: boundedArguments(args, options, options.execute ? remainingMs : totalTimeoutMs, true),
     localGitState, fetchImpl: boundedFetch, frozenImageContract,
   });
   const executedCaseIds = [...native.checks.map(item => `native:${item.caseId}`),
@@ -255,7 +259,7 @@ export async function runGamingScopedPreviewE2e({
     ...(controlPlaneProvenance ? { controlPlaneProvenance } : {}),
     target: native.target,
     limits: { maxRequests: MAX_REQUESTS, maxResponseBytes: Math.min(options.maxResponseBytes, MAX_RESPONSE_BYTES),
-      maxAggregateResponseBytes: MAX_AGGREGATE_RESPONSE_BYTES,
+      maxCatalogResponseBytes: mcp.limits.maxCatalogResponseBytes, maxAggregateResponseBytes: MAX_AGGREGATE_RESPONSE_BYTES,
       requestTimeoutMs: Math.min(options.requestTimeoutMs, 5_000), totalTimeoutMs },
     assertionInventory: { plannedCaseIds, executedCaseIds,
       skippedCaseIds: native.assertionInventory.skippedCaseIds.map(id => `native:${id}`) },

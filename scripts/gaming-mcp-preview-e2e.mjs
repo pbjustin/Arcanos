@@ -67,7 +67,12 @@ export async function runGamingMcpPreviewE2e({ args = [], localGitState, fetchIm
   const plan = buildGamingMcpPreviewRequestPlan();
   const target = { repository: options.repository, prNumber: options.prNumber, commitSha: options.commitSha,
     webHost: new URL(options.webBaseUrl).hostname, workerHost: new URL(options.workerBaseUrl).hostname };
-  const limits = { maxRequests: plan.length, maxResponseBytes: Math.min(options.maxResponseBytes, 65_536), maxAggregateResponseBytes: 128 * 1_024,
+  // Only the current, digest-pinned catalog can exceed the ordinary 64 KiB body limit.
+  // Preserve explicit caller ceilings and the original frozen image's bounds.
+  const maxResponseBytes = Math.min(options.maxResponseBytes, 65_536);
+  const maxCatalogResponseBytes = frozenImageContract ? maxResponseBytes : Math.min(contract.maxCatalogResponseBytes,
+    args.includes('--max-response-bytes') ? options.maxResponseBytes : contract.maxCatalogResponseBytes);
+  const limits = { maxRequests: plan.length, maxResponseBytes, maxCatalogResponseBytes, maxAggregateResponseBytes: 128 * 1_024,
     requestTimeoutMs: Math.min(options.requestTimeoutMs, 5_000), totalTimeoutMs: Math.min(options.totalTimeoutMs, 60_000) };
   if (!options.execute) return { kind: 'gaming_mcp_sealed_preview', executed: false, networkAttempted: false, target, limits,
     checks: [], summary: { status: 'PASS', code: 'EXACT_HEAD_TARGETS_VALIDATED_NO_NETWORK' } };
@@ -88,9 +93,10 @@ export async function runGamingMcpPreviewE2e({ args = [], localGitState, fetchIm
       assert(response.status === item.status, 'GAMING_PREVIEW_HTTP_STATUS', item.id);
       assert(!response.headers.has('set-cookie') && !response.headers.has('mcp-session-id'), 'GAMING_PREVIEW_STATE_HEADER', item.id);
       const chunks = []; let length = 0;
+      const limit = item.id === 'catalog' ? limits.maxCatalogResponseBytes : limits.maxResponseBytes;
       if (response.body) for await (const chunk of response.body) {
         length += chunk.byteLength; totalBytes += chunk.byteLength;
-        assert(length <= limits.maxResponseBytes && totalBytes <= limits.maxAggregateResponseBytes, 'GAMING_PREVIEW_RESPONSE_BOUND', item.id);
+        assert(length <= limit && totalBytes <= limits.maxAggregateResponseBytes, 'GAMING_PREVIEW_RESPONSE_BOUND', item.id);
         chunks.push(Buffer.from(chunk));
       }
       const bytes = Buffer.concat(chunks);

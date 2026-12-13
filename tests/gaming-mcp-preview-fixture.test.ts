@@ -30,6 +30,9 @@ describe('sealed Gaming MCP protocol and production pure-core fixture', () => {
     expect(result.serverInfo.name).toBe('arcanos-gaming-sealed-preview');
     expect(result.instructions).toContain('No OAuth');
     const listed = handle(request('tools/list'));
+    expect(listed.catalog).toBe(true);
+    expect(handle(request('tools/list', { extra: true })).catalog).toBeUndefined();
+    expect(initialized.catalog).toBeUndefined();
     const catalog = ListToolsResultSchema.parse(listed.payload?.result);
     expect(catalog.tools).toHaveLength(8);
     expect(listed.payload?.result).toEqual({ tools: gamingMcpTools });
@@ -41,9 +44,10 @@ describe('sealed Gaming MCP protocol and production pure-core fixture', () => {
   it('pins the released eight-tool catalog, bounded additive outcomes and unchanged OAuth authority', () => {
     const serialized = JSON.stringify(gamingMcpTools);
     expect(gamingMcpTools).toHaveLength(8);
-    expect(Buffer.byteLength(serialized, 'utf8')).toBe(65_351);
-    expect(Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id: 'gaming-preview', result: { tools: gamingMcpTools } }), 'utf8'))
-      .toBeLessThanOrEqual(65_536);
+    expect(Buffer.byteLength(serialized, 'utf8')).toBe(91_336);
+    expect(contract.maxCatalogResponseBytes).toBe(90 * 1024);
+    expect(Buffer.byteLength(JSON.stringify(handle(request('tools/list', {}, '"'.repeat(64))).payload), 'utf8'))
+      .toBeLessThanOrEqual(contract.maxCatalogResponseBytes);
     expect(createHash('sha256').update(serialized).digest('hex')).toBe(contract.catalogSha256);
     const writes = new Set(['arcanos_gaming_ingest_sources', 'arcanos_gaming_refresh_sources', 'arcanos_gaming_ingest_candidates']);
     for (const tool of gamingMcpTools) {
@@ -56,10 +60,10 @@ describe('sealed Gaming MCP protocol and production pure-core fixture', () => {
     const candidates = gamingMcpTools.find(tool => tool.name === 'arcanos_gaming_submit_candidates')!;
     expect(hybrid.description).toContain('released gaming-hybrid-v2');
     expect(candidates.description).toContain('expectedRevision');
-    const output = hybrid.outputSchema as { $defs: { GamingHybridResponse: { properties: Record<string, unknown> } } };
-    expect(output.$defs.GamingHybridResponse.properties.frontendOutcome).toEqual({ type: 'string', enum: [
+    const definitions = hybrid.outputSchema.$defs as { GamingHybridResponse: { properties: Record<string, unknown> } };
+    expect(definitions.GamingHybridResponse.properties.frontendOutcome).toEqual({ type: 'string', enum: [
       'answer_ready', 'need_new_source', 'clarification_required', 'temporarily_unavailable' ] });
-    expect(output.$defs.GamingHybridResponse.properties.searchHint).toMatchObject({ maxLength: 350 });
+    expect(definitions.GamingHybridResponse.properties.searchHint).toMatchObject({ maxLength: 350 });
   });
   it.each([
     ['arcanos_gaming_query', contract.queryInput, contract.queryOutput],

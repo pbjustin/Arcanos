@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { parseNativePrPreviewE2eArguments, expectedNativePrPreviewResponseBody } from './native-pr-preview-e2e.mjs';
+import { NATIVE_PR_PREVIEW_E2E_CONTRACT } from './native-pr-preview-contract.mjs';
 import { signBookerPreviewToken, BOOKER_PREVIEW_ISSUER, BOOKER_PREVIEW_UNIVERSE_ID } from './booker-mcp-preview-key.mjs';
 
 const path = '/chatgpt/booker/mcp';
@@ -29,7 +30,10 @@ export async function runBookerMcpPreviewE2e({ args = [], localGitState, fetchIm
   assert(options.prNumber === 1566, 'PR_SCOPE', 'preflight');
   const target = { repository: options.repository, prNumber: options.prNumber, commitSha: options.commitSha,
     webHost: new URL(options.webBaseUrl).hostname, workerHost: new URL(options.workerBaseUrl).hostname };
+  const gamingContract = NATIVE_PR_PREVIEW_E2E_CONTRACT.chatGptGaming;
   const limits = { maxRequests: 80, maxResponseBytes: Math.min(options.maxResponseBytes, 65_536), maxAggregateResponseBytes: 512 * 1024,
+    maxGamingCatalogResponseBytes: args.includes('--max-response-bytes')
+      ? Math.min(options.maxResponseBytes, gamingContract.maxCatalogResponseBytes) : gamingContract.maxCatalogResponseBytes,
     requestTimeoutMs: Math.min(options.requestTimeoutMs, 5_000), totalTimeoutMs: options.totalTimeoutMs };
   if (!options.execute) return { kind: 'booker_mcp_synthetic_preview', executed: false, networkAttempted: false,
     target, limits, checks: [], summary: { status: 'PASS', code: 'EXACT_HEAD_TARGETS_VALIDATED_NO_NETWORK' } };
@@ -63,9 +67,10 @@ export async function runBookerMcpPreviewE2e({ args = [], localGitState, fetchIm
       assert(response.status === status, 'HTTP_STATUS', id);
       assert(!response.headers.has('set-cookie') && !response.headers.has('mcp-session-id'), 'STATE_HEADER', id);
       const chunks = []; let size = 0;
+      const bound = id === 'gaming-regression' ? limits.maxGamingCatalogResponseBytes : limits.maxResponseBytes;
       if (response.body) for await (const chunk of response.body) {
         size += chunk.byteLength; aggregateBytes += chunk.byteLength;
-        assert(size <= limits.maxResponseBytes && aggregateBytes <= limits.maxAggregateResponseBytes, 'RESPONSE_BOUND', id);
+        assert(size <= bound && aggregateBytes <= limits.maxAggregateResponseBytes, 'RESPONSE_BOUND', id);
         chunks.push(Buffer.from(chunk));
       }
       const bytes = Buffer.concat(chunks); const text = bytes.toString('utf8');
@@ -81,6 +86,12 @@ export async function runBookerMcpPreviewE2e({ args = [], localGitState, fetchIm
         } else assert(response.headers.get(proofHeader) === proofVersion, 'ACTUAL_TRANSPORT_PROOF', id);
         assert(response.headers.get('cache-control')?.includes('no-store'), 'NO_STORE', id);
         value = text ? JSON.parse(text) : undefined;
+        // Historical smaller Gaming catalogs still use the existing isolation check.
+        // Only the pinned current catalog can consume the extra space.
+        if (id === 'gaming-regression' && size > limits.maxResponseBytes) {
+          assert(Array.isArray(value?.result?.tools) && hash(JSON.stringify(value.result.tools)) === gamingContract.catalogSha256,
+            'GAMING_CATALOG', id);
+        }
       }
       checks.push({ caseId: id, role, httpStatus: response.status, responseBytes: size, bodySha256: hash(bytes) });
       return value;

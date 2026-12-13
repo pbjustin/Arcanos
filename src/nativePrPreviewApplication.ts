@@ -9986,7 +9986,8 @@ export function createNativePrPreviewApplication(
     }
     if (result.payload === undefined) { response.status(result.statusCode).end(); return; }
     sendBoundedJsonResponse(request, response, result.payload, {
-      logEvent: 'native_pr_preview.chatgpt_gaming_fixture', maxBytes: 65_536, statusCode: result.statusCode,
+      logEvent: 'native_pr_preview.chatgpt_gaming_fixture', statusCode: result.statusCode,
+      maxBytes: result.catalog === true ? NATIVE_PR_PREVIEW_CHATGPT_GAMING_CONTRACT.maxCatalogResponseBytes : 65_536,
     });
   });
 

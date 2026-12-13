@@ -430,6 +430,34 @@ it('delivers a conversational reply through real Trinity orchestration with a sy
   expect(acquired).toEqual([]);
 });
 
+it('preserves Markdown checkboxes and bracketed controls through conversational MCP delivery', async () => {
+  const answer = '**First steps**\n\n- [ ] Follow the objective marker on the map.\n- [ ] Press [,] to switch tabs.';
+  sdk.mockImplementation(async (payload: any) => ({
+    id: 'bracketed-controls', model: payload.model, status: 'completed', output: [], output_text: answer,
+    usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 }
+  }));
+  const result = await harness(false).query({ game: 'Fixture Game', question: 'How do I navigate the map? Give me a checklist.',
+    semanticAssistance: { version: 'gaming-semantic-v1', interpretation: 'The player wants the map controls.' } });
+  expect(result).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', reason: 'CONVERSATIONAL_ANSWER',
+    answer: { response: answer, sources: [], grounding: 'model_knowledge' } } });
+  expect(sdk).toHaveBeenCalledTimes(1);
+  expect(acquired).toEqual([]);
+});
+
+it.each(['I cannot help. [ ]', 'I cannot help [,].', 'I cannot help. [ ] [0]'])(
+  'withholds a conversational refusal with non-substantive brackets (%s)', async answer => {
+    sdk.mockImplementation(async (payload: any) => ({
+      id: 'bracketed-refusal', model: payload.model, status: 'completed', output: [], output_text: answer,
+      usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 }
+    }));
+    const result = await harness(false).query({ game: 'Fixture Game', question: 'How do I navigate the map?',
+      semanticAssistance: { version: 'gaming-semantic-v1' } });
+    expect(result).toMatchObject({ statusCode: 503, result: { reason: 'GENERATION_UNAVAILABLE' } });
+    expect(result.result.answer).toBeUndefined();
+    expect(sdk).toHaveBeenCalledTimes(1);
+    expect(acquired).toEqual([]);
+  });
+
 describe.each([false])('natural guide request delivery, SYNTHETIC external effects, backend discovery %s', backend => {
   it.each(scenarios)('delivers natural question $id after source-bound selection, coverage, and Trinity presentation', async fixture => {
     scenario = fixture;
