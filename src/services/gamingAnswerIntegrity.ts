@@ -96,29 +96,44 @@ export function checkGamingConversationalAnswerIntegrity(answer: string): string
   }
 }
 
+/** A quoted example is not a player instruction or an authored claim. */
+export function gamingUnquotedText(text: string): string {
+  return text.replace(MARKDOWN_QUOTED_BLOCK, ' ').replace(HTML_MARKUP, ' ').replace(QUOTED_EXCERPT, ' ')
+    .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/gu, ' ');
+}
+
 /** The final prose must address each recognized relation with the selected passage.
  * An index citation cannot stand in for a claim in the patch article. */
 export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
-  knowledge: GamingStoredKnowledgeContext, support: GamingRequestCoverageAssessment['requirementSupport']): boolean {
+  knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment): boolean {
   const requirements = buildGamingRequestRequirements(input);
   if (!requirements.some(item => item.relation && !['materials', 'acquisition'].includes(item.relation))) return true;
-  const attributed = answer.replace(MARKDOWN_QUOTED_BLOCK, ' ').replace(HTML_MARKUP, ' ').replace(QUOTED_EXCERPT, ' ');
-  const prose = attributed.replace(/\[[^\]\n]*\]\([^)]+\)|https?:\/\/\S+/giu, ' ').replace(NUMERIC_CITATION, ' ');
+  const attributed = gamingUnquotedText(answer);
+  let visible = attributed;
+  for (const link of gamingHybridCitationLinks(attributed).reverse()) {
+    const label = attributed.slice(link.start, link.end).match(/^\[([^\]\n]+)\]\(/u)?.[1] ?? '';
+    visible = visible.slice(0, link.start) + label + visible.slice(link.end);
+  }
+  const prose = visible.replace(NUMERIC_CITATION, ' ').replace(/[ \t]+/gu, ' ');
   for (const requirement of requirements) {
     const kind = requirement.relation;
     if (!kind || kind === 'materials' || kind === 'acquisition') continue;
-    const ids = support.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
-    const passages = (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId));
+    const ids = coverage.requirementSupport.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
+    const unitIds = coverage.requirementUnitSupport?.find(row => row.requirement === requirement.requirement)?.evidenceUnitIds ?? [];
+    const passages = (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId)).flatMap(chunk => {
+      const texts = chunk.evidenceUnits?.length ? chunk.evidenceUnits.filter(unit => unitIds.includes(unit.id))
+        .flatMap(unit => unit.fields.map(field => field.value)) : [chunk.text];
+      return texts.map(text => ({ text, publicUrl: chunk.publicUrl }));
+    });
     if (/\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose)) return false;
     if (kind === 'patch') {
       const cited = new Set([...attributed.matchAll(NUMERIC_CITATION)].flatMap(match =>
         (match[1] ?? match[2] ?? '').split(',').map(value => knowledge.sources[Number(value.trim()) - 1]?.url)));
       for (const url of gamingHybridCitationTargets(attributed)) cited.add(url);
-      const balance = requirement.terms.includes('balance');
-      const claims = gamingPatchClaims(prose, balance);
+      const claims = gamingPatchClaims(prose, requirement);
       const supported = passages.filter(chunk => cited.has(chunk.publicUrl));
       if (!supported.length || !claims.length) return false;
-      const changes = supported.flatMap(chunk => gamingPatchClaims(chunk.text, balance));
+      const changes = supported.flatMap(chunk => gamingPatchClaims(chunk.text, requirement));
       // Only a scoped statement about the notes may accompany a documented
       // combat fix. It cannot imply the patch had no effect on combat.
       if (claims.includes('none') && !changes.includes('none')

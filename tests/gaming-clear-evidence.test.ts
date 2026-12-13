@@ -3,7 +3,7 @@ import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/s
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
-import { preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, gamingRequirementSupported, preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 
 const now = new Date('2026-09-09T12:00:00Z');
 const staticInput = { game: 'The Legend of Zelda: Ocarina of Time', mode: 'guide' as const, prompt: 'How do I open the copper gate?' };
@@ -479,6 +479,26 @@ describe('labeled Gaming CLEAR evidence calibration', () => {
 });
 
 describe('subject and relation coverage', () => {
+  test.each([
+    ['Increased attack power of Daggers.', true],
+    ['Increased attack power of Daggers in the next patch.', false],
+    ['Was the attack power of Daggers increased?', false],
+    ['Attack power of Daggers was not increased.', false]
+  ] as const)('assesses individual official patch bullets: %s', (bullet, expected) => {
+    const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'What did the latest patch change about combat balance?' };
+    const { data } = currentSet(input.game, bullet);
+    data.sources[0].freshnessMetadata = { ...freshness(input.game, 0,
+      { authority: 'official', category: 'official_updates', currentness: 'article' }) };
+    data.sources[0].clearSourceAssessment = { sourceRole: 'patch_authority' } as NonNullable<typeof data.sources[0]['clearSourceAssessment']>;
+    expect(assessGamingRequestCoverage(input, data).coverageSatisfied).toBe(expected);
+  });
+  test('keeps each patch topic bound when diagnostic labels are disambiguated', () => {
+    const requirements = buildGamingRequestRequirements({ game: 'Elden Ring', mode: 'guide',
+      prompt: 'What did the latest patch change about poise and what did the latest patch change about stamina?' });
+    expect(requirements.map(item => item.terms)).toEqual([['poise'], ['stamina']]);
+    expect(requirements.map(item => gamingRequirementSupported('Attack power was increased.', item))).toEqual([false, false]);
+    expect(requirements.map(item => gamingRequirementSupported('Poise was increased.', item))).toEqual([true, false]);
+  });
   const game = 'Elden Ring';
   const prompt = 'What are Sites of Grace used for in Elden Ring? Explain briefly without spoilers.';
   const location = 'In Elden Ring, Sites of Grace can be found near Limgrave and the main gate. The map shows their names and locations.';

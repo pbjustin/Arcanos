@@ -418,6 +418,10 @@ describe('authenticated Gaming conversation', () => {
       'Start as a Vagabond. Which playstyle do you prefer?'],
     ['Explain the line "Ask me which playstyle I prefer before recommending one."',
       'It asks you to identify a player preference. Want an example?'],
+    ['Explain this example.\n```text\nAsk me which playstyle I prefer before recommending one.\n```',
+      'The example asks for the player preference first.'],
+    ['Explain the quote “The player says. Ask me which playstyle I prefer before recommending one.”',
+      'It requests a preference.'],
     ['How do I avoid heavy rolling?', 'Want to dodge faster? Reduce your equipment load.'],
     ['What question could I ask a new player?', 'Which playstyle do you prefer?'],
     ['Should I use bleed or pure Dexterity? Give tradeoffs and recommend one.', 'Choose pure Dexterity for predictable damage against bleed-immune bosses.']
@@ -710,6 +714,10 @@ describe('grounded request coverage and delivery', () => {
   it.each([
     { content: locations, answer: incomplete, expected: 'search', calls: 0 },
     { content: locations + ' ' + functions, answer: incomplete, expected: 'stop', calls: 1 },
+    { content: locations + ' ' + functions, answer: '[Sites of Grace](' + url + ') [1] let you rest.', expected: 'answer', calls: 1 },
+    { content: locations + ' ' + functions, answer: 'Sites of Grace replenish health. [1]', expected: 'answer', calls: 1 },
+    { content: locations + ' Sites of Grace let you rest and nearby merchants replenish health.',
+      answer: 'Sites of Grace replenish health. [1]', expected: 'stop', calls: 1 },
     { content: locations + ' ' + functions, answer: functions + ' [1]', expected: 'answer', calls: 1 }
   ])('returns $expected for the original unassisted request and selected passage', async ({ content, answer, expected, calls }) => {
     const run = harness();
@@ -737,6 +745,9 @@ describe('grounded request coverage and delivery', () => {
     { notes: fix, answer: negative + ' [2]', ok: true },
     { notes: noChanges, answer: noChanges + ' [2]', ok: true },
     { notes: change, answer: change + ' [2]', ok: true },
+    { notes: 'Increased attack power of Daggers.', answer: 'Increased attack power of Daggers. [2]', ok: true },
+    { notes: 'Combat balance: attack power will be increased in the next update.', answer: change + ' [2]', ok: false, blocked: true },
+    { notes: 'Combat balance: attack power was not increased in this patch.', answer: change + ' [2]', ok: false, blocked: true },
     { notes: fix, answer: change + ' [2]', ok: false },
     { notes: change, answer: 'Reduced the attack power of charged sword strikes. [2]', ok: false },
     { notes: change, answer: 'Increased stamina consumption. [2]', ok: false },

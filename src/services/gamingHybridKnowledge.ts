@@ -22,7 +22,7 @@ import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, evaluateGami
 import { combineGamingCurrentnessEvidence, GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { resolveGamingHybridCandidateAttempt, resolveGamingHybridCurrentnessReason, projectGamingHybridCandidateRetention,
   projectGamingHybridCandidateEvidence, normalizeGamingHybridCandidateUrl, gamingHybridRequiredGuideUrls, gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome, gamingGuideSearchHint } from '@shared/gaming/gamingHybridPolicyCore.js';
-import { assessGamingClearEvidence } from '@shared/gaming/gamingClearEvidence.js';
+import { assessGamingClearEvidence, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorroboration.js';
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswerCarrier } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
@@ -37,7 +37,7 @@ import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } fr
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
-import { checkGamingConversationalAnswerIntegrity, gamingAnswerCoversRequest, gamingQuestionRequestsCitations } from './gamingAnswerIntegrity.js';
+import { checkGamingConversationalAnswerIntegrity, gamingAnswerCoversRequest, gamingQuestionRequestsCitations, gamingUnquotedText } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
@@ -731,6 +731,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const generationContextBudget = Math.max(0, getGamingWebContextMaxChars() - qualification.length - 2);
     let usable = formatStoredGamingEvidence(candidates, { spoilerMode: workflow.pipeline.spoilerMode,
       maxContextChars: generationContextBudget });
+    let finalCoverage: GamingRequestCoverageAssessment | undefined;
     if (v2 && candidates.length) {
       const requiredProofIds = evidence.filter(item => selected.has(item.id) && ['current_index', 'live_status'].includes(item.currentness)).map(item => item.id);
       const selection = selectGamingHybridEvidence({ ...workflow.pipeline, game: input.game,
@@ -738,6 +739,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         evidence: candidates.map(candidate => candidate.evidence), sources: knowledge.sources.filter(source => selected.has(source.sourceId)) },
         { requiredSourceIds: [...new Set([...requiredSourceIds, ...requiredProofIds])] });
       usable = selection.knowledge;
+      finalCoverage = selection;
       body = { ...body, selectedCandidateIds: selection.selectedCandidateIds, selectedEvidenceIds: selection.selectedEvidenceIds,
         coverageSatisfied: selection.coverageSatisfied, missingCoverage: selection.missingCoverage,
         gapAssessmentStatus: selection.gapAssessmentStatus, requirementSupport: selection.requirementSupport };
@@ -878,7 +880,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
-      if (!gamingAnswerCoversRequest(response, workflow.pipeline, usable, body.requirementSupport ?? []))
+      if (!finalCoverage || !gamingAnswerCoversRequest(response, workflow.pipeline, usable, finalCoverage))
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       if (gamingHybridCitationTargets(response).some(url => !usable.sources.some(source => source.url === url))
         || generated.data.sources.some(source => !usable.sources.some(selectedSource => source.url === selectedSource.url
@@ -901,7 +903,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // Honor an explicit ask-first instruction before spending a generation. The
     // original request stays verbatim on continuation, even after it is fulfilled.
     const askFirst = /(?:^|[.!?;\n])\s*(?:please\s+)?ask\s+me\s+(?:(?:which|what|about)\s+)?(?:my\s+)?play\s?style(?:\s+I\s+(?:prefer|want|like))?\s+(?:before|first)\b/iu;
-    if (workflow.revision === 0 && askFirst.test(prompt))
+    if (workflow.revision === 0 && askFirst.test(gamingUnquotedText(prompt)))
       return clarification(workflow, body, 'Which playstyle do you prefer?');
     // Limit the closed-choice policy to unresolved preferences. Trinity can
     // answer ordinary "should I use A or B?" requests directly.

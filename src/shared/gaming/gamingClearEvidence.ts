@@ -42,7 +42,8 @@ function safePublicUrl(value: string): boolean {
 function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidence']>[number], source: GamingStoredKnowledgeSource | undefined, game: string | undefined): string {
   const prose = gamingClearIntactProseText({ text: chunk.text, evidenceUnits: chunk.evidenceUnits, metrics: { truncated: false } })
     .split(/\n\s*\n/u).map(paragraph => gamingAttributableClaimText(paragraph, game,
-      { title: source?.title, headings: chunk.headingPath?.at(-1) })).filter(Boolean).join('\n\n');
+      { title: source?.title, headings: chunk.headingPath?.at(-1),
+        patchNotes: source?.clearSourceAssessment?.sourceRole === 'patch_authority' })).filter(Boolean).join('\n\n');
   const records = (chunk.evidenceUnits ?? []).filter(unit => assessGamingStructuralUsability({ units: [unit] }).hasIntactUsableUnit);
   return [prose, ...records.map(unit => unit.text)].filter(Boolean).join('\n');
 }

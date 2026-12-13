@@ -1,4 +1,5 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
+import { gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
@@ -266,6 +267,15 @@ describe('ordinary gameplay request coverage', () => {
     return data;
   }
   const tupleQuestion = 'Which system, body and PML site reports Platinum?';
+  test('reuses only credited field claims for delivery', () => {
+    const input = { game: 'Testspace', mode: 'guide' as const, prompt: 'What are Sites of Grace used for?' };
+    const records = tupleKnowledge([{ Mechanic: 'Sites of Grace', Value: 'Sites of Grace let you rest.' },
+      { Mechanic: 'Inn', Value: 'An inn restores health.' }]);
+    const coverage = assessGamingRequestCoverage(input, records);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(gamingAnswerCoversRequest('Sites of Grace let you rest. [1]', input, records, coverage)).toBe(true);
+    expect(gamingAnswerCoversRequest('Sites of Grace restore health. [1]', input, records, coverage)).toBe(false);
+  });
   const completeTuple = { System: 'TEST-ORION-01', Body: 'B 2', Site: 'PML 7', Resource: 'Platinum' };
 
   test('complete parser-owned tuples do not need to repeat request-formatting verbs', () => {
