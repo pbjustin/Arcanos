@@ -16,13 +16,16 @@ const MAX_CATALOG_CHARS = 4096;
  * including duplicate keys (JSON.parse alone silently keeps the last value). */
 function readSelection(candidate: string, ids: readonly string[]): string[] {
   const invalid = new Error('Invalid Gaming patch selection');
-  if (candidate.length > 1024) throw invalid;
+  // Neither the sole key nor a catalog ID contains a colon. Each extra
+  // property, even a duplicate with an escaped spelling, adds a separator.
+  if (candidate.length > 1024 || candidate.split(':').length !== 2) throw invalid;
   let value: unknown;
   try { value = JSON.parse(candidate); } catch { throw invalid; }
-  if (!value || typeof value !== 'object' || !('claims' in value) || !Array.isArray(value.claims)) throw invalid;
+  if (!value || typeof value !== 'object' || !('claims' in value)
+    || !Object.hasOwn(value, 'claims') || !Array.isArray(value.claims)) throw invalid;
   const { claims } = value;
   if (!claims.length || claims.length > ids.length || new Set(claims).size !== claims.length
-    || claims.some(id => !ids.includes(id)) || candidate.replace(/\s/gu, '') !== JSON.stringify({ claims })) throw invalid;
+    || claims.some(id => !ids.includes(id))) throw invalid;
   return claims;
 }
 

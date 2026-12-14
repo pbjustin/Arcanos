@@ -72,6 +72,18 @@ describe('request-bound publisher patch selection', () => {
     expect(selection.render(carrier(facts[0].id))).not.toContain(changes[1]);
   });
 
+  test('accepts escaped catalog IDs and keys while rejecting duplicate decoded keys or IDs', () => {
+    const { selection, facts } = fixture();
+    const id = facts[0].id;
+    const escaped = id.replace(/^f/u, '\\u0066');
+    const canonical = selection.render(carrier(id));
+    expect(selection.render('{"claims":["' + escaped + '"]}')).toBe(canonical);
+    expect(selection.render('{ "\\u0063laims" : ["' + id + '"] }')).toBe(canonical);
+    expect(() => selection.render('{"claims":[],"\\u0063laims":["' + escaped + '"]}')).toThrow();
+    expect(() => selection.render('{"claims":["' + id + '","' + escaped + '"]}')).toThrow();
+    expect(() => selection.render(carrier(id).padEnd(1025))).toThrow();
+  });
+
   test('rejects stale review, changed revision, unrelated article content and unsupported platform', () => {
     const { selection, facts, expire, knowledge, select, input, article } = fixture();
     input.platform = 'Xbox One';
