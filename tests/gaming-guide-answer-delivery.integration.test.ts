@@ -447,6 +447,40 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   }
 
   const latest = 'The latest patch ' + cited.replace(/^Fixed/u, 'fixed');
+  // Authored variations of the public patch fact, without a captured answer.
+  const conditional = 'The current documented patch (1.17.2) resolved an issue where Piquebone Arrows and Fletched Piquebone Arrows '
+    + 'could inflict status buildup when shot in a specific way.';
+  const classification = 'It was listed as a bug fix, not a general balance change [2].';
+  const limitation = 'The passage does not specify whether additional changes were made, but we cannot verify whether it is the current update.';
+  const explained = conditional + ' ' + classification;
+
+  it.each([conditional + ' [2]', explained, explained + ' ' + limitation, 'Patch 1.17.2 [1].\n' + explained])
+  ('delivers the independently validated conditional change without altering %s', async candidate => {
+    expect((await report(candidate)).answer?.response).toBe(candidate);
+  });
+
+  it.each([
+    conditional, classification, conditional + '\n' + classification,
+    conditional + ' [1] ' + classification, explained.replace('[2]', '[1]'), explained.replace('[2]', '\\[2]'),
+    explained.replace('1.17.2', '1.17.3'), explained.replace('1.17.2', '1.17.2.9'),
+    explained.replace('when shot', 'when equipped'), explained.replace('in a specific way', 'on every hit'),
+    explained.replace('could inflict', 'could not inflict'), explained.replace('in a specific way', 'on Nintendo Switch'),
+    conditional.slice(0, -1) + ' and increased damage that could stack [2].',
+    explained.replace('a general balance change', 'a damage increase'),
+    explained.replace('It was listed', 'I verified it live'), limitation
+  ])('does not let a neighboring citation or limitation prove %s', async candidate => {
+    expect((await report(candidate)).answer).toBeUndefined();
+  });
+
+  it.each(['I independently verified that this is the latest update.',
+    'The notes do not establish whether other changes were made, but I confirmed the server is online.',
+    'I cannot verify whether it is the current update, and I saved your progress.',
+    'The patch increased damage by 15% [2].', 'This change was a bug fix and reduced stamina costs [2].'])
+  ('retains only the supported report alongside %s', async unsupported => {
+    const text = (await report(explained + ' ' + unsupported)).answer?.response;
+    expect(text).toContain(explained);
+    expect(text).not.toContain(unsupported);
+  });
   it.each([cited, bullet, latest, 'According to the official patch notes, ' + latest.replace(/^The/u, 'the'),
     'The official patch notes list no formal combat balance adjustments [2]. ' + cited,
     'On Steam, ' + cited.replace(/^Fixed/u, 'fixed'),

@@ -95,6 +95,10 @@ article, platform and time limit. A match supports that publisher report.
 It does not grant live access, confirm a player’s installed version or prove
 that ARCANOS performed an action. The function stays outside model messages,
 MCP input and reasoning tags. Unsupported siblings can be removed independently.
+Only a backend decision covering a complete fix and its immediately adjacent
+cited explanation lets the two sentences stay together. A statement of what
+the excerpt leaves open or what the assistant cannot independently verify
+can remain as a limitation. It supplies no authority or question coverage.
 The reviewer treats a standalone Markdown heading such as `### Release details` as
 a list boundary. It grants no authority to an assertion in that heading.
 When a sibling is removed, surviving nested items keep their indentation

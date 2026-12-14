@@ -468,13 +468,30 @@ type HonestyReviewUnit = { text: string; context?: HonestySubjectContext };
 
 /** A list item can report several independently cited facts. Keep trailing
  * citations with their sentence and preserve the original line when intact. */
-function publisherReviewUnits(line: string): HonestyReviewUnit[] {
+function publisherReviewUnits(line: string, review: NonNullable<TrinityRunOptions['reviewGamingClaim']>): HonestyReviewUnit[] {
   const boundaries = line.replace(/[.!?](?:[ \t]*\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\])+(?=\s|$)/giu,
     match => ' '.repeat(match.length - 1) + '!')
     .replace(/\](?=\s+(?:and|but|then)\s+)/giu, '!')
     .replace(/;(?=\s)/gu, '!')
     .replace(/\bver\.(?=\s+\d)/giu, 'ver ');
-  return line.trim() ? splitLineIntoSegments(line, boundaries).map(text => ({ text })) : [{ text: '' }];
+  if (!line.trim()) return [{ text: '' }];
+  const units: HonestyReviewUnit[] = [];
+  for (const text of splitLineIntoSegments(line, boundaries)) {
+    const prior = units.at(-1);
+    // Keep a trailing cited explanation with its antecedent only if the
+    // backend independently accepts the complete pair. Never cross a line.
+    if (prior && text.includes('[') && review(prior.text + ' ' + text) === 'linked') {
+      prior.text += ' ' + text;
+    } else units.push({ text });
+  }
+  return units;
+}
+
+/** A publisher review cannot vouch for independent verification. Only a
+ * negated verification verb can be part of a reviewed scope limitation. */
+function isPublisherLimitation(text: string, review: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>): boolean {
+  return review === 'limitation' && !LIVE_VERIFICATION_PATTERN.test(
+    text.replace(/\b(?:I|we) can(?:not|['’]t) (?:independently )?(?:confirm|verify)\b/giu, ''));
 }
 
 /** The reviewer trims each sentence. Restore the original indentation when
@@ -492,20 +509,20 @@ function transformHonestySegments(
   text: string,
   transform: (segment: string, reviewContext?: HonestySubjectContext) => string | null,
   split?: (line: string) => HonestyReviewUnit[] | undefined,
-  preservePublisherLayout = false
+  publisherReview?: TrinityRunOptions['reviewGamingClaim']
 ): string {
-  const source = preservePublisherLayout ? text : normalizeWhitespace(text);
+  const source = publisherReview ? text : normalizeWhitespace(text);
   const lines = source.split(/\r?\n/u).flatMap(line => {
     if (!line.trim()) return [''];
-    const units: HonestyReviewUnit[] = preservePublisherLayout ? publisherReviewUnits(line)
+    const units: HonestyReviewUnit[] = publisherReview ? publisherReviewUnits(line, publisherReview)
       : split?.(line) ?? splitLineIntoSegments(line).map(text => ({ text }));
     const transformed = units
       .map(({ text, context }) => transform(text, context))
       .filter(segment => segment !== null);
     if (!transformed.length) return [];
-    return [preservePublisherLayout ? renderPublisherLine(line, units, transformed) : transformed.join(' ')];
+    return [publisherReview ? renderPublisherLine(line, units, transformed) : transformed.join(' ')];
   });
-  return preservePublisherLayout ? lines.join('\n').trim() : normalizeWhitespace(lines.join('\n'));
+  return publisherReview ? lines.join('\n').trim() : normalizeWhitespace(lines.join('\n'));
 }
 
 function mergeOrphanListMarkerSegments(segments: string[]): string[] {
@@ -610,11 +627,12 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
         continue;
       }
       const reviewCheckResult = params.reviewCheckResult;
-      const split = params.reviewGamingClaim ? publisherReviewUnits(line)
+      const split = params.reviewGamingClaim ? publisherReviewUnits(line, params.reviewGamingClaim)
         : reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
       const keptPublisherUnits: string[] = [];
       for (const { text: segment } of split ?? [{ text: line }]) {
-        if (params.reviewGamingClaim?.(segment) === true || reviewCheckResult?.(segment) === true
+        const reviewed = params.reviewGamingClaim?.(segment);
+        if (reviewed === true || reviewed === 'linked' || isPublisherLimitation(segment, reviewed) || reviewCheckResult?.(segment) === true
           || isCoreVerificationLimitReviewUnit(segment, params.coreOriginalRequest)) {
           if (params.reviewGamingClaim) keptPublisherUnits.push(segment);
           else keptLines.push(split ? segment : rawLine);
@@ -2031,7 +2049,7 @@ function rewriteUnsupportedClaims(params: {
         isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt, subjectContext) ||
       (inUnsupportedExternalStateSection && isLikelyUnsupportedExternalStateSectionBody(segment)));
     const coreDenial = params.coreOriginalRequest !== undefined && isCoreIndependentVerificationLimit(segment);
-    const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
+    const qualifiedCurrentStateLimitation = isPublisherLimitation(segment, reported) || (reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
       || coreDenial
       || isExplicitVerificationDenial(segment);
     const allowsProvidedDataVerification = reported === undefined
@@ -2043,10 +2061,13 @@ function rewriteUnsupportedClaims(params: {
     const supportsCompletedExecution = impliesCompletedExecution
       && (params.capabilityFlags.canPersistData || params.capabilityFlags.canCallBackend)
       && hasMatchingCompletedExecutionEvidence(segment, params.reasoningHonesty.evidenceTags);
-    const impliesPersistenceAction = impliesPersistenceActionClaim(segment);
+    // In a fully parsed publisher limitation "the latest update" names a
+    // release. Continue checking the rest of the sentence for storage actions.
+    const impliesPersistenceAction = impliesPersistenceActionClaim(reported === 'limitation'
+      ? segment.replace(/\bthe (?:latest|current) update\b/giu, '') : segment);
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
-    const unsupportedState = reported === false || (reported !== true
+    const unsupportedState = reported === false || (reported !== true && reported !== 'linked'
       && (impliesCurrentExternalState || externalStateSectionHeading || impliesIndirectCurrentExternalState));
     if (!qualifiedCurrentStateLimitation && !supportsLiveVerification
       && ((impliesLiveVerification && !allowsProvidedDataVerification) || unsupportedState)) {
@@ -2086,7 +2107,7 @@ function rewriteUnsupportedClaims(params: {
 
     return segment;
   }, reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined,
-    Boolean(params.reviewGamingClaim));
+    params.reviewGamingClaim);
 
   const candidate = !params.reviewGamingClaim && blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
     ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
@@ -3072,7 +3093,7 @@ export function enforceFinalStageHonesty(
   const lines = publisherReview ? rawText.split(/\r?\n/u) : splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
   const reviewLines = lines.map(line => ({
     line,
-    units: publisherReview ? publisherReviewUnits(line)
+    units: publisherReview ? publisherReviewUnits(line, publisherReview)
       : (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }],
     accepted: [] as string[]
   }));
@@ -3098,13 +3119,13 @@ export function enforceFinalStageHonesty(
       if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
       const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
       const reported = publisherReview?.(line);
-      const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : !isRequestedLiteralToken(line, literalRequestPrompt)
+      const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : reported !== 'linked' && !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
           impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
         )));
       const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
-      const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
+      const qualifiedCurrentStateLimitation = isPublisherLimitation(line, reported) || (reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
         || coreDenial
         || isExplicitVerificationDenial(line);
       const allowsProvidedDataVerification = reported === undefined

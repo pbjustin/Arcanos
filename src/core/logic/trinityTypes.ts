@@ -291,8 +291,9 @@ export interface TrinityRunOptions {
   gamingPresentationPolicy?: typeof import('@shared/gaming/gamingPromptCore.js').GAMING_CLEAR_PRESENTATION_POLICY_VERSION;
   /** Server-owned Gaming guide task-card policy; the writing facade verifies the module and route. */
   gamingGuideIntakePolicy?: 'compact-v1';
-  /** Backend-only statement review. A neutral heading separates lists without supplying evidence. */
-  reviewGamingClaim?: (statement: string) => boolean | 'heading' | undefined;
+  /** Only a fully checked claim and its cited explanation can form a linked unit.
+   * Headings and limitations confer no evidentiary support. */
+  reviewGamingClaim?: (statement: string) => boolean | 'linked' | 'heading' | 'limitation' | undefined;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

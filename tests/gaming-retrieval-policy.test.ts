@@ -38,6 +38,56 @@ describe('game-independent evidence relationships', () => {
     expect(gamingPatchClaims('Increased damage of attacks by summoned allies by 20%.', patch)).not.toEqual(source);
   });
 
+  test('binds a completed fix to the triggering action, subject, effect and full condition', () => {
+    const patch = mechanic('What changed in the latest patch?');
+    const claims = (text: string) => gamingPatchClaims(text, patch);
+    const source = claims('Fixed a bug where activating Star Bloom during a storm would restore mana twice.');
+    expect(source).toHaveLength(1);
+    const report = 'Fixed an issue where Star Bloom could restore mana twice when activated during a storm.';
+    expect(claims(report)).toEqual(source);
+    expect(claims('An issue where Star Bloom could restore mana twice when activated during a storm was fixed.')).toEqual(source);
+    for (const changed of [
+      report.replace('Star Bloom', 'Sun Bell'), report.replace('restore', 'drain'),
+      report.replace('mana', 'health'), report.replace('twice', 'once'),
+      report.replace('activated', 'disabled'), report.replace('during', 'after'),
+      report.replace(' during a storm', ''), report.replace('could', 'could not'),
+      report.replace('Fixed', 'Could fix'), report.replace('Fixed', 'Never fixed')
+    ]) expect(claims(changed)).not.toEqual(source);
+  });
+
+  test('keeps unfamiliar measured attributes bound to the affected subject and quantity', () => {
+    const patch = mechanic('What changed in the latest patch?');
+    const source = gamingPatchClaims('Increased the healing of Moonwell by 15%.', patch);
+    expect(source).toHaveLength(1);
+    const passive = 'Moonwell healing was increased by 15%.';
+    expect(gamingPatchClaims(passive, patch)).toEqual(source);
+    for (const changed of [passive.replace('increased', 'reduced'), passive.replace('15', '50'),
+      passive.replace('by', 'to'), passive.replace('Moonwell', 'Nightfall'), passive.replace('was', 'was not')]) {
+      expect(gamingPatchClaims(changed, patch)).not.toEqual(source);
+    }
+  });
+
+  test.each([
+    ['Increased the duration of Silken Veil from 4 seconds to 7 seconds.',
+      'The duration of Silken Veil was increased from 4 seconds to 7 seconds.',
+      'The duration of Silken Veil was increased from 5 seconds to 7 seconds.'],
+    ['Fixed a bug where using Echo Bell near a shrine would grant experience twice.',
+      'Fixed an issue where Echo Bell could grant experience twice when used near a shrine.',
+      'Fixed an issue where Echo Bell could grant experience twice when used away from a shrine.'],
+    ['Decreased Frostwalk cooldown by 20% in PvP only.',
+      'Frostwalk cooldown was reduced by 20% in PvP only.',
+      'Frostwalk cooldown was reduced by 20% in PvE only.'],
+    ['Fixed an issue that caused River Wisps to give Sun Moths a shield at night.',
+      'Fixed a bug where River Wisps would give Sun Moths a shield at night.',
+      'Fixed a bug where Sun Moths would give River Wisps a shield at night.']
+  ])('preserves roles in independent release examples for %s', (source, equivalent, different) => {
+    const patch = mechanic('What changed in the latest patch?');
+    const claims = gamingPatchClaims(source, patch);
+    expect(claims).toHaveLength(1);
+    expect(gamingPatchClaims(equivalent, patch)).toEqual(claims);
+    expect(gamingPatchClaims(different, patch)).not.toEqual(claims);
+  });
+
   test('keeps an object selected before an unfamiliar action attached to that action', () => {
     const action = gamingMechanicClaims('At the inlet, select Prism Loom and choose a fin to phase-lock.', loom);
     expect(action).toHaveLength(1);

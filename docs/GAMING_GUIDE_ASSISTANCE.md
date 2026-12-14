@@ -52,11 +52,16 @@ subject needs its own supporting passage or intact record. Different sources
 may establish location and function. Cite each claim next to the sentence or
 list item it supports. Grounded v2 delivery checks the action and its object,
 destination or tactic against the credited evidence. A valid citation on a
-different sentence cannot substitute for that support.
+different sentence cannot substitute for that support. A fix and its immediately
+following classification can share the article citation on the same line.
+The backend first verifies the entire fix and requires the explanation to
+describe that fix alone. This cannot establish a release-wide absence of changes.
 
 Patch answers must match the reviewed companion article, including the affected
 item, direction, amount, relevant conditions and platform scope. A completed
-fix can describe a bug that could cause an effect. Plans and predictions cannot
+fix can describe a bug that could cause an effect. Active and passive accounts
+must agree on the trigger, participants, effect and conditions. Parenthesized
+versions must match the verified patch. Plans and predictions cannot
 prove an active change. A claim about the absence of balance adjustments needs
 the complete acquired release, including a check for contradictory changes
 outside the selected excerpts. These bounded English checks may withhold an

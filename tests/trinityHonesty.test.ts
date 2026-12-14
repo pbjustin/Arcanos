@@ -2852,6 +2852,18 @@ describe('request-bound publisher evidence', () => {
       false, undefined, undefined, reviewGamingClaim).text).not.toContain(fact);
   });
 
+  it('checks affirmative verification independently of a misclassified publisher limitation', () => {
+    const reviewGamingClaim = () => 'limitation' as const;
+    const first = enforceFinalStageHonesty(action, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).not.toContain(action);
+    expect(first.ruleIds).toContain('LIVE_VERIFICATION_MODEL_CLAIM');
+    const final = enforceFinalStageHonestyAndMinimalism({ text: action, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.blockedOrRewrittenClaims).toContain(action);
+  });
+
   it('does not restore rejected assertions from model-authored caveats', () => {
     const fabricated = 'I checked the patch notes myself.';
     const final = enforceFinalStageHonestyAndMinimalism({ text: fact, userPrompt: prompt, capabilityFlags: flags,

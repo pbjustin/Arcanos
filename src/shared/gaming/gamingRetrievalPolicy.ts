@@ -1082,9 +1082,35 @@ export function hasGamingReleaseWideBalanceAbsence(text: string): boolean {
   });
 }
 
+// Inflect only the trigger of a completed fix. Keep all arguments in order.
+// A gerund and its passive participle can describe the same event without
+// granting a general equivalence between words with similar spellings.
+function triggerParticiple(gerund: string): string {
+  const irregular: Record<string, string> = { shooting: 'shot', throwing: 'thrown', taking: 'taken', breaking: 'broken' };
+  return irregular[gerund] ?? gerund.slice(0, -3) + 'ed';
+}
+
+/** Bind the triggering event separately from its effect. In the passive
+ * construction the grammatical subject is the object of the trigger.
+ * Never discard a modal on the change itself ("could fix ..."). */
+function conditionalFix(clause: string): string | undefined {
+  const fix = clause.trim().toLowerCase().replace(/^on\s*,\s*/u, '')
+    .replace(/^(?:a |an )?(bug|issue) (.+) was (fixed|resolved|corrected)\.?$/u, '$3 a $1 $2');
+  const frame = /^(?:fixed|resolved|corrected) (?:a |an )?(?:bug|issue) (?:where|in which|that) (.+?) (?:would|could) (.+)$/u.exec(fix);
+  if (!frame) return undefined;
+  const [, subject, predicate] = frame;
+  if (/\b(?:could|would|may|might|unless|instead)\b/u.test(subject + ' ' + predicate)) return undefined;
+  const active = /^([a-z]+ing) (.+)$/u.exec(subject);
+  const normalize = (part: string) => part.normalize('NFKC').replace(/\.$/u, '').replace(/\s+/gu, ' ').trim();
+  const key = (trigger: string, effect: string) => 'fix:' + JSON.stringify([normalize(trigger), normalize(effect)]);
+  if (active) return key(triggerParticiple(active[1]) + ' ' + active[2], predicate);
+  const passive = /^(.+?) when ([a-z]+)( .+)?\.?$/u.exec(predicate);
+  return passive ? key(passive[2] + ' ' + subject + (passive[3] ?? ''), passive[1]) : undefined;
+}
+
 /** Bind active and passive variants to the same affected object, direction,
  * amount and restrictions. A fix can describe a previously possible effect. */
-export function gamingPatchClaims(text: string, requirement: GamingRequestRequirement): string[] {
+export function gamingPatchClaims(text: string, requirement: GamingRequestRequirement, requireCompleteStatement = false): string[] {
   const claims: string[] = [];
   for (const sentence of unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u)) {
     if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence)
@@ -1104,8 +1130,18 @@ export function gamingPatchClaims(text: string, requirement: GamingRequestRequir
         : /^(?:increased|improved|buffed|raised)$/u.test(verb) ? 'increase'
         : /^(?:decreased|reduced|nerfed|lowered)$/u.test(verb) ? 'decrease'
         : /^(?:added|introduced)$/u.test(verb) ? 'add' : verb === 'removed' ? 'remove' : 'adjust';
+      const conditional = action === 'fix' && conditionalFix(clause);
+      if (conditional) {
+        claims.push(conditional);
+        continue;
+      }
       const completed = clause.replace(/\b(?:fixed|resolved|corrected) (?:a |an )?(?:bug|issue) (?:that|where) could\b/iu, 'fixed');
-      if (/\bcould\b/iu.test(completed)) continue;
+      if (/\bcould\b/iu.test(completed)) {
+        // Never let one supported change mask an unparsed second action.
+        // Source passages may also contain unrelated prospective statements.
+        if (requireCompleteStatement) return [];
+        continue;
+      }
       // Ignore only the release frame, never item names, conditions or values.
       const change = completed.replace(PATCH_ACTION, ' ')
         .replace(/^.*?\b(?:targeted platforms|main update additions|bug fixes)\b\s*/iu, ' ')
@@ -1115,12 +1151,21 @@ export function gamingPatchClaims(text: string, requirement: GamingRequestRequir
         .replace(/\bby\s+(?=[+-]?\d)|\bin\s+(?=pv[pe]\b)|^\s*on\s*,/giu, ' ')
         .replace(/\b(?:pvp|pve) only\b/giu, value => value.slice(0, 3));
       const detail = claimDetail(action === 'fix' ? change.replace(/\b(?:a bug|an issue|that|where|caused?|to|inflict|from|unintended|would)\b/giu, ' ') : change);
-      if (!detail) continue;
+      if (!detail) {
+        if (requireCompleteStatement) return [];
+        continue;
+      }
       // Bind targets and conditions in order. Only the leading mechanic can
       // move across its subject in an active/passive paraphrase.
       const scope = detail.match(/\b(?:pvp|pve)\b/gu) ?? [];
-      const body = detail.replace(/\b(?:pvp|pve)\b/gu, '').trim();
+      let body = detail.replace(/\b(?:pvp|pve)\b/gu, '').trim();
       const stat = PATCH_STAT.exec(body)?.[0] ?? '';
+      // An unfamiliar measurable attribute can be a noun modifier too.
+      // Move just the two noun heads before a quantity, never arguments
+      // introduced by "by", "against", "from", or a condition.
+      if (!stat && (action === 'increase' || action === 'decrease')) {
+        body = body.replace(/^(\p{L}+) of ([\p{L}-]+)(?= [+-]?\d)/u, '$2 $1');
+      }
       // A regular plural in "increased <stat> of <items>" can be a singular
       // modifier in "<item> <stat> was increased". Never stem arbitrary prose.
       const target = body.replace(PATCH_STAT, '').replace(/\s+/gu, ' ').trim().replace(/^of\s+/u, '');
