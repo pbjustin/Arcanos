@@ -504,18 +504,35 @@ function renderPublisherLine(line: string, units: HonestyReviewUnit[], kept: str
   return (line.match(prefix)?.[0] ?? '') + kept.join(' ');
 }
 
-/** Dropping an entire item also removes its dependent subtree. Otherwise
- * trimming the first surviving line promotes a child or reassigns it to
- * another parent. Match the two-column nesting rule in inspectTrinityNumbering. */
+const LIST_ITEM_PREFIX = /^(?:(\d{1,9})([.)])|([-+*]))(?=\s|$)/u;
+const LIST_BLOCK_PREFIX = /^(?:\x60{3,}|~{3,}|<!--)/u;
+
+function isListBlockBoundary(line: string): boolean {
+  return LIST_BLOCK_PREFIX.test(line) || /^(?:>|#{1,6}(?:\s|$)|={2,}$|(?:-[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/u.test(line);
+}
+
+/** Remove a rejected item's subtree without consuming a new sibling block.
+ * Only nested markers use the two-column rule. Other blocks must reach the
+ * item's actual content column, as in inspectTrinityNumbering. */
 function createPublisherListFilter() {
-  let removedIndent: number | undefined;
-  return (line: string, kept: boolean) => {
-    if (!line.trim()) return kept;
-    const prefix = /^[ \t]*/u.exec(line)![0];
+  let removed: { indent: number; contentIndent: number } | undefined;
+  let blank = false;
+  return (raw: string, kept: boolean) => {
+    const prefix = /^[ \t]*/u.exec(raw)![0];
+    const line = raw.slice(prefix.length).trimEnd();
+    if (!line) {
+      blank = true;
+      return kept;
+    }
     const indent = prefix.replace(/\t/gu, '    ').length;
-    if (removedIndent !== undefined && indent >= removedIndent + 2) return false;
-    const item = /^(?:\d{1,9}[.)]|[-+*])(?=\s|$)/u.test(line.slice(prefix.length));
-    removedIndent = !kept && item ? indent : undefined;
+    const boundary = isListBlockBoundary(line);
+    const item = !boundary && LIST_ITEM_PREFIX.exec(line);
+    const continuation = !item && !boundary && !blank;
+    blank = false;
+    if (removed && (continuation || indent >= (item ? removed.indent + 2 : removed.contentIndent))) return false;
+    removed = !kept && item
+      ? { indent, contentIndent: indent + line.length - line.slice(item[0].length).trimStart().length }
+      : undefined;
     return kept;
   };
 }
@@ -530,7 +547,10 @@ function transformHonestySegments(
   const source = publisherReview ? text : normalizeWhitespace(text);
   const keepItem = publisherReview && createPublisherListFilter();
   const lines = source.split(/\r?\n/u).flatMap(line => {
-    if (!line.trim()) return [''];
+    if (!line.trim()) {
+      keepItem?.(line, true);
+      return [''];
+    }
     const units: HonestyReviewUnit[] = publisherReview ? publisherReviewUnits(line, publisherReview)
       : split?.(line) ?? splitLineIntoSegments(line).map(text => ({ text }));
     const transformed = units
@@ -2580,8 +2600,6 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
   const exact = typeof expectedNumberedItemCount === 'number' && Number.isFinite(expectedNumberedItemCount)
     && expectedNumberedItemCount >= 1;
   const singleLine = !/[\r\n]/u.test(text.trim());
-  const itemPrefix = /^(?:(\d{1,9})([.)])|([-+*]))(?=\s|$)/u;
-  const blockPrefix = /^(?:\x60{3,}|~{3,}|<!--)/u;
   let topLevelCount = 0;
   let orphan = false;
   let block: string | undefined;
@@ -2589,7 +2607,7 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
   let offset = 0;
 
   function openBlock(line: string) {
-    const opener = blockPrefix.exec(line)?.[0];
+    const opener = LIST_BLOCK_PREFIX.exec(line)?.[0];
     return opener === '<!--' && line.includes('-->', 4) ? undefined : opener;
   }
 
@@ -2629,8 +2647,8 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
       blank = true;
       continue;
     }
-    let item = itemPrefix.exec(line);
-    const boundary = blockPrefix.test(line) || /^(?:>|#{1,6}(?:\s|$)|={2,}$|(?:-[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/u.test(line);
+    let item = LIST_ITEM_PREFIX.exec(line);
+    const boundary = isListBlockBoundary(line);
     if (!item && !boundary && !blank) continue; // Lazy continuation of the current item.
     blank = false;
 
@@ -2662,7 +2680,7 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
       start += contentIndent - indent;
       indent = contentIndent;
       line = body;
-      item = itemPrefix.exec(line);
+      item = LIST_ITEM_PREFIX.exec(line);
     }
     if (!item) continue;
     if (line.length === item[0].length) {

@@ -2907,6 +2907,43 @@ describe('request-bound publisher evidence', () => {
     }
   });
 
+  it.each([
+    ['1. ', '  ', '\n\n', true],
+    ['1. ', '  ', '\n', true],
+    ['10) ', '   ', '\n\n', true],
+    ['1. ', '   ', '\n\n', false],
+    ['- ', '  ', '\n\n', false]
+  ] as const)('respects the content column of rejected %j before a %j heading after %j', (marker, indent, gap, independent) => {
+    const heading = '### Release details';
+    const list = '1. ' + fact + '\n2. ' + fact;
+    const raw = marker + action + gap + indent + heading + '\n\n' + list;
+    const expected = independent ? heading + '\n\n' + list : list;
+    const reviewGamingClaim = (unit: string) => unit === heading ? 'heading' as const : unit.endsWith(fact);
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(expected);
+    for (const text of [raw, 'Current server status:\n' + raw]) {
+      const final = enforceFinalStageHonestyAndMinimalism({ text, userPrompt: prompt, capabilityFlags: flags,
+        outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+        gamingClaimBlocks: [], reviewGamingClaim });
+      expect(final.preLimitationCandidate).toBe(expected);
+      expect(validateTrinityAnswerIntegrity({ text: final.text }).valid).toBe(true);
+    }
+  });
+
+  it('keeps an independent paragraph but withholds lazy and indented continuations of a rejected item', () => {
+    const detail = 'A supported detail [2].';
+    const raw = '1. ' + action + '\n  ' + detail + '\n\n   ' + detail + '\n\n  ' + fact;
+    const reviewGamingClaim = (unit: string) => unit === detail || unit === fact;
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(fact);
+    const final = enforceFinalStageHonestyAndMinimalism({ text: raw, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.preLimitationCandidate).toBe(fact);
+  });
+
   it.each(['   ', '\t'])('keeps nested ordinals through each publisher review with indent %j', indent => {
     const nested = '1. ' + fact + '\n' + indent + '1. ' + fact + '\n' + indent + '2. ' + fact;
     const raw = nested + ' ' + action + '\n2. ' + fact;
