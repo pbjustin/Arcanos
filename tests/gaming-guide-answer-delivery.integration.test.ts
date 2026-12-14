@@ -431,6 +431,7 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   const fix = 'Fixed a bug where shooting Piquebone Arrows and Fletched Piquebone Arrows in a specific way would inflict status buildup.';
   const release = 'The latest patch is app 1.17.2, regulation 1.17.3 [1, 2].';
   const cited = fix + ' [2]';
+  const changes = 'Increased poise by 10%. Reduced stamina cost by 8%. ';
   const bullet = 'Patch 1.17.2 [1].\n\n- ' + release + ' ' + cited;
 
   async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string; platform?: string;
@@ -450,7 +451,9 @@ describe('publisher patch provenance through both Trinity reviews', () => {
           ${options.multiple ? '<ul><li>Fixed a bug where equipment would not display correctly.</li><li>Corrected a spelling error.</li></ul>' : ''}
           <p>${options.scope ?? ''}${fix}</p><p>App Ver. 1.17.2</p><p>Regulation Ver. 1.17.3</p><p>This update is required for online play.</p>` }
       ],
-      claims: [{ url: article, draft: fix, answerProbe: /Piquebone/u, support: [/Piquebone/u, /1\.17\.2/u] }],
+      claims: options.scope === changes
+        ? [{ url: article, draft: changes, answerProbe: /poise/u, support: [/poise/u, /stamina/u] }]
+        : [{ url: article, draft: fix, answerProbe: /Piquebone/u, support: [/Piquebone/u, /1\.17\.2/u] }],
       finalAnswer, claimedVerification: options.assertion
     };
     selectPatchFacts = options.select;
@@ -478,8 +481,26 @@ describe('publisher patch provenance through both Trinity reviews', () => {
     expect(answer).toContain('- ' + cited);
     expect(answer).not.toMatch(/equipment|spelling/u);
   });
-  it('does not detach a narrower platform condition from an otherwise matched change', async () => {
-    expect((await report(cited, { platform: 'PS5', scope: 'The following change applies only to PC. ' })).answer).toBeUndefined();
+  it.each(['The following change applies only to PC. ', 'The following changes apply only to PC: Fixed a crash. '])
+  ('does not detach a narrower platform condition from an otherwise matched change: %s', async scope => {
+    expect((await report(cited, { platform: 'PS5', scope })).answer).toBeUndefined();
+  });
+  const topics = { question: 'What did the latest patch change about poise? What did the latest patch change about stamina?',
+    scope: changes };
+  it('reviews two separately cited patch topics independently and requires both at delivery', async () => {
+    const reportText = 'Increased poise by 10%. [2]\nReduced stamina cost by 8%. [2]';
+    expect((await report(reportText, topics)).answer?.response).toBe(reportText);
+  });
+  it.each(['Increased poise by 10%. [2]', 'Increased poise by 10%. [2]\nReduced stamina cost by 9%. [2]'])
+    ('withholds a report missing one verified patch topic: %s', async candidate => {
+      expect((await report(candidate, topics)).answer).toBeUndefined();
+    });
+  it('keeps a verified build outside a parenthesized version', async () => {
+    const text = latest.replace('patch', 'patch (1.17.2), build 1.17.3');
+    expect((await report(text)).answer?.response).toBe(text);
+  });
+  it('rejects a mismatched build outside a parenthesized version', async () => {
+    expect((await report(latest.replace('patch', 'patch (1.17.2), build 8.1'))).answer).toBeUndefined();
   });
   it('delivers exactly the selected publisher excerpt through the authenticated three-stage path', async () => {
     const result = await report('', { select, assertion: 'I checked the servers and damage increased 90%.' });
