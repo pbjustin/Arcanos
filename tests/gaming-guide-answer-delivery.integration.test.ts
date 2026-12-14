@@ -380,6 +380,7 @@ function harness(backend: boolean, now = Date.now) {
     if (subject !== 'heldout-owner') return { transportStatus: response.status, body: response.body };
     expect(response.status).toBe(200);
     expect(isGamingMcpOutput(name, response.body.result.structuredContent)).toBe(true);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(response.body.result.structuredContent);
     return response.body.result.structuredContent as { statusCode: number; result: GamingHybridResponse };
   }
   const payload = { contractVersion: 'gaming-hybrid-v2', game: scenario.game, question: scenario.question,
@@ -577,6 +578,34 @@ it.each(['I cannot help. [ ]', 'I cannot help [,].', 'I cannot help. [ ] [0]'])(
     expect(sdk).toHaveBeenCalledTimes(1);
     expect(acquired).toEqual([]);
   });
+
+it.each([
+  { boundary: '\n\n### Next steps\n\n', valid: true },
+  { boundary: '\n', valid: false }
+])('checks the historical numbered-list restart through signed Gaming MCP (independent lists: $valid)', async ({ boundary, valid }) => {
+  // Only the marker sequence was retained from the live failure. The prose is synthetic.
+  const answer = '### Preparation\n\n1. Open the map.\n2. Choose a route.\n3. Set a marker.\n4. Pack supplies.\n5. Rest.\n6. Equip your boots.'
+    + boundary + '1. Leave camp.\n2. Follow the river.\n3. Cross the bridge.\n4. Enter the village.';
+  sdk.mockImplementation(async (payload: any) => ({
+    id: 'numbered-lists', model: payload.model, status: 'completed', output: [], output_text: answer,
+    usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 }
+  }));
+  const { statusCode, result } = await harness(false).query({ game: 'Fixture Game',
+    question: 'How should I prepare and then travel to the village?',
+    semanticAssistance: { version: 'gaming-semantic-v1' } });
+  expect(sdk).toHaveBeenCalledTimes(1);
+  expect(acquired).toEqual([]);
+  if (valid) {
+    expect(statusCode).toBe(200);
+    expect(result.state).toBe('answer_ready');
+    expect(result.answer?.response).toBe(answer);
+  } else {
+    expect(statusCode).toBe(503);
+    expect(result.answer).toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith('gaming.provider.integrity_failed',
+      expect.objectContaining({ integrityIssues: ['broken_numbering'] }));
+  }
+});
 
 describe.each([false])('natural guide request delivery, SYNTHETIC external effects, backend discovery %s', backend => {
   it.each(scenarios)('delivers natural question $id after source-bound selection, coverage, and Trinity presentation', async fixture => {
