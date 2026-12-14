@@ -227,7 +227,7 @@ export function resolveGamingUserDecisionGap(input: GamingRetrievalPolicyInput):
     || /\b(?:compare|comparison|differences?|pros and cons|(?:do not|don['’]t|never) ask|you (?:choose|pick|decide)|(?:pick|choose|decide) (?:one|for me)|make the (?:choice|decision) for me)\b/iu.test(input.prompt))
     return { prompt: input.prompt };
   const preferences = [input.role, ...(input.constraints ?? [])].filter((value): value is string => Boolean(value));
-  const marker = /(?:^|(?<=[.!?;\n]))[ \t]*I(?:['’]m| am)?\s+(?:undecided|unsure|not sure|torn|haven['’]t decided|can(?:['’]t|not) decide)\s+between\s+([^.!?;,\n]{3,133})(?=[.!;\n]|$)/giu;
+  const marker = /(?:^|(?<=[.!?;\n]))[ \t]*I(?:['’]m| am)?\s+(?:undecided|unsure|not sure|torn|haven['’]t decided|can(?:['’]t|not) decide)\s+between\s+([^.!?;,\n]{3,133})(?=[.!?;\n]|$)/giu;
   let clarification: string | undefined;
   const prompt = input.prompt.replace(marker, (statement, alternatives: string) => {
     const options = alternatives.trim().split(/\s+(?:or|and|versus|vs)\s+/iu);
@@ -991,7 +991,7 @@ function mechanicAction(text: string, framed: boolean): RegExpExecArray | null {
 export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement): string[] {
   if (!requirement.terms.length) return [];
   const subject = requirement.terms.map(gamingRegistryLiteralPattern).join("[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}");
-  const entity = new RegExp('\\b(?:' + subject + ')\\b', 'iu');
+  const entity = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])(?:' + subject + ')(?![\\p{L}\\p{M}\\p{N}_])', 'iu');
   const claims: string[] = [];
   for (const sentence of text.normalize('NFKC').replace(/[*_]/gu, '').split(/\n+|(?<=[.!?])\s+|;\s*/u)) {
     if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence) || /\b(?:unknown|unclear|unspecified|unconfirmed|perhaps|might|rumou?red)\b/iu.test(sentence)) continue;

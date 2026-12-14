@@ -69,6 +69,17 @@ describe('opt-in backend discovery uses the existing v2 workflow', () => {
     expect(discover).not.toHaveBeenCalled(); expect(evaluateCandidates).not.toHaveBeenCalled();
   });
 
+  it('withholds the reviewed patch index when the requested platform is not searchable', async () => {
+    const { workflow, discover } = setup();
+    const result = await workflow.query({ ...query, game: 'Elden Ring', platform: 'PC https://example.invalid',
+      question: 'What did the latest Elden Ring patch change about combat balance?' }, context);
+    expect(result.body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_REQUEST',
+      discovery: { type: 'currentness_verification', searchQueries: [], continuationRequired: false } });
+    expect(result.body.searchHint).toBeUndefined();
+    expect(result.body.discovery?.reviewedSources).toBeUndefined();
+    expect(discover).not.toHaveBeenCalled();
+  });
+
   it('preserves all searchable applicability fields in the host hint', async () => {
     process.env[flag] = 'false';
     const { workflow } = setup();

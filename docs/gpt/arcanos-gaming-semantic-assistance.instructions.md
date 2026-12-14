@@ -53,7 +53,9 @@ exact URLs, applicability and freshness. Wait for the backend to grant search
 or currentness calls. On clarification, keep the original question, context,
 semantic version, evidence need and required source URL. Send the requested
 reply in the corresponding context field or append the player's preference
-to `constraints`. Preserve unfamiliar terms, mixed styles and exclusions.
+to `constraints`. If all eight constraints are occupied and `role` is empty,
+send the preference in `role` and preserve all eight constraints.
+Preserve unfamiliar terms, mixed styles and exclusions.
 For a single unfamiliar label, include the label in the updated interpretation.
 Explain an abbreviation only when the conversation establishes its meaning.
 For a choice, preserve the player's selected option.

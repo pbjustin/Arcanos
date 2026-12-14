@@ -415,7 +415,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       requestId: context.requestId, workflowId: workflow.id, round, maxRounds,
       freshnessStatus: body.freshnessStatus, reasonCodes: [body.reason]
     });
-    const reviewedSources = type === 'currentness_verification'
+    const reviewedSources = queries.length > 0 && type === 'currentness_verification'
       ? getGamingCurrentnessDiscoverySources(workflow.input.game, undefined, classification === 'live_status' ? 'live_status' : 'current_index')
       : undefined;
     return { status: 200, body: { ...body, state: 'discovery_required',
@@ -488,7 +488,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       return constraints.reduce((best, value, index) => value.length <= constraints[best].length ? index : best, 0);
   }
   const preferencePair = (question: string) => /^(?:do|would) you prefer ([^,?]+) or ([^,?]+)\?$/iu.exec(question)?.slice(1);
-  const binaryQuestion = /^(?:are|have) you\b/iu;
+  const binaryQuestion = /^(?:are|have|do) you\b(?!.*\bor\b)/iu;
   function clarification(workflow: Workflow, body: GamingHybridResponse, question: string): GamingHybridResult {
     workflow.pendingDiscovery = undefined;
     if (redactString(question) !== question || /\b\d{7,}\b|\b(?:password|credential|private key|api key|access token)\b/iu.test(question))
@@ -499,16 +499,19 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const input = workflow.input;
       const slot = compactReplySlot(input);
       const choices = preferencePair(question);
-      const minimum = choices ? Math.min(...choices.map(choice => choice.replace(/^(?:the|an?)\s+/iu, '').length))
-        : binaryQuestion.test(question) ? 'no'.length : 1;
+      // Initials save space only when they identify exactly one offered choice.
+      const reserve = choices ? choices.flatMap(choice => {
+        const label = choice.replace(/^(?:the|an?)\s+/iu, '');
+        return [label, gamingLexicalTokens(label).map(word => word[0]).join('').toUpperCase()];
+      }).filter(reply => gamingSelectedPreference(choices, [reply])).sort((a, b) => a.length - b.length)[0]
+        : binaryQuestion.test(question) ? 'no' : 'x';
       // Reuse the public validator so the aggregate and per-field limits agree.
       const constraints = [...(input.constraints ?? [])];
-      const reserve = 'x'.repeat(minimum);
       if (slot !== undefined) constraints[slot] += '; ' + reserve;
       else constraints.push(reserve);
       const probe = constraints.length <= GAMING_CONTEXT_MAX_CONSTRAINTS ? { ...input, constraints } : { ...input, role: reserve };
       if (!probe.requestedVersion) delete probe.requestedVersion;
-      if (validateGamingPlayerContextInput(probe))
+      if (!reserve || validateGamingPlayerContextInput(probe))
         return { status: 409, body: { ...body, reason: 'CLARIFICATION_CONTEXT_FULL', nextAction: 'stop',
           qualification: 'The player context has no space for a clarification reply.' } };
       if (slot !== undefined) {
@@ -1008,7 +1011,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // A single request for missing player context can be the entire Trinity
     // result. Guidance with a follow-up or a rhetorical question stays intact.
     const question = response.trim();
-    const playerQuestion = /^(?=[^.!?\r\n]*\byou(?:r)?\b)(?:what|which|where|how|when|(?:do|would) you prefer|are you|have you)\b[^.!?\r\n]+\?$/iu;
+    const playerQuestion = /^(?=[^.!?\r\n]*\byou(?:r)?\b)(?:what|which|where|how|when|would you prefer|(?:do|are|have) you)\b[^.!?\r\n]+\?$/iu;
     if (question.length <= 1_000 && playerQuestion.test(question)
       && !/\b(?:what|which|example|(?:write|suggest|give me) (?:a|one))\s+question\b/iu.test(prompt))
       return clarification(workflow, body, question);

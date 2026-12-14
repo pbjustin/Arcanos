@@ -394,6 +394,36 @@ describe('authenticated Gaming conversation', () => {
     expect(trinity.mock.calls[0][0].input.body).toMatchObject({ role: input.role, constraints: continuation.constraints });
   });
 
+  it('uses the empty role for a preference when all eight constraints are occupied', async () => {
+    const run = harness();
+    const input = { question: 'Recommend a build. Ask me which playstyle I prefer first.',
+      constraints: Array.from({ length: 8 }, (_, index) => 'Player constraint ' + index) };
+    const first = await run.query(input);
+    expect(first.result.nextAction).toBe('clarify');
+    expect(first.result.qualification).toBeUndefined();
+    completeWith('Choose a ranged spellcasting build.');
+    const next = await run.query({ ...input, role: 'ranged spellcasting', workflowId: first.result.workflowId,
+      expectedRevision: 0, idempotencyKey: 'role-at-limit' });
+    expect(next.result).toMatchObject({ revision: 1, nextAction: 'answer', workflowId: first.result.workflowId });
+    expect(trinity.mock.calls[0][0].input.body).toMatchObject({ role: 'ranged spellcasting', constraints: input.constraints });
+  });
+
+  it('reserves a compact reply only for unambiguous choice initials', async () => {
+    const constraints = Array.from({ length: 8 }, (_, index) => String(index).repeat(155));
+    const input = { role: 'scout', constraints, question: "I'm torn between sun skimming and dew looping." };
+    const blocked = await harness().query({ ...input, question: "I'm torn between sun skimming and star sailing." });
+    expect(blocked.result).toMatchObject({ nextAction: 'stop', reason: 'CLARIFICATION_CONTEXT_FULL' });
+    const run = harness();
+    const first = await run.query(input);
+    expect(first.result).toMatchObject({ nextAction: 'clarify', qualification: expect.stringMatching(/constraint 8.*3 UTF-16/u) });
+    expect(trinity).not.toHaveBeenCalled();
+    completeWith('Tune for sun skimming.');
+    const next = await run.query({ ...input, workflowId: first.result.workflowId, expectedRevision: 0,
+      idempotencyKey: 'compact-initials', constraints: [...constraints.slice(0, 7), constraints[7] + '; SS'] });
+    expect(next.result).toMatchObject({ nextAction: 'answer', revision: 1, workflowId: first.result.workflowId });
+    expect(trinity).toHaveBeenCalledTimes(1);
+  });
+
   it('stops without a generation when the reply cannot fit in any permitted context field', async () => {
     const run = harness();
     const result = await run.query({ question: 'Recommend a build. Ask me which playstyle I prefer first.',
@@ -547,10 +577,30 @@ describe('authenticated Gaming conversation', () => {
     expect(trinity).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['yes', 'no'])('resumes a standalone yes-or-no question with "%s"', async reply => {
+  it('rejects yes and no for a standalone question with alternatives without consuming the revision', async () => {
+    const run = harness();
+    const input = { question: 'How should I plan my next run?' };
+    completeWith('Are you playing solo or co-op?');
+    const first = await run.query(input);
+    expect(first.result.nextAction).toBe('clarify');
+    const continuation = { ...input, workflowId: first.result.workflowId, expectedRevision: 0, idempotencyKey: 'party-reply' };
+    for (const reply of ['yes', 'no']) {
+      expect((await run.query({ ...continuation, constraints: [reply] })).result)
+        .toMatchObject({ revision: 0, reason: 'CLARIFICATION_UNRESOLVED' });
+    }
+    expect(trinity).toHaveBeenCalledTimes(1);
+    completeWith('For solo play, take the shorter route.');
+    expect((await run.query({ ...continuation, constraints: ['solo'] })).result)
+      .toMatchObject({ state: 'answer_ready', revision: 1, workflowId: first.result.workflowId });
+  });
+
+  it.each([
+    ['Have you opened the lock yet?', 'yes'], ['Have you opened the lock yet?', 'no'],
+    ['Do you have the key?', 'yes'], ['Do you have the key?', 'no']
+  ])('resumes the standalone question "%s" with "%s"', async (clarification, reply) => {
     const run = harness();
     const input = { game: 'Clockwork Grove', question: 'Can I take the other path?' };
-    completeWith('Have you opened the lock yet?');
+    completeWith(clarification);
     const initial = await run.query(input);
     expect(initial.result).toMatchObject({ revision: 0, nextAction: 'clarify' });
     completeWith(reply === 'yes' ? 'Take the open path.' : 'Try the lower path.');
@@ -645,6 +695,7 @@ describe('authenticated Gaming conversation', () => {
     ["I'm undecided between aggressive and defensive. Don't ask me to decide.", 'Try defensive play.'],
     ['Recommend an early build.', "Try a Samurai. What's your preferred playstyle?"],
     ['Recommend a strategy.', 'Avoid the patrols. Would you prefer stealth or combat?'],
+    ['How do I enter?', 'Use the side door. Do you have the key?'],
     ['How do I avoid heavy rolling?', 'Want to dodge faster? Reduce your equipment load.'],
     ['What question could I ask a new player?', 'Which playstyle do you prefer?'],
     ['Should I use bleed or pure Dexterity? Give tradeoffs and recommend one.', 'Choose pure Dexterity for predictable damage against bleed-immune bosses.']

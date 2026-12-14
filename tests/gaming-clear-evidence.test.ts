@@ -509,6 +509,15 @@ describe('subject and relation coverage', () => {
   const coverage = (question: string, ...passages: string[]) =>
     assessGamingRequestCoverage({ game, mode: 'guide', prompt: question }, knowledge(game, passages));
 
+  test.each(['Éclat', 'Café', '星霜'])('binds the exact Unicode subject %s at both edges', item => {
+    const question = 'How does ' + item + ' work?';
+    expect(coverage(question, item + ' restores health.').coverageSatisfied).toBe(true);
+    expect(coverage(question, item.normalize('NFD') + ' restores health.').coverageSatisfied).toBe(true);
+    for (const other of ['A' + item, item + 'X', '星' + item, item + '2']) {
+      expect(coverage(question, other + ' restores health.').coverageSatisfied).toBe(false);
+    }
+  });
+
   test.each([location, 'What are Sites of Grace used for? Sites of Grace. Locations of Sites of Grace.',
     'Sites of Grace are near a shrine that lets you rest. The shrine restores health.',
     'Sites of Grace: functions and uses. The guide does not explain how Sites of Grace restore health.',

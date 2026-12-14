@@ -1,13 +1,22 @@
 import {
   buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingAttributableClaimText, gamingMechanicClaims,
   gamingPatchClaims, gamingRequirementSupported, gamingTermCoverage, hasGamingReleaseWideBalanceAbsence,
-  safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs
+  resolveGamingUserDecisionGap, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs
 } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { isGamingPatchChangeQuestion, resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingQuestionFreshnessPolicy.js';
 
 describe('game-independent evidence relationships', () => {
   const mechanic = (prompt: string) => buildGamingRequestRequirements({ game: 'Tidal Archive', mode: 'guide', prompt })[0];
   const loom = mechanic('How does the Prism Loom work?');
+  test('keeps an explicit question-mark choice open until the player selects an option', () => {
+    const prompt = "Recommend a build. I'm undecided between bleed and pure Dexterity?";
+    expect(resolveGamingUserDecisionGap({ prompt }).clarification).toBe('Do you prefer bleed or pure Dexterity?');
+    expect(resolveGamingUserDecisionGap({ prompt, constraints: ['pure Dexterity'] }).clarification).toBeUndefined();
+    for (const question of [prompt + ' Choose one for me.', 'Compare bleed and pure Dexterity?',
+      'What is the difference between bleed and pure Dexterity?']) {
+      expect(resolveGamingUserDecisionGap({ prompt: question }).clarification).toBeUndefined();
+    }
+  });
   test('keeps the preposition of each coordinated destination', () => {
     const location = { ...loom, relation: 'location' as const };
     const claims = gamingMechanicClaims('Prism Loom is near the inlet and behind the gate.', location);
