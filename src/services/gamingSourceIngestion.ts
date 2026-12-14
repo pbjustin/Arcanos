@@ -209,7 +209,8 @@ const queuedGamingIngestionBodySchema = z.object({
 
 const retainedGamingClearPolicies = new Set([
   'gaming-clear-policy/v1', 'gaming-clear-policy/v2', 'gaming-clear-policy/v3',
-  'gaming-clear-policy/v4', 'gaming-clear-policy/v5', 'gaming-clear-policy/v6', GAMING_CLEAR_POLICY_VERSION
+  'gaming-clear-policy/v4', 'gaming-clear-policy/v5', 'gaming-clear-policy/v6',
+  'gaming-clear-policy/v7', GAMING_CLEAR_POLICY_VERSION
 ]);
 const retainedGamingSourceAssessmentSchema = gamingClearAssessmentRecordSchema.refine(assessment => {
   const [policy, questionProfile, profile, extra] = assessment.policyProfile.split(':');
