@@ -105,9 +105,21 @@ function withoutBoundedGamingReferences(text: string, units: readonly GamingEvid
   text: string; excludedReferenceCount: number;
 } {
   let excludedReferenceCount = 0;
-  const projected = text.replace(/(?:^|(?<=[.!?])\s+)(?:(?:historically|previously)[,:]?\s+in(?:\s+the\s+game)?\s+|(?:for|by)\s+comparison\s*[,:]\s+in(?:\s+the\s+game)?\s+|(?:historical references?|related (?:articles?|guides?)|recommended(?:\s+(?:articles?|guides?|reading))?|read next|references?)\s*:\s*)(?:(?![.!?](?=\s|$))[^\n]){1,512}[.!?](?=\s|$)/giu,
+  // An appearance elsewhere names a reference, never the current guide's
+  // owner. Only a complete nominal sentence is local. Do not consume an
+  // instruction, a subsequent clause, a global requirement or a partial name.
+  const appearance = /(?:^|(?<=[.!?])\s+)(?:(?:This|The) (?:character|location|item|mission|quest)|\p{Lu}[\p{L}'’-]{0,39}(?: \p{Lu}[\p{L}'’-]{0,39}){0,3}) (?:also appears|also appeared|first appeared) in [\p{Lu}\d][\p{L}\d'’-]{0,39}(?: (?:of|the|and|[\p{Lu}\d][\p{L}\d'’-]{0,39})){0,7}\.(?=\s|$)/gu;
+  const withoutAppearances = text.replace(appearance, reference => {
+    if (reference.length > 512 || /\b(?:game|guide|build|walkthrough|requires?|edition|expansion|dlc|remake|remaster(?:ed)?)\b/iu.test(reference)
+      || /\bin\b.+\bin\b/iu.test(reference)
+      || units.some(unit => unit.text.includes(reference.trim()))) return reference;
+    excludedReferenceCount++;
+    return ' ';
+  });
+  const projected = withoutAppearances.replace(/(?:^|(?<=[.!?])\s+)(?:(?:historically|previously)[,:]?\s+in(?:\s+the\s+game)?\s+|(?:for|by)\s+comparison\s*[,:]\s+in(?:\s+the\s+game)?\s+|(?:historical references?|related (?:articles?|guides?)|recommended(?:\s+(?:articles?|guides?|reading))?|read next|references?|see also)\s*:\s*)(?:(?![.!?](?=\s|$))[^\n]){1,512}[.!?](?=\s|$)/giu,
     reference => {
       if (hasUnquotedPrimarySourceDeclaration(reference) || /\b(?:game|edition)\s*:/iu.test(reference)
+        || /^\s*see also\s*:/iu.test(reference) && /\b(?:in|requires?|needs?|only|expansion|edition|dlc|remake|remaster(?:ed)?)\b/iu.test(reference)
         // The comparison frame owns only its first scope. A subsequent acquired
         // game clause may be an independent contradiction, not a reference.
         || /^\s*(?:for|by)\s+comparison\b/iu.test(reference) && hasAdditionalGamingReferenceScope(reference)

@@ -44,7 +44,7 @@ describe('sealed Gaming MCP protocol and production pure-core fixture', () => {
   it('pins the released eight-tool catalog, bounded additive outcomes and unchanged OAuth authority', () => {
     const serialized = JSON.stringify(gamingMcpTools);
     expect(gamingMcpTools).toHaveLength(8);
-    expect(Buffer.byteLength(serialized, 'utf8')).toBe(91_336);
+    expect(Buffer.byteLength(serialized, 'utf8')).toBe(91_960);
     expect(contract.maxCatalogResponseBytes).toBe(90 * 1024);
     expect(Buffer.byteLength(JSON.stringify(handle(request('tools/list', {}, '"'.repeat(64))).payload), 'utf8'))
       .toBeLessThanOrEqual(contract.maxCatalogResponseBytes);

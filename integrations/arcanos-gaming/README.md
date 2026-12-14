@@ -28,9 +28,11 @@ MCP protocol version is negotiated during initialization. The SDK integration
 test requests `2025-03-26`.
 
 Use `arcanos_gaming_hybrid_query` for normal gameplay. The served instructions
-select `gaming-hybrid-v2` with `gaming-semantic-v1` assistance for routing
-between conversational and grounded requests. Generation completes within a
-tool call. A grounded workflow may ask for clarification or grant search and
+select `gaming-hybrid-v2` with `gaming-semantic-v2` assistance for routing
+between conversational and grounded requests. Existing `gaming-semantic-v1`
+inputs remain supported. The [proposed skill update](../../docs/gpt/arcanos-gaming-semantic-assistance.instructions.md)
+describes how to supply topic and gameplay goals after release and verification.
+Generation completes within a tool call. A grounded workflow may ask for clarification or grant search and
 another call. It keeps the validated request and optional context under the
 same actor and revision for up to ten minutes. Without semantic assistance,
 v2 remains grounded, as does explicit v1. Present conversational

@@ -1,7 +1,7 @@
 /** Internal diagnostic contract; never grants acquisition, generation, or storage authority. */
 import { GAMING_GAME_REGISTRY } from './gamingGameRegistry.js';
 export const GAMING_SOURCE_EVALUATION_VERSION = 'gaming-source-evaluation/v1';
-export const GAMING_SOURCE_EVALUATION_RULE_VERSION = 'gaming-source-evaluation-rules/v3';
+export const GAMING_SOURCE_EVALUATION_RULE_VERSION = 'gaming-source-evaluation-rules/v4';
 export const GAMING_SOURCE_EVALUATION_STAGES = ['acquisition', 'extraction', 'identity', 'applicability',
   'relevance', 'freshness', 'provenance', 'selection', 'generation'] as const;
 export type GamingSourceEvaluationStage = typeof GAMING_SOURCE_EVALUATION_STAGES[number];

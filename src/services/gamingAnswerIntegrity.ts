@@ -4,6 +4,7 @@ import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnsw
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
+  gamingCompletionActions, gamingAnswerIncludesCompletion,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -418,7 +419,8 @@ export function gamingRequirementPassages(input: GamingRetrievalPolicyInput, kno
 export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
   knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
   index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
-  const requirements = buildGamingRequestRequirements(input).filter(item => item.relation && !['materials', 'acquisition'].includes(item.relation));
+  const requirements = buildGamingRequestRequirements(input).filter(item => item.completionTitle
+    || item.relation && !['materials', 'acquisition'].includes(item.relation));
   if (!requirements.length && /^where (?:is|are) [^,;?!.\n]{1,120}\??$/iu.test(input.prompt.trim())
     && coverage.requirementSupport.length === 1 && !knowledge.evidence?.some(chunk => chunk.evidenceUnits?.length)) {
     requirements.push({ requirement: coverage.requirementSupport[0].requirement,
@@ -432,6 +434,15 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
   for (const requirement of requirements) {
     if (requirement.relation === 'patch') continue;
     const passages = gamingRequirementPassages(input, knowledge, coverage, requirement);
+    if (requirement.completionTitle) {
+      const title = requirement.completionTitle;
+      const commands = passages.map(passage => ({ url: passage.publicUrl,
+        actions: gamingCompletionActions(passage.text, title, passage.unitId ? passage.text
+          : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text) }));
+      if (!rows.some(row => commands.some(command => row.cited.has(command.url)
+        && gamingAnswerIncludesCompletion(row.prose, command.actions)))) return false;
+      continue;
+    }
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));
     let covered = false;
     for (const { prose: raw, cited } of rows) {

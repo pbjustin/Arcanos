@@ -15,7 +15,7 @@ import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_C
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
   resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
-import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
@@ -118,7 +118,7 @@ function gamingRequestRefersToSpecificSource(question: string): boolean {
 }
 
 function gamingRequestNeedsSources(question: string): boolean {
-  return gamingQuestionRequestsCitations(question)
+  return gamingRequestFraming(question).research || gamingQuestionRequestsCitations(question)
     || /\b(?:according\s+to|based\s+on|using|check|read|consult|summari[sz]e|look\s+up)\s+(?:(?:this|that|the|a|an|official|online)\s+){0,4}(?:guide|walkthrough|wiki|article|source|documentation|patch\s+notes)\b/iu.test(question)
     || /\b(?:find|locate|link(?:\s+(?:me\s+)?to)?|point\s+me\s+to|search\s+for|recommend|is\s+there)\s+(?:(?:me|us|a|an|the|actual|reputable|written|official|online|good|video|gaming)\s+){0,6}(?:guides?|walkthroughs?|wiki|sources?|articles?|patch\s+notes)\b(?!\s+(?:of|npc|character)\b)/iu.test(question)
     || /(?:^|[.!?,;\n])\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?find\s+(?:(?:me|us)\s+)?an?\s+(?:[\p{L}\p{N}'’-]+\s+){1,7}(?:guide|walkthrough)\b(?=\s*(?:[.!?,;]|$)|\s+(?:for|to|on|about|explaining)\b)/iu.test(question)
@@ -367,6 +367,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // Public gap labels cannot replace the requested location or mechanic.
     const gapFocus = gapAssessmentStatus === 'assessed' ? gaps.filter(gap => !/^requested topic\b/iu.test(gap)).join(' ') : '';
     const gameplayQueries = buildGamingDiscoveryQueries({ game: input.game, prompt: `${redactString(input.question)} ${gapFocus}`,
+      semanticTerms: workflow.pipeline.semanticTerms,
       mode: workflow.pipeline.mode, edition: input.edition, platform: input.platform, requestedVersion: input.requestedVersion,
       currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints });
     if (!gameplayQueries.length) return [];
@@ -1084,6 +1085,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         try {
           discovered = await deps.discover({ game: workflow.input.game, prompt: redactString(workflow.input.question),
             mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
+            semanticTerms: workflow.pipeline.semanticTerms,
             currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
             requestedVersion: workflow.input.requestedVersion,
             patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
@@ -1173,6 +1175,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || gamingRequestNeedsSources(sourceRequest);
       const interpretation = assistance?.interpretation;
       const conversation = research ? undefined : interpretation ? { interpretation: redactString(interpretation) } : {};
+      // Never turn a hint into a claim, a source constraint, a scope change or a new acquisition allowance.
+      const hints = assistance?.version === 'gaming-semantic-v2'
+        ? [assistance.topic, ...(assistance.evidenceRequirements ?? []), interpretation] : [interpretation];
+      const semanticTerms = research && assistance
+        ? gamingSemanticTerms(hints.flatMap(value => value ? [redactString(value)] : [])) : undefined;
       const key = hash([context.actorKey, input.idempotencyKey]);
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && expiredQueries.has(key))
         return failure(context, 'WORKFLOW_EXPIRED', 409, undefined, input.contractVersion);
@@ -1212,7 +1219,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           || workflow.input.constraints?.some((constraint, index) => input.constraints?.[index] !== constraint && !(index === slot && suffix)))
           return failure(context, 'QUERY_CONTEXT_CONFLICT', 409, workflow);
         const playerContext = resolveGamingPlayerContext(input, input.question);
-        const pipeline = { ...workflow.pipeline, ...playerContext, edition: resolveGamingRequestEdition(input),
+        const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition(input),
           ...(conversation ? { conversation: { ...conversation, clarified: true } } : {}),
           region: input.region, requestedVersion: input.requestedVersion };
         const decision = (request: GamingPipelineInput) => conversation
@@ -1313,7 +1320,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const workflow: Workflow = { id: randomUUID(), actor, budgetKey, createdAt: deps.now(), input,
         revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(),
         round: 0, currentnessRound: 0, accepted: [], operations: new Map(),
-        pipeline: { ...playerContext, game: input.game, prompt: input.question,
+        pipeline: { ...playerContext, game: input.game, prompt: input.question, ...(semanticTerms?.length ? { semanticTerms } : {}),
           mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition(input),
           guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),
           ...(conversation ? { conversation } : {}) } };

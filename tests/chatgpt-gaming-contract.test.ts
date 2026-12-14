@@ -9,9 +9,9 @@ import { GAMING_HYBRID_LIMITS, GAMING_HYBRID_V2_LIMITS, GAMING_HYBRID_RELEASED_C
 
 const openapi = JSON.parse(readFileSync(new URL('../contracts/arcanos_gaming.openapi.v1.json', import.meta.url), 'utf8'));
 const contract = JSON.parse(readFileSync(new URL('../packages/protocol/schemas/v1/tools/arcanos-gaming/contract.schema.json', import.meta.url), 'utf8'));
-const gamingInputSchemaValidator = new Ajv({ validateFormats: false });
+const gamingInputSchemaValidator = new Ajv({ strict: true, validateFormats: false });
 // Do not rely on Ajv's draft-07 compatibility extension when checking MCP discovery.
-const mcpSchemaValidator = new Ajv2020({ strict: false, validateFormats: false }).removeKeyword('dependencies');
+const mcpSchemaValidator = new Ajv2020({ strict: true, validateFormats: false }).removeKeyword('dependencies');
 describe('Gaming MCP contracts preserve the service contract', () => {
   it('selects released v2 for normal traffic while explicitly retaining legacy v1', () => {
     expect(GAMING_HYBRID_RELEASED_CONTRACT_VERSION).toBe('gaming-hybrid-v2');
@@ -102,6 +102,11 @@ describe('Gaming MCP contracts preserve the service contract', () => {
       idempotencyKey: 'connector-query-fixture',
       semanticAssistance: { version: 'gaming-semantic-v1', interpretation: 'Use the sword discussed earlier. ' }
     }],
+    ['arcanos_gaming_hybrid_query', {
+      contractVersion: 'gaming-hybrid-v2', game: 'Fixture Game', question: ' How does it work? ',
+      idempotencyKey: 'connector-topic-fixture',
+      semanticAssistance: { version: 'gaming-semantic-v2', topic: 'Moon Gate', evidenceRequirements: ['Activation conditions'] }
+    }],
     ['arcanos_gaming_ingest_sources', {
       game: 'Elden Ring', sourceUrls: ['https://guides.example.org/reference'],
       storagePolicy: 'ask_before_store', confirmStore: true, idempotencyKey: 'connector-storage-fixture'
@@ -121,10 +126,18 @@ describe('Gaming MCP contracts preserve the service contract', () => {
 const workflowId = '4517e693-b592-43c8-a827-d4b74168c429';
 const v2Query = { contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'fixture-v2-query', question: 'Compare two routes', game: 'Fixture Game' };
 const historicalInterpretationPattern = /^(?![\s\S]*[\p{Cc}\p{Cf}\p{Zl}\p{Zp}])[\s\S]*\S\s*$/u;
-const canonicalHints = contract.$defs.GamingHybridQueryRequest.properties.semanticAssistance.properties;
-const publishedHints = (chatGptGamingSchemas.arcanos_gaming_hybrid_query.input.properties as {
-  semanticAssistance: { properties: Record<'interpretation' | 'requiredSourceUrl', { pattern: string; not: { pattern: string } }> }
-}).semanticAssistance.properties;
+const canonicalHints = {
+  interpretation: contract.$defs.GamingSemanticText,
+  requiredSourceUrl: contract.$defs.GamingHybridQueryRequest.properties.semanticAssistance.properties.requiredSourceUrl
+};
+type PublishedPattern = { pattern: string; not: { pattern: string } };
+const hybridInput = chatGptGamingSchemas.arcanos_gaming_hybrid_query.input;
+const publishedHints = {
+  interpretation: (hybridInput.$defs as { GamingSemanticText: PublishedPattern }).GamingSemanticText,
+  requiredSourceUrl: (hybridInput.properties as {
+    semanticAssistance: { properties: { requiredSourceUrl: PublishedPattern } }
+  }).semanticAssistance.properties.requiredSourceUrl
+};
 const operationKey = (chatGptGamingSchemas.arcanos_gaming_hybrid_query.input.properties as {
   idempotencyKey: { pattern: string; not: { pattern: string } }
 }).idempotencyKey;
@@ -273,8 +286,13 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
   it('preserves historical interpretation validation in the advertised pattern and both backend gates', () => {
     const hybrid = gamingMcpTools.find(tool => tool.name === 'arcanos_gaming_hybrid_query');
     expect(hybrid?.inputSchema.properties).toMatchObject({
-      semanticAssistance: { properties: { interpretation: { pattern: interpretationSchema.pattern, maxLength: 400 } } }
+      semanticAssistance: { properties: {
+        interpretation: { $ref: '#/$defs/GamingSemanticText' },
+        topic: { $ref: '#/$defs/GamingSemanticText' },
+        evidenceRequirements: { items: { $ref: '#/$defs/GamingSemanticText' } }
+      } }
     });
+    expect(interpretationSchema).toMatchObject({ maxLength: 400 });
     expect(JSON.stringify(publishedHints)).not.toMatch(/[\p{Bidi_Control}\p{Zl}\p{Zp}]/u);
     const currentPattern = new RegExp(interpretationSchema.pattern, 'u');
     for (const [interpretation, accepted] of interpretationCases) {
@@ -367,7 +385,7 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
     expect(isGamingMcpInput('arcanos_gaming_hybrid_query', { ...query, contractVersion: 'gaming-hybrid-v1' })).toBe(false);
     expect(gamingHybridQuerySchema.safeParse({ ...query, contractVersion: 'gaming-hybrid-v1' }).success).toBe(false);
     for (const semanticAssistance of [
-      {}, { version: 'gaming-semantic-v2' },
+      {}, { version: 'gaming-semantic-v3' },
       ...['', '   ', 'context\naltered', 'context\u202ealtered', 'x'.repeat(401)].map(interpretation =>
         ({ ...query.semanticAssistance, interpretation })),
       { ...query.semanticAssistance, evidenceNeed: 'skip' },
@@ -392,6 +410,41 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
     const parsed = gamingHybridQuerySchema.safeParse(input);
     expect(parsed.success).toBe(accepted);
     if (parsed.success) expect(parsed.data).toMatchObject({ semanticAssistance: { interpretation } });
+  });
+
+  it('bounds semantic v2 hints and preserves the verbatim request across strict schema dialects', () => {
+    const assistance = { version: 'gaming-semantic-v2', interpretation: 'Complete the station quest',
+      topic: 'Night Shift', evidenceRequirements: ['Quest objective', 'Completion condition'], evidenceNeed: 'required' };
+    const question = '  How do I finish “Night Shift”?\nUse live research and cite sources.  ';
+    const query = { ...v2Query, question, semanticAssistance: assistance };
+    const action = new Ajv2020({ strict: true, validateFormats: false });
+    action.addSchema(openapi.components.schemas.GamingSemanticText, '#/components/schemas/GamingSemanticText');
+    const validateAction = action.compile(openapi.components.schemas.GamingHybridQueryRequest);
+    const validateMcp = mcpSchemaValidator.compile(hybridInput);
+    const accepts = (input: unknown) => [validateAction(input), validateMcp(input),
+      isGamingMcpInput('arcanos_gaming_hybrid_query', input), gamingHybridQuerySchema.safeParse(input).success];
+    const limit = '🎮'.repeat(120);
+    for (const semanticAssistance of [assistance, { version: assistance.version },
+      { ...assistance, topic: limit, evidenceRequirements: Array(6).fill(limit) }]) {
+      const input = { ...query, semanticAssistance };
+      expect(accepts(input)).toEqual([true, true, true, true]);
+      expect(gamingHybridQuerySchema.parse(input)).toMatchObject({ question, semanticAssistance, storagePolicy: 'transient_only' });
+    }
+    expect(accepts({ ...query, contractVersion: 'gaming-hybrid-v1' })).toEqual([false, false, false, false]);
+    expect(accepts({ ...query, question: '  \n' })).toEqual([false, false, false, false]);
+    for (const field of [{ topic: 'Night Shift' }, { evidenceRequirements: ['objective'] }]) {
+      expect(accepts({ ...query, semanticAssistance: { version: 'gaming-semantic-v1', ...field } }))
+        .toEqual([false, false, false, false]);
+    }
+    for (const bad of [
+      { evidenceRequirements: [] }, { evidenceRequirements: Array(7).fill('objective') },
+      ...['', '  ', 'line\n', 'hidden\u202e', limit + 'x', { verified: true }].flatMap(value =>
+        [{ topic: value }, { evidenceRequirements: [value] }]),
+      ...['authority', 'selectedEvidenceIds', 'coverageSatisfied', 'verifiedFacts', 'freshnessStatus', 'confirmStore',
+        'storagePolicy', 'evidence', 'sourceText'].map(key => ({ [key]: true }))
+    ]) {
+      expect(accepts({ ...query, semanticAssistance: { ...assistance, ...bad } })).toEqual([false, false, false, false]);
+    }
   });
 
   it('accepts one literal source reference alongside stricter freshness requirements', () => {
@@ -514,7 +567,8 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
           if (typeof value?.pattern === 'string' && value.pattern.endsWith('$') && !inputPatterns.has(value.pattern)) {
             expect(value.not).toEqual({ pattern: '^[\\s\\S]*\\n$' });
             const { not: _not, ...rest } = value;
-            return key === 'interpretation' || key === 'requiredSourceUrl' ? { ...rest, pattern: canonicalHints[key].pattern } : rest;
+            if (key === 'GamingSemanticText') return { ...rest, pattern: canonicalHints.interpretation.pattern };
+            return key === 'requiredSourceUrl' ? { ...rest, pattern: canonicalHints[key].pattern } : rest;
           }
           return value;
         })) as typeof published;

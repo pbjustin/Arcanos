@@ -31,7 +31,7 @@ const idempotencyKey = z.string().trim().min(8).max(120).check(utf16MaxLength(12
 export const gamingHybridStoragePolicySchema = z.enum(['transient_only', 'ask_before_store', 'auto_store_approved']);
 const gamingHybridQueryFields = {
   idempotencyKey,
-  question: z.string().trim().min(1).max(4_000).check(utf16MaxLength(4_000)), game: z.string().trim().min(1).max(120).check(utf16MaxLength(120)),
+  question: z.string().regex(/\S/u).max(4_000).check(utf16MaxLength(4_000)), game: z.string().trim().min(1).max(120).check(utf16MaxLength(120)),
   mode: z.enum(['guide', 'build', 'meta']).default('guide'),
   storagePolicy: gamingHybridStoragePolicySchema.default('transient_only'),
   platform: z.string().trim().min(1).max(64).check(utf16MaxLength(64)).optional(), edition: z.string().trim().min(1).max(120).check(utf16MaxLength(120)).optional(),
@@ -43,14 +43,19 @@ const gamingHybridQueryFields = {
   spoilerTolerance: z.enum(['none', 'light', 'full', 'avoid', 'allowed', 'unknown', 'no spoilers', 'ok', 'spoilers ok']).optional(),
   answerDepth: z.enum(['auto', 'concise', 'standard', 'detailed']).optional()
 };
-const gamingSemanticAssistanceSchema = z.object({
-  version: z.literal('gaming-semantic-v1'),
-  interpretation: z.string().max(400)
-    .regex(/^(?![\s\S]*[\p{Cc}\p{Cf}\p{Zl}\p{Zp}])[\s\S]*\S/u).optional(),
+const semanticText = z.string().regex(/^(?![\s\S]*[\p{Cc}\p{Cf}\p{Zl}\p{Zp}])[\s\S]*\S/u);
+const semanticTerm = semanticText.max(120);
+const gamingSemanticFields = {
+  interpretation: semanticText.max(400).optional(),
   evidenceNeed: z.enum(['required', 'specific_source', 'current_patch', 'live_status']).optional(),
   requiredSourceUrl: z.string().max(2_048).check(utf16MaxLength(2_048))
     .regex(/^https?:\/\/[^/\s\p{Cc}\p{Cf}\\][^\s\p{Cc}\p{Cf}\\]*$/iu).pipe(z.url()).optional()
-}).strict();
+};
+const gamingSemanticAssistanceSchema = z.discriminatedUnion('version', [
+  z.object({ version: z.literal('gaming-semantic-v1'), ...gamingSemanticFields }).strict(),
+  z.object({ version: z.literal('gaming-semantic-v2'), ...gamingSemanticFields,
+    topic: semanticTerm.optional(), evidenceRequirements: z.array(semanticTerm).min(1).max(6).optional() }).strict()
+]);
 export type GamingSemanticAssistance = z.infer<typeof gamingSemanticAssistanceSchema>;
 
 export const gamingHybridQuerySchema = z.discriminatedUnion('contractVersion', [

@@ -2,7 +2,7 @@ import { truncateTextByCharacters } from '@shared/http/clientResponseCommon.js';
 import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
-import { buildGamingRetrievalTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
 import type { GamingClearAssessment } from './gamingClearPolicy.js';
 import type { GamingClaimCorroborationSummary } from './gamingClaimCorroboration.js';
@@ -62,6 +62,7 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   failOnUnavailable?: boolean;
   /** Server-only hybrid scope: exact catalog identity across existing record types. */
   hybridRetrieval?: boolean;
+  semanticTerms?: readonly string[];
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;
   /** Server-only preservation of explicitly required supplied sources. */
@@ -159,9 +160,9 @@ function tokens(text: string): string[] {
 }
 
 /** Natural questions use bounded OR terms; PostgreSQL still owns exact lexical matching. */
-export function buildStoredGamingLexicalQuery(prompt: string, game: string, context?: GamingPlayerContext): { query: string; terms: string[] } {
+export function buildStoredGamingLexicalQuery(prompt: string, game: string, context?: GamingPlayerContext & Pick<GamingStoredKnowledgeInput, 'semanticTerms'>): { query: string; terms: string[] } {
   if (context) {
-    const terms = buildGamingRetrievalTerms({ ...context, prompt, game }).focusTerms;
+    const terms = prioritizeGamingTerms(buildGamingRetrievalTerms({ ...context, prompt, game }).focusTerms, context.semanticTerms);
     return { query: terms.map(term => `"${term}"`).join(' OR '), terms };
   }
   const gameTokens = new Set(tokens(game));
@@ -388,6 +389,10 @@ export function projectStoredGamingEvidenceCandidates<RecordType extends GamingS
   for (const candidate of pool) {
     // Coverage dominates frequency; database ranks are normalized within this bounded pool.
     candidate.evidence.combinedScore = 0.65 * candidate.evidence.combinedScore + 0.35 * candidate.evidence.lexicalScore / maxRank;
+    // Score only independently admitted passages. No hint contributes to
+    // lexical admission, the requirement mask or the CLEAR evidence floor.
+    if (input.semanticTerms?.length)
+      candidate.evidence.combinedScore += 0.04 * gamingTermCoverage(candidate.evidence.text, input.semanticTerms);
     // A small state tie-break cannot admit a passage that failed the request relevance floor.
     if (input.mode === 'guide' && retrievalTerms.requestTerms.length) {
       candidate.evidence.combinedScore += 0.08 * gamingTermCoverage(candidate.evidence.text, retrievalTerms.contextTerms);
@@ -551,7 +556,17 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   }
   const chosen: GamingStoredEvidenceCandidate[] = [];
   const sourceNumbers = new Map<string, number>();
-  let winner: { candidates: GamingStoredEvidenceCandidate[]; cost: number; ids: string } | undefined;
+  let winner: { candidates: GamingStoredEvidenceCandidate[]; cost: number; fit: number; ids: string } | undefined;
+  // Compare only independently complete, formatted covers. Keep the minimum
+  // cost and record count first. Advisory fit precedes the stable ID tie-break.
+  const consider = (selection: GamingStoredEvidenceCandidate[], cost: number) => {
+    const ids = selection.map(identity).sort(compareIds).join('\u0001');
+    const fit = input.semanticTerms?.length
+      ? gamingTermCoverage(selection.map(item => item.evidence.text).join(' '), input.semanticTerms) : 0;
+    if (!winner || cost < winner.cost || cost === winner.cost && (selection.length < winner.candidates.length
+      || selection.length === winner.candidates.length && (fit > winner.fit || fit === winner.fit && compareIds(ids, winner.ids) < 0)))
+      winner = { candidates: [...selection], cost, fit, ids };
+  };
   const intact = (selection: readonly GamingStoredEvidenceCandidate[]) => {
     const formatted = formatStoredGamingEvidence(selection, input, limits);
     return formatted.evidence?.length === selection.length
@@ -563,9 +578,7 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   for (const entry of entries.filter(item => item.complete)) {
     const knowledge = intact([entry.candidate]);
     if (!knowledge || !preservesRequired(knowledge) || !assessCoverage(input, knowledge).coverageSatisfied) continue;
-    const cost = knowledge.context.length;
-    if (!winner || cost < winner.cost || cost === winner.cost && compareIds(entry.id, winner.ids) < 0)
-      winner = { candidates: [entry.candidate], cost, ids: entry.id };
+    consider([entry.candidate], knowledge.context.length);
   }
   const visit = (index: number, coverageMask: number, requiredMask: number, focusMask: number, structuralSupport: number,
     relevantStructural: boolean, shapedStructural: boolean, cost: number): void => {
@@ -576,11 +589,7 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
     if (chosen.length && coverageMask === fullCoverageMask && requiredMask === fullRequiredMask) {
       const knowledge = intact(chosen);
       if (knowledge && preservesRequired(knowledge) && assessCoverage(input, knowledge).coverageSatisfied) {
-        const ids = chosen.map(identity).sort(compareIds).join('\u0001');
-        const actualCost = knowledge.context.length;
-        if (!winner || actualCost < winner.cost || actualCost === winner.cost && (chosen.length < winner.candidates.length
-          || chosen.length === winner.candidates.length && compareIds(ids, winner.ids) < 0))
-          winner = { candidates: [...chosen], cost: actualCost, ids };
+        consider(chosen, knowledge.context.length);
         return;
       }
     }

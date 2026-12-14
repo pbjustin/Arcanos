@@ -81,10 +81,12 @@ the returned `workflowId` and pass the latest returned `revision` in
 `expectedRevision` on v2 candidate submissions and same-workflow clarification.
 V2 permits one initial gameplay discovery submission and one granted recovery,
 with up to three URLs each, plus a separate official-currentness operation.
-The optional `gaming-semantic-v1` contract supports backend conversational
-answers marked `model_knowledge` with no citations. Use it only if the saved
-schema and deployed backend support it. Explicit evidence, required sources,
-patch and live-status questions retain proof requirements. The
+Optional `gaming-semantic-v1` and `gaming-semantic-v2` hints support backend
+conversational answers marked `model_knowledge` with no citations. Semantic v2
+adds advisory `topic` and `evidenceRequirements` fields. Send only the version
+and fields supported by both the saved schema and deployed backend. Explicit
+evidence, required sources, patch and live-status questions retain proof
+requirements. The
 [semantic assistance instructions](gpt/arcanos-gaming-semantic-assistance.instructions.md)
 describe the fields and presentation rules.
 

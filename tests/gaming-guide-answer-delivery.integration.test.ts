@@ -1229,6 +1229,29 @@ describe('GTA IV opening mission controls', () => {
       discoveryType: 'gameplay_evidence', candidates: [{ url: scenario.pages[0].url }] }) as ReturnType<typeof app.query>;
   }
 
+  const missionQuestion = 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV? Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.';
+  const interpretation = 'Complete the opening mission The Cousins Bellic';
+  it.each([
+    { version: 'gaming-semantic-v1', evidenceNeed: 'required' },
+    { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation },
+    { version: 'gaming-semantic-v2', interpretation, topic: 'The Cousins Bellic',
+      evidenceRequirements: ['Mission objective', 'Required gameplay actions', 'Mission completion condition'] }
+  ])('separates the production mission from research instructions ($version, $interpretation)', async semanticAssistance => {
+    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
+      ...storyArticle, body: storyArticle.body.replace('</p>', ' To finish The Cousins Bellic, drive Roman to Hove Beach along the yellow GPS route and park in the destination marker.</p>')
+    }] };
+    const { result } = await submit({ semanticAssistance });
+    const evaluation = evaluations.at(-1)!;
+    expect({ accepted: evaluation.accepted.length, selected: evaluation.knowledge.evidence?.length,
+      missing: result.missingCoverage, state: result.state, reason: result.reason })
+      .toMatchObject({ accepted: 1, selected: 1, missing: [], state: 'answer_ready' });
+    expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'answer',
+      answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+    expect(result.answer!.response).toMatch(scenario.claims[0].answerProbe);
+    expect(result.answer!.response).toContain('[1]');
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it('retains prose alongside complete and ambiguous records, ignoring related-game navigation', async () => {
     scenario = opening;
     sourceSuffix = '<nav><a href="/gta-v">Grand Theft Auto V walkthrough</a><a href="/red-dead">Red Dead Redemption</a></nav>'

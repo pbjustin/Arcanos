@@ -199,7 +199,7 @@ function resolveSchema(schema: JsonSchema, compactOutput = false): JsonSchema & 
     const projected = Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'description'
       || (!compactOutput && field === 'idempotencyKey'))
       .map(([key, child]) => [key, compact(child, key)]));
-    if (!compactOutput && (field === 'interpretation' || field === 'requiredSourceUrl') && typeof projected.pattern === 'string') {
+    if (!compactOutput && (field === 'GamingSemanticText' || field === 'requiredSourceUrl') && typeof projected.pattern === 'string') {
       projected.pattern = semanticInputPattern(projected.pattern);
     }
     // The canonical end-anchored IDs, version and semantic fields forbid LF.

@@ -22,6 +22,7 @@ describe('Gaming clarification query continuation contracts', () => {
   const ajv = new Ajv2020({ strict: true });
   ajv.addFormat('uuid', /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu);
   ajv.addFormat('uri', { type: 'string', validate: value => URL.canParse(value) });
+  ajv.addSchema(openapi.components.schemas.GamingSemanticText, '#/components/schemas/GamingSemanticText');
   const validateAction = ajv.compile(openapi.components.schemas.GamingHybridQueryRequest);
   const valid = (input: unknown) => [gamingHybridQuerySchema.safeParse(input).success,
     isGamingMcpInput('arcanos_gaming_hybrid_query', input), validateAction(input)];
@@ -97,6 +98,26 @@ describe('four guide frontend outcomes preserve workflow authority', () => {
     const result = await createGamingHybridWorkflow({ retrieve: async () => empty }).query({ ...ambiguous,
       idempotencyKey: 'guide-outcome-ambiguous', question: 'Recommend a build.' }, actor);
     expect(result.body).toMatchObject({ frontendOutcome: 'clarification_required', nextAction: 'clarify', reason: 'BUILD_GOAL_REQUIRED' });
+  });
+
+  it('binds semantic v2 goals during clarification and requires exact replays', async () => {
+    const workflow = createGamingHybridWorkflow({ retrieve: async () => empty });
+    const semanticAssistance = { version: 'gaming-semantic-v2', topic: 'Unsheathe',
+      evidenceNeed: 'required', evidenceRequirements: ['Keybindings', 'How to activate'] };
+    const initial = { ...query, mode: 'guide', question: 'What keybindings should I use for Unsheathe?', semanticAssistance };
+    const { body } = await workflow.query(initial, actor);
+    expect(body).toMatchObject({ nextAction: 'clarify', reason: 'PLATFORM_REQUIRED' });
+    const continuation = { ...initial, workflowId: body.workflowId, expectedRevision: body.revision,
+      idempotencyKey: 'guide-outcome-platform-reply', platform: 'PC' };
+    for (const change of [{ topic: 'Parry' }, { evidenceRequirements: ['Keybindings'] }]) {
+      const altered = { ...semanticAssistance, ...change };
+      expect((await workflow.query({ ...initial, semanticAssistance: altered }, actor)).body.reason).toBe('IDEMPOTENCY_CONFLICT');
+      expect((await workflow.query({ ...continuation, semanticAssistance: altered }, actor)).body.reason).toBe('QUERY_CONTEXT_CONFLICT');
+    }
+    const clarified = { ...continuation, semanticAssistance: { ...semanticAssistance, interpretation: 'Use PC keybindings' } };
+    const result = await workflow.query(clarified, actor);
+    expect(result.body).toMatchObject({ workflowId: body.workflowId, nextAction: 'search' });
+    expect((await workflow.query(clarified, actor)).body.revision).toBe(result.body.revision);
   });
 
   it('does not mistake the verb control for a platform-specific controls request', async () => {

@@ -210,8 +210,10 @@ describe('authenticated Gaming conversation', () => {
         semanticAssistance: {
           required: ['version'],
           properties: {
-            version: { enum: [semanticVersion] },
-            interpretation: { type: 'string' },
+            version: { enum: [semanticVersion, 'gaming-semantic-v2'] },
+            interpretation: { $ref: '#/$defs/GamingSemanticText' },
+            topic: { $ref: '#/$defs/GamingSemanticText' },
+            evidenceRequirements: { type: 'array', maxItems: 6, items: { $ref: '#/$defs/GamingSemanticText' } },
             evidenceNeed: { enum: ['required', 'specific_source', 'current_patch', 'live_status'] },
             requiredSourceUrl: { type: 'string', format: 'uri' }
           }
@@ -219,6 +221,7 @@ describe('authenticated Gaming conversation', () => {
         workflowId: { type: 'string', format: 'uuid' },
         expectedRevision: { type: 'integer' }
       });
+      expect(tool?.inputSchema.$defs).toMatchObject({ GamingSemanticText: { type: 'string', maxLength: 400, pattern: expect.any(String) } });
       expect(tool?.outputSchema).toBeDefined();
 
       const answer = 'Keep your equipped weight below 70 percent of your maximum equipment load.';
@@ -785,6 +788,32 @@ describe('authenticated Gaming conversation', () => {
 });
 
 describe('explicit Gaming research with semantic assistance', () => {
+  it.each(['Use live grounded research.', 'Look it up online.', 'Research this for me.', 'Verify your answer.'])(
+    'promotes only original terms before retrieval and granted discovery for %s', async instruction => {
+      const run = harness();
+      const question = '  How do I open the amber gate with a lever? ' + instruction + '  ';
+      const result = await run.query({ game: 'Hollow Peak', question, semanticAssistance: {
+        version: 'gaming-semantic-v2', topic: 'Amber gate', evidenceRequirements: ['lever location'],
+        interpretation: 'Follow-up about the ivory lever in the private conversation.' } });
+      expect(result.result.nextAction).toBe('search');
+      expect(run.retrieve).toHaveBeenCalledWith(expect.objectContaining({ prompt: question,
+        semanticTerms: expect.arrayContaining(['amber', 'gate', 'location', 'ivory']) }));
+      const queries = result.result.discovery!.searchQueries;
+      expect(queries[0]).toMatch(/amber gate lever open/iu);
+      expect(queries.join(' ')).not.toMatch(/ivory|private|conversation|location|research|verify|online/iu);
+      expect(trinity).not.toHaveBeenCalled();
+    });
+
+  it.each(['How do I unlock the blueprint and research it?', 'How can I collect research points?', 'Where can I find live bait?'])(
+    'does not turn ordinary gameplay into research for %s', async question => {
+      const run = harness();
+      completeWith('Check the relevant tutorial in the starting area.');
+      const result = await run.query({ game: 'Hollow Peak', question, semanticAssistance: { version: 'gaming-semantic-v2',
+        interpretation: 'Explain the in-game action and its outcome.' } });
+      expect(result.result.answer).toMatchObject({ grounding: 'model_knowledge', sources: [] });
+      expect(run.retrieve).not.toHaveBeenCalled();
+    });
+
   it.each(['Are the servers up?', 'Are the servers back?'])('requires evidence for the short live-status request %s', async question => {
     const run = harness();
     completeWith('The servers are up.');
@@ -982,6 +1011,17 @@ describe('grounded request coverage and delivery', () => {
   const locations = 'In Elden Ring, Sites of Grace can be found near Limgrave and the main gate. The map shows their names and locations. Look near the cliffs to find the nearest one.';
   const functions = 'Sites of Grace let you rest, replenish health and flasks, and fast travel between discovered locations.';
   const incomplete = 'Sites of Grace can be found throughout Elden Ring. The selected source does not describe their uses. [1]';
+
+  it('denies frontend assertions about a function when the acquired article only establishes location', async () => {
+    const run = harness();
+    pages.set('/acceptance/grace', '<html><title>Elden Ring Sites of Grace guide</title><body><article><h1>Elden Ring Sites of Grace</h1><p>Game: Elden Ring.</p><p>' + locations + '</p></article></body></html>');
+    const initial = await run.query({ question, semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required',
+      interpretation: functions, topic: 'Locations', evidenceRequirements: ['Find the nearest marker'] } });
+    const { result } = await run.submit(initial.result, [url]);
+    expect(result).toMatchObject({ nextAction: 'search', coverageSatisfied: false, missingCoverage: ['requested function'] });
+    expect(result.answer).toBeUndefined();
+    expect(trinity).not.toHaveBeenCalled();
+  });
 
   it('preserves the assisted question as an ordinary citation-free conversation', async () => {
     const run = harness();

@@ -8,8 +8,8 @@ deployment.
 ## Request flow
 
 A `gaming-hybrid-v2` query that sends
-`semanticAssistance: { version: "gaming-semantic-v1" }` lets ARCANOS choose the
-path before retrieval. Ordinary gameplay questions reach Trinity with the
+`semanticAssistance: { version: "gaming-semantic-v2" }` or an existing
+`gaming-semantic-v1` object lets ARCANOS choose the path before retrieval. Ordinary gameplay questions reach Trinity with the
 original question, request-scoped player context and any short interpretation
 hint. The game may be absent from the registry. If more than one game is
 plausible and the choice changes the answer, ask one targeted question.
@@ -29,6 +29,37 @@ should explain exceptions and qualify or omit uncertain steps. The delivery
 check can withhold a direct contradiction between an unconditional limitation
 and an instruction for the same item in the answer or selected evidence.
 It cannot infer an unstated item restriction from the item's name.
+
+### Interpreting a grounded request
+
+Keep the question verbatim. The frontend can use `interpretation` to explain
+intent, spelling or an established conversational reference. Semantic v2 adds
+an optional `topic` and one to six optional `evidenceRequirements` entries.
+Describe what needs checking, leaving facts and answers for the backend.
+An unrecognized title still needs independently acquired game identity.
+
+Before retrieval, the backend separates whole research, citation and formatting
+instructions from gameplay clauses. “Use live grounded research” asks for
+evidence. “How do I collect research points?” concerns a mechanic. Quoted
+titles can contain conjunctions. Independent gameplay requests retain their
+own coverage checks. The original request continues to govern version, live
+status, player context, progression, spoilers, presentation and citations.
+
+Ranking hints can promote terms already in the sanitized search request.
+The backend keeps additional terms local to rank eligible passages, and
+uses overlap to break ties between complete covers of the same cost and
+size. A submitted title can favor matching gameplay terms only after
+admission. Neither a claimed game nor a suggested title establishes
+identity or contributes source text. Hints cannot replace missing gameplay
+scope, remove a player requirement or resolve a source conflict.
+
+For an explicit named mission or quest completion, the backend looks for
+an acquired action linked to completing that objective. An exact heading
+can scope the immediately following completion instruction. A matching title
+alone, a list of keywords or a direction to read another page is insufficient.
+The delivered answer needs the credited completion action and citation.
+These bounded English patterns can miss unfamiliar phrasing. Unresolved
+requests remain subject to normal clarification and recovery limits.
 
 Requests for a specific source, citations, patch facts or live status use the
 grounded workflow. The frontend can reinforce these requirements, including
@@ -626,9 +657,10 @@ blocked. Generic Samurai advice needs no preference question, and unknown patch
 compatibility retains its explicit qualification.
 
 On a clarification the frontend may update `semanticAssistance.interpretation`
-while preserving the version, evidence requirement and supplied URL. The
-player's reply belongs in the requested context field. The tentative reading
-can help Trinity interpret the question after selection. It cannot provide
+while preserving the version, topic, suggested goals, evidence requirement
+and supplied URL. The player's reply belongs in the requested context field.
+The updated reading can reprioritize retained passages before selection and
+help Trinity interpret the question after selection. It cannot provide
 evidence, establish a preference by itself or renew discovery allowances.
 
 For an open playstyle question, preserve the player's actual wording, including
@@ -964,7 +996,7 @@ automatically false; fetching an old document does not make its facts current.
 ### Server-owned policy and decisions
 
 The server-owned CLEAR policy separates audit profile, question profile and
-source role. The current internal version is `gaming-clear-policy/v7`.
+source role. The current internal version is `gaming-clear-policy/v8`.
 Requests and source text cannot supply policy weights, floors or approval.
 These initial hypotheses are conservative rubric judgments, not calibrated
 probabilities or accuracy percentages.
@@ -1300,6 +1332,16 @@ identity or edition applicability. Unknown games can satisfy the same acquired
 title/body evidence rules; request names, URLs and registry aliases alone are
 insufficient proof. Missing anchors remain unverified.
 
+An acquired statement that a named mission, character, ability or location
+belongs to a game can disambiguate an article heading. A repeated ambiguous
+heading supplies no independent proof. A contradictory game label or incompatible
+topic owner still blocks use. Unknown ownership stays unverified. The existing
+mixed-content projection excludes bounded references such as a complete
+character appearance sentence or a related-article label. Excluded material
+cannot supply gameplay support or promote the projected article to durable
+approval. Explicit game declarations, edition restrictions and contradictory
+instructions remain subject to the full conflict checks.
+
 New entries and alias/relationship changes require a reviewed repository change,
 provenance and a data-revision increment. Review ambiguous aliases, sequel and
 edition boundaries, and add generic regression fixtures. Publisher authority,
@@ -1307,7 +1349,7 @@ currentness adapters and durable storage eligibility require their separate
 existing source-policy review. Runtime submissions cannot mutate the registry.
 
 CLEAR policy v3 introduced rejection of persisted v1/v2 assessments. The
-current v7 policy also rejects v3/v4/v5/v6 assessments until sources are reassessed.
+current v8 policy also rejects v3/v4/v5/v6/v7 assessments until sources are reassessed.
 Both preserve the public `gaming-clear/v1` rubric and wire shape.
 Context fingerprints bind the registry schema, revision and a hash of its exact
 reviewed data. Existing bounded extraction caches can reuse acquired bytes, but

@@ -366,12 +366,15 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   let scopeScanComplete = bodyScopes.complete && acquiredAliases.complete
     && articleScopeAssertionsValid && articleScopeAssertionScopes.complete;
   let acquiredLabels = 0;
-  for (const label of bodyScopes.unquotedText.matchAll(gamingAcquiredGameDeclarationPattern())) {
+  // A nested field after an editorial label can still contradict the article.
+  // Preserve offsets and never give such a field positive authority.
+  const labelProse = bodyScopes.unquotedText.replace(/:(?=\s*game\s*:)/giu, ';');
+  for (const label of labelProse.matchAll(gamingAcquiredGameDeclarationPattern())) {
     if (++acquiredLabels > IDENTITY_SCOPE_SCAN_LIMITS.assertions) { scopeScanComplete = false; break; }
     if (!sourceGameMatches(label[1]))
       return result('conflict', 'GAME_MISMATCH', 'gaming.identity.acquired_game_label_conflict', 'prose_metadata');
     // Full-source contradiction checks never widen the existing positive anchor.
-    if (label.index < PRIMARY_IDENTITY_SCOPE_CHARS) labels.push(label);
+    if (label.index < PRIMARY_IDENTITY_SCOPE_CHARS && bodyScopes.unquotedText[label.index] !== ':') labels.push(label);
   }
   let editionScopeConflict = false;
   let familyScopeAmbiguous = false;
@@ -412,25 +415,42 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   const topicDefinitions = leadingHeading && topicProse.startsWith(leadingHeading) ? topicProse.slice(leadingHeading.length) : topicProse;
   const topicOffset = bodyScopes.unquotedText.length - topicDefinitions.length;
   const acquiredTopicScopes = new Map<string, Array<{ game: string; index: number }>>();
+  const coordinatedOwners = new Set<string>();
   const acquiredHeadingNames = document.metadata.headings?.split(/\s+\|\s+/u)
     .filter(heading => heading.length < 240).map(normalizeGamingGameIdentity) ?? [];
   let topicScopeCount = 0;
-  for (const definition of topicDefinitions.matchAll(/(?:^|[.!?,;\n])\s*([^.!?,;\n]{1,120}?)\s+is\s+(?:a|an)\s+(?:(?:introductory|optional|starting|early|late|main|side|playable|non-player|named|central|remote)\s+){0,3}(?:location|area|region|town|city|village|settlement|dungeon|planet|world|quest|mission|objective|character|companion|boss|weapon|item|spell|skill|mechanic)\s+in\s+([^.!?,;\n]{1,120})(?=[.!?,;\n]|$)/giu)) {
+  // A definite role can establish the same ownership as an indefinite one.
+  // Keep the complete game name for both positive and contradictory owners.
+  for (const definition of topicDefinitions.matchAll(/(?:^|[.!?,;\n])\s*([^.!?,;\n]{1,120}?)\s+is\s+(?:an?|the)\s+(?:(?:first|opening|introductory|optional|starting|early|late|main|story|side|playable|non-player|named|central|remote)\s+){0,3}(?:location|area|region|town|city|village|settlement|dungeon|planet|world|quest|mission|objective|character|companion|boss|weapon|item|spell|skill|ability|mechanic)\s+(?:in|of)\s+([^.!?,;\n]{1,120})(?=[.!?,;\n]|$)/giu)) {
     if (++topicScopeCount > IDENTITY_SCOPE_SCAN_LIMITS.assertions) { scopeScanComplete = false; break; }
     const subject = normalizeGamingGameIdentity(definition[1]);
     // HTML can flatten a section heading directly into its own definition.
     // An exact repeated heading still requires the author's typed game relation.
     const topic = acquiredHeadingNames.find(heading => subject === `${heading}-${heading}`) ?? subject;
+    const owner = definition[2].trim();
+    // A coordinated predicate can describe the same topic after its owner.
+    // Never shorten an unknown title or strip an edition or second owner.
+    const predicate = /\s+and\s+(?:introduces|features|begins|starts|ends|opens|takes place)\s+/iu.exec(owner);
+    const prefix = predicate && owner.slice(0, predicate.index);
+    const game = prefix && !sourceGameMatches(owner) && !resolveGamingRegistryGame(owner)
+      && (sourceGameMatches(prefix) || resolveGamingRegistryGame(prefix)) ? prefix : owner;
+    if (game !== owner && sourceGameMatches(game)) coordinatedOwners.add(normalizeGamingGameIdentity(owner));
     acquiredTopicScopes.set(topic, [...(acquiredTopicScopes.get(topic) ?? []),
-      { game: definition[2].trim(), index: topicOffset + definition.index }]);
+      { game, index: topicOffset + definition.index }]);
   }
   // A game-qualified title cannot overrule contradictory acquired ownership
   // of its exact topic. Unrelated comparison topics do not assert this subject.
-  if ([...acquiredTopicScopes].some(([topic, scopes]) =>
-    subjects.some(subject => containsIdentity(subject.value, topic))
-    && scopes.some(scope => sourceGameMatches(scope.game))
-    && scopes.some(scope => !sourceGameMatches(scope.game))))
-    return result('conflict', 'GAME_MISMATCH', 'gaming.identity.acquired_topic_ownership_conflict', 'body_scope');
+  let unresolvedOwner = false;
+  for (const [topic, scopes] of acquiredTopicScopes) {
+    if (!subjects.some(subject => containsIdentity(subject.value, topic))) continue;
+    const otherOwners = scopes.filter(scope => !sourceGameMatches(scope.game));
+    if (!otherOwners.length) continue;
+    if (scopes.some(scope => sourceGameMatches(scope.game)) || otherOwners.some(scope => resolveGamingRegistryGame(scope.game)))
+      return result('conflict', 'GAME_MISMATCH', 'gaming.identity.acquired_topic_ownership_conflict', 'body_scope');
+    // A novel owner might be a location or an incomplete name. An unrelated
+    // mention of the requested game cannot supply the missing relationship.
+    unresolvedOwner = true;
+  }
   const acquiredTopicSubject = (value: string): boolean => {
     const detected = detectGamingDocumentGame({ canonicalUrl: '', pageTitle: value });
     const topicTitle = value.replace(/\s+(?:guide|walkthrough|wiki|tips?)\s*$/iu, '');
@@ -467,7 +487,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       && !bodyScopes.subjects.some(subject => subject.namedGameScope
         && gamingRegistrySourceGameMatchesRequest(subject.text, detected.game!));
   };
-  let uncorroboratedArticleSubject = false;
+  const uncorroboratedArticleSubjects = new Set<string>();
   for (const { value, category } of subjects) {
     // Closed editorial framing does not erase a sequel/edition subject. This
     // normalization is only for contradiction checks; full acquired names still
@@ -492,7 +512,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       || [input.game, detected.game].some(game => game && hasGamingAffirmativeIdentityProse(acquiredBody, game));
     const unresolvedArticleSubject = detected.subjectKind === 'article_subject' && !hasSeparateGameOwnership
       && !acquiredTopicSubject(value);
-    uncorroboratedArticleSubject ||= unresolvedArticleSubject;
+    if (unresolvedArticleSubject) uncorroboratedArticleSubjects.add(identity);
     if (detected.game && !unresolvedArticleSubject && (detected.source === 'alias' || !isGamingAcquiredTopicTitle(value) && !acquiredTopicSubject(value)
       && !acquiredUnknownTopicTitle(value) && containsIdentity(acquiredBody, detected.game)) && detected.confidence >= 0.8 && !sourceGameMatches(detected.game)
       && ![...expected].some(game => containsIdentity(value, game)))
@@ -502,15 +522,19 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   }
   let acquiredHeadings = 0;
   for (const heading of withoutGamingAcquiredGameDeclarations(bodyScopes.unquotedText).split(/\n+|(?<=[.!?])\s+/u)) {
-    if (!/^[^.!?\n]{2,160}\b(?:guide|build|walkthrough)\s*:/iu.test(heading)) continue;
+    const label = /^([^.!?\n]{2,160}?\b(?:guide|build|walkthrough))\s*:/iu.exec(heading)?.[1];
+    if (!label) continue;
     if (++acquiredHeadings > IDENTITY_SCOPE_SCAN_LIMITS.assertions) { scopeScanComplete = false; break; }
     if (/^(?:unlike|compared(?:\s+(?:to|with))?|comparison(?:\s+(?:to|with))?|contrast(?:\s+(?:to|with))?|rather\s+than|instead\s+of|like|not)\b/iu.test(heading)) continue;
-    // URL-first detection must not hide an explicit conflicting subject in acquired prose.
+    // Repeating an ambiguous article title before a colon supplies no new
+    // game proof. Keep checking the instruction for known foreign aliases.
     const detected = detectGamingDocumentGame({ canonicalUrl: '', pageTitle: heading.slice(0, 240) });
-    if (detected.game && (detected.source === 'alias' || !isGamingAcquiredTopicTitle(heading.split(':')[0])
-      && !acquiredTopicSubject(heading.split(':')[0]))
+    const labelIdentity = normalizeGamingGameIdentity(label);
+    if (detected.subjectKind === 'article_subject' && metadata.some(value => normalizeGamingGameIdentity(value) === labelIdentity)
+      && (uncorroboratedArticleSubjects.has(labelIdentity) || acquiredUnknownTopicTitle(label))) continue;
+    if (detected.game && (detected.source === 'alias' || !isGamingAcquiredTopicTitle(label) && !acquiredTopicSubject(label))
       && detected.confidence >= 0.8 && !sourceGameMatches(detected.game)
-      && ![...expected].some(game => containsIdentity(heading.split(':')[0], game)))
+      && ![...expected].some(game => containsIdentity(label, game)))
       return result('conflict', 'GAME_MISMATCH', 'gaming.identity.instruction_heading_conflict', 'body_heading');
   }
   // Every affirmative acquired subject binds; matching titles and earlier
@@ -573,7 +597,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       ? metadataSubject : leading;
     const expectedSubject = [...expected].some(game => subjectIdentity === game || subjectIdentity.startsWith(`${game}-`));
     for (const game of expected) {
-      if (!subjectIdentity.startsWith(`${game}-`) || sourceGameMatches(bodySubject)) continue;
+      if (!subjectIdentity.startsWith(`${game}-`) || sourceGameMatches(bodySubject) || coordinatedOwners.has(subjectIdentity)) continue;
       // A same-game nominal guide followed by its own instruction is not an
       // unrecognized edition suffix. Foreign/qualified names remain binding.
       if (scopedGuideInstruction && firstInstructionMarker
@@ -720,7 +744,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     && hasCorroboratingGuideLead(articleLead, guideTopic, input.game);
   const existingAnchors = metadataAnchor && (proseAnchor || reviewedDeclaredAssociation) || acquiredBodyScope;
   const anchorsVerified = Boolean((existingAnchors || articleScopeAnchor) && ordinaryWordProof);
-  gameIdentityVerified = Boolean(scopeScanComplete && anchorsVerified
+  gameIdentityVerified = Boolean(scopeScanComplete && anchorsVerified && !unresolvedOwner
     && !clippedPrimaryHeading && !uncertainArticleGame);
   // A definitive acquired applicability contradiction remains terminal without
   // turning absent independent game proof into a verified identity outcome.
@@ -734,9 +758,12 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   }
   if (uncertainArticleGame)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.acquired_article_scope_unverified', 'body_heading');
+  if (unresolvedOwner)
+    return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.acquired_topic_ownership_unverified',
+      'body_scope', { subjectKind: 'article_topic' });
   if (!anchorsVerified)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.independent_anchor_required', 'acquired_anchors',
-      uncorroboratedArticleSubject ? { subjectKind: 'article_topic', scope: 'unknown' } : {});
+      uncorroboratedArticleSubjects.size ? { subjectKind: 'article_topic', scope: 'unknown' } : {});
   if (clippedPrimaryHeading)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.primary_heading_boundary_unverified', 'body_heading');
   // Registry edition scope is acquired independently from a requested edition choice.

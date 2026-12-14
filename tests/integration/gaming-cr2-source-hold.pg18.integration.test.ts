@@ -210,7 +210,7 @@ withDatabase('CR2 source-use authority holds on PostgreSQL18', () => {
       const approval = await source.approve();
       const current = approval.sources[0].hybridApproval.gamingClear;
       const assessment = variant === 'legacy-v6' ? { ...current,
-        policyProfile: current.policyProfile.replace('gaming-clear-policy/v7', 'gaming-clear-policy/v6') } : current;
+        policyProfile: current.policyProfile.replace('gaming-clear-policy/v8', 'gaming-clear-policy/v7') } : current;
       const provenance = variant === 'legacy-unapproved'
         ? { acquiredApplicability: { extractorVersion: GAMING_FRESHNESS_POLICY_VERSION, game, contentHash: hash(guidance) } }
         : { gamingClear: assessment, approvedContentHash: approval.sources[0].hybridApproval.contentHash };

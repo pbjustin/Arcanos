@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T17:45:09.212Z",
+  "generatedAt": "2026-12-14T22:41:35.757Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5108,6 +5108,9 @@
         },
         {
           "relativePath": "tests/gaming-search-discovery.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-semantic-identity.test.ts"
         },
         {
           "relativePath": "tests/gaming-semantic-reasons.test.ts"

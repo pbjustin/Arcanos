@@ -286,7 +286,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const support = requirements.map(requirement => {
     const handoffs = new Set<string>();
     const supportsRequirement = (claims: string, intactProse = '') => {
-      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement);
+      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims);
       const matching = gamingDisembarkationHandoffs(claims, requirement.disembarkation, intactProse);
       for (const handoff of matching) {
         if (handoffs.size >= 2) break;

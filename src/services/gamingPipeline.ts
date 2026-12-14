@@ -78,6 +78,8 @@ export type GamingPipelineInput = Pick<
   /** Region already validated by the hybrid request contract. */
   region?: string;
   freshnessRequirement?: GamingFreshnessRequirement;
+  /** Untrusted, request-local ranking terms for grounded hybrid retrieval. */
+  semanticTerms?: readonly string[];
   /** Server-selected before retrieval. An empty object still selects conversation. */
   conversation?: GamingPromptInput['conversation'] & { clarified?: boolean };
 };

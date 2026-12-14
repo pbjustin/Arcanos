@@ -16,6 +16,37 @@ function knowledge(game: string, paragraphs: string[]): GamingStoredKnowledgeCon
 }
 
 describe('source discovery language remains retrieval framing', () => {
+  const mission = 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV?';
+  it.each([
+    'Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.',
+    'Cite your sources.', 'Look it up online.', 'Verify your answer.', 'Give me a detailed explanation.',
+    'Keep it short.', 'Limit the walkthrough to this mission.', 'Research this for me.',
+    'Please perform independent web research and provide verified references for each step.',
+    'Can you check the facts online? Show me the citations.'
+  ])('matches the gameplay-only requirements for %s', instruction => {
+    const bare = { game: 'Grand Theft Auto IV', prompt: mission, mode: 'guide' as const };
+    const framed = { ...bare, prompt: mission + ' ' + instruction };
+    expect(buildGamingRetrievalTerms(framed)).toEqual(buildGamingRetrievalTerms(bare));
+    expect(buildGamingRequestRequirements(framed)).toEqual(buildGamingRequestRequirements(bare));
+    expect(buildGamingRequestRequirements(framed)).toMatchObject([{ terms: ['cousins', 'bellic'] }]);
+  });
+
+  it('keeps quoted conjunctions, independent questions and actual game uses of research and live', () => {
+    const input = { game: 'Kepler Garden', prompt: 'Look it up online. How do I finish the quest “Live and Research”? How do I collect research points? Cite your sources.' };
+    expect(buildGamingRequestRequirements(input).map(item => item.terms)).toEqual([['live', 'research'], ['collect', 'research', 'points']]);
+    for (const prompt of ['How do I use live bait?', 'How do I research live specimens?', 'Where can I find “Research This For Me”?']) {
+      expect(buildGamingRetrievalTerms({ ...input, prompt }).focusTerms).toEqual(expect.arrayContaining([prompt.includes('live') ? 'live' : 'research']));
+    }
+  });
+
+  it('requires the named objective as well as requested details and never fills them with frontend assertions', () => {
+    const request = { game: 'Wild Vista', prompt: 'How do I complete the quest “Silver Spring”, including the reward and key location?',
+      semanticTerms: ['reward', 'location'] };
+    expect(buildGamingRequestRequirements(request).map(item => item.terms)).toEqual([['silver', 'spring'], ['reward'], ['key', 'location']]);
+    expect(assessGamingRequestCoverage(request, knowledge(request.game,
+      ['The reward is gold. The key location is the cabin.'])).coverageSatisfied).toBe(false);
+  });
+
   it('does not demand literal source-discovery wording or a second introductory topic for the exact Elite question', () => {
     const input = { game: 'Elite Dangerous', mode: 'guide' as const,
       prompt: 'Find a detailed guide explaining system colonisation and how to get started.' };
