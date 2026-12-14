@@ -22,6 +22,22 @@ describe('game-independent evidence relationships', () => {
     expect(source).toContain(gamingMechanicClaims('Prism Loom restores health only when charged.', loom)[0]);
   });
 
+  test.each(['only at night', 'only in the rain', 'only on the ridge', 'only with a pearl'])(
+    'keeps a trailing prerequisite attached to both effects: %s', condition => {
+      const claims = gamingMechanicClaims('Prism Loom restores health and stamina ' + condition + '.', loom);
+      expect(claims).toEqual(['restore:health ' + condition.replace(' a ', ' ').replace(' the ', ' '),
+        'restore:stamina ' + condition.replace(' a ', ' ').replace(' the ', ' ')]);
+    });
+
+  test('removes only a matching platform qualifier from a patch topic', () => {
+    const prompt = 'What changed in the latest patch for PlayStation 5?';
+    const scoped = { game: 'Tidal Archive', platform: 'PlayStation 5', prompt };
+    expect(buildGamingRequestRequirements(scoped)[0].patchScope).toBe('release');
+    expect(buildGamingRequestRequirements({ ...scoped, platform: 'Steam' })[0].patchScope).toBe('topic');
+    expect(buildGamingRequestRequirements({ ...scoped, prompt: prompt.replace('changed', 'changed about the Prism Loom') })[0])
+      .toMatchObject({ patchScope: 'topic', terms: ['prism', 'loom'] });
+  });
+
   test('strips a passive release frame without losing a named topic', () => {
     expect(mechanic('What changes were made in the latest patch?')).toMatchObject({ patchScope: 'release' });
     expect(mechanic('What changes were made to the Prism Loom in the latest patch?')).toMatchObject({

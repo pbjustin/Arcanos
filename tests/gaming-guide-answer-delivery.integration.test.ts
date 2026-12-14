@@ -416,7 +416,7 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   const cited = fix + ' [2]';
   const bullet = 'Patch 1.17.2 [1].\n\n- ' + release + ' ' + cited;
 
-  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string } = {}) {
+  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string; platform?: string } = {}) {
     scenario = {
       id: 'patch', game: 'Elden Ring',
       question: options.question ?? 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.',
@@ -434,7 +434,8 @@ describe('publisher patch provenance through both Trinity reviews', () => {
       finalAnswer, claimedVerification: options.assertion
     };
     const run = harness(false, () => Date.now() + (options.expire && finalOutputs.length ? 86_400_000 : 0));
-    const initial = await run.query({ mode: 'guide', semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'current_patch',
+    const initial = await run.query({ mode: 'guide', ...(options.platform ? { platform: options.platform } : {}),
+      semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'current_patch',
       ...(options.assertion ? { interpretation: options.assertion } : {}) } });
     expect(initial.result.nextAction).toBe('verify_currentness');
     const submitted = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
@@ -447,6 +448,21 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   }
 
   const latest = 'The latest patch ' + cited.replace(/^Fixed/u, 'fixed');
+  it('preserves a verified update noun without treating it as a storage operation', async () => {
+    const answer = release.replace('patch', 'update') + ' ' + cited;
+    expect((await report(answer)).answer?.response).toBe(answer);
+  });
+
+  it('limits a platform-qualified report to the actual request even on multi-platform releases', async () => {
+    const statement = 'On PlayStation 5, ' + cited.replace(/^Fixed/u, 'fixed');
+    expect((await report(statement, { platform: 'Steam' })).answer).toBeUndefined();
+  });
+
+  it('accepts the requested console alias without demanding it as a patch topic', async () => {
+    const statement = 'On PS5, ' + cited.replace(/^Fixed/u, 'fixed');
+    const question = 'What changed in the latest patch for PlayStation 5?';
+    expect((await report(statement, { platform: 'PlayStation 5', question })).answer?.response).toBe(statement);
+  });
   // Authored variations of the public patch fact, without a captured answer.
   const conditional = 'The current documented patch (1.17.2) resolved an issue where Piquebone Arrows and Fletched Piquebone Arrows '
     + 'could inflict status buildup when shot in a specific way.';

@@ -483,6 +483,9 @@ describe('subject and relation coverage', () => {
     ['Increased attack power of Daggers.', true],
     ['Increased attack power of Daggers in the next patch.', false],
     ['Was the attack power of Daggers increased?', false],
+    ['The patch may have increased attack power of Daggers.', false],
+    ['The patch could have increased attack power of Daggers.', false],
+    ['Fixed an issue where activating Moonwell during a storm could restore stamina twice.', true],
     ['Attack power of Daggers was not increased.', false]
   ] as const)('assesses individual official patch bullets: %s', (bullet, expected) => {
     const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'What did the latest patch change about combat balance?' };

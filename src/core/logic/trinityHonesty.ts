@@ -504,6 +504,22 @@ function renderPublisherLine(line: string, units: HonestyReviewUnit[], kept: str
   return (line.match(prefix)?.[0] ?? '') + kept.join(' ');
 }
 
+/** Dropping an entire item also removes its dependent subtree. Otherwise
+ * trimming the first surviving line promotes a child or reassigns it to
+ * another parent. Match the two-column nesting rule in inspectTrinityNumbering. */
+function createPublisherListFilter() {
+  let removedIndent: number | undefined;
+  return (line: string, kept: boolean) => {
+    if (!line.trim()) return kept;
+    const prefix = /^[ \t]*/u.exec(line)![0];
+    const indent = prefix.replace(/\t/gu, '    ').length;
+    if (removedIndent !== undefined && indent >= removedIndent + 2) return false;
+    const item = /^(?:\d{1,9}[.)]|[-+*])(?=\s|$)/u.test(line.slice(prefix.length));
+    removedIndent = !kept && item ? indent : undefined;
+    return kept;
+  };
+}
+
 /** Transform honesty segments within their existing lines; never invent list layout. */
 function transformHonestySegments(
   text: string,
@@ -512,6 +528,7 @@ function transformHonestySegments(
   publisherReview?: TrinityRunOptions['reviewGamingClaim']
 ): string {
   const source = publisherReview ? text : normalizeWhitespace(text);
+  const keepItem = publisherReview && createPublisherListFilter();
   const lines = source.split(/\r?\n/u).flatMap(line => {
     if (!line.trim()) return [''];
     const units: HonestyReviewUnit[] = publisherReview ? publisherReviewUnits(line, publisherReview)
@@ -519,7 +536,7 @@ function transformHonestySegments(
     const transformed = units
       .map(({ text, context }) => transform(text, context))
       .filter(segment => segment !== null);
-    if (!transformed.length) return [];
+    if (keepItem ? !keepItem(line, transformed.length > 0) : !transformed.length) return [];
     return [publisherReview ? renderPublisherLine(line, units, transformed) : transformed.join(' ')];
   });
   return publisherReview ? lines.join('\n').trim() : normalizeWhitespace(lines.join('\n'));
@@ -568,6 +585,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
   const blockedOrRewrittenClaims: string[] = [];
   const keptLines: string[] = [];
+  const keepItem = params.reviewGamingClaim && createPublisherListFilter();
   let inUnsupportedExternalStateSection = false;
   let liveLimitationAdded = false;
   const noteUnsupportedState = () => {
@@ -585,6 +603,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
   const reviewCoreObservation = createCoreObservationReview(params.coreOriginalRequest);
   for (const rawLine of params.text.split(/\r?\n/)) {
+    if (keepItem && !keepItem(rawLine, true)) continue;
     const line = rawLine.trim();
     const suppliedObservation = reviewCoreObservation(line);
 
@@ -607,6 +626,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
     }
 
     if (!suppliedObservation && isLikelyCurrentExternalStateSectionHeading(line, params.userPrompt)) {
+      keepItem?.(rawLine, false);
       blockedOrRewrittenClaims.push(line);
       // Core can still use the source-matched body. A heading alone does not
       // require a live-access notice when only supplied observations follow.
@@ -642,6 +662,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
         }
       }
       if (split && keptPublisherUnits.length) keptLines.push(renderPublisherLine(rawLine, split, keptPublisherUnits));
+      else keepItem?.(rawLine, false);
       continue;
     }
 
@@ -2061,10 +2082,11 @@ function rewriteUnsupportedClaims(params: {
     const supportsCompletedExecution = impliesCompletedExecution
       && (params.capabilityFlags.canPersistData || params.capabilityFlags.canCallBackend)
       && hasMatchingCompletedExecutionEvidence(segment, params.reasoningHonesty.evidenceTags);
-    // In a fully parsed publisher limitation "the latest update" names a
-    // release. Continue checking the rest of the sentence for storage actions.
-    const impliesPersistenceAction = impliesPersistenceActionClaim(reported === 'limitation'
-      ? segment.replace(/\bthe (?:latest|current) update\b/giu, '') : segment);
+    // Only a reviewed release noun can lose its storage interpretation.
+    // Keep every remaining action, including another "update", under the gate.
+    const impliesPersistenceAction = impliesPersistenceActionClaim(
+      reported === true || reported === 'linked' || reported === 'limitation'
+        ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release') : segment);
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
     const unsupportedState = reported === false || (reported !== true && reported !== 'linked'
@@ -3196,7 +3218,8 @@ export function enforceFinalStageHonesty(
     }
   }
 
-  const keptLines = reviewLines.filter(({ accepted }) => accepted.length)
+  const keepItem = publisherReview && createPublisherListFilter();
+  const keptLines = reviewLines.filter(({ line, accepted }) => keepItem ? keepItem(line, accepted.length > 0) : accepted.length)
     .map(({ line, units, accepted }) => publisherReview ? renderPublisherLine(line, units, accepted)
       : accepted.length === units.length ? line : accepted.join(' '));
   let text = publisherReview ? keptLines.join('\n').trim() : normalizeOutputSpacing(keptLines);

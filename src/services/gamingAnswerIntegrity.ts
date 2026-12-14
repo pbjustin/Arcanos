@@ -3,7 +3,7 @@ import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkd
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
-  gamingAttributableClaimText, hasGamingReleaseWideBalanceAbsence,
+  gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -164,7 +164,11 @@ const PLATFORM = /\b(?:Nintendo Switch(?:\s*\d+)?|Switch(?:\s*\d+)?|PlayStation(
 /** Remove only a complete, matching release attribution. In particular the
  * build is not another spelling of the patch. Keep the entire change, including
  * conditions and amounts, for the existing article claim comparison. */
-function patchReportBody(prose: string, index: GamingFreshnessEvidence): string | undefined {
+function patchReportBody(prose: string, index: GamingFreshnessEvidence, requestedPlatform?: string): string | undefined {
+  for (const [label] of prose.matchAll(PLATFORM)) {
+    if (!gamingPlatformEvidenceMatchesRequest(index.platforms, label)
+      || (requestedPlatform && !gamingPlatformEvidenceMatchesRequest([label], requestedPlatform))) return undefined;
+  }
   const report = prose.replace(/^(?:according to (?:the )?(?:official )?patch notes, |(?:the )?(?:official )?patch notes (?:report|list|say)(?: that)? )/iu, '');
   const game = gamingRegistryLiteralPattern(index.game);
   const frame = new RegExp('^(?:(?:the )?(?:latest|current) (?:documented )?(?:' + game
@@ -192,7 +196,6 @@ function patchReportBody(prose: string, index: GamingFreshnessEvidence): string 
   // inside the affected object or condition is part of that claim.
   const scope = /^on ([^,]+),\s+/iu.exec(body);
   if (scope && scope[1].match(PLATFORM)?.[0] === scope[1]) {
-    if (!gamingPlatformEvidenceMatchesRequest(index.platforms, scope[1])) return undefined;
     body = body.slice(scope[0].length);
   }
   return body || undefined;
@@ -233,7 +236,7 @@ export function createGamingPatchClaimReview(input: GamingRetrievalPolicyInput, 
       && rows.every(row => row.cited.size === 1 && row.cited.has(article.publicUrl));
     if ((!linked && rows.length !== 1) || gamingUnquotedText(statement) !== statement || /[!\\]\[/u.test(statement)) return false;
     const [{ prose, cited }] = rows;
-    const body = patchReportBody(prose, index);
+    const body = patchReportBody(prose, index, input.platform);
     if (body === undefined) return false;
     const changes = gamingPatchClaims(body, { ...requirement, patchScope: 'release' }, true);
     if (linked && (changes.length !== 1 || !changes[0].startsWith('fix:'))) return false;
@@ -267,8 +270,7 @@ function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandida
   const text = header ? doc.text.replace('Targeted Platforms ' + header, '') : doc.text;
   // An unfamiliar adjustment must not be treated as silence just because its
   // subject isn't one of the recognized balance attributes.
-  const release = gamingPatchClaims(text, { requirement: '', terms: [], relation: 'patch', patchScope: 'release' });
-  if (release.some(claim => claim !== 'none' && !claim.startsWith('fix:'))) return false;
+  if (gamingReleaseContradictsBalanceAbsence(text)) return false;
   return hasGamingReleaseWideBalanceAbsence(text)
     || hasFix && /\b(?:notes (?:list|report|document)|listed|documented)\b/iu.test(prose);
 }
@@ -276,7 +278,8 @@ function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandida
 /** Compare every reported change against the exact article referenced by the
  * verified index. Its role is corroboration, never support for a change. */
 function supportedPatchAnswer(rows: ReturnType<typeof citedStatements>, passages: Array<{ text: string; publicUrl: string; sourceId: string }>,
-  requirement: ReturnType<typeof buildGamingRequestRequirements>[number], index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
+  requirement: ReturnType<typeof buildGamingRequestRequirements>[number], index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate,
+  requestedPlatform?: string): boolean {
   const proof = index?.currentnessMetadata;
   const url = proof?.requiredArticleUrl;
   if (!index || !url || proof.status !== 'verified' || !proof.evidenceRefs.some(ref => ref.url === url)) return false;
@@ -303,11 +306,10 @@ function supportedPatchAnswer(rows: ReturnType<typeof citedStatements>, passages
       continue;
     }
     previousWasFix = false;
-    const prose = patchReportBody(statement, index);
+    const prose = patchReportBody(statement, index, requestedPlatform);
     if (prose === undefined) return false;
     if (!prose && (!sources.has(index.url) && !sources.has(url)
       || /\b(?:regulation|build)\b/iu.test(statement) && !sources.has(url))) return false;
-    for (const [platform] of prose.matchAll(PLATFORM)) if (!gamingPlatformEvidenceMatchesRequest(index.platforms, platform)) return false;
     const claims = gamingPatchClaims(prose, allChanges, true);
     if (GAMING_BALANCE_ABSENCE.test(prose) && !hasGamingReleaseWideBalanceAbsence(prose)) return false;
     if (!claims.length) continue;
@@ -347,7 +349,7 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
       return texts.map(text => ({ text, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId }));
     });
     if (requirement.relation === 'patch') {
-      if (!supportedPatchAnswer(rows, passages, requirement, index, article)) return false;
+      if (!supportedPatchAnswer(rows, passages, requirement, index, article, input.platform)) return false;
       continue;
     }
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));

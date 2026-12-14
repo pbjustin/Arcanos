@@ -1034,7 +1034,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
     // A trailing restriction on coordinated objects applies to the shared
     // predicate. Never project the first effect as unconditional.
     const separator = /,\s+(?:and\s+)?|\s+and\s+/iu;
-    const suffix = /\s+(?:only\s+)?(?:when|while|if|unless|after|before|during|until)\s+.+$/iu.exec(predicate);
+    const suffix = /\s+(?:only\s+(?:at|in|on|with|for|by|from)|(?:only\s+)?(?:when|while|if|unless|after|before|during|until))\s+.+$/iu.exec(predicate);
     const shared = suffix && separator.test(predicate.slice(0, suffix.index)) ? suffix[0] : '';
     let previous = '';
     for (const part of predicate.slice(0, predicate.length - shared.length).split(separator)) {
@@ -1114,7 +1114,7 @@ export function gamingPatchClaims(text: string, requirement: GamingRequestRequir
   const claims: string[] = [];
   for (const sentence of unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u)) {
     if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence)
-      || /\b(?:will|would be|upcoming|scheduled|not|never|cannot|no longer|unknown|unclear|might|unconfirmed|expected|planned|rumou?red|missing|no .{1,80} (?:were |are )?confirmed)\b|n['’]t\b/iu.test(sentence)) continue;
+      || /\b(?:will|would be|upcoming|scheduled|not|never|cannot|no longer|unknown|unclear|may|might|possibly|perhaps|unconfirmed|expected|planned|rumou?red|missing|no .{1,80} (?:were |are )?confirmed)\b|n['’]t\b/iu.test(sentence)) continue;
     // Source extraction may flatten the platform header into the first
     // bullet. The final gate checks the complete article with its verified
     // header removed. No scope-specific negative proves a release fact.
@@ -1174,6 +1174,17 @@ export function gamingPatchClaims(text: string, requirement: GamingRequestRequir
     }
   }
   return claims;
+}
+
+/** An unparsed balance statement is uncertainty, never evidence of absence.
+ * Inspect the complete article, including statements outside the selected fix. */
+export function gamingReleaseContradictsBalanceAbsence(text: string): boolean {
+  const release: GamingRequestRequirement = { requirement: '', terms: [], relation: 'patch', patchScope: 'release' };
+  return unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u).some(sentence => {
+    const claims = gamingPatchClaims(sentence, release);
+    if (claims.some(claim => claim !== 'none' && !claim.startsWith('fix:'))) return true;
+    return !claims.length && (PATCH_STAT.test(sentence) || /\b(?:balance|changed|modified)\b/iu.test(sentence));
+  });
 }
 
 export function gamingRequirementSupported(text: string, requirement: GamingRequestRequirement, intactText = text): boolean {
@@ -1304,7 +1315,9 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
     const patch = gamingPatchChangeRequest(clause);
     if (patch) {
       const { balance, topic } = patch;
-      const focus = buildGamingClaimCoverageTerms({ game: input.game, prompt: topic })
+      const scopedTopic = input.platform?.trim() ? topic.replace(new RegExp(
+        '\\b(?:on|for)\\s+(?:the\\s+)?' + gamingRegistryLiteralPattern(input.platform.trim()) + '(?=\\s|[?.!,]|$)', 'giu'), ' ') : topic;
+      const focus = buildGamingClaimCoverageTerms({ game: input.game, prompt: scopedTopic })
         .filter(term => !/^(?:pc|steam)$/u.test(term));
       if (!focus.length) return { requirement: balance ? 'combat balance changes' : 'release changes',
         terms: balance ? ['balance'] : buildGamingClaimCoverageTerms({ game: input.game, prompt: clause }),

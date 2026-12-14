@@ -2874,6 +2874,39 @@ describe('request-bound publisher evidence', () => {
     expect(final.text).not.toContain(fabricated);
   });
 
+  it.each([
+    ['The latest update is app 3.2, regulation 3.3 [1, 2].', true],
+    ['The current documented update fixed status reporting. It was listed as a bug fix [2].', 'linked']
+  ] as const)('keeps a reviewed release noun in %s without authorizing a storage action', (report, decision) => {
+    const reviewGamingClaim = () => decision;
+    const enforce = (text: string) => enforceFinalStageHonestyAndMinimalism({ text, userPrompt: prompt,
+      capabilityFlags: flags, outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty,
+      preservePresentation: true, gamingClaimBlocks: [], reviewGamingClaim });
+    expect(enforce(report)).toMatchObject({ text: report, blockedOrRewrittenClaims: [] });
+    for (const assertion of ['I update your settings.', 'I stored your settings.', 'I updated your profile.']) {
+      const mixed = enforce(report + ' ' + assertion);
+      expect(mixed.text).toContain(report);
+      expect(mixed.text).not.toContain(assertion);
+    }
+  });
+
+  it.each(['  ', '   ', '\t'])('withholds descendants of a rejected list item with indent %j', indent => {
+    const child = 'A supported detail [2].';
+    const sibling = '2. ' + fact;
+    const raw = '1. ' + action + '\n' + indent + '1. ' + child + '\n\n' + indent + '2. ' + child + '\n' + sibling;
+    const reviewGamingClaim = (unit: string) => unit.endsWith(fact) || unit.endsWith(child);
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(sibling);
+    for (const text of [raw, 'Current server status:\n' + raw]) {
+      const final = enforceFinalStageHonestyAndMinimalism({ text, userPrompt: prompt, capabilityFlags: flags,
+        outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+        gamingClaimBlocks: [], reviewGamingClaim });
+      expect(final.preLimitationCandidate).toBe(sibling);
+      expect(final.text).not.toContain(child);
+    }
+  });
+
   it.each(['   ', '\t'])('keeps nested ordinals through each publisher review with indent %j', indent => {
     const nested = '1. ' + fact + '\n' + indent + '1. ' + fact + '\n' + indent + '2. ' + fact;
     const raw = nested + ' ' + action + '\n2. ' + fact;
