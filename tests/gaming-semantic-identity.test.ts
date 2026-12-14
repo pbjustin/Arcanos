@@ -26,6 +26,23 @@ function assess(text: string, title = mission, requested = game) {
 }
 
 describe('independent topic ownership and sentence-local cross-game references', () => {
+  it.each(['in Elden Ring', 'in the game Elden Ring', 'of the game Elden Ring'])(
+    'recognizes an explicit game introducer in a topic definition %s', owner => {
+      const body = `In the game Elden Ring, equip the Uchigatana. Unsheathe is a skill ${owner}.`;
+      expect(assess(body, 'Elden Ring Unsheathe guide', 'Elden Ring'))
+        .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+    });
+
+  it.each([
+    ['of the game Diablo IV', 'GAME_MISMATCH'],
+    ['of the game Copperwind Loom', 'GAME_IDENTITY_UNVERIFIED'],
+    ['in the game Amber Pilgrim. Echo is a skill of the game Copperwind Loom', 'GAME_MISMATCH']
+  ])('retains the ownership check for a skill %s', (owner, code) => {
+    const body = `In the game Amber Pilgrim, visit the gate. Echo is a skill ${owner}.`;
+    expect(assess(body, 'Amber Pilgrim Echo guide', 'Amber Pilgrim'))
+      .toMatchObject({ gameIdentityVerified: false, reasonCodes: [code] });
+  });
+
   it.each([
     [game, mission, 'the first mission in'],
     ['Amber Pilgrim', 'Lantern Keep', 'the opening quest of'],

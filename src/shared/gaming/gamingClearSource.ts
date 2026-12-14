@@ -427,7 +427,11 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     // HTML can flatten a section heading directly into its own definition.
     // An exact repeated heading still requires the author's typed game relation.
     const topic = acquiredHeadingNames.find(heading => subject === `${heading}-${heading}`) ?? subject;
-    const owner = definition[2].trim();
+    // The relation already consumed "in" or "of". Treat "the game" as
+    // framing only here, preserving a literal title and all owner qualifiers.
+    const label = definition[2].trim();
+    const owner = sourceGameMatches(label) || resolveGamingRegistryGame(label)
+      ? label : label.replace(/^the game\s+/iu, '');
     // A coordinated predicate can describe the same topic after its owner.
     // Never shorten an unknown title or strip an edition or second owner.
     const predicate = /\s+and\s+(?:introduces|features|begins|starts|ends|opens|takes place)\s+/iu.exec(owner);
