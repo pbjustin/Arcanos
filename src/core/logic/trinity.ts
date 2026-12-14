@@ -2308,6 +2308,8 @@ export async function runThroughBrain(
             preserveCoreResponse: coreOriginalRequest !== undefined
           });
     observeCoreFixtureStage?.('translated', translatedFinalText);
+    const reviewGamingClaim = gamingPresentationPolicy && gamingGuideIntakePolicy
+      && typeof options.reviewGamingClaim === 'function' ? options.reviewGamingClaim : undefined;
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
@@ -2321,7 +2323,8 @@ export async function runThroughBrain(
       trustedPolicyPrompt,
       Boolean(gamingPresentationPolicy),
       coreOriginalRequest,
-      observeCoreFixtureHonesty
+      observeCoreFixtureHonesty,
+      reviewGamingClaim
     );
     observeCoreFixtureStage?.('honesty-filtered', honestyFilteredFinal.text);
     if (preserveOriginalRequestContext && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
@@ -2335,7 +2338,7 @@ export async function runThroughBrain(
       reasoningHonesty: finalOutputHonesty,
       preservePresentation: preserveFinalPresentation,
       coreOriginalRequest,
-      ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories } : {})
+      ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories, reviewGamingClaim } : {})
     };
     let enforcedFinalOutput = validateStructuredOutput
       ? { text: honestyFilteredFinal.text, removedMetaSections: [], blockedOrRewrittenClaims: [], preLimitationCandidate: undefined }

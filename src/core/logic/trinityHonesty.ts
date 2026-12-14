@@ -466,6 +466,17 @@ function splitIntoSegments(text: string): string[] {
 type HonestySubjectContext = { line: string; sentence: string };
 type HonestyReviewUnit = { text: string; context?: HonestySubjectContext };
 
+/** A list item can report several independently cited facts. Keep trailing
+ * citations with their sentence and preserve the original line when intact. */
+function publisherReviewUnits(line: string): HonestyReviewUnit[] {
+  const boundaries = line.replace(/[.!?](?:[ \t]*\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\])+(?=\s|$)/giu,
+    match => ' '.repeat(match.length - 1) + '!')
+    .replace(/\](?=\s+(?:and|but|then)\s+)/giu, '!')
+    .replace(/;(?=\s)/gu, '!')
+    .replace(/\bver\.(?=\s+\d)/giu, 'ver ');
+  return line.trim() ? splitLineIntoSegments(line, boundaries).map(text => ({ text })) : [{ text: '' }];
+}
+
 /** Transform honesty segments within their existing lines; never invent list layout. */
 function transformHonestySegments(
   text: string,
@@ -513,6 +524,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   gamingClaimNotices?: Set<string>;
   coreOriginalRequest?: string;
   reviewCheckResult?: CoreCheckResultReview;
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
 }): { text: string; blockedOrRewrittenClaims: string[]; liveLimitationAdded: boolean } {
   if (!requestTargetsCurrentExternalState(params.userPrompt)) {
     return {
@@ -577,9 +589,10 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
         continue;
       }
       const reviewCheckResult = params.reviewCheckResult;
-      const split = reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
+      const split = params.reviewGamingClaim ? publisherReviewUnits(line)
+        : reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
       for (const { text: segment } of split ?? [{ text: line }]) {
-        if (reviewCheckResult?.(segment) === true
+        if (params.reviewGamingClaim?.(segment) === true || reviewCheckResult?.(segment) === true
           || isCoreVerificationLimitReviewUnit(segment, params.coreOriginalRequest)) {
           keptLines.push(split ? segment : rawLine);
         } else {
@@ -1921,6 +1934,7 @@ function rewriteUnsupportedClaims(params: {
   reasoningHonesty: TrinityReasoningHonesty;
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'];
   gamingClaimNotices?: Set<string>;
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
   coreOriginalRequest?: string;
 }): { text: string; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
   const coreClaimNotices = params.coreOriginalRequest === undefined ? undefined : new Set<string>();
@@ -1949,6 +1963,7 @@ function rewriteUnsupportedClaims(params: {
         userPrompt: params.userPrompt,
         reasoningHonesty: params.reasoningHonesty,
         gamingClaimNotices: claimNotices,
+        reviewGamingClaim: params.reviewGamingClaim,
         coreOriginalRequest: params.coreOriginalRequest,
         reviewCheckResult
       })
@@ -1974,6 +1989,7 @@ function rewriteUnsupportedClaims(params: {
     const reportNote = reviewContext !== undefined && isCoreCheckReportNote(segment);
     const subjectContext = checkResult === undefined ? reviewContext : undefined;
     const requestedLiteral = isRequestedLiteralToken(segment, params.userPrompt);
+    const reported = params.reviewGamingClaim?.(segment);
     const suppliedObservation = reviewCoreObservation(segment);
     const externalStateSectionHeading = !suppliedObservation && isLikelyCurrentExternalStateSectionHeading(segment, params.userPrompt);
     if (isSectionHeading(segment) && !externalStateSectionHeading) {
@@ -1993,7 +2009,8 @@ function rewriteUnsupportedClaims(params: {
     const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
       || coreDenial
       || isExplicitVerificationDenial(segment);
-    const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
+    const allowsProvidedDataVerification = reported === undefined
+      && allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
     const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(segment) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? segment))
       || impliesSystemOwnedSaveClaim(segment)
       || (params.coreOriginalRequest !== undefined && CORE_EXECUTED_BACKEND_OPERATION.test(segment));
@@ -2004,14 +2021,10 @@ function rewriteUnsupportedClaims(params: {
     const impliesPersistenceAction = impliesPersistenceActionClaim(segment);
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
-    if (
-      !qualifiedCurrentStateLimitation &&
-      (((impliesLiveVerification && !allowsProvidedDataVerification) ||
-        impliesCurrentExternalState ||
-        externalStateSectionHeading ||
-        impliesIndirectCurrentExternalState) &&
-        !supportsLiveVerification)
-    ) {
+    const unsupportedState = reported === false || (reported !== true
+      && (impliesCurrentExternalState || externalStateSectionHeading || impliesIndirectCurrentExternalState));
+    if (!qualifiedCurrentStateLimitation && !supportsLiveVerification
+      && ((impliesLiveVerification && !allowsProvidedDataVerification) || unsupportedState)) {
       blockedOrRewrittenClaims.push(segment);
       inUnsupportedExternalStateSection = externalStateSectionHeading || inUnsupportedExternalStateSection || isListItem(segment);
       if (!liveLimitationAdded) {
@@ -2047,7 +2060,8 @@ function rewriteUnsupportedClaims(params: {
     }
 
     return segment;
-  }, reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined);
+  }, params.reviewGamingClaim ? publisherReviewUnits
+    : reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined);
 
   const candidate = blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
     ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
@@ -2920,7 +2934,8 @@ export function enforceFinalStageHonesty(
   literalRequestPrompt = '',
   gamingPresentation = false,
   coreOriginalRequest?: string,
-  observeCoreFixtureHonesty?: TrinityRunOptions['observeCoreFixtureHonesty']
+  observeCoreFixtureHonesty?: TrinityRunOptions['observeCoreFixtureHonesty'],
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim']
 ): FinalClaimBlockResult {
   const promptGeneration = requestIntent === 'PROMPT_GENERATION';
   const supportsLiveVerification =
@@ -2954,10 +2969,12 @@ export function enforceFinalStageHonesty(
 
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
   const reviewCheckResult = createCoreCheckResultReview(coreOriginalRequest);
-  const lines = splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
+  const publisherReview = gamingPresentation ? reviewGamingClaim : undefined;
+  const lines = publisherReview ? rawText.split(/\r?\n/u) : splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
   const reviewLines = lines.map(line => ({
     line,
-    units: (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }],
+    units: publisherReview ? publisherReviewUnits(line)
+      : (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }],
     accepted: [] as string[]
   }));
   for (const { units, accepted } of reviewLines) {
@@ -2981,7 +2998,8 @@ export function enforceFinalStageHonesty(
       const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
       if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
       const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
-      const impliesCurrentExternalState = !isRequestedLiteralToken(line, literalRequestPrompt)
+      const reported = publisherReview?.(line);
+      const impliesCurrentExternalState = reported !== undefined ? !reported : !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
           impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
@@ -2990,7 +3008,8 @@ export function enforceFinalStageHonesty(
       const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
         || coreDenial
         || isExplicitVerificationDenial(line);
-      const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
+      const allowsProvidedDataVerification = reported === undefined
+        && allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
       const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(line) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? line))
         || impliesSystemOwnedSaveClaim(line)
         || impliesFirstPersonSaveClaim(line)
@@ -3277,6 +3296,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   preservePresentation?: boolean;
   /** Categories from the first claim pass, present only for resolved Gaming policy. */
   gamingClaimBlocks?: FinalClaimBlockResult['blockedCategories'];
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
   coreOriginalRequest?: string;
 }): { text: string; removedMetaSections: string[]; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
   const withoutMetaSections = removeUnrequestedMetaSections(params.text, params.outputControls, params.coreOriginalRequest);
@@ -3291,7 +3311,8 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       coreOriginalRequest: params.coreOriginalRequest,
     };
     const gamingClaimNotices = gamingPresentation ? new Set<string>() : undefined;
-    const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices });
+    const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices,
+      reviewGamingClaim: gamingPresentation ? params.reviewGamingClaim : undefined });
     const safeText = rewrittenClaims.blockedOrRewrittenClaims.length > 0
       ? rewrittenClaims.text : withoutMetaSections.text;
     const hasReasoningLimitation = params.reasoningHonesty.responseMode !== 'answer'
@@ -3300,6 +3321,8 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       ? dedupePreservingOrder(params.reasoningHonesty.userVisibleCaveats)
       .map(caveat => /[.!?]$/u.test(caveat) ? caveat : caveat + '.')
       .filter(caveat => {
+        // A model-authored limitation cannot reintroduce rejected claims.
+        if (params.reviewGamingClaim?.(caveat) === false) return false;
         const firstPass = enforceFinalStageHonesty(caveat, claimReview.reasoningHonesty, params.capabilityFlags,
           'EXECUTE_TASK', true, undefined, '', true);
         return !firstPass.blocked && rewriteUnsupportedClaims({ ...claimReview, text: caveat }).blockedOrRewrittenClaims.length === 0;

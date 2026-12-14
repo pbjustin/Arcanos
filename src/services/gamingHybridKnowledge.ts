@@ -39,7 +39,7 @@ import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } fr
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
-import { checkGamingConversationalAnswerIntegrity, gamingAnswerCoversRequest, gamingQuestionRequestsCitations, gamingUnquotedText } from './gamingAnswerIntegrity.js';
+import { checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, gamingAnswerCoversRequest, gamingQuestionRequestsCitations, gamingUnquotedText } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
@@ -889,7 +889,16 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       return discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false,
         missingCoverage: ['required_supplied_guide'], gapAssessmentStatus: 'assessed', reason: 'REQUIRED_SUPPLIED_GUIDE_NOT_SELECTED' });
     usable.clearEvidenceAssessment = clearEvidenceAssessment;
+    const article = requiredArticle ? acceptedCandidates.find(item => item.publicUrl === requiredArticle
+      && selected.has(item.candidateId) && usable.evidence?.some(chunk => chunk.sourceId === item.candidateId
+        && chunk.revisionId === item.contentHash && chunk.publicUrl === requiredArticle)) : undefined;
+    const index = releaseIndex && acceptedCandidates.find(item => item.candidateId === releaseIndex.id);
+    const reviewGamingClaim = releaseIndex && index && article && finalCoverage && freshness.status === 'current'
+      && workflow.evidenceExpiresAt !== undefined
+      ? createGamingPatchClaimReview(workflow.pipeline, usable, finalCoverage, releaseIndex, article,
+        Math.min(workflow.evidenceExpiresAt, article.expiresAt, index.expiresAt), deps.now) : undefined;
     const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown },
+      ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
       ...(v2 && input.semanticAssistance?.interpretation ? { interpretation: redactString(input.semanticAssistance.interpretation) } : {}),
       current: freshness.usable, qualification, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(v2 ? { requireRequestCoverage: true, suppliedGuides: projectGamingHybridSuppliedGuides({ requiredUrls: workflow.pipeline.guideUrls ?? [],
@@ -923,9 +932,6 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
-      const article = requiredArticle ? acceptedCandidates.find(item => item.publicUrl === requiredArticle
-        && selected.has(item.candidateId) && usable.evidence?.some(chunk => chunk.sourceId === item.candidateId
-          && chunk.revisionId === item.contentHash && chunk.publicUrl === requiredArticle)) : undefined;
       if (!finalCoverage || !gamingAnswerCoversRequest(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article))
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       if (gamingHybridCitationTargets(response).some(url => !usable.sources.some(source => source.url === url))

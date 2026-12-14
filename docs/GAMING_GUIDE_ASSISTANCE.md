@@ -62,6 +62,16 @@ the complete acquired release, including a check for contradictory changes
 outside the selected excerpts. These bounded English checks may withhold an
 unrecognized paraphrase. They cannot certify every factual detail.
 
+For v2 current patch reports, the backend passes a statement reviewer to
+Trinity only after the official index and its exact article have passed
+freshness, content binding, selection and CLEAR. The index establishes
+applicability. Cite the article for build details and individual changes.
+Both honesty passes check each statement against the retained request and
+evidence. Neither a citation nor a frontend interpretation can grant authority.
+The workflow rechecks the approved answer, authority, expiry and coverage at
+delivery. [Trinity evidence and private replay](TRINITY_PIPELINE.md#publisher-evidence-in-gaming)
+describes the enforcement and test boundaries.
+
 The backend checks source identity, applicability, CLEAR, coverage and citation
 integrity. When required evidence is unavailable, the workflow requests
 permitted discovery or reports what could be verified. It never switches to a

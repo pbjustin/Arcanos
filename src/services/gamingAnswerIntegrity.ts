@@ -9,6 +9,7 @@ import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClear
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
 import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
+import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
 
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
@@ -145,6 +146,7 @@ function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext
     text = text.slice(0, link.start) + label + ' [' + number + ']' + text.slice(link.end);
   }
   text = text.replace(NUMERIC_CITATION, (_, first, second) => '[' + (first ?? second ?? '') + ']')
+    .replace(/\bver\.(?=\s+\d)/giu, 'ver')
     .replace(/([.!?])((?:[ \t]*\[\d+(?:\s*,\s*\d+)*\])+)/gu, ' $2$1')
     .replace(/^[ \t]*(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gmu, '');
   const citations = (value: string) => new Set([...value.matchAll(NUMERIC_CITATION)].flatMap(match =>
@@ -158,6 +160,69 @@ function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext
 }
 
 const PLATFORM = /\b(?:Nintendo Switch(?:\s*\d+)?|Switch(?:\s*\d+)?|PlayStation(?:\s*\d+)?|PS\d+|Xbox(?: One| 360| Series [XS](?:\|S)?)?|Steam|PC|MacOS|Linux|Windows|Android|iOS|all platforms|every platform|all consoles)\b/giu;
+
+/** Remove only a complete, matching release attribution. In particular the
+ * build is not another spelling of the patch. Keep the entire change, including
+ * conditions and amounts, for the existing article claim comparison. */
+function patchReportBody(prose: string, index: GamingFreshnessEvidence): string | undefined {
+  const report = prose.replace(/^(?:according to (?:the )?(?:official )?patch notes, |(?:the )?(?:official )?patch notes (?:report|list|say)(?: that)? )/iu, '');
+  const game = gamingRegistryLiteralPattern(index.game);
+  const frame = new RegExp('^(?:(?:the )?(?:latest|current) (?:' + game
+    + ' )?(?:patch|release|update)\\b(?: is\\b)?[: ,]*|(?:patch|update) (?=\\d))', 'iu').exec(report);
+  let body = report.slice(frame?.[0].length ?? 0);
+  const versions = /^(?:(app(?: ver(?:sion)?)?|version) )?(\d+(?:\.\d+){1,2})(?:\s*(?:,|\/|and)?\s*(regulation(?: ver(?:sion)?)?|build) (\d+(?:\.\d+){1,2}))?(?=[:,\s]|\.$|$)/iu.exec(body);
+  if (versions && (frame || versions[1])) {
+    if (versions[2] !== index.currentPatch || versions[4] && versions[4] !== index.currentBuild
+      || /\b(?:app|regulation)\b/iu.test(versions[0]) && index.currentnessMetadata?.versionSemantics !== 'app-regulation') return undefined;
+    body = body.slice(versions[0].length).replace(/^[:,]?\s*/u, '');
+    if (/^\.?$/u.test(body)) return '';
+  } else if (frame && /^\d/u.test(body)) return undefined;
+  const build = /^(regulation(?: ver(?:sion)?)?|build) (\d+(?:\.\d+){1,2})\.?$/iu.exec(body);
+  if (build) return build[2] === index.currentBuild && (build[1].toLowerCase() === 'build'
+    || index.currentnessMetadata?.versionSemantics === 'app-regulation') ? '' : undefined;
+  // The source matcher can ignore version labels and flattened HTML headings.
+  // They must never erase an unverified assertion in the answer.
+  if (/\b(?:targeted platforms|main update additions|bug fixes|(?:patch|update|version|build|app|regulation)\s+(?:(?:is|ver|version)\s+)?\d)/iu.test(body)) return undefined;
+  return body || undefined;
+}
+
+/** An in-process reviewer bound to the same selected article and request as
+ * delivery. Only one fully accounted-for statement may supply an exception. */
+export function createGamingPatchClaimReview(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  coverage: GamingRequestCoverageAssessment, index: GamingFreshnessEvidence, article: GamingHybridAcceptedCandidate,
+  expiresAt: number, now: () => number) {
+  const requirement = buildGamingRequestRequirements(input).find(item => item.relation === 'patch');
+  const proof = index.currentnessMetadata;
+  if (!requirement || !coverage.coverageSatisfied || proof?.status !== 'verified'
+    || proof.requiredArticleUrl !== article.publicUrl || !index.currentPatch
+    || !knowledge.evidence?.some(chunk => chunk.sourceId === index.id && chunk.publicUrl === index.url)
+    || !article.freshness.currentnessMetadata?.evidenceRefs.some(ref => ref.url === article.publicUrl
+      && proof.evidenceRefs.some(bound => bound.url === ref.url && bound.contentHash === ref.contentHash))) return undefined;
+  return (statement: string): boolean | undefined => {
+    if (!(now() < expiresAt) || statement.length > MAX_GAMING_ANSWER_CHARS) return false;
+    const rows = citedStatements(statement, knowledge);
+    if (rows.length !== 1 || gamingUnquotedText(statement) !== statement || /[!\\]\[/u.test(statement)) return false;
+    const [{ prose, cited }] = rows;
+    const body = patchReportBody(prose, index);
+    if (body === undefined) return false;
+    const changes = gamingPatchClaims(body, { ...requirement, patchScope: 'release' });
+    if (body && !changes.length) {
+      // Never let an unrecognized assertion borrow the proof of a sibling.
+      // Structural labels and explicit scope limitations confer no authority.
+      if (/^(?:#{1,6} )?(?:combat balance|patch notes|changes|limitations|sources):?$/iu.test(prose)
+        || /^(?:I (?:cannot|can['’]t) (?:verify|confirm)|(?:the )?(?:notes|article) (?:do|does) not (?:establish|specify)) [^,;.!?]+\.?$/iu.test(prose)
+          && !/\b(?:and|but|though|however|verified|confirmed|tested|checked)\b/iu.test(prose)) return undefined;
+      return false;
+    }
+    if (!cited.size || [...cited].some(url => url !== index.url && url !== article.publicUrl)
+      || checkGamingAnswerIntegrity({ answer: statement, prompt: input.prompt, knowledge, advisory: false })) return false;
+    if (!body) return !/\b(?:regulation|build)\b/iu.test(prose) || cited.has(article.publicUrl);
+    // A negative finding may also depend on a sibling fix. Only the complete
+    // answer gate can decide that case, never grant a current-state exception.
+    if (changes.includes('none')) return undefined;
+    return gamingAnswerCoversRequest(statement, input, knowledge, coverage, index, article);
+  };
+}
 
 /** A cited fix cannot certify a release-wide negative from a selected excerpt.
  * Only the live, content-bound companion can supply this additional check. */
@@ -194,14 +259,18 @@ function supportedPatchAnswer(rows: ReturnType<typeof citedStatements>, passages
   let covered = false;
   let hasFix = false;
   const negatives: string[] = [];
-  for (const { prose, cited: sources } of rows) {
+  for (const { prose: statement, cited: sources } of rows) {
+    const prose = patchReportBody(statement, index);
+    if (prose === undefined) return false;
+    if (!prose && (!sources.has(index.url) && !sources.has(url)
+      || /\b(?:regulation|build)\b/iu.test(statement) && !sources.has(url))) return false;
     for (const [platform] of prose.matchAll(PLATFORM)) if (!gamingPlatformEvidenceMatchesRequest(index.platforms, platform)) return false;
     const claims = gamingPatchClaims(prose.replace(PLATFORM, ''), allChanges);
     if (GAMING_BALANCE_ABSENCE.test(prose) && !hasGamingReleaseWideBalanceAbsence(prose)) return false;
     if (!claims.length) continue;
     if (!sources.has(url)) return false;
     for (const claim of claims) {
-      if (claim === 'none') negatives.push(prose);
+      if (claim === 'none') negatives.push(statement);
       else if (!supported.has(claim)) return false;
       if (claim.startsWith('fix:')) hasFix = true;
     }

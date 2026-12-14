@@ -639,6 +639,8 @@ export interface GamingPreparedEvidence {
   clearEvidenceAssessment?: GamingClearAssessment;
   /** Backend-only v2 policy retained through admission and delivery. */
   requireRequestCoverage?: boolean;
+  /** Bound to this workflow's selected evidence, never serialized into a prompt. */
+  reviewGamingClaim?: (statement: string) => boolean | undefined;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
@@ -1357,6 +1359,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
                 }
               } } : {}),
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
+              ...(prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
+                && evidenceAssessment?.decision === 'accept' ? { reviewGamingClaim: prepared.reviewGamingClaim } : {}),
               ...(prepared ? { disableOptionalSideEffects: true, redactAuditContent: true, gamingGuideIntakePolicy: 'compact-v1' as const } : {}),
               ...(runtime || conversation ? { disableOptionalSideEffects: true, redactAuditContent: true, disableMemoryAccess: true } : {}),
               ...(conversation ? { directAnswerSystemPolicyPrompt: conversation.clarified

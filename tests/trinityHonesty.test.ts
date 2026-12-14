@@ -2730,3 +2730,47 @@ describe('Tutor direct-answer admission security boundaries', () => {
     expect(capabilityFlags).toEqual(deriveTrinityCapabilityFlags());
   });
 });
+
+describe('request-bound publisher evidence', () => {
+  const prompt = 'What changed in the latest release?';
+  const fact = 'The latest release fixed status reporting [2].';
+  const action = 'I verified the latest release live [2].';
+  const flags = deriveTrinityCapabilityFlags({ verifyProvidedData: true });
+  const honesty = createDefaultTrinityReasoningHonesty();
+  honesty.evidenceTags.push({ claimText: action, sourceType: 'tool', verificationStatus: 'verified', confidence: 'high' });
+  const candidate = '- ' + fact + ' ' + action;
+
+  it('does not infer currentness from provided-data permission, claimed tags or citation text', () => {
+    const review = enforceFinalStageHonesty(candidate, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true);
+    expect(review.ruleIds).toContain('CURRENT_EXTERNAL_MODEL_CLAIM');
+    expect(review.text).toBe('');
+    expect(flags).toMatchObject({ canConfirmExternalState: false, canVerifyLiveData: false });
+  });
+
+  it('checks each pass independently and never authorizes verification or actions through publisher support', () => {
+    // Even an overly permissive state reviewer must not authorize a self-claim.
+    const reviewGamingClaim = () => true;
+    const first = enforceFinalStageHonesty(candidate, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe('- ' + fact);
+    expect(first.ruleIds).toContain('LIVE_VERIFICATION_MODEL_CLAIM');
+    const final = enforceFinalStageHonestyAndMinimalism({ text: candidate, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.text).toContain(fact);
+    expect(final.text).not.toContain(action);
+    expect(final.blockedOrRewrittenClaims).toEqual([action]);
+    expect(enforceFinalStageHonesty(candidate, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt,
+      false, undefined, undefined, reviewGamingClaim).text).not.toContain(fact);
+  });
+
+  it('does not restore rejected assertions from model-authored caveats', () => {
+    const fabricated = 'I checked the patch notes myself.';
+    const final = enforceFinalStageHonestyAndMinimalism({ text: fact, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), preservePresentation: true, gamingClaimBlocks: [],
+      reasoningHonesty: { ...honesty, responseMode: 'partial_refusal', userVisibleCaveats: [fabricated] },
+      reviewGamingClaim: text => text === fact });
+    expect(final.text).toContain(fact);
+    expect(final.text).not.toContain(fabricated);
+  });
+});

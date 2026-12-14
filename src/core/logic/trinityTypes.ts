@@ -291,6 +291,8 @@ export interface TrinityRunOptions {
   gamingPresentationPolicy?: typeof import('@shared/gaming/gamingPromptCore.js').GAMING_CLEAR_PRESENTATION_POLICY_VERSION;
   /** Server-owned Gaming guide task-card policy; the writing facade verifies the module and route. */
   gamingGuideIntakePolicy?: 'compact-v1';
+  /** Backend-only review of one cited publisher statement. Undefined leaves ordinary honesty rules in force. */
+  reviewGamingClaim?: (statement: string) => boolean | undefined;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

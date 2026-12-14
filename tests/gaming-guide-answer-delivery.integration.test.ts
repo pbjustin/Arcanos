@@ -62,6 +62,8 @@ interface Scenario {
   id: string;
   game: string;
   question: string;
+  finalAnswer?: string;
+  claimedVerification?: string;
   progressPoint?: string;
   spoilerTolerance?: 'light';
   pages: Array<{ url: string; title: string; body: string; includeTitleHeading?: boolean; afterArticle?: string }>;
@@ -265,8 +267,9 @@ beforeEach(() => {
     acquired.push(publicUrl);
     const page = scenario.pages.find(value => value.url === publicUrl);
     if (!page) return { status: 404, headers: {}, data: 'No authored fixture exists for this URL.' };
-    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><title>${page.title}</title><body><article>`
-      + `${page.includeTitleHeading === false ? '' : `<h1>${page.title}</h1>`}${page.body}${sourceSuffix}</article>${page.afterArticle ?? ''}`
+    const container = scenario.id === 'patch' ? 'main' : 'article';
+    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><title>${page.title}</title><body><${container}>`
+      + `${page.includeTitleHeading === false ? '' : `<h1>${page.title}</h1>`}${page.body}${sourceSuffix}</${container}>${page.afterArticle ?? ''}`
       + '<nav>Related guides for other games</nav></body></html>' };
   });
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
@@ -290,7 +293,9 @@ beforeEach(() => {
       stages.push('reasoning');
       output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer only acquired gameplay claims'],
-        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [],
+        blocked_subtasks: [], user_visible_caveats: [], claim_tags: scenario.claimedVerification ? [{
+          claim_text: scenario.claimedVerification, source_type: 'tool', verification_status: 'verified', confidence: 'high'
+        }] : [],
         ...(partialRefusalWithSourceGap ? {
           response_mode: 'partial_refusal',
           blocked_subtasks: ['Establish how to repair a damaged spindle.'],
@@ -317,7 +322,7 @@ beforeEach(() => {
         case 'warning_only': output = partialExtractionWarning; break;
         case 'echoed_warning': output = `${partialExtractionWarning}\n\n${capabilityRefusal}`; break;
         default:
-          output = replayColonisationAnswer ?? draft(payload, true);
+          output = scenario.finalAnswer ?? replayColonisationAnswer ?? draft(payload, true);
           if (finalCapabilityRefusal === 'with_guidance') output = `${finalRefusalText}\n\n${output}`;
       }
       if (citeFallback) output += useNumberedLink ? ` [1](${scenario.pages[0].url})` : ' [1]';
@@ -348,10 +353,10 @@ afterEach(() => {
 });
 
 /** Wire the authenticated MCP workflow with controlled external-service seams. */
-function harness(backend: boolean) {
+function harness(backend: boolean, now = Date.now) {
   if (backend) process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED = 'true';
   else delete process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED;
-  const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
+  const workflow = createGamingHybridWorkflow({ now, retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
     ingest: write as never, evaluateCandidates: async (input, context, dependencies) => {
       const value = await evaluateGamingHybridCandidates(input, context, { ...dependencies, resolveDocument: async (url, maxTextChars, options) => {
         const started = performance.now();
@@ -399,6 +404,92 @@ function harness(backend: boolean) {
   }
   return { query, complete, invoke, payload };
 }
+
+describe('publisher patch provenance through both Trinity reviews', () => {
+  // Reconstructed HTML and authored answers. The URLs, identifiers and conditional
+  // fix come from the December 13 receipt and rehearsal, not retained model prose.
+  const index = 'https://en.bandainamcoent.eu/elden-ring/elden-ring/news';
+  const article = 'https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-1172';
+  const fix = 'Fixed a bug where shooting Piquebone Arrows and Fletched Piquebone Arrows in a specific way would inflict status buildup.';
+  const release = 'The latest patch is app 1.17.2, regulation 1.17.3 [1, 2].';
+  const cited = fix + ' [2]';
+  const bullet = 'Patch 1.17.2 [1].\n\n- ' + release + ' ' + cited;
+
+  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string } = {}) {
+    scenario = {
+      id: 'patch', game: 'Elden Ring', question: 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.',
+      pages: [
+        { url: index, title: 'Latest News on ELDEN RING', body: `<div class="search__section"><h2>Game Release (1)</h2>
+          <ul class="cards-list"><li><a href="/other"><h3>ELDEN RING Shadow Of The Erdtree - Global Release Timings</h3>
+          <time>14/06/2024</time></a></li></ul></div><div class="search__section"><h2 id="patch-notes">Patch Notes (1)</h2>
+          <ul class="cards-list"><li><a href="${article}"><h3>Elden Ring – Patch Notes Version 1.17.2</h3>
+          <time>08/09/2026</time></a></li></ul></div>` },
+        { url: article, title: 'Elden Ring – Patch Notes Version 1.17.2', body: `<p>Patch 1.17.2 has been released for ELDEN RING.</p>
+          <p>Targeted Platforms</p><p>PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam</p>
+          <p>${fix}</p><p>App Ver. 1.17.2</p><p>Regulation Ver. 1.17.3</p><p>This update is required for online play.</p>` }
+      ],
+      claims: [{ url: article, draft: fix, answerProbe: /Piquebone/u, support: [/Piquebone/u, /1\.17\.2/u] }],
+      finalAnswer, claimedVerification: options.assertion
+    };
+    const run = harness(false, () => Date.now() + (options.expire && finalOutputs.length ? 86_400_000 : 0));
+    const initial = await run.query({ mode: 'guide', semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'current_patch',
+      ...(options.assertion ? { interpretation: options.assertion } : {}) } });
+    expect(initial.result.nextAction).toBe('verify_currentness');
+    const submitted = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
+      workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'heldout-patch-submit', candidates: [{ url: index }] });
+    if (!('result' in submitted)) throw new Error('Expected a signed tool response');
+    expect(acquired).toEqual([index, article]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    if (!options.expire) expect(submitted.result).toMatchObject({ freshnessStatus: 'current', effectivePatch: '1.17.2', effectiveBuild: '1.17.3' });
+    return submitted.result;
+  }
+
+  const latest = 'The latest patch ' + cited.replace(/^Fixed/u, 'fixed');
+  it.each([cited, bullet, latest, 'According to the official patch notes, ' + latest.replace(/^The/u, 'the'),
+    'The official patch notes list no formal combat balance adjustments [2]. ' + cited,
+    'On Steam, ' + cited.replace(/^Fixed/u, 'fixed'),
+    'The latest Elden Ring patch is App Ver. 1.17.2, Regulation Ver. 1.17.3 [1, 2].\n\n' + cited])
+  ('delivers the approved cited fix intact in %s', async candidate => {
+    const result = await report(candidate);
+    expect(result.reason).not.toBe('INVALID_GENERATED_ANSWER');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
+      answer: { response: candidate, sources: [{ url: index }, { url: article }] } });
+  });
+
+  it.each([
+    latest.replace('[2]', '[1]'), latest.replace('[2]', '[99]'), latest.replace('[2]', '\\[2]'),
+    latest.replace('in a specific way ', ''), latest.replace('latest patch', 'latest patch 8.8'),
+    latest.replace('latest patch', 'latest patch on Nintendo Switch'), latest.replace('latest patch', 'latest unrelated game patch'),
+    'The latest patch increased weapon damage [2].', 'The current server status is online [1].'
+  ])('withholds unsupported or misattributed output in %s', async candidate => {
+    expect((await report(candidate)).answer).toBeUndefined();
+  });
+
+  it.each([
+    'The latest patch is 9.9 [1].', 'Regulation Ver. 9.9 [2].', 'Patch 1.17.2.999 [1].', 'The current server status is online [2].',
+    'The servers are online [2].', 'I checked the patch notes [2].', 'I personally tested this on Steam [2].',
+    'The current market is booming [1].', 'This applies only to Steam [2].',
+    'I verified the latest release live [1].', 'Increased weapon damage by 50% [2].', 'Weapon damage doubled [2].',
+    'The latest patch is app 1.17.2, regulation 1.17.3 [1].', 'This applies to all platforms.'
+  ])('retains the supported sibling and removes %s despite frontend and model assertions', async assertion => {
+    const result = await report('- ' + cited + ' ' + assertion, { assertion });
+    expect(result.answer?.response).toContain(cited);
+    expect(result.answer?.response).not.toContain(assertion);
+  });
+
+  it('withholds formerly current evidence expiring during generation', async () => {
+    const result = await report(bullet, { expire: true });
+    expect(result.answer).toBeUndefined();
+    expect(result.reason).toBe('WORKFLOW_EXPIRED');
+  });
+
+  it('separates a second independently cited assertion in the same sentence', async () => {
+    const supported = latest.replace('. [2]', ' [2]');
+    const result = await report(supported + ' and increased attack power [2].');
+    expect(result.answer?.response).toContain(supported);
+    expect(result.answer?.response).not.toContain('increased attack power');
+  });
+});
 
 it('delivers a conversational reply through real Trinity orchestration with a synthetic SDK', async () => {
   const game = 'Xenoblade Chronicles 2';

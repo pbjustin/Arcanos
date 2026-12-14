@@ -86,6 +86,34 @@ Unsupported request shapes and ordinary direct answers continue through their
 existing paths. The internal policy leaves `arcanos-behavior/v1` and public
 domain output contracts intact.
 
+### Publisher evidence in Gaming
+
+An explained Gaming patch report can pass a backend-only function to the
+two final honesty reviews. It checks a single cited statement against the
+[selected evidence](GAMING_GUIDE_ASSISTANCE.md), including the release,
+article, platform and time limit. A match supports that publisher report.
+It does not grant live access, confirm a player’s installed version or prove
+that ARCANOS performed an action. The function stays outside model messages,
+MCP input and reasoning tags. Unsupported siblings can be removed independently.
+The remaining text must still pass the normal integrity and coverage checks.
+
+For an authorized isolated test, the [private replay helper](../scripts/gaming-honesty-replay.mjs)
+attaches to the test harness’s existing in-process observation points. Build
+the packages and the backend first. In a newly reviewed probe, create one
+observer per run with an absolute private parent directory outside the checkout,
+an explicit byte limit up to 262,144 and the harness’s known sensitive values.
+Register its watches before dispatch, route observation events through it first,
+and call its finish method in cleanup even when delivery fails. The
+[synthetic test](../scripts/gaming-honesty-replay.test.mjs) exercises this interface.
+
+Only the receipt status and digest may leave the private harness. The owner-only
+file at `private-gaming-honesty/honesty-diagnostics.json` contains the model
+answer before review and after each pass, removed units, rule IDs, capabilities,
+evidence fingerprints and downstream claim results. Sensitive or oversized
+captures are withheld. Use a separate fresh directory for each rehearsal and
+live run. The operator must delete the private file by the recorded 24-hour
+deadline. There is no automatic cleanup or production logging switch.
+
 ## Required Environment
 Use placeholders in docs, scripts, and tickets. Never paste real bearer tokens, OpenAI keys, Railway tokens, cookies, database URLs, or passwords.
 
