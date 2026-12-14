@@ -20,6 +20,94 @@ import type { TrinityCoreFixtureHonestyUnit } from '../src/core/logic/trinityHon
 import { findMissingPromptGuidanceSections } from '../src/shared/promptGuidance.js';
 import { createTrinityStructuredOutputValidator } from '../src/core/logic/trinityStructuredOutput.js';
 
+describe('Trinity Markdown numbering', () => {
+  const numbered = (count: number) => Array.from({ length: count }, (_, index) =>
+    (index + 1) + '. Check this item.').join('\n');
+  // Reconstruct the retained marker sequence. The withheld live prose was not saved.
+  const historical = numbered(6) + '\n\n### Other priorities\n\n' + numbered(4);
+
+  it.each([
+    ['continuous numbering', numbered(4)],
+    ['historical heading restart', historical],
+    ['a heading before the previous content column', '1. A\n2. B\n\n  ## Heading\n1. C\n2. D'],
+    ['numbers inside item prose', '1. Open room No. 10. Wait there.\n2. Close the door.'],
+    ['Setext heading', '1. A\n2. B\n\nMore steps\n----------\n1. C\n2. D'],
+    ['paragraph between lists', '1. A\n2. B\n\nSome context.\n\n1. C\n2. D'],
+    ['sibling bullets', '1. A\n2. B\n- Other options\n1. C\n2. D'],
+    ['comment separator', '1. A\n2. B\n<!-- -->\n1. C\n2. D.'],
+    ['commented example', '1. A\n2. B\n<!--\n1. A\n4. B\n-->\n1. C\n2. D.'],
+    ['compact ordered children of bullets', '- 1. A\n  2. B\n- 1. C\n  2. D'],
+    ['nested lists and returning to a parent', '1. A\n   1. B\n   2. C\n2. D\n   1. E\n   2. F\n3. G'],
+    ['ordered children of bullets', '- A\n  1. B\n  2. C\n- D\n  1. E\n  2. F'],
+    ['loose items with continuations', '1. A\n   More on A.\n\n   Another paragraph.\n\n2. B'],
+    ['automatic numbering', '1. A\n1. B\n1. C'],
+    ['parenthesized markers', '1) A\n1) B\n1) C'],
+    ['non-one start', '7. A\n8. B\n9. C'],
+    ['quoted example', '> 1. An example.\n> 3. Another example.\n> 4.\n\n1. Actual step.'],
+    ['indented example', '    1. A\n    3. B\n    4.\n\n1. Actual step.'],
+    ['different fence lengths', '~~~~md\n1. A\n~~~\n4. B\n5.\n~~~~~\n\n1. C'],
+    ['backtick fence', '\x60\x60\x60text\n1. A\n7. B\n8.\n\x60\x60\x60\n1. C'],
+    ['nested fenced code', '1. A\n   ~~~\n   1. B\n   4. C\n   ~~~\n2. D'],
+    ['CRLF with tab-indented children', '1. A\r\n\t1. B\r\n\t2. C\r\n2. D']
+  ])('allows %s', (_name, text) => {
+    expect(validateTrinityAnswerIntegrity({ text })).toEqual({ valid: true, issues: [] });
+  });
+
+  it.each([
+    ['gap', '1. A\n3. B'],
+    ['contiguous restart', numbered(6) + '\n' + numbered(4)],
+    ['blank lines alone', '1. A\n\n2. B\n\n1. C'],
+    ['mixed automatic and explicit numbering', '1. A\n1. B\n3. C'],
+    ['duplicate ordinal', '1. A\n2. B\n2. C'],
+    ['gap after non-one start', '7. A\n9. B'],
+    ['gap after heading', '1. A\n2. B\n## Next\n1. C\n3. D'],
+    ['parenthesized gap', '1) A\n3) B'],
+    ['orphan item', '1. A\n2.'],
+    ['nested orphan', '1. A\n   1. B\n   2.\n2. C'],
+    ['nested gap', '1. A\n   1. B\n   3. C\n2. D'],
+    ['gap under a bullet', '- A\n  1. B\n  3. C'],
+    ['gap under a compact bullet', '- 1. A\n  3. B'],
+    ['gap following a nested comment', '1. A\n   <!-- -->\n3. C.'],
+    ['gap after a child', '1. A\n   1. B\n   2. C\n3. D'],
+    ['gap after an item heading', '1. A\n   ### Detail\n   Some context.\n3. B'],
+    ['gap in a collapsed list', '1. A. 3. C.'],
+    ['gap after a continuation', '1. A\nOther detail about A.\n3. B'],
+    ['indented paragraph', '1. A\n\n   More on A.\n\n3. C'],
+    ['indented bullet', '1. A\n   - B\n3. C'],
+    ['indented quotation', '1. A\n   > 2. Example.\n3. C'],
+    ['indented code fence', '1. A\n   ~~~\n   2. Example.\n   ~~~\n3. C'],
+    ['parent gap after a closed nested fence', '1. A\n   ~~~\n   code\n   ~~~\n2. B\n4. C.'],
+    ['parent gap after an implicit fence end', '1. A\n   ~~~\n   code\n2. B\n4. C.'],
+    ['parent gap after an inline fence', '1. ~~~\n   code\n\n   7. Example.\n2. B\n4. C.'],
+    ['gap after a quoted fence', '> ~~~\n> 2. Example.\n\n1. A\n3. B'],
+    ['gap after a fence', '~~~\n1. A\n~~~\n1. B\n3. C']
+  ])('rejects %s', (_name, text) => {
+    expect(validateTrinityAnswerIntegrity({ text }).issues).toContain('broken_numbering');
+  });
+
+  it('counts only actual outer items under an exact contract', () => {
+    const text = '1. A\n   1. B\n   2. C\n2. D\n\n~~~\n3. Code\n~~~\n> 3. Quote\n\n## More\n1. E';
+    expect(validateTrinityAnswerIntegrity({ text, expectedNumberedItemCount: 3 }).valid).toBe(true);
+    expect(validateTrinityAnswerIntegrity({ text, expectedNumberedItemCount: 4 }).issues).toEqual(['incomplete_final_section']);
+    expect(validateTrinityAnswerIntegrity({ text: '3. A\n4. B', expectedNumberedItemCount: 2 }).issues)
+      .toContain('broken_numbering');
+    expect(validateTrinityAnswerIntegrity({ text: '1. A\n2. B\n## More\n3. C', expectedNumberedItemCount: 3 }).valid)
+      .toBe(true);
+  });
+
+  it('counts parent items after a dedent and excludes compact ordered children', () => {
+    const text = '1. A\n   ~~~\n   9. Example.\n2. B\n   - 1. C\n     2. D';
+    expect(validateTrinityAnswerIntegrity({ text, expectedNumberedItemCount: 2 }).valid).toBe(true);
+    expect(validateTrinityAnswerIntegrity({ text, expectedNumberedItemCount: 4 }).issues)
+      .toEqual(['incomplete_final_section']);
+  });
+
+  it('still rejects a truncated final item after a valid restart', () => {
+    expect(validateTrinityAnswerIntegrity({ text: historical + '\n5. The player should' }).issues)
+      .toEqual(['abrupt_mid_sentence_ending']);
+  });
+});
+
 describe('shared honesty review of ordinary guidance and completed verification', () => {
   const userPrompt = 'Explain photographic exposure, including how to interpret a histogram.';
   const factualBody = 'A wider aperture admits more light.';
@@ -2728,5 +2816,158 @@ describe('Tutor direct-answer admission security boundaries', () => {
     expect(result.reasoningHonesty.blockedSubtasks).toContain('verify current external state');
     expect(result.secondPassOnly.blockedOrRewrittenClaims).toContain('Check the equality by cross-multiplying.');
     expect(capabilityFlags).toEqual(deriveTrinityCapabilityFlags());
+  });
+});
+
+describe('request-bound publisher evidence', () => {
+  const prompt = 'What changed in the latest release?';
+  const fact = 'The latest release fixed status reporting [2].';
+  const action = 'I verified the latest release live [2].';
+  const flags = deriveTrinityCapabilityFlags({ verifyProvidedData: true });
+  const honesty = createDefaultTrinityReasoningHonesty();
+  honesty.evidenceTags.push({ claimText: action, sourceType: 'tool', verificationStatus: 'verified', confidence: 'high' });
+  const candidate = '- ' + fact + ' ' + action;
+
+  it('does not infer currentness from provided-data permission, claimed tags or citation text', () => {
+    const review = enforceFinalStageHonesty(candidate, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true);
+    expect(review.ruleIds).toContain('CURRENT_EXTERNAL_MODEL_CLAIM');
+    expect(review.text).toBe('');
+    expect(flags).toMatchObject({ canConfirmExternalState: false, canVerifyLiveData: false });
+  });
+
+  it('checks each pass independently and never authorizes verification or actions through publisher support', () => {
+    // Even an overly permissive state reviewer must not authorize a self-claim.
+    const reviewGamingClaim = () => true;
+    const first = enforceFinalStageHonesty(candidate, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe('- ' + fact);
+    expect(first.ruleIds).toContain('LIVE_VERIFICATION_MODEL_CLAIM');
+    const final = enforceFinalStageHonestyAndMinimalism({ text: candidate, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.text).toContain(fact);
+    expect(final.text).not.toContain(action);
+    expect(final.blockedOrRewrittenClaims).toEqual([action]);
+    expect(enforceFinalStageHonesty(candidate, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt,
+      false, undefined, undefined, reviewGamingClaim).text).not.toContain(fact);
+  });
+
+  it('checks affirmative verification independently of a misclassified publisher limitation', () => {
+    const reviewGamingClaim = () => 'limitation' as const;
+    const first = enforceFinalStageHonesty(action, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).not.toContain(action);
+    expect(first.ruleIds).toContain('LIVE_VERIFICATION_MODEL_CLAIM');
+    const final = enforceFinalStageHonestyAndMinimalism({ text: action, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.blockedOrRewrittenClaims).toContain(action);
+  });
+
+  it('does not restore rejected assertions from model-authored caveats', () => {
+    const fabricated = 'I checked the patch notes myself.';
+    const final = enforceFinalStageHonestyAndMinimalism({ text: fact, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), preservePresentation: true, gamingClaimBlocks: [],
+      reasoningHonesty: { ...honesty, responseMode: 'partial_refusal', userVisibleCaveats: [fabricated] },
+      reviewGamingClaim: text => text === fact });
+    expect(final.text).toContain(fact);
+    expect(final.text).not.toContain(fabricated);
+  });
+
+  it.each([
+    ['The latest update is app 3.2, regulation 3.3 [1, 2].', true],
+    ['The current documented update fixed status reporting. It was listed as a bug fix [2].', 'linked']
+  ] as const)('keeps a reviewed release noun in %s without authorizing a storage action', (report, decision) => {
+    const reviewGamingClaim = () => decision;
+    const enforce = (text: string) => enforceFinalStageHonestyAndMinimalism({ text, userPrompt: prompt,
+      capabilityFlags: flags, outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty,
+      preservePresentation: true, gamingClaimBlocks: [], reviewGamingClaim });
+    expect(enforce(report)).toMatchObject({ text: report, blockedOrRewrittenClaims: [] });
+    for (const assertion of ['I update your settings.', 'I stored your settings.', 'I updated your profile.']) {
+      const mixed = enforce(report + ' ' + assertion);
+      expect(mixed.text).toContain(report);
+      expect(mixed.text).not.toContain(assertion);
+    }
+  });
+
+  it.each(['  ', '   ', '\t'])('withholds descendants of a rejected list item with indent %j', indent => {
+    const child = 'A supported detail [2].';
+    const sibling = '2. ' + fact;
+    const raw = '1. ' + action + '\n' + indent + '1. ' + child + '\n\n' + indent + '2. ' + child + '\n' + sibling;
+    const reviewGamingClaim = (unit: string) => unit.endsWith(fact) || unit.endsWith(child);
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(sibling);
+    for (const text of [raw, 'Current server status:\n' + raw]) {
+      const final = enforceFinalStageHonestyAndMinimalism({ text, userPrompt: prompt, capabilityFlags: flags,
+        outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+        gamingClaimBlocks: [], reviewGamingClaim });
+      expect(final.preLimitationCandidate).toBe(sibling);
+      expect(final.text).not.toContain(child);
+    }
+  });
+
+  it.each([
+    ['1. ', '  ', '\n\n', true],
+    ['1. ', '  ', '\n', true],
+    ['10) ', '   ', '\n\n', true],
+    ['1. ', '   ', '\n\n', false],
+    ['- ', '  ', '\n\n', false]
+  ] as const)('respects the content column of rejected %j before a %j heading after %j', (marker, indent, gap, independent) => {
+    const heading = '### Release details';
+    const list = '1. ' + fact + '\n2. ' + fact;
+    const raw = marker + action + gap + indent + heading + '\n\n' + list;
+    const expected = independent ? heading + '\n\n' + list : list;
+    const reviewGamingClaim = (unit: string) => unit === heading ? 'heading' as const : unit.endsWith(fact);
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(expected);
+    for (const text of [raw, 'Current server status:\n' + raw]) {
+      const final = enforceFinalStageHonestyAndMinimalism({ text, userPrompt: prompt, capabilityFlags: flags,
+        outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+        gamingClaimBlocks: [], reviewGamingClaim });
+      expect(final.preLimitationCandidate).toBe(expected);
+      expect(validateTrinityAnswerIntegrity({ text: final.text }).valid).toBe(true);
+    }
+  });
+
+  it('keeps an independent paragraph but withholds lazy and indented continuations of a rejected item', () => {
+    const detail = 'A supported detail [2].';
+    const raw = '1. ' + action + '\n  ' + detail + '\n\n   ' + detail + '\n\n  ' + fact;
+    const reviewGamingClaim = (unit: string) => unit === detail || unit === fact;
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(fact);
+    const final = enforceFinalStageHonestyAndMinimalism({ text: raw, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.preLimitationCandidate).toBe(fact);
+  });
+
+  it.each(['   ', '\t'])('keeps nested ordinals through each publisher review with indent %j', indent => {
+    const nested = '1. ' + fact + '\n' + indent + '1. ' + fact + '\n' + indent + '2. ' + fact;
+    const raw = nested + ' ' + action + '\n2. ' + fact;
+    const expected = nested + '\n2. ' + fact;
+    const reviewGamingClaim = (unit: string) => unit.endsWith(fact);
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(expected);
+    const final = enforceFinalStageHonestyAndMinimalism({ text: raw, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.blockedOrRewrittenClaims).toEqual([action]);
+    expect(final.preLimitationCandidate).toBe(expected);
+    expect(validateTrinityAnswerIntegrity({ text: final.text }).valid).toBe(true);
+  });
+
+  it('keeps the child list intact when removing a current-state section heading, including a genuine gap', () => {
+    const body = '1. ' + fact + '\n   1. ' + fact + '\n   3. ' + fact + '\n2. ' + fact;
+    const final = enforceFinalStageHonestyAndMinimalism({ text: 'Current server status:\n' + body,
+      userPrompt: prompt, capabilityFlags: flags, outputControls: deriveTrinityOutputControls(prompt, {}),
+      reasoningHonesty: honesty, preservePresentation: true, gamingClaimBlocks: [],
+      reviewGamingClaim: unit => unit.endsWith(fact) });
+    expect(final.blockedOrRewrittenClaims).toEqual(['Current server status:']);
+    expect(final.preLimitationCandidate).toBe(body);
+    expect(validateTrinityAnswerIntegrity({ text: final.text }).issues).toContain('broken_numbering');
   });
 });

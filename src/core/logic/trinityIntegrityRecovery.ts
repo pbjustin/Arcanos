@@ -1,8 +1,9 @@
 import { APPLICATION_CONSTANTS } from '@shared/constants.js';
 
-import type {
-  TrinityAnswerIntegrityIssue,
-  TrinityAnswerIntegrityResult,
+import {
+  inspectTrinityNumbering,
+  type TrinityAnswerIntegrityIssue,
+  type TrinityAnswerIntegrityResult,
 } from './trinityHonesty.js';
 import type {
   TrinityDirectAnswerIntegrityRepairOptions,
@@ -211,59 +212,23 @@ export function repairTrinityBrokenNumbering(
   text: string,
   expectedNumberedItemCount?: number,
 ): string {
-  let itemNumber = 0;
+  const { brokenLists, orphan } = inspectTrinityNumbering(text, expectedNumberedItemCount);
+  if (orphan || !brokenLists.length) return text;
   const plausibleMarkerUpperBound =
     typeof expectedNumberedItemCount === 'number'
     && Number.isInteger(expectedNumberedItemCount)
     && expectedNumberedItemCount >= 1
       ? Math.max(expectedNumberedItemCount * 2, expectedNumberedItemCount + 2)
       : 50;
-  if (/\r?\n/u.test(text)) {
-    const multilineMarkers = Array.from(
-      text.matchAll(/(^|\r?\n)[^\S\r\n]?\d+\.\s+/gu)
-    );
-    const firstMarker = multilineMarkers[0]?.[0]
-      .replace(/^\r?\n/u, '')
-      .trimStart();
-    const markerValues = multilineMarkers.map(match => {
-      const marker = match[0].match(/(\d+)\.\s+$/u)?.[1] ?? '';
-      return Number.parseInt(marker, 10);
+  const replacements = new Map<number, number>();
+  for (const markers of brokenLists) {
+    if (markers.length < 2 || markers[0].value !== 1
+      || markers.some(marker => marker.value > plausibleMarkerUpperBound)) return text;
+    markers.forEach(({ offset, value }, index) => {
+      if (value !== index + 1) replacements.set(offset, index + 1);
     });
-    if (
-      multilineMarkers.length < 2
-      || !firstMarker?.startsWith('1.')
-      || markerValues.some(
-        marker => !Number.isFinite(marker) || marker > plausibleMarkerUpperBound
-      )
-    ) {
-      return text;
-    }
-    return text.replace(
-      /(^|\r?\n)([^\S\r\n]?)(\d+)\.\s+/gu,
-      (_match, prefix: string, indentation: string) =>
-        `${prefix}${indentation}${String(++itemNumber)}. `
-    );
   }
-  const normalizedText = text.trim();
-  const singleLineMarkers = Array.from(
-    normalizedText.matchAll(/(?=(?:^|[.!?]\s+)(\d+)\.\s+(?=\S))/gu)
-  );
-  const singleLineMarkerValues = singleLineMarkers.map(match =>
-    Number.parseInt(match[1] ?? '', 10)
-  );
-  if (
-    !/^\d+\.\s+\S/u.test(normalizedText)
-    || singleLineMarkers.length < 2
-    || singleLineMarkerValues.some(
-      marker => !Number.isFinite(marker) || marker > plausibleMarkerUpperBound
-    )
-  ) {
-    return text;
-  }
-  return text.replace(
-    /(^|[.!?]\s+)(\d+)\.\s+(?=\S)/gu,
-    (_match, prefix: string) => `${prefix}${String(++itemNumber)}. `
-  );
+  return text.replace(/\d+/gu, (digits, offset) => String(replacements.get(offset) ?? digits));
 }
 
 export function buildTrinityIntegrityRepairSystemPolicy(
@@ -356,7 +321,10 @@ export function appendTrinityIntegrityContinuation(
     return null;
   }
 
-  const separator = /(?:[:]|^|\n)\s*$/u.test(originalDraft)
+  // Keep a new item in a multiline list at a line boundary. Inline numbers
+  // inside a multiline item are prose and do not supply the missing step.
+  const nextItem = originalDraft.includes('\n') && /^\d{1,9}[.)][ \t]+\S/u.test(trimmedContinuation);
+  const separator = nextItem || /(?:[:]|^|\n)\s*$/u.test(originalDraft)
     ? '\n'
     : ' ';
   return `${originalDraft.trimEnd()}${separator}${trimmedContinuation}`;

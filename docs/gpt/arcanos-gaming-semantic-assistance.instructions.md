@@ -50,9 +50,26 @@ marked `model_knowledge` uses conversational knowledge and carries no
 citations. Present its guidance directly with relevant uncertainty. On the
 grounded path, present only the selected backend citations and preserve their
 exact URLs, applicability and freshness. Wait for the backend to grant search
-or currentness calls. Retain the original semantic assistance values in any
-same-workflow clarification continuation. Bound replays to the same operation
-and payload.
+or currentness calls. On clarification, keep the original question, context,
+semantic version, evidence need and required source URL. Send the requested
+reply in the corresponding context field or append the player's preference
+to `constraints`. If all eight constraints are occupied and `role` is empty,
+send the preference in `role` and preserve all eight constraints.
+Preserve unfamiliar terms, mixed styles and exclusions.
+For a single unfamiliar label, include the label in the updated interpretation.
+Explain an abbreviation only when the conversation establishes its meaning.
+For a choice, preserve the player's selected option.
+For a conversational clarification with an existing
+`role` and eight constraints, follow the returned `qualification`. Append a
+semicolon, a space and the reply to the specified constraint. Keep all prior
+text intact. Check the reported space before submitting. If the reply will
+not fit, ask for a shorter equivalent that preserves the player's intent.
+Keep the workflow and revision open. Never truncate an exclusion or replace
+an earlier constraint. Stop if the backend reports `CLARIFICATION_CONTEXT_FULL`.
+You may update only the `interpretation` within semantic assistance
+to reflect that reply. Use the same `workflowId`, the returned revision as
+`expectedRevision`, and a fresh operation key. Reuse a key only for an identical
+replay. This wording is proposed for the private skill after backend rollout.
 
 If a grounded workflow cannot verify the needed source or claims, relay its
 limitation and follow its terminal or recovery instruction. Keep the existing

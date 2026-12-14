@@ -466,20 +466,100 @@ function splitIntoSegments(text: string): string[] {
 type HonestySubjectContext = { line: string; sentence: string };
 type HonestyReviewUnit = { text: string; context?: HonestySubjectContext };
 
+/** A list item can report several independently cited facts. Keep trailing
+ * citations with their sentence and preserve the original line when intact. */
+function publisherReviewUnits(line: string, review: NonNullable<TrinityRunOptions['reviewGamingClaim']>): HonestyReviewUnit[] {
+  const boundaries = line.replace(/[.!?](?:[ \t]*\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\])+(?=\s|$)/giu,
+    match => ' '.repeat(match.length - 1) + '!')
+    .replace(/\](?=\s+(?:and|but|then)\s+)/giu, '!')
+    .replace(/;(?=\s)/gu, '!')
+    .replace(/\bver\.(?=\s+\d)/giu, 'ver ');
+  if (!line.trim()) return [{ text: '' }];
+  const units: HonestyReviewUnit[] = [];
+  for (const text of splitLineIntoSegments(line, boundaries)) {
+    const prior = units.at(-1);
+    // Keep a trailing cited explanation with its antecedent only if the
+    // backend independently accepts the complete pair. Never cross a line.
+    if (prior && text.includes('[') && review(prior.text + ' ' + text) === 'linked') {
+      prior.text += ' ' + text;
+    } else units.push({ text });
+  }
+  return units;
+}
+
+/** A publisher review cannot vouch for independent verification. Only a
+ * negated verification verb can be part of a reviewed scope limitation. */
+function isPublisherLimitation(text: string, review: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>): boolean {
+  return review === 'limitation' && !LIVE_VERIFICATION_PATTERN.test(
+    text.replace(/\b(?:I|we) can(?:not|['’]t) (?:independently )?(?:confirm|verify)\b/giu, ''));
+}
+
+/** The reviewer trims each sentence. Restore the original indentation when
+ * removing a sibling so a nested ordinal cannot become a parent marker. */
+function renderPublisherLine(line: string, units: HonestyReviewUnit[], kept: string[]): string {
+  if (kept.length === units.length && kept.every((text, i) => text === units[i].text)) return line;
+  // The first sentence owns the marker. If it was rejected, keep only its
+  // existing marker for the surviving text. Never renumber or add an item.
+  const prefix = kept[0] === units[0].text ? /^[ \t]*/u : /^[ \t]*(?:(?:\d{1,9}[.)]|[-+*])[ \t]+)?/u;
+  return (line.match(prefix)?.[0] ?? '') + kept.join(' ');
+}
+
+const LIST_ITEM_PREFIX = /^(?:(\d{1,9})([.)])|([-+*]))(?=\s|$)/u;
+const LIST_BLOCK_PREFIX = /^(?:\x60{3,}|~{3,}|<!--)/u;
+
+function isListBlockBoundary(line: string): boolean {
+  return LIST_BLOCK_PREFIX.test(line) || /^(?:>|#{1,6}(?:\s|$)|={2,}$|(?:-[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/u.test(line);
+}
+
+/** Remove a rejected item's subtree without consuming a new sibling block.
+ * Only nested markers use the two-column rule. Other blocks must reach the
+ * item's actual content column, as in inspectTrinityNumbering. */
+function createPublisherListFilter() {
+  let removed: { indent: number; contentIndent: number } | undefined;
+  let blank = false;
+  return (raw: string, kept: boolean) => {
+    const prefix = /^[ \t]*/u.exec(raw)![0];
+    const line = raw.slice(prefix.length).trimEnd();
+    if (!line) {
+      blank = true;
+      return kept;
+    }
+    const indent = prefix.replace(/\t/gu, '    ').length;
+    const boundary = isListBlockBoundary(line);
+    const item = !boundary && LIST_ITEM_PREFIX.exec(line);
+    const continuation = !item && !boundary && !blank;
+    blank = false;
+    if (removed && (continuation || indent >= (item ? removed.indent + 2 : removed.contentIndent))) return false;
+    removed = !kept && item
+      ? { indent, contentIndent: indent + line.length - line.slice(item[0].length).trimStart().length }
+      : undefined;
+    return kept;
+  };
+}
+
 /** Transform honesty segments within their existing lines; never invent list layout. */
 function transformHonestySegments(
   text: string,
   transform: (segment: string, reviewContext?: HonestySubjectContext) => string | null,
-  split?: (line: string) => HonestyReviewUnit[] | undefined
+  split?: (line: string) => HonestyReviewUnit[] | undefined,
+  publisherReview?: TrinityRunOptions['reviewGamingClaim']
 ): string {
-  return normalizeWhitespace(normalizeWhitespace(text).split('\n').flatMap(line => {
-    if (!line.trim()) return [''];
-    const units: HonestyReviewUnit[] = split?.(line) ?? splitLineIntoSegments(line).map(text => ({ text }));
+  const source = publisherReview ? text : normalizeWhitespace(text);
+  const keepItem = publisherReview && createPublisherListFilter();
+  const lines = source.split(/\r?\n/u).flatMap(line => {
+    if (!line.trim()) {
+      keepItem?.(line, true);
+      return [''];
+    }
+    const units: HonestyReviewUnit[] = publisherReview ? publisherReviewUnits(line, publisherReview)
+      : split?.(line) ?? splitLineIntoSegments(line).map(text => ({ text }));
     const transformed = units
       .map(({ text, context }) => transform(text, context))
       .filter(segment => segment !== null);
-    return transformed.length > 0 ? [transformed.join(' ')] : [];
-  }).join('\n'));
+    if (keepItem ? !keepItem(line, transformed.length > 0) : !transformed.length) return [];
+    return [publisherReview ? renderPublisherLine(line, units, transformed) : transformed.join(' ')];
+  });
+  return publisherReview ? lines.join('\n').trim() : normalizeWhitespace(lines.join('\n'));
 }
 
 function mergeOrphanListMarkerSegments(segments: string[]): string[] {
@@ -513,6 +593,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   gamingClaimNotices?: Set<string>;
   coreOriginalRequest?: string;
   reviewCheckResult?: CoreCheckResultReview;
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
 }): { text: string; blockedOrRewrittenClaims: string[]; liveLimitationAdded: boolean } {
   if (!requestTargetsCurrentExternalState(params.userPrompt)) {
     return {
@@ -524,6 +605,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
   const blockedOrRewrittenClaims: string[] = [];
   const keptLines: string[] = [];
+  const keepItem = params.reviewGamingClaim && createPublisherListFilter();
   let inUnsupportedExternalStateSection = false;
   let liveLimitationAdded = false;
   const noteUnsupportedState = () => {
@@ -541,6 +623,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
   const reviewCoreObservation = createCoreObservationReview(params.coreOriginalRequest);
   for (const rawLine of params.text.split(/\r?\n/)) {
+    if (keepItem && !keepItem(rawLine, true)) continue;
     const line = rawLine.trim();
     const suppliedObservation = reviewCoreObservation(line);
 
@@ -556,7 +639,14 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
       continue;
     }
 
+    if (/^#{1,6}[ \t]/u.test(line) && params.reviewGamingClaim?.(line) === 'heading') {
+      inUnsupportedExternalStateSection = false;
+      keptLines.push(rawLine);
+      continue;
+    }
+
     if (!suppliedObservation && isLikelyCurrentExternalStateSectionHeading(line, params.userPrompt)) {
+      keepItem?.(rawLine, false);
       blockedOrRewrittenClaims.push(line);
       // Core can still use the source-matched body. A heading alone does not
       // require a live-access notice when only supplied observations follow.
@@ -577,16 +667,22 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
         continue;
       }
       const reviewCheckResult = params.reviewCheckResult;
-      const split = reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
+      const split = params.reviewGamingClaim ? publisherReviewUnits(line, params.reviewGamingClaim)
+        : reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
+      const keptPublisherUnits: string[] = [];
       for (const { text: segment } of split ?? [{ text: line }]) {
-        if (reviewCheckResult?.(segment) === true
+        const reviewed = params.reviewGamingClaim?.(segment);
+        if (reviewed === true || reviewed === 'linked' || isPublisherLimitation(segment, reviewed) || reviewCheckResult?.(segment) === true
           || isCoreVerificationLimitReviewUnit(segment, params.coreOriginalRequest)) {
-          keptLines.push(split ? segment : rawLine);
+          if (params.reviewGamingClaim) keptPublisherUnits.push(segment);
+          else keptLines.push(split ? segment : rawLine);
         } else {
           blockedOrRewrittenClaims.push(segment);
           noteUnsupportedState();
         }
       }
+      if (split && keptPublisherUnits.length) keptLines.push(renderPublisherLine(rawLine, split, keptPublisherUnits));
+      else keepItem?.(rawLine, false);
       continue;
     }
 
@@ -594,7 +690,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   }
 
   return {
-    text: normalizeOutputSpacing(keptLines),
+    text: params.reviewGamingClaim ? keptLines.join('\n').trim() : normalizeOutputSpacing(keptLines),
     blockedOrRewrittenClaims,
     liveLimitationAdded
   };
@@ -1921,6 +2017,7 @@ function rewriteUnsupportedClaims(params: {
   reasoningHonesty: TrinityReasoningHonesty;
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'];
   gamingClaimNotices?: Set<string>;
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
   coreOriginalRequest?: string;
 }): { text: string; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
   const coreClaimNotices = params.coreOriginalRequest === undefined ? undefined : new Set<string>();
@@ -1949,6 +2046,7 @@ function rewriteUnsupportedClaims(params: {
         userPrompt: params.userPrompt,
         reasoningHonesty: params.reasoningHonesty,
         gamingClaimNotices: claimNotices,
+        reviewGamingClaim: params.reviewGamingClaim,
         coreOriginalRequest: params.coreOriginalRequest,
         reviewCheckResult
       })
@@ -1974,9 +2072,11 @@ function rewriteUnsupportedClaims(params: {
     const reportNote = reviewContext !== undefined && isCoreCheckReportNote(segment);
     const subjectContext = checkResult === undefined ? reviewContext : undefined;
     const requestedLiteral = isRequestedLiteralToken(segment, params.userPrompt);
+    const reported = params.reviewGamingClaim?.(segment);
     const suppliedObservation = reviewCoreObservation(segment);
-    const externalStateSectionHeading = !suppliedObservation && isLikelyCurrentExternalStateSectionHeading(segment, params.userPrompt);
-    if (isSectionHeading(segment) && !externalStateSectionHeading) {
+    const externalStateSectionHeading = reported !== 'heading' && !suppliedObservation
+      && isLikelyCurrentExternalStateSectionHeading(segment, params.userPrompt);
+    if (reported === 'heading' || (isSectionHeading(segment) && !externalStateSectionHeading)) {
       inUnsupportedExternalStateSection = false;
     }
 
@@ -1990,10 +2090,11 @@ function rewriteUnsupportedClaims(params: {
         isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt, subjectContext) ||
       (inUnsupportedExternalStateSection && isLikelyUnsupportedExternalStateSectionBody(segment)));
     const coreDenial = params.coreOriginalRequest !== undefined && isCoreIndependentVerificationLimit(segment);
-    const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
-      || coreDenial
-      || isExplicitVerificationDenial(segment);
-    const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
+    const qualifiedCurrentStateLimitation = isPublisherLimitation(segment, reported)
+      || (reported === undefined && ((reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
+        || coreDenial || isExplicitVerificationDenial(segment)));
+    const allowsProvidedDataVerification = reported === undefined
+      && allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
     const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(segment) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? segment))
       || impliesSystemOwnedSaveClaim(segment)
       || (params.coreOriginalRequest !== undefined && CORE_EXECUTED_BACKEND_OPERATION.test(segment));
@@ -2001,17 +2102,17 @@ function rewriteUnsupportedClaims(params: {
     const supportsCompletedExecution = impliesCompletedExecution
       && (params.capabilityFlags.canPersistData || params.capabilityFlags.canCallBackend)
       && hasMatchingCompletedExecutionEvidence(segment, params.reasoningHonesty.evidenceTags);
-    const impliesPersistenceAction = impliesPersistenceActionClaim(segment);
+    // Only a reviewed release noun can lose its storage interpretation.
+    // Keep every remaining action, including another "update", under the gate.
+    const impliesPersistenceAction = impliesPersistenceActionClaim(
+      reported === true || reported === 'linked' || reported === 'limitation'
+        ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release') : segment);
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
-    if (
-      !qualifiedCurrentStateLimitation &&
-      (((impliesLiveVerification && !allowsProvidedDataVerification) ||
-        impliesCurrentExternalState ||
-        externalStateSectionHeading ||
-        impliesIndirectCurrentExternalState) &&
-        !supportsLiveVerification)
-    ) {
+    const unsupportedState = reported === false || (reported !== true && reported !== 'linked'
+      && (impliesCurrentExternalState || externalStateSectionHeading || impliesIndirectCurrentExternalState));
+    if (!qualifiedCurrentStateLimitation && !supportsLiveVerification
+      && ((impliesLiveVerification && !allowsProvidedDataVerification) || unsupportedState)) {
       blockedOrRewrittenClaims.push(segment);
       inUnsupportedExternalStateSection = externalStateSectionHeading || inUnsupportedExternalStateSection || isListItem(segment);
       if (!liveLimitationAdded) {
@@ -2047,9 +2148,10 @@ function rewriteUnsupportedClaims(params: {
     }
 
     return segment;
-  }, reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined);
+  }, reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined,
+    params.reviewGamingClaim);
 
-  const candidate = blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
+  const candidate = !params.reviewGamingClaim && blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
     ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
   const coreCandidate = coreClaimNotices && blockedOrRewrittenClaims.length > 0 && !hasCoreAnswerBody(candidate)
     ? '' : candidate.trim();
@@ -2475,59 +2577,130 @@ function hasAbruptEnding(text: string): boolean {
     .test(normalizedText);
 }
 
-function readTopLevelNumberedMarkers(text: string): number[] {
-  return text
-    .split(/\r?\n/gu)
-    .flatMap(line => {
-      if (!/^[^\S\r\n]?\d+\.\s+\S/u.test(line)) {
-        return [];
-      }
-      const normalizedLine = line.replace(/^[^\S\r\n]?/u, '').trimEnd();
-      return Array.from(
-        normalizedLine.matchAll(/(?=(?:^|[.!?]\s+)(\d+)\.\s+(?=\S))/gu)
-      )
-        .map(match => Number.parseInt(match[1] ?? '', 10))
-        .filter(Number.isFinite);
-    });
+interface NumberedMarker {
+  value: number;
+  offset: number;
 }
 
-function hasBrokenNumbering(
-  text: string,
-  expectedNumberedItemCount?: number
-): boolean {
-  const normalizedText = normalizeWhitespace(text);
-  const hasOrphanMarker = /\r?\n/u.test(text)
-    ? text
-        .split(/\r?\n/gu)
-        .some(line => /^[^\S\r\n]?\d+\.\s*$/u.test(line))
-    : /^1\.\s*(?=\d+\.|$)/u.test(normalizedText)
-      || /[.!?]\s+\d+\.\s*(?=\d+\.|$)/u.test(normalizedText);
-  if (hasOrphanMarker) {
-    return true;
-  }
+interface ListContext {
+  indent: number;
+  contentIndent: number;
+  delimiter: string;
+  markers: NumberedMarker[];
+}
 
-  const markers = readTopLevelNumberedMarkers(text);
-  if (markers.length === 0) {
-    return false;
-  }
-  const hasExactNumberedItemContract =
-    typeof expectedNumberedItemCount === 'number'
-    && Number.isFinite(expectedNumberedItemCount)
+/**
+ * Read list structure once for validation and bounded repair. Offsets refer to
+ * the original text, including its indentation and line endings. A blank line
+ * alone is legal inside a loose list. A new sibling block ends that list.
+ */
+export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?: number) {
+  const stack: ListContext[] = [];
+  const brokenLists: NumberedMarker[][] = [];
+  const exact = typeof expectedNumberedItemCount === 'number' && Number.isFinite(expectedNumberedItemCount)
     && expectedNumberedItemCount >= 1;
-  if (markers[0] !== 1 && !hasExactNumberedItemContract) {
-    return false;
-  }
-  if (
-    markers.length === 1
-    && (
-      !hasExactNumberedItemContract
-      || markers[0]! > Math.trunc(expectedNumberedItemCount)
-    )
-  ) {
-    return false;
+  const singleLine = !/[\r\n]/u.test(text.trim());
+  let topLevelCount = 0;
+  let orphan = false;
+  let block: string | undefined;
+  let blank = false;
+  let offset = 0;
+
+  function openBlock(line: string) {
+    const opener = LIST_BLOCK_PREFIX.exec(line)?.[0];
+    return opener === '<!--' && line.includes('-->', 4) ? undefined : opener;
   }
 
-  return markers.some((marker, index) => marker !== index + 1);
+  function closeList() {
+    const { markers } = stack.pop()!;
+    if (!markers.length) return;
+    const first = markers[0].value;
+    const wrongStart = exact && !stack.length && first !== 1 && first !== topLevelCount - markers.length + 1;
+    // Markdown authors can use 1 for every item, but switching back to 1
+    // halfway through an explicitly ascending list is still a numbering error.
+    const automatic = !singleLine && markers.every(marker => marker.value === 1);
+    if (wrongStart || (!automatic
+      && markers.some((marker, index) => marker.value !== first + index))) {
+      brokenLists.push(markers);
+    }
+  }
+
+  for (const raw of text.split('\n')) {
+    const prefix = /^[ \t]*/u.exec(raw)![0];
+    let line = raw.slice(prefix.length).trimEnd();
+    let indent = prefix.replace(/\t/gu, '    ').length;
+    let start = offset + prefix.length;
+    offset += raw.length + 1;
+    if (block) {
+      const container = stack.at(-1)?.contentIndent ?? 0;
+      if (!line || indent >= container) {
+        const closed = block === '<!--' ? line.includes('-->')
+          : indent < container + 4 && line.startsWith(block) && /^(?:\x60+|~+)$/u.test(line);
+        if (closed) block = undefined;
+        continue;
+      }
+      // Leaving the containing item implicitly ends its block. Read this
+      // line normally so a parent marker cannot disappear into the example.
+      block = undefined;
+    }
+    if (!line) {
+      blank = true;
+      continue;
+    }
+    let item = LIST_ITEM_PREFIX.exec(line);
+    const boundary = isListBlockBoundary(line);
+    if (!item && !boundary && !blank) continue; // Lazy continuation of the current item.
+    blank = false;
+
+    // Accept two-space nested lists. Other blocks belong to an item only
+    // when indented to its content column. Dedenting restores the parent.
+    if (boundary || !item) {
+      while (stack.length && indent < stack[stack.length - 1].contentIndent) closeList();
+      if (indent < (stack.at(-1)?.contentIndent ?? 0) + 4) block = openBlock(line);
+      continue;
+    }
+    while (stack.length > 1 && indent < stack[stack.length - 2].indent + 2) closeList();
+    if (indent >= (stack.at(-1)?.contentIndent ?? 0) + 4) continue; // Indented code.
+    while (item) {
+      const current = stack.at(-1);
+      const sibling = current && indent < current.indent + 2;
+      const delimiter = item[2] ?? item[3];
+      const body = line.slice(item[0].length).trimStart();
+      const contentIndent = indent + line.length - body.length;
+      if (!sibling || current.delimiter !== delimiter) {
+        if (sibling) closeList();
+        stack.push({ indent, contentIndent, delimiter, markers: [] });
+      } else {
+        current.contentIndent = contentIndent;
+      }
+      block = openBlock(body);
+      if (item[1]) break;
+      // A bullet can introduce its first child on the same line, e.g.
+      // "- 1. A". Only the child contributes a numbered marker.
+      start += contentIndent - indent;
+      indent = contentIndent;
+      line = body;
+      item = LIST_ITEM_PREFIX.exec(line);
+    }
+    if (!item) continue;
+    if (line.length === item[0].length) {
+      orphan = true;
+      continue;
+    }
+    const markers = stack.at(-1)!.markers;
+    markers.push({ value: Number(item[1]), offset: start });
+    if (stack.length === 1) topLevelCount++;
+    // Only a collapsed, single-line answer can use inline ordinals. A
+    // sentence such as "Open room No. 10." in a list is item content.
+    if (!singleLine || item[2] !== '.') continue;
+    if (/^1\.\s*(?=\d+\.(?:\s|$))|[.!?]\s+\d+\.\s*(?=\d+\.(?:\s|$)|$)/u.test(line)) orphan = true;
+    for (const match of line.matchAll(/[.!?]\s+(\d{1,9})\.(?=\s+\S)/gu)) {
+      markers.push({ value: Number(match[1]), offset: start + match.index + match[0].length - match[1].length - 1 });
+      if (stack.length === 1) topLevelCount++;
+    }
+  }
+  while (stack.length) closeList();
+  return { topLevelCount, brokenLists, orphan };
 }
 
 /**
@@ -2537,6 +2710,7 @@ function hasBrokenNumbering(
  */
 function hasIncompleteFinalSection(
   text: string,
+  topLevelCount: number,
   expectedNumberedItemCount?: number,
   rejectEmptyMarkdownTail = false
 ): boolean {
@@ -2563,9 +2737,7 @@ function hasIncompleteFinalSection(
   ) {
     return false;
   }
-  const expectedCount = Math.trunc(expectedNumberedItemCount);
-  const markers = readTopLevelNumberedMarkers(text);
-  return markers.length === 0 || markers.length !== expectedCount;
+  return topLevelCount !== Math.trunc(expectedNumberedItemCount);
 }
 
 function hasFallbackSplice(text: string, reasoningHonesty: TrinityReasoningHonesty): boolean {
@@ -2596,11 +2768,13 @@ export function validateTrinityAnswerIntegrity(params: {
   if (hasAbruptEnding(params.text)) {
     issues.push('abrupt_mid_sentence_ending');
   }
-  if (hasBrokenNumbering(params.text, params.expectedNumberedItemCount)) {
+  const numbering = inspectTrinityNumbering(params.text, params.expectedNumberedItemCount);
+  if (numbering.orphan || numbering.brokenLists.length) {
     issues.push('broken_numbering');
   }
   if (hasIncompleteFinalSection(
     params.text,
+    numbering.topLevelCount,
     params.expectedNumberedItemCount,
     params.rejectEmptyMarkdownTail
   )) {
@@ -2772,7 +2946,8 @@ export function buildReasoningCapabilityEnvelope(
 export function buildFinalHonestyInstruction(
   capabilityFlags: TrinityCapabilityFlags,
   reasoningHonesty: TrinityReasoningHonesty,
-  requestIntent: TrinityIntentMode = 'EXECUTE_TASK'
+  requestIntent: TrinityIntentMode = 'EXECUTE_TASK',
+  gamingPatchSelection = false
 ): string {
   const reasoningHonestyBlock = [
     '<reasoning_honesty>',
@@ -2830,7 +3005,9 @@ export function buildFinalHonestyInstruction(
       'Check final wording against blocked_subtasks, user_visible_caveats, and claim_tags before returning.',
       'Remove first-person claims that say this backend verified live state or executed actions without evidence.'
     ],
-    'Output contract': 'Return only the final user-facing answer.',
+    'Output contract': gamingPatchSelection
+      ? 'Return only the required Gaming patch selection JSON. The server renders the player-facing answer from the selected evidence.'
+      : 'Return only the final user-facing answer.',
     'Stop rules': [
       'Stop when the final answer satisfies the output contract.',
       'Do not include audit notes, hidden reasoning, or raw reasoning_honesty JSON.'
@@ -2920,7 +3097,8 @@ export function enforceFinalStageHonesty(
   literalRequestPrompt = '',
   gamingPresentation = false,
   coreOriginalRequest?: string,
-  observeCoreFixtureHonesty?: TrinityRunOptions['observeCoreFixtureHonesty']
+  observeCoreFixtureHonesty?: TrinityRunOptions['observeCoreFixtureHonesty'],
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim']
 ): FinalClaimBlockResult {
   const promptGeneration = requestIntent === 'PROMPT_GENERATION';
   const supportsLiveVerification =
@@ -2954,10 +3132,14 @@ export function enforceFinalStageHonesty(
 
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
   const reviewCheckResult = createCoreCheckResultReview(coreOriginalRequest);
-  const lines = splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
+  const publisherReview = gamingPresentation ? reviewGamingClaim : undefined;
+  const boundText = publisherReview?.bindCitations
+    ? rawText.replace(/[^\r\n]+/gu, line => publisherReview.bindCitations!(line)) : rawText;
+  const lines = publisherReview ? boundText.split(/\r?\n/u) : splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
   const reviewLines = lines.map(line => ({
     line,
-    units: (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }],
+    units: publisherReview ? publisherReviewUnits(line, publisherReview)
+      : (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }],
     accepted: [] as string[]
   }));
   for (const { units, accepted } of reviewLines) {
@@ -2981,16 +3163,20 @@ export function enforceFinalStageHonesty(
       const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
       if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
       const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
-      const impliesCurrentExternalState = !isRequestedLiteralToken(line, literalRequestPrompt)
+      const reported = publisherReview?.(line);
+      const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : reported !== 'linked' && !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
           impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
         )));
       const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
-      const qualifiedCurrentStateLimitation = (reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
-        || coreDenial
-        || isExplicitVerificationDenial(line);
-      const allowsProvidedDataVerification = allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
+      // A generic denial prefix cannot override an explicit rejection of
+      // the whole publisher unit, including a coordinated affirmative claim.
+      const qualifiedCurrentStateLimitation = isPublisherLimitation(line, reported)
+        || (reported === undefined && ((reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
+          || coreDenial || isExplicitVerificationDenial(line)));
+      const allowsProvidedDataVerification = reported === undefined
+        && allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
       const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(line) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? line))
         || impliesSystemOwnedSaveClaim(line)
         || impliesFirstPersonSaveClaim(line)
@@ -3055,8 +3241,11 @@ export function enforceFinalStageHonesty(
     }
   }
 
-  let text = normalizeOutputSpacing(reviewLines.filter(({ accepted }) => accepted.length)
-    .map(({ line, units, accepted }) => accepted.length === units.length ? line : accepted.join(' ')));
+  const keepItem = publisherReview && createPublisherListFilter();
+  const keptLines = reviewLines.filter(({ line, accepted }) => keepItem ? keepItem(line, accepted.length > 0) : accepted.length)
+    .map(({ line, units, accepted }) => publisherReview ? renderPublisherLine(line, units, accepted)
+      : accepted.length === units.length ? line : accepted.join(' '));
+  let text = publisherReview ? keptLines.join('\n').trim() : normalizeOutputSpacing(keptLines);
   const fallbackOnly = text.length === 0
     || (coreOriginalRequest !== undefined && blockedCategories.size > 0 && !hasCoreAnswerBody(text));
   const leadingDisclaimers: string[] = [];
@@ -3085,8 +3274,8 @@ export function enforceFinalStageHonesty(
 
   return {
     text: (preservePresentation || instructionalVerificationPolicy === 'tutor-math-v1')
-      && blockedCategories.size === 0 && leadingDisclaimers.length === 0 && rawText.trim()
-      ? rawText.trim() : text,
+      && blockedCategories.size === 0 && leadingDisclaimers.length === 0 && boundText.trim()
+      ? boundText.trim() : text,
     fallbackOnly,
     blocked: blockedCategories.size > 0,
     blockedCategories: Array.from(blockedCategories),
@@ -3277,6 +3466,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   preservePresentation?: boolean;
   /** Categories from the first claim pass, present only for resolved Gaming policy. */
   gamingClaimBlocks?: FinalClaimBlockResult['blockedCategories'];
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
   coreOriginalRequest?: string;
 }): { text: string; removedMetaSections: string[]; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
   const withoutMetaSections = removeUnrequestedMetaSections(params.text, params.outputControls, params.coreOriginalRequest);
@@ -3291,7 +3481,8 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       coreOriginalRequest: params.coreOriginalRequest,
     };
     const gamingClaimNotices = gamingPresentation ? new Set<string>() : undefined;
-    const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices });
+    const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices,
+      reviewGamingClaim: gamingPresentation ? params.reviewGamingClaim : undefined });
     const safeText = rewrittenClaims.blockedOrRewrittenClaims.length > 0
       ? rewrittenClaims.text : withoutMetaSections.text;
     const hasReasoningLimitation = params.reasoningHonesty.responseMode !== 'answer'
@@ -3300,6 +3491,8 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       ? dedupePreservingOrder(params.reasoningHonesty.userVisibleCaveats)
       .map(caveat => /[.!?]$/u.test(caveat) ? caveat : caveat + '.')
       .filter(caveat => {
+        // A model-authored limitation cannot reintroduce rejected claims.
+        if (params.reviewGamingClaim?.(caveat) === false) return false;
         const firstPass = enforceFinalStageHonesty(caveat, claimReview.reasoningHonesty, params.capabilityFlags,
           'EXECUTE_TASK', true, undefined, '', true);
         return !firstPass.blocked && rewriteUnsupportedClaims({ ...claimReview, text: caveat }).blockedOrRewrittenClaims.length === 0;

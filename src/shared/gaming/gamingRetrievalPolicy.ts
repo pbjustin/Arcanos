@@ -1,13 +1,18 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue } from './gamingProgressionPolicy.js';
-import { GAMING_PLAYER_DECISION_CHOICES } from './gamingPreferenceData.js';
+import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
+import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
 import { gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 
 export const GAMING_RETRIEVAL_POLICY_VERSION = 'gaming-player-retrieval/v1';
 const STOP_WORDS = new Set('a an and are as at be by can do does for from how i in is it me my of on or should that the this to was what when where which who why with you about after before finishing completing completed finished defeated get go help please tell use using want would guide next now then need proceed continue current objective checkpoint step steps walkthrough explain detailed detail concise briefly spoiler spoilers spoilerfree beat defeat boss strategy game look up newly released beginner route supplied source opening simple summary summarize overview linked guides direct answer both am im m supposed stuck has have user major first'.split(' '));
 const GENERIC_RELATIONSHIP_HEADS = String.raw`effects?|mechanics?|benefits?|locations?|stats?|attributes?|strengths?|weakness(?:es)?|resistances?|requirements?|costs?|propert(?:y|ies)`;
 const GAMEPLAY_ACTIONS = new Set('activate access align allocate attack avoid block buy choose collect compare complete confirm craft cross defeat deploy dodge enter equip exit explore find finish focus follow gather heal improve inspect insert jump keep leave move open place plan plant practice prepare preserve press prioritize purchase raise reach read reduce register remove repair restore return rotate save select spend take trade travel turn unlock upgrade use visit wait'.split(' '));
+const SOURCE_RELATION = /\b(?:is|are|was|were|has|have|uses?|costs?|requires?|needs?|opens?|unlocks?|grants?|blocks?|protects?|deflects?|reflects?|absorbs?|inflicts?|deals?|reduces?|restores?|increases?|changes?|stuns?|sells?|spawns?|drops?|equals?|provides?|supports?|contains?|includes?|prevents?|allows?|follows?|begins?|starts?|ends?|waits?|leaves?|progress(?:es)?|prioritizes?|retains?|favors?|combines?|improves?|determines?|depends?|gives?|causes?|offers?|halves?|staggers?|weighs?)\s+\S/iu;
+// Productive finite verbs bind an object without relying on game vocabulary.
+// An arbitrary plural noun ending in "s" is not by itself a predicate.
+const FINITE_RELATION = /\b[\p{L}][\p{L}'’-]*(?:ates|ifies|izes|ises|ects|uces|ores|ows|cks|ches|shes|rms|rns|nks|lds|nts)\s+(?!(?:and|or|plus|as|is|are|was|were|has|have|can|could|must|should|may|will|would)\b)\S/iu;
 const ACTION_COUNTS: Readonly<Record<string, number>> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const FIRST_ACTIONS = /\bfirst\s+(zero|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:(?:concrete|ordered)\s+)?actions?\b/iu;
 const ACTION_COUNT_ACQUISITION_TITLE = /\bfirst\s+(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+actions?\s+(?:book|manual|handbook|tome)\b/iu;
@@ -172,6 +177,8 @@ function gamingRequestedActionCount(prompt: string): number | undefined {
 /** Resolve only closed, single-sentence coordinated references in the request. */
 function gamingScopedRequest(prompt: string): string {
   return prompt.slice(0, 8_000)
+    .replace(/\b(where\s+(?:is|are)\s+)([^.!?;\n]{1,120}?)\s+and\s+(what\s+(?:is|are|do|does)\s+)(?:they|it)\s+(used for|do)\b/giu,
+      '$1$2 and $3$2 $4')
     .replace(/\b(what\s+materials\s+do\s+(?:i|we)\s+need\s+for\s+)([^.!?\n]{1,160}?)\s+and\s+(where\s+(?:can|do)\s+(?:i|we)\s+(?:find|obtain|buy|collect))\s+them\b/giu,
       (_match, prefix: string, subject: string, follow: string) => `${prefix}${subject} and ${follow} materials for ${subject}`)
     .replace(/(^|[.!?]\s+)((?:explain|list|describe)\s+)?([^.!?\n]{1,160}?)\s+prerequisites\s+and\s+its\s+(first\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:(?:concrete|ordered)\s+)?actions?)\b/giu,
@@ -193,25 +200,43 @@ export interface GamingRetrievalTerms {
   focusTerms: string[];
 }
 
-/** Explicit unresolved choices are player decisions, never missing source facts. */
-export function resolveGamingUserDecisionGap(input: GamingRetrievalPolicyInput): { prompt: string; clarification?: string } {
-  if (/\b(?:compare|comparison|differences?|pros and cons)\b/iu.test(input.prompt)) return { prompt: input.prompt };
-  const marker = "(?:I(?:'m| am)?\\s+)?(?:undecided\\s+(?:between|about)|(?:am\\s+)?(?:unsure|not sure)\\s+(?:whether|between)|haven't decided\\s+(?:between|whether)|(?:can't|cannot) decide\\s+between|should I (?:choose|use|play))\\s+";
-  let prompt = input.prompt;
-  let clarification: string | undefined;
-  for (const choice of GAMING_PLAYER_DECISION_CHOICES) {
-    const alternatives = `(?:${choice.first})\\s+(?:or|versus|vs\\.?|and)\\s+(?:${choice.second})|(?:${choice.second})\\s+(?:or|versus|vs\\.?|and)\\s+(?:${choice.first})`;
-    const pattern = new RegExp(`\\b${marker}(?:${alternatives})`, 'iu');
-    const match = pattern.exec(input.prompt);
-    if (!match) continue;
-    const preferences = [input.role, ...(input.constraints ?? [])].filter((value): value is string => Boolean(value));
-    const affirmative = (option: string) => new RegExp(`^(?:(?:I\\s+)?(?:prefer|choose|want|use)\\s+)?(?:a\\s+|an\\s+)?${option}(?:\\s+(?:build|playstyle|style))?[.!]?$`, 'iu');
-    const first = preferences.some(value => affirmative(choice.first).test(value.trim()));
-    const second = preferences.some(value => affirmative(choice.second).test(value.trim()));
-    prompt = prompt.replace(pattern, '');
-    if (first === second) clarification ??= choice.question;
+/** Bind a choice to the player's own labels. Do not infer an affirmative
+ * selection from negation, indecision or an interpretation supplied by the host. */
+export function gamingSelectedPreference(options: string[], replies: string[]): boolean {
+  const normalize = (value: string) => gamingLexicalTokens(value.replace(/^(?:the|an?)\s+/iu, '')).join(' ');
+  const labels = options.map(normalize);
+  const selected = new Set<number>();
+  for (const reply of replies) {
+    const [answer, excluded] = reply.trim().replace(/^(?:I\s+)?(?:prefer|choose|want|use)\s+/iu, '')
+      .split(/,?\s+(?:not|rather than|instead of)\s+/iu);
+    const key = normalize(answer);
+    if (!key || /\?|\b(?:no|not|never|or|undecided|unsure|maybe)\b/iu.test(answer)) continue;
+    labels.forEach((label, index) => {
+      const initials = label.split(' ').map(word => word[0]).join('');
+      if (excluded && normalize(excluded) === label) return;
+      if (key === label || (/^[A-Z]{2,}$/u.test(answer) && key === initials)) selected.add(index);
+    });
   }
-  return { prompt, ...(clarification ? { clarification } : {}) };
+  return selected.size === 1;
+}
+
+/** Only a whole statement of explicit indecision supplies alternatives.
+ * Comparisons, recommendations and factual questions stay in the request. */
+export function resolveGamingUserDecisionGap(input: GamingRetrievalPolicyInput): { prompt: string; clarification?: string } {
+  if (!/\bbetween\b/iu.test(input.prompt)
+    || /\b(?:compare|comparison|differences?|pros and cons|(?:do not|don['’]t|never) ask|you (?:choose|pick|decide)|(?:pick|choose|decide) (?:one|for me)|make the (?:choice|decision) for me)\b/iu.test(input.prompt))
+    return { prompt: input.prompt };
+  const preferences = [input.role, ...(input.constraints ?? [])].filter((value): value is string => Boolean(value));
+  const marker = /(?:^|(?<=[.!?;\n]))[ \t]*I(?:['’]m| am)?\s+(?:undecided|unsure|not sure|torn|haven['’]t decided|can(?:['’]t|not) decide)\s+between\s+([^.!?;,\n]{3,133})(?=[.!?;\n]|$)/giu;
+  let clarification: string | undefined;
+  const prompt = input.prompt.replace(marker, (statement, alternatives: string) => {
+    const options = alternatives.trim().split(/\s+(?:or|and|versus|vs)\s+/iu);
+    if (options.length !== 2 || options.some(label => !/^\p{L}[\p{L}\p{N} ’'+/-]{0,63}$/u.test(label)
+      || /\b(?:what|where|when|whether|how|which|why|please|include|explain|describe|cite)\b/iu.test(label))) return statement;
+    if (!gamingSelectedPreference(options, preferences)) clarification ??= 'Do you prefer ' + options.join(' or ') + '?';
+    return '';
+  });
+  return { prompt: /[\p{L}\p{N}]/u.test(prompt) ? prompt : input.prompt, ...(clarification ? { clarification } : {}) };
 }
 
 export function gamingLexicalTokens(text: string): string[] {
@@ -346,7 +371,7 @@ function splitGamingProse(text: string, boundary: RegExp): string[] {
  * Catalog speech acts, game identity and topic labels supply no claim text.
  * Both declarative relations and player actions remain eligible for the normal
  * identity, applicability, coverage and final semantic CLEAR assessments. */
-export function gamingAttributableClaimText(text: string, game?: string, metadata?: { title?: string; headings?: string }): string {
+export function gamingAttributableClaimText(text: string, game?: string, metadata?: { title?: string; headings?: string; patchNotes?: boolean }): string {
   const registryGame = game ? resolveGamingRegistryGame(game) : undefined;
   const names = [...new Set([game, registryGame?.name, ...(registryGame?.aliases ?? [])].filter((value): value is string => Boolean(value)))];
   const gamePattern = names.length ? `(?:${names.sort((left, right) => right.length - left.length).map(gamingRegistryLiteralPattern).join('|')})` : undefined;
@@ -360,10 +385,8 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
   const metaHead = /\b(?:wiki|catalog|index|glossary|encyclopedia|entry|entries|article|articles|page|pages|topic|topics|directory|collection|heading|headings|guide|document|source|section|sections|overview|summary|content|gameplay|evidence|information|news|record|records|table|tables|titles|labels|names)\s*$/iu;
   const referenceObject = /\b(?:wiki|catalog|index|encyclopedia|directory|articles?|pages?|headings?|titles?|topics?|glossary)\b/iu;
   const action = new RegExp(`\\b(?:${[...GAMEPLAY_ACTIONS].join('|')})\\b`, 'iu');
-  const relation = /\b(?:is|are|was|were|has|have|uses?|costs?|requires?|needs?|opens?|unlocks?|grants?|blocks?|protects?|deflects?|reflects?|absorbs?|inflicts?|deals?|reduces?|restores?|increases?|changes?|stuns?|sells?|spawns?|drops?|equals?|provides?|supports?|contains?|includes?|prevents?|allows?|follows?|begins?|starts?|ends?|waits?|leaves?|progress(?:es)?|prioritizes?|retains?|favors?|combines?|improves?|determines?|depends?|gives?|causes?|offers?|halves?|staggers?|weighs?)\s+\S/giu;
-  // A plural noun is not a finite verb merely because it ends in s or is
-  // capitalized. Retain productive verb forms without admitting label bags.
-  const finiteRelation = /\b[\p{L}][\p{L}'’-]*(?:ates|ifies|izes|ises|ects|uces|ores|ows|cks|ches|shes|rms|rns|nks|lds|nts)\s+(?!(?:and|or|plus|as|is|are|was|were|has|have|can|could|must|should|may|will|would)\b)\S/giu;
+  const relation = new RegExp(SOURCE_RELATION, 'giu');
+  const finiteRelation = new RegExp(FINITE_RELATION, 'giu');
   const location = /\b(?:at|in|on|from|near|beside|behind|inside|outside|under|beneath|above|below|between|within)\s+\S/giu;
   // A flattened heading can precede a source-description sentence without a
   // full stop. Keep its material assertion separate from the description.
@@ -405,7 +428,7 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
     return /,\s*$/u.test(prefix) || /\b(?:do\s+not|don['’]t|does\s+not|doesn['’]t|never|cannot|can['’]t|must\s+not|should\s+not|unless|only\s+if)\s*$/iu.test(prefix)
       ? ' ' : '\n';
   }) : prose;
-  const clauses = claimProse.split(/\n\s*\n/u).flatMap((paragraph, index) => {
+  const clauses = (metadata?.patchNotes ? unframePatchAbsence(claimProse) : claimProse).split(/\n\s*\n/u).flatMap((paragraph, index) => {
     const parts = splitGamingProse(paragraph, /\n+|(?<=[.!?])\s+|;\s*/u);
     return index === 0 ? parts : ['', ...parts];
   });
@@ -413,7 +436,8 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
     let clause = original.trim();
     const ordinal = NUMBERED_ACTION_PREFIX.exec(clause)?.[0] ?? '';
     clause = clause.slice(ordinal.length);
-    if (!clause || /\b(?:at|in|for|from|to|with|and|but|after|before|until|when|where|if|unless|only)\s*[.!?]?$/iu.test(clause)) return '';
+    if (!clause || /\b(?:at|in|for|from|to|with|and|but|after|before|until|when|where|if|unless|only)\s*[.!?]?$/iu.test(clause)
+      && !(metadata?.patchNotes && /\b(?:pvp|pve) only[.!]?$/iu.test(clause))) return '';
     // Flattened parser headings can precede the definition without punctuation.
     // Remove only closed nominal page/section labels, never a factual heading.
     if (nominalPagePrefix) clause = clause.replace(nominalPagePrefix, '');
@@ -436,6 +460,10 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
       if (!clause) return '';
     }
     const claimText = ordinal + clause;
+    // Release notes use subjectless past-tense bullets. Preserve the entire
+    // clause for polarity, timing and topic checks by the patch matcher.
+    if (metadata?.patchNotes && (GAMING_BALANCE_ABSENCE.test(clause)
+      || PATCH_ACTION.exec(clause.replace(/^[-*•]\s*/u, ''))?.index === 0)) return claimText;
     // A title's leading game name may itself contain a preposition or verb.
     // Evaluate its following topic; preserve a game that is the actual subject
     // of an explicit finite relation rather than a heading prefix.
@@ -494,10 +522,11 @@ export function hasGamingRelevantGuideContribution(text: string, input: GamingRe
   const generic = new Set('create provide focusing focus recommend recommended recommendation recommendations best good guide build builds early game latest current beginner general advice weapon weapons stat stats armor armour route location configuration allocation'.split(' '));
   const anchors = buildGamingRetrievalTerms(input).focusTerms.filter(term => !generic.has(term));
   return anchors.length > 0 && gamingTermCoverage(text, anchors) > 0
-    || input.mode === 'guide' && (EQUIPMENT_UPGRADE_WORD.test(input.prompt) || requestedDisembarkation(input) !== undefined)
+    || input.mode === 'guide' && (EQUIPMENT_UPGRADE_WORD.test(input.prompt) || requestedDisembarkation(input) !== undefined
+      || isGamingPatchChangeQuestion(input.prompt))
       && buildGamingRequestRequirements(input).some(requirement => isGamingSemanticCoverageRequirement(requirement)
         && gamingRequirementSupported(text.split(/\n\s*\n/u).map(paragraph =>
-          gamingAttributableClaimText(paragraph, input.game)).join('\n\n'), requirement, text));
+          gamingAttributableClaimText(paragraph, input.game, { patchNotes: requirement.relation === 'patch' })).join('\n\n'), requirement, text));
 }
 
 /** Prefer explicit paragraphs; flattened documents reuse the existing sentence boundary convention. */
@@ -520,7 +549,7 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
     if (countedStarts.length && paragraphs.length === 1 && ORDERED_ACTION_CONTINUATION.test(unit.trim())
       && (unit.length > 8_000 || !countedStarts.some(requirement => gamingStartingActions(unit, requirement.terms) > 0))) continue;
     if (gamingTermCoverage(unit, focusTerms) === 0 && !semanticRequirements.some(requirement =>
-      gamingRequirementSupported(gamingAttributableClaimText(unit, input.game), requirement, unit))) continue;
+      gamingRequirementSupported(gamingAttributableClaimText(unit, input.game, { patchNotes: requirement.relation === 'patch' }), requirement, unit))) continue;
     included.add(index);
     if (index > 0 && /\b(?:prerequisite|requires?|must first|only if)\b/iu.test(units[index - 1])) included.add(index - 1);
     // A paragraph is already a complete source unit; do not infer that the next
@@ -577,7 +606,8 @@ export interface GamingRequestRequirement {
   procedure?: 'prerequisite' | 'start';
   /** Internal factual constraints; never public authority or source claims. */
   minimumActions?: number;
-  relation?: 'materials' | 'acquisition';
+  relation?: 'materials' | 'acquisition' | 'function' | 'strategy' | 'location' | 'patch';
+  patchScope?: 'release' | 'balance' | 'topic';
   equipmentUpgrade?: GamingEquipmentUpgrade;
   disembarkation?: GamingDisembarkationCheckpoint;
   operationSetting?: string;
@@ -589,7 +619,8 @@ const OPERATION_SETTING_INSTRUCTION = new RegExp(String.raw`^with\s+(${OPERATION
 
 /** These bounded relationships can supply coverage without shared topic tokens. */
 export function isGamingSemanticCoverageRequirement(requirement: GamingRequestRequirement): boolean {
-  return requirement.equipmentUpgrade !== undefined || requirement.disembarkation !== undefined;
+  return requirement.equipmentUpgrade !== undefined || requirement.disembarkation !== undefined
+    || ['function', 'strategy', 'location', 'patch'].includes(requirement.relation ?? '');
 }
 
 /** Identify closed prerequisite/start wording without asserting source support. */
@@ -923,14 +954,247 @@ function gamingOperationSettingSupported(text: string, setting: string, terms: r
   });
 }
 
-/** Exact named topic anchors plus an acquired requirement/action relationship.
- * These closed grammatical alternatives do not relax other lexical clauses. */
+/** Normalize presentation and closed paraphrases. Keep numbers, negation,
+ * places, conditions and the object of each action in the comparison. */
+function claimDetail(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/\b(?:a|an|the|your|their|its)\b/gu, ' ')
+    .replace(/\b(?:hp|hit points?)\b/gu, 'health')
+    .replace(/\bpercent\b/gu, '%').replace(/\s+%/gu, '%')
+    .replace(/[^\p{L}\p{N}%+.,-]+/gu, ' ').replace(/[.,](?!\d)/gu, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+// Bare predicates need a verb cue to distinguish a claim from labels. Clear
+// action frames and productive finite forms do not need this vocabulary.
+const BARE_EFFECT = /^(rest|heal|replenish|refill|recover|reset|respawn|save|fast[ -]travel|travel|teleport|level up|boost|lower|apply|recharge|regenerate|consume|affect|control|scale|trigger|summon|reveal|enable|disable|convert|store|revive|serve as|act as|depend on|cast)(?:s|es|ing)?\b\s*(.*)$/iu;
+const LOCATION = /^(?:(?:is|are|can be|rests?|lies?|sits?)\s+)?(?:(?:located|found|situated|hidden)\s+)?(in|at|near|inside|outside|beside|behind|beyond|under|above|below|along|north|south|east|west)\s+(.+)$/iu;
+
+/** In an explicit player-action frame the source supplies the verb. Require
+ * a concrete object and exclude passive location and reference-only prose. */
+function mechanicAction(text: string, framed: boolean): RegExpExecArray | null {
+  if (LOCATION.test(text) || HANDOFF_REFERENCE_ONLY.test(text) || /\b(?:guides?|walkthroughs?|articles?|wiki|pages?|be found|be located)\b/iu.test(text)
+    || /^(?:be|being|is|are|was|were|has|have|do|does|not|never|the|an?|your|its|their|they|you|with|from|on|to|for)\b/iu.test(text)) return null;
+  const bare = BARE_EFFECT.exec(text);
+  if (bare) return bare;
+  const action = /^([\p{L}][\p{L}'’-]*)\s+(.+)/iu.exec(text);
+  if (!action || LOCATION.test(action[2])) return null;
+  if (!framed) {
+    const verb = action[1].toLowerCase();
+    const base = GAMEPLAY_ACTIONS.has(verb) ? verb : verb.replace(/s$/u, '');
+    if (!GAMEPLAY_ACTIONS.has(base) && SOURCE_RELATION.exec(text)?.index !== 0 && FINITE_RELATION.exec(text)?.index !== 0) return null;
+    action[1] = base;
+  }
+  return action;
+}
+
+/** One independently comparable assertion per effect. Only a consecutive
+ * predicate or a coordinated object can inherit the named subject. */
+export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement): string[] {
+  if (!requirement.terms.length) return [];
+  const subject = requirement.terms.map(gamingRegistryLiteralPattern).join("[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}");
+  const entity = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])(?:' + subject + ')(?![\\p{L}\\p{M}\\p{N}_])', 'iu');
+  const claims: string[] = [];
+  for (const sentence of text.normalize('NFKC').replace(/[*_]/gu, '').split(/\n+|(?<=[.!?])\s+|;\s*/u)) {
+    if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence) || /\b(?:unknown|unclear|unspecified|unconfirmed|perhaps|might|rumou?red)\b/iu.test(sentence)) continue;
+    const match = entity.exec(sentence);
+    if (!match) continue;
+    const prefix = sentence.slice(0, match.index).trim();
+    const condition = /^(?:at|in|for|during|while|when|after|before|if|with)\s+[^,]{1,80},\s*/iu.exec(prefix)?.[0] ?? '';
+    const before = prefix.slice(condition.length);
+    const after = sentence.slice(match.index + match[0].length).trim().replace(/\s+([.!])$/u, '$1');
+    if (requirement.relation === 'location') {
+      let relation = '';
+      for (const destination of after.split(/\s+and\s+/iu)) {
+        const place = LOCATION.exec(destination);
+        if (place) relation = place[1].toLowerCase();
+        if (!relation) break;
+        const name = place?.[2] ?? destination;
+        if (claimDetail(name)) claims.push(relation + ':' + claimDetail(name + ' ' + condition));
+      }
+      continue;
+    }
+    if (requirement.relation === 'strategy') {
+      if (/^(?:against|to (?:beat|defeat)|when fighting)(?: the)?$/iu.test(before)) {
+        for (const step of after.replace(/^[:,]\s*/u, '').split(/,?\s+(?:and |then )+/iu)) {
+          const tactic = mechanicAction(step, true);
+          if (tactic && claimDetail(tactic[2])) claims.push(tactic[1].toLowerCase() + ':' + claimDetail(tactic[2] + ' ' + condition));
+        }
+      }
+      continue;
+    }
+    if (/^(?:choose|select|use)(?: the| an?)?$/iu.test(before)) {
+      const action = /^(?:and (?:choose|confirm|select) ([^.!?;]{1,80}?) )?(?:to |you want to )(.+)/iu.exec(after);
+      if (!action) continue;
+      // In "choose <object> to <verb>", the object precedes the action.
+      const effect = mechanicAction(action[2].replace(/[.!]$/u, '') + (action[1] ? ' ' + action[1] : ''), true);
+      if (effect) claims.push(effect[1].toLowerCase() + ':' + claimDetail(effect[2] + ' ' + condition));
+      continue;
+    }
+    if (before && !/^(?:(?:at|using|activating|resting at|interact with)\s*)?(?:the|a|an)?$/iu.test(before)) continue;
+    const predicate = after.replace(/^(?:(?:lets?|allows?|enables?)\s+(?:you|players?)\s+(?:to\s+)?|(?:is|are)\s+used\s+(?:to|for)\s+|(?:you\s+can|can|to)\s+|,\s*(?:you|players?)\s+can\s+|:\s*)/iu, '');
+    // A trailing restriction on coordinated objects applies to the shared
+    // predicate. Never project the first effect as unconditional.
+    const separator = /,\s+(?:and\s+)?|\s+and\s+/iu;
+    const suffix = /\s+(?:only\s+(?:at|in|on|with|for|by|from)|(?:only\s+)?(?:when|while|if|unless|after|before|during|until))\s+.+$/iu.exec(predicate);
+    const shared = suffix && separator.test(predicate.slice(0, suffix.index)) ? suffix[0] : '';
+    let previous = '';
+    for (const part of predicate.slice(0, predicate.length - shared.length).split(separator)) {
+      const action = part.replace(/^(?:also|then)\s+/iu, '');
+      const effect = mechanicAction(action, predicate !== after && !after.startsWith(':'));
+      if (!effect) {
+        if (previous && claimDetail(part)) claims.push(previous + ':' + claimDetail(part + shared + ' ' + condition));
+        break;
+      }
+      const object = claimDetail(effect[2]);
+      if (!/^(?:rest|heal|fast[ -]travel|travel|teleport|level up|respawn|save)$/iu.test(effect[1])
+        && (!object || LOCATION.test(object) || /^(?:by|on|to|for|from|somewhere|nothing|something|unknown|unspecified)\b/iu.test(object))) break;
+      const verb = effect[1].toLowerCase().replace('fast-travel', 'fast travel');
+      previous = /^(?:replenish|refill|recover)$/u.test(verb) ? 'restore' : verb;
+      claims.push(previous + ':' + claimDetail(object + shared + ' ' + condition));
+      if (/\b(?:where|when|while|but|because|if|which|that|who|using)\b/iu.test(effect[2])) break;
+    }
+  }
+  return claims;
+}
+
+const PATCH_STAT = /\b(?:damage|attack power|defen[cs]e|stamina|guard boost|cast(?:ing)? time|hitbox|status build[ -]?up|poise|parry|cooldown|critical hit|attack speed|weapon scaling)\b/iu;
+const PATCH_ACTION = /\b(?:fixed|fixes|fix|corrected|resolved|bug fix|increased|improved|buffed|raised|decreased|reduced|nerfed|lowered|adjusted|rebalanced|added|introduced|removed)\b/iu;
+const PATCH_ACTION_SEPARATOR = new RegExp('(?:,\\s*|\\s+(?:and|but|then)\\s+)(?=(?:also\\s+)?' + PATCH_ACTION.source + ')', 'iu');
+export const GAMING_BALANCE_ABSENCE = /\b(?:no\s+(?:(?:formal|explicit|other|combat|gameplay)\s+){0,3}balance (?:changes?|adjustments?|updates?)|(?:(?:combat|gameplay) )?balance (?:was |is |remains? )?unchanged)\b/iu;
+
+// Strip only reviewed metadata labels before their periods split the
+// assertion. A bare number or arbitrary scope must not disappear.
+const patchVersionLabels = GAMING_CURRENTNESS_SOURCE_DATA.rules.flatMap(({ metadataAdapterConfig: config }) =>
+  config?.kind === 'patch-article' ? [config.patchLabel, config.buildLabel] : []).map(gamingRegistryLiteralPattern);
+const PATCH_ABSENCE_HEADER = new RegExp('(^|[.!?;\\n])\\s*(?:(?:' + patchVersionLabels.join('|')
+  + ')\\s+\\d+(?:\\.\\d+){1,2}\\s+){1,2}(?=' + GAMING_BALANCE_ABSENCE.source + ')', 'giu');
+function unframePatchAbsence(text: string): string {
+  return patchVersionLabels.length ? text.replace(PATCH_ABSENCE_HEADER, '$1 ') : text;
+}
+
+/** A release-wide statement must stand alone. An item, platform, prediction or
+ * exception anywhere in the clause narrows the assertion and cannot be lost. */
+export function hasGamingReleaseWideBalanceAbsence(text: string): boolean {
+  return unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u).some(sentence => {
+    const claim = sentence.trim().replace(/^[-*•]\s*/u, '')
+      .replace(/^(?:(?:the )?(?:patch )?notes (?:list|report|document)|(?:in )?this (?:patch|update)(?: includes?| contains?| has)?),?\s+/iu, '')
+      .replace(/(?: were made)?(?: (?:in|by) this (?:patch|update))?[.!]?$/iu, '');
+    return GAMING_BALANCE_ABSENCE.exec(claim)?.[0] === claim && !/\bother\b/iu.test(claim);
+  });
+}
+
+// Inflect only the trigger of a completed fix. Keep all arguments in order.
+// A gerund and its passive participle can describe the same event without
+// granting a general equivalence between words with similar spellings.
+function triggerParticiple(gerund: string): string {
+  const irregular: Record<string, string> = { shooting: 'shot', throwing: 'thrown', taking: 'taken', breaking: 'broken' };
+  return irregular[gerund] ?? gerund.slice(0, -3) + 'ed';
+}
+
+/** Bind the triggering event separately from its effect. In the passive
+ * construction the grammatical subject is the object of the trigger.
+ * Never discard a modal on the change itself ("could fix ..."). */
+function conditionalFix(clause: string): string | undefined {
+  const fix = clause.trim().toLowerCase()
+    .replace(/^(?:a |an )?(bug|issue) (.+) was (fixed|resolved|corrected)\.?$/u, '$3 a $1 $2');
+  const frame = /^(?:fixed|resolved|corrected) (?:a |an )?(?:bug|issue) (?:where|in which|that) (.+?) (?:would|could) (.+)$/u.exec(fix);
+  if (!frame) return undefined;
+  const [, subject, predicate] = frame;
+  if (/\b(?:could|would|may|might|unless|instead)\b/u.test(subject + ' ' + predicate)) return undefined;
+  const active = /^([a-z]+ing) (.+)$/u.exec(subject);
+  const normalize = (part: string) => part.normalize('NFKC').replace(/\.$/u, '').replace(/\s+/gu, ' ').trim();
+  const key = (trigger: string, effect: string) => 'fix:' + JSON.stringify([normalize(trigger), normalize(effect)]);
+  if (active) return key(triggerParticiple(active[1]) + ' ' + active[2], predicate);
+  const passive = /^(.+?) when ([a-z]+)( .+)?\.?$/u.exec(predicate);
+  return passive ? key(passive[2] + ' ' + subject + (passive[3] ?? ''), passive[1]) : undefined;
+}
+
+/** Bind active and passive variants to the same affected object, direction,
+ * amount and restrictions. A fix can describe a previously possible effect. */
+export function gamingPatchClaims(text: string, requirement: GamingRequestRequirement, requireCompleteStatement = false): string[] {
+  const claims: string[] = [];
+  for (const sentence of unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u)) {
+    if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence)
+      || /\b(?:will|would be|upcoming|scheduled|not|never|cannot|no longer|unknown|unclear|may|might|possibly|perhaps|unconfirmed|expected|planned|rumou?red|missing|no .{1,80} (?:were |are )?confirmed)\b|n['’]t\b/iu.test(sentence)) continue;
+    // Source extraction may flatten the platform header into the first
+    // bullet. The final gate checks the complete article with its verified
+    // header removed. No scope-specific negative proves a release fact.
+    if (requirement.patchScope !== 'topic' && GAMING_BALANCE_ABSENCE.test(sentence)
+      && hasGamingReleaseWideBalanceAbsence(sentence.replace(/^\s*Targeted Platforms [^,.!?\n]{1,256}?\s+(?=(?:no |(?:combat |gameplay )?balance ))/iu, ''))) claims.push('none');
+    for (const clause of sentence.split(PATCH_ACTION_SEPARATOR)) {
+      const match = PATCH_ACTION.exec(clause);
+      if (!match || requirement.patchScope === 'topic' && gamingTermCoverage(clause, requirement.terms) !== 1
+        || requirement.patchScope === 'balance' && !PATCH_STAT.test(clause)
+          && !/^(?:buffed|nerfed|rebalanced)$/iu.test(match[0])) continue;
+      const verb = match[0].toLowerCase();
+      const action = /^(?:fixed|fixes|fix|corrected|resolved|bug fix)$/u.test(verb) ? 'fix'
+        : /^(?:increased|improved|buffed|raised)$/u.test(verb) ? 'increase'
+        : /^(?:decreased|reduced|nerfed|lowered)$/u.test(verb) ? 'decrease'
+        : /^(?:added|introduced)$/u.test(verb) ? 'add' : verb === 'removed' ? 'remove' : 'adjust';
+      const conditional = action === 'fix' && conditionalFix(clause);
+      if (conditional) {
+        claims.push(conditional);
+        continue;
+      }
+      const completed = clause.replace(/\b(?:fixed|resolved|corrected) (?:a |an )?(?:bug|issue) (?:that|where) could\b/iu, 'fixed');
+      if (/\bcould\b/iu.test(completed)) {
+        // Never let one supported change mask an unparsed second action.
+        // Source passages may also contain unrelated prospective statements.
+        if (requireCompleteStatement) return [];
+        continue;
+      }
+      // Ignore only the release frame, never item names, conditions or values.
+      const change = completed.replace(PATCH_ACTION, ' ')
+        .replace(/^.*?\b(?:targeted platforms|main update additions|bug fixes)\b\s*/iu, ' ')
+        .replace(/\b(?:(?:combat|gameplay) balance(?: adjustments?)?|(?:patch|version|update)\s+\d+(?:\.\d+)+|the (?:patch|update|notes)|they|also|was|were|has been|have been|now)\b/giu, ' ')
+        // Only a quantity, mode or already-verified platform label can lose
+        // its preposition. Distinguish attacks by an actor from attacks on it.
+        .replace(/\bby\s+(?=[+-]?\d)|\bin\s+(?=pv[pe]\b)|^\s*on\s*,/giu, ' ')
+        .replace(/\b(?:pvp|pve) only\b/giu, value => value.slice(0, 3));
+      const detail = claimDetail(action === 'fix' ? change.replace(/\b(?:a bug|an issue|that|where|caused?|to|inflict|from|unintended|would)\b/giu, ' ') : change);
+      if (!detail) {
+        if (requireCompleteStatement) return [];
+        continue;
+      }
+      // Bind targets and conditions in order. Only the leading mechanic can
+      // move across its subject in an active/passive paraphrase.
+      const scope = detail.match(/\b(?:pvp|pve)\b/gu) ?? [];
+      let body = detail.replace(/\b(?:pvp|pve)\b/gu, '').trim();
+      const stat = PATCH_STAT.exec(body)?.[0] ?? '';
+      // An unfamiliar measurable attribute can be a noun modifier too.
+      // Move just the two noun heads before a quantity, never arguments
+      // introduced by "by", "against", "from", or a condition.
+      if (!stat && (action === 'increase' || action === 'decrease')) {
+        body = body.replace(/^(\p{L}+) of ([\p{L}-]+)(?= [+-]?\d)/u, '$2 $1');
+      }
+      // A regular plural in "increased <stat> of <items>" can be a singular
+      // modifier in "<item> <stat> was increased". Never stem arbitrary prose.
+      const target = body.replace(PATCH_STAT, '').replace(/\s+/gu, ' ').trim().replace(/^of\s+/u, '');
+      const subject = stat && body.startsWith(stat + ' ') ? target.replace(/^([a-z]{2,}[bcdfghklmnprtwy])s(?=\s+\d|$)/u, '$1') : target;
+      claims.push([action, stat, subject, ...scope].join(':'));
+    }
+  }
+  return claims;
+}
+
+/** An unparsed balance statement is uncertainty, never evidence of absence.
+ * Inspect the complete article, including statements outside the selected fix. */
+export function gamingReleaseContradictsBalanceAbsence(text: string): boolean {
+  const release: GamingRequestRequirement = { requirement: '', terms: [], relation: 'patch', patchScope: 'release' };
+  return unframePatchAbsence(text).split(/(?<=[.!?])\s+|[;\n]/u).some(sentence => {
+    const claims = gamingPatchClaims(sentence, release);
+    if (claims.some(claim => claim !== 'none' && !claim.startsWith('fix:'))) return true;
+    return !claims.length && (PATCH_STAT.test(sentence) || /\b(?:balance|changed|modified)\b/iu.test(sentence));
+  });
+}
+
 export function gamingRequirementSupported(text: string, requirement: GamingRequestRequirement, intactText = text): boolean {
   if (text.length > 8_000) return false;
   if (requirement.minimumActions !== undefined && (!Number.isInteger(requirement.minimumActions)
     || requirement.minimumActions < 1 || requirement.minimumActions > 8)) return false;
   if (requirement.relation === 'materials') return gamingRequiredMaterials(text, requirement.terms).length > 0;
   if (requirement.relation === 'acquisition') return gamingMaterialAcquisitionSupported(text, requirement.terms);
+  if (requirement.relation === 'patch') return gamingPatchClaims(text, requirement).length > 0;
+  if (requirement.relation) return gamingMechanicClaims(text, requirement).length > 0;
   if (requirement.equipmentUpgrade !== undefined) return supportsEquipmentUpgrade(text, requirement.equipmentUpgrade);
   if (requirement.disembarkation) return gamingDisembarkationHandoffs(text, requirement.disembarkation, intactText).length > 0;
   if (requirement.operationSetting) return gamingOperationSettingSupported(text, requirement.operationSetting, requirement.terms);
@@ -962,14 +1226,29 @@ export function gamingRequirementSupported(text: string, requirement: GamingRequ
  * universal build checklist. This bounded lexical adapter makes no semantic claim.
  */
 function gamingRequestClauses(input: GamingRetrievalPolicyInput): { clauses: string[]; hasCoordinatedTarget: boolean } {
-  const question = gamingTopicalRequest(resolveGamingUserDecisionGap(input).prompt.slice(0, 8_000), true)
+  const request = gamingTopicalRequest(resolveGamingUserDecisionGap(input).prompt.slice(0, 8_000), true);
+  // A release preamble or citation instruction qualifies the same fact.
+  // Preserve independent questions and lists for the normal clause splitter.
+  const scoped = isGamingPatchChangeQuestion(request) ? request
+    .replace(/,\s*(?:according to|based on|as described in)\s+(?:the\s+)?official patch notes(?=\s*[?.!]|$)/giu, '')
+    .replace(/\b((?:latest|current|newest|last)\b[^?!.,;\n]{0,80}\b(?:patch|hotfix|update)),\s*(?=(?:what|which|how|did|were|specifically|especially|about|including|in terms of|cite)\b)/giu, '$1 ')
+    .replace(/,\s*(?=(?:(?:in|on|with|from)\s+(?:the\s+)?(?:latest|current|last|newest)\b|(?:specifically|especially)\s+|cite (?:the )?official patch notes))/giu, ' ') : request;
+  const question = scoped
     .replace(/https?:\/\/[^\s)]+/giu, '')
+    // Normalize a shared question predicate before splitting subjects. Names,
+    // conditions and the player's original request are left intact.
+    .replace(/\bwhat\s+do\s+(?!(?:i|we|you)\b)([^.!?\n]{1,800}?)\s+do(?=\s*[.!?]|$)/giu, 'How do $1 work')
+    .replace(/\bwhat\s+are\s+([^.!?\n]{1,800}?)\s+(?:used\s+)?for(?=\s*[.!?]|$)/giu, 'How do $1 work')
     // In "How do X, Y and Z work?", the shared predicate and an introductory
     // regional qualifier frame the topics. Original scope/freshness gates still
     // inspect the complete question; named work objects and personal actions stay.
-    .replace(/\bhow\s+(?:do|does)\s+(?!(?:i|we|you)\b)([^.!?\n]{1,800}?)\s+work\s*(?=[.!?]|$)/giu,
-      (clause: string, topics: string) => /,|\s+(?:and|plus|as well as)\s+/iu.test(topics)
-        ? topics.replace(/^(?:regional|region[ -]specific)\s+/iu, '') : clause)
+    .replace(/\bhow\s+do\s+(?!(?:i|we|you)\b)([^.!?\n]{1,800}?)\s+work\s*(?=[.!?]|$)/giu,
+      (clause: string, topics: string) => {
+        const names = topics.replace(/^(?:regional|region[ -]specific)\s+/iu, '')
+          .split(/,\s*(?:and\s+)?|\s+(?:and|plus|as well as)\s+/iu).filter(Boolean);
+        // Expand before coordinated-title recognition can join "X of Y and Z".
+        return names.length > 1 ? names.map(name => 'How does ' + name + ' work').join('; ') : clause;
+      })
     // Required-guide identity is enforced separately by backend intake. A
     // source-selection preamble is not an independent gameplay requirement.
     .replace(/\b(?:use|using)\s+(?:only|exclusively)\s*([.!?]|$)/giu, '$1')
@@ -1033,6 +1312,29 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
   const topicTerms = buildGamingClaimCoverageTerms({ game: input.game, prompt: subject }).filter(term => !genericTerms.has(term));
   let hasAtomicTarget = false;
   const requirements = clauses.map<GamingRequestRequirement>((clause, index) => {
+    const patch = gamingPatchChangeRequest(clause);
+    if (patch) {
+      const { balance, topic } = patch;
+      const scopedTopic = input.platform?.trim() ? topic.replace(new RegExp(
+        '\\b(?:on|for)\\s+(?:the\\s+)?' + gamingRegistryLiteralPattern(input.platform.trim()) + '(?=\\s|[?.!,]|$)', 'giu'), ' ') : topic;
+      const focus = buildGamingClaimCoverageTerms({ game: input.game, prompt: scopedTopic })
+        .filter(term => !/^(?:pc|steam)$/u.test(term));
+      if (!focus.length) return { requirement: balance ? 'combat balance changes' : 'release changes',
+        terms: balance ? ['balance'] : buildGamingClaimCoverageTerms({ game: input.game, prompt: clause }),
+        relation: 'patch', patchScope: balance ? 'balance' : 'release' };
+      return { requirement: 'requested patch topic', terms: focus, relation: 'patch', patchScope: 'topic' };
+    }
+    const mechanic = /\b(?:what\s+(?:are|is)\s+(.{1,120}?)\s+(?:used for\b|for(?=\s*[.!?]|$))|what\s+(?:do|does)\s+(.{1,120}?)\s+do\b|how\s+(?:do|does)\s+(?!(?:i|we|you)\b)(.{1,120}?)\s+work\b|why\s+(?:would|should)\s+(?:i|we)\s+use\s+([^.!?]{1,120})|(?:the\s+)?(?:purpose|function)\s+of\s+([^.!?]{1,120}))/iu.exec(clause);
+    const strategy = /\bstrategy\s+(?:for|against|to (?:defeat|beat))\s+([^.!?]{1,120})/iu.exec(clause);
+    const location = /\band\s+what\s+(?:is|are|do|does)\b/iu.test(input.prompt)
+      && /^where\s+(?:is|are)\s+([^.!?]{1,120})/iu.exec(clause.trim());
+    const target = mechanic?.slice(1).find(Boolean) ?? strategy?.[1] ?? (location ? location[1] : undefined);
+    if (target) {
+      const terms = buildGamingClaimCoverageTerms({ game: input.game, prompt: target });
+      if (terms.length) return { requirement: mechanic && clauses.length > 1 && /^how\s+does\b/iu.test(clause.trim())
+        ? 'requested topic ' + (index + 1) : mechanic ? 'requested function' : strategy ? 'requested strategy' : 'requested location',
+        terms, relation: mechanic ? 'function' : strategy ? 'strategy' : 'location' };
+    }
     // Relational question framing describes the requested facts; it is not a
     // word that an independently acquired passage must repeat verbatim.
     const topicalClause = clause.replace(new RegExp(`\\b(?:${GENERIC_RELATIONSHIP_HEADS})\\s+of\\s+`, 'giu'), '');

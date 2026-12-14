@@ -16,12 +16,67 @@ plausible and the choice changes the answer, ask one targeted question.
 Trinity may qualify uncertain mechanics or progression and should respect
 the player's spoiler and depth choices. A completed conversational answer
 carries `answer.grounding: model_knowledge` and an empty `answer.sources`.
+A direct request to ask for a preference first can open a clarification before
+generation. A player who is undecided between two named options can choose
+between those options in their own terminology. A stand-alone Trinity question
+seeking missing player context can also keep the workflow open. Quoted or
+negated indecision and requests to choose for the player do not trigger a
+choice prompt. An actionable answer with an optional follow-up remains complete.
+
+Trinity reviews whether each suggested action applies to the recommended item,
+its prerequisites and the game edition during the existing CLEAR pass. It
+should explain exceptions and qualify or omit uncertain steps. The delivery
+check can withhold a direct contradiction between an unconditional limitation
+and an instruction for the same item in the answer or selected evidence.
+It cannot infer an unstated item restriction from the item's name.
 
 Requests for a specific source, citations, patch facts or live status use the
 grounded workflow. The frontend can reinforce these requirements, including
 in follow-ups, with `evidenceNeed`. A follow-up can refer to a specific link
 already supplied by the player using `requiredSourceUrl`. Each request can
 bind one exact patch scope.
+When a reviewed index identifies the companion article, a latest patch
+change request can start with `verify_currentness`. Submit that index within
+the grant. The backend checks the dated listing and follows its exact release
+link within the existing acquisition budget. Unrelated dated news cards have
+no authority over edition scope. The index establishes applicability. The cited
+article must support the change or an explicit negative finding. Distinguish a
+documented combat bug fix from a formal balance adjustment. Silence or an
+unrelated fix alone cannot establish a negative finding. For a release with
+the complete reviewed platform list, a player who omitted a platform can get
+a report scoped to that list. This exception grants no ingestion rights.
+Platform-specific requests still require matching scope.
+
+For recognized uses, mechanics, tactics and patch changes, each requested
+subject needs its own supporting passage or intact record. Different sources
+may establish location and function. Cite each claim next to the sentence or
+list item it supports. Grounded v2 delivery checks the action and its object,
+destination or tactic against the credited evidence. A valid citation on a
+different sentence cannot substitute for that support. A fix and its immediately
+following classification can share the article citation on the same line.
+The backend first verifies the entire fix and requires the explanation to
+describe that fix alone. This cannot establish a release-wide absence of changes.
+
+Patch answers must match the reviewed companion article, including the affected
+item, direction, amount, relevant conditions and platform scope. A completed
+fix can describe a bug that could cause an effect. Active and passive accounts
+must agree on the trigger, participants, effect and conditions. Parenthesized
+versions must match the verified patch. Plans and predictions cannot
+prove an active change. A claim about the absence of balance adjustments needs
+the complete acquired release, including a check for contradictory changes
+outside the selected excerpts. These bounded English checks may withhold an
+unrecognized paraphrase. They cannot certify every factual detail.
+
+For v2 current patch reports, the backend passes a statement reviewer to
+Trinity only after the official index and its exact article have passed
+freshness, content binding, selection and CLEAR. The index establishes
+applicability. Cite the article for build details and individual changes.
+Both honesty passes check each statement against the retained request and
+evidence. Neither a citation nor a frontend interpretation can grant authority.
+The workflow rechecks the approved answer, authority, expiry and coverage at
+delivery. [Trinity evidence and private replay](TRINITY_PIPELINE.md#publisher-evidence-in-gaming)
+describes the enforcement and test boundaries.
+
 The backend checks source identity, applicability, CLEAR, coverage and citation
 integrity. When required evidence is unavailable, the workflow requests
 permitted discovery or reports what could be verified. It never switches to a
@@ -561,7 +616,7 @@ workflow budget; it does not authorize source storage. See
 V2 clarification keeps the workflow open and retains accepted artifacts, selected
 evidence, admitted URLs, coverage and remaining discovery/acquisition allowances.
 Repeat the original query with the returned `workflowId`, `expectedRevision`, a
-new `idempotencyKey`, and the requested context or affirmative preference in
+new `idempotencyKey`, and the requested context or player preference in
 `role`/`constraints`. The same actor and revision are required; game, question,
 version, storage policy and unrelated context cannot change. Continuation selects
 from retained artifacts and rechecks applicability and evidence binding without
@@ -569,6 +624,25 @@ fetching again or renewing budgets. Unresolved choices ask one targeted question
 missing factual support still requires new evidence, and genuine conflicts stay
 blocked. Generic Samurai advice needs no preference question, and unknown patch
 compatibility retains its explicit qualification.
+
+On a clarification the frontend may update `semanticAssistance.interpretation`
+while preserving the version, evidence requirement and supplied URL. The
+player's reply belongs in the requested context field. The tentative reading
+can help Trinity interpret the question after selection. It cannot provide
+evidence, establish a preference by itself or renew discovery allowances.
+
+For an open playstyle question, preserve the player's actual wording, including
+mixed preferences, abbreviations and exclusions. For a choice between two
+alternatives, identify the chosen option. A presentation preference such as
+`No spoilers` does not answer either question. An unresolved reply returns `CLARIFICATION_UNRESOLVED`
+without advancing the revision or calling Trinity. When `role` and all eight
+constraints are occupied, the returned `qualification` identifies one constraint
+by its one-based position and gives the remaining space for the reply. Append
+a semicolon, a space and the reply there, preserving the existing text and all
+other fields. If needed, ask for a shorter equivalent before submitting.
+The ordinary field and aggregate limits apply. Oversized inputs fail schema
+validation without advancing the revision. If no room remains for a short reply, the workflow
+stops with `CLARIFICATION_CONTEXT_FULL`.
 
 V2 allows at most eight clarification operations separately from the existing six
 acquisition/storage operations per workflow. This bounded clarification allowance
@@ -1054,9 +1128,25 @@ consistent or sufficient set.
 
 The backend applies a server-owned instruction to Trinity's final or direct
 generation for authorized Gaming guide, build, meta and hybrid requests. The
-same model attempt drafts, reviews and improves the player-facing response and
-returns only that response. The trusted instruction stays outside the untrusted
+same model attempt normally drafts, reviews and returns the player-facing
+response. The trusted instruction stays outside the untrusted
 player and acquired-source content.
+
+For a single current patch question with an admitted publisher index and
+matching official article, Gaming can give the existing final stage a bounded
+selection of complete source sentences. Each ID binds a request, release,
+platform scope, source revision, supporting record or field and exact excerpt.
+The catalog is untrusted data. Only excerpts supported by CLEAR-selected
+passages and the publisher reviewer are eligible. An index establishes release
+identity and cannot establish a gameplay change on its own.
+
+When this catalog is available, the final model selects IDs in a closed JSON
+object. The backend labels the answer as selected excerpts and supplies the
+version and citations. Both Trinity honesty passes review that rendering.
+Empty, foreign, duplicate, malformed or expired selections fail without a
+prose retry. An answer cannot infer release-wide absence from omitted entries.
+Other questions and evidence without an eligible catalog keep the existing
+prose checks. The MCP result and the final answer binding stay unchanged.
 
 | Dimension | Generation instruction |
 | --- | --- |

@@ -623,7 +623,11 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
       return gain(right) / right.minimumCost - gain(left) / left.minimumCost || compareIds(left.id, right.id);
     });
     const entry = remaining.shift()!;
-    if (requirements.length && !(entry.coverageMask & ~coverageMask)
+    // Keep one independently eligible topical passage for recovery when a
+    // named function is missing. Its coverage mask stays empty.
+    const related = !partial.length && requirements.length === 1 && requirements[0].relation === 'function'
+      && entry.focusMask !== 0;
+    if (requirements.length && !(entry.coverageMask & ~coverageMask) && !related
       || !requirements.length && partial.some(candidate => redundancy(candidate.evidence, entry.candidate.evidence) >= 0.9)) continue;
     if (!intact([...partial, entry.candidate])) continue;
     partial.push(entry.candidate); coverageMask |= entry.coverageMask;

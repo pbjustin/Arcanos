@@ -42,7 +42,8 @@ function safePublicUrl(value: string): boolean {
 function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidence']>[number], source: GamingStoredKnowledgeSource | undefined, game: string | undefined): string {
   const prose = gamingClearIntactProseText({ text: chunk.text, evidenceUnits: chunk.evidenceUnits, metrics: { truncated: false } })
     .split(/\n\s*\n/u).map(paragraph => gamingAttributableClaimText(paragraph, game,
-      { title: source?.title, headings: chunk.headingPath?.at(-1) })).filter(Boolean).join('\n\n');
+      { title: source?.title, headings: chunk.headingPath?.at(-1),
+        patchNotes: source?.clearSourceAssessment?.sourceRole === 'patch_authority' })).filter(Boolean).join('\n\n');
   const records = (chunk.evidenceUnits ?? []).filter(unit => assessGamingStructuralUsability({ units: [unit] }).hasIntactUsableUnit);
   return [prose, ...records.map(unit => unit.text)].filter(Boolean).join('\n');
 }
@@ -296,7 +297,13 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
     // A clause needs its own intact passage or record; words from unrelated rows
     // never fabricate the relationship requested by that clause.
     const supported = chunks.flatMap(chunk => {
-      const claims = chunkClaimText(chunk, knowledge.sources.find(source => source.sourceId === chunk.sourceId), input.game);
+      const source = knowledge.sources.find(item => item.sourceId === chunk.sourceId);
+      if (requirement.relation === 'patch') {
+        const metadata = source && sourceMetadata(source);
+        if (metadata?.authority !== 'official' || metadata.currentness !== 'article' || !metadata.patch
+          || source?.clearSourceAssessment?.sourceRole !== 'patch_authority') return [];
+      }
+      const claims = chunkClaimText(chunk, source, input.game);
       const eligibleClaims = filterProgressionTopicClaims
         ? gamingClearGuideTopicCoverageText(claims, input.game) : claims;
       if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text) ? [chunk] : [];

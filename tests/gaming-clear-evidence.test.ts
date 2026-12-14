@@ -3,7 +3,7 @@ import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/s
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
-import { preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, gamingRequirementSupported, preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 
 const now = new Date('2026-09-09T12:00:00Z');
 const staticInput = { game: 'The Legend of Zelda: Ocarina of Time', mode: 'guide' as const, prompt: 'How do I open the copper gate?' };
@@ -475,5 +475,76 @@ describe('labeled Gaming CLEAR evidence calibration', () => {
   test.each(corpus)('$split / $game / accepted=$label', fixture => {
     const assessment = run({ game: fixture.game, mode: 'guide', prompt: fixture.prompt }, knowledge(fixture.game, [fixture.text]));
     expect(assessment.decision === 'accept').toBe(fixture.label);
+  });
+});
+
+describe('subject and relation coverage', () => {
+  test.each([
+    ['Increased attack power of Daggers.', true],
+    ['Increased attack power of Daggers in the next patch.', false],
+    ['Was the attack power of Daggers increased?', false],
+    ['The patch may have increased attack power of Daggers.', false],
+    ['The patch could have increased attack power of Daggers.', false],
+    ['Fixed an issue where activating Moonwell during a storm could restore stamina twice.', true],
+    ['Attack power of Daggers was not increased.', false]
+  ] as const)('assesses individual official patch bullets: %s', (bullet, expected) => {
+    const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'What did the latest patch change about combat balance?' };
+    const { data } = currentSet(input.game, bullet);
+    data.sources[0].freshnessMetadata = { ...freshness(input.game, 0,
+      { authority: 'official', category: 'official_updates', currentness: 'article' }) };
+    data.sources[0].clearSourceAssessment = { sourceRole: 'patch_authority' } as NonNullable<typeof data.sources[0]['clearSourceAssessment']>;
+    expect(assessGamingRequestCoverage(input, data).coverageSatisfied).toBe(expected);
+  });
+  test('keeps each patch topic bound when diagnostic labels are disambiguated', () => {
+    const requirements = buildGamingRequestRequirements({ game: 'Elden Ring', mode: 'guide',
+      prompt: 'What did the latest patch change about poise and what did the latest patch change about stamina?' });
+    expect(requirements.map(item => item.terms)).toEqual([['poise'], ['stamina']]);
+    expect(requirements.map(item => gamingRequirementSupported('Attack power was increased.', item))).toEqual([false, false]);
+    expect(requirements.map(item => gamingRequirementSupported('Poise was increased.', item))).toEqual([true, false]);
+  });
+  const game = 'Elden Ring';
+  const prompt = 'What are Sites of Grace used for in Elden Ring? Explain briefly without spoilers.';
+  const location = 'In Elden Ring, Sites of Grace can be found near Limgrave and the main gate. The map shows their names and locations.';
+  const mechanic = 'Sites of Grace let you rest and restore health. Resting also replenishes flasks.';
+  const coverage = (question: string, ...passages: string[]) =>
+    assessGamingRequestCoverage({ game, mode: 'guide', prompt: question }, knowledge(game, passages));
+
+  test.each(['Éclat', 'Café', '星霜'])('binds the exact Unicode subject %s at both edges', item => {
+    const question = 'How does ' + item + ' work?';
+    expect(coverage(question, item + ' restores health.').coverageSatisfied).toBe(true);
+    expect(coverage(question, item.normalize('NFD') + ' restores health.').coverageSatisfied).toBe(true);
+    for (const other of ['A' + item, item + 'X', '星' + item, item + '2']) {
+      expect(coverage(question, other + ' restores health.').coverageSatisfied).toBe(false);
+    }
+  });
+
+  test.each([location, 'What are Sites of Grace used for? Sites of Grace. Locations of Sites of Grace.',
+    'Sites of Grace are near a shrine that lets you rest. The shrine restores health.',
+    'Sites of Grace: functions and uses. The guide does not explain how Sites of Grace restore health.',
+    'Sites of Grace let you rest? Unconfirmed. The map shows the location.',
+    'Sites of Grace are used for something unknown.', 'Sites of Grace can be found on your map. You can rest at inns.'])(
+    'withholds functional credit for %s', passage => {
+      expect(coverage(prompt, passage)).toMatchObject({ coverageSatisfied: false, missingCoverage: ['requested function'] });
+    });
+
+  test('requires separate passage support for a location and a function', () => {
+    const both = 'Where are Sites of Grace and what are they used for?';
+    expect(coverage(both, location).missingCoverage).toEqual(['requested function']);
+    expect(coverage(both, mechanic).missingCoverage).toEqual(['requested location']);
+    expect(coverage(both, location, mechanic)).toMatchObject({ coverageSatisfied: true, requirementSupport: [
+      { requirement: 'requested location', evidenceIds: ['chunk-0'] }, { requirement: 'requested function', evidenceIds: ['chunk-1'] }
+    ] });
+    expect(coverage('Where are Sites of Grace?', location).coverageSatisfied).toBe(true);
+    expect(coverage('How do Sites of Grace work?', mechanic).coverageSatisfied).toBe(true);
+  });
+
+  test('requires an effect or tactic for other named entities', () => {
+    const beacon = 'What does the silver beacon do?';
+    expect(coverage(beacon, 'The silver beacon is beside the tower.').coverageSatisfied).toBe(false);
+    expect(coverage(beacon, 'The silver beacon unlocks a hidden door.').coverageSatisfied).toBe(true);
+    const strategy = 'What is the best strategy for Margit?';
+    expect(coverage(strategy, 'Margit guards the castle entrance.').coverageSatisfied).toBe(false);
+    expect(coverage(strategy, 'Against Margit, dodge the delayed strike and counter during recovery.').coverageSatisfied).toBe(true);
+    expect(coverage('What did the latest patch change about combat balance?', 'Combat balance changes. Increased attack power.').coverageSatisfied).toBe(false);
   });
 });

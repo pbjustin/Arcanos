@@ -86,6 +86,54 @@ Unsupported request shapes and ordinary direct answers continue through their
 existing paths. The internal policy leaves `arcanos-behavior/v1` and public
 domain output contracts intact.
 
+### Publisher evidence in Gaming
+
+An explained Gaming patch report can pass a backend-only function to the
+two final honesty reviews. It checks a single cited statement against the
+[selected evidence](GAMING_GUIDE_ASSISTANCE.md), including the release,
+article, platform and time limit. A match supports that publisher report.
+It does not grant live access, confirm a player’s installed version or prove
+that ARCANOS performed an action. The function stays outside model messages,
+MCP input and reasoning tags. Unsupported siblings can be removed independently.
+Only a backend decision covering a complete fix and its immediately adjacent
+cited explanation lets the two sentences stay together. A statement of what
+the excerpt leaves open or what the assistant cannot independently verify
+can remain as a limitation. It supplies no authority or question coverage.
+The reviewer treats a standalone Markdown heading such as `### Release details` as
+a list boundary. It grants no authority to an assertion in that heading.
+When a sibling is removed, surviving nested items keep their indentation
+and existing markers. The remaining text must still pass the normal integrity
+and coverage checks.
+
+For an eligible current publisher report, the same Gaming final stage may
+return a strict `gaming_patch_selection_v1` object. Its only field, `claims`,
+contains IDs from the request's catalog. The backend checks membership and
+freshness, reconstructs the citations and labels the selected source excerpts
+before the two reviews. `GAMING_PATCH_SELECTION` records this rendering in
+the internal audit flags. The model's selection and the reviewed player text
+are distinct artifacts. Neither gives Trinity a live verification capability.
+Invalid selections and any removal of a selected fact stop delivery.
+For prose, a paragraph's trailing references can be attached to earlier
+independently supported statements on that line. A numbered bibliography
+cannot supply proof and the MCP response carries the backend source list.
+
+For an authorized isolated test, the [private replay helper](../scripts/gaming-honesty-replay.mjs)
+attaches to the test harness’s existing in-process observation points. Build
+the packages and the backend first. In a newly reviewed probe, create one
+observer per run with an absolute private parent directory outside the checkout,
+an explicit byte limit up to 262,144 and the harness’s known sensitive values.
+Register its watches before dispatch, route observation events through it first,
+and call its finish method in cleanup even when delivery fails. The
+[synthetic test](../scripts/gaming-honesty-replay.test.mjs) exercises this interface.
+
+Only the receipt status and digest may leave the private harness. The owner-only
+file at `private-gaming-honesty/honesty-diagnostics.json` contains the model
+answer before review and after each pass, removed units, rule IDs, capabilities,
+evidence fingerprints and downstream claim results. Sensitive or oversized
+captures are withheld. Use a separate fresh directory for each rehearsal and
+live run. The operator must delete the private file by the recorded 24-hour
+deadline. There is no automatic cleanup or production logging switch.
+
 ## Required Environment
 Use placeholders in docs, scripts, and tickets. Never paste real bearer tokens, OpenAI keys, Railway tokens, cookies, database URLs, or passwords.
 
@@ -408,6 +456,26 @@ Successful writing/generation output must include this invariant in `meta`:
 ```
 
 The invariant is applied by `applyTrinityGenerationInvariant(...)` in `src/core/logic/trinityGenerationFacade.ts`. Callers should preserve it when adapting older response envelopes.
+
+### Ordered-list integrity
+
+Trinity checks each Markdown ordered list independently. A heading, separate
+paragraph, HTML comment or other sibling block ends a list. Blank lines alone
+can separate items in a loose list. Children have their own numbering, even
+when the first child follows a bullet on the same line. The parent sequence
+resumes on dedent, including after an unclosed code fence inside an item.
+Quoted examples, comments and code blocks do not supply list items.
+
+An ordered list may increment from its starting value or use `1.` for every
+item. A gap, an empty marker or a restart inside an ascending list fails
+with `broken_numbering`. An explicit item count still applies to the total
+number of top-level items. Nested items cannot fill a missing outer step.
+Validation preserves the original text. Where bounded repair is already
+enabled, it can change only the affected ordinals within a broken list.
+
+The [numbering tests](../tests/trinityHonesty.test.ts) cover these boundaries.
+The [signed Gaming test](../tests/gaming-guide-answer-delivery.integration.test.ts)
+checks both acceptance and withholding through the MCP response.
 
 ## Writing and Control Boundaries
 Writing/generation requests must enter the generation facade. Current writing-plane callers include:

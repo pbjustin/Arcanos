@@ -2,9 +2,18 @@ import citationSyntax from '../shared/gaming/gamingCitationSyntax.json' with { t
 import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
+import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
+  gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
+  type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
+import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
+import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
+import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
+import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
+import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
 
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
+export const PATCH_EXCERPT_HEADING = '### Official patch notes (selected excerpts only)';
 const NUMERIC_CITATION = new RegExp(citationSyntax.numericReferencePattern, 'giu');
 const MARKDOWN_LINK = /\[(?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])+\]\(/gu;
 const NUMBERED_CITATION_LABEL = /^\[\s*(?:sources?\s+)?(\d+(?:\s*,\s*\d+)*)\s*\]\($/iu;
@@ -78,6 +87,37 @@ export function gamingQuestionRequestsCitations(question: string): boolean {
   return EXPLICIT_CITATION_REQUEST.test(scope);
 }
 
+/** Detect a direct conflict with an explicit, unconditional limitation. Match the
+ * same object and action only. Eligibility itself is never inferred from a name. */
+function contradictsActionLimit(answer: string, evidence: GamingStoredKnowledgeContext['evidence'] = []): boolean {
+  const restriction = /\b(?:cannot|can['’]t) be\b/iu;
+  if (!restriction.test(answer) && !evidence.some(chunk => restriction.test(chunk.text))) return false;
+  const statements = (text: string) => gamingUnquotedText(text).normalize('NFKC').toLowerCase()
+    .replace(NUMERIC_CITATION, '').replace(/[*_]/gu, '').replace(/^[ \t]*\d{1,9}[.)][ \t]+/gmu, '').split(/[.!?;\n]+/u)
+    .map(line => line.replace(/^\s*(?:[-+•]\s+)?(?:the |your )?/u, '').trim()).filter(Boolean);
+  const lines = statements(answer);
+  const limits = new Set<string>();
+  const limitation = /^([\p{L}\p{N}’' -]{1,80}) (?:cannot|can['’]t) be (\p{L}+ed)$/u;
+  for (const line of [...lines, ...evidence.flatMap(chunk => statements(chunk.text))]) {
+    const match = limitation.exec(line);
+    if (match) limits.add(match[1] + ':' + match[2]);
+  }
+  if (!limits.size) return false;
+  return lines.some((line, index) => {
+    const passive = /^(.{1,80}) can be (\p{L}+ed)$/u.exec(line);
+    if (passive) return limits.has(passive[1] + ':' + passive[2]);
+    const command = /^(?:you (?:can|should|must) )?(\p{L}+) (?:the |your )?(.{1,80}?)(?: (?:at|with|by|using) .+)?$/u.exec(line);
+    if (!command) return false;
+    const target = command[2] === 'it' ? limitation.exec(lines[index - 1] ?? '')?.[1] : command[2];
+    if (!target) return false;
+    const verb = command[1];
+    // A final consonant can double before -ed. Require the full passive
+    // spelling in the restriction, keeping both the target and verb bound.
+    return limits.has(target + ':' + verb.replace(/e$/u, '') + 'ed')
+      || /[aeiou][bcdfgklmnprstz]$/u.test(verb) && limits.has(target + ':' + verb + verb.at(-1) + 'ed');
+  });
+}
+
 /** In conversation there are no selected sources to cite or claim to have verified. */
 export function checkGamingConversationalAnswerIntegrity(answer: string): string | undefined {
   if (!answer.trim() || answer.length > MAX_GAMING_ANSWER_CHARS) return 'INVALID_ANSWER_LENGTH';
@@ -91,6 +131,324 @@ export function checkGamingConversationalAnswerIntegrity(answer: string): string
     || /\b(?:according\s+to\s+(?:the\s+)?(?:official|wiki|guide|source|patch\s+notes)|(?:I|we)\s+(?:personally\s+)?(?:verified|confirmed|checked|looked\s+up|consulted|tested|searched))\b/iu.test(answer)) {
     return 'UNSUPPORTED_VERIFICATION_CLAIM';
   }
+  if (contradictsActionLimit(answer)) return 'CONTRADICTORY_ACTION';
+}
+
+/** A quoted example is not a player instruction or an authored claim. */
+export function gamingUnquotedText(text: string): string {
+  return text.replace(MARKDOWN_QUOTED_BLOCK, ' ').replace(HTML_MARKUP, ' ').replace(QUOTED_EXCERPT, ' ')
+    .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/gu, ' ');
+}
+
+/** Keep links beside their claims, including a citation just after a full stop.
+ * A sole citation may cover a paragraph or list. Never pool distinct citations. */
+function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext) {
+  let text = gamingUnquotedText(answer);
+  for (const link of gamingHybridCitationLinks(text).reverse()) {
+    const markup = text.slice(link.start, link.end).match(/^\[([^\]\n]+)\]\(/u);
+    // Keep linked subject names. A citation number is metadata, never a claim amount.
+    const label = markup && !NUMBERED_CITATION_LABEL.test(markup[0]) ? markup[1] : '';
+    const number = knowledge.sources.findIndex(source => source.url === link.url) + 1;
+    text = text.slice(0, link.start) + label + ' [' + number + ']' + text.slice(link.end);
+  }
+  text = text.replace(NUMERIC_CITATION, (_, first, second) => '[' + (first ?? second ?? '') + ']')
+    .replace(/\bver\.(?=\s+\d)/giu, 'ver')
+    .replace(/([.!?])((?:[ \t]*\[\d+(?:\s*,\s*\d+)*\])+)\.?/gu, ' $2$1')
+    .replace(/^[ \t]*(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gmu, '');
+  const citations = (value: string) => new Set([...value.matchAll(NUMERIC_CITATION)].flatMap(match =>
+    match[1].split(',').map(index => knowledge.sources[Number(index) - 1]?.url)));
+  const all = citations(text);
+  return text.split(/\n+|(?<=[.!?;])\s+|(?<=\])\s+(?:and|but|then)\s+/iu).map(line => {
+    const cited = citations(line);
+    const prose = line.replace(NUMERIC_CITATION, ' ').replace(/[*_]/gu, '').replace(/[ \t]+/gu, ' ').replace(/ +([.!?])/gu, '$1').trim();
+    return { prose, cited: cited.size || all.size !== 1 ? cited : all, direct: cited };
+  }).filter(row => row.prose);
+}
+
+const PLATFORM = /\b(?:Nintendo Switch(?:\s*\d+)?|Switch(?:\s*\d+)?|PlayStation(?:\s*\d+)?|PS\d+|Xbox(?: One| 360| Series [XS](?:\|S)?)?|Steam|PC|MacOS|Linux|Windows|Android|iOS|all platforms|every platform|all consoles)\b/giu;
+
+/** Remove only a complete, matching release attribution. In particular the
+ * build is not another spelling of the patch. Keep the entire change, including
+ * conditions and amounts, for the existing article claim comparison. */
+function patchReportBody(prose: string, index: GamingFreshnessEvidence, requestedPlatform?: string): string | undefined {
+  for (const [label] of prose.matchAll(PLATFORM)) {
+    if (!gamingPlatformEvidenceMatchesRequest(index.platforms, label)
+      || (requestedPlatform && !gamingPlatformEvidenceMatchesRequest([label], requestedPlatform))) return undefined;
+  }
+  const report = prose.replace(/^(?:according to (?:the )?(?:official )?patch notes, |(?:the )?(?:official )?patch notes (?:report|list|say)(?: that)? )/iu, '');
+  const game = gamingRegistryLiteralPattern(index.game);
+  const frame = new RegExp('^(?:(?:the )?(?:latest|current) (?:documented )?(?:' + game
+    + ' )?(?:patch|release|update)\\b(?: is\\b)?[: ,]*|(?:patch|update) (?=\\d))', 'iu').exec(report);
+  let body = report.slice(frame?.[0].length ?? 0);
+  const versionPattern = /^(?:(app(?: ver(?:sion)?)?|version) )?(\d+(?:\.\d+){1,2})(?:\s*(?:,|\/|and)?\s*(regulation(?: ver(?:sion)?)?|build) (\d+(?:\.\d+){1,2}))?(?=[:,\s]|\.$|$)/iu;
+  if (frame && body.startsWith('(')) {
+    const enclosed = /^\(([^()]{1,100})\)(?=\s|[.,:]|$)/u.exec(body);
+    if (!enclosed || versionPattern.exec(enclosed[1])?.[0] !== enclosed[1]) return undefined;
+    body = enclosed[1] + body.slice(enclosed[0].length);
+  }
+  const versions = versionPattern.exec(body);
+  if (versions && (frame || versions[1])) {
+    if (versions[2] !== index.currentPatch || versions[4] && versions[4] !== index.currentBuild
+      || /\b(?:app|regulation)\b/iu.test(versions[0]) && index.currentnessMetadata?.versionSemantics !== 'app-regulation') return undefined;
+    body = body.slice(versions[0].length).replace(/^[:,]?\s*/u, '');
+    if (/^\.?$/u.test(body)) return '';
+  } else if (frame && /^\d/u.test(body)) return undefined;
+  const build = /^(regulation(?: ver(?:sion)?)?|build) (\d+(?:\.\d+){1,2})\.?$/iu.exec(body);
+  if (build) return build[2] === index.currentBuild && (build[1].toLowerCase() === 'build'
+    || index.currentnessMetadata?.versionSemantics === 'app-regulation') ? '' : undefined;
+  // The source matcher can ignore version labels and flattened HTML headings.
+  // They must never erase an unverified assertion in the answer.
+  if (/\b(?:targeted platforms|main update additions|bug fixes|(?:patch|update|version|build|app|regulation)\s+(?:(?:is|ver|version)\s+)?\d)/iu.test(body)) return undefined;
+  // Only a complete platform attribution is detachable. A platform word
+  // inside the affected object or condition is part of that claim.
+  const scope = /^on ([^,]+),\s+/iu.exec(body);
+  if (scope && scope[1].match(PLATFORM)?.[0] === scope[1]) {
+    body = body.slice(scope[0].length);
+  }
+  return body || undefined;
+}
+
+// A description of the immediately preceding change does not assert the
+// absence of other changes in the release. Consume the entire classification.
+const FIX_CLASSIFICATION = /^(?:(?:this|that) (?:change|correction)|it) (?:is|was) (?:(?:presented|listed|described|documented) as )?a bug fix(?:(?: rather than|, not) (?:a )?(?:broader |general )?(?:combat[ -])?balance (?:adjustment|change))?\.?$/iu;
+
+/** An evidence gap and a denial of independent verification can coexist.
+ * Neither is evidence about a patch. Reject any unaccounted-for clause. */
+function isPatchScopeLimitation(statement: string): boolean {
+  const clauses = statement.replace(/\.$/u, '').split(/,? (?:and|but) /iu);
+  const gap = /^(?:the )?(?:provided |selected )?(?:excerpt|passage) does not (?:establish|specify|say) whether (?:any )?(?:other|additional) changes were made$/iu;
+  const denial = /^(?:I|we) (?:cannot|can['’]t) (?:independently )?(?:verify|confirm) (?:that|whether) (?:this|it) is (?:still )?the (?:latest|current) (?:update|patch|release)$/iu;
+  return clauses.length <= 2 && clauses.every(clause => gap.test(clause) || denial.test(clause));
+}
+
+/** An in-process reviewer bound to the same selected article and request as
+ * delivery. A linked explanation must classify the same single verified fix. */
+export function createGamingPatchClaimReview(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  coverage: GamingRequestCoverageAssessment, index: GamingFreshnessEvidence, article: GamingHybridAcceptedCandidate,
+  expiresAt: number, now: () => number) {
+  const topics = buildGamingRequestRequirements(input).filter(item => item.relation === 'patch');
+  const [requirement] = topics;
+  const proof = index.currentnessMetadata;
+  if (!requirement || !coverage.coverageSatisfied || proof?.status !== 'verified'
+    || proof.requiredArticleUrl !== article.publicUrl || !index.currentPatch
+    || !knowledge.evidence?.some(chunk => chunk.sourceId === index.id && chunk.publicUrl === index.url)
+    || !article.freshness.currentnessMetadata?.evidenceRefs.some(ref => ref.url === article.publicUrl
+      && proof.evidenceRefs.some(bound => bound.url === ref.url && bound.contentHash === ref.contentHash))) return undefined;
+  const review = (statement: string): boolean | 'linked' | 'heading' | 'limitation' | undefined => {
+    if (!(now() < expiresAt) || statement.length > MAX_GAMING_ANSWER_CHARS) return false;
+    // Match the entire original label before links and citation text are removed.
+    if (statement === PATCH_EXCERPT_HEADING || /^#{1,6}[ \t]+(?:release|patch) details:?$/iu.test(statement)) return 'heading';
+    if (isPatchScopeLimitation(statement)) return 'limitation';
+    const rows = citedStatements(statement, knowledge);
+    const linked = rows.length === 2 && FIX_CLASSIFICATION.test(rows[1].prose) && rows[1].direct.has(article.publicUrl)
+      && rows.every(row => !row.direct.size || row.direct.has(article.publicUrl)
+        && [...row.direct].every(url => url === index.url || url === article.publicUrl));
+    if ((!linked && rows.length !== 1) || gamingUnquotedText(statement) !== statement || /[!\\]\[/u.test(statement)) return false;
+    const [{ prose }] = rows;
+    const cited = linked && !rows[0].direct.size ? rows[1].direct : rows[0].cited;
+    const body = patchReportBody(prose, index, input.platform);
+    if (body === undefined) return false;
+    const changes = gamingPatchClaims(body, { ...requirement, patchScope: 'release' }, true);
+    if (linked && (changes.length !== 1 || !changes[0].startsWith('fix:'))) return false;
+    if (body && !changes.length) {
+      // Never let an unrecognized assertion borrow the proof of a sibling.
+      // Structural labels and explicit scope limitations confer no authority.
+      if (/^(?:#{1,6} )?(?:combat balance|patch notes|changes|limitations|sources):?$/iu.test(prose)
+        || /^(?:I (?:cannot|can['’]t) (?:verify|confirm)|(?:the )?(?:notes|article) (?:do|does) not (?:establish|specify)) [^,;.!?]+\.?$/iu.test(prose)
+          && !/\b(?:and|but|though|however|verified|confirmed|tested|checked)\b/iu.test(prose)) return undefined;
+      return false;
+    }
+    if (!cited.size || [...cited].some(url => url !== index.url && url !== article.publicUrl)
+      || checkGamingAnswerIntegrity({ answer: statement, prompt: input.prompt, knowledge, advisory: false })) return false;
+    if (!body) return !/\b(?:regulation|build)\b/iu.test(prose) || cited.has(article.publicUrl);
+    // A negative finding may also depend on a sibling fix. Only the complete
+    // answer gate can decide that case, never grant a current-state exception.
+    if (changes.includes('none')) return undefined;
+    if (!supportedPatchAnswer(rows, topics, input, knowledge, coverage, index, article, 'statement')) return false;
+    return linked ? 'linked' : true;
+  };
+  return Object.assign(review, {
+    bindCitations(line: string) {
+      if (line.length > MAX_GAMING_ANSWER_CHARS || !line.includes('[')) return line;
+      // Numbered bibliographies duplicate the server-owned source list. Never
+      // lend their URLs to surrounding text or echo model-authored labels.
+      if (/^sources?:\s/iu.test(line)) {
+        const links = gamingHybridCitationLinks(line);
+        let remainder = line;
+        for (const link of links.reverse()) {
+          const prefix = line.slice(0, link.start);
+          const marker = /\[(\d+)\]\s*$/u.exec(prefix);
+          if (!marker || knowledge.sources[Number(marker[1]) - 1]?.url !== link.url) return line;
+          remainder = prefix.slice(0, marker.index) + remainder.slice(link.end);
+        }
+        return links.length && /^sources?:[\s,·|]*$/iu.test(remainder) ? '' : line;
+      }
+      // A single trailing reference group may cover earlier sentences in the
+      // same paragraph. Carry it only onto independently proven facts. Never
+      // replace a direct citation, cross a list item or detach a linked pair.
+      const offset = line.indexOf('[');
+      const prefix = line.slice(0, offset).trimEnd();
+      const suffix = /^((?:\[\d+(?:,\s*\d+)*\][ \t]*)+)[.!?]?$/u.exec(line.slice(offset));
+      if (!suffix || /[\]\\;!]|\bver\.\s+\d/iu.test(prefix) || !/[.!?]\s+\S/u.test(prefix)
+        || review(line) === 'linked') return line;
+      const parts = prefix.split(/(?<=[.!?])([ \t]+)/u);
+      // A single article citation on an unproven sibling is ambiguous.
+      // Require either a proven last fact or the complete index/article pair.
+      const refs = new Set([...suffix[1].matchAll(/\d+/gu)].map(([n]) => knowledge.sources[Number(n) - 1]?.url));
+      if (!(refs.size === 2 && refs.has(index.url) && refs.has(article.publicUrl))
+        && review(parts.at(-1) + ' ' + suffix[1].trim()) !== true) return line;
+      for (let i = 0; i < parts.length - 1; i += 2) {
+        const cited = parts[i] + ' ' + suffix[1].trim();
+        if (review(cited) === true) parts[i] = cited;
+      }
+      return parts.join('') + line.slice(prefix.length);
+    }
+  });
+}
+
+/** A cited fix cannot certify a release-wide negative from a selected excerpt.
+ * Only the live, content-bound companion can supply this additional check. */
+function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandidate | undefined, hasFix: boolean): boolean {
+  const doc = article?.document;
+  if (!doc || doc.metrics.truncated || doc.metrics.instructionFiltered || doc.currentnessDocument?.status !== 'complete'
+    || doc.currentnessDocument.adapterId !== 'patch-article-v1'
+    || doc.evidenceUnits?.some(unit => unit.integrity.status !== 'complete')) return false;
+  const header = doc.currentnessDocument.platformText;
+  const text = header ? doc.text.replace('Targeted Platforms ' + header, '') : doc.text;
+  // An unfamiliar adjustment must not be treated as silence just because its
+  // subject isn't one of the recognized balance attributes.
+  if (gamingReleaseContradictsBalanceAbsence(text)) return false;
+  return hasGamingReleaseWideBalanceAbsence(text)
+    || hasFix && /\b(?:notes (?:list|report|document)|listed|documented)\b/iu.test(prose);
+}
+
+/** Remove only known document structure. Never slice a change at its verb. */
+export function gamingPatchPassage(text: string, article?: GamingHybridAcceptedCandidate) {
+  const metadata = article?.document.currentnessDocument;
+  if (metadata?.adapterId !== 'patch-article-v1' || !metadata.platformText) return text;
+  const header = 'Targeted Platforms ' + metadata.platformText;
+  // The adapter verified the full platform field. Keep it as a boundary
+  // even when the HTML title immediately precedes it without punctuation.
+  return text.replace(header, '\n').replace(/(^|[.!?\n])\s*(?:main update additions\s+)?bug fixes\s+/giu, '$1\n').trim();
+}
+
+/** Compare every reported change against the exact article referenced by the
+ * verified index. Its role is corroboration, never support for a change. */
+function supportedPatchAnswer(rows: ReturnType<typeof citedStatements>, topics: ReturnType<typeof buildGamingRequestRequirements>,
+  input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
+  index: GamingFreshnessEvidence | undefined, article: GamingHybridAcceptedCandidate | undefined, scope: 'statement' | 'answer'): boolean {
+  const proof = index?.currentnessMetadata;
+  const url = proof?.requiredArticleUrl;
+  if (!index || !url || proof.status !== 'verified' || !proof.evidenceRefs.some(ref => ref.url === url)) return false;
+  const allChanges = { ...topics[0], patchScope: 'release' as const };
+  const support = topics.map(requirement => {
+    const cited = gamingRequirementPassages(input, knowledge, coverage, requirement)
+      .filter(chunk => chunk.publicUrl === url && (!article || chunk.sourceId === article.candidateId));
+    const claims = new Set(cited.flatMap(passage => gamingPatchClaims(gamingPatchPassage(passage.text, article), allChanges)));
+    return { requirement, claims, covered: false };
+  });
+  // A detached platform/mode restriction can govern subsequent bullets even
+  // when a selected chunk starts after it. Do not treat the release's platform
+  // list as proof of broader applicability. Stop at an ambiguous scope change.
+  if (article) {
+    const scoped = new Set<string>();
+    for (const sentence of gamingPatchPassage(article.document.text, article).split(/(?<=[.!?])\s+|\n/u)) {
+      const claims = gamingPatchClaims(sentence, allChanges);
+      for (const claim of claims) scoped.add(claim);
+      // A scoped lead-in may contain its first change after a colon.
+      // Even that change cannot extend the scope to subsequent bullets.
+      if (sentence.match(PLATFORM) || !claims.length && /\bpv[pe]\b/iu.test(sentence)) break;
+    }
+    for (const { claims } of support) for (const claim of claims) if (!scoped.has(claim)) claims.delete(claim);
+  }
+  let hasFix = false;
+  let previousWasFix = false;
+  const negatives: string[] = [];
+  for (const [position, { prose: statement, cited, direct }] of rows.entries()) {
+    if (statement === PATCH_EXCERPT_HEADING) continue;
+    const next = rows[position + 1];
+    // Use the same local association as the reviewer even when another
+    // paragraph independently cites the index. Never replace a direct cite.
+    const sources = !direct.size && next && FIX_CLASSIFICATION.test(next.prose) ? next.direct : cited;
+    if (FIX_CLASSIFICATION.test(statement)) {
+      if (!previousWasFix || !direct.has(url) || [...direct].some(ref => ref !== index.url && ref !== url)) return false;
+      previousWasFix = false;
+      continue;
+    }
+    previousWasFix = false;
+    const prose = patchReportBody(statement, index, input.platform);
+    if (prose === undefined) return false;
+    if (!prose && (!sources.has(index.url) && !sources.has(url)
+      || /\b(?:regulation|build)\b/iu.test(statement) && !sources.has(url))) return false;
+    const claims = gamingPatchClaims(prose, allChanges, true);
+    if (GAMING_BALANCE_ABSENCE.test(prose) && !hasGamingReleaseWideBalanceAbsence(prose)) return false;
+    if (!claims.length) continue;
+    if (!sources.has(url)) return false;
+    for (const claim of claims) {
+      if (claim === 'none') negatives.push(statement);
+      else if (!support.some(topic => topic.claims.has(claim))) return false;
+      if (claim.startsWith('fix:')) hasFix = true;
+    }
+    previousWasFix = claims.length === 1 && claims[0].startsWith('fix:');
+    for (const topic of support) {
+      topic.covered ||= gamingPatchClaims(prose, topic.requirement).some(claim => topic.claims.has(claim)
+        || claim === 'none' && topic.claims.size > 0);
+    }
+  }
+  // Every change needs its own evidence. A sentence can address just one
+  // topic, while the final response must cover every requested topic.
+  const complete = scope === 'statement' ? support.some(topic => topic.covered) : support.every(topic => topic.covered);
+  return complete && negatives.every(prose => permitsPatchAbsence(prose, article, hasFix));
+}
+
+/** Reuse the exact records and structured fields admitted for this requirement. */
+export function gamingRequirementPassages(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  coverage: GamingRequestCoverageAssessment, requirement: ReturnType<typeof buildGamingRequestRequirements>[number]) {
+  const ids = coverage.requirementSupport.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
+  const unitIds = coverage.requirementUnitSupport?.find(row => row.requirement === requirement.requirement)?.evidenceUnitIds ?? [];
+  return (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId)).flatMap(chunk => {
+    const fields = chunk.evidenceUnits?.length ? chunk.evidenceUnits.filter(unit => unitIds.includes(unit.id))
+      .flatMap(unit => unit.fields.map(field => ({ text: field.value, unitId: unit.id })))
+      : [{ text: requirement.relation === 'patch' ? chunk.text : gamingAttributableClaimText(chunk.text, input.game), unitId: undefined }];
+    return fields.map(field => ({ ...field, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId,
+      revisionId: chunk.revisionId, recordId: chunk.recordId }));
+  });
+}
+
+export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
+  knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
+  index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
+  const requirements = buildGamingRequestRequirements(input).filter(item => item.relation && !['materials', 'acquisition'].includes(item.relation));
+  if (!requirements.length && /^where (?:is|are) [^,;?!.\n]{1,120}\??$/iu.test(input.prompt.trim())
+    && coverage.requirementSupport.length === 1 && !knowledge.evidence?.some(chunk => chunk.evidenceUnits?.length)) {
+    requirements.push({ requirement: coverage.requirementSupport[0].requirement,
+      relation: 'location', terms: buildGamingClaimCoverageTerms(input) });
+  }
+  if (!requirements.length) return true;
+  const rows = citedStatements(answer, knowledge);
+  if (rows.some(({ prose }) => /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose))) return false;
+  const topics = requirements.filter(item => item.relation === 'patch');
+  if (topics.length && !supportedPatchAnswer(rows, topics, input, knowledge, coverage, index, article, 'answer')) return false;
+  for (const requirement of requirements) {
+    if (requirement.relation === 'patch') continue;
+    const passages = gamingRequirementPassages(input, knowledge, coverage, requirement);
+    const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));
+    let covered = false;
+    for (const { prose: raw, cited } of rows) {
+      const prose = /^in\s+/iu.test(raw) ? gamingAttributableClaimText(raw, input.game) || raw : raw;
+      const statement = covered ? prose.replace(/^(?:it|they|you can)\s+(?:also\s+)?/iu, requirement.terms.join(' ') + ' ') : prose;
+      const claims = gamingMechanicClaims(statement, requirement);
+      if (claims.some(claim => !supports.some(source => cited.has(source.url) && source.claims.includes(claim)))) return false;
+      if (requirement.relation === 'function' && !requirements.some(item => item.relation === 'location')) {
+        const location = { ...requirement, relation: 'location' as const };
+        if (gamingMechanicClaims(statement, location).some(place => !passages.some(passage =>
+          cited.has(passage.publicUrl) && gamingMechanicClaims(passage.text, location).includes(place)))) return false;
+      }
+      covered ||= claims.length > 0;
+    }
+    if (!covered) return false;
+  }
+  return true;
 }
 
 /** Structural citation and applicability checks for the exact candidate. */
@@ -99,6 +457,7 @@ export function checkGamingAnswerIntegrity(input: {
 }): string | undefined {
   const { answer, prompt, knowledge, advisory } = input;
   if (!answer.trim() || answer.length > MAX_GAMING_ANSWER_CHARS) return 'INVALID_ANSWER_LENGTH';
+  if (contradictsActionLimit(answer, knowledge.evidence)) return 'CONTRADICTORY_ACTION';
   const selected = selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) return 'CITATION_PROVENANCE_MISSING';
   const numeric = [...answer.matchAll(NUMERIC_CITATION)];

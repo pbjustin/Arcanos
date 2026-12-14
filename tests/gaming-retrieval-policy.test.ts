@@ -1,4 +1,197 @@
-import { buildGamingRetrievalTerms, gamingTermCoverage, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import {
+  buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingAttributableClaimText, gamingMechanicClaims,
+  gamingPatchClaims, gamingRequirementSupported, gamingTermCoverage, hasGamingReleaseWideBalanceAbsence,
+  resolveGamingUserDecisionGap, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs
+} from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { isGamingPatchChangeQuestion, resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingQuestionFreshnessPolicy.js';
+
+describe('game-independent evidence relationships', () => {
+  const mechanic = (prompt: string) => buildGamingRequestRequirements({ game: 'Tidal Archive', mode: 'guide', prompt })[0];
+  const loom = mechanic('How does the Prism Loom work?');
+  test('keeps an explicit question-mark choice open until the player selects an option', () => {
+    const prompt = "Recommend a build. I'm undecided between bleed and pure Dexterity?";
+    expect(resolveGamingUserDecisionGap({ prompt }).clarification).toBe('Do you prefer bleed or pure Dexterity?');
+    expect(resolveGamingUserDecisionGap({ prompt, constraints: ['pure Dexterity'] }).clarification).toBeUndefined();
+    for (const question of [prompt + ' Choose one for me.', 'Compare bleed and pure Dexterity?',
+      'What is the difference between bleed and pure Dexterity?']) {
+      expect(resolveGamingUserDecisionGap({ prompt: question }).clarification).toBeUndefined();
+    }
+  });
+  test('keeps the preposition of each coordinated destination', () => {
+    const location = { ...loom, relation: 'location' as const };
+    const claims = gamingMechanicClaims('Prism Loom is near the inlet and behind the gate.', location);
+    expect(claims).toEqual(['near:inlet', 'behind:gate']);
+    expect(gamingMechanicClaims('Prism Loom is near the inlet and the gate.', location)).toEqual(['near:inlet', 'near:gate']);
+  });
+
+  test('applies a trailing condition to the entire coordinated effect', () => {
+    const source = gamingMechanicClaims('Prism Loom restores health and stamina only when charged.', loom);
+    expect(source).toEqual(['restore:health only when charged', 'restore:stamina only when charged']);
+    expect(source).not.toContain(gamingMechanicClaims('Prism Loom restores health.', loom)[0]);
+    expect(source).toContain(gamingMechanicClaims('Prism Loom restores health only when charged.', loom)[0]);
+  });
+
+  test.each(['only at night', 'only in the rain', 'only on the ridge', 'only with a pearl'])(
+    'keeps a trailing prerequisite attached to both effects: %s', condition => {
+      const claims = gamingMechanicClaims('Prism Loom restores health and stamina ' + condition + '.', loom);
+      expect(claims).toEqual(['restore:health ' + condition.replace(' a ', ' ').replace(' the ', ' '),
+        'restore:stamina ' + condition.replace(' a ', ' ').replace(' the ', ' ')]);
+    });
+
+  test('removes only a matching platform qualifier from a patch topic', () => {
+    const prompt = 'What changed in the latest patch for PlayStation 5?';
+    const scoped = { game: 'Tidal Archive', platform: 'PlayStation 5', prompt };
+    expect(buildGamingRequestRequirements(scoped)[0].patchScope).toBe('release');
+    expect(buildGamingRequestRequirements({ ...scoped, platform: 'Steam' })[0].patchScope).toBe('topic');
+    expect(buildGamingRequestRequirements({ ...scoped, prompt: prompt.replace('changed', 'changed about the Prism Loom') })[0])
+      .toMatchObject({ patchScope: 'topic', terms: ['prism', 'loom'] });
+  });
+
+  test('strips a passive release frame without losing a named topic', () => {
+    expect(mechanic('What changes were made in the latest patch?')).toMatchObject({ patchScope: 'release' });
+    expect(mechanic('What changes were made to the Prism Loom in the latest patch?')).toMatchObject({
+      patchScope: 'topic', terms: ['prism', 'loom']
+    });
+  });
+
+  test('distinguishes the actor from the affected target without losing amounts', () => {
+    const patch = mechanic('What changed in the latest patch?');
+    const source = gamingPatchClaims('Increased damage of attacks by summoned allies by 10%.', patch);
+    expect(source).toHaveLength(1);
+    expect(gamingPatchClaims('Damage of attacks by summoned allies was increased by 10 percent.', patch)).toEqual(source);
+    expect(gamingPatchClaims('Increased damage of attacks on summoned allies by 10%.', patch)).not.toEqual(source);
+    expect(gamingPatchClaims('Increased damage of attacks by summoned allies by 20%.', patch)).not.toEqual(source);
+  });
+
+  test('binds a completed fix to the triggering action, subject, effect and full condition', () => {
+    const patch = mechanic('What changed in the latest patch?');
+    const claims = (text: string) => gamingPatchClaims(text, patch);
+    const source = claims('Fixed a bug where activating Star Bloom during a storm would restore mana twice.');
+    expect(source).toHaveLength(1);
+    const report = 'Fixed an issue where Star Bloom could restore mana twice when activated during a storm.';
+    expect(claims(report)).toEqual(source);
+    expect(claims('An issue where Star Bloom could restore mana twice when activated during a storm was fixed.')).toEqual(source);
+    for (const changed of [
+      report.replace('Star Bloom', 'Sun Bell'), report.replace('restore', 'drain'),
+      report.replace('mana', 'health'), report.replace('twice', 'once'),
+      report.replace('activated', 'disabled'), report.replace('during', 'after'),
+      report.replace(' during a storm', ''), report.replace('could', 'could not'),
+      report.replace('Fixed', 'Could fix'), report.replace('Fixed', 'Never fixed')
+    ]) expect(claims(changed)).not.toEqual(source);
+  });
+
+  test('keeps unfamiliar measured attributes bound to the affected subject and quantity', () => {
+    const patch = mechanic('What changed in the latest patch?');
+    const source = gamingPatchClaims('Increased the healing of Moonwell by 15%.', patch);
+    expect(source).toHaveLength(1);
+    const passive = 'Moonwell healing was increased by 15%.';
+    expect(gamingPatchClaims(passive, patch)).toEqual(source);
+    for (const changed of [passive.replace('increased', 'reduced'), passive.replace('15', '50'),
+      passive.replace('by', 'to'), passive.replace('Moonwell', 'Nightfall'), passive.replace('was', 'was not')]) {
+      expect(gamingPatchClaims(changed, patch)).not.toEqual(source);
+    }
+  });
+
+  test.each([
+    ['Increased the duration of Silken Veil from 4 seconds to 7 seconds.',
+      'The duration of Silken Veil was increased from 4 seconds to 7 seconds.',
+      'The duration of Silken Veil was increased from 5 seconds to 7 seconds.'],
+    ['Fixed a bug where using Echo Bell near a shrine would grant experience twice.',
+      'Fixed an issue where Echo Bell could grant experience twice when used near a shrine.',
+      'Fixed an issue where Echo Bell could grant experience twice when used away from a shrine.'],
+    ['Decreased Frostwalk cooldown by 20% in PvP only.',
+      'Frostwalk cooldown was reduced by 20% in PvP only.',
+      'Frostwalk cooldown was reduced by 20% in PvE only.'],
+    ['Fixed an issue that caused River Wisps to give Sun Moths a shield at night.',
+      'Fixed a bug where River Wisps would give Sun Moths a shield at night.',
+      'Fixed a bug where Sun Moths would give River Wisps a shield at night.']
+  ])('preserves roles in independent release examples for %s', (source, equivalent, different) => {
+    const patch = mechanic('What changed in the latest patch?');
+    const claims = gamingPatchClaims(source, patch);
+    expect(claims).toHaveLength(1);
+    expect(gamingPatchClaims(equivalent, patch)).toEqual(claims);
+    expect(gamingPatchClaims(different, patch)).not.toEqual(claims);
+  });
+
+  test('keeps an object selected before an unfamiliar action attached to that action', () => {
+    const action = gamingMechanicClaims('At the inlet, select Prism Loom and choose a fin to phase-lock.', loom);
+    expect(action).toHaveLength(1);
+    expect(gamingMechanicClaims('At the inlet, use Prism Loom to phase-lock a fin.', loom)).toEqual(action);
+    expect(gamingMechanicClaims('At the inlet, use Prism Loom to phase-lock a buoy.', loom)).not.toEqual(action);
+  });
+
+  test.each(['What does the Prism Loom do?', 'What is the Prism Loom for?', 'Explain the purpose of the Prism Loom.'])(
+    'recognizes a named function without prescribing the gameplay action: %s', prompt => {
+      expect(mechanic(prompt)).toEqual(loom);
+      const source = gamingAttributableClaimText('The Prism Loom can phase-lock your relay fins.', 'Tidal Archive');
+      const actions = gamingMechanicClaims(source, loom);
+      expect(actions).toHaveLength(1);
+      expect(gamingMechanicClaims('Use the Prism Loom to phase-lock the relay fins.', loom)).toEqual(actions);
+      expect(gamingMechanicClaims('The Prism Loom phase-locks your relay fins.', loom)).toEqual(actions);
+      expect(gamingMechanicClaims('The Prism Loom lets you phase-lock tide markers.', loom)).not.toEqual(actions);
+    });
+
+  test.each(['What do Prism Looms and Flux Keys do?', 'What are Prism Looms and Flux Keys for?'])(
+    'binds a shared predicate to both subjects: %s', prompt => {
+      const requirements = buildGamingRequestRequirements({ game: 'Tidal Archive', prompt });
+      expect(requirements.map(item => item.relation)).toEqual(['function', 'function']);
+      const source = 'Prism Looms allow you to phase-lock relay fins. Flux Keys are found near the inlet.';
+      expect(requirements.map(item => gamingRequirementSupported(source, item))).toEqual([true, false]);
+    });
+
+  test.each(['The Prism Loom can be found at the inlet.', 'The Prism Loom is located in the workshop.',
+    'The Prism Loom can appear behind the gate.', 'The Prism Loom can only be found behind the gate.',
+    'The Prism Loom lets you read the guide.', 'Prism Loom: relay fins and tide markers.',
+    'The Prism Loom might phase-lock your relay fins.', 'The Prism Loom can phase-lock relay fins in a future update.'])(
+    'rejects unsupported effects in %s', source => {
+      expect(gamingRequirementSupported(source, loom)).toBe(false);
+    });
+
+  test('keeps unfamiliar conditions and ambiguous abbreviations literal', () => {
+    const claim = 'The Prism Loom restores FP.';
+    expect(gamingMechanicClaims('In Low Tide, ' + claim, loom)).not.toEqual(gamingMechanicClaims(claim, loom));
+    expect(gamingMechanicClaims(claim, loom)).not.toEqual(gamingMechanicClaims('The Prism Loom restores focus points.', loom));
+  });
+
+  test('takes an unfamiliar tactic from the credited action frame', () => {
+    const foe = buildGamingRequestRequirements({ game: 'Relay Siege', prompt: 'What is the best strategy for Nightveil?' })[0];
+    const step = 'Against Nightveil, weave-shift the final pulse.';
+    expect(gamingRequirementSupported(gamingAttributableClaimText(step, 'Relay Siege'), foe)).toBe(true);
+    expect(gamingMechanicClaims(step, foe)).not.toEqual(gamingMechanicClaims('Against Nightveil, weave-shift the first pulse.', foe));
+    expect(gamingRequirementSupported('Against Nightveil, visit this guide.', foe)).toBe(false);
+  });
+
+  test('separates basic mechanics, advisory recommendations and current release facts', () => {
+    const freshness = (prompt: string) => resolveGamingFreshnessDisposition({ mode: 'build', prompt });
+    expect(freshness('How does phase-locking work?')).toBe('NOT_REQUIRED');
+    expect(freshness('How does this build work?')).toBe('ADVISORY');
+    expect(freshness('How does phase-locking work in the latest patch?')).toBe('REQUIRED');
+    const prompt = 'What got buffed or nerfed in the last Tidal Archive update?';
+    expect(freshness(prompt)).toBe('REQUIRED');
+    expect(isGamingPatchChangeQuestion(prompt)).toBe(true);
+    const balance = mechanic(prompt);
+    expect(balance.patchScope).toBe('balance');
+    expect(gamingRequirementSupported('Nerfed the Prism Loom.', balance)).toBe(true);
+    expect(gamingRequirementSupported('Added a new gallery.', balance)).toBe(false);
+    expect(gamingPatchClaims('Nerfed the Prism Loom.', balance)).not.toEqual(gamingPatchClaims('Buffed the Prism Loom.', balance));
+  });
+
+  test.each([
+    ['Combat balance was unchanged.', true], ['This update includes no balance adjustments.', true],
+    ['Regulation Ver. 1.17 No balance changes.', true], ['App Ver. 1.17 Regulation Ver. 1.17.1 No balance changes.', true],
+    ['Only on PC, Regulation Ver. 1.17 No balance changes.', false], ['1.17 No balance changes.', false],
+    ['Regulation Ver. 1.17 No balance changes for allies.', false],
+    ['On the console, combat balance was unchanged.', false], ['No balance changes for the Prism Loom.', false],
+    ['No other balance adjustments.', false], ['No balance changes are planned.', false],
+    ['Combat balance was unchanged except in duels.', false], ['No balance changes?', false]
+  ] as const)('checks the complete scope of an absence statement: %s', (text, expected) => {
+    expect(hasGamingReleaseWideBalanceAbsence(text)).toBe(expected);
+    const balance = mechanic('What did the latest patch change about combat balance?');
+    expect(gamingRequirementSupported(text, balance)).toBe(expected);
+    expect(gamingRequirementSupported(gamingAttributableClaimText(text, undefined, { patchNotes: true }), balance)).toBe(expected);
+    expect(gamingRequirementSupported(text, mechanic('What did the latest patch change about the Prism Loom?'))).toBe(false);
+  });
+});
 
 describe('request-scoped Gaming lexical retrieval policy', () => {
   const requiredGuideUrl = 'https://raw.githubusercontent.com/pbjustin/Arcanos/62fe94af217e375cd6a5a77d834f4dffd7c49675/tests/fixtures/gaming-samurai-pc-clarification-guide.html';

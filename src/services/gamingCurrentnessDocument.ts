@@ -7,7 +7,8 @@ import { countGamingHtmlElements, filterGamingDocumentInstructions } from './gam
 const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 /** Parse only safely acquired raw HTML with a reviewed extraction contract. Links are candidates; there is no follow-on fetch. */
 export function extractGamingCurrentnessDocument(sourceUrl: string, raw: { body: string; contentType: string; truncated: boolean } | undefined,
-  rules: readonly GamingReviewedSourceRule[] = REVIEWED_GAMING_SOURCE_RULES): GamingCurrentnessDocumentMetadata | undefined {
+  rules: readonly GamingReviewedSourceRule[] = REVIEWED_GAMING_SOURCE_RULES,
+  onRelatedCard?: (title: string, date: string) => void): GamingCurrentnessDocumentMetadata | undefined {
   const rule = rules.find(candidate => ['article-index-v1', 'patch-article-v1'].includes(candidate.metadataAdapter ?? '')
     && assessGamingSourcePolicy(sourceUrl, candidate.game, rules).ruleId === candidate.id);
   const config = rule?.metadataAdapterConfig;
@@ -73,5 +74,14 @@ export function extractGamingCurrentnessDocument(sourceUrl: string, raw: { body:
     result.cards.push({ title, publishedDate, url: url.toString() });
   }
   result.status = 'complete';
+  // A sibling news card can promote another edition. It is not a declaration
+  // about the patch listing. Keep page-level text and every release card.
+  if (onRelatedCard) for (const element of $(config.sectionSelector).not(section).find(config.cardsSelector).slice(0, 48).toArray()) {
+    const link = $(element).children(config.anchorSelector);
+    const title = link.find(config.titleSelector).text().normalize('NFKC').replace(/\s+/gu, ' ').trim();
+    const date = link.find(config.dateSelector).text().trim();
+    if (link.length === 1 && title.length >= 8 && title.length <= 240 && !title.includes(':')
+      && parseGamingCurrentnessDate(date, config.dateFormat) && !result.cards.some(card => card.title === title)) onRelatedCard(title, date);
+  }
   return result;
 }

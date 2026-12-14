@@ -62,6 +62,8 @@ interface Scenario {
   id: string;
   game: string;
   question: string;
+  finalAnswer?: string;
+  claimedVerification?: string;
   progressPoint?: string;
   spoilerTolerance?: 'light';
   pages: Array<{ url: string; title: string; body: string; includeTitleHeading?: boolean; afterArticle?: string }>;
@@ -169,6 +171,7 @@ const searches: string[] = [];
 const acquired: string[] = [];
 const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
+let selectPatchFacts: ((ids: string[]) => string) | undefined;
 const finalEvidence: Array<{ sourceIndex: number; url: string; text: string }> = [];
 let presentSteps = false;
 let replayColonisationTasks: 'none' | 'observed' | 'structured' | 'live-verification' = 'none';
@@ -249,6 +252,7 @@ beforeEach(() => {
   partialRefusalWithSourceGap = false;
   omitFinalCitations = false;
   stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
+  selectPatchFacts = undefined;
   acquisitionDurations.length = 0; generationStarted = 0; generationFinished = 0;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
@@ -265,8 +269,9 @@ beforeEach(() => {
     acquired.push(publicUrl);
     const page = scenario.pages.find(value => value.url === publicUrl);
     if (!page) return { status: 404, headers: {}, data: 'No authored fixture exists for this URL.' };
-    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><title>${page.title}</title><body><article>`
-      + `${page.includeTitleHeading === false ? '' : `<h1>${page.title}</h1>`}${page.body}${sourceSuffix}</article>${page.afterArticle ?? ''}`
+    const container = scenario.id === 'patch' ? 'main' : 'article';
+    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><title>${page.title}</title><body><${container}>`
+      + `${page.includeTitleHeading === false ? '' : `<h1>${page.title}</h1>`}${page.body}${sourceSuffix}</${container}>${page.afterArticle ?? ''}`
       + '<nav>Related guides for other games</nav></body></html>' };
   });
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
@@ -290,7 +295,9 @@ beforeEach(() => {
       stages.push('reasoning');
       output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer only acquired gameplay claims'],
-        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [],
+        blocked_subtasks: [], user_visible_caveats: [], claim_tags: scenario.claimedVerification ? [{
+          claim_text: scenario.claimedVerification, source_type: 'tool', verification_status: 'verified', confidence: 'high'
+        }] : [],
         ...(partialRefusalWithSourceGap ? {
           response_mode: 'partial_refusal',
           blocked_subtasks: ['Establish how to repair a damaged spindle.'],
@@ -317,12 +324,22 @@ beforeEach(() => {
         case 'warning_only': output = partialExtractionWarning; break;
         case 'echoed_warning': output = `${partialExtractionWarning}\n\n${capabilityRefusal}`; break;
         default:
-          output = replayColonisationAnswer ?? draft(payload, true);
+          output = scenario.finalAnswer ?? replayColonisationAnswer ?? draft(payload, true);
           if (finalCapabilityRefusal === 'with_guidance') output = `${finalRefusalText}\n\n${output}`;
       }
       if (citeFallback) output += useNumberedLink ? ` [1](${scenario.pages[0].url})` : ' [1]';
       if (finalQualificationPresentation) output = `${finalQualificationPresentation}\n\n${output}`;
       if (omitFinalCitations) output = output.replace(/ \[\d+\]/gu, '');
+      if (selectPatchFacts) {
+        const format = payload.text?.format;
+        expect(format).toMatchObject({ type: 'json_schema', name: 'gaming_patch_selection_v1', strict: true,
+          schema: { additionalProperties: false, required: ['claims'] } });
+        const ids = format.schema.properties.claims.items.enum;
+        expect(ids).toHaveLength(1);
+        expect(input).toContain(ids[0]);
+        expect(trustedPrompt).not.toContain(ids[0]);
+        output = selectPatchFacts(ids);
+      }
       finalOutputs.push(output);
       if (finalInterruption !== 'none') {
         return { id: 'heldout-interrupted-final', model: payload.model,
@@ -348,10 +365,15 @@ afterEach(() => {
 });
 
 /** Wire the authenticated MCP workflow with controlled external-service seams. */
-function harness(backend: boolean) {
+function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
   if (backend) process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED = 'true';
   else delete process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED;
-  const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
+  const workflow = createGamingHybridWorkflow({ now, retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
+    // Historical answers predate selection. Replay only the old final output
+    // format, keeping CLEAR, both honesty passes, binding and delivery real.
+    ...(replayPatchProse ? { generate: async (input, prepared) =>
+      (await import('../src/services/gamingPipeline.js')).runGameplayPipeline(input,
+        prepared && { ...prepared, gamingPatchSelection: undefined }) } : {}),
     ingest: write as never, evaluateCandidates: async (input, context, dependencies) => {
       const value = await evaluateGamingHybridCandidates(input, context, { ...dependencies, resolveDocument: async (url, maxTextChars, options) => {
         const started = performance.now();
@@ -375,6 +397,7 @@ function harness(backend: boolean) {
     if (subject !== 'heldout-owner') return { transportStatus: response.status, body: response.body };
     expect(response.status).toBe(200);
     expect(isGamingMcpOutput(name, response.body.result.structuredContent)).toBe(true);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(response.body.result.structuredContent);
     return response.body.result.structuredContent as { statusCode: number; result: GamingHybridResponse };
   }
   const payload = { contractVersion: 'gaming-hybrid-v2', game: scenario.game, question: scenario.question,
@@ -399,6 +422,246 @@ function harness(backend: boolean) {
   }
   return { query, complete, invoke, payload };
 }
+
+describe('publisher patch provenance through both Trinity reviews', () => {
+  // Reconstructed HTML and authored answers. The URLs, identifiers and conditional
+  // fix come from the December 13 receipt and rehearsal, not retained model prose.
+  const index = 'https://en.bandainamcoent.eu/elden-ring/elden-ring/news';
+  const article = 'https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-1172';
+  const fix = 'Fixed a bug where shooting Piquebone Arrows and Fletched Piquebone Arrows in a specific way would inflict status buildup.';
+  const release = 'The latest patch is app 1.17.2, regulation 1.17.3 [1, 2].';
+  const cited = fix + ' [2]';
+  const changes = 'Increased poise by 10%. Reduced stamina cost by 8%. ';
+  const bullet = 'Patch 1.17.2 [1].\n\n- ' + release + ' ' + cited;
+
+  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string; platform?: string;
+    select?: (ids: string[]) => string; headings?: boolean; scope?: string; multiple?: boolean } = {}) {
+    scenario = {
+      id: 'patch', game: 'Elden Ring',
+      question: options.question ?? 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.',
+      pages: [
+        { url: index, title: 'Latest News on ELDEN RING', body: `<div class="search__section"><h2>Game Release (1)</h2>
+          <ul class="cards-list"><li><a href="/other"><h3>ELDEN RING Shadow Of The Erdtree - Global Release Timings</h3>
+          <time>14/06/2024</time></a></li></ul></div><div class="search__section"><h2 id="patch-notes">Patch Notes (1)</h2>
+          <ul class="cards-list"><li><a href="${article}"><h3>Elden Ring – Patch Notes Version 1.17.2</h3>
+          <time>08/09/2026</time></a></li></ul></div>` },
+        { url: article, title: 'Elden Ring – Patch Notes Version 1.17.2', body: `${options.headings ? '' : '<p>Patch 1.17.2 has been released for ELDEN RING.</p>'}
+          <p>Targeted Platforms</p><p>PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam</p>
+          ${options.headings || options.multiple ? '<h2>MAIN UPDATE ADDITIONS</h2><h3>Bug Fixes</h3>' : ''}
+          ${options.multiple ? '<ul><li>Fixed a bug where equipment would not display correctly.</li><li>Corrected a spelling error.</li></ul>' : ''}
+          <p>${options.scope ?? ''}${fix}</p><p>App Ver. 1.17.2</p><p>Regulation Ver. 1.17.3</p><p>This update is required for online play.</p>` }
+      ],
+      claims: options.scope === changes
+        ? [{ url: article, draft: changes, answerProbe: /poise/u, support: [/poise/u, /stamina/u] }]
+        : [{ url: article, draft: fix, answerProbe: /Piquebone/u, support: [/Piquebone/u, /1\.17\.2/u] }],
+      finalAnswer, claimedVerification: options.assertion
+    };
+    selectPatchFacts = options.select;
+    const run = harness(false, () => Date.now() + (options.expire && finalOutputs.length ? 86_400_000 : 0), !options.select);
+    const initial = await run.query({ mode: 'guide', ...(options.platform ? { platform: options.platform } : {}),
+      semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'current_patch',
+      ...(options.assertion ? { interpretation: options.assertion } : {}) } });
+    expect(initial.result.nextAction).toBe('verify_currentness');
+    const submitted = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
+      workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'heldout-patch-submit', candidates: [{ url: index }] });
+    if (!('result' in submitted)) throw new Error('Expected a signed tool response');
+    expect(acquired).toEqual([index, article]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    if (!options.expire) expect(submitted.result).toMatchObject({ freshnessStatus: 'current', effectivePatch: '1.17.2', effectiveBuild: '1.17.3' });
+    return submitted.result;
+  }
+
+  const latest = 'The latest patch ' + cited.replace(/^Fixed/u, 'fixed');
+  const select = (claims: string[]) => JSON.stringify({ claims });
+  it('retains the first complete fix following flattened document headings', async () => {
+    expect((await report('', { select, headings: true })).answer?.response).toContain('- ' + cited);
+  });
+  it('excludes unrelated neighboring changes from the combat evidence catalog', async () => {
+    const answer = (await report('', { select, multiple: true })).answer?.response;
+    expect(answer).toContain('- ' + cited);
+    expect(answer).not.toMatch(/equipment|spelling/u);
+  });
+  it.each(['The following change applies only to PC. ', 'The following changes apply only to PC: Fixed a crash. '])
+  ('does not detach a narrower platform condition from an otherwise matched change: %s', async scope => {
+    expect((await report(cited, { platform: 'PS5', scope })).answer).toBeUndefined();
+  });
+  const topics = { question: 'What did the latest patch change about poise? What did the latest patch change about stamina?',
+    scope: changes };
+  it('reviews two separately cited patch topics independently and requires both at delivery', async () => {
+    const reportText = 'Increased poise by 10%. [2]\nReduced stamina cost by 8%. [2]';
+    expect((await report(reportText, topics)).answer?.response).toBe(reportText);
+  });
+  it.each(['Increased poise by 10%. [2]', 'Increased poise by 10%. [2]\nReduced stamina cost by 9%. [2]'])
+    ('withholds a report missing one verified patch topic: %s', async candidate => {
+      expect((await report(candidate, topics)).answer).toBeUndefined();
+    });
+  it('keeps a verified build outside a parenthesized version', async () => {
+    const text = latest.replace('patch', 'patch (1.17.2), build 1.17.3');
+    expect((await report(text)).answer?.response).toBe(text);
+  });
+  it('rejects a mismatched build outside a parenthesized version', async () => {
+    expect((await report(latest.replace('patch', 'patch (1.17.2), build 8.1'))).answer).toBeUndefined();
+  });
+  it('delivers exactly the selected publisher excerpt through the authenticated three-stage path', async () => {
+    const result = await report('', { select, assertion: 'I checked the servers and damage increased 90%.' });
+    expect(finalOutputs).toHaveLength(1);
+    expect(JSON.parse(finalOutputs[0]).claims[0]).toMatch(/^fact_[a-f0-9]+$/u);
+    expect(result.state).toBe('answer_ready');
+    expect(result.answer?.response).toBe('Patch 1.17.2, regulation 1.17.3 [1, 2].\n\n### Official patch notes (selected excerpts only)\n\n- ' + cited);
+    expect(result.answer?.sources.map(source => source.url)).toEqual([index, article]);
+  });
+  it.each([
+    ['empty', () => select([])], ['foreign', () => select(['fact_other'])], ['prose', () => cited],
+    ['mixed', (ids: string[]) => select([...ids, 'invented'])], ['duplicate', (ids: string[]) => select([...ids, ...ids])],
+    ['extra claim', (claims: string[]) => JSON.stringify({ claims, answer: 'Damage increased.' })],
+    ['duplicate key', (ids: string[]) => '{"claims":[],"claims":' + JSON.stringify(ids) + '}']
+  ] as const)('withholds a %s selection without retrying or switching to prose', async (_label, choose) => {
+    expect((await report('', { select: choose })).answer).toBeUndefined();
+    expect(finalOutputs).toHaveLength(1);
+  });
+  it('withholds an otherwise valid selection when its proof expires during generation', async () => {
+    expect((await report('', { select, expire: true })).answer).toBeUndefined();
+    expect(JSON.parse(finalOutputs[0]).claims).toHaveLength(1);
+  });
+  it('carries paragraph references only onto independently matched claims and uses the bound bibliography', async () => {
+    const fact = latest.replace('patch', 'patch (1.17.2, build 1.17.3)').replace(' [2]', '');
+    const result = await report(fact + ' Damage increased by 7%. [1][2]\n\nSources: [1] [Index](' + index + ') · [2] [Update](' + article + ')');
+    expect(result.answer?.response).toContain(fact + ' [1][2]');
+    expect(result.answer?.response).not.toMatch(/Damage|Sources:/u);
+    expect(result.answer?.sources).toHaveLength(2);
+  });
+  it('retains a bound reference on the earlier release even with no rejected sibling', async () => {
+    const result = await report('Patch 1.17.2. ' + cited + '\n\nSources: [2] [Notes](' + article + ')');
+    expect(result.answer?.response).toBe('Patch 1.17.2. [2] ' + cited);
+  });
+  it.each(['1.17.3, build 1.17.2', '1.17.2, build 9.2', '1.17.2, build 1.17.3, extra', '1.17.2, build 1.17.3.0'])
+    ('rejects invalid combined identifiers %s', async version => {
+      expect((await report(latest.replace('patch', 'patch (' + version + ')'))).answer).toBeUndefined();
+    });
+  it('preserves a verified update noun without treating it as a storage operation', async () => {
+    const answer = release.replace('patch', 'update') + ' ' + cited;
+    expect((await report(answer)).answer?.response).toBe(answer);
+  });
+
+  it('limits a platform-qualified report to the actual request even on multi-platform releases', async () => {
+    const statement = 'On PlayStation 5, ' + cited.replace(/^Fixed/u, 'fixed');
+    expect((await report(statement, { platform: 'Steam' })).answer).toBeUndefined();
+  });
+
+  it('accepts the requested console alias without demanding it as a patch topic', async () => {
+    const statement = 'On PS5, ' + cited.replace(/^Fixed/u, 'fixed');
+    const question = 'What changed in the latest patch for PlayStation 5?';
+    expect((await report(statement, { platform: 'PlayStation 5', question })).answer?.response).toBe(statement);
+  });
+  // Authored variations of the public patch fact, without a captured answer.
+  const conditional = 'The current documented patch (1.17.2) resolved an issue where Piquebone Arrows and Fletched Piquebone Arrows '
+    + 'could inflict status buildup when shot in a specific way.';
+  const classification = 'It was listed as a bug fix, not a general balance change [2].';
+  const limitation = 'The passage does not specify whether additional changes were made, but we cannot verify whether it is the current update.';
+  const explained = conditional + ' ' + classification;
+
+  it.each([conditional + ' [2]', explained, explained.replace('[2]', '[1][2]'), explained + ' ' + limitation, 'Patch 1.17.2 [1].\n' + explained,
+    explained.replace('The current documented patch (1.17.2)', 'On Steam,')])
+  ('delivers the independently validated conditional change without altering %s', async candidate => {
+    expect((await report(candidate)).answer?.response).toBe(candidate);
+  });
+
+  it.each([
+    conditional, classification, conditional + '\n' + classification,
+    conditional + ' [1] ' + classification, explained.replace('[2]', '[1]'), explained.replace('[2]', '\\[2]'),
+    explained.replace('1.17.2', '1.17.3'), explained.replace('1.17.2', '1.17.2.9'),
+    explained.replace('when shot', 'when equipped'), explained.replace('in a specific way', 'on every hit'),
+    explained.replace('could inflict', 'could not inflict'), explained.replace('in a specific way', 'on Nintendo Switch'),
+    explained.replace('Piquebone Arrows', 'Steam Piquebone Arrows'),
+    conditional.slice(0, -1) + ' and increased damage that could stack [2].',
+    explained.replace('a general balance change', 'a damage increase'),
+    explained.replace('It was listed', 'I verified it live'), limitation
+  ])('does not let a neighboring citation or limitation prove %s', async candidate => {
+    expect((await report(candidate)).answer).toBeUndefined();
+  });
+
+  it.each(['I independently verified that this is the latest update.',
+    'I cannot confirm whether it is the latest patch, but I checked the current server status.',
+    'I cannot verify whether this is the latest release, but I checked the live servers.',
+    'The notes do not establish whether other changes were made, but I confirmed the server is online.',
+    'I cannot verify whether it is the current update, and I saved your progress.',
+    'The patch increased damage by 15% [2].', 'This change was a bug fix and reduced stamina costs [2].'])
+  ('retains only the supported report alongside %s', async unsupported => {
+    const text = (await report(explained + ' ' + unsupported)).answer?.response;
+    expect(text).toContain(explained);
+    expect(text).not.toContain(unsupported);
+  });
+  it.each([cited, bullet, latest, 'According to the official patch notes, ' + latest.replace(/^The/u, 'the'),
+    'The official patch notes list no formal combat balance adjustments [2]. ' + cited,
+    'On Steam, ' + cited.replace(/^Fixed/u, 'fixed'),
+    'The latest Elden Ring patch is App Ver. 1.17.2, Regulation Ver. 1.17.3 [1, 2].\n\n' + cited])
+  ('delivers the approved cited fix intact in %s', async candidate => {
+    const result = await report(candidate);
+    expect(result.reason).not.toBe('INVALID_GENERATED_ANSWER');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
+      answer: { response: candidate, sources: [{ url: index }, { url: article }] } });
+  });
+
+  it.each([
+    latest.replace('[2]', '[1]'), latest.replace('[2]', '[99]'), latest.replace('[2]', '\\[2]'),
+    latest.replace('in a specific way ', ''), latest.replace('latest patch', 'latest patch 8.8'),
+    latest.replace('latest patch', 'latest patch on Nintendo Switch'), latest.replace('latest patch', 'latest unrelated game patch'),
+    'The latest patch increased weapon damage [2].', 'The current server status is online [1].'
+  ])('withholds unsupported or misattributed output in %s', async candidate => {
+    expect((await report(candidate)).answer).toBeUndefined();
+  });
+
+  it.each([
+    'The latest patch is 9.9 [1].', 'Regulation Ver. 9.9 [2].', 'Patch 1.17.2.999 [1].', 'The current server status is online [2].',
+    'The servers are online [2].', 'I checked the patch notes [2].', 'I personally tested this on Steam [2].',
+    'The current market is booming [1].', 'This applies only to Steam [2].',
+    'I verified the latest release live [1].', 'Increased weapon damage by 50% [2].', 'Weapon damage doubled [2].',
+    'The latest patch is app 1.17.2, regulation 1.17.3 [1].', 'This applies to all platforms.'
+  ])('retains the supported sibling and removes %s despite frontend and model assertions', async assertion => {
+    const result = await report('- ' + cited + ' ' + assertion, { assertion });
+    expect(result.answer?.response).toContain(cited);
+    expect(result.answer?.response).not.toContain(assertion);
+  });
+
+  it.each(['Changes', 'Release details', 'Release details:'])('keeps independent ordered lists separated by the neutral heading %s', async heading => {
+    const answer = '1. Patch 1.17.2 [1].\n2. ' + cited + '\n\n### ' + heading
+      + '\n\n1. App Ver. 1.17.2 [2].\n2. Regulation Ver. 1.17.3 [2].';
+    const question = 'What did the latest Elden Ring patch change about status buildup? Cite the official patch notes.';
+    expect((await report(answer, { question })).answer?.response).toBe(answer);
+  });
+
+  it('does not grant authority to a claim appended to a release heading', async () => {
+    const result = await report('### Release details: servers are online [1].\n\n' + cited);
+    expect(result.answer?.response).toContain(cited);
+    expect(result.answer?.response).not.toContain('servers are online');
+  });
+
+  it.each(['none', 'own line', 'before child text', 'after child text'])('retains nested patch lists with unsupported text placement %s', async position => {
+    const assertion = 'The current server status is online [2].';
+    const nested = '1. Patch 1.17.2 [1].\n   1. App Ver. 1.17.2 [2].\n   2. Regulation Ver. 1.17.3 [2].\n   3. Patch 1.17.2 [1].';
+    const supported = nested + '\n2. ' + cited;
+    let candidate = supported;
+    if (position === 'own line') candidate += '\n\n' + assertion;
+    if (position === 'before child text') candidate = supported.replace('2. Regulation', '2. ' + assertion + ' Regulation');
+    if (position === 'after child text') candidate = supported.replace('1.17.3 [2].', '1.17.3 [2]. ' + assertion);
+    const result = await report(candidate);
+    expect(result.answer?.response).toContain(supported);
+    expect(result.answer?.response).not.toContain(assertion);
+  });
+
+  it('withholds formerly current evidence expiring during generation', async () => {
+    const result = await report(bullet, { expire: true });
+    expect(result.answer).toBeUndefined();
+    expect(result.reason).toBe('WORKFLOW_EXPIRED');
+  });
+
+  it('separates a second independently cited assertion in the same sentence', async () => {
+    const supported = latest.replace('. [2]', ' [2]');
+    const result = await report(supported + ' and increased attack power [2].');
+    expect(result.answer?.response).toContain(supported);
+    expect(result.answer?.response).not.toContain('increased attack power');
+  });
+});
 
 it('delivers a conversational reply through real Trinity orchestration with a synthetic SDK', async () => {
   const game = 'Xenoblade Chronicles 2';
@@ -430,6 +693,38 @@ it('delivers a conversational reply through real Trinity orchestration with a sy
   expect(acquired).toEqual([]);
 });
 
+it.each([
+  ['Sky Orchard', 'The **Windglass Lure** cannot be upgraded.\n- Upgrade the Windglass Lure at the workshop.', false],
+  ['Sky Orchard', '1) The cloak cannot be upgraded.\n2) Upgrade the cloak.', false],
+  ['Sky Orchard', 'The cloak cannot be equipped. Equip the cloak.', false],
+  ['Sky Orchard', 'The cloak cannot be equipped. Equip the hat.', true],
+  ['Tidal Loop', 'You can retune the Veil Coil. The Veil Coil cannot be retuned.', false],
+  ['Tidal Loop', 'The Veil Coil cannot be retuned. Retune it at the beacon.', false],
+  ['Sky Orchard', 'The Windglass Lure cannot be upgraded. Upgrade the Bloom Lure instead.', true],
+  ['Tidal Loop', 'The Veil Coil cannot be retuned until you unlock the beacon. Retune it after that.', true],
+  ['Tidal Loop', 'In Classic, the Veil Coil cannot be retuned. In Remix, you can retune the Veil Coil.', true]
+] as const)('reviews eligibility in the existing %s generation and withholds explicit contradictions: %s', async (game, answer, valid) => {
+  sdk.mockImplementation(async (payload: any) => ({
+    id: 'equipment-consistency', model: payload.model, status: 'completed', output: [], output_text: answer,
+    usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 }
+  }));
+  const result = await harness(false).query({ game, question: 'How should I improve my setup?', mode: 'build',
+    semanticAssistance: { version: 'gaming-semantic-v1', interpretation: 'The player wants to improve their current equipment.' } });
+  expect(sdk).toHaveBeenCalledTimes(1);
+  const payload = sdk.mock.calls[0][0] as any;
+  const policy = messageText({ input: payload.input.filter((message: any) =>
+    message.role === 'system' || message.role === 'developer') });
+  expect(policy).toContain('specific item, prerequisites and game edition');
+  expect(policy).toContain('If eligibility is uncertain');
+  expect(policy).not.toContain('The player wants to improve');
+  expect(acquired).toEqual([]);
+  if (valid) expect(result.result.answer).toMatchObject({ response: answer, grounding: 'model_knowledge' });
+  else {
+    expect(result.statusCode).toBe(503);
+    expect(result.result.answer).toBeUndefined();
+  }
+});
+
 it('preserves Markdown checkboxes and bracketed controls through conversational MCP delivery', async () => {
   const answer = '**First steps**\n\n- [ ] Follow the objective marker on the map.\n- [ ] Press [,] to switch tabs.';
   sdk.mockImplementation(async (payload: any) => ({
@@ -457,6 +752,34 @@ it.each(['I cannot help. [ ]', 'I cannot help [,].', 'I cannot help. [ ] [0]'])(
     expect(sdk).toHaveBeenCalledTimes(1);
     expect(acquired).toEqual([]);
   });
+
+it.each([
+  { boundary: '\n\n### Next steps\n\n', valid: true },
+  { boundary: '\n', valid: false }
+])('checks the historical numbered-list restart through signed Gaming MCP (independent lists: $valid)', async ({ boundary, valid }) => {
+  // Only the marker sequence was retained from the live failure. The prose is synthetic.
+  const answer = '### Preparation\n\n1. Open the map.\n2. Choose a route.\n3. Set a marker.\n4. Pack supplies.\n5. Rest.\n6. Equip your boots.'
+    + boundary + '1. Leave camp.\n2. Follow the river.\n3. Cross the bridge.\n4. Enter the village.';
+  sdk.mockImplementation(async (payload: any) => ({
+    id: 'numbered-lists', model: payload.model, status: 'completed', output: [], output_text: answer,
+    usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 }
+  }));
+  const { statusCode, result } = await harness(false).query({ game: 'Fixture Game',
+    question: 'How should I prepare and then travel to the village?',
+    semanticAssistance: { version: 'gaming-semantic-v1' } });
+  expect(sdk).toHaveBeenCalledTimes(1);
+  expect(acquired).toEqual([]);
+  if (valid) {
+    expect(statusCode).toBe(200);
+    expect(result.state).toBe('answer_ready');
+    expect(result.answer?.response).toBe(answer);
+  } else {
+    expect(statusCode).toBe(503);
+    expect(result.answer).toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith('gaming.provider.integrity_failed',
+      expect.objectContaining({ integrityIssues: ['broken_numbering'] }));
+  }
+});
 
 describe.each([false])('natural guide request delivery, SYNTHETIC external effects, backend discovery %s', backend => {
   it.each(scenarios)('delivers natural question $id after source-bound selection, coverage, and Trinity presentation', async fixture => {

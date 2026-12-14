@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import { REVIEWED_GAMING_SOURCE_RULES } from '../src/shared/gaming/gamingCurrentnessRegistry.js';
-import { assessGamingSourcePolicy, extractGamingFreshnessMetadata, evaluateGamingFreshness } from '../src/shared/gaming/gamingFreshnessCore.js';
+import { assessGamingSourcePolicy, extractGamingFreshnessMetadata, evaluateGamingFreshness, gamingReviewedPatchPlatforms } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { combineGamingCurrentnessEvidence, runGamingCurrentnessAdapter, GAMING_CURRENTNESS_LIMITS, GAMING_CURRENTNESS_ADAPTER_VERSION,
   type GamingCurrentnessAdapterRule } from '../src/shared/gaming/gamingCurrentnessAdapters.js';
 
@@ -52,6 +52,26 @@ describe('reviewed publisher paths and a real-layout Elden Ring index', () => {
     expect(completed.currentnessMetadata?.evidenceRefs[0].contentHash).toMatch(/^[a-f0-9]{64}$/u);
     expect(officialIndex.currentnessMetadata?.status).toBe('incomplete');
     expect(completed.durableAllowed).toBe(false);
+  });
+  test('a factual patch question can report the exact reviewed release scope without guessing the player platform', () => {
+    const question = 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.';
+    const input = { game: 'Elden Ring', question, evidence: [index(), article()], now: NOW };
+    for (const item of combineGamingCurrentnessEvidence(input.evidence, NOW))
+      expect(gamingReviewedPatchPlatforms(item, question)).toEqual(['PlayStation 4', 'PlayStation 5', 'Xbox One', 'Xbox Series X|S', 'Steam']);
+    expect(evaluateGamingFreshness(input)).toMatchObject({ usable: true, status: 'current',
+      effectivePatch: '1.10', effectiveBuild: '1.10.1', selectedEvidenceIds: [ARTICLE_URL, INDEX_URL] });
+    expect(evaluateGamingFreshness({ ...input, platform: 'Nintendo Switch 2' })).toMatchObject({
+      usable: false, reasons: expect.arrayContaining(['PLATFORM_MISMATCH']) });
+    for (const restricted of [
+      { evidence: [article()] },
+      { evidence: [index(), article('Targeted Platforms Steam App Ver. 1.10 Regulation Ver. 1.10.1 This update is required for online play.')] },
+      { evidence: [index(`Platforms: PC. ${indexText()}`), article()] },
+      { evidence: [index(`Regions: EU. ${indexText()}`), article()] },
+      { evidence: [index(), article(undefined, { metrics: { truncated: true } })] },
+      { question: 'What did the latest Elden Ring patch change on Nintendo Switch 2?' },
+      { question: 'What did the latest patch change about platform-specific controls?' },
+      { question: 'What is the best build on the latest patch?' }
+    ]) expect(evaluateGamingFreshness({ ...input, ...restricted }).usable).toBe(false);
   });
   test('missing, truncated, malformed, and same-day cards stay incomplete', () => {
     for (const evidence of [index(indexText('Elden Ring – Patch Notes Version 1.10', 1)),

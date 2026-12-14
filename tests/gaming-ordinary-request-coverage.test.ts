@@ -1,4 +1,5 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
+import { checkGamingAnswerIntegrity, gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
@@ -17,6 +18,30 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 }
 
 describe('ordinary gameplay request coverage', () => {
+  test('distinguishes a verified game preamble from a material location condition', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Where is the Prism Loom?' };
+    for (const [prefix, ok] of [['In the game Tidal Archive', true], ['In Low Tide', false]] as const) {
+      const data = knowledge([prefix + ', the Prism Loom is inside the tower.'], input.game);
+      const coverage = assessGamingRequestCoverage(input, data);
+      expect(coverage.coverageSatisfied).toBe(true);
+      expect(gamingAnswerCoversRequest('The Prism Loom is inside the tower. [1]', input, data, coverage)).toBe(ok);
+    }
+  });
+
+  test.each([
+    ['1) Upgrade the Flux Kite at the dock. [1]', 'CONTRADICTORY_ACTION'],
+    ['2) Equip the Flux Kite. [1]', 'CONTRADICTORY_ACTION'],
+    ['Equip the Ion Kite. [1]', undefined],
+    ['Upgrade the Flux Kite at the dock. [1]', 'CONTRADICTORY_ACTION'],
+    ['The Flux Kite can be upgraded. [1]', 'CONTRADICTORY_ACTION'],
+    ['Upgrade the Ion Kite at the dock. [1]', undefined],
+    ['The Flux Kite cannot be upgraded. [1]', undefined],
+    ['Do not upgrade the Flux Kite. [1]', undefined]
+  ])('checks the named target of an action against selected limitations: %s', (answer, reason) => {
+    const selected = knowledge(['The Flux Kite cannot be upgraded. Upgrade the Ion Kite at the dock.\n1) The Flux Kite cannot be equipped.'], 'Wind Harbors');
+    expect(checkGamingAnswerIntegrity({ answer, prompt: 'Which kite can I upgrade?', knowledge: selected, advisory: false })).toBe(reason);
+  });
+
   test.each([
     'What should I do at the Church of Elleh before moving on?',
     'How do I avoid heavy rolling in Elden Ring?',
@@ -266,6 +291,15 @@ describe('ordinary gameplay request coverage', () => {
     return data;
   }
   const tupleQuestion = 'Which system, body and PML site reports Platinum?';
+  test('reuses only credited field claims for delivery', () => {
+    const input = { game: 'Testspace', mode: 'guide' as const, prompt: 'What are Sites of Grace used for?' };
+    const records = tupleKnowledge([{ Mechanic: 'Sites of Grace', Value: 'Sites of Grace let you rest.' },
+      { Mechanic: 'Inn', Value: 'An inn restores health.' }]);
+    const coverage = assessGamingRequestCoverage(input, records);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(gamingAnswerCoversRequest('Sites of Grace let you rest. [1]', input, records, coverage)).toBe(true);
+    expect(gamingAnswerCoversRequest('Sites of Grace restore health. [1]', input, records, coverage)).toBe(false);
+  });
   const completeTuple = { System: 'TEST-ORION-01', Body: 'B 2', Site: 'PML 7', Resource: 'Platinum' };
 
   test('complete parser-owned tuples do not need to repeat request-formatting verbs', () => {

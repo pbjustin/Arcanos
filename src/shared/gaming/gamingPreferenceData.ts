@@ -12,10 +12,3 @@ export const GAMING_GUIDE_PUBLIC_TOPIC_LEXEMES = [
   'early game', 'beginner', 'Samurai', 'katana', 'Uchigatana', 'blade', 'weapon', 'stats', 'armor',
   'skills', 'strategy', 'boss', 'quest', 'location', 'mechanics', 'build', 'upgrade', 'progression'
 ] as const;
-
-/** Existing explicit alternatives are configurable examples of player decisions, not missing source facts. */
-export const GAMING_PLAYER_DECISION_CHOICES = [
-  { first: 'bleed', second: 'pure\\s+(?:dex(?:terity)?)', question: 'Do you prefer bleed or pure Dexterity?' },
-  { first: 'single\\s+katana', second: 'dual[\\s-]+wield(?:ing)?', question: 'Do you prefer a single katana or dual wielding?' },
-  { first: 'aggressive', second: 'defensive', question: 'Do you prefer an aggressive or defensive playstyle?' }
-] as const;
