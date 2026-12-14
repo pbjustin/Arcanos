@@ -24,7 +24,7 @@ export type GamingPromptResources = {
 export const GAMING_CLEAR_PRESENTATION_POLICY_VERSION = 'gaming-clear-presentation/v1' as const;
 
 /** Fixed guidance for the server-owned final generation system message. */
-export function buildGamingClearPresentationPolicy(): string {
+export function buildGamingClearPresentationPolicy(patchSelection = false): string {
   return [
     `Gaming CLEAR Presentation policy: ${GAMING_CLEAR_PRESENTATION_POLICY_VERSION}`,
     'C - Clarity: use a structure suited to the request. For procedures, give established prerequisites first when relevant, then number the supported actions in the order the player should take them. Do not add steps to fill a list.',
@@ -36,7 +36,10 @@ export function buildGamingClearPresentationPolicy(): string {
     'Check each recommended action against the specific item, prerequisites and game edition. Apply general advice such as upgrades only to eligible items. Explain exceptions beside the recommendation. If eligibility is uncertain, qualify the step or omit it.',
     'Preserve gameplay facts, mandatory action order, qualifications, and the citation attached to each claim. Never add a factual requirement or cite a source merely to improve presentation.',
     'Keep required standalone qualifications verbatim and in their own paragraphs.',
-    'Return only the final player-facing answer. Keep task summaries, classifications, drafts, checklists, scores, and reasoning private. Exact output and source-authority constraints still apply.'
+    (patchSelection
+      ? 'Return only the Gaming patch selection JSON. The server renders the selected entries for the player.'
+      : 'Return only the final player-facing answer.')
+    + ' Keep task summaries, classifications, drafts, checklists, scores, and reasoning private. Exact output and source-authority constraints still apply.'
   ].join('\n');
 }
 

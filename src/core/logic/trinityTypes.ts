@@ -41,6 +41,14 @@ export interface TrinityStructuredOutputContract {
   schema: Record<string, unknown>;
 }
 
+/** Backend-only selection over the current request's admitted publisher evidence. */
+export interface GamingPatchSelection {
+  instructions: string;
+  sourceCatalog: string;
+  format: { type: 'json_schema'; json_schema: TrinityStructuredOutputContract & { strict: true } };
+  render(candidate: string): string;
+}
+
 export interface TrinityReasoningConfig {
   effort: TrinityReasoningEffort;
 }
@@ -293,7 +301,10 @@ export interface TrinityRunOptions {
   gamingGuideIntakePolicy?: 'compact-v1';
   /** Only a fully checked claim and its cited explanation can form a linked unit.
    * Headings and limitations confer no evidentiary support. */
-  reviewGamingClaim?: (statement: string) => boolean | 'linked' | 'heading' | 'limitation' | undefined;
+  reviewGamingClaim?: ((statement: string) => boolean | 'linked' | 'heading' | 'limitation' | undefined)
+    & { bindCitations?(line: string): string };
+  /** Selection is valid only alongside a server-owned publisher reviewer. */
+  gamingPatchSelection?: GamingPatchSelection;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

@@ -243,6 +243,7 @@ function isInternalArchitecturalMode(prompt: string): boolean {
 
 // Re-export public types so callers import from trinity.js only
 export type {
+  GamingPatchSelection,
   TrinityResult,
   TrinityRunOptions,
   TrinityDryRunPreview,
@@ -849,9 +850,26 @@ export async function runThroughBrain(
     options.gamingGuideIntakePolicy, options.sourceEndpoint
   );
   const gamingPresentationPolicy = resolveGamingPresentationPolicy(options.gamingPresentationPolicy, options.sourceEndpoint);
-  const gamingPresentationSystemPrompt = gamingPresentationPolicy ? buildGamingClearPresentationPolicy() : undefined;
+  const reviewGamingClaim = gamingPresentationPolicy && gamingGuideIntakePolicy
+    && typeof options.reviewGamingClaim === 'function' ? options.reviewGamingClaim : undefined;
+  const { gamingPatchSelection, finalOutputContract } = options;
+  // Selection is an internal carrier, never a public structured-output contract.
+  // Only a resolved Gaming workflow with its own evidence reviewer can supply it.
+  if (gamingPatchSelection !== undefined && (!reviewGamingClaim || finalOutputContract
+    || options.coreAuthorityOutputPolicy || options.preserveOriginalRequestContext
+    || typeof gamingPatchSelection?.render !== 'function'
+    || typeof gamingPatchSelection.instructions !== 'string' || !gamingPatchSelection.instructions.trim()
+    || typeof gamingPatchSelection.sourceCatalog !== 'string' || !gamingPatchSelection.sourceCatalog.trim()
+    || gamingPatchSelection.format?.type !== 'json_schema'
+    || gamingPatchSelection.format.json_schema?.name !== 'gaming_patch_selection_v1'
+    || gamingPatchSelection.format.json_schema.strict !== true
+    || gamingPatchSelection.format.json_schema.schema?.type !== 'object')) {
+    throw new TrinityStructuredOutputError('invalid_contract');
+  }
+  const gamingPresentationSystemPrompt = gamingPresentationPolicy
+    ? buildGamingClearPresentationPolicy(Boolean(gamingPatchSelection)) : undefined;
   const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
-  const coreOriginalRequest = preserveOriginalRequestContext && !options.finalOutputContract ? prompt : undefined;
+  const coreOriginalRequest = preserveOriginalRequestContext && !finalOutputContract ? prompt : undefined;
   const hasStatelessCoreContext = coreOriginalRequest !== undefined && options.disableMemoryAccess
     && options.disableOptionalSideEffects && options.redactAuditContent;
   const observeCoreFixtureStage = hasStatelessCoreContext ? options.observeCoreFixtureStage : undefined;
@@ -884,8 +902,8 @@ export async function runThroughBrain(
   const maxBudget = getInvocationBudget(tier);
   const budget = new InvocationBudget(maxBudget);
   const capabilityFlags = deriveTrinityCapabilityFlags(options.toolBackedCapabilities);
-  const structuredOutputValidator = options.finalOutputContract
-    ? createTrinityStructuredOutputValidator(options.finalOutputContract) : undefined;
+  const structuredOutputValidator = finalOutputContract
+    ? createTrinityStructuredOutputValidator(finalOutputContract) : undefined;
   const validateStructuredOutput = structuredOutputValidator
     ? (text: string, honesty: TrinityReasoningHonesty, userPrompt = trustedPolicyPrompt): string => {
         try {
@@ -1129,6 +1147,9 @@ export async function runThroughBrain(
       tier,
       answerMode: outputControls.answerMode
     });
+    if (gamingPatchSelection && selfHealingMitigation.bypassFinalStage) {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
     const withMitigationFailureTracking = async <T>(
       operation: () => Promise<T>,
       stage: TrinitySelfHealingStage | null,
@@ -1945,6 +1966,7 @@ export async function runThroughBrain(
     if (arcanosModel !== requestedIntakeModel) {
       intakeOutput.fallbackUsed = true;
     }
+    if (gamingPatchSelection && intakeOutput.fallbackUsed) throw new TrinityStructuredOutputError('provider_incomplete');
     // The task card is a navigation aid, never a replacement for selected evidence.
     // The reasoning envelope escapes this JSON before inserting it as untrusted data.
     const framedRequest = gamingGuideIntakePolicy
@@ -2020,6 +2042,7 @@ export async function runThroughBrain(
       }
       throw error;
     }
+    if (gamingPatchSelection && reasoningOutput.fallbackUsed) throw new TrinityStructuredOutputError('provider_incomplete');
     let gpt5Output = reasoningOutput.output;
     observeCoreFixtureStage?.('structured-reasoning', gpt5Output);
     const gpt5ModelUsed = reasoningOutput.model;
@@ -2257,7 +2280,8 @@ export async function runThroughBrain(
               options.redactAuditContent,
               preserveOriginalRequestContext,
               useQueuedCoreFinalOutputCapacity,
-              coreAuthorityOutputPolicy
+              coreAuthorityOutputPolicy,
+              gamingPatchSelection
             )
         });
       } catch (error) {
@@ -2293,6 +2317,10 @@ export async function runThroughBrain(
     const userIntent = MidLayerTranslator.detectIntentFromUserMessage(trustedPolicyPrompt);
     const providerBlocker = classifyTrinityProviderIntegrityBlocker(finalOutput.provider);
     if (providerBlocker) throw new TrinityStructuredOutputError(providerBlocker);
+    if (gamingPatchSelection && (finalOutput.fallbackUsed
+      || (finalOutput.provider?.responseStatus && finalOutput.provider.responseStatus !== 'completed'))) {
+      throw new TrinityStructuredOutputError('provider_incomplete');
+    }
     if (!validateStructuredOutput) assertTrinityFinalOutputIsPublic(finalOutput.output, trustedPolicyPrompt);
     if (gamingPresentationPolicy) assertGamingPresentationOutputIsPublic(finalOutput.output);
     const preserveFinalPresentation = Boolean(coreAuthorityOutputPolicy || gamingGuideIntakePolicy || gamingPresentationPolicy)
@@ -2301,15 +2329,22 @@ export async function runThroughBrain(
       || preserveContinuationPresentation;
     const presentationIntent = preserveFinalPresentation ? 'code' : userIntent === 'code' ? 'default' : userIntent;
     observeCoreFixtureStage?.(coreAuthorityOutputPolicy ? 'raw-core-authority-contract' : 'raw-authority', finalOutput.output);
-    const translatedFinalText = coreAuthorityOutputPolicy ? coreAuthorityOutputPolicy.render(finalOutput.output)
+    const authorityPolicy = gamingPatchSelection ?? coreAuthorityOutputPolicy;
+    const translatedFinalText = authorityPolicy ? authorityPolicy.render(finalOutput.output)
       : validateStructuredOutput ? finalOutput.output : gamingGuideIntakePolicy || gamingPresentationPolicy
         ? finalOutput.output.trim()
         : MidLayerTranslator.translate({ raw: finalOutput.output }, presentationIntent, {
             preserveCoreResponse: coreOriginalRequest !== undefined
           });
+    if (gamingPatchSelection) {
+      if (!translatedFinalText.trim() || translatedFinalText.trim() === finalOutput.output.trim()) {
+        throw new TrinityStructuredOutputError('unsupported_claim');
+      }
+      assertTrinityFinalOutputIsPublic(translatedFinalText, trustedPolicyPrompt);
+      assertGamingPresentationOutputIsPublic(translatedFinalText);
+      auditFlags.push('GAMING_PATCH_SELECTION');
+    }
     observeCoreFixtureStage?.('translated', translatedFinalText);
-    const reviewGamingClaim = gamingPresentationPolicy && gamingGuideIntakePolicy
-      && typeof options.reviewGamingClaim === 'function' ? options.reviewGamingClaim : undefined;
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
@@ -2358,6 +2393,13 @@ export async function runThroughBrain(
       };
     }
     const finalText = enforcedFinalOutput.text;
+    // Allow the normal Gaming limitation suffix, never a partial selection.
+    if (gamingPatchSelection && (honestyFilteredFinal.blocked || honestyFilteredFinal.fallbackOnly
+      || honestyFilteredFinal.text !== translatedFinalText || enforcedFinalOutput.blockedOrRewrittenClaims.length > 0
+      || (enforcedFinalOutput.preLimitationCandidate ?? finalText) !== translatedFinalText
+      || (finalText !== translatedFinalText && !finalText.startsWith(translatedFinalText + '\n\n')))) {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
     if (coreAuthorityOutputPolicy && (honestyFilteredFinal.blocked || enforcedFinalOutput.blockedOrRewrittenClaims.length > 0
       || !finalText.includes(translatedFinalText) || (effectiveWordLimit !== null && countWords(finalText) > effectiveWordLimit))) {
       throw new TrinityStructuredOutputError('unsupported_claim');
@@ -2391,7 +2433,7 @@ export async function runThroughBrain(
     }
 
     const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig);
-    if ((coreAuthorityOutputPolicy || validateStructuredOutput) && !finalProcessedSafely) {
+    if ((authorityPolicy || validateStructuredOutput) && !finalProcessedSafely) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }
     if (!finalProcessedSafely) {
@@ -2574,7 +2616,7 @@ export async function runThroughBrain(
         })
     );
 
-    if (outputControls.debugPipeline && !coreAuthorityOutputPolicy) {
+    if (outputControls.debugPipeline && !authorityPolicy) {
       result.pipelineDebug = {
         capabilityFlags,
         outputControls,

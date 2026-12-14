@@ -105,6 +105,18 @@ When a sibling is removed, surviving nested items keep their indentation
 and existing markers. The remaining text must still pass the normal integrity
 and coverage checks.
 
+For an eligible current publisher report, the same Gaming final stage may
+return a strict `gaming_patch_selection_v1` object. Its only field, `claims`,
+contains IDs from the request's catalog. The backend checks membership and
+freshness, reconstructs the citations and labels the selected source excerpts
+before the two reviews. `GAMING_PATCH_SELECTION` records this rendering in
+the internal audit flags. The model's selection and the reviewed player text
+are distinct artifacts. Neither gives Trinity a live verification capability.
+Invalid selections and any removal of a selected fact stop delivery.
+For prose, a paragraph's trailing references can be attached to earlier
+independently supported statements on that line. A numbered bibliography
+cannot supply proof and the MCP response carries the backend source list.
+
 For an authorized isolated test, the [private replay helper](../scripts/gaming-honesty-replay.mjs)
 attaches to the test harness’s existing in-process observation points. Build
 the packages and the backend first. In a newly reviewed probe, create one

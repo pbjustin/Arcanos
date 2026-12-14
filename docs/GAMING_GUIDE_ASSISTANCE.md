@@ -1128,9 +1128,25 @@ consistent or sufficient set.
 
 The backend applies a server-owned instruction to Trinity's final or direct
 generation for authorized Gaming guide, build, meta and hybrid requests. The
-same model attempt drafts, reviews and improves the player-facing response and
-returns only that response. The trusted instruction stays outside the untrusted
+same model attempt normally drafts, reviews and returns the player-facing
+response. The trusted instruction stays outside the untrusted
 player and acquired-source content.
+
+For a single current patch question with an admitted publisher index and
+matching official article, Gaming can give the existing final stage a bounded
+selection of complete source sentences. Each ID binds a request, release,
+platform scope, source revision, supporting record or field and exact excerpt.
+The catalog is untrusted data. Only excerpts supported by CLEAR-selected
+passages and the publisher reviewer are eligible. An index establishes release
+identity and cannot establish a gameplay change on its own.
+
+When this catalog is available, the final model selects IDs in a closed JSON
+object. The backend labels the answer as selected excerpts and supplies the
+version and citations. Both Trinity honesty passes review that rendering.
+Empty, foreign, duplicate, malformed or expired selections fail without a
+prose retry. An answer cannot infer release-wide absence from omitted entries.
+Other questions and evidence without an eligible catalog keep the existing
+prose checks. The MCP result and the final answer binding stay unchanged.
 
 | Dimension | Generation instruction |
 | --- | --- |

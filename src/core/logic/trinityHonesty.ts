@@ -2928,7 +2928,8 @@ export function buildReasoningCapabilityEnvelope(
 export function buildFinalHonestyInstruction(
   capabilityFlags: TrinityCapabilityFlags,
   reasoningHonesty: TrinityReasoningHonesty,
-  requestIntent: TrinityIntentMode = 'EXECUTE_TASK'
+  requestIntent: TrinityIntentMode = 'EXECUTE_TASK',
+  gamingPatchSelection = false
 ): string {
   const reasoningHonestyBlock = [
     '<reasoning_honesty>',
@@ -2986,7 +2987,9 @@ export function buildFinalHonestyInstruction(
       'Check final wording against blocked_subtasks, user_visible_caveats, and claim_tags before returning.',
       'Remove first-person claims that say this backend verified live state or executed actions without evidence.'
     ],
-    'Output contract': 'Return only the final user-facing answer.',
+    'Output contract': gamingPatchSelection
+      ? 'Return only the required Gaming patch selection JSON. The server renders the player-facing answer from the selected evidence.'
+      : 'Return only the final user-facing answer.',
     'Stop rules': [
       'Stop when the final answer satisfies the output contract.',
       'Do not include audit notes, hidden reasoning, or raw reasoning_honesty JSON.'
@@ -3112,7 +3115,9 @@ export function enforceFinalStageHonesty(
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
   const reviewCheckResult = createCoreCheckResultReview(coreOriginalRequest);
   const publisherReview = gamingPresentation ? reviewGamingClaim : undefined;
-  const lines = publisherReview ? rawText.split(/\r?\n/u) : splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
+  const boundText = publisherReview?.bindCitations
+    ? rawText.replace(/[^\r\n]+/gu, line => publisherReview.bindCitations!(line)) : rawText;
+  const lines = publisherReview ? boundText.split(/\r?\n/u) : splitIntoReviewLines(rawText, coreOriginalRequest !== undefined);
   const reviewLines = lines.map(line => ({
     line,
     units: publisherReview ? publisherReviewUnits(line, publisherReview)
@@ -3251,8 +3256,8 @@ export function enforceFinalStageHonesty(
 
   return {
     text: (preservePresentation || instructionalVerificationPolicy === 'tutor-math-v1')
-      && blockedCategories.size === 0 && leadingDisclaimers.length === 0 && rawText.trim()
-      ? rawText.trim() : text,
+      && blockedCategories.size === 0 && leadingDisclaimers.length === 0 && boundText.trim()
+      ? boundText.trim() : text,
     fallbackOnly,
     blocked: blockedCategories.size > 0,
     blockedCategories: Array.from(blockedCategories),

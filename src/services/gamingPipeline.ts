@@ -641,6 +641,7 @@ export interface GamingPreparedEvidence {
   requireRequestCoverage?: boolean;
   /** Bound to this workflow's selected evidence, never serialized into a prompt. */
   reviewGamingClaim?: import('@core/logic/trinityTypes.js').TrinityRunOptions['reviewGamingClaim'];
+  gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingPatchSelection;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
@@ -1360,7 +1361,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               } } : {}),
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
               ...(prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
-                && evidenceAssessment?.decision === 'accept' ? { reviewGamingClaim: prepared.reviewGamingClaim } : {}),
+                && evidenceAssessment?.decision === 'accept' ? {
+                  reviewGamingClaim: prepared.reviewGamingClaim,
+                  ...(prepared.gamingPatchSelection ? { gamingPatchSelection: prepared.gamingPatchSelection } : {})
+                } : {}),
               ...(prepared ? { disableOptionalSideEffects: true, redactAuditContent: true, gamingGuideIntakePolicy: 'compact-v1' as const } : {}),
               ...(runtime || conversation ? { disableOptionalSideEffects: true, redactAuditContent: true, disableMemoryAccess: true } : {}),
               ...(conversation ? { directAnswerSystemPolicyPrompt: conversation.clarified

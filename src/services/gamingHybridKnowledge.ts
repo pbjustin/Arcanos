@@ -38,6 +38,7 @@ import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
+import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, gamingAnswerCoversRequest, gamingQuestionRequestsCitations, gamingUnquotedText } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
@@ -900,7 +901,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       && workflow.evidenceExpiresAt !== undefined
       ? createGamingPatchClaimReview(workflow.pipeline, usable, finalCoverage, releaseIndex, article,
         Math.min(workflow.evidenceExpiresAt, article.expiresAt, index.expiresAt), deps.now) : undefined;
+    const gamingPatchSelection = reviewGamingClaim && releaseIndex && article && finalCoverage
+      ? createGamingPatchSelection(workflow.pipeline, usable, finalCoverage, releaseIndex, article, reviewGamingClaim) : undefined;
     const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown },
+      ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
       ...(v2 && input.semanticAssistance?.interpretation ? { interpretation: redactString(input.semanticAssistance.interpretation) } : {}),
       current: freshness.usable, qualification, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,

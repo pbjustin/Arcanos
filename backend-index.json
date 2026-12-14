@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T04:23:26.455Z",
+  "generatedAt": "2026-12-14T17:45:09.212Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2028,6 +2028,9 @@
         },
         {
           "relativePath": "src/services/gamingModes.ts"
+        },
+        {
+          "relativePath": "src/services/gamingPatchSelection.ts"
         },
         {
           "relativePath": "src/services/gamingPipeline.ts"
@@ -5012,6 +5015,9 @@
         },
         {
           "relativePath": "tests/gaming-partial-guide-admission.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-patch-selection.test.ts"
         },
         {
           "relativePath": "tests/gaming-plaintext-inspection.test.ts"

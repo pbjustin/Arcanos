@@ -171,6 +171,7 @@ const searches: string[] = [];
 const acquired: string[] = [];
 const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
+let selectPatchFacts: ((ids: string[]) => string) | undefined;
 const finalEvidence: Array<{ sourceIndex: number; url: string; text: string }> = [];
 let presentSteps = false;
 let replayColonisationTasks: 'none' | 'observed' | 'structured' | 'live-verification' = 'none';
@@ -251,6 +252,7 @@ beforeEach(() => {
   partialRefusalWithSourceGap = false;
   omitFinalCitations = false;
   stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
+  selectPatchFacts = undefined;
   acquisitionDurations.length = 0; generationStarted = 0; generationFinished = 0;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
@@ -328,6 +330,16 @@ beforeEach(() => {
       if (citeFallback) output += useNumberedLink ? ` [1](${scenario.pages[0].url})` : ' [1]';
       if (finalQualificationPresentation) output = `${finalQualificationPresentation}\n\n${output}`;
       if (omitFinalCitations) output = output.replace(/ \[\d+\]/gu, '');
+      if (selectPatchFacts) {
+        const format = payload.text?.format;
+        expect(format).toMatchObject({ type: 'json_schema', name: 'gaming_patch_selection_v1', strict: true,
+          schema: { additionalProperties: false, required: ['claims'] } });
+        const ids = format.schema.properties.claims.items.enum;
+        expect(ids).toHaveLength(1);
+        expect(input).toContain(ids[0]);
+        expect(trustedPrompt).not.toContain(ids[0]);
+        output = selectPatchFacts(ids);
+      }
       finalOutputs.push(output);
       if (finalInterruption !== 'none') {
         return { id: 'heldout-interrupted-final', model: payload.model,
@@ -353,10 +365,15 @@ afterEach(() => {
 });
 
 /** Wire the authenticated MCP workflow with controlled external-service seams. */
-function harness(backend: boolean, now = Date.now) {
+function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
   if (backend) process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED = 'true';
   else delete process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED;
   const workflow = createGamingHybridWorkflow({ now, retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
+    // Historical answers predate selection. Replay only the old final output
+    // format, keeping CLEAR, both honesty passes, binding and delivery real.
+    ...(replayPatchProse ? { generate: async (input, prepared) =>
+      (await import('../src/services/gamingPipeline.js')).runGameplayPipeline(input,
+        prepared && { ...prepared, gamingPatchSelection: undefined }) } : {}),
     ingest: write as never, evaluateCandidates: async (input, context, dependencies) => {
       const value = await evaluateGamingHybridCandidates(input, context, { ...dependencies, resolveDocument: async (url, maxTextChars, options) => {
         const started = performance.now();
@@ -416,7 +433,8 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   const cited = fix + ' [2]';
   const bullet = 'Patch 1.17.2 [1].\n\n- ' + release + ' ' + cited;
 
-  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string; platform?: string } = {}) {
+  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string; platform?: string;
+    select?: (ids: string[]) => string; headings?: boolean; scope?: string; multiple?: boolean } = {}) {
     scenario = {
       id: 'patch', game: 'Elden Ring',
       question: options.question ?? 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.',
@@ -426,14 +444,17 @@ describe('publisher patch provenance through both Trinity reviews', () => {
           <time>14/06/2024</time></a></li></ul></div><div class="search__section"><h2 id="patch-notes">Patch Notes (1)</h2>
           <ul class="cards-list"><li><a href="${article}"><h3>Elden Ring – Patch Notes Version 1.17.2</h3>
           <time>08/09/2026</time></a></li></ul></div>` },
-        { url: article, title: 'Elden Ring – Patch Notes Version 1.17.2', body: `<p>Patch 1.17.2 has been released for ELDEN RING.</p>
+        { url: article, title: 'Elden Ring – Patch Notes Version 1.17.2', body: `${options.headings ? '' : '<p>Patch 1.17.2 has been released for ELDEN RING.</p>'}
           <p>Targeted Platforms</p><p>PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam</p>
-          <p>${fix}</p><p>App Ver. 1.17.2</p><p>Regulation Ver. 1.17.3</p><p>This update is required for online play.</p>` }
+          ${options.headings || options.multiple ? '<h2>MAIN UPDATE ADDITIONS</h2><h3>Bug Fixes</h3>' : ''}
+          ${options.multiple ? '<ul><li>Fixed a bug where equipment would not display correctly.</li><li>Corrected a spelling error.</li></ul>' : ''}
+          <p>${options.scope ?? ''}${fix}</p><p>App Ver. 1.17.2</p><p>Regulation Ver. 1.17.3</p><p>This update is required for online play.</p>` }
       ],
       claims: [{ url: article, draft: fix, answerProbe: /Piquebone/u, support: [/Piquebone/u, /1\.17\.2/u] }],
       finalAnswer, claimedVerification: options.assertion
     };
-    const run = harness(false, () => Date.now() + (options.expire && finalOutputs.length ? 86_400_000 : 0));
+    selectPatchFacts = options.select;
+    const run = harness(false, () => Date.now() + (options.expire && finalOutputs.length ? 86_400_000 : 0), !options.select);
     const initial = await run.query({ mode: 'guide', ...(options.platform ? { platform: options.platform } : {}),
       semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'current_patch',
       ...(options.assertion ? { interpretation: options.assertion } : {}) } });
@@ -448,6 +469,54 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   }
 
   const latest = 'The latest patch ' + cited.replace(/^Fixed/u, 'fixed');
+  const select = (claims: string[]) => JSON.stringify({ claims });
+  it('retains the first complete fix following flattened document headings', async () => {
+    expect((await report('', { select, headings: true })).answer?.response).toContain('- ' + cited);
+  });
+  it('excludes unrelated neighboring changes from the combat evidence catalog', async () => {
+    const answer = (await report('', { select, multiple: true })).answer?.response;
+    expect(answer).toContain('- ' + cited);
+    expect(answer).not.toMatch(/equipment|spelling/u);
+  });
+  it('does not detach a narrower platform condition from an otherwise matched change', async () => {
+    expect((await report(cited, { platform: 'PS5', scope: 'The following change applies only to PC. ' })).answer).toBeUndefined();
+  });
+  it('delivers exactly the selected publisher excerpt through the authenticated three-stage path', async () => {
+    const result = await report('', { select, assertion: 'I checked the servers and damage increased 90%.' });
+    expect(finalOutputs).toHaveLength(1);
+    expect(JSON.parse(finalOutputs[0]).claims[0]).toMatch(/^fact_[a-f0-9]+$/u);
+    expect(result.state).toBe('answer_ready');
+    expect(result.answer?.response).toBe('Patch 1.17.2, regulation 1.17.3 [1, 2].\n\n### Official patch notes (selected excerpts only)\n\n- ' + cited);
+    expect(result.answer?.sources.map(source => source.url)).toEqual([index, article]);
+  });
+  it.each([
+    ['empty', () => select([])], ['foreign', () => select(['fact_other'])], ['prose', () => cited],
+    ['mixed', (ids: string[]) => select([...ids, 'invented'])], ['duplicate', (ids: string[]) => select([...ids, ...ids])],
+    ['extra claim', (claims: string[]) => JSON.stringify({ claims, answer: 'Damage increased.' })],
+    ['duplicate key', (ids: string[]) => '{"claims":[],"claims":' + JSON.stringify(ids) + '}']
+  ] as const)('withholds a %s selection without retrying or switching to prose', async (_label, choose) => {
+    expect((await report('', { select: choose })).answer).toBeUndefined();
+    expect(finalOutputs).toHaveLength(1);
+  });
+  it('withholds an otherwise valid selection when its proof expires during generation', async () => {
+    expect((await report('', { select, expire: true })).answer).toBeUndefined();
+    expect(JSON.parse(finalOutputs[0]).claims).toHaveLength(1);
+  });
+  it('carries paragraph references only onto independently matched claims and uses the bound bibliography', async () => {
+    const fact = latest.replace('patch', 'patch (1.17.2, build 1.17.3)').replace(' [2]', '');
+    const result = await report(fact + ' Damage increased by 7%. [1][2]\n\nSources: [1] [Index](' + index + ') · [2] [Update](' + article + ')');
+    expect(result.answer?.response).toContain(fact + ' [1][2]');
+    expect(result.answer?.response).not.toMatch(/Damage|Sources:/u);
+    expect(result.answer?.sources).toHaveLength(2);
+  });
+  it('retains a bound reference on the earlier release even with no rejected sibling', async () => {
+    const result = await report('Patch 1.17.2. ' + cited + '\n\nSources: [2] [Notes](' + article + ')');
+    expect(result.answer?.response).toBe('Patch 1.17.2. [2] ' + cited);
+  });
+  it.each(['1.17.3, build 1.17.2', '1.17.2, build 9.2', '1.17.2, build 1.17.3, extra', '1.17.2, build 1.17.3.0'])
+    ('rejects invalid combined identifiers %s', async version => {
+      expect((await report(latest.replace('patch', 'patch (' + version + ')'))).answer).toBeUndefined();
+    });
   it('preserves a verified update noun without treating it as a storage operation', async () => {
     const answer = release.replace('patch', 'update') + ' ' + cited;
     expect((await report(answer)).answer?.response).toBe(answer);
@@ -470,7 +539,7 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   const limitation = 'The passage does not specify whether additional changes were made, but we cannot verify whether it is the current update.';
   const explained = conditional + ' ' + classification;
 
-  it.each([conditional + ' [2]', explained, explained + ' ' + limitation, 'Patch 1.17.2 [1].\n' + explained,
+  it.each([conditional + ' [2]', explained, explained.replace('[2]', '[1][2]'), explained + ' ' + limitation, 'Patch 1.17.2 [1].\n' + explained,
     explained.replace('The current documented patch (1.17.2)', 'On Steam,')])
   ('delivers the independently validated conditional change without altering %s', async candidate => {
     expect((await report(candidate)).answer?.response).toBe(candidate);
