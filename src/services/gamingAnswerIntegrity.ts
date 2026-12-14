@@ -209,7 +209,8 @@ export function createGamingPatchClaimReview(input: GamingRetrievalPolicyInput, 
     if (body && !changes.length) {
       // Never let an unrecognized assertion borrow the proof of a sibling.
       // Structural labels and explicit scope limitations confer no authority.
-      if (/^(?:#{1,6} )?(?:combat balance|patch notes|changes|limitations|sources):?$/iu.test(prose)
+      if (/^#{1,6}[ \t]+(?:release|patch) details:?$/iu.test(statement)
+        || /^(?:#{1,6} )?(?:combat balance|patch notes|changes|limitations|sources):?$/iu.test(prose)
         || /^(?:I (?:cannot|can['’]t) (?:verify|confirm)|(?:the )?(?:notes|article) (?:do|does) not (?:establish|specify)) [^,;.!?]+\.?$/iu.test(prose)
           && !/\b(?:and|but|though|however|verified|confirmed|tested|checked)\b/iu.test(prose)) return undefined;
       return false;

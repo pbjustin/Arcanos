@@ -478,6 +478,18 @@ describe('publisher patch provenance through both Trinity reviews', () => {
     expect(result.answer?.response).not.toContain(assertion);
   });
 
+  it.each(['Changes', 'Release details'])('keeps independent ordered lists separated by the neutral heading %s', async heading => {
+    const answer = '1. Patch 1.17.2 [1].\n2. ' + cited + '\n\n### ' + heading
+      + '\n\n1. App Ver. 1.17.2 [2].\n2. Regulation Ver. 1.17.3 [2].';
+    expect((await report(answer)).answer?.response).toBe(answer);
+  });
+
+  it('does not grant authority to a claim appended to a release heading', async () => {
+    const result = await report('### Release details: servers are online [1].\n\n' + cited);
+    expect(result.answer?.response).toContain(cited);
+    expect(result.answer?.response).not.toContain('servers are online');
+  });
+
   it('withholds formerly current evidence expiring during generation', async () => {
     const result = await report(bullet, { expire: true });
     expect(result.answer).toBeUndefined();
