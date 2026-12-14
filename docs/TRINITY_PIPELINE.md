@@ -95,7 +95,11 @@ article, platform and time limit. A match supports that publisher report.
 It does not grant live access, confirm a player’s installed version or prove
 that ARCANOS performed an action. The function stays outside model messages,
 MCP input and reasoning tags. Unsupported siblings can be removed independently.
-The remaining text must still pass the normal integrity and coverage checks.
+The reviewer treats a standalone Markdown heading such as `### Release details` as
+a list boundary. It grants no authority to an assertion in that heading.
+When a sibling is removed, surviving nested items keep their indentation
+and existing markers. The remaining text must still pass the normal integrity
+and coverage checks.
 
 For an authorized isolated test, the [private replay helper](../scripts/gaming-honesty-replay.mjs)
 attaches to the test harness’s existing in-process observation points. Build

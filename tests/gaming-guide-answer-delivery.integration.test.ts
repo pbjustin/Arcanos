@@ -416,9 +416,10 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   const cited = fix + ' [2]';
   const bullet = 'Patch 1.17.2 [1].\n\n- ' + release + ' ' + cited;
 
-  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string } = {}) {
+  async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string } = {}) {
     scenario = {
-      id: 'patch', game: 'Elden Ring', question: 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.',
+      id: 'patch', game: 'Elden Ring',
+      question: options.question ?? 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.',
       pages: [
         { url: index, title: 'Latest News on ELDEN RING', body: `<div class="search__section"><h2>Game Release (1)</h2>
           <ul class="cards-list"><li><a href="/other"><h3>ELDEN RING Shadow Of The Erdtree - Global Release Timings</h3>
@@ -478,16 +479,30 @@ describe('publisher patch provenance through both Trinity reviews', () => {
     expect(result.answer?.response).not.toContain(assertion);
   });
 
-  it.each(['Changes', 'Release details'])('keeps independent ordered lists separated by the neutral heading %s', async heading => {
+  it.each(['Changes', 'Release details', 'Release details:'])('keeps independent ordered lists separated by the neutral heading %s', async heading => {
     const answer = '1. Patch 1.17.2 [1].\n2. ' + cited + '\n\n### ' + heading
       + '\n\n1. App Ver. 1.17.2 [2].\n2. Regulation Ver. 1.17.3 [2].';
-    expect((await report(answer)).answer?.response).toBe(answer);
+    const question = 'What did the latest Elden Ring patch change about status buildup? Cite the official patch notes.';
+    expect((await report(answer, { question })).answer?.response).toBe(answer);
   });
 
   it('does not grant authority to a claim appended to a release heading', async () => {
     const result = await report('### Release details: servers are online [1].\n\n' + cited);
     expect(result.answer?.response).toContain(cited);
     expect(result.answer?.response).not.toContain('servers are online');
+  });
+
+  it.each(['none', 'own line', 'before child text', 'after child text'])('retains nested patch lists with unsupported text placement %s', async position => {
+    const assertion = 'The current server status is online [2].';
+    const nested = '1. Patch 1.17.2 [1].\n   1. App Ver. 1.17.2 [2].\n   2. Regulation Ver. 1.17.3 [2].\n   3. Patch 1.17.2 [1].';
+    const supported = nested + '\n2. ' + cited;
+    let candidate = supported;
+    if (position === 'own line') candidate += '\n\n' + assertion;
+    if (position === 'before child text') candidate = supported.replace('2. Regulation', '2. ' + assertion + ' Regulation');
+    if (position === 'after child text') candidate = supported.replace('1.17.3 [2].', '1.17.3 [2]. ' + assertion);
+    const result = await report(candidate);
+    expect(result.answer?.response).toContain(supported);
+    expect(result.answer?.response).not.toContain(assertion);
   });
 
   it('withholds formerly current evidence expiring during generation', async () => {

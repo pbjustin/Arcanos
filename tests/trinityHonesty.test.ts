@@ -2861,4 +2861,31 @@ describe('request-bound publisher evidence', () => {
     expect(final.text).toContain(fact);
     expect(final.text).not.toContain(fabricated);
   });
+
+  it.each(['   ', '\t'])('keeps nested ordinals through each publisher review with indent %j', indent => {
+    const nested = '1. ' + fact + '\n' + indent + '1. ' + fact + '\n' + indent + '2. ' + fact;
+    const raw = nested + ' ' + action + '\n2. ' + fact;
+    const expected = nested + '\n2. ' + fact;
+    const reviewGamingClaim = (unit: string) => unit.endsWith(fact);
+    const first = enforceFinalStageHonesty(raw, honesty, flags, 'EXECUTE_TASK', true, undefined, prompt, true,
+      undefined, undefined, reviewGamingClaim);
+    expect(first.text).toBe(expected);
+    const final = enforceFinalStageHonestyAndMinimalism({ text: raw, userPrompt: prompt, capabilityFlags: flags,
+      outputControls: deriveTrinityOutputControls(prompt, {}), reasoningHonesty: honesty, preservePresentation: true,
+      gamingClaimBlocks: [], reviewGamingClaim });
+    expect(final.blockedOrRewrittenClaims).toEqual([action]);
+    expect(final.preLimitationCandidate).toBe(expected);
+    expect(validateTrinityAnswerIntegrity({ text: final.text }).valid).toBe(true);
+  });
+
+  it('keeps the child list intact when removing a current-state section heading, including a genuine gap', () => {
+    const body = '1. ' + fact + '\n   1. ' + fact + '\n   3. ' + fact + '\n2. ' + fact;
+    const final = enforceFinalStageHonestyAndMinimalism({ text: 'Current server status:\n' + body,
+      userPrompt: prompt, capabilityFlags: flags, outputControls: deriveTrinityOutputControls(prompt, {}),
+      reasoningHonesty: honesty, preservePresentation: true, gamingClaimBlocks: [],
+      reviewGamingClaim: unit => unit.endsWith(fact) });
+    expect(final.blockedOrRewrittenClaims).toEqual(['Current server status:']);
+    expect(final.preLimitationCandidate).toBe(body);
+    expect(validateTrinityAnswerIntegrity({ text: final.text }).issues).toContain('broken_numbering');
+  });
 });

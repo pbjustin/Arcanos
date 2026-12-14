@@ -477,20 +477,35 @@ function publisherReviewUnits(line: string): HonestyReviewUnit[] {
   return line.trim() ? splitLineIntoSegments(line, boundaries).map(text => ({ text })) : [{ text: '' }];
 }
 
+/** The reviewer trims each sentence. Restore the original indentation when
+ * removing a sibling so a nested ordinal cannot become a parent marker. */
+function renderPublisherLine(line: string, units: HonestyReviewUnit[], kept: string[]): string {
+  if (kept.length === units.length && kept.every((text, i) => text === units[i].text)) return line;
+  // The first sentence owns the marker. If it was rejected, keep only its
+  // existing marker for the surviving text. Never renumber or add an item.
+  const prefix = kept[0] === units[0].text ? /^[ \t]*/u : /^[ \t]*(?:(?:\d{1,9}[.)]|[-+*])[ \t]+)?/u;
+  return (line.match(prefix)?.[0] ?? '') + kept.join(' ');
+}
+
 /** Transform honesty segments within their existing lines; never invent list layout. */
 function transformHonestySegments(
   text: string,
   transform: (segment: string, reviewContext?: HonestySubjectContext) => string | null,
-  split?: (line: string) => HonestyReviewUnit[] | undefined
+  split?: (line: string) => HonestyReviewUnit[] | undefined,
+  preservePublisherLayout = false
 ): string {
-  return normalizeWhitespace(normalizeWhitespace(text).split('\n').flatMap(line => {
+  const source = preservePublisherLayout ? text : normalizeWhitespace(text);
+  const lines = source.split(/\r?\n/u).flatMap(line => {
     if (!line.trim()) return [''];
-    const units: HonestyReviewUnit[] = split?.(line) ?? splitLineIntoSegments(line).map(text => ({ text }));
+    const units: HonestyReviewUnit[] = preservePublisherLayout ? publisherReviewUnits(line)
+      : split?.(line) ?? splitLineIntoSegments(line).map(text => ({ text }));
     const transformed = units
       .map(({ text, context }) => transform(text, context))
       .filter(segment => segment !== null);
-    return transformed.length > 0 ? [transformed.join(' ')] : [];
-  }).join('\n'));
+    if (!transformed.length) return [];
+    return [preservePublisherLayout ? renderPublisherLine(line, units, transformed) : transformed.join(' ')];
+  });
+  return preservePublisherLayout ? lines.join('\n').trim() : normalizeWhitespace(lines.join('\n'));
 }
 
 function mergeOrphanListMarkerSegments(segments: string[]): string[] {
@@ -568,6 +583,12 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
       continue;
     }
 
+    if (/^#{1,6}[ \t]/u.test(line) && params.reviewGamingClaim?.(line) === 'heading') {
+      inUnsupportedExternalStateSection = false;
+      keptLines.push(rawLine);
+      continue;
+    }
+
     if (!suppliedObservation && isLikelyCurrentExternalStateSectionHeading(line, params.userPrompt)) {
       blockedOrRewrittenClaims.push(line);
       // Core can still use the source-matched body. A heading alone does not
@@ -591,15 +612,18 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
       const reviewCheckResult = params.reviewCheckResult;
       const split = params.reviewGamingClaim ? publisherReviewUnits(line)
         : reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
+      const keptPublisherUnits: string[] = [];
       for (const { text: segment } of split ?? [{ text: line }]) {
         if (params.reviewGamingClaim?.(segment) === true || reviewCheckResult?.(segment) === true
           || isCoreVerificationLimitReviewUnit(segment, params.coreOriginalRequest)) {
-          keptLines.push(split ? segment : rawLine);
+          if (params.reviewGamingClaim) keptPublisherUnits.push(segment);
+          else keptLines.push(split ? segment : rawLine);
         } else {
           blockedOrRewrittenClaims.push(segment);
           noteUnsupportedState();
         }
       }
+      if (split && keptPublisherUnits.length) keptLines.push(renderPublisherLine(rawLine, split, keptPublisherUnits));
       continue;
     }
 
@@ -607,7 +631,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   }
 
   return {
-    text: normalizeOutputSpacing(keptLines),
+    text: params.reviewGamingClaim ? keptLines.join('\n').trim() : normalizeOutputSpacing(keptLines),
     blockedOrRewrittenClaims,
     liveLimitationAdded
   };
@@ -1991,8 +2015,9 @@ function rewriteUnsupportedClaims(params: {
     const requestedLiteral = isRequestedLiteralToken(segment, params.userPrompt);
     const reported = params.reviewGamingClaim?.(segment);
     const suppliedObservation = reviewCoreObservation(segment);
-    const externalStateSectionHeading = !suppliedObservation && isLikelyCurrentExternalStateSectionHeading(segment, params.userPrompt);
-    if (isSectionHeading(segment) && !externalStateSectionHeading) {
+    const externalStateSectionHeading = reported !== 'heading' && !suppliedObservation
+      && isLikelyCurrentExternalStateSectionHeading(segment, params.userPrompt);
+    if (reported === 'heading' || (isSectionHeading(segment) && !externalStateSectionHeading)) {
       inUnsupportedExternalStateSection = false;
     }
 
@@ -2060,10 +2085,10 @@ function rewriteUnsupportedClaims(params: {
     }
 
     return segment;
-  }, params.reviewGamingClaim ? publisherReviewUnits
-    : reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined);
+  }, reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined,
+    Boolean(params.reviewGamingClaim));
 
-  const candidate = blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
+  const candidate = !params.reviewGamingClaim && blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
     ? normalizeWhitespace(sectionRewrite.text) : rewrittenText;
   const coreCandidate = coreClaimNotices && blockedOrRewrittenClaims.length > 0 && !hasCoreAnswerBody(candidate)
     ? '' : candidate.trim();
@@ -3073,7 +3098,7 @@ export function enforceFinalStageHonesty(
       if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
       const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
       const reported = publisherReview?.(line);
-      const impliesCurrentExternalState = reported !== undefined ? !reported : !isRequestedLiteralToken(line, literalRequestPrompt)
+      const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
           impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
@@ -3148,8 +3173,10 @@ export function enforceFinalStageHonesty(
     }
   }
 
-  let text = normalizeOutputSpacing(reviewLines.filter(({ accepted }) => accepted.length)
-    .map(({ line, units, accepted }) => accepted.length === units.length ? line : accepted.join(' ')));
+  const keptLines = reviewLines.filter(({ accepted }) => accepted.length)
+    .map(({ line, units, accepted }) => publisherReview ? renderPublisherLine(line, units, accepted)
+      : accepted.length === units.length ? line : accepted.join(' '));
+  let text = publisherReview ? keptLines.join('\n').trim() : normalizeOutputSpacing(keptLines);
   const fallbackOnly = text.length === 0
     || (coreOriginalRequest !== undefined && blockedCategories.size > 0 && !hasCoreAnswerBody(text));
   const leadingDisclaimers: string[] = [];

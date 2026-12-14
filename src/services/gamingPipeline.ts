@@ -640,7 +640,7 @@ export interface GamingPreparedEvidence {
   /** Backend-only v2 policy retained through admission and delivery. */
   requireRequestCoverage?: boolean;
   /** Bound to this workflow's selected evidence, never serialized into a prompt. */
-  reviewGamingClaim?: (statement: string) => boolean | undefined;
+  reviewGamingClaim?: import('@core/logic/trinityTypes.js').TrinityRunOptions['reviewGamingClaim'];
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }

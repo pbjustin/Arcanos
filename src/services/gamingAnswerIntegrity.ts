@@ -198,8 +198,10 @@ export function createGamingPatchClaimReview(input: GamingRetrievalPolicyInput, 
     || !knowledge.evidence?.some(chunk => chunk.sourceId === index.id && chunk.publicUrl === index.url)
     || !article.freshness.currentnessMetadata?.evidenceRefs.some(ref => ref.url === article.publicUrl
       && proof.evidenceRefs.some(bound => bound.url === ref.url && bound.contentHash === ref.contentHash))) return undefined;
-  return (statement: string): boolean | undefined => {
+  return (statement: string): boolean | 'heading' | undefined => {
     if (!(now() < expiresAt) || statement.length > MAX_GAMING_ANSWER_CHARS) return false;
+    // Match the entire original label before links and citation text are removed.
+    if (/^#{1,6}[ \t]+(?:release|patch) details:?$/iu.test(statement)) return 'heading';
     const rows = citedStatements(statement, knowledge);
     if (rows.length !== 1 || gamingUnquotedText(statement) !== statement || /[!\\]\[/u.test(statement)) return false;
     const [{ prose, cited }] = rows;
@@ -209,8 +211,7 @@ export function createGamingPatchClaimReview(input: GamingRetrievalPolicyInput, 
     if (body && !changes.length) {
       // Never let an unrecognized assertion borrow the proof of a sibling.
       // Structural labels and explicit scope limitations confer no authority.
-      if (/^#{1,6}[ \t]+(?:release|patch) details:?$/iu.test(statement)
-        || /^(?:#{1,6} )?(?:combat balance|patch notes|changes|limitations|sources):?$/iu.test(prose)
+      if (/^(?:#{1,6} )?(?:combat balance|patch notes|changes|limitations|sources):?$/iu.test(prose)
         || /^(?:I (?:cannot|can['’]t) (?:verify|confirm)|(?:the )?(?:notes|article) (?:do|does) not (?:establish|specify)) [^,;.!?]+\.?$/iu.test(prose)
           && !/\b(?:and|but|though|however|verified|confirmed|tested|checked)\b/iu.test(prose)) return undefined;
       return false;
