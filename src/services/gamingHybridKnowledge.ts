@@ -488,8 +488,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (role && constraints?.length === GAMING_CONTEXT_MAX_CONSTRAINTS)
       return constraints.reduce((best, value, index) => value.length <= constraints[best].length ? index : best, 0);
   }
-  const preferencePair = (question: string) => /^(?:do|would) you prefer ([^,?]+) or ([^,?]+)\?$/iu.exec(question)?.slice(1);
-  const binaryQuestion = /^(?:are|have|do) you\b(?!.*\bor\b)/iu;
+  function conversationReplyOptions(question: string) {
+    // A terminal “or not?” restates the yes/no choice. Any earlier “or”
+    // still separates alternatives, including in a multi-option preference.
+    const stem = question.replace(/(?:,\s*|\s+)or\s+not\s*\?$/iu, '?');
+    const options = /^(?:do|would) you prefer ([^,?]+)\?$/iu.exec(stem)?.[1].split(/\s+or\s+/iu);
+    const binary = /^(?:are|have|do) you\b(?!.*\bor\b)/iu.test(stem);
+    return { choices: options && options.length > 1 ? options : undefined, binary };
+  }
   function clarification(workflow: Workflow, body: GamingHybridResponse, question: string): GamingHybridResult {
     workflow.pendingDiscovery = undefined;
     if (redactString(question) !== question || /\b\d{7,}\b|\b(?:password|credential|private key|api key|access token)\b/iu.test(question))
@@ -499,13 +505,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (workflow.pipeline.conversation) {
       const input = workflow.input;
       const slot = compactReplySlot(input);
-      const choices = preferencePair(question);
+      const { choices, binary } = conversationReplyOptions(question);
       // Initials save space only when they identify exactly one offered choice.
       const reserve = choices ? choices.flatMap(choice => {
         const label = choice.replace(/^(?:the|an?)\s+/iu, '');
         return [label, gamingLexicalTokens(label).map(word => word[0]).join('').toUpperCase()];
       }).filter(reply => gamingSelectedPreference(choices, [reply])).sort((a, b) => a.length - b.length)[0]
-        : binaryQuestion.test(question) ? 'no' : 'x';
+        : binary ? 'no' : 'x';
       // Reuse the public validator so the aggregate and per-field limits agree.
       const constraints = [...(input.constraints ?? [])];
       if (slot !== undefined) constraints[slot] += '; ' + reserve;
@@ -972,10 +978,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
 
   function answersConversationQuestion(question: string, reply: string, explicitRole: boolean, interpretation?: string): boolean {
     const value = gamingUnquotedText(reply).trim();
-    if (binaryQuestion.test(question) && /^(?:yes|no)[.!]?$/iu.test(value)) return true;
+    const { choices, binary } = conversationReplyOptions(question);
+    if (/^(?:yes|no)[.!]?$/iu.test(value)) return binary;
     if (!value || /\?|\b(?:undecided|unsure|maybe|unknown|not sure|don['’]t know|or)\b/iu.test(value)) return false;
-    const pair = preferencePair(question);
-    if (pair) return gamingSelectedPreference(pair, [value]);
+    if (choices) return gamingSelectedPreference(choices, [value]);
     // The reply must itself contribute player context. A new interpretation
     // alone cannot answer a question. Leave unfamiliar labels and mixed
     // preferences intact for the existing Trinity turn.

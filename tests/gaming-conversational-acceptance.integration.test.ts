@@ -577,10 +577,16 @@ describe('authenticated Gaming conversation', () => {
     expect(trinity).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects yes and no for a standalone question with alternatives without consuming the revision', async () => {
+  it.each([
+    'Are you playing solo or co-op?',
+    'Are you playing solo or co-op or not?',
+    'Do you prefer solo or co-op or not?',
+    'Do you prefer solo or duos or co-op?',
+    'Have you played solo or not tried it yet?'
+  ])('rejects yes and no without consuming the revision for "%s"', async clarification => {
     const run = harness();
     const input = { question: 'How should I plan my next run?' };
-    completeWith('Are you playing solo or co-op?');
+    completeWith(clarification);
     const first = await run.query(input);
     expect(first.result.nextAction).toBe('clarify');
     const continuation = { ...input, workflowId: first.result.workflowId, expectedRevision: 0, idempotencyKey: 'party-reply' };
@@ -596,7 +602,9 @@ describe('authenticated Gaming conversation', () => {
 
   it.each([
     ['Have you opened the lock yet?', 'yes'], ['Have you opened the lock yet?', 'no'],
-    ['Do you have the key?', 'yes'], ['Do you have the key?', 'no']
+    ['Do you have the key?', 'yes'], ['Do you have the key?', 'no'],
+    ['Have you opened the lock or not?', 'yes'], ['Do you have the key, or not?', 'no'],
+    ['Are you playing solo or not?', 'no'], ['Do you prefer solo or not?', 'yes']
   ])('resumes the standalone question "%s" with "%s"', async (clarification, reply) => {
     const run = harness();
     const input = { game: 'Clockwork Grove', question: 'Can I take the other path?' };
