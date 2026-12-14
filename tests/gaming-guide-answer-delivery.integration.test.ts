@@ -674,6 +674,9 @@ it('delivers a conversational reply through real Trinity orchestration with a sy
 
 it.each([
   ['Sky Orchard', 'The **Windglass Lure** cannot be upgraded.\n- Upgrade the Windglass Lure at the workshop.', false],
+  ['Sky Orchard', '1) The cloak cannot be upgraded.\n2) Upgrade the cloak.', false],
+  ['Sky Orchard', 'The cloak cannot be equipped. Equip the cloak.', false],
+  ['Sky Orchard', 'The cloak cannot be equipped. Equip the hat.', true],
   ['Tidal Loop', 'You can retune the Veil Coil. The Veil Coil cannot be retuned.', false],
   ['Tidal Loop', 'The Veil Coil cannot be retuned. Retune it at the beacon.', false],
   ['Sky Orchard', 'The Windglass Lure cannot be upgraded. Upgrade the Bloom Lure instead.', true],

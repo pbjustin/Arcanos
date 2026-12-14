@@ -29,13 +29,16 @@ describe('ordinary gameplay request coverage', () => {
   });
 
   test.each([
+    ['1) Upgrade the Flux Kite at the dock. [1]', 'CONTRADICTORY_ACTION'],
+    ['2) Equip the Flux Kite. [1]', 'CONTRADICTORY_ACTION'],
+    ['Equip the Ion Kite. [1]', undefined],
     ['Upgrade the Flux Kite at the dock. [1]', 'CONTRADICTORY_ACTION'],
     ['The Flux Kite can be upgraded. [1]', 'CONTRADICTORY_ACTION'],
     ['Upgrade the Ion Kite at the dock. [1]', undefined],
     ['The Flux Kite cannot be upgraded. [1]', undefined],
     ['Do not upgrade the Flux Kite. [1]', undefined]
   ])('checks the named target of an action against selected limitations: %s', (answer, reason) => {
-    const selected = knowledge(['The Flux Kite cannot be upgraded. Upgrade the Ion Kite at the dock.'], 'Wind Harbors');
+    const selected = knowledge(['The Flux Kite cannot be upgraded. Upgrade the Ion Kite at the dock.\n1) The Flux Kite cannot be equipped.'], 'Wind Harbors');
     expect(checkGamingAnswerIntegrity({ answer, prompt: 'Which kite can I upgrade?', knowledge: selected, advisory: false })).toBe(reason);
   });
 

@@ -93,7 +93,7 @@ function contradictsActionLimit(answer: string, evidence: GamingStoredKnowledgeC
   const restriction = /\b(?:cannot|can['’]t) be\b/iu;
   if (!restriction.test(answer) && !evidence.some(chunk => restriction.test(chunk.text))) return false;
   const statements = (text: string) => gamingUnquotedText(text).normalize('NFKC').toLowerCase()
-    .replace(NUMERIC_CITATION, '').replace(/[*_]/gu, '').split(/[.!?;\n]+/u)
+    .replace(NUMERIC_CITATION, '').replace(/[*_]/gu, '').replace(/^[ \t]*\d{1,9}[.)][ \t]+/gmu, '').split(/[.!?;\n]+/u)
     .map(line => line.replace(/^\s*(?:[-+•]\s+)?(?:the |your )?/u, '').trim()).filter(Boolean);
   const lines = statements(answer);
   const limits = new Set<string>();
@@ -109,7 +109,12 @@ function contradictsActionLimit(answer: string, evidence: GamingStoredKnowledgeC
     const command = /^(?:you (?:can|should|must) )?(\p{L}+) (?:the |your )?(.{1,80}?)(?: (?:at|with|by|using) .+)?$/u.exec(line);
     if (!command) return false;
     const target = command[2] === 'it' ? limitation.exec(lines[index - 1] ?? '')?.[1] : command[2];
-    return Boolean(target && limits.has(target + ':' + command[1].replace(/e$/u, '') + 'ed'));
+    if (!target) return false;
+    const verb = command[1];
+    // A final consonant can double before -ed. Require the full passive
+    // spelling in the restriction, keeping both the target and verb bound.
+    return limits.has(target + ':' + verb.replace(/e$/u, '') + 'ed')
+      || /[aeiou][bcdfgklmnprstz]$/u.test(verb) && limits.has(target + ':' + verb + verb.at(-1) + 'ed');
   });
 }
 
