@@ -188,6 +188,13 @@ function patchReportBody(prose: string, index: GamingFreshnessEvidence): string 
   // The source matcher can ignore version labels and flattened HTML headings.
   // They must never erase an unverified assertion in the answer.
   if (/\b(?:targeted platforms|main update additions|bug fixes|(?:patch|update|version|build|app|regulation)\s+(?:(?:is|ver|version)\s+)?\d)/iu.test(body)) return undefined;
+  // Only a complete platform attribution is detachable. A platform word
+  // inside the affected object or condition is part of that claim.
+  const scope = /^on ([^,]+),\s+/iu.exec(body);
+  if (scope && scope[1].match(PLATFORM)?.[0] === scope[1]) {
+    if (!gamingPlatformEvidenceMatchesRequest(index.platforms, scope[1])) return undefined;
+    body = body.slice(scope[0].length);
+  }
   return body || undefined;
 }
 
@@ -301,7 +308,7 @@ function supportedPatchAnswer(rows: ReturnType<typeof citedStatements>, passages
     if (!prose && (!sources.has(index.url) && !sources.has(url)
       || /\b(?:regulation|build)\b/iu.test(statement) && !sources.has(url))) return false;
     for (const [platform] of prose.matchAll(PLATFORM)) if (!gamingPlatformEvidenceMatchesRequest(index.platforms, platform)) return false;
-    const claims = gamingPatchClaims(prose.replace(PLATFORM, ''), allChanges, true);
+    const claims = gamingPatchClaims(prose, allChanges, true);
     if (GAMING_BALANCE_ABSENCE.test(prose) && !hasGamingReleaseWideBalanceAbsence(prose)) return false;
     if (!claims.length) continue;
     if (!sources.has(url)) return false;

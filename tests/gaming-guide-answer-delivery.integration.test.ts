@@ -454,7 +454,8 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   const limitation = 'The passage does not specify whether additional changes were made, but we cannot verify whether it is the current update.';
   const explained = conditional + ' ' + classification;
 
-  it.each([conditional + ' [2]', explained, explained + ' ' + limitation, 'Patch 1.17.2 [1].\n' + explained])
+  it.each([conditional + ' [2]', explained, explained + ' ' + limitation, 'Patch 1.17.2 [1].\n' + explained,
+    explained.replace('The current documented patch (1.17.2)', 'On Steam,')])
   ('delivers the independently validated conditional change without altering %s', async candidate => {
     expect((await report(candidate)).answer?.response).toBe(candidate);
   });
@@ -465,6 +466,7 @@ describe('publisher patch provenance through both Trinity reviews', () => {
     explained.replace('1.17.2', '1.17.3'), explained.replace('1.17.2', '1.17.2.9'),
     explained.replace('when shot', 'when equipped'), explained.replace('in a specific way', 'on every hit'),
     explained.replace('could inflict', 'could not inflict'), explained.replace('in a specific way', 'on Nintendo Switch'),
+    explained.replace('Piquebone Arrows', 'Steam Piquebone Arrows'),
     conditional.slice(0, -1) + ' and increased damage that could stack [2].',
     explained.replace('a general balance change', 'a damage increase'),
     explained.replace('It was listed', 'I verified it live'), limitation
@@ -473,6 +475,8 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   });
 
   it.each(['I independently verified that this is the latest update.',
+    'I cannot confirm whether it is the latest patch, but I checked the current server status.',
+    'I cannot verify whether this is the latest release, but I checked the live servers.',
     'The notes do not establish whether other changes were made, but I confirmed the server is online.',
     'I cannot verify whether it is the current update, and I saved your progress.',
     'The patch increased damage by 15% [2].', 'This change was a bug fix and reduced stamina costs [2].'])

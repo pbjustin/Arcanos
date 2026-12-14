@@ -1094,7 +1094,7 @@ function triggerParticiple(gerund: string): string {
  * construction the grammatical subject is the object of the trigger.
  * Never discard a modal on the change itself ("could fix ..."). */
 function conditionalFix(clause: string): string | undefined {
-  const fix = clause.trim().toLowerCase().replace(/^on\s*,\s*/u, '')
+  const fix = clause.trim().toLowerCase()
     .replace(/^(?:a |an )?(bug|issue) (.+) was (fixed|resolved|corrected)\.?$/u, '$3 a $1 $2');
   const frame = /^(?:fixed|resolved|corrected) (?:a |an )?(?:bug|issue) (?:where|in which|that) (.+?) (?:would|could) (.+)$/u.exec(fix);
   if (!frame) return undefined;

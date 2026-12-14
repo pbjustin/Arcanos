@@ -2049,9 +2049,9 @@ function rewriteUnsupportedClaims(params: {
         isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt, subjectContext) ||
       (inUnsupportedExternalStateSection && isLikelyUnsupportedExternalStateSectionBody(segment)));
     const coreDenial = params.coreOriginalRequest !== undefined && isCoreIndependentVerificationLimit(segment);
-    const qualifiedCurrentStateLimitation = isPublisherLimitation(segment, reported) || (reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
-      || coreDenial
-      || isExplicitVerificationDenial(segment);
+    const qualifiedCurrentStateLimitation = isPublisherLimitation(segment, reported)
+      || (reported === undefined && ((reviewContext === undefined && isQualifiedCurrentStateLimitation(segment))
+        || coreDenial || isExplicitVerificationDenial(segment)));
     const allowsProvidedDataVerification = reported === undefined
       && allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
     const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(segment) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? segment))
@@ -3125,9 +3125,11 @@ export function enforceFinalStageHonesty(
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
         )));
       const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
-      const qualifiedCurrentStateLimitation = isPublisherLimitation(line, reported) || (reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
-        || coreDenial
-        || isExplicitVerificationDenial(line);
+      // A generic denial prefix cannot override an explicit rejection of
+      // the whole publisher unit, including a coordinated affirmative claim.
+      const qualifiedCurrentStateLimitation = isPublisherLimitation(line, reported)
+        || (reported === undefined && ((reviewContext === undefined && isQualifiedCurrentStateLimitation(line))
+          || coreDenial || isExplicitVerificationDenial(line)));
       const allowsProvidedDataVerification = reported === undefined
         && allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
       const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(line) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? line))
