@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
+import { gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -31,6 +32,43 @@ const run = (input: typeof staticInput | { game: string; mode: 'guide' | 'build'
   assessGamingClearEvidence(input, data, { now });
 
 describe('Gaming CLEAR bounded evidence decisions', () => {
+  test.each(['\n\n', '\n', ': '])('a new objective label ends the acquired heading scope after %j', separator => {
+    const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I complete the quest Silver Spring?' };
+    const action = 'Travel to the cabin to complete the quest.';
+    const covered = (instruction: string) => assessGamingRequestCoverage(input,
+      knowledge(input.game, ['Silver Spring' + separator + instruction])).coverageSatisfied;
+    expect(covered('Drive Home quest: ' + action)).toBe(false);
+    expect(covered('Drive Home quest — ' + action)).toBe(false);
+    expect(covered(action)).toBe(true);
+  });
+
+  test('a credited completion keeps the command affirmative and its restriction intact', () => {
+    const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I complete the mission Night Shift?' };
+    const data = knowledge(input.game, ['To complete the mission Night Shift, park the car without hitting the barrier.']);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const delivers = (answer: string) => gamingAnswerCoversRequest(answer + ' [1]', input, data, coverage);
+    expect(delivers('Park the car without hitting the barrier.')).toBe(true);
+    expect(delivers('Park the car.')).toBe(false);
+    expect(delivers('Park the car without hitting the fence.')).toBe(false);
+    expect(delivers('Do not park the car without hitting the barrier.')).toBe(false);
+  });
+
+  test('a matching suffix cannot turn an excluded command into completion evidence', () => {
+    const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I complete the mission Night Shift?' };
+    const data = knowledge(input.game, ['To complete the mission Night Shift, park the car.']);
+    const coverage = assessGamingRequestCoverage(input, data);
+    const delivers = (answer: string) => gamingAnswerCoversRequest(answer + ' [1]', input, data, coverage);
+    expect(delivers('Park the car.')).toBe(true);
+    expect(delivers('Do anything except park the car.')).toBe(false);
+    expect(delivers('Leave without doing this last step: park the car.')).toBe(false);
+    expect(delivers('Park the car?')).toBe(false);
+    expect(delivers('Park the car to finish the mission Early Shift.')).toBe(false);
+    for (const goal of ['complete', 'finish', 'beat', 'clear', 'end']) {
+      expect(delivers('Park the car to ' + goal + ' the mission Night Shift.')).toBe(true);
+    }
+  });
+
   test.each([
     ['Elden Ring', 'How do I upgrade my weapons?', 'Use the smithing table to reinforce your armaments with Smithing Stones.'],
     ['Monster Hunter: World', 'How can I strengthen my armour?', 'At the Smithy, improve your armor with Armor Spheres.'],

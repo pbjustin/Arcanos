@@ -1232,6 +1232,18 @@ describe('GTA IV opening mission controls', () => {
   const missionQuestion = 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV? Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.';
   const interpretation = 'Complete the opening mission The Cousins Bellic';
   it.each([
+    ['Park in the destination marker to finish the mission. [1]', true],
+    ['Do anything except park in the destination marker. [1]', false]
+  ] as const)('checks the cited terminal action through the signed workflow: %s', async (finalAnswer, valid) => {
+    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
+      ...storyArticle, body: storyArticle.body.replace('</p>', ' To finish The Cousins Bellic, park in the destination marker.</p>')
+    }] };
+    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    if (valid) expect(result.answer?.response).toBe(finalAnswer);
+    else expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+  });
+  it.each([
     { version: 'gaming-semantic-v1', evidenceNeed: 'required' },
     { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation },
     { version: 'gaming-semantic-v2', interpretation, topic: 'The Cousins Bellic',

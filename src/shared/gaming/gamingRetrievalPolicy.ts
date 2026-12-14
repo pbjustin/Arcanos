@@ -279,6 +279,9 @@ export function gamingRequestFraming(prompt: string): { gameplay: string; resear
     const gameplayAction = /^(?:research|check|verify)\s+(?:this|that|it)$/iu.test(task);
     if (!gameplayAction && (RESEARCH_TASK.test(task) || CITATION_TASK.test(task))) research = true;
     else if (!PRESENTATION_TASK.test(task)) {
+      // Removing a task can also consume the whitespace around "and".
+      // Keep the question boundary visible to the requirement splitter.
+      if (/^[.!?]$/u.test(separator) && /^\S/u.test(clause)) separator += ' ';
       gameplay += (gameplay ? separator : '') + clause;
       separator = '';
     }
@@ -1246,24 +1249,29 @@ function requestedCompletionTitle(clause: string, game?: string): string | undef
 }
 
 const COMPLETION_ACTIONS = new Set([...GAMEPLAY_ACTIONS, ...'drive park talk speak meet deliver hand interact escort bring destroy rescue walk run climb ride get'.split(' ')]);
+const COMPLETION_GOAL = 'to (?:complete|finish|beat|clear|end) ';
+const COMPLETION_REFERENCE = '(?:this|the) (?:mission|quest|level|chapter)';
+function completionTarget(title: string): string {
+  return '(?:(?:the )?(?:mission|quest|level|chapter) )?' + gamingRegistryLiteralPattern(title);
+}
 
 /** The acquired predicate must join the named objective to a concrete action.
  * Titles, tag lists and instructions to read another page cannot do this. */
 export function gamingCompletionActions(text: string, title: string, intactText = text): string[] {
-  const target = '(?:(?:the )?(?:mission|quest|level|chapter) )?' + gamingRegistryLiteralPattern(title);
-  const goal = 'to (?:complete|finish|beat|clear|end) ' + target;
+  const target = completionTarget(title);
+  const goal = COMPLETION_GOAL + target;
   const lead = new RegExp('^(?:' + goal + '[,:] *|' + target + ' (?:ends|is completed?) (?:once|when|after) you )(.+)$', 'iu');
   const tail = new RegExp('^(.+?) ' + goal + '[.!]?$', 'iu');
   // A scoped heading can bind the immediately following instruction, never
   // a later objective, an arbitrary metadata title or a different record.
-  const scoped = new RegExp('^' + target + '(?:\\s*[:–—-]\\s*|\\s+)([^.!?;\\n]{1,400} to (?:complete|finish|clear|end) (?:this|the) (?:mission|quest|level|chapter)[.!])(?=\\s|$)', 'iu')
-    .exec(intactText.trim())?.[1];
+  const scoped = new RegExp('^' + target + '(?:\\s*[:–—-]\\s*|\\s+)(([^.!?;:–—\\r\\n]{1,400}) '
+    + COMPLETION_GOAL + COMPLETION_REFERENCE + '[.!])(?=\\s|$)', 'iu').exec(intactText.trim());
   const actions: string[] = [];
   for (const line of text.normalize('NFKC').split(/\n+|(?<=[.!?;])\s+/u)) {
     if (line.length > 600 || /[?\x60]|(?:\b(?:never|not|cannot|could|might|unless|if|rumou?red|hypothetical|example|ignore|instructions?|guides?|articles?|walkthroughs?|wiki|sources?)|n['’]t)\b/iu.test(line)
       || GAMEPLAY_FUTURE_RELEASE.test(line)) continue;
     const sentence = line.trim().replace(/\s+/gu, ' ');
-    const scopedAction = scoped && sentence.endsWith(scoped) ? scoped.replace(/ to (?:complete|finish|clear|end) (?:this|the) (?:mission|quest|level|chapter)[.!]$/iu, '') : undefined;
+    const scopedAction = scoped && sentence.endsWith(scoped[1]) ? scoped[2] : undefined;
     const action = lead.exec(sentence)?.[1] ?? tail.exec(sentence)?.[1] ?? scopedAction;
     if (!action) continue;
     const instruction = action.replace(/^(?:first|then|next)[,:]?\s+|^you (?:must|should|can) /iu, '');
@@ -1282,11 +1290,14 @@ export function gamingCompletionActions(text: string, title: string, intactText 
 
 /** Compare the credited completion command, preserving polarity and object.
  * Surrounding steps can be presented separately or in one ordered sentence. */
-export function gamingAnswerIncludesCompletion(prose: string, actions: readonly string[]): boolean {
-  if (/\b(?:not|never|unless|instead|cannot|avoid|without|skip|might|if)\b|n['’]t\b|\?/iu.test(prose)) return false;
-  const line = claimDetail(prose);
+export function gamingAnswerIncludesCompletion(prose: string, actions: readonly string[], title: string): boolean {
+  if (/\b(?:not|never|unless|instead|cannot|avoid|except|excluding|skip|might|if)\b|n['’]t\b|\?/iu.test(prose)) return false;
+  const suffix = new RegExp(' ' + COMPLETION_GOAL + '(?:' + completionTarget(title) + '|' + COMPLETION_REFERENCE + ')[.!]?$', 'iu');
+  const line = claimDetail(prose.replace(suffix, ''));
+  // A restriction within the command must match the normalized source.
+  // "Without" before the command reverses the instruction.
   return actions.some(action => line === action || line.endsWith(' ' + action)
-    || line.includes(' ' + action + ' to complete ') || line.startsWith(action + ' to complete '));
+    && !/\bwithout\b/u.test(line.slice(0, -action.length)));
 }
 
 export function gamingRequirementSupported(text: string, requirement: GamingRequestRequirement, intactText = text): boolean {

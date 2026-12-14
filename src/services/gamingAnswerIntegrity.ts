@@ -440,7 +440,7 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
         actions: gamingCompletionActions(passage.text, title, passage.unitId ? passage.text
           : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text) }));
       if (!rows.some(row => commands.some(command => row.cited.has(command.url)
-        && gamingAnswerIncludesCompletion(row.prose, command.actions)))) return false;
+        && gamingAnswerIncludesCompletion(row.prose, command.actions, title)))) return false;
       continue;
     }
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));

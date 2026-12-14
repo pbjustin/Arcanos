@@ -31,6 +31,15 @@ describe('source discovery language remains retrieval framing', () => {
     expect(buildGamingRequestRequirements(framed)).toMatchObject([{ terms: ['cousins', 'bellic'] }]);
   });
 
+  it('keeps both gameplay questions when a presentation clause consumes the conjunction', () => {
+    const input = { game: 'Elden Ring', prompt: 'How do Sites of Grace work? Keep it short and how do Stakes of Marika work?' };
+    const bare = { ...input, prompt: 'How do Sites of Grace work? How do Stakes of Marika work?' };
+    const requirements = buildGamingRequestRequirements(input);
+    expect(requirements).toEqual(buildGamingRequestRequirements(bare));
+    expect(requirements.map(item => item.relation)).toEqual(['function', 'function']);
+    expect(assessGamingRequestCoverage(input, knowledge(input.game, ['Sites of Grace let you rest.'])).coverageSatisfied).toBe(false);
+  });
+
   it('keeps quoted conjunctions, independent questions and actual game uses of research and live', () => {
     const input = { game: 'Kepler Garden', prompt: 'Look it up online. How do I finish the quest “Live and Research”? How do I collect research points? Cite your sources.' };
     expect(buildGamingRequestRequirements(input).map(item => item.terms)).toEqual([['live', 'research'], ['collect', 'research', 'points']]);
