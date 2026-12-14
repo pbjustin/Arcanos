@@ -77,6 +77,8 @@ type Workflow = {
   budgetKey: string;
   last?: GamingHybridResponse;
   knowledge?: GamingStoredKnowledgeContext;
+  /** Advisory terms used when the stored records were selected. */
+  storedSemanticTerms?: readonly string[];
   candidateOperationKey?: string;
   candidateSubmission?: CandidateSubmission;
   candidateDecisions?: NonNullable<GamingHybridResponse['candidates']>;
@@ -216,6 +218,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || verification.evidence.currentnessMetadata.adapterVersion === GAMING_CURRENTNESS_ADAPTER_VERSION)
       && assessGamingSourcePolicy(verification.evidence.url, input.game).ruleId === verification.evidence.ruleId ? verification : undefined;
   }
+  async function loadStoredKnowledge(context: GamingHybridCallContext, workflow: Workflow) {
+    const pipeline = workflow.pipeline;
+    const knowledge = await deps.retrieve({ ...pipeline, game: workflow.input.game,
+      failOnUnavailable: true, hybridRetrieval: true, signal: context.signal });
+    workflow.storedSemanticTerms = pipeline.semanticTerms;
+    workflow.knowledge = knowledge;
+    return knowledge;
+  }
   async function validateAuthority(context: GamingHybridCallContext, workflow: Workflow, knowledge?: GamingStoredKnowledgeContext): Promise<void> {
     const deadline = AbortSignal.timeout(1_000);
     const signal = context.signal ? AbortSignal.any([context.signal, deadline]) : deadline;
@@ -229,7 +239,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       await assertGamingHybridAuthorityCurrent((workflow.authorityBindings ?? []).filter(binding => liveIds.has(binding.candidateId)), signal);
       const storedIds = new Set(knowledge?.sources.filter(source => source.origin !== 'live').map(source => source.sourceId));
       if (storedIds.size) {
-        const current = await deps.retrieve({ ...workflow.pipeline, game: workflow.input.game,
+        // A clarification may rerank near-duplicates. Recheck the original
+        // selection with fresh authority and the current applicability scope.
+        const current = await deps.retrieve({ ...workflow.pipeline, semanticTerms: workflow.storedSemanticTerms, game: workflow.input.game,
           failOnUnavailable: true, hybridRetrieval: true, signal });
         const references = (knowledge?.evidence ?? []).filter(chunk => storedIds.has(chunk.sourceId));
         if (!references.length) throw new Error('Stored evidence has no record identity.');
@@ -1303,9 +1315,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         const operation = [...queries.values()].find(entry => entry.workflowId === retained.id)?.operation;
         if (operation) {
           const promise = retained.last?.ingestion ? protect(context, retained, async () => {
-            retained.knowledge = await deps.retrieve({ ...retained.pipeline, game: retained.input.game,
-              failOnUnavailable: true, hybridRetrieval: true, signal: context.signal });
-            return answer(context, retained, retained.knowledge);
+            return answer(context, retained, await loadStoredKnowledge(context, retained));
           }) : operation.promise.then(result => currentResponse(context, retained,
             { ...result, body: retained.last ?? result.body }));
           queries.set(key, { workflowId: retained.id, operation: { hash: hash(input), promise } });
@@ -1328,8 +1338,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       budgets.set(budgetKey, workflow.id);
       const promise = protect(context, workflow, async () => {
         if (conversation) return answerConversation(context, workflow);
-        workflow.knowledge = await deps.retrieve({ ...workflow.pipeline, game: input.game, failOnUnavailable: true, hybridRetrieval: true, signal: context.signal });
-        return answer(context, workflow, workflow.knowledge);
+        return answer(context, workflow, await loadStoredKnowledge(context, workflow));
       }).then(result => discoverForQuery(context, workflow, result)).then(result => {
         if (input.contractVersion !== GAMING_HYBRID_V2_CONTRACT_VERSION && (result.status >= 500 || result.status === 429)) {
           const entry = queries.get(key);
