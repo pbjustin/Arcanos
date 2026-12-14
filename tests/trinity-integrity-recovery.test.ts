@@ -225,6 +225,23 @@ describe('Trinity bounded integrity recovery', () => {
     ].join('\n'));
   });
 
+  it('leaves independent and automatically numbered lists byte-identical', () => {
+    const text = '1. A\r\n2. B\r\n\r\n## Next\r\n1. C\r\n1. D';
+    expect(repairTrinityBrokenNumbering(text)).toBe(text);
+  });
+
+  it('keeps factual numbers in a multiline item and repairs only the affected nested list', () => {
+    const original = '1. Open room No. 10. Wait there.\r\n   1. A\r\n   3. B\r\n2. Close the door.';
+    expect(repairTrinityBrokenNumbering(original)).toBe(original.replace('3. B', '2. B'));
+  });
+
+  it('only repairs the broken sequence, preserving code, quotes, spacing and sibling lists', () => {
+    const text = '1. A\n2. B\n\n~~~\n1. Example\n7. Example\n~~~\n> 5. Quote\n\n## Next\n1. C\n3.   D';
+    const repaired = repairTrinityBrokenNumbering(text);
+    expect(repaired).toBe(text.replace('3.   D', '2.   D'));
+    expect(validateTrinityAnswerIntegrity({ text: repaired }).valid).toBe(true);
+  });
+
   it('does not reinterpret event numbers in single-line prose as list markers', () => {
     const original =
       'At WrestleMania 41. Cody Rhodes retains. At WrestleMania 42. Roman Reigns challenges.';
@@ -284,6 +301,15 @@ describe('Trinity bounded integrity recovery', () => {
       'Cody Rhodes defeats Seth Rollins. The closing angle should end with Roman Reigns watching from the stage.'
     );
     expect(repaired?.startsWith(original)).toBe(true);
+  });
+
+  it('appends a grounded final numbered item as a new line in a multiline list', () => {
+    const original = '1. Open the box.\n2. Read the note.';
+    const continuation = '3. Close the box.';
+    const complete = original + '\n' + continuation;
+    const repaired = appendTrinityIntegrityContinuation(original, continuation, { sourceRequestAndContext: complete });
+    expect(repaired).toBe(complete);
+    expect(validateTrinityAnswerIntegrity({ text: repaired!, expectedNumberedItemCount: 3 }).valid).toBe(true);
   });
 
   it('rejects a structurally valid continuation that is not grounded in supplied facts', () => {

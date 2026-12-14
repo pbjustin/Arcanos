@@ -409,6 +409,25 @@ Successful writing/generation output must include this invariant in `meta`:
 
 The invariant is applied by `applyTrinityGenerationInvariant(...)` in `src/core/logic/trinityGenerationFacade.ts`. Callers should preserve it when adapting older response envelopes.
 
+### Ordered-list integrity
+
+Trinity checks each Markdown ordered list independently. A heading, separate
+paragraph or other sibling block ends a list. Blank lines alone can separate
+items in a loose list. Indented children have their own numbering and the
+parent sequence resumes on dedent. Quoted examples and code blocks do not
+supply list items.
+
+An ordered list may increment from its starting value or use `1.` for every
+item. A gap, an empty marker or a restart inside an ascending list fails
+with `broken_numbering`. An explicit item count still applies to the total
+number of top-level items. Nested items cannot fill a missing outer step.
+Validation preserves the original text. Where bounded repair is already
+enabled, it can change only the affected ordinals within a broken list.
+
+The [numbering tests](../tests/trinityHonesty.test.ts) cover these boundaries.
+The [signed Gaming test](../tests/gaming-guide-answer-delivery.integration.test.ts)
+checks both acceptance and withholding through the MCP response.
+
 ## Writing and Control Boundaries
 Writing/generation requests must enter the generation facade. Current writing-plane callers include:
 - Private Core `coreAsk` queued execution via the protected Core worker path

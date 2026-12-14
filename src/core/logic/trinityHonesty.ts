@@ -2475,59 +2475,109 @@ function hasAbruptEnding(text: string): boolean {
     .test(normalizedText);
 }
 
-function readTopLevelNumberedMarkers(text: string): number[] {
-  return text
-    .split(/\r?\n/gu)
-    .flatMap(line => {
-      if (!/^[^\S\r\n]?\d+\.\s+\S/u.test(line)) {
-        return [];
-      }
-      const normalizedLine = line.replace(/^[^\S\r\n]?/u, '').trimEnd();
-      return Array.from(
-        normalizedLine.matchAll(/(?=(?:^|[.!?]\s+)(\d+)\.\s+(?=\S))/gu)
-      )
-        .map(match => Number.parseInt(match[1] ?? '', 10))
-        .filter(Number.isFinite);
-    });
+interface NumberedMarker {
+  value: number;
+  offset: number;
 }
 
-function hasBrokenNumbering(
-  text: string,
-  expectedNumberedItemCount?: number
-): boolean {
-  const normalizedText = normalizeWhitespace(text);
-  const hasOrphanMarker = /\r?\n/u.test(text)
-    ? text
-        .split(/\r?\n/gu)
-        .some(line => /^[^\S\r\n]?\d+\.\s*$/u.test(line))
-    : /^1\.\s*(?=\d+\.|$)/u.test(normalizedText)
-      || /[.!?]\s+\d+\.\s*(?=\d+\.|$)/u.test(normalizedText);
-  if (hasOrphanMarker) {
-    return true;
-  }
+interface ListContext {
+  indent: number;
+  contentIndent: number;
+  delimiter: string;
+  markers: NumberedMarker[];
+}
 
-  const markers = readTopLevelNumberedMarkers(text);
-  if (markers.length === 0) {
-    return false;
-  }
-  const hasExactNumberedItemContract =
-    typeof expectedNumberedItemCount === 'number'
-    && Number.isFinite(expectedNumberedItemCount)
+/**
+ * Read list structure once for validation and bounded repair. Offsets refer to
+ * the original text, including its indentation and line endings. A blank line
+ * alone is legal inside a loose list. A new sibling block ends that list.
+ */
+export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?: number) {
+  const stack: ListContext[] = [];
+  const brokenLists: NumberedMarker[][] = [];
+  const exact = typeof expectedNumberedItemCount === 'number' && Number.isFinite(expectedNumberedItemCount)
     && expectedNumberedItemCount >= 1;
-  if (markers[0] !== 1 && !hasExactNumberedItemContract) {
-    return false;
-  }
-  if (
-    markers.length === 1
-    && (
-      !hasExactNumberedItemContract
-      || markers[0]! > Math.trunc(expectedNumberedItemCount)
-    )
-  ) {
-    return false;
+  const singleLine = !/[\r\n]/u.test(text.trim());
+  let topLevelCount = 0;
+  let orphan = false;
+  let fence: string | undefined;
+  let blank = false;
+  let offset = 0;
+
+  function closeList() {
+    const { markers } = stack.pop()!;
+    if (!markers.length) return;
+    const first = markers[0].value;
+    const wrongStart = exact && !stack.length && first !== 1 && first !== topLevelCount - markers.length + 1;
+    // Markdown authors can use 1 for every item, but switching back to 1
+    // halfway through an explicitly ascending list is still a numbering error.
+    const automatic = !singleLine && markers.every(marker => marker.value === 1);
+    if (wrongStart || (!automatic
+      && markers.some((marker, index) => marker.value !== first + index))) {
+      brokenLists.push(markers);
+    }
   }
 
-  return markers.some((marker, index) => marker !== index + 1);
+  for (const raw of text.split('\n')) {
+    const prefix = /^[ \t]*/u.exec(raw)![0];
+    const line = raw.slice(prefix.length).trimEnd();
+    const start = offset + prefix.length;
+    offset += raw.length + 1;
+    const code = /^(\x60{3,}|~{3,})(.*)/u.exec(line);
+    if (fence) {
+      if (code?.[1].startsWith(fence) && !code[2].trim()) fence = undefined;
+      continue;
+    }
+    if (!line) {
+      blank = true;
+      continue;
+    }
+    const indent = prefix.replace(/\t/gu, '    ').length;
+    const item = /^(?:(\d{1,9})([.)])|([-+*]))(?=\s|$)/u.exec(line);
+    const boundary = !!code || /^(?:>|#{1,6}(?:\s|$)|={2,}$|(?:-[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/u.test(line);
+    if (!item && !boundary && !blank) continue; // Lazy continuation of the current item.
+    blank = false;
+
+    // Accept two-space nested lists. Other blocks belong to an item only
+    // when indented to its content column. Dedenting restores the parent.
+    if (boundary || !item) {
+      while (stack.length && indent < stack[stack.length - 1].contentIndent) closeList();
+      if (indent < (stack.at(-1)?.contentIndent ?? 0) + 4) fence = code?.[1];
+      continue;
+    }
+    while (stack.length > 1 && indent < stack[stack.length - 2].indent + 2) closeList();
+    const current = stack.at(-1);
+    if (indent >= (current?.contentIndent ?? 0) + 4) continue; // Indented code.
+    const sibling = current && indent < current.indent + 2;
+    const delimiter = item[2] ?? item[3];
+    const body = line.slice(item[0].length).trimStart();
+    const contentIndent = indent + line.length - body.length;
+    if (!sibling || current.delimiter !== delimiter) {
+      if (sibling) closeList();
+      stack.push({ indent, contentIndent, delimiter, markers: [] });
+    } else {
+      current.contentIndent = contentIndent;
+    }
+    fence = /^(\x60{3,}|~{3,})/u.exec(body)?.[1];
+    if (!item[1]) continue; // A bullet is a container, never a numbered step.
+    if (!body) {
+      orphan = true;
+      continue;
+    }
+    const markers = stack.at(-1)!.markers;
+    markers.push({ value: Number(item[1]), offset: start });
+    if (stack.length === 1) topLevelCount++;
+    // Only a collapsed, single-line answer can use inline ordinals. A
+    // sentence such as "Open room No. 10." in a list is item content.
+    if (!singleLine || delimiter !== '.') continue;
+    if (/^1\.\s*(?=\d+\.(?:\s|$))|[.!?]\s+\d+\.\s*(?=\d+\.(?:\s|$)|$)/u.test(line)) orphan = true;
+    for (const match of line.matchAll(/[.!?]\s+(\d{1,9})\.(?=\s+\S)/gu)) {
+      markers.push({ value: Number(match[1]), offset: start + match.index + match[0].length - match[1].length - 1 });
+      if (stack.length === 1) topLevelCount++;
+    }
+  }
+  while (stack.length) closeList();
+  return { topLevelCount, brokenLists, orphan };
 }
 
 /**
@@ -2537,6 +2587,7 @@ function hasBrokenNumbering(
  */
 function hasIncompleteFinalSection(
   text: string,
+  topLevelCount: number,
   expectedNumberedItemCount?: number,
   rejectEmptyMarkdownTail = false
 ): boolean {
@@ -2563,9 +2614,7 @@ function hasIncompleteFinalSection(
   ) {
     return false;
   }
-  const expectedCount = Math.trunc(expectedNumberedItemCount);
-  const markers = readTopLevelNumberedMarkers(text);
-  return markers.length === 0 || markers.length !== expectedCount;
+  return topLevelCount !== Math.trunc(expectedNumberedItemCount);
 }
 
 function hasFallbackSplice(text: string, reasoningHonesty: TrinityReasoningHonesty): boolean {
@@ -2596,11 +2645,13 @@ export function validateTrinityAnswerIntegrity(params: {
   if (hasAbruptEnding(params.text)) {
     issues.push('abrupt_mid_sentence_ending');
   }
-  if (hasBrokenNumbering(params.text, params.expectedNumberedItemCount)) {
+  const numbering = inspectTrinityNumbering(params.text, params.expectedNumberedItemCount);
+  if (numbering.orphan || numbering.brokenLists.length) {
     issues.push('broken_numbering');
   }
   if (hasIncompleteFinalSection(
     params.text,
+    numbering.topLevelCount,
     params.expectedNumberedItemCount,
     params.rejectEmptyMarkdownTail
   )) {
