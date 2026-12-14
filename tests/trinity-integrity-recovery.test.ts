@@ -230,6 +230,12 @@ describe('Trinity bounded integrity recovery', () => {
     expect(repairTrinityBrokenNumbering(text)).toBe(text);
   });
 
+  it('preserves comment-separated restarts and targets compact child markers only', () => {
+    const text = '1. A\n2. B\n<!-- -->\n1. C\n2. D.';
+    expect(repairTrinityBrokenNumbering(text)).toBe(text);
+    expect(repairTrinityBrokenNumbering(text + '\n- 1. E\n  3. F')).toBe(text + '\n- 1. E\n  2. F');
+  });
+
   it('keeps factual numbers in a multiline item and repairs only the affected nested list', () => {
     const original = '1. Open room No. 10. Wait there.\r\n   1. A\r\n   3. B\r\n2. Close the door.';
     expect(repairTrinityBrokenNumbering(original)).toBe(original.replace('3. B', '2. B'));

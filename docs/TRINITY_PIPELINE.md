@@ -412,10 +412,11 @@ The invariant is applied by `applyTrinityGenerationInvariant(...)` in `src/core/
 ### Ordered-list integrity
 
 Trinity checks each Markdown ordered list independently. A heading, separate
-paragraph or other sibling block ends a list. Blank lines alone can separate
-items in a loose list. Indented children have their own numbering and the
-parent sequence resumes on dedent. Quoted examples and code blocks do not
-supply list items.
+paragraph, HTML comment or other sibling block ends a list. Blank lines alone
+can separate items in a loose list. Children have their own numbering, even
+when the first child follows a bullet on the same line. The parent sequence
+resumes on dedent, including after an unclosed code fence inside an item.
+Quoted examples, comments and code blocks do not supply list items.
 
 An ordered list may increment from its starting value or use `1.` for every
 item. A gap, an empty marker or a restart inside an ascending list fails

@@ -34,6 +34,9 @@ describe('Trinity Markdown numbering', () => {
     ['Setext heading', '1. A\n2. B\n\nMore steps\n----------\n1. C\n2. D'],
     ['paragraph between lists', '1. A\n2. B\n\nSome context.\n\n1. C\n2. D'],
     ['sibling bullets', '1. A\n2. B\n- Other options\n1. C\n2. D'],
+    ['comment separator', '1. A\n2. B\n<!-- -->\n1. C\n2. D.'],
+    ['commented example', '1. A\n2. B\n<!--\n1. A\n4. B\n-->\n1. C\n2. D.'],
+    ['compact ordered children of bullets', '- 1. A\n  2. B\n- 1. C\n  2. D'],
     ['nested lists and returning to a parent', '1. A\n   1. B\n   2. C\n2. D\n   1. E\n   2. F\n3. G'],
     ['ordered children of bullets', '- A\n  1. B\n  2. C\n- D\n  1. E\n  2. F'],
     ['loose items with continuations', '1. A\n   More on A.\n\n   Another paragraph.\n\n2. B'],
@@ -63,6 +66,8 @@ describe('Trinity Markdown numbering', () => {
     ['nested orphan', '1. A\n   1. B\n   2.\n2. C'],
     ['nested gap', '1. A\n   1. B\n   3. C\n2. D'],
     ['gap under a bullet', '- A\n  1. B\n  3. C'],
+    ['gap under a compact bullet', '- 1. A\n  3. B'],
+    ['gap following a nested comment', '1. A\n   <!-- -->\n3. C.'],
     ['gap after a child', '1. A\n   1. B\n   2. C\n3. D'],
     ['gap after an item heading', '1. A\n   ### Detail\n   Some context.\n3. B'],
     ['gap in a collapsed list', '1. A. 3. C.'],
@@ -71,6 +76,9 @@ describe('Trinity Markdown numbering', () => {
     ['indented bullet', '1. A\n   - B\n3. C'],
     ['indented quotation', '1. A\n   > 2. Example.\n3. C'],
     ['indented code fence', '1. A\n   ~~~\n   2. Example.\n   ~~~\n3. C'],
+    ['parent gap after a closed nested fence', '1. A\n   ~~~\n   code\n   ~~~\n2. B\n4. C.'],
+    ['parent gap after an implicit fence end', '1. A\n   ~~~\n   code\n2. B\n4. C.'],
+    ['parent gap after an inline fence', '1. ~~~\n   code\n\n   7. Example.\n2. B\n4. C.'],
     ['gap after a quoted fence', '> ~~~\n> 2. Example.\n\n1. A\n3. B'],
     ['gap after a fence', '~~~\n1. A\n~~~\n1. B\n3. C']
   ])('rejects %s', (_name, text) => {
@@ -85,6 +93,13 @@ describe('Trinity Markdown numbering', () => {
       .toContain('broken_numbering');
     expect(validateTrinityAnswerIntegrity({ text: '1. A\n2. B\n## More\n3. C', expectedNumberedItemCount: 3 }).valid)
       .toBe(true);
+  });
+
+  it('counts parent items after a dedent and excludes compact ordered children', () => {
+    const text = '1. A\n   ~~~\n   9. Example.\n2. B\n   - 1. C\n     2. D';
+    expect(validateTrinityAnswerIntegrity({ text, expectedNumberedItemCount: 2 }).valid).toBe(true);
+    expect(validateTrinityAnswerIntegrity({ text, expectedNumberedItemCount: 4 }).issues)
+      .toEqual(['incomplete_final_section']);
   });
 
   it('still rejects a truncated final item after a valid restart', () => {

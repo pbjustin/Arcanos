@@ -2498,11 +2498,18 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
   const exact = typeof expectedNumberedItemCount === 'number' && Number.isFinite(expectedNumberedItemCount)
     && expectedNumberedItemCount >= 1;
   const singleLine = !/[\r\n]/u.test(text.trim());
+  const itemPrefix = /^(?:(\d{1,9})([.)])|([-+*]))(?=\s|$)/u;
+  const blockPrefix = /^(?:\x60{3,}|~{3,}|<!--)/u;
   let topLevelCount = 0;
   let orphan = false;
-  let fence: string | undefined;
+  let block: string | undefined;
   let blank = false;
   let offset = 0;
+
+  function openBlock(line: string) {
+    const opener = blockPrefix.exec(line)?.[0];
+    return opener === '<!--' && line.includes('-->', 4) ? undefined : opener;
+  }
 
   function closeList() {
     const { markers } = stack.pop()!;
@@ -2520,21 +2527,28 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
 
   for (const raw of text.split('\n')) {
     const prefix = /^[ \t]*/u.exec(raw)![0];
-    const line = raw.slice(prefix.length).trimEnd();
-    const start = offset + prefix.length;
+    let line = raw.slice(prefix.length).trimEnd();
+    let indent = prefix.replace(/\t/gu, '    ').length;
+    let start = offset + prefix.length;
     offset += raw.length + 1;
-    const code = /^(\x60{3,}|~{3,})(.*)/u.exec(line);
-    if (fence) {
-      if (code?.[1].startsWith(fence) && !code[2].trim()) fence = undefined;
-      continue;
+    if (block) {
+      const container = stack.at(-1)?.contentIndent ?? 0;
+      if (!line || indent >= container) {
+        const closed = block === '<!--' ? line.includes('-->')
+          : indent < container + 4 && line.startsWith(block) && /^(?:\x60+|~+)$/u.test(line);
+        if (closed) block = undefined;
+        continue;
+      }
+      // Leaving the containing item implicitly ends its block. Read this
+      // line normally so a parent marker cannot disappear into the example.
+      block = undefined;
     }
     if (!line) {
       blank = true;
       continue;
     }
-    const indent = prefix.replace(/\t/gu, '    ').length;
-    const item = /^(?:(\d{1,9})([.)])|([-+*]))(?=\s|$)/u.exec(line);
-    const boundary = !!code || /^(?:>|#{1,6}(?:\s|$)|={2,}$|(?:-[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/u.test(line);
+    let item = itemPrefix.exec(line);
+    const boundary = blockPrefix.test(line) || /^(?:>|#{1,6}(?:\s|$)|={2,}$|(?:-[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/u.test(line);
     if (!item && !boundary && !blank) continue; // Lazy continuation of the current item.
     blank = false;
 
@@ -2542,25 +2556,34 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
     // when indented to its content column. Dedenting restores the parent.
     if (boundary || !item) {
       while (stack.length && indent < stack[stack.length - 1].contentIndent) closeList();
-      if (indent < (stack.at(-1)?.contentIndent ?? 0) + 4) fence = code?.[1];
+      if (indent < (stack.at(-1)?.contentIndent ?? 0) + 4) block = openBlock(line);
       continue;
     }
     while (stack.length > 1 && indent < stack[stack.length - 2].indent + 2) closeList();
-    const current = stack.at(-1);
-    if (indent >= (current?.contentIndent ?? 0) + 4) continue; // Indented code.
-    const sibling = current && indent < current.indent + 2;
-    const delimiter = item[2] ?? item[3];
-    const body = line.slice(item[0].length).trimStart();
-    const contentIndent = indent + line.length - body.length;
-    if (!sibling || current.delimiter !== delimiter) {
-      if (sibling) closeList();
-      stack.push({ indent, contentIndent, delimiter, markers: [] });
-    } else {
-      current.contentIndent = contentIndent;
+    if (indent >= (stack.at(-1)?.contentIndent ?? 0) + 4) continue; // Indented code.
+    while (item) {
+      const current = stack.at(-1);
+      const sibling = current && indent < current.indent + 2;
+      const delimiter = item[2] ?? item[3];
+      const body = line.slice(item[0].length).trimStart();
+      const contentIndent = indent + line.length - body.length;
+      if (!sibling || current.delimiter !== delimiter) {
+        if (sibling) closeList();
+        stack.push({ indent, contentIndent, delimiter, markers: [] });
+      } else {
+        current.contentIndent = contentIndent;
+      }
+      block = openBlock(body);
+      if (item[1]) break;
+      // A bullet can introduce its first child on the same line, e.g.
+      // "- 1. A". Only the child contributes a numbered marker.
+      start += contentIndent - indent;
+      indent = contentIndent;
+      line = body;
+      item = itemPrefix.exec(line);
     }
-    fence = /^(\x60{3,}|~{3,})/u.exec(body)?.[1];
-    if (!item[1]) continue; // A bullet is a container, never a numbered step.
-    if (!body) {
+    if (!item) continue;
+    if (line.length === item[0].length) {
       orphan = true;
       continue;
     }
@@ -2569,7 +2592,7 @@ export function inspectTrinityNumbering(text: string, expectedNumberedItemCount?
     if (stack.length === 1) topLevelCount++;
     // Only a collapsed, single-line answer can use inline ordinals. A
     // sentence such as "Open room No. 10." in a list is item content.
-    if (!singleLine || delimiter !== '.') continue;
+    if (!singleLine || item[2] !== '.') continue;
     if (/^1\.\s*(?=\d+\.(?:\s|$))|[.!?]\s+\d+\.\s*(?=\d+\.(?:\s|$)|$)/u.test(line)) orphan = true;
     for (const match of line.matchAll(/[.!?]\s+(\d{1,9})\.(?=\s+\S)/gu)) {
       markers.push({ value: Number(match[1]), offset: start + match.index + match[0].length - match[1].length - 1 });
