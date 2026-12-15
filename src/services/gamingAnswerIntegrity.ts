@@ -4,7 +4,7 @@ import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnsw
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
-  gamingCompletionActions, gamingAnswerIncludesCompletion,
+  gamingCompletionActions, gamingAnswerIncludesCompletion, gamingObjectiveRowProcedure,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -409,8 +409,12 @@ export function gamingRequirementPassages(input: GamingRetrievalPolicyInput, kno
   const unitIds = coverage.requirementUnitSupport?.find(row => row.requirement === requirement.requirement)?.evidenceUnitIds ?? [];
   return (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId)).flatMap(chunk => {
     const fields = chunk.evidenceUnits?.length ? chunk.evidenceUnits.filter(unit => unitIds.includes(unit.id))
-      .flatMap(unit => unit.fields.map(field => ({ text: field.value, unitId: unit.id })))
-      : [{ text: requirement.relation === 'patch' ? chunk.text : gamingAttributableClaimText(chunk.text, input.game, { completion: Boolean(requirement.completionTitle) }), unitId: undefined }];
+      .flatMap<{ text: string; unitId: string; procedure: ReturnType<typeof gamingObjectiveRowProcedure> }>(unit => {
+        const procedure = requirement.completionTitle ? gamingObjectiveRowProcedure(unit, requirement.completionTitle) : undefined;
+        return procedure ? [{ text: unit.text, unitId: unit.id, procedure }]
+          : unit.fields.map(field => ({ text: field.value, unitId: unit.id, procedure }));
+      })
+      : [{ text: requirement.relation === 'patch' ? chunk.text : gamingAttributableClaimText(chunk.text, input.game, { completion: Boolean(requirement.completionTitle) }), unitId: undefined, procedure: undefined }];
     return fields.map(field => ({ ...field, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId,
       revisionId: chunk.revisionId, recordId: chunk.recordId }));
   });
@@ -437,7 +441,7 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
     if (requirement.completionTitle) {
       const title = requirement.completionTitle;
       const commands = passages.map(passage => ({ url: passage.publicUrl, text: passage.text,
-        actions: gamingCompletionActions(passage.text, title, passage.unitId ? passage.text
+        actions: passage.procedure ? [passage.procedure.command] : gamingCompletionActions(passage.text, title, passage.unitId ? passage.text
           : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text) }));
       // One cited passage must support the action and any preceding
       // restriction. A second objective needs its own attribution.

@@ -47,7 +47,11 @@ test('the local semantic plan binds three grounded requests followed by one spoi
       assert.equal(query.semanticAssistance.evidenceNeed, 'required');
       assert.ok(query.question.includes(query.semanticAssistance.topic));
       assert.ok(query.semanticAssistance.evidenceRequirements.length > 0);
-      assert.equal(candidateUrls.length, 2);
+      assert.deepEqual(candidateUrls, [
+        ['https://www.grandtheftwiki.com/The_Cousins_Bellic/Walkthrough', 'https://gtadb.io/gta-4/missions/the-cousins-bellic'],
+        ['https://skyrimmap.com/skyrim-thieves-guild'],
+        ['https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/']
+      ][index]);
       assert.deepEqual(candidateUrls.map(guard), candidateUrls);
     }
   }

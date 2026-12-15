@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION } from './gamingEvidenceUnits.js';
 import { resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
-import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingTermCoverage } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingTermCoverage } from './gamingRetrievalPolicy.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
 import { isGamingAcquiredGameSurface, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
@@ -370,7 +370,8 @@ export function readGamingEvidenceUnits(value: unknown, sourceUrl?: string, text
 function intact(unit: GamingEvidenceUnit): boolean {
   return unit.kind !== 'paragraph' && unit.text.length <= GAMING_STRUCTURAL_EVIDENCE_LIMITS.usableUnitChars
     && unit.integrity.status === 'complete' && unit.integrity.reasons.length === 0
-    && unit.fields.length >= 2 && unit.fields.filter(field => Object.values(aliases).includes(fieldKey(field.label))).length >= 2
+    && unit.fields.length >= 2 && (unit.fields.filter(field => Object.values(aliases).includes(fieldKey(field.label))).length >= 2
+      || unit.fields.some(field => /^(?:mission|quest|chapter|level)$/iu.test(field.label) && gamingObjectiveRowProcedure(unit, field.value)))
     && new Set(unit.fields.map(field => fieldKey(field.label))).size === unit.fields.length
     && unit.fields.every(field => field.value.trim().length > 0 && !/^(?:unknown|n\/?a|not specified|[-?—]+)$/iu.test(field.value.trim()));
 }

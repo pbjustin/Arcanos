@@ -26,7 +26,7 @@ const PROFILE_FILES = Object.freeze({
 
 export const LIVE_VALIDATION_PROFILE_NAMES = Object.freeze(Object.keys(PROFILE_FILES));
 // The semantic suite is explicit and local only. Keep it out of both Railway profile lists.
-const SEMANTIC_PROFILE_DIGEST = '70ad85a7b162c426cce9059bada87f5568a9b7d41bbbe4095e7b5f936243d884'; // gitleaks:allow -- public profile digest
+const SEMANTIC_PROFILE_DIGEST = 'eab08543786309994b39630650bf969c3132b5d8ba1c4faf62f95b8f980b996d'; // gitleaks:allow -- public profile digest
 const CORE_DIAGNOSTIC_PROFILE_DIGEST = '324efcdfc8c0be957ead9939079711c2cc88b293cf2796074dcb1ae4294fe441'; // gitleaks:allow -- public profile digest
 const CORE_PROFILE_DIGESTS = Object.freeze({
   [LIVE_VALIDATION_CORE_PROFILE]: 'c91f481f776ff5000f0f2117ed3df647abca9bf5ceb608383a6791a91cf50a6a', // gitleaks:allow -- public profile digest

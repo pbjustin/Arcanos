@@ -1315,6 +1315,13 @@ runtime admits just that entry and its reviewed URLs.
 | `gaming-semantic-mechanic` | 6 | USD 0.60 | 4 | 180 |
 | `gaming-guide-conversational` | 7 | USD 0.20 | 2 | 60 |
 
+The reviewed Skyrim lead is a quest table on
+[Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
+lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
+They must pass normal acquisition, identity, selection and CLEAR checks
+each time. A changed lead requires a reviewed profile digest. Earlier
+results remain bound to their original revision.
+
 Each share is reserved once in the protected local claim directory for
 that PR. Use the same controller account and computer throughout. Spend
 cannot transfer between shares. The active lock serializes execution and

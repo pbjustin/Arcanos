@@ -75,6 +75,14 @@ several cite one source. The backend checks the original record before
 crediting a shortened excerpt. Separate records cannot supply consecutive
 steps of an implied procedure.
 
+A complete quest or mission table row can bind a named objective to
+a single instruction and its immediate successful outcome. The owner
+and the instruction must come from the same intact row. Ambiguous
+rows, missing outcomes and separate qualifications cannot establish
+this procedure. A list of recipients stays attached to the command,
+including any restriction. A flattened mechanic heading followed by
+a repeated subject can supply a distinct, independently checked effect.
+
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition
 or unrelated objective is insufficient. Restrictions on earlier steps

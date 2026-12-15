@@ -26,6 +26,34 @@ function assess(text: string, title = mission, requested = game) {
     assessGamingSourcePolicy(url, requested));
 }
 
+describe('reviewed Skyrim title recognition', () => {
+  const title = 'Skyrim Thieves Guild: Quests';
+  const canonical = 'The Elder Scrolls V: Skyrim';
+
+  it('corroborates the short title with independent acquired gameplay scope', () => {
+    const body = 'How do I join the guild in Skyrim? Talk to the steward, then finish the initiation quest.';
+    expect(assess(body, title, canonical)).toMatchObject({ status: 'verified', gameIdentityVerified: true });
+    expect(assess('In ' + canonical + ', collect the debts.', title, 'Skyrim')).toMatchObject({ status: 'verified' });
+    expect(assess(body.replace(' in Skyrim', ''), title, 'Skyrim')).toMatchObject({ status: 'unknown' });
+  });
+
+  it('keeps a wiki namespace and unrelated patch mention insufficient', () => {
+    const heading = 'Skyrim:Taking Care of Business';
+    const prose = heading + '. Quick Walkthrough. Speak to the quest giver. Return to town. The Official Skyrim Patch, version 1.1, fixes this bug.';
+    expect(assess(prose, heading + ' - UESP Wiki', 'Skyrim')).toMatchObject({
+      status: 'unknown', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'],
+      diagnostic: { ruleId: 'gaming.identity.independent_anchor_required' }
+    });
+  });
+
+  it('does not extend the alias to other editions or games in the series', () => {
+    expect(assess('In Skyrim Anniversary Edition, follow the guild.', title, 'Skyrim'))
+      .toMatchObject({ status: 'unknown', diagnostic: { ruleId: 'gaming.identity.family_scope_unverified' } });
+    expect(assess('This guide covers The Elder Scrolls IV: Oblivion. In Skyrim, collect the debts.', title, 'Skyrim'))
+      .toMatchObject({ status: 'conflict', reasonCodes: ['GAME_MISMATCH'] });
+  });
+});
+
 describe('acquired label cells sharing a spanning table heading', () => {
   // A wiki infobox can put the field name and value in adjacent data cells.
   // Use the actual parser and wholly authored synthetic gameplay passages.

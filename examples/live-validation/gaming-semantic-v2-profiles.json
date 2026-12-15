@@ -72,8 +72,7 @@
           }
         },
         "candidateUrls": [
-          "https://en.uesp.net/wiki/Skyrim:Taking_Care_of_Business",
-          "https://elderscrolls.fandom.com/wiki/Taking_Care_of_Business_(Skyrim)"
+          "https://skyrimmap.com/skyrim-thieves-guild"
         ]
       },
       "expected": {
@@ -111,8 +110,7 @@
           }
         },
         "candidateUrls": [
-          "https://eldenring.wiki.fextralife.com/Sites+of+Grace",
-          "https://eldenring.fandom.com/wiki/Site_of_Grace"
+          "https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/"
         ]
       },
       "expected": {

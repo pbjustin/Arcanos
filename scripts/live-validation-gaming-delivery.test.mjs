@@ -18,7 +18,7 @@ const planSha256 = 'b'.repeat(64);
 function fixture() {
   const cases = suite.profiles.map(({ id, input }) => {
     const sources = input.candidateUrls.map((url, index) => ({ index: index + 1, url }));
-    const response = sources.length ? 'Synthetic **cited** step. [1]\nA second step. [2]' : 'Synthetic next step.';
+    const response = sources.length ? sources.map(({ index }) => `Synthetic **cited** step. [${index}]`).join('\n') : 'Synthetic next step.';
     return { caseId: id, query: structuredClone(input.query), mcpResponse: response, displayedResponse: response,
       mcpSources: sources, displayedSources: structuredClone(sources) };
   });

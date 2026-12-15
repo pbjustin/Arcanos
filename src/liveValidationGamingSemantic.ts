@@ -60,12 +60,12 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
     const record = records.find(entry => entry.recordId === item.recordId && entry.sourceId === item.sourceId);
     if (!record?.citation) return [];
     const intact = item.unitId ? item.text : record.text;
-    const procedure = gamingCompletionProcedures(intact, title)[0];
+    const procedure = item.procedure ?? gamingCompletionProcedures(intact, title)[0];
     if (!procedure) return [];
     const { passage, implicitRoute, command } = procedure;
     const source = acquired?.accepted.find(entry => entry.candidateId === record.sourceId);
     if (!passage || !source || !normalized(source.document.text).includes(passage)) return [];
-    const eligible = [...new Set(gamingCompletionActions(item.text, title, intact))];
+    const eligible = item.procedure ? [item.procedure.command] : [...new Set(gamingCompletionActions(item.text, title, intact))];
     // Multiple ways to end a quest in one passage do not identify which
     // restriction governed the credited action. Withhold ambiguous proof.
     if (eligible.length !== 1 || eligible[0] !== command) return [];

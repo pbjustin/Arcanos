@@ -1,4 +1,5 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
+import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
@@ -1046,7 +1047,18 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
   const subject = requirement.terms.map(gamingRegistryLiteralPattern).join("[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}");
   const entity = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])(?:' + subject + ')(?![\\p{L}\\p{M}\\p{N}_])', 'iu');
   const claims: string[] = [];
-  for (const sentence of text.normalize('NFKC').replace(/[*_]/gu, '').split(/\n+|(?<=[.!?])\s+|;\s*/u)) {
+  const sentences = text.normalize('NFKC').replace(/[*_]/gu, '').split(/\n+|(?<=[.!?])\s+|;\s*/u);
+  for (const sentence of sentences.flatMap(line => {
+    // HTML extraction can join a short imperative heading to a sentence
+    // repeating its exact subject. Check both claims with the ordinary parser.
+    const heading = requirement.relation === 'function'
+      && /^Use (\p{Lu}[\p{L} ]{1,99}) to (\p{Ll}{2,24}) (\p{Ll}{2,24}) (?=\1 )/u.exec(line);
+    if (!heading || entity.exec(heading[1])?.[0] !== heading[1]) return [line];
+    if (NON_AFFIRMATIVE_COMPLETION.test(line) || GAMEPLAY_FUTURE_RELEASE.test(line)
+      || !GAMEPLAY_ACTIONS.has(heading[2]) && heading[2] !== 'make'
+      || /^(?:that|whether|until|while|when|before|after|where|how|why|what|which|without|with|for)$/u.test(heading[3])) return [];
+    return [heading[0].trimEnd(), line.slice(heading[0].length)];
+  })) {
     if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence) || /\b(?:unknown|unclear|unspecified|unconfirmed|perhaps|might|rumou?red)\b/iu.test(sentence)) continue;
     const match = entity.exec(sentence);
     if (!match) continue;
@@ -1305,7 +1317,14 @@ function completionCommands(sentence: string, source = false): string[] {
     .replace(/^(?:[1-8][.)]|(?:first|next|then|finally)[,:]?)\s+/iu, '').replace(/^just /iu, '');
   // A conjunction can join objects of one action. Split only an actual
   // second instruction, keeping the entire object in the comparison.
-  for (const part of instruction.split(/,\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+(?!(?:the|a|an|your|their|his|her) )/iu)) {
+  const parts = instruction.split(/,\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+(?!(?:the|a|an|your|their|his|her) )/iu);
+  // Collection and delivery lists can name several people or places.
+  // Keep every object, including parenthetical locations and restrictions.
+  const objects = parts.length > 1 && /^(?:collect|gather|deliver|bring|retrieve)\b.+\b(?:from|to) /iu.test(parts[0])
+    && !/\b(?:then|but|for|instead|or|you|must|should|need)\b/iu.test(instruction)
+    && parts.length <= COMPLETION_LIMIT && parts.slice(1).every(part => !part.toLowerCase().split(/\s+/u)
+      .some(word => COMPLETION_ACTIONS.has(word)));
+  for (const part of objects ? [instruction] : parts) {
     const clause = part.replace(/^you (?:must|should|can|need to|have to) /iu, '');
     const command = gamingActionInstruction(completionDetail(clause), false, COMPLETION_ACTIONS);
     if (!command || commands.length >= COMPLETION_LIMIT || /^(?:complete|finish|read|confirm) /u.test(command)
@@ -1371,6 +1390,31 @@ function completionResult(lines: string[], index: number): string {
   if (!arrival || !completionOutcome(arrival[1].replace(/\bnew /iu, ''))) return '';
   return /^(?:(?:when|once) it ends, )?you (?:will )?(?:complete|finish) (?:this|the) (?:mission|quest|level|chapter)[.!]$/iu.test(next)
     ? event + ' ' + next : '';
+}
+
+/** The owner and action must come from the same complete publisher row.
+ * A summary field alone is insufficient. Require a successful outcome
+ * immediately following the command, with no discarded further step. */
+export function gamingObjectiveRowProcedure(unit: GamingEvidenceUnit, title: string) {
+  if (unit.kind !== 'table_row' || unit.integrity.status !== 'complete' || unit.integrity.reasons.length
+    || unit.context.qualifiers?.length || unit.text.length > 1_200 || !title || title.length > 120) return;
+  const owners = unit.fields.filter(field => /^(?:quest|mission|level|chapter)$/iu.test(field.label));
+  const descriptions = unit.fields.filter(field => /^(?:what happens|walkthrough|instructions|objective)$/iu.test(field.label));
+  if (owners.length !== 1 || descriptions.length !== 1
+    || owners[0].value.normalize('NFKC').toLowerCase() !== title.normalize('NFKC').toLowerCase()
+    || unit.fields.some(field => field !== descriptions[0] && field !== owners[0]
+      && (/\b(?:notes?|rules?|restrictions?|conditions?|requirements?|exceptions?)\b/iu.test(field.label)
+        || NON_AFFIRMATIVE_COMPLETION.test(field.value) || COMPLETION_CONFLICT.test(field.value) || COMPLETION_RESTRICTION.test(field.value)))
+    || ![owners[0], descriptions[0]].every(field => unit.text.includes(field.label + ': ' + field.value))
+    || filterGamingDocumentInstructions(unit.text) !== unit.text) return;
+  const [command, outcome, ...extra] = descriptions[0].value.split(/(?<=[.!?])\s+/u);
+  if (!outcome || extra.length || NON_AFFIRMATIVE_COMPLETION.test(outcome) || COMPLETION_CONFLICT.test(outcome)
+    || COMPLETION_RESTRICTION.test(outcome) || OTHER_COMPLETION.test(outcome) || GAMEPLAY_FUTURE_RELEASE.test(outcome)) return;
+  const reward = /^(?:[Yy]ou (?:are now|become) (?:a|an) [\p{L}'’-]+ and )?[\p{Lu}][\p{L}'’-]*(?: [\p{Lu}][\p{L}'’-]*){0,3} (?:gives|awards|grants) you (?:the |an? )?[\p{L}\p{N} '’-]{1,80}[.!]?$/u;
+  if (!completionOutcome(outcome) && !reward.test(outcome)) return;
+  const actions = completionCommands(command);
+  if (actions.length !== 1) return;
+  return { passage: unit.text, command: actions[0], implicitRoute: false };
 }
 
 /** The selected body flattens headings into their following paragraph.

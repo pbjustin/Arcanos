@@ -47,6 +47,56 @@ describe('v2 existing backend evidence selection and request coverage', () => {
   const mission = { ...input, game: 'Grand Theft Auto IV', prompt: 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV? Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.' };
   const missionGuide = 'To finish The Cousins Bellic, drive Roman to Hove Beach and park in the marked space outside his apartment.';
 
+  it.each([
+    ['Elden Ring', 'Sites of Grace', 'make progress', 'serve as useful points for progression and orientation'],
+    ['Lantern Voyage', 'Amber Shrines', 'restore health', 'allow you to save your progress']
+  ])('separates a flattened use heading only from a repeated affirmative subject in %s', (game, topic, action, effect) => {
+    const request = { ...input, game, prompt: 'How do ' + topic + ' work in ' + game + '? Use live grounded research and cite your sources.' };
+    const claim = topic + ' ' + effect + '.';
+    const covers = (text: string, answer = claim) => {
+      const selected = selectGamingHybridEvidence(request, knowledge([text], game));
+      return selected.coverageSatisfied && gamingAnswerCoversRequest(answer + ' [1]', request, selected.knowledge,
+        assessGamingRequestCoverage(request, selected.knowledge));
+    };
+    const heading = 'Use ' + topic + ' to ' + action;
+    expect(covers(heading + ' ' + claim)).toBe(true);
+    expect(covers(heading + ' ' + claim, topic + ' grant unlimited gold.')).toBe(false);
+    expect(covers(heading + ' only if ' + claim)).toBe(false);
+    expect(covers(heading + ' ' + topic + ' never ' + effect + '.')).toBe(false);
+    expect(covers(heading + ' Other Shrines ' + effect + '.')).toBe(false);
+  });
+
+  it('keeps title, coordinated objects, restriction and reward in one complete quest row', () => {
+    const request = { ...input, prompt: 'How do I complete the quest “Jetty Lights”?' };
+    const action = 'Collect seals from Lara (Shore), Eren (Port) and Ken (Pier) without leaving the harbor.';
+    function fixture(title: string, body: string, status: GamingEvidenceUnit['integrity']['status'] = 'complete', note = '') {
+      const fields = [{ label: 'Quest', value: title }, { label: 'Given by', value: 'Warden' },
+        { label: 'What happens', value: body }, ...(note ? [{ label: 'Restrictions', value: note }] : [])];
+      const text = fields.map(field => field.label + ': ' + field.value).join('; ');
+      const data = knowledge([text]);
+      data.evidence![0].evidenceUnits = [{ id: 'jetty-1', kind: 'table_row', text, fields,
+        context: { scope: 'table:0/row:1' }, integrity: { status, reasons: status === 'complete' ? [] : ['ambiguous_field_mapping'] },
+        provenance: { sourceUrl: data.sources[0].url, strategy: 'html_table', representation: 'html_dom',
+          policyVersion: 'gaming-evidence-units/v1', locator: 'html_table:element:19' } }];
+      return data;
+    }
+    const result = action + ' The quest ends.';
+    const data = fixture('Jetty Lights', result);
+    const coverage = assessGamingRequestCoverage(request, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const delivers = (prose: string) => gamingAnswerCoversRequest(prose, request, data, coverage);
+    expect(delivers(action + ' [1]')).toBe(true);
+    for (const text of [action.split(' without')[0], action.replace('without', 'while'),
+      action.replace('Eren (Port)', 'Lea (Port)'), 'For Old Bridge, ' + action]) expect(delivers(text + ' [1]')).toBe(false);
+    expect(delivers(action + ' [2]')).toBe(false);
+    for (const other of [fixture('Old Bridge', result), fixture('Jetty Lights', result, 'ambiguous'),
+      fixture('Jetty Lights', action), fixture('Jetty Lights', 'Never ' + result),
+      fixture('Jetty Lights', result, 'complete', 'Only before sunrise'),
+      fixture('Jetty Lights', action + ' The quest ends in failure.'),
+      fixture('Jetty Lights', action + ' The quest ends. You must then report to the keeper.')])
+      expect(assessGamingRequestCoverage(request, other).coverageSatisfied).toBe(false);
+  });
+
   it('preserves a contiguous natural route but cannot join commands across omitted source text', () => {
     const title = 'The Cousins Bellic';
     const lead = 'Get into the car. Follow the yellow GPS route to the apartment.';
