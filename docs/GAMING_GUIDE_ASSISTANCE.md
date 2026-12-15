@@ -87,7 +87,9 @@ A complete quest or mission table row can bind a named objective to
 a single instruction and its immediate successful outcome. The owner
 and the instruction must come from the same intact row. Ambiguous
 rows, missing outcomes and separate qualifications cannot establish
-this procedure. A heading, caption or attribution that marks the row as
+this procedure. A separate prerequisite column disqualifies the procedure
+even if an individual field names the objective and its final action.
+A heading, caption or attribution that marks the row as
 an example, unconfirmed, superseded or retracted also withholds credit.
 A list of recipients stays attached to the command,
 including any restriction. A flattened mechanic heading followed by
@@ -120,14 +122,20 @@ or abstain. It cannot change its wording or add a stop.
 | Final authority | Wrote prose that had to match the backend's recognized grammar | Reviews equivalence in context and selects whole facts. Server renders and rechecks the cited text |
 
 The [selector](../src/services/gamingGameplaySelection.ts) admits at most
-eight facts and a 4,096-character catalog. Each procedure includes every
-retained instruction. The terminal comparison key alone can omit earlier
-steps. Effects keep the source's quantities and qualifications. Ambiguous
+eight facts and a 4,096-character catalog. Each objective's complete
+numbered block must match its own cited procedure. If completion depends
+on reaching a destination, the validated arrival and ending stay together
+within the eight-step limit. A shortened route cannot earn credit from its
+last command alone. A mechanic's requested condition can precede the
+subject or follow the effect. Conflicting or missing conditions withhold
+that claim. Effects keep the source's quantities and qualifications. Ambiguous
 adjacent restrictions can prevent selection. Conflicting numeric values
 for otherwise identical claims block the catalog. A missing objective,
 unknown ID, model-authored prose or a change to the selected answer
-withholds delivery. Only the existing server qualification mechanism
-can add a required notice. There is no second generation or audit call.
+withholds delivery. The backend keeps required edition and partial-extraction
+notices in the answer. Only exact leading paragraphs reconstructed from
+selected source metadata are excluded from procedure checks.
+There is no second generation or audit call.
 
 This is a bounded delivery guarantee. Source and question recognition
 still depend on the existing English parsers. A frontend topic alone

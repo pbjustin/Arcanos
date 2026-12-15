@@ -5,6 +5,7 @@ import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCov
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingGameplaySelection } from '../src/services/gamingGameplaySelection.js';
 import { scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingSourceEditionQualification } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
@@ -61,7 +62,8 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     const { facts } = JSON.parse(selector.sourceCatalog);
     const answer = selector.render(JSON.stringify({ claims: [facts[0].id] }));
     expect(answer).toBe('### The Cousins Bellic\n1. You are in East Hook and have to drive to the Hove Beach Safehouse in Hove Beach. [1]\n'
-      + '2. Just follow the GPS route, which takes you right next to the cab depot. [1]');
+      + '2. Just follow the GPS route, which takes you right next to the cab depot. [1]\n'
+      + '3. When you arrive at the apartment, a new cutscene begins. [1]\n4. When it ends, you will complete the mission. [1]');
     expect(selector.matches(answer.split('\n').at(-1)!)).toBe(false);
     expect(selector.matches(answer.replace('Hove Beach', 'South Beach'))).toBe(false);
     expect(selector.matches(answer.replace('Just follow', 'Do not follow'))).toBe(false);
@@ -131,6 +133,37 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers(navigate + ' ' + outcome.replace('apartment', 'depot') + ' [1]')).toBe(false);
     expect(covers(navigate.replace('GPS', 'coastal') + ' ' + outcome + ' [1]')).toBe(false);
     expect(covers(outcome + ' [1]')).toBe(false);
+  });
+
+  test('a selected procedure retains its required arrival and rejects a shortened or changed ending', () => {
+    const input = { game: 'Cloud Fallow', prompt: 'How do I finish the mission “Night Shift”?' };
+    const route = 'Night Shift Walkthrough\n1. Walk to the garage.\n2. Enter the car.\n';
+    const arrival = 'After you arrive at Bridge, the mission ends.';
+    const outcome = 'When it ends, you complete the mission.';
+    const fixture = selected(input, route + arrival + '\n' + outcome);
+    const selector = fixture.selection()!;
+    const [fact] = JSON.parse(selector.sourceCatalog).facts;
+    expect(fact.steps).toEqual(['Walk to the garage.', 'Enter the car.', arrival, outcome]);
+    const answer = selector.render(JSON.stringify({ claims: [fact.id] }));
+    const firstTwo = '### Night Shift\n1. Walk to the garage. [1]\n2. Enter the car. [1]';
+    expect(answer).toBe(firstTwo + '\n3. ' + arrival + ' [1]\n4. ' + outcome + ' [1]');
+    expect(fixture(answer)).toBe(true);
+    for (const invalid of [firstTwo, answer.replace('Bridge', 'Station'), answer.replace('3. ' + arrival + ' [1]\n', '')]) {
+      expect(selector.matches(invalid)).toBe(false);
+      expect(fixture(invalid)).toBe(false);
+    }
+  });
+
+  test('a separate arrival must be safe and fit the procedure budget, while unconditional outcomes stay optional', () => {
+    const input = { game: 'Cloud Fallow', prompt: 'How do I finish the mission “Night Shift”?' };
+    const route = 'Night Shift Walkthrough\n1. Walk to the garage.\n2. Enter the car.\n';
+    const firstTwo = '### Night Shift\n1. Walk to the garage. [1]\n2. Enter the car. [1]';
+    const ordinary = selected(input, route + 'The mission ends.').selection()!;
+    expect(ordinary.render(JSON.stringify({ claims: [JSON.parse(ordinary.sourceCatalog).facts[0].id] }))).toBe(firstTwo);
+    const ending = 'Once you reach Bridge, a cutscene begins. When it ends, you complete the mission.';
+    expect(selected(input, route + ending.replace('Bridge', 'Bridge and open the gate')).selection()).toBeUndefined();
+    const long = route + '3. Drive to the inn.\n4. Park the car.\n5. Enter the inn.\n6. Collect the key.\n7. Open the gate.\n';
+    expect(selected(input, long + ending).selection()).toBeUndefined();
   });
 
   test.each([
@@ -229,6 +262,56 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     }
   });
 
+  test('each rendered objective retains its complete source wording and cannot borrow another block', () => {
+    const input = { game: 'Tideglass', prompt: 'How do I finish the quest “First Light”? How do I complete the quest “Last Light”?' };
+    const fixture = selected(input, 'To finish First Light, bring 2 parcels to Vale, where entry is limited to dawn.',
+      'To finish Last Light, bring 3 lanterns to Sol without ringing the bell.');
+    const first = '### First Light\n1. Bring 2 parcels to Vale, where entry is limited to dawn. [1]';
+    const last = '### Last Light\n1. Bring 3 lanterns to Sol without ringing the bell. [2]';
+    const both = first + '\n\n' + last;
+    const selector = fixture.selection()!;
+    const claims = JSON.parse(selector.sourceCatalog).facts.map((fact: { id: string }) => fact.id);
+    expect(selector.render(JSON.stringify({ claims: claims.reverse() }))).toBe(both);
+    expect(fixture(both, 'COVERED', 'COVERED')).toBe(true);
+    for (const invalid of [first, last, both.replace('[1]', '[2]'), both.replace('[2]', '[1]'),
+      both.replace(', where entry is limited to dawn', ''), both.replace('dawn', 'dusk'),
+      both.replace(' without ringing the bell', ''), both.replace('Last Light', 'First Light'),
+      first + '\n\nSkip the gate. [1]\n\n' + last, both + '\n\n' + last,
+      'Buy a coat. [1]\n\n' + both, both + '\n\n### Other\n1. Open the gate. [2]']) {
+      expect(fixture(invalid)).toBe(false);
+    }
+  });
+
+  test('a rendered objective can share an answer with an independently verified mechanic', () => {
+    const input = { game: 'Tideglass', prompt: 'How do I finish the quest “First Light”? What do Amber Shrines do?' };
+    const fixture = selected(input, 'To finish First Light, bring 2 parcels to Vale, where entry is limited to dawn.',
+      'Amber Shrines restore health.');
+    const selector = fixture.selection()!;
+    const claims = JSON.parse(selector.sourceCatalog).facts.map((fact: { id: string }) => fact.id);
+    const answer = selector.render(JSON.stringify({ claims }));
+    expect(answer).toContain('where entry is limited to dawn. [1]\n\nAmber Shrines restore health. [2]');
+    expect(fixture(answer)).toBe(true);
+    expect(fixture(answer.replace('health', 'mana'))).toBe(false);
+    expect(fixture(answer.replace('[2]', '[1]'))).toBe(false);
+    expect(fixture(answer + '\n\nSkip the gate. [1]')).toBe(false);
+  });
+
+  test('only the exact standalone notices established by the selected source can precede a route', () => {
+    const input = { game: 'Tideglass', prompt: 'How do I finish the quest “First Light”?' };
+    const fixture = selected(input, 'To finish First Light, bring 2 parcels to Vale, where entry is limited to dawn.');
+    const route = '### First Light\n1. Bring 2 parcels to Vale, where entry is limited to dawn. [1]';
+    const edition = buildGamingSourceEditionQualification('base-game', input);
+    const partial = 'Some selected source material was only partially extracted. This answer is limited to the intact passages available for review.';
+    expect(edition).toContain('The cited guide reports edition:');
+    const prefixed = edition + '\n\n' + partial + '\n\n' + route;
+    expect(fixture(prefixed)).toBe(false);
+    fixture.knowledge.sources[0].freshnessMetadata = { edition: 'base-game', partialExtraction: true };
+    expect(fixture(prefixed)).toBe(true);
+    for (const invalid of [prefixed.replace('base-game', 'other'), prefixed.replace('only partially', 'fully'),
+      prefixed.replace('dawn', 'dusk'), edition + ' ' + route, edition + '\n\nBuy a coat.\n\n' + route,
+      route + '\n\n' + partial, edition + '\n\n' + prefixed]) expect(fixture(invalid)).toBe(false);
+  });
+
   test('each objective needs its own complete selection, including restrictions and assigned citations', () => {
     const input = { game: 'Tideglass', prompt: 'How do I finish the quest “Quiet Bell”? How do I complete the quest “Last Light”?' };
     const fixture = selected(input, 'To finish Quiet Bell, open the gate without ringing the bell.',
@@ -280,6 +363,36 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     const selector = selected(input, 'Hoppers move items between containers without redstone.').selection()!;
     expect(selector.render(JSON.stringify({ claims: [JSON.parse(selector.sourceCatalog).facts[0].id] })))
       .toBe('Hoppers move items between containers without redstone. [1]');
+    const fronted = selected(input, 'Without redstone, Hoppers move items between containers.').selection()!;
+    expect(fronted.render(JSON.stringify({ claims: [JSON.parse(fronted.sourceCatalog).facts[0].id] })))
+      .toBe('Without redstone, Hoppers move items between containers. [1]');
+  });
+
+  test.each([
+    'When health is low, Amber Shrines restore health.',
+    'Amber Shrines restore health when health is low.'
+  ])('binds the requested condition and citation in either position: %s', source => {
+    const input = { game: 'Wild Vista', prompt: 'What do Amber Shrines do when health is low?' };
+    const fixture = selected(input, 'Amber Shrines restore health when health is high.', source);
+    const selector = fixture.selection()!;
+    expect(selector).toBeDefined();
+    const { facts } = JSON.parse(selector.sourceCatalog);
+    expect(facts).toEqual([expect.objectContaining({ effect: source, source: 2 })]);
+    const answer = selector.render(JSON.stringify({ claims: [facts[0].id] }));
+    expect(answer).toBe(source + ' [2]');
+    expect(fixture(answer)).toBe(true);
+    expect(fixture(source + ' [1]')).toBe(false);
+  });
+
+  test.each([
+    'Amber Shrines restore health.',
+    'When health is not low, Amber Shrines restore health.',
+    'Amber Shrines restore health when health is not low.',
+    'When health is high, Amber Shrines restore health when health is low.',
+    'When health is low, Amber Shrines restore health when health is high.'
+  ])('rejects missing or conflicting conditions in %s', source => {
+    const input = { game: 'Wild Vista', prompt: 'What do Amber Shrines do when health is low?' };
+    expect(selected(input, source).selection()).toBeUndefined();
   });
 
   test('a separate warning stays relevant without borrowing another paragraph’s procedure', () => {

@@ -4,7 +4,7 @@ import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/s
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
-import { buildGamingRequestRequirements, gamingCompletionProcedures, gamingRequirementSupported, preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, gamingCompletionProcedures, gamingObjectiveRowProcedure, gamingRequirementSupported, preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingStructuralUsability } from '../src/shared/gaming/gamingStructuralEvidence.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 
@@ -114,33 +114,37 @@ describe('grounded objective procedures', () => {
 
   test.each([
     ['caption', 'Example'], ['heading', 'Example'], ['attribution', 'Example'],
-    ['caption', 'Example only'], ['heading', 'Unconfirmed quests'], ['attribution', 'Retracted'], ['caption', 'Superseded']
+    ['caption', 'Example only'], ['heading', 'Unconfirmed quests'], ['attribution', 'Retracted'], ['caption', 'Superseded'],
+    ['column', 'Prerequisite'], ['column', 'Prerequisites']
   ] as const)('rejects a qualified objective %s (%s) before field fallback and delivery', (field, qualification) => {
     const input = { ...request, prompt: 'How do I finish the quest Safe Delivery?' };
     const answer = 'Deliver the package. [1]';
     for (const explicitAction of [false, true]) {
-      const fields = [{ label: 'Quest', value: 'Safe Delivery' },
+      const baseFields = [{ label: 'Quest', value: 'Safe Delivery' },
         { label: 'What happens', value: (explicitAction ? 'To finish Safe Delivery, ' : '') + 'Deliver the package. The quest ends.' },
         // Ordinary recognized fields can keep a row structurally intact even
         // when the objective-specific shortcut rejects its qualification.
         ...(explicitAction ? [{ label: 'Item', value: 'Box' }, { label: 'Value', value: 'Red' }] : [])];
-      const fixture = (label: string) => {
+      const fixture = (label: string, column?: string) => {
+        const fields = column ? [...baseFields, { label: column, value: 'Silver Key' }] : baseFields;
         const text = [label, ...fields.map(item => item.label + ': ' + item.value)].join('; ');
         const data = knowledge(input.game, [text]);
         const unit: GamingEvidenceUnit = { id: 'delivery', kind: 'table_row', text, fields,
-          context: { scope: 'table:0/row:1', [field]: label }, integrity: { status: 'complete', reasons: [] },
+          context: { scope: 'table:0/row:1', [field === 'column' ? 'caption' : field]: label }, integrity: { status: 'complete', reasons: [] },
           provenance: { sourceUrl: data.sources[0].url, strategy: 'html_table', representation: 'html_dom',
             policyVersion: 'gaming-evidence-units/v1', locator: 'html_table:element:2' } };
         data.evidence![0].evidenceUnits = [unit];
-        return { data, assessment: assessGamingStructuralUsability({ ...input, units: [unit] }),
+        return { data, unit, assessment: assessGamingStructuralUsability({ ...input, units: [unit] }),
           coverage: assessGamingRequestCoverage(input, data) };
       };
       const plain = fixture('Quest log');
       expect(plain.assessment.claimSupported).toBe(true);
       expect(plain.coverage.coverageSatisfied).toBe(true);
       expect(gamingAnswerCoversRequest(answer, input, plain.data, plain.coverage)).toBe(true);
-      const qualified = fixture(qualification);
-      expect(qualified.assessment.claimSupported).toBe(false);
+      const qualified = field === 'column' ? fixture('Quest log', qualification) : fixture(qualification);
+      expect(gamingObjectiveRowProcedure(qualified.unit, 'Safe Delivery')).toBeUndefined();
+      if (field === 'column') expect(qualified.assessment.hasIntactUsableUnit).toBe(explicitAction);
+      else expect(qualified.assessment.claimSupported).toBe(false);
       expect(qualified.coverage.coverageSatisfied).toBe(false);
       expect(gamingAnswerCoversRequest(answer, input, qualified.data, qualified.coverage)).toBe(false);
     }

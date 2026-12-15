@@ -4,7 +4,8 @@ import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { buildGamingRequestRequirements, gamingDetachedQualification, gamingEligibleCompletionProcedures,
   gamingMechanicClaims, gamingMechanicSentences, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingRequirementPassages, renderGamingProcedure } from './gamingAnswerIntegrity.js';
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingRequirementPassages,
+  renderGamingEffect, renderGamingProcedure } from './gamingAnswerIntegrity.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { gamingSelectionFormat, MAX_CATALOG_CHARS, MAX_FACTS, readGamingSelection } from './gamingEvidenceSelection.js';
 
@@ -19,7 +20,7 @@ type Fact = { id: string; requirement: string; subject: string; source: number }
  * Keep conditions, targets, quantities and polarity in their original spans. */
 function present(fact: Fact): string {
   return 'steps' in fact ? renderGamingProcedure(fact.subject, fact.steps, fact.source)
-    : fact.effect + (/[.!]$/u.test(fact.effect) ? '' : '.') + ' [' + fact.source + ']';
+    : renderGamingEffect(fact.effect, fact.source);
 }
 
 function safeSpan(text: string): boolean {
@@ -80,7 +81,6 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
         for (const line of gamingMechanicSentences(passage.text, requirement)) {
           const effect = line.trim();
           if (!gamingMechanicClaims(effect, requirement, true).length) continue;
-          if (requirement.condition && !effect.toLowerCase().replace(/[.!]$/u, '').endsWith(' ' + requirement.condition.toLowerCase())) continue;
           const i = sentences.findIndex(sentence => sentence.includes(effect));
           const others = requirements.filter(other => other !== requirement);
           if (i < 0 || effect.length > 600 || !safeSpan(effect)

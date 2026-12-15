@@ -1,4 +1,4 @@
-import { resolveGamingRequestEdition, buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
+import { resolveGamingRequestEdition } from '@shared/gaming/gamingGameIdentity.js';
 import type OpenAI from 'openai';
 import { runTrinityWritingPipeline } from "@core/logic/trinityWritingPipeline.js";
 import { logger } from "@platform/logging/structuredLogging.js";
@@ -65,7 +65,8 @@ import { GAMING_HYBRID_INTAKE } from '@shared/gaming/gamingGuideIntakeCore.js';
 import { readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence } from '@shared/gaming/gamingClearEvidence.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
-import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, isGamingSourcePartiallyExtracted, resolveGamingGuideCitations } from '@services/gamingAnswerIntegrity.js';
+import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
+  PARTIAL_EXTRACTION_QUALIFICATION, resolveGamingGuideCitations } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, type GamingPresentedAnswer } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
@@ -131,8 +132,6 @@ function createGamingGameRequiredError(mode: GamingMode): Error {
   Object.assign(error, { code: "GAMING_GAME_REQUIRED", mode });
   return error;
 }
-
-const PARTIAL_EXTRACTION_QUALIFICATION = 'Some selected source material was only partially extracted. This answer is limited to the intact passages available for review.';
 
 const PROVIDER_TIMEOUT_ERROR_MARKERS = [
   "openai_call_aborted_due_to_budget",
@@ -1140,13 +1139,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const allowAdvisoryFreshness = prepared?.advisoryFreshnessAllowed === true
     && prepared.qualification.trim().length > 0
     && resolveGamingFreshnessDisposition(resolvedParams) === 'ADVISORY';
-  const sourceEditionQualification = [...new Set(clearKnowledge.sources.map(source =>
-    buildGamingSourceEditionQualification(typeof source.freshnessMetadata?.edition === 'string'
-      ? source.freshnessMetadata.edition : undefined, resolvedParams)).filter(Boolean))].join(' ');
-  const answerQualifications = [
-    allowAdvisoryFreshness && prepared ? prepared.qualification : sourceEditionQualification,
-    clearKnowledge.sources.some(isGamingSourcePartiallyExtracted) ? PARTIAL_EXTRACTION_QUALIFICATION : ''
-  ].filter(Boolean);
+  const answerQualifications = gamingAnswerQualifications(resolvedParams, clearKnowledge,
+    allowAdvisoryFreshness ? prepared?.qualification : undefined);
   // Preserve trusted qualifiers in the delivered answer without turning
   // an empty provider answer into a substantive candidate.
   const qualifyAnswer = (answer: string): string => {

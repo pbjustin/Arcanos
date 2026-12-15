@@ -1315,6 +1315,18 @@ describe('GTA IV opening mission controls', () => {
   });
   const semanticV2 = { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation,
     topic: 'The Cousins Bellic', evidenceRequirements: ['Mission objective', 'Required actions', 'Completion condition'] };
+  it('delivers a complete selected route with the server edition and partial-extraction notices intact', async () => {
+    scenario = { ...walkthrough, pages: walkthrough.pages.map(page => ({ ...page,
+      body: page.body.replace('A cutscene starts inside the apartment.', 'The mission ends.') + '<p>Edition: base game.</p>' })) };
+    sourceTextLimit = 900;
+    sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
+    const { result } = await submit({ semanticAssistance: semanticV2 });
+    expect({ state: result.state, reason: result.reason, stages }).toMatchObject({
+      state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', stages: ['intake', 'reasoning', 'final']
+    });
+    const edition = 'The cited guide reports edition: base-game. Your edition was not specified; advice is limited to that guide\'s reported scope. Compatibility with other editions was not independently verified.';
+    expect(result.answer?.response).toBe([edition, partialExtractionWarning, selectedRoute].join('\n\n'));
+  });
   it.each([
     ['unassisted', undefined],
     ['semantic v1', { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation }],

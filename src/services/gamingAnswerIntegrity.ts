@@ -2,7 +2,7 @@ import citationSyntax from '../shared/gaming/gamingCitationSyntax.json' with { t
 import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
-import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
+import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingMechanicSentences, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
@@ -11,6 +11,7 @@ import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
 import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
 import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
+import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
@@ -79,6 +80,17 @@ export function isGamingSourcePartiallyExtracted(source: GamingSource): boolean 
   return source.freshnessMetadata?.partialExtraction === true
     || assessment?.findings.some(finding => finding.code === 'EXTRACTION_PARTIAL') === true
     || Object.values(assessment?.dimensionScores ?? {}).some(dimension => dimension.reasonCodes.includes('EXTRACTION_PARTIAL'));
+}
+
+export const PARTIAL_EXTRACTION_QUALIFICATION = 'Some selected source material was only partially extracted. This answer is limited to the intact passages available for review.';
+
+/** Use the same selected source metadata for delivery and coverage. */
+export function gamingAnswerQualifications(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  advisory?: string): string[] {
+  const edition = [...new Set(knowledge.sources.map(source =>
+    buildGamingSourceEditionQualification(typeof source.freshnessMetadata?.edition === 'string'
+      ? source.freshnessMetadata.edition : undefined, input)).filter(Boolean))].join(' ');
+  return [advisory ?? edition, knowledge.sources.some(isGamingSourcePartiallyExtracted) ? PARTIAL_EXTRACTION_QUALIFICATION : ''].filter(Boolean);
 }
 
 export function gamingQuestionRequestsCitations(question: string): boolean {
@@ -436,6 +448,10 @@ export function renderGamingProcedure(title: string, steps: string[], source: nu
     + (/[.!]$/u.test(step) ? '' : '.') + ' [' + source + ']').join('\n');
 }
 
+export function renderGamingEffect(effect: string, source: number): string {
+  return effect + (/[.!]$/u.test(effect) ? '' : '.') + ' [' + source + ']';
+}
+
 /** The serving gate and private checkpoint replays use the same comparison.
  * Evidence IDs refer to selected support, never to model-supplied identifiers. */
 export function assessGamingAnswerCoverage(answer: string, input: GamingRetrievalPolicyInput,
@@ -450,6 +466,19 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
   }
   if (!requirements.length) return [];
   const objectives = requirements.flatMap(item => item.completionTitle ? [item.completionTitle] : []);
+  if (objectives.length) {
+    // Exclude only whole, leading, independently reconstructed notices.
+    // Keep the delivered answer and its presentation binding unchanged.
+    const expected = new Set(gamingAnswerQualifications(input, knowledge));
+    const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
+    while (expected.delete(paragraphs[0])) paragraphs.shift();
+    answer = paragraphs.join('\n\n');
+  }
+  // A server-rendered route numbers and cites every step. Compare complete
+  // blocks to their own records. Never fall back to just the terminal key
+  // for a shortened block or ignore text outside the requested objectives.
+  const blocks = objectives.length && /^### [^\n]+\n1\. [^\n]+ \[\d+\]$/mu.test(answer) ? answer.split('\n\n') : undefined;
+  const remaining = new Set(blocks);
   // Preserve only an exact requested title in an ownership frame. Never turn
   // a quoted command into an instruction or erase a competing heading.
   const attributed = objectives.length ? answer.replace(
@@ -479,7 +508,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     }
     return row;
   }) : rows;
-  return requirements.map(requirement => {
+  const decisions = requirements.map(requirement => {
     const evidenceIds = coverage.requirementSupport.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
     const decision = (reason: GamingAnswerRequirementDecision['reason']) =>
       ({ requirement: requirement.requirement, evidenceIds: [...evidenceIds], accepted: reason === 'COVERED', reason });
@@ -503,9 +532,12 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
           ? passage.text : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text);
         if (!eligible.length) continue;
         const source = knowledge.sources.findIndex(item => item.sourceId === passage.sourceId && item.url === passage.publicUrl) + 1;
-        if (requirements.length === 1 && source && eligible.some(route => route.steps.length
-          && route.steps.every(step => step && passage.text.includes(step))
-          && answer === renderGamingProcedure(title, route.steps, source))) return decision('COVERED');
+        if (blocks) {
+          if (source && eligible.some(route => route.steps.length && route.steps.every(step => step && passage.text.includes(step))
+            && remaining.delete(renderGamingProcedure(title, route.steps, source)))) return decision('COVERED');
+          reason = 'ACTION_MISMATCH';
+          continue;
+        }
         if (!procedure.some(row => row.prose && row.cited.has(passage.publicUrl))) {
           if (reason === 'NO_SUPPORT') reason = 'CITATION_MISMATCH';
           continue;
@@ -527,6 +559,15 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
       return decision(reason);
     }
     const mechanic = requirement.relation === 'function';
+    if (blocks && mechanic) {
+      for (const passage of passages) {
+        const source = knowledge.sources.findIndex(item => item.sourceId === passage.sourceId && item.url === passage.publicUrl) + 1;
+        for (const sentence of gamingMechanicSentences(passage.text, requirement)) {
+          if (source && gamingMechanicClaims(sentence, requirement, true).length)
+            remaining.delete(renderGamingEffect(sentence.trim(), source));
+        }
+      }
+    }
     const effectKey = (claim: string) => mechanic ? claim.replace(/^act as:/u, 'serve as:') : claim;
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement, mechanic).map(effectKey) }));
     const subject = subjectPattern(requirement);
@@ -583,6 +624,10 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     }
     return decision(covered ? 'COVERED' : 'MISSING_CLAIM');
   });
+  if (blocks && (remaining.size || new Set(blocks).size !== blocks.length)) {
+    return decisions.map(row => row.accepted ? { ...row, accepted: false, reason: 'UNSUPPORTED_CLAIM' } : row);
+  }
+  return decisions;
 }
 
 export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,

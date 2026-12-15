@@ -1092,7 +1092,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
     const match = entity.exec(sentence);
     if (!match) continue;
     const prefix = sentence.slice(0, match.index).trim();
-    const condition = /^(?:at|in|for|during|while|when|after|before|if|with)\s+[^,]{1,80},\s*/iu.exec(prefix)?.[0] ?? '';
+    const condition = /^(?:at|in|for|during|while|when|after|before|if|with|without)\s+[^,]{1,80},\s*/iu.exec(prefix)?.[0] ?? '';
     const before = prefix.slice(condition.length);
     const after = sentence.slice(match.index + match[0].length).trim().replace(/\s+([.!])$/u, '$1');
     if (requirement.relation === 'location') {
@@ -1115,6 +1115,15 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       }
       continue;
     }
+    const predicate = after.replace(/^(?:(?:lets?|allows?|enables?)\s+(?:you|players?)\s+(?:to\s+)?|(?:is|are)\s+used\s+(?:to|for)\s+|(?:you\s+can|can|to)\s+|,\s*(?:you|players?)\s+can\s+|:\s*)/iu, '');
+    const suffix = /\s+(?:only\s+(?:at|in|on|with|for|by|from)|(?:(?:only|except|not)\s+)?(?:when|while|if|unless|after|before|during|until|without))\s+.+$/iu.exec(predicate);
+    if (delivery && requirement.condition) {
+      // Compare full condition spans before the lossy claim normalization.
+      // A matching tail cannot cancel a conflicting leading qualification.
+      const expected = requirement.condition.normalize('NFKC').toLowerCase();
+      const conditions = [condition, suffix?.[0] ?? ''].filter(Boolean);
+      if (!conditions.length || conditions.some(value => value.trim().replace(/[,.!]$/u, '').toLowerCase() !== expected)) continue;
+    }
     const passive = delivery && !before && /^can be used to /iu.test(after);
     if (passive || /^(?:choose|select|use)(?: the| an?)?$/iu.test(before)) {
       const action = /^(?:and (?:choose|confirm|select) ([^.!?;]{1,80}?) )?(?:to |you want to )(.+)/iu
@@ -1126,11 +1135,9 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       continue;
     }
     if (before && !/^(?:(?:at|using|activating|resting at|interact with)\s*)?(?:the|a|an)?$/iu.test(before)) continue;
-    const predicate = after.replace(/^(?:(?:lets?|allows?|enables?)\s+(?:you|players?)\s+(?:to\s+)?|(?:is|are)\s+used\s+(?:to|for)\s+|(?:you\s+can|can|to)\s+|,\s*(?:you|players?)\s+can\s+|:\s*)/iu, '');
     // A trailing restriction on coordinated objects applies to the shared
     // predicate. Never project the first effect as unconditional.
     const separator = /,\s+(?:and\s+)?|\s+and\s+/iu;
-    const suffix = /\s+(?:only\s+(?:at|in|on|with|for|by|from)|(?:only\s+)?(?:when|while|if|unless|after|before|during|until))\s+.+$/iu.exec(predicate);
     const shared = suffix && separator.test(predicate.slice(0, suffix.index)) ? suffix[0] : '';
     let previous = '';
     const sentenceStart = claims.length;
@@ -1501,20 +1508,25 @@ function completionEnding(outcome: string): string {
     && !/\b(?:and|or|but|then)\b/iu.test(name) ? outcome : '';
 }
 
+/** Never detach an objective instruction from a separately labeled qualification. */
+export function hasGamingObjectiveQualificationField(unit: GamingEvidenceUnit): boolean {
+  return unit.kind === 'table_row' && unit.fields.some(field =>
+    /\b(?:notes?|rules?|restrictions?|conditions?|requirements?|exceptions?|prerequisites?)\b/iu.test(field.label));
+}
+
 /** The owner and action must come from the same complete publisher row.
  * A summary field alone is insufficient. Require a successful outcome
  * immediately following the command, with no discarded further step. */
 export function gamingObjectiveRowProcedure(unit: GamingEvidenceUnit, title: string) {
   if (unit.kind !== 'table_row' || unit.integrity.status !== 'complete' || unit.integrity.reasons.length
     || unit.context.qualifiers?.length || unit.text.length > 1_200 || !title || title.length > 120) return;
-  if (isGamingQualifiedRecord(unit.text, unit.context)) return;
+  if (isGamingQualifiedRecord(unit.text, unit.context) || hasGamingObjectiveQualificationField(unit)) return;
   const owners = unit.fields.filter(field => /^(?:quest|mission|level|chapter)$/iu.test(field.label));
   const descriptions = unit.fields.filter(field => /^(?:what happens|walkthrough|instructions|objective)$/iu.test(field.label));
   if (owners.length !== 1 || descriptions.length !== 1
     || owners[0].value.normalize('NFKC').toLowerCase() !== title.normalize('NFKC').toLowerCase()
     || unit.fields.some(field => field !== descriptions[0] && field !== owners[0]
-      && (/\b(?:notes?|rules?|restrictions?|conditions?|requirements?|exceptions?)\b/iu.test(field.label)
-        || NON_AFFIRMATIVE_COMPLETION.test(field.value) || COMPLETION_CONFLICT.test(field.value) || COMPLETION_RESTRICTION.test(field.value)))
+      && (NON_AFFIRMATIVE_COMPLETION.test(field.value) || COMPLETION_CONFLICT.test(field.value) || COMPLETION_RESTRICTION.test(field.value)))
     || ![owners[0], descriptions[0]].every(field => unit.text.includes(field.label + ': ' + field.value))
     || filterGamingDocumentInstructions(unit.text) !== unit.text) return;
   const [command, outcome, ...extra] = descriptions[0].value.split(/(?<=[.!?])\s+/u);
@@ -1611,9 +1623,15 @@ export function gamingCompletionProcedures(intact: string, title: string) {
         const following = outcome && units[i + (outcome === next ? 2 : 3)];
         if (following && gamingDetachedQualification(following) && !anotherGoal.test(following)) break;
         const excerpt = outcome ? passage + ' ' + outcome : passage;
-        if (excerpt.length <= 1_200 && filterGamingDocumentInstructions(excerpt) === excerpt)
-          matches.push({ passage: excerpt, command: completionCommand(commands), steps, implicitRoute: !direct && !end,
-            outcome: completionEnding(outcome) });
+        if (excerpt.length <= 1_200 && filterGamingDocumentInstructions(excerpt) === excerpt) {
+          const ending = completionEnding(outcome);
+          // A conditional result binds the destination to both concluding
+          // sentences. Never offer a shortened route if they cannot be cited.
+          const arrival = outcome && !completionOutcome(next);
+          const complete = arrival ? [...steps, next, units[i + 2]] : steps;
+          matches.push({ passage: excerpt, command: completionCommand(commands), implicitRoute: !direct && !end,
+            steps: complete.length > COMPLETION_LIMIT || arrival && !ending ? [] : complete, outcome: ending });
+        }
         break;
       }
     }
