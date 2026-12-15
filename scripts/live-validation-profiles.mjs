@@ -62,6 +62,16 @@ export function isSemanticLiveValidationSuite(suite) {
   }
 }
 
+/** Project only after verifying the complete reviewed corpus. Hash the
+ * resulting suite at both ends of local admission, before any acquisition. */
+export function scopedLiveValidationSuite(suite, gamingCase) {
+  if (gamingCase === undefined) return suite;
+  requireValidation(isSemanticLiveValidationSuite(suite), 'LIVE_VALIDATION_PROFILE_INVALID');
+  const profiles = suite.profiles.filter(entry => entry.id === gamingCase);
+  requireValidation(profiles.length === 1, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  return { ...suite, profiles };
+}
+
 export const LIVE_VALIDATION_PAIRED_SUITE = 'paired-gta-iv-v1';
 export const LIVE_VALIDATION_PAIRED_PROFILE = 'gaming-gta-iv-dual';
 export const LIVE_VALIDATION_CONVERSATIONAL_CASE_ID = 'useful_conversational_guide';

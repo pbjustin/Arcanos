@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -34,20 +34,25 @@ const target = { profile, limits, version: 'arcanos-live-validation-target/v2', 
 function loopback(config, state) {
   let observation;
   const application = createValidationRuntimeApplication({
-    target: config.target, identity: config.identity, profiles: suite, buildManifest: config.manifest,
+    target: config.target, identity: config.identity, profiles: suite, buildManifest: config.manifest, gamingCase: config.gamingCase,
     apiKey: config.credential, testToken: config.token, resolveResponseModelIdentity: () => body => body.model,
     createProvider: options => createLiveValidationProvider({ ...options, fetchImplementation: async (_, init) => {
       state.transports++;
-      return Response.json({ status: 'completed', model: JSON.parse(init.body).model,
+      const { model } = JSON.parse(init.body);
+      state.models.push(model);
+      return Response.json({ status: 'completed', model,
         usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 } });
     } }),
     createAdapter: ({ provider, currentUrls }) => ({
       validateInput: input => ({ ok: true, input }),
       getLastObservation: () => observation,
       async execute({ query, candidateUrls }, observer, grounding, caseId) {
-        const i = state.cases.length;
+        const i = config.gamingCase ? suite.profiles.findIndex(entry => entry.id === config.gamingCase) : state.cases.length;
         assert.equal(caseId, suite.profiles[i].id);
+        assert.deepEqual(query, suite.profiles[i].input.query);
+        assert.deepEqual(candidateUrls, suite.profiles[i].input.candidateUrls);
         assert.deepEqual(currentUrls(), candidateUrls);
+        state.budgets.push(provider.snapshot().limits);
         const conversation = i === 3;
         assert.equal(grounding, conversation ? 'model_knowledge' : undefined);
         const count = conversation ? 0 : 1;
@@ -111,37 +116,229 @@ function loopback(config, state) {
   };
 }
 
-function fixture(t, mutate) {
+function fixture(t, mutate, { hosted = true, probeIsolation = false } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'semantic-offline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const candidate = mkdtempSync(path.join(dir, 'candidate-'));
   const keys = generateKeyPairSync('ed25519');
   const files = { target: JSON.stringify(target), key: keys.publicKey.export({ type: 'spki', format: 'pem' }) };
-  const state = { transports: 0, credentials: 0, cases: [], mutate };
+  const state = { transports: 0, credentials: 0, cases: [], models: [], budgets: [], denied: [], controller: head, mutate };
+  // The child must enforce scope independently of the controller loop.
+  async function probe(url, init) {
+    const endpoint = new URL(url);
+    assert.equal(endpoint.hostname, '127.0.0.1');
+    if (endpoint.pathname !== '/acceptance') return fetch(url, init);
+    const original = JSON.parse(init.body);
+    const other = suite.profiles[original.caseId === suite.profiles[0].id ? 1 : 0];
+    const deny = async body => {
+      const response = await fetch(url, { ...init, body: JSON.stringify(body) });
+      assert.equal(response.status, 403);
+      assert.equal((await response.json()).error.code, 'LIVE_VALIDATION_PROFILE_OR_REPLAY_DENIED');
+      state.denied.push(body.caseId);
+    };
+    const foreign = { ...original, caseId: other.id, input: other.input };
+    await deny(foreign);
+    await deny({ ...original, input: other.input });
+    const result = await fetch(url, init);
+    await deny(foreign);
+    await deny(original);
+    return result;
+  }
   const dependencies = {
     platform: 'linux', environment: { PATH: process.env.PATH },
     github: { get: async route => route.includes('files?') ? [{ filename: 'src/services/gamingHybridKnowledge.ts' }]
       : { state: 'open', changed_files: 1, head: { sha: head, repo }, base: { sha: 'b'.repeat(40), ref: 'main', repo } } },
-    readGitState: () => ({ head, clean: true }), readOperatorFile: file => files[path.basename(file)],
+    readGitState: root => ({ head: root === candidate ? head : state.controller, clean: true }),
+    readOperatorFile: file => files[path.basename(file)],
     createManifest: () => manifest, claimDirectory: path.join(dir, 'claims'),
     readCredential: () => { state.credentials++; return Buffer.from('sk-offline-fixture-' + 'z'.repeat(36)); },
     runProcess: async (_exe, _args, options) => ({ status: 'PASS', ...(options.captureJson ? { observation: {
       revision: head, evidenceMode: 'provider-free', acceptance: 'incomplete', runner: {
         status: 'completed', selectedTests: 1, observedTests: 1, failedTests: 0 } } } : {}) }),
     runLocal: args => runLocalLiveValidation(args, { createBuildManifest: () => manifest,
+      ...(probeIsolation ? { fetchImplementation: probe } : {}),
       startChild: config => loopback(config, state) })
   };
   const run = (extra, name = profile) => runUniversalLiveValidation(['--target', 'local', '--pr', '1627', '--commit-sha', head,
     '--candidate-dir', candidate, '--profile', name, '--target-file', path.join(dir, 'target'),
-    '--gaming-host-key', path.join(dir, 'key'), '--evidence-dir', mkdtempSync(path.join(dir, 'results-')), ...extra], dependencies);
-  const dispatch = async () => {
-    const { report } = await run(['--plan-only']);
+    ...(hosted ? ['--gaming-host-key', path.join(dir, 'key')] : []),
+    '--evidence-dir', mkdtempSync(path.join(dir, 'results-')), ...extra], dependencies);
+  const authorize = (digest, extra = []) => run([...extra, '--authorize-plan', digest,
+    '--max-spend-micro-usd', '2000000', '--max-provider-requests', '14', '--local-key-stdin']);
+  const dispatch = async (extra = []) => {
+    const before = state.credentials;
+    const { report } = await run([...extra, '--plan-only']);
     assert.deepEqual(report.envelope, limits);
-    assert.equal(state.credentials, 0);
-    return run(['--authorize-plan', report.planSha256, '--max-spend-micro-usd', '2000000', '--max-provider-requests', '14', '--local-key-stdin']);
+    assert.equal(state.credentials, before);
+    return authorize(report.planSha256, extra);
   };
-  return { dir, keys, files, state, run, dispatch };
+  return { dir, keys, files, state, run, authorize, dispatch };
 }
+
+const selectCase = index => ['--gaming-case', suite.profiles[index].id];
+const caseMarker = (dir, entry) => path.join(dir, 'claims', 'gaming-1627-' + entry.id + '.claim');
+
+test('independent B, C, D, A runs bind their own input, transport and checks under one family ceiling', async t => {
+  const { dir, state, dispatch } = fixture(t, undefined, { hosted: false, probeIsolation: true });
+  const digests = new Set();
+  let totalCap = 0;
+  let observed = 0;
+  let reserved = 0;
+  let totalRequests = 0;
+  for (const i of [1, 2, 3, 0]) {
+    const entry = suite.profiles[i];
+    const start = state.transports;
+    const { report } = await dispatch(selectCase(i));
+    const job = report.executions[0];
+    assert.equal(job.status, 'PASS', job.code);
+    assert.equal(report.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
+    assert.equal(job.gamingCase, entry.id);
+    assert.equal(job.hostKeyDigest, null);
+    assert.equal(job.profileHash, validationHash({ ...suite, profiles: [entry] }));
+    assert.equal(job.caseLimits.maxSpendMicroUsd, i === 3 ? 200_000 : 600_000);
+    assert.equal(job.caseLimits.maxRequests, i === 3 ? 2 : 4);
+    assert.equal(job.caseLimits.maxWorkflows, 1);
+    assert.deepEqual(job.receipt.caseLimits, job.caseLimits);
+    const budget = state.budgets.at(-1);
+    assert.equal(budget.maxSpendMicroUsd, job.caseLimits.maxSpendMicroUsd);
+    assert.equal(budget.maxRequests, job.caseLimits.maxRequests);
+    assert.equal(budget.maxWorkflows, 1);
+    assert.equal(budget.maxRetries, 0);
+    assert.equal(budget.maxConcurrency, 1);
+    assert.deepEqual(state.models.slice(start), i === 3 ? models.slice(-1) : models);
+    assert.deepEqual(job.receipt.cases.map(row => row.caseId), [entry.id]);
+    assert.deepEqual(state.cases.at(-1).query, entry.input.query);
+    const usage = job.receipt.actualUsage;
+    assert.equal(usage.workflows, 1);
+    assert.equal(usage.generationCalls, i === 3 ? 1 : 3);
+    assert.equal(usage.auditCalls, 0);
+    assert.ok(usage.reservedSpendMicroUsd > 0 && usage.reservedSpendMicroUsd <= job.caseLimits.maxSpendMicroUsd);
+    const passed = [[1, 2, 3], [4, 5], [6], [7]][i];
+    assert.deepEqual(job.receipt.checks.map(check => [check.check, check.status]),
+      Array.from({ length: 8 }, (_, n) => [n + 1, n === 7 ? 'BLOCKED' : passed.includes(n + 1) ? 'PASS' : 'NOT_RUN']));
+    assert.equal(job.receipt.cleanup.stopped, true);
+    assert.equal(existsSync(caseMarker(dir, entry)), true);
+    assert.equal(existsSync(path.join(dir, 'claims', report.planSha256 + '.gaming-result')), false);
+    digests.add(report.planSha256);
+    totalCap += job.caseLimits.maxSpendMicroUsd;
+    observed += usage.observedSpendMicroUsd;
+    reserved += usage.reservedSpendMicroUsd;
+    assert.deepEqual(job.receipt.aggregate, { claimed: suite.profiles.filter(e => existsSync(caseMarker(dir, e))).map(e => e.id),
+      remainingMicroUsd: 2_000_000 - totalCap, committedMicroUsd: totalCap,
+      observedMicroUsd: observed, reservedMicroUsd: reserved, unknown: [] });
+    totalRequests += job.caseLimits.maxRequests;
+  }
+  assert.equal(digests.size, 4);
+  assert.deepEqual([totalCap, totalRequests], [2_000_000, 14]);
+  assert.deepEqual([state.credentials, state.transports, state.cases.length, state.denied.length], [4, 10, 4, 16]);
+});
+
+test('a case plan cannot switch its case, profile, host binding or target before authorization', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  const invalid = { code: 'LIVE_VALIDATION_GAMING_CASE_INVALID' };
+  await assert.rejects(() => f.run(['--plan-only', '--gaming-case', 'gaming-guide-positive']), invalid);
+  await assert.rejects(() => f.run(['--plan-only', ...selectCase(0)], 'gaming-gta-iv'), invalid);
+  await assert.rejects(() => f.run(['--plan-only', ...selectCase(0), '--gaming-host-key', path.join(f.dir, 'key')]), invalid);
+  const { report } = await f.run(['--plan-only', ...selectCase(0)]);
+  for (const args of [selectCase(1), []]) {
+    const denied = await f.authorize(report.planSha256, args);
+    assert.equal(denied.report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  }
+  const changed = structuredClone(target);
+  changed.models[0].outputMicroUsdPerToken++;
+  f.files.target = JSON.stringify(changed);
+  const denied = await f.authorize(report.planSha256, selectCase(0));
+  assert.equal(denied.report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.deepEqual([f.state.credentials, f.state.transports], [0, 0]);
+  assert.equal(existsSync(caseMarker(f.dir, suite.profiles[0])), false);
+});
+
+test('a consumed case blocks replay under a different digest and prevents overlapping full runs', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  const args = selectCase(1);
+  const { report } = await f.dispatch(args);
+  assert.equal(report.executions[0].status, 'PASS');
+  const replay = 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN';
+  assert.equal((await f.authorize(report.planSha256, args)).report.code, replay);
+  f.state.controller = 'c'.repeat(40);
+  const changed = await f.dispatch(args);
+  assert.notEqual(changed.report.planSha256, report.planSha256);
+  assert.equal(changed.report.code, replay);
+  const alternate = structuredClone(target);
+  alternate.models[0].inputMicroUsdPerToken++;
+  f.files.target = JSON.stringify(alternate);
+  const repriced = await f.dispatch(args);
+  assert.notEqual(repriced.report.planSha256, changed.report.planSha256);
+  assert.equal(repriced.report.code, replay);
+  assert.equal((await f.dispatch()).report.code, replay);
+  assert.equal((await f.dispatch(['--gaming-host-key', path.join(f.dir, 'key')])).report.code, replay);
+  assert.equal(f.state.transports, 3);
+  assert.deepEqual(suite.profiles.map(entry => existsSync(caseMarker(f.dir, entry))), [false, true, false, false]);
+});
+
+test('a failed scoped replay still consumes the case and cannot run another workflow', async t => {
+  const f = fixture(t, trace => { trace.checks[0].replays.reversed = true; }, { hosted: false });
+  const { report } = await f.dispatch(selectCase(1));
+  assert.equal(report.executions[0].code, 'LIVE_VALIDATION_SEMANTIC_EVIDENCE_INVALID');
+  assert.equal(existsSync(caseMarker(f.dir, suite.profiles[1])), true);
+  f.state.controller = 'f'.repeat(40);
+  assert.equal((await f.dispatch(selectCase(1))).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, 3);
+  assert.equal(f.state.cases.length, 1);
+});
+
+test('local checks use one claim without an observer and cannot attest hosted delivery', async t => {
+  const { dir, run, state, dispatch, files } = fixture(t, undefined, { hosted: false });
+  const { report, jsonFile } = await dispatch();
+  const job = report.executions[0];
+  assert.equal(job.status, 'PASS', job.code);
+  assert.equal(job.hostKeyDigest, null);
+  assert.equal(job.semanticChecks.length, 7);
+  assert.deepEqual(job.receipt.checks.map(item => item.status), [...Array(7).fill('PASS'), 'BLOCKED']);
+  assert.equal(report.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
+  assert.equal(job.receipt.actualUsage.workflows, 4);
+  assert.ok(job.receipt.actualUsage.reservedSpendMicroUsd <= 2_000_000);
+  const marker = path.join(dir, 'claims', report.planSha256);
+  assert.equal(existsSync(marker + '.claim'), true);
+  assert.equal(existsSync(marker + '.gaming-result'), false);
+  files.run = readFileSync(jsonFile, 'utf8');
+  const reconcile = ['--verify-gaming-delivery', path.join(dir, 'proof'), '--gaming-run-report', path.join(dir, 'run')];
+  await assert.rejects(() => run(reconcile), { code: 'LIVE_VALIDATION_GAMING_DELIVERY_INVALID' });
+  await assert.rejects(() => run([...reconcile, '--gaming-host-key', path.join(dir, 'key')]),
+    { code: 'LIVE_VALIDATION_GAMING_RUN_UNVERIFIED' });
+  const retry = await run(['--authorize-plan', report.planSha256, '--max-spend-micro-usd', '2000000',
+    '--max-provider-requests', '14', '--local-key-stdin']);
+  assert.equal(retry.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.ok(suite.profiles.every(entry => existsSync(caseMarker(dir, entry))));
+  assert.equal((await dispatch(selectCase(0))).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(state.transports, 10);
+});
+
+test('a stopped local case retains safe diagnostics without any hosted credit or further dispatch', async t => {
+  const f = fixture(t, trace => {
+    trace.accepted = false;
+    trace.checks[0].status = 'BLOCKED';
+  }, { hosted: false });
+  const { report } = await f.dispatch();
+  const { receipt } = report.executions[0];
+  assert.equal(receipt.status, 'FAILED');
+  assert.equal(receipt.checks[1].status, 'BLOCKED');
+  assert.equal(receipt.checks[7].status, 'BLOCKED');
+  assert.equal(receipt.cases[0].observation.selectedEvidenceCount, 1);
+  assert.equal(receipt.cases[0].verification.status, 'FAIL');
+  assert.doesNotMatch(JSON.stringify(report), /Operator-only|Private synthetic passage|sk-offline/u);
+  assert.equal(f.state.transports, 3);
+});
+
+test('local-only authorization cannot use an observer-bound plan or a different spending cap', async t => {
+  const { dir, run, state } = fixture(t, undefined, { hosted: false });
+  const { report } = await run(['--plan-only', '--gaming-host-key', path.join(dir, 'key')]);
+  const authorize = cap => run(['--authorize-plan', report.planSha256, '--max-spend-micro-usd', cap,
+    '--max-provider-requests', '14', '--local-key-stdin']);
+  await assert.rejects(() => authorize('2000001'), { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
+  assert.equal((await authorize('2000000')).report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.deepEqual([state.credentials, state.transports], [0, 0]);
+});
 
 test('a single synthetic run covers seven checks, then only signed delivery evidence completes check eight', async t => {
   const { dir, keys, files, state, run, dispatch } = fixture(t);

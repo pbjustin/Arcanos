@@ -87,7 +87,7 @@ function diagnosticWirePoint(body, prompt) {
 }
 
 /** Direct SDK fetch with one non-resettable paid budget, ordinary public TLS, and no broker. */
-export function createLiveValidationProvider({ target, identity, apiKey, now = Date.now,
+export function createLiveValidationProvider({ target, identity, apiKey, gamingCase, now = Date.now,
   fetchImplementation = globalThis.fetch, getRemainingMs = () => null, observation = () => ({ moduleId: 'gaming', stage: 'generation' }),
   expiresAtMs, responseModelIdentity, generationOnly = false, pairedGtaIv = false, replacementProfileInstructions,
   coreAuthorityOutputFormat } = {}) {
@@ -114,7 +114,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     && replacementProfileInstructions.length <= 8_192
     && replacementProfileInstructions.startsWith(REPLACEMENT_PROFILE_HEADER + '\n')
     : replacementProfileInstructions === undefined, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
-  const budget = createLiveValidationBudget({ profile: target?.profile, limits: target?.limits, models: target?.models, now, expiresAtMs });
+  const budget = createLiveValidationBudget({ profile: target?.profile, gamingCase, limits: target?.limits, models: target?.models, now, expiresAtMs });
   const models = structuredClone(target.models);
   const transport = createLiveValidationProviderTransport({ approvedModels: models, fetchImplementation });
   const reviewedAuthorityFormat = coreRegression ? JSON.parse(JSON.stringify(coreAuthorityOutputFormat)) : undefined;

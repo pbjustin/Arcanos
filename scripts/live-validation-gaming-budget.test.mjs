@@ -49,6 +49,24 @@ test('only the explicit local target can admit four semantic workflows under one
     { code: 'LIVE_VALIDATION_SEMANTIC_BUDGET_INSUFFICIENT' });
 });
 
+test('individual budgets partition the original ceiling and refuse all other workflows', () => {
+  const sum = { maxSpendMicroUsd: 0, maxRequests: 0, maxWorkflows: 0, durationMs: 0 };
+  let totalTokens = 0;
+  for (const [i, gamingCase] of cases.entries()) {
+    const scoped = createLiveValidationBudget({ ...target, gamingCase });
+    const caps = scoped.snapshot().limits;
+    for (const name of Object.keys(sum)) sum[name] += caps[name];
+    totalTokens += caps.maxTotalTokens;
+    assert.throws(() => scoped.beginWorkflow(cases[(i + 1) % cases.length]), { code: 'LIVE_VALIDATION_CASE_FORBIDDEN' });
+    scoped.beginWorkflow(gamingCase);
+    assert.throws(() => scoped.reserve(request(stages[i][0], caps.maxTotalTokens)), { code: 'LIVE_VALIDATION_BUDGET_EXHAUSTED' });
+    assert.equal(scoped.snapshot().usage.requests, 0);
+  }
+  assert.deepEqual(sum, limits);
+  assert.ok(totalTokens <= createLiveValidationBudget(target).snapshot().limits.maxTotalTokens);
+  assert.throws(() => createLiveValidationBudget({ ...target, gamingCase: 'unknown' }), { code: 'LIVE_VALIDATION_GAMING_CASE_INVALID' });
+});
+
 test('worst-case token headroom is shared, never reset or refunded by smaller observed usage', () => {
   const budget = createLiveValidationBudget(target);
   const { maxTotalTokens } = budget.snapshot().limits;

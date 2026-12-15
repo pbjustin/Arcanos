@@ -44,19 +44,33 @@ function semanticStageModels(models) {
   return liveValidationCoreStageModels(authority?.id, LIVE_VALIDATION_SEMANTIC_PROFILE);
 }
 
+/** Disjoint, non-transferable shares of the reviewed suite. One share per
+ * generation slot, with a separate free metadata lookup per workflow. */
+export function semanticGamingCaseLimits(id) {
+  requireBudget(LIVE_VALIDATION_SEMANTIC_CASES.includes(id), 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  const { generation, metadata } = semanticBounds(id);
+  const total = LIVE_VALIDATION_SEMANTIC_CASES.reduce((n, key) => n + semanticBounds(key).generation, 0);
+  const share = amount => Math.floor(amount * generation / total);
+  return Object.freeze({ maxWorkflows: 1, maxRequests: generation + metadata,
+    maxSpendMicroUsd: share(LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd),
+    durationMs: share(LIVE_VALIDATION_SEMANTIC_LIMITS.durationMs) });
+}
+
 /** Bound the entire run before egress, while allowing the four prompts to differ in length.
  * Charge every reserved token at the highest input price, add the positive output
  * premium for each fixed stage and allow one microUSD of rounding per generation. */
-export function semanticGamingTokenLimits(models) {
+export function semanticGamingTokenLimits(models, gamingCase) {
+  const limits = gamingCase === undefined ? LIVE_VALIDATION_SEMANTIC_LIMITS : semanticGamingCaseLimits(gamingCase);
   const roles = semanticStageModels(models);
-  const stages = LIVE_VALIDATION_SEMANTIC_CASES.flatMap(id => semanticBounds(id).stages);
+  const stages = (gamingCase === undefined ? LIVE_VALIDATION_SEMANTIC_CASES : [gamingCase]).flatMap(id => semanticBounds(id).stages);
   const prices = stages.map(stage => models.find(model => model.id === roles[stage]));
   requireBudget(models.length === 3 && prices.every(Boolean), 'LIVE_VALIDATION_BUDGET_MODELS_INVALID');
   const maxInputRate = Math.max(...models.map(model => model.inputMicroUsdPerToken));
   const outputPremium = prices.reduce((sum, model) => sum + LIVE_VALIDATION_TOKEN_LIMITS.maxOutputTokensPerRequest
     * Math.max(0, model.outputMicroUsdPerToken - maxInputRate), 0);
-  const maxTotalTokens = Math.min(LIVE_VALIDATION_TOKEN_LIMITS.maxTotalTokens,
-    Math.floor((LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd - stages.length - outputPremium) / maxInputRate));
+  const maxTotalTokens = Math.min(
+    Math.floor(LIVE_VALIDATION_TOKEN_LIMITS.maxTotalTokens * limits.maxSpendMicroUsd / LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd),
+    Math.floor((limits.maxSpendMicroUsd - stages.length - outputPremium) / maxInputRate));
   // Each dispatch already reserves the SDK framing allowance plus the complete output limit.
   requireBudget(maxTotalTokens >= stages.length * (LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD + LIVE_VALIDATION_TOKEN_LIMITS.maxOutputTokensPerRequest),
     'LIVE_VALIDATION_SEMANTIC_BUDGET_INSUFFICIENT');
@@ -65,10 +79,12 @@ export function semanticGamingTokenLimits(models) {
 
 /** The Railway service is single replica; process restart requires a new explicitly authorized run. */
 export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATION_BUDGET_CAPS, models,
-  profile, now = Date.now, expiresAtMs } = {}) {
+  profile, gamingCase, now = Date.now, expiresAtMs } = {}) {
   requireBudget(typeof now === 'function', 'LIVE_VALIDATION_BUDGET_CLOCK_INVALID');
   const semantic = profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
-  const caseIds = semantic ? LIVE_VALIDATION_SEMANTIC_CASES : liveValidationCoreCaseIds(profile);
+  requireBudget(gamingCase === undefined || semantic, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  const scoped = gamingCase === undefined ? undefined : semanticGamingCaseLimits(gamingCase);
+  const caseIds = scoped ? [gamingCase] : semantic ? LIVE_VALIDATION_SEMANTIC_CASES : liveValidationCoreCaseIds(profile);
   const core = !semantic && Boolean(caseIds);
   requireBudget(profile === undefined || caseIds, 'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
   const caps = semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS
@@ -84,12 +100,12 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
     && new Set(models.map(model => model.id)).size === models.length, 'LIVE_VALIDATION_BUDGET_MODELS_INVALID');
   const approvedModels = models.map(model => ({ ...model }));
   if (core) assertLiveValidationCoreBudget({ profile, limits: configured, models: approvedModels });
-  const tokenLimits = semantic ? semanticGamingTokenLimits(approvedModels)
+  const tokenLimits = semantic ? semanticGamingTokenLimits(approvedModels, gamingCase)
     : core ? LIVE_VALIDATION_CORE_TOKEN_LIMITS : LIVE_VALIDATION_TOKEN_LIMITS;
   const stageModels = semantic ? semanticStageModels(approvedModels)
     : core ? liveValidationCoreStageModels(liveValidationCoreAuthorityModel({ profile, models: approvedModels }), profile) : undefined;
   const caseBounds = semantic ? semanticBounds : liveValidationCoreCaseBounds;
-  const limits = Object.freeze({ ...tokenLimits, ...configured, maxConcurrency: 1, maxRetries: 0 });
+  const limits = Object.freeze({ ...tokenLimits, ...(scoped ?? configured), maxConcurrency: 1, maxRetries: 0 });
   const startedAtMs = now(); let lastSeenAtMs = startedAtMs;
   requireBudget(integer(startedAtMs), 'LIVE_VALIDATION_BUDGET_CLOCK_INVALID');
   const deadline = expiresAtMs === undefined ? startedAtMs + limits.durationMs : expiresAtMs;

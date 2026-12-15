@@ -9,8 +9,8 @@ import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
   projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
-import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
-import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, isSemanticLiveValidationSuite,
+import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_SEMANTIC_PROFILE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
+import { scopedLiveValidationSuite, isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, isSemanticLiveValidationSuite,
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel,
   liveValidationCoreCaseIds, liveValidationCorePrNumber, liveValidationCoreStageModels, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure,
@@ -65,7 +65,7 @@ export function validationProfilePassed(profile, moduleResult, observation, prov
 }
 
 /** Authenticated readiness precedes one bounded paid run; no request can reset its budget. */
-export function createValidationRuntimeApplication({ target, identity, profiles, profileSuites = [profiles], buildManifest, testToken, apiKey,
+export function createValidationRuntimeApplication({ target, identity, gamingCase, profiles, profileSuites = [profiles], buildManifest, testToken, apiKey,
   createProvider = createLiveValidationProvider, createAdapter = realGamingAdapter, createCoreAdapter = realCoreAdapter,
   resolveResponseModelIdentity = async () => (await import('../dist/shared/gpt/generativeModelPolicyCore.js')).assertGenerativeModelResponseIdentity,
   resolveReplacementProfileInstructions = async () => (await import('../dist/shared/gpt/arcanosBehavioralProfile.js')).ARCANOS_BEHAVIORAL_PROFILE.instructions,
@@ -79,6 +79,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target.profile);
   const local = identity.target === 'local';
   const semantic = target.profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  requireValidation(gamingCase === undefined || semantic && local, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  const runLimits = gamingCase === undefined ? target.limits : semanticGamingCaseLimits(gamingCase);
   if (semantic) {
     requireValidation(local, 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE');
     validateLiveValidationTarget(target, { local: true });
@@ -101,7 +103,8 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
     requireValidation(isLiveValidationProfileSuite(suite) && semantic === isSemanticLiveValidationSuite(suite)
       && (coreTarget ? isCoreLiveValidationSuite(suite, target.profile) : !isCoreLiveValidationSuite(suite)),
       'LIVE_VALIDATION_PROFILE_INVALID');
-    return [validationHash(suite), coreTarget || semantic ? structuredClone(suite) : suite];
+    const selected = scopedLiveValidationSuite(suite, gamingCase);
+    return [validationHash(selected), coreTarget || semantic ? structuredClone(selected) : selected];
   }));
   requireValidation(profilesByHash.size === profileSuites.length, 'LIVE_VALIDATION_PROFILE_INVALID');
   let readinessObserved = false; let runClaimed = false; let admitting = false; let active = false; let admitted;
@@ -132,6 +135,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         readinessObserved = true;
         return validationJson(response, { ...identity, buildManifest, readiness: { modelCredentialBound: credentialBound(apiKey),
           providerCallsEnabled: false, durableWritesEnabled: false, runtimeTimeMs: now(),
+          ...(gamingCase ? { gamingCase, caseLimits: runLimits } : {}),
           ...(coreTarget ? { targetHash: validationHash(target), coreBudget } : {}) } });
       }
       if (request.method === 'POST' && request.url === '/runs') {
@@ -154,7 +158,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         'LIVE_VALIDATION_RUN_IDENTITY_MISMATCH');
         const admittedAtMs = now();
         requireValidation(Number.isSafeInteger(body.expiresAtMs) && body.expiresAtMs > admittedAtMs
-          && body.expiresAtMs <= admittedAtMs + target.limits.durationMs, 'LIVE_VALIDATION_RUN_DEADLINE_INVALID');
+          && body.expiresAtMs <= admittedAtMs + runLimits.durationMs, 'LIVE_VALIDATION_RUN_DEADLINE_INVALID');
         requireValidation(credentialBound(apiKey), 'LIVE_VALIDATION_OPENAI_KEY_REQUIRED');
         // Claim before importing the app or creating any provider transport. Failures consume the run.
         runClaimed = true;
@@ -165,7 +169,7 @@ export function createValidationRuntimeApplication({ target, identity, profiles,
         const coreAuthorityOutputFormat = target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
           ? await resolveCoreAuthorityOutputFormat() : undefined;
         requireValidation(body.expiresAtMs > now(), 'LIVE_VALIDATION_RUN_EXPIRED');
-        const provider = createProvider({ target, identity, apiKey, now, expiresAtMs: body.expiresAtMs,
+        const provider = createProvider({ target, identity, apiKey, gamingCase, now, expiresAtMs: body.expiresAtMs,
           observation: () => observation, getRemainingMs, responseModelIdentity, generationOnly: true,
           ...(replacementProfileInstructions ? { replacementProfileInstructions } : {}),
           ...(coreAuthorityOutputFormat ? { coreAuthorityOutputFormat } : {}),

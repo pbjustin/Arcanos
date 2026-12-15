@@ -1280,8 +1280,9 @@ Before requesting a fresh paid run after a source failure, replay the
 pinned questions and leads without a provider. Retain the source hashes
 locally and compare extracted text, identity decisions, eligible records,
 selected passages and CLEAR gates. Verify coverage and CLEAR acceptance
-for each grounded turn, including an intact cited route for A and a
-supported restriction for B. A replay can test citation controls with
+for the selected grounded turn, including an intact acquired route for
+A or a supported restriction for B. Other turns do not gate an independent
+run. A replay can test citation controls with
 authored answers. It cannot establish Trinity generation or hosted delivery.
 Keep the failed receipt and consumed claim. A changed head or source list
 needs a new plan digest and separate operator authorization.
@@ -1297,6 +1298,40 @@ be reviewed upper bounds for all applicable billed tokens. Metadata and
 external observation must be free of incremental charges. Withhold approval
 if these conditions cannot be verified. Only the isolated runtime can spend
 under this plan. The controller cannot cap separately initiated services.
+
+#### Independent Gaming scenarios
+
+Use `--gaming-case` with one reviewed ID from the table below to run just
+that scenario. Omit it to select the full suite. The target file and
+authorization use the original aggregate ceiling. Planning, rehearsal,
+and execution must use the same case. The controller and runtime each
+verify the complete corpus before hashing the selected entry. The local
+runtime admits just that entry and its reviewed URLs.
+
+| Case ID | Checks | Maximum cost | Requests | Seconds |
+| --- | --- | --- | --- | --- |
+| `gaming-semantic-mission` | 1–3 | USD 0.60 | 4 | 180 |
+| `gaming-semantic-quest` | 4–5 | USD 0.60 | 4 | 180 |
+| `gaming-semantic-mechanic` | 6 | USD 0.60 | 4 | 180 |
+| `gaming-guide-conversational` | 7 | USD 0.20 | 2 | 60 |
+
+Each share is reserved once in the protected local claim directory for
+that PR. Use the same controller account and computer throughout. Spend
+cannot transfer between shares. The active lock serializes execution and
+the exclusive case claims survive failures, different digests, output
+paths and revisions. A full run consumes all four shares and cannot
+overlap a previous individual run. Do not remove claims or restart a
+failed run. An interrupted run can leave a lock pending operator review.
+The aggregate receipt distinguishes committed ceilings, observed cost at
+configured rates, token reservations and missing usage. The claim files
+contain no credential or answer.
+
+Use `$PlanArgs += @('--gaming-case', 'gaming-semantic-mission')` after
+constructing the arguments below and before running the planner. Do not
+supply a host key for an individual scenario. Each remaining local case
+has its own source and approval gates. Check 8 is a separate acceptance
+gate after an authorized backend deployment and refresh of the existing
+plugin. A local scenario receipt cannot certify hosted delivery.
 
 #### Provider-free preparation
 
@@ -1318,13 +1353,19 @@ For a bound rehearsal prepare a protected copy of the [target template](../infra
 outside both checkouts. Add `"profile": "gaming-semantic-v2"`, set the four
 limits to the exact values above (`durationMs` is 600000), use the dedicated
 target identities and populate the approved Gaming fine-tune and helper
-model price ceilings. Set `$Target` and `$HostKey` to the absolute target
-file and an independently trusted delivery observer's Ed25519 public SPKI PEM.
+model price ceilings. Set `$Target` to the absolute target file.
+Checks 1–7 run locally without an observer key. For check 8 only, include
+`--gaming-host-key` with an independently trusted delivery observer's
+Ed25519 public SPKI PEM when planning, rehearsing and executing. This pins
+the observer before the run. A local-only plan cannot later be promoted to
+hosted evidence by attaching a key.
 Set `$WindowsPython` to the reviewed daemon test interpreter on Windows.
 Omit the interpreter argument when unnecessary.
 
 ```powershell
-$Bound = $PlanArgs + @('--target-file', $Target, '--gaming-host-key', $HostKey)
+$Bound = $PlanArgs + @('--target-file', $Target)
+# Only when including check 8, add this before the rehearsal.
+# $Bound += @('--gaming-host-key', $HostKey)
 npm.cmd run validate:live -- @Bound --offline-only --rehearse --windows-python $WindowsPython
 ```
 
@@ -1332,7 +1373,8 @@ Check every required offline gate, authenticated loopback readiness, refusal
 of uncredentialed admission and teardown. A rehearsal using fixture rates or
 an ephemeral key has no live authority. Review the fresh digest after any
 change to the target, key, sources, build, controller or PR. The digest binds
-the artifact, operator public key, model prices, limits, cases and order.
+the artifact, selected scope, optional observer public key, model prices,
+limits, cases and order.
 Only after separate approval of that exact digest, use the existing one-shot
 stdin launcher with the same bound arguments, `--authorize-plan` and the
 approved digest, `--max-spend-micro-usd 2000000 --max-provider-requests 14`
@@ -1345,7 +1387,8 @@ acquired and selected record hashes and excerpts, replay results, stage
 observations, approved text and citation mapping there. Keep these private
 and remove them by the recorded 24-hour deadline. Public receipts expose
 only projected evidence, counts, digests and verdicts. A successful local
-result still leaves check 8 blocked.
+result still leaves check 8 blocked. A local-only run consumes its
+one-shot claim and never creates a hosted reconciliation marker.
 
 #### Reconcile hosted delivery without new inference
 
