@@ -56,6 +56,7 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     'Drive to the Hove Beach Safehouse, following the GPS route.',
     '### The Cousins Bellic\n1. Drive to the Hove Beach Safehouse.\n2. Follow the GPS route.',
     'For “The Cousins Bellic”, drive to the Hove Beach Safehouse by following the GPS route.',
+    'Drive to the Hove Beach Safehouse by following the GPS route to complete “The Cousins Bellic”.',
     'In Grand Theft Auto IV, drive to the Hove Beach Safehouse by following the GPS route.',
     'For The Cousins Bellic, drive to the Hove Beach Safehouse and follow the GPS route.'
   ])('preserves the destination and route in %s', answer => {
@@ -71,6 +72,9 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     '### Another Fare\n' + navigate,
     '“Another Fare”\n' + navigate,
     'For “Another Fare”, ' + navigate,
+    '“For Another Fare,” drive to the Hove Beach Safehouse by following the GPS route.',
+    '“Do not” drive to the Hove Beach Safehouse by following the GPS route.',
+    'Drive to the Hove Beach Safehouse by following the GPS route to complete “Another Fare”.',
     navigate + ' For Another Fare, buy a coat.',
     navigate + ' Bonus: Buy a coat.',
     '### The Cousins Bellic\n“' + navigate + '”',
@@ -156,6 +160,9 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     use + ' They no longer serve as useful points for progression and orientation.',
     use + ' You can use them to make new runes.',
     use + ' They are checkpoints.',
+    use + ' This grants unlimited runes.',
+    use + ' You cannot make progress with them.',
+    use + ' Each Site of Grace grants unlimited runes.',
     use + ' In Skyrim, they grant extra runes.',
     'Sites of Grace act as useful points for progression and orientation and grant unlimited runes.',
     'Sites of Grace can be used to grant unlimited runes.',
@@ -203,6 +210,8 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers('You can use Amber Shrines to restore 20 HP. [1]')).toBe(true);
     expect(covers('Amber Shrines can be used to restore 20 HP. [1]')).toBe(true);
     expect(covers('You can use Amber Shrines to restore 200 HP. [1]')).toBe(false);
+    expect(covers('You can use Amber Shrines to restore 20 HP. That also grants unlimited gold. [1]')).toBe(false);
+    expect(covers('You can use Amber Shrines to restore 20 HP. An Amber Shrine increases your level. [1]')).toBe(false);
     expect(covers('You can use Sites of Grace to restore 20 HP. [1]')).toBe(false);
   });
 

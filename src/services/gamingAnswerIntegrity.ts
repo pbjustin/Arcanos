@@ -446,8 +446,12 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
   // Preserve only an exact requested title in an ownership frame. Never turn
   // a quoted command into an instruction or erase a competing heading.
   const attributed = objectives.length ? answer.replace(
-    /^([ \t]*(?:#{1,6} )?(?:(?:for|in|during|to (?:complete|finish|beat|clear|end)) )?)["“]([^"”\r\n]{1,120})["”](?=[,:]|[ \t]*$)/gimu,
-    (_, prefix: string, title: string) => prefix + (objectives.find(value => value.toLowerCase() === title.toLowerCase()) ?? '#:')) : answer;
+    /(^[ \t]*(?:#{1,6} )?(?:(?:for|in|during) )?|\bto (?:complete|finish|beat|clear|end) )["“]([^"”\r\n]{1,120})["”](?=[,:.!]|[ \t]*(?:\[|$))/gimu,
+    (match, prefix: string, title: string) => objectives.some(value => value.toLowerCase() === title.toLowerCase())
+      ? prefix + title : match)
+    // Preserve an invalid instruction boundary where quoted qualifiers were
+    // removed. Deleting “Do not” could otherwise reverse the command.
+    .replace(QUOTED_EXCERPT, ' ? ') : answer;
   const rows = citedStatements(attributed, knowledge);
   const disclaimer = rows.some(({ prose }) => /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose));
   const topics = requirements.filter(item => item.relation === 'patch');
@@ -489,7 +493,12 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     const mechanic = requirement.relation === 'function';
     const effectKey = (claim: string) => mechanic ? claim.replace(/^act as:/u, 'serve as:') : claim;
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement, mechanic).map(effectKey) }));
-    const subject = requirement.terms.map(gamingRegistryLiteralPattern).join("[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}");
+    const joiner = "[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}";
+    const subject = requirement.terms.map(gamingRegistryLiteralPattern).join(joiner);
+    // A singular reference may identify an unsupported follow-up. It never
+    // establishes a positive claim or changes which records are eligible.
+    const singular = new RegExp('^(?:each|every|an?|the) ' + requirement.terms.map(term =>
+      gamingRegistryLiteralPattern(term.replace(/(?<!s)s$/iu, ''))).join(joiner) + '\\b', 'iu');
     const named = new RegExp('\\b' + subject + '\\b', 'iu');
     const label = new RegExp('^(?:#{1,6} )?(?:the )?' + subject + '[:.]?$', 'iu');
     const explanation = new RegExp('^(?:these|this|those) ' + subject + ' ', 'iu');
@@ -516,7 +525,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
         // Check unparsed continuations, including denials, even after a
         // supported claim. A negative condition can have exact source support.
         if (!claims.length && !places.length && !label.test(statement) && (named.test(statement)
-          || covered && /\b(?:use (?:them|it)|they|it)\b/iu.test(prose))) {
+          || covered && (singular.test(prose) || /^(?:this|that)\s+|\b(?:they|them|it)\b/iu.test(prose)))) {
           // A demonstrative explanation can be outside the extracted action
           // predicate. Require the complete sentence on the same selected
           // record. It cannot establish a function or negate an earlier one.
