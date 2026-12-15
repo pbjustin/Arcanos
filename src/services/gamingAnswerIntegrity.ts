@@ -410,7 +410,7 @@ export function gamingRequirementPassages(input: GamingRetrievalPolicyInput, kno
   return (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId)).flatMap(chunk => {
     const fields = chunk.evidenceUnits?.length ? chunk.evidenceUnits.filter(unit => unitIds.includes(unit.id))
       .flatMap(unit => unit.fields.map(field => ({ text: field.value, unitId: unit.id })))
-      : [{ text: requirement.relation === 'patch' ? chunk.text : gamingAttributableClaimText(chunk.text, input.game), unitId: undefined }];
+      : [{ text: requirement.relation === 'patch' ? chunk.text : gamingAttributableClaimText(chunk.text, input.game, { completion: Boolean(requirement.completionTitle) }), unitId: undefined }];
     return fields.map(field => ({ ...field, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId,
       revisionId: chunk.revisionId, recordId: chunk.recordId }));
   });
@@ -436,11 +436,15 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
     const passages = gamingRequirementPassages(input, knowledge, coverage, requirement);
     if (requirement.completionTitle) {
       const title = requirement.completionTitle;
-      const commands = passages.map(passage => ({ url: passage.publicUrl,
+      const commands = passages.map(passage => ({ url: passage.publicUrl, text: passage.text,
         actions: gamingCompletionActions(passage.text, title, passage.unitId ? passage.text
           : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text) }));
-      if (!rows.some(row => commands.some(command => row.cited.has(command.url)
-        && gamingAnswerIncludesCompletion(row.prose, command.actions, title)))) return false;
+      // One cited passage must support the action and any preceding
+      // restriction. A second objective needs its own attribution.
+      const requireOwner = requirements.filter(item => item.completionTitle).length > 1;
+      if (!commands.some(command => gamingAnswerIncludesCompletion(
+        rows.filter(row => row.cited.has(command.url)).map(row => row.prose).join('\n'),
+        command.actions, title, command.text, requireOwner))) return false;
       continue;
     }
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));

@@ -47,6 +47,18 @@ describe('v2 existing backend evidence selection and request coverage', () => {
   const mission = { ...input, game: 'Grand Theft Auto IV', prompt: 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV? Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.' };
   const missionGuide = 'To finish The Cousins Bellic, drive Roman to Hove Beach and park in the marked space outside his apartment.';
 
+  it('preserves a contiguous natural route but cannot join commands across omitted source text', () => {
+    const title = 'The Cousins Bellic';
+    const lead = 'Get into the car. Follow the yellow GPS route to the apartment.';
+    const end = 'Park in the destination marker.';
+    const select = (text: string) => selectGamingHybridEvidence(mission, knowledge([text], mission.game));
+    expect(select([title, lead, end].join('\n\n')).coverageSatisfied).toBe(true);
+    expect(select([title, lead, 'Another Fare: a different objective starts here.', end].join('\n\n')).coverageSatisfied).toBe(false);
+    expect(select([title, lead, 'The remainder is unknown.', end].join(' ')).coverageSatisfied).toBe(false);
+    expect(select([title, 'Follow the yellow GPS route.', end].join(' ')).coverageSatisfied).toBe(true);
+    expect(select([title, 'Follow the path. Open the gate.', 'This is only the first step.'].join(' ')).coverageSatisfied).toBe(false);
+  });
+
   it('requires the credited completion command at delivery, including its object and polarity', () => {
     const pool = knowledge([missionGuide, 'The Cousins Bellic is the first mission in Grand Theft Auto IV.'], mission.game);
     const coverage = assessGamingRequestCoverage(mission, pool);

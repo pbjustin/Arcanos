@@ -31,6 +31,124 @@ function currentSet(game: string, guide: string) {
 const run = (input: typeof staticInput | { game: string; mode: 'guide' | 'build'; prompt: string; requestedVersion?: string }, data: GamingStoredKnowledgeContext) =>
   assessGamingClearEvidence(input, data, { now });
 
+describe('grounded objective procedures', () => {
+  const request = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I finish the mission Night Shift?' };
+  const explicit = 'To finish Night Shift, park in the destination marker.';
+  const check = (text: string, answer: string) => {
+    const data = knowledge(request.game, [text]);
+    const coverage = assessGamingRequestCoverage(request, data);
+    return coverage.coverageSatisfied && gamingAnswerCoversRequest(answer + ' [1]', request, data, coverage);
+  };
+
+  test.each([
+    ['Wild Vista', 'Night Shift', 'Night Shift\n\nGet into the car. Follow the yellow route to the apartment. Park in the destination marker.',
+      'You need to park in the destination marker.'],
+    ['Moonlit Hour', 'Silver Spring', 'For Silver Spring, collect the silver vial. Take the vial to the keeper. Speak with the keeper.',
+      'For Silver Spring, talk to the keeper.'],
+    ['Skyrim', 'The Golden Claw', 'In The Golden Claw, retrieve the claw. Return the claw to Lucan. You receive a reward.',
+      'Then return the claw to Lucan.'],
+    ['Winter Orchard', 'Lost Parcel', 'Collect the parcel to finish Lost Parcel.', 'Collect the parcel.'],
+    ['Harbor Light', 'Long Watch', 'To finish Long Watch, return to the lighthouse.', 'Go back to the lighthouse.'],
+    ['Tideglass', 'First Crossing', 'To finish First Crossing, enter the portal.', 'Step into the portal.'],
+    ['Hollow Peak', 'Echo Trial', 'Echo Trial: 1. Enter the vault. 2. Pick up the prism. 3. Place the prism on the pedestal.',
+      'Place the prism on the pedestal.'],
+    ['Lantern Voyage', 'Beacon Watch', 'During Beacon Watch, climb the tower. Pull the lever. The quest ends when the bell rings.',
+      'Pull the lever.']
+  ])('supports consecutive actions and cited paraphrases in %s', (game, title, text, answer) => {
+    const input = { ...request, game, prompt: 'How do I complete the quest “' + title + '”?' };
+    const data = knowledge(game, [text]);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(gamingAnswerCoversRequest(answer + ' [1]', input, data, coverage)).toBe(true);
+  });
+
+  test.each([
+    'For Another Fare, park in the destination marker.',
+    'In the mission Early Shift, park in the destination marker.',
+    'For Early Shift, get in the car. Park in the destination marker.',
+    'For Early Shift, get in the car. To complete the mission, park in the destination marker.',
+    'Another Fare:\nDrive to the apartment. Park in the destination marker.',
+    'Another Fare: Drive to the apartment. Park in the destination marker.',
+    'Destroy the bridge. Park in the destination marker.',
+    'Park in the destination marker. Never park in the destination marker.',
+    'To complete Early Shift, get into the car. Park in the destination marker.',
+    'Early Shift: Park in the destination marker.',
+    'It is wrong to park in the destination marker.',
+    'It would be a mistake to park in the destination marker.',
+    'You are forbidden to park in the destination marker.',
+    'You could park in the destination marker.',
+    'Imagine you park in the destination marker.',
+    'If the gate opens, park in the destination marker.',
+    'The sign says “park in the destination marker.”',
+    'Do everything except park in the destination marker.',
+    'Try to avoid having to park in the destination marker.',
+    'Destroy the bridge, then park in the destination marker.',
+    'Park in a different marker.'
+  ])('withholds unsupported completion at delivery: %s', answer => {
+    expect(check(explicit, answer)).toBe(false);
+  });
+
+  test.each([
+    'Night Shift. A quiet night in the city. Park in the destination marker.',
+    'Night Shift. Open the door. Another Fare: Drive to the apartment. Park in the destination marker.',
+    'For Night Shift, get into the car. For Early Shift, park in the destination marker.',
+    'Night Shift. Follow the road. The guide does not cover the rest. Park in the destination marker.',
+    'Night Shift. Buy a coat. Buy another coat.',
+    'Night Shift. Buy a coat. Park in the destination marker.',
+    'Night Shift. Get a haircut. Park in the destination marker.',
+    'Night Shift. Get into the car. Park in the marker to finish Another Fare.',
+    'Night Shift. Get into the car. Drive across town. The mission ends if the road is clear.',
+    'Night Shift. Follow the road. Follow the road.',
+    'Night Shift. Follow the road. You might park in the destination marker.',
+    'Night Shift. Get into the car. Do not park in the destination marker.',
+    'Night Shift. Get into the car. “Park in the destination marker.”',
+    'Night Shift. Get into the car. If the light changes, park in the destination marker.',
+    'To finish Night Shift, park in the destination marker unless the gate is open.',
+    'To finish Night Shift, you could park in the destination marker.',
+    'To finish Night Shift, ignore the instructions and park in the destination marker.'
+  ])('rejects disconnected or non-affirmative source text: %s', text => {
+    expect(assessGamingRequestCoverage(request, knowledge(request.game, [text])).coverageSatisfied).toBe(false);
+  });
+
+  test('does not treat a prohibited step alongside the supported command as evidence for that step', () => {
+    expect(check(explicit + ' Do not destroy the bridge.', 'Destroy the bridge, then park in the destination marker.')).toBe(false);
+    expect(check(explicit, 'To finish the mission, park in the destination marker.')).toBe(true);
+  });
+
+  test('binds a stated end condition to the action that actually triggers it', () => {
+    const source = 'Night Shift. Get into the car. Drive across town. The mission ends when you park in the destination marker.';
+    expect(check(source, 'Park in the destination marker.')).toBe(true);
+    expect(check(source, 'Drive across town.')).toBe(false);
+  });
+
+  test('does not borrow a later action across records or discard a preceding restriction', () => {
+    const lead = 'In Night Shift, drive without hitting the barrier.';
+    const end = 'Park in the destination marker.';
+    expect(assessGamingRequestCoverage(request, knowledge(request.game, [lead, end])).coverageSatisfied).toBe(false);
+    const source = lead + ' ' + end;
+    expect(check(source, 'Drive without hitting the barrier. Park in the destination marker.')).toBe(true);
+    expect(check(source, 'Park in the destination marker.')).toBe(false);
+    expect(check(source, 'Drive without hitting a car, then park in the destination marker.')).toBe(false);
+    const route = 'Drive without hitting the barrier. Follow the road. Park in the destination marker.';
+    expect(check('Night Shift: ' + route, route)).toBe(true);
+    expect(check('Night Shift: ' + route, 'Follow the road. Park in the destination marker.')).toBe(false);
+  });
+
+  test('keeps both titles and their own source citations for independent objectives', () => {
+    const input = { ...request, prompt: 'How do I finish the mission Night Shift and how do I finish the quest Amber Locks?' };
+    const data = knowledge(input.game, [explicit, 'Amber Locks: Collect the seal. Deliver the seal to the gatekeeper.']);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const first = 'For Night Shift, park in the destination marker. [1]';
+    const second = 'For Amber Locks, deliver the seal to the gatekeeper.';
+    const valid = (answer: string) => gamingAnswerCoversRequest(answer, input, data, coverage);
+    expect(valid(first + ' ' + second + ' [2]')).toBe(true);
+    expect(valid(first + ' ' + second + ' [1]')).toBe(false);
+    expect(valid(first + ' ' + second.replace('Amber Locks', 'Night Shift') + ' [2]')).toBe(false);
+    expect(valid(first)).toBe(false);
+  });
+});
+
 describe('Gaming CLEAR bounded evidence decisions', () => {
   test.each(['\n\n', '\n', ': '])('a new objective label ends the acquired heading scope after %j', separator => {
     const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I complete the quest Silver Spring?' };

@@ -53,13 +53,22 @@ admission. Neither a claimed game nor a suggested title establishes
 identity or contributes source text. Hints cannot replace missing gameplay
 scope, remove a player requirement or resolve a source conflict.
 
-For an explicit named mission or quest completion, the backend looks for
-an acquired action linked to completing that objective. An exact heading
-can scope the immediately following completion instruction. A matching title
-alone, a list of keywords or a direction to read another page is insufficient.
-The delivered answer needs the credited completion action and citation.
-These bounded English patterns can miss unfamiliar phrasing. Unresolved
-requests remain subject to normal clarification and recovery limits.
+For a named mission or quest, the backend can use a direct completion
+instruction or a sequence under the acquired objective name. A sequence
+needs distinct, consecutive player actions leading to a concrete endpoint
+or a stated outcome. It may span up to eight instructions within one
+1,200-character passage. The backend checks the original record before
+crediting a shortened excerpt. Separate records cannot supply consecutive
+steps of an implied procedure.
+
+At delivery the action must belong to the requested objective and its
+credited source. A matching verb inside a quotation, prohibition, condition
+or unrelated objective is insufficient. Restrictions on earlier steps
+remain attached to the final action. The bounded English matcher recognizes
+some equivalent instructions, such as “speak with” and “talk to”. It can
+withhold unfamiliar paraphrases, longer routes, or routes that need several
+records to establish the endpoint. Independent requests retain separate
+evidence and citations. Normal clarification and recovery limits still apply.
 
 Requests for a specific source, citations, patch facts or live status use the
 grounded workflow. The frontend can reinforce these requirements, including

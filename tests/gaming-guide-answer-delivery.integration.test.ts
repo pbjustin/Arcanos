@@ -1234,6 +1234,9 @@ describe('GTA IV opening mission controls', () => {
   it.each([
     ['Park in the destination marker to finish the mission. [1]', true],
     ['To complete The Cousins Bellic, park in the destination marker. [1]', true],
+    ['For The Cousins Bellic, park in the destination marker. [1]', true],
+    ['For Another Fare, park in the destination marker. [1]', false],
+    ['It is wrong to park in the destination marker. [1]', false],
     ['To complete the mission Another Fare, park in the destination marker. [1]', false],
     ['Do anything except park in the destination marker. [1]', false]
   ] as const)('checks the cited terminal action through the signed workflow: %s', async (finalAnswer, valid) => {
@@ -1264,6 +1267,45 @@ describe('GTA IV opening mission controls', () => {
     expect(result.answer!.response).toMatch(scenario.claims[0].answerProbe);
     expect(result.answer!.response).toContain('[1]');
     expect(write).not.toHaveBeenCalled();
+  });
+
+  const naturalRoute = "In The Cousins Bellic, get into Roman's car at the East Hook docks. "
+    + "Drive him to Hove Beach along the yellow GPS route to Roman's apartment, then park in the destination marker. "
+    + 'A cutscene starts inside the apartment.';
+  const walkthrough = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined,
+    pages: [{ ...storyArticle, body: storyArticle.body.replace(storyLead,
+      'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + naturalRoute) }] };
+  it('keeps a natural route under an acquired heading without repeating the mission name', async () => {
+    scenario = { ...walkthrough, pages: [{ ...storyArticle, body: '<p>In the game Grand Theft Auto IV, use the minimap to navigate Liberty City.</p>'
+      + '<h2>The Cousins Bellic</h2><p>' + naturalRoute.replace('In The Cousins Bellic, get', 'Get') + '</p>' }] };
+    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
+      answer: { response: scenario.claims[0].draft + ' [1]' } });
+  });
+  const semanticV2 = { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation,
+    topic: 'The Cousins Bellic', evidenceRequirements: ['Mission objective', 'Required actions', 'Completion condition'] };
+  it.each([
+    ['unassisted', undefined],
+    ['semantic v1', { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation }],
+    ['semantic v2', semanticV2]
+  ] as const)('delivers the acquired route without explicit completion wording (%s)', async (_label, semanticAssistance) => {
+    scenario = walkthrough;
+    const { result } = await submit({ semanticAssistance });
+    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
+      coverageSatisfied: true, missingCoverage: [], answer: { response: scenario.claims[0].draft + ' [1]',
+        provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+    expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url
+      && chunk.text.includes(naturalRoute))).toBe(true);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it.each(['out_of_range', 'unknown_url'] as const)('withholds the walkthrough with %s citation', async citation => {
+    scenario = walkthrough;
+    wrongCitation = citation;
+    const { result } = await submit({ semanticAssistance: semanticV2 });
+    expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, reason: 'GENERATION_UNAVAILABLE' });
+    expect(result.answer).toBeUndefined();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
   });
 
   it('retains prose alongside complete and ambiguous records, ignoring related-game navigation', async () => {

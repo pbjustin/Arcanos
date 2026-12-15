@@ -39,10 +39,10 @@ function safePublicUrl(value: string): boolean {
   } catch { return false; }
 }
 
-function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidence']>[number], source: GamingStoredKnowledgeSource | undefined, game: string | undefined): string {
+function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidence']>[number], source: GamingStoredKnowledgeSource | undefined, game: string | undefined, completion = false): string {
   const prose = gamingClearIntactProseText({ text: chunk.text, evidenceUnits: chunk.evidenceUnits, metrics: { truncated: false } })
     .split(/\n\s*\n/u).map(paragraph => gamingAttributableClaimText(paragraph, game,
-      { title: source?.title, headings: chunk.headingPath?.at(-1),
+      { completion, title: source?.title, headings: chunk.headingPath?.at(-1),
         patchNotes: source?.clearSourceAssessment?.sourceRole === 'patch_authority' })).filter(Boolean).join('\n\n');
   const records = (chunk.evidenceUnits ?? []).filter(unit => assessGamingStructuralUsability({ units: [unit] }).hasIntactUsableUnit);
   return [prose, ...records.map(unit => unit.text)].filter(Boolean).join('\n');
@@ -303,7 +303,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
         if (metadata?.authority !== 'official' || metadata.currentness !== 'article' || !metadata.patch
           || source?.clearSourceAssessment?.sourceRole !== 'patch_authority') return [];
       }
-      const claims = chunkClaimText(chunk, source, input.game);
+      const claims = chunkClaimText(chunk, source, input.game, Boolean(requirement.completionTitle));
       const eligibleClaims = filterProgressionTopicClaims
         ? gamingClearGuideTopicCoverageText(claims, input.game) : claims;
       if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text) ? [chunk] : [];

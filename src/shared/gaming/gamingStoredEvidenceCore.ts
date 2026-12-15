@@ -2,7 +2,7 @@ import { truncateTextByCharacters } from '@shared/http/clientResponseCommon.js';
 import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
-import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
 import type { GamingClearAssessment } from './gamingClearPolicy.js';
 import type { GamingClaimCorroborationSummary } from './gamingClaimCorroboration.js';
@@ -292,6 +292,15 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   if (!structuralText && input.mode === 'guide') prose = preserveGamingSelectionAdjacency(prose, body, input.game);
   if (!structuralText && input.mode === 'guide' && input.requireRequestCoverage) {
     const requirements = buildGamingRequestRequirements(input);
+    for (const requirement of requirements) {
+      const { completionTitle } = requirement;
+      if (!completionTitle) continue;
+      const excerpt = selectGamingCompletionExcerpt(body, completionTitle, excerptLimit);
+      // A shortened route must not turn the last retained step into an
+      // endpoint. Recheck against the original, unabridged record.
+      if (!excerpt && gamingRequirementSupported(prose, requirement)) return null;
+      if (excerpt && !prose.includes(excerpt)) prose = excerpt;
+    }
     for (const requirement of requirements) {
       if ((requirement.minimumActions ?? 0) < 2 || gamingRequirementSupported(prose, requirement)) continue;
       const excerpt = selectGamingStartingExcerpt(body, requirement, excerptLimit);
