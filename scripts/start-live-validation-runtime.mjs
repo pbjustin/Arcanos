@@ -1,5 +1,6 @@
 /** One exact-SHA validation service. Production launchers never import this entry point. */
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assertValidationRoleCredentials, readValidationJson, requireValidation,
@@ -7,6 +8,7 @@ import { assertValidationRoleCredentials, readValidationJson, requireValidation,
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
+import { captureGamingFailure, gamingFailureTextFilter, isGamingFailureCase } from './live-validation-gaming-failure.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
   projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
 import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_SEMANTIC_PROFILE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
@@ -67,6 +69,11 @@ export function validationProfilePassed(profile, moduleResult, observation, prov
 /** Authenticated readiness precedes one bounded paid run; no request can reset its budget. */
 export function createValidationRuntimeApplication({ target, identity, gamingCase, profiles, profileSuites = [profiles], buildManifest, testToken, apiKey,
   createProvider = createLiveValidationProvider, createAdapter = realGamingAdapter, createCoreAdapter = realCoreAdapter,
+  resolveGamingSanitizer = async () => {
+    const { sanitizeCoreText } = await import('../dist/services/chatgptCorePrivacy.js');
+    const marker = randomBytes(32);
+    return text => sanitizeCoreText(text, marker);
+  },
   resolveResponseModelIdentity = async () => (await import('../dist/shared/gpt/generativeModelPolicyCore.js')).assertGenerativeModelResponseIdentity,
   resolveReplacementProfileInstructions = async () => (await import('../dist/shared/gpt/arcanosBehavioralProfile.js')).ARCANOS_BEHAVIORAL_PROFILE.instructions,
   resolveCoreAuthorityOutputFormat = async () => {
@@ -79,6 +86,9 @@ export function createValidationRuntimeApplication({ target, identity, gamingCas
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target.profile);
   const local = identity.target === 'local';
   const semantic = target.profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  const captureGamingFailures = target.captureGamingFailures === true;
+  requireValidation(!captureGamingFailures || semantic && local && isGamingFailureCase(gamingCase),
+    'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
   requireValidation(gamingCase === undefined || semantic && local, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
   const runLimits = gamingCase === undefined ? target.limits : semanticGamingCaseLimits(gamingCase);
   if (semantic) {
@@ -136,6 +146,7 @@ export function createValidationRuntimeApplication({ target, identity, gamingCas
         return validationJson(response, { ...identity, buildManifest, readiness: { modelCredentialBound: credentialBound(apiKey),
           providerCallsEnabled: false, durableWritesEnabled: false, runtimeTimeMs: now(),
           ...(gamingCase ? { gamingCase, caseLimits: runLimits } : {}),
+          ...(captureGamingFailures ? { captureGamingFailures, targetHash: validationHash(target) } : {}),
           ...(coreTarget ? { targetHash: validationHash(target), coreBudget } : {}) } });
       }
       if (request.method === 'POST' && request.url === '/runs') {
@@ -144,7 +155,9 @@ export function createValidationRuntimeApplication({ target, identity, gamingCas
         const body = await readValidationJson(request, 8_192);
         const profileSuite = profilesByHash.get(body?.profileHash);
         requireValidation(body && !Array.isArray(body)
-          && Object.keys(body).length === (captureCoreFailures ? 8 : 7)
+          && Object.keys(body).length === (captureCoreFailures || captureGamingFailures ? 8 : 7)
+          && (captureGamingFailures ? Object.hasOwn(body, 'captureGamingFailures') && body.captureGamingFailures === true
+            : !Object.hasOwn(body, 'captureGamingFailures'))
           && (captureCoreFailures ? Object.hasOwn(body, 'captureCoreFailures') && body.captureCoreFailures === true
             : !Object.hasOwn(body, 'captureCoreFailures'))
           && ['runId', 'prNumber', 'commitSha', 'runtimeDeploymentId', 'profileHash',
@@ -164,6 +177,8 @@ export function createValidationRuntimeApplication({ target, identity, gamingCas
         runClaimed = true;
         const observation = { moduleId: coreTarget ? 'core' : 'gaming', stage: 'generation', generationCalls: 0, auditCalls: 0 };
         const responseModelIdentity = await resolveResponseModelIdentity();
+        const isSafeText = captureGamingFailures
+          ? gamingFailureTextFilter(profileSuite.profiles[0], [testToken, apiKey], await resolveGamingSanitizer()) : undefined;
         const replacementProfileInstructions = solAuthority
           ? await resolveReplacementProfileInstructions() : undefined;
         const coreAuthorityOutputFormat = target.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE
@@ -174,7 +189,7 @@ export function createValidationRuntimeApplication({ target, identity, gamingCas
           ...(replacementProfileInstructions ? { replacementProfileInstructions } : {}),
           ...(coreAuthorityOutputFormat ? { coreAuthorityOutputFormat } : {}),
           pairedGtaIv: isPairedLiveValidationSuite(profileSuite) });
-        admitted = { ...body, profileSuite, provider, observation };
+        admitted = { ...body, profileSuite, provider, observation, isSafeText };
         try {
           const makeAdapter = coreTarget ? createCoreAdapter : createAdapter;
           admitted.adapter = await makeAdapter({ target, identity, provider,
@@ -231,7 +246,8 @@ export function createValidationRuntimeApplication({ target, identity, gamingCas
               onSourceAcquisition: status => { stages.source_acquisition = status; },
               onSourceValidation: status => { stages.source_validation = status; },
               onFailure: () => {},
-            }, conversational ? 'model_knowledge' : undefined, ...(semantic ? [profile.id] : [])));
+            }, conversational ? 'model_knowledge' : undefined, ...(semantic ? [profile.id] : []),
+            ...(captureGamingFailures ? [{ captureGamingFailures, isSafeText: admitted.isSafeText }] : [])));
           const settle = () => { executionSettled = true; releaseExecution(); };
           void execution.then(settle, settle); return execution;
         });
@@ -331,14 +347,29 @@ export function createValidationRuntimeApplication({ target, identity, gamingCas
       const profilePassed = semanticPass && verification.status === 'PASS';
       if ((paired || semantic) && !profilePassed) admitted.provider.close();
       if (observation) observation.stages.response = { status: 'passed', elapsedMs: Math.max(0, now() - constructionStarted) };
+      let failure;
+      if (captureGamingFailures && !profilePassed && !failed && !after.closed && !controller.signal.aborted
+        && delta.providerCalls === 3 && delta.generationCalls === 3 && delta.auditCalls === 0) {
+        try {
+          failure = captureGamingFailure(moduleResult, { entry: profile, observation, evidence, identity,
+            ledger: after, isSafeText: admitted.isSafeText });
+        } catch { /* A malformed diagnostic is withheld. Preserve the original rejection and usage. */ }
+      }
+      // A rejected profile needs only the bounded replay verdicts. Do not echo the unfiltered
+      // trace (including acquired text) alongside the separately screened private failure.
+      const trace = moduleResult.privateSemantic;
+      const privateSemantic = profilePassed ? trace : { checks: (trace?.checks ?? [])
+        .filter(item => [2, 3, 4].includes(item.check) && ['FAIL', 'BLOCKED'].includes(item.status))
+        .map(({ check, status }) => ({ check, status })) };
       const value = { identity, caseId: profile.id, evidence, observation, verification,
         profilePassed, providerDelta: delta,
         durableWrites: 0, playerPersistence: 0, productionChanged: false,
-        ...(semantic && moduleResult.privateSemantic ? { privateSemantic: moduleResult.privateSemantic } : {}),
+        ...(semantic && trace ? { privateSemantic } : {}), ...(failure ? { gamingFailure: failure } : {}),
         ...(profilePassed && moduleResult.privateAnswer
           ? { privateAnswer: moduleResult.privateAnswer } : {}) };
-      const serialized = JSON.stringify(value);
-      requireValidation(!serialized.includes(testToken) && (!apiKey || !serialized.includes(apiKey)), 'LIVE_VALIDATION_SECRET_IN_EVIDENCE');
+      const serialized = JSON.stringify(value).toLowerCase();
+      requireValidation(!serialized.includes(testToken.toLowerCase()) && (!apiKey || !serialized.includes(apiKey.toLowerCase())),
+        'LIVE_VALIDATION_SECRET_IN_EVIDENCE');
       return validationJson(response, value);
     } catch (error) {
       const code = /^[A-Z][A-Z0-9_]{0,100}$/u.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_REQUEST_FAILED';

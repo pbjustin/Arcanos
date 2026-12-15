@@ -40,7 +40,8 @@ import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from '.
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
-import { checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, gamingAnswerCoversRequest, gamingQuestionRequestsCitations, gamingUnquotedText } from './gamingAnswerIntegrity.js';
+import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
+  gamingQuestionRequestsCitations, gamingUnquotedText, type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
@@ -148,6 +149,8 @@ export interface GamingHybridDependencies {
   evaluateCandidates: typeof evaluateGamingHybridCandidates;
   ingest: typeof createApprovedGamingHybridIngestion;
   generate: typeof runGameplayPipeline;
+  /** In-process isolated validation only. This cannot approve or replace a rejected answer. */
+  onCoverageRejected?: (decisions: GamingAnswerRequirementDecision[]) => void;
   discover: typeof discoverGamingSources;
   now: () => number;
 }
@@ -958,8 +961,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
-      if (!finalCoverage || !gamingAnswerCoversRequest(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article))
+      const decisions = finalCoverage && assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article);
+      if (!decisions || decisions.some(row => !row.accepted)) {
+        if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
+      }
       if (gamingHybridCitationTargets(response).some(url => !usable.sources.some(source => source.url === url))
         || generated.data.sources.some(source => !usable.sources.some(selectedSource => source.url === selectedSource.url
         && (source.sourceId === undefined || source.sourceId === selectedSource.sourceId))))

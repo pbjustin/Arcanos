@@ -4,7 +4,7 @@ import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnsw
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
-  gamingCompletionActions, gamingAnswerIncludesCompletion, gamingObjectiveRowProcedure,
+  gamingCompletionActions, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -420,9 +420,20 @@ export function gamingRequirementPassages(input: GamingRetrievalPolicyInput, kno
   });
 }
 
-export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
+export interface GamingAnswerRequirementDecision {
+  requirement: string;
+  evidenceIds: string[];
+  accepted: boolean;
+  reason: 'COVERED' | 'DISCLAIMER' | 'UNSUPPORTED_PATCH' | 'NO_SUPPORT' | 'CITATION_MISMATCH'
+    | 'OBJECTIVE_MISMATCH' | 'ACTION_MISMATCH' | 'MISSING_RESTRICTION' | 'RESTRICTION_MISMATCH'
+    | 'UNSUPPORTED_CLAIM' | 'UNSUPPORTED_LOCATION' | 'MISSING_CLAIM';
+}
+
+/** The serving gate and private checkpoint replays use the same comparison.
+ * Evidence IDs refer to selected support, never to model-supplied identifiers. */
+export function assessGamingAnswerCoverage(answer: string, input: GamingRetrievalPolicyInput,
   knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
-  index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
+  index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): GamingAnswerRequirementDecision[] {
   const requirements = buildGamingRequestRequirements(input).filter(item => item.completionTitle
     || item.relation && !['materials', 'acquisition'].includes(item.relation));
   if (!requirements.length && /^where (?:is|are) [^,;?!.\n]{1,120}\??$/iu.test(input.prompt.trim())
@@ -430,44 +441,102 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
     requirements.push({ requirement: coverage.requirementSupport[0].requirement,
       relation: 'location', terms: buildGamingClaimCoverageTerms(input) });
   }
-  if (!requirements.length) return true;
-  const rows = citedStatements(answer, knowledge);
-  if (rows.some(({ prose }) => /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose))) return false;
+  if (!requirements.length) return [];
+  const objectives = requirements.flatMap(item => item.completionTitle ? [item.completionTitle] : []);
+  // Preserve only an exact requested title in an ownership frame. Never turn
+  // a quoted command into an instruction or erase a competing heading.
+  const attributed = objectives.length ? answer.replace(
+    /^([ \t]*(?:#{1,6} )?(?:(?:for|in|during|to (?:complete|finish|beat|clear|end)) )?)["“]([^"”\r\n]{1,120})["”](?=[,:]|[ \t]*$)/gimu,
+    (_, prefix: string, title: string) => prefix + (objectives.find(value => value.toLowerCase() === title.toLowerCase()) ?? '#:')) : answer;
+  const rows = citedStatements(attributed, knowledge);
+  const disclaimer = rows.some(({ prose }) => /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose));
   const topics = requirements.filter(item => item.relation === 'patch');
-  if (topics.length && !supportedPatchAnswer(rows, topics, input, knowledge, coverage, index, article, 'answer')) return false;
-  for (const requirement of requirements) {
-    if (requirement.relation === 'patch') continue;
+  const patchCovered = !topics.length || supportedPatchAnswer(rows, topics, input, knowledge, coverage, index, article, 'answer');
+  const gamePrefix = input.game && new RegExp('^in (?:the game )?' + gamingRegistryLiteralPattern(input.game) + ',\\s+', 'iu');
+  return requirements.map(requirement => {
+    const evidenceIds = coverage.requirementSupport.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
+    const decision = (reason: GamingAnswerRequirementDecision['reason']) =>
+      ({ requirement: requirement.requirement, evidenceIds: [...evidenceIds], accepted: reason === 'COVERED', reason });
+    if (disclaimer) return decision('DISCLAIMER');
+    if (requirement.relation === 'patch') return decision(patchCovered ? 'COVERED' : 'UNSUPPORTED_PATCH');
     const passages = gamingRequirementPassages(input, knowledge, coverage, requirement);
+    if (!passages.length) return decision('NO_SUPPORT');
     if (requirement.completionTitle) {
       const title = requirement.completionTitle;
-      const commands = passages.map(passage => ({ url: passage.publicUrl, text: passage.text,
-        actions: passage.procedure ? [passage.procedure.command] : gamingCompletionActions(passage.text, title, passage.unitId ? passage.text
-          : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text) }));
-      // One cited passage must support the action and any preceding
-      // restriction. A second objective needs its own attribution.
-      const requireOwner = requirements.filter(item => item.completionTitle).length > 1;
-      if (!commands.some(command => gamingAnswerIncludesCompletion(
-        rows.map(row => ({ prose: row.prose, cited: row.cited.has(command.url) })),
-        command.actions, title, command.text, requireOwner))) return false;
-      continue;
+      // An independently requested effect is checked against its own
+      // citations below. Unrelated steps still belong to this procedure.
+      const procedure = rows.map(row => {
+        const prose = gamePrefix ? row.prose.replace(gamePrefix, '') : row.prose;
+        const separate = requirements.some(other => other.relation && other.relation !== 'patch'
+          && gamingMechanicClaims(prose, other, true).length > 0);
+        return { ...row, prose: separate ? '' : prose };
+      });
+      let reason: GamingAnswerRequirementDecision['reason'] = 'NO_SUPPORT';
+      for (const passage of passages) {
+        const actions = passage.procedure ? [passage.procedure.command] : gamingCompletionActions(passage.text, title, passage.unitId
+          ? passage.text : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text);
+        if (!actions.length) continue;
+        if (!procedure.some(row => row.prose && row.cited.has(passage.publicUrl))) {
+          if (reason === 'NO_SUPPORT') reason = 'CITATION_MISMATCH';
+          continue;
+        }
+        reason = gamingCompletionAnswerDecision(procedure.map(row => ({ prose: row.prose, cited: !!row.prose && row.cited.has(passage.publicUrl) })),
+          actions, title, passage.text, objectives.length > 1);
+        if (reason === 'COVERED') break;
+      }
+      return decision(reason);
     }
-    const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement) }));
+    const mechanic = requirement.relation === 'function';
+    const effectKey = (claim: string) => mechanic ? claim.replace(/^act as:/u, 'serve as:') : claim;
+    const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement, mechanic).map(effectKey) }));
+    const subject = requirement.terms.map(gamingRegistryLiteralPattern).join("[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}");
+    const named = new RegExp('\\b' + subject + '\\b', 'iu');
+    const label = new RegExp('^(?:#{1,6} )?(?:the )?' + subject + '[:.]?$', 'iu');
+    const explanation = new RegExp('^(?:these|this|those) ' + subject + ' ', 'iu');
     let covered = false;
     for (const { prose: raw, cited } of rows) {
       const prose = /^in\s+/iu.test(raw) ? gamingAttributableClaimText(raw, input.game) || raw : raw;
-      const statement = covered ? prose.replace(/^(?:it|they|you can)\s+(?:also\s+)?/iu, requirement.terms.join(' ') + ' ') : prose;
-      const claims = gamingMechanicClaims(statement, requirement);
-      if (claims.some(claim => !supports.some(source => cited.has(source.url) && source.claims.includes(claim)))) return false;
-      if (requirement.relation === 'function' && !requirements.some(item => item.relation === 'location')) {
-        const location = { ...requirement, relation: 'location' as const };
-        if (gamingMechanicClaims(statement, location).some(place => !passages.some(passage =>
-          cited.has(passage.publicUrl) && gamingMechanicClaims(passage.text, location).includes(place)))) return false;
+      // Strip only the affirmative player frame. A denial following an
+      // affirmative assertion cannot disappear as an unrecognized predicate.
+      const framed = mechanic ? prose.replace(/^(?:you|players) can (?=use )/iu, '') : prose;
+      const name = requirement.terms.join(' ');
+      const statement: string = covered ? framed.replace(/^(?:it|they|you can)\s+(?:also\s+)?/iu, name + ' ')
+        .replace(/^use (?:them|it) to /iu, 'Use ' + name + ' to ') : framed;
+      const claims = gamingMechanicClaims(statement, requirement, mechanic).map(effectKey);
+      for (const claim of claims) {
+        const matching = supports.filter(source => source.claims.includes(claim));
+        if (!matching.length) return decision('UNSUPPORTED_CLAIM');
+        if (!matching.some(source => cited.has(source.url))) return decision('CITATION_MISMATCH');
       }
-      covered ||= claims.length > 0;
+      if (mechanic) {
+        const location = { ...requirement, relation: 'location' as const };
+        const places = gamingMechanicClaims(statement, location);
+        if (!requirements.some(item => item.relation === 'location') && places.some(place => !passages.some(passage =>
+          cited.has(passage.publicUrl) && gamingMechanicClaims(passage.text, location).includes(place)))) return decision('UNSUPPORTED_LOCATION');
+        // Check unparsed continuations, including denials, even after a
+        // supported claim. A negative condition can have exact source support.
+        if (!claims.length && !places.length && !label.test(statement) && (named.test(statement)
+          || covered && /\b(?:use (?:them|it)|they|it)\b/iu.test(prose))) {
+          // A demonstrative explanation can be outside the extracted action
+          // predicate. Require the complete sentence on the same selected
+          // record. It cannot establish a function or negate an earlier one.
+          const explained = covered && explanation.test(prose) && !/\b(?:not|never|cannot|no longer)\b|n['’]t\b/iu.test(prose)
+            && passages.some(passage => !passage.unitId && cited.has(passage.publicUrl) && knowledge.evidence?.some(chunk =>
+              chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId && chunk.revisionId === passage.revisionId
+              && chunk.text.split(/\n+|(?<=[.!?])\s+/u).includes(prose)));
+          if (!explained) return decision('UNSUPPORTED_CLAIM');
+        }
+      }
+      if (claims.length) covered = true;
     }
-    if (!covered) return false;
-  }
-  return true;
+    return decision(covered ? 'COVERED' : 'MISSING_CLAIM');
+  });
+}
+
+export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
+  knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
+  index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
+  return assessGamingAnswerCoverage(answer, input, knowledge, coverage, index, article).every(row => row.accepted);
 }
 
 /** Structural citation and applicability checks for the exact candidate. */

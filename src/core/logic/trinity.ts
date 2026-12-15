@@ -867,7 +867,7 @@ export async function runThroughBrain(
     throw new TrinityStructuredOutputError('invalid_contract');
   }
   const gamingPresentationSystemPrompt = gamingPresentationPolicy
-    ? buildGamingClearPresentationPolicy(Boolean(gamingPatchSelection)) : undefined;
+    ? buildGamingClearPresentationPolicy(Boolean(gamingPatchSelection), Boolean(gamingGuideIntakePolicy)) : undefined;
   const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
   const coreOriginalRequest = preserveOriginalRequestContext && !finalOutputContract ? prompt : undefined;
   const hasStatelessCoreContext = coreOriginalRequest !== undefined && options.disableMemoryAccess
@@ -2362,6 +2362,10 @@ export async function runThroughBrain(
       reviewGamingClaim
     );
     observeCoreFixtureStage?.('honesty-filtered', honestyFilteredFinal.text);
+    if (gamingPresentationPolicy && gamingGuideIntakePolicy && !gamingPatchSelection && !finalOutputContract
+      && options.disableMemoryAccess && options.disableOptionalSideEffects && options.redactAuditContent) {
+      options.observeGamingFixtureAnswer?.(finalOutput.output, honestyFilteredFinal.text);
+    }
     if (preserveOriginalRequestContext && honestyFilteredFinal.blocked && honestyFilteredFinal.fallbackOnly) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }

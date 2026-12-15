@@ -649,8 +649,8 @@ bootstrap command and any follow-up cleanup command. Run the offline preflight
 with this flag before any separately authorized execution. The CLI and the
 authenticated run admission must both agree with the deployed target. The
 fixture order, provider calls, budgets and normal acceptance verdicts stay the
-same. The capture option is unavailable for Gaming, the paired diagnostic, and
-public MCP.
+same. This Core flag is unavailable for Gaming, the paired diagnostic and
+public MCP. Gaming has a separate [isolated coverage diagnostic](#private-gaming-coverage-diagnostic).
 
 An opted-in semantic rejection writes `<case-id>.failure.private.json` under
 the operator's protected evidence directory. The artifact binds the exact PR
@@ -1396,6 +1396,54 @@ and remove them by the recorded 24-hour deadline. Public receipts expose
 only projected evidence, counts, digests and verdicts. A successful local
 result still leaves check 8 blocked. A local-only run consumes its
 one-shot claim and never creates a hosted reconciliation marker.
+
+#### Private Gaming coverage diagnostic
+
+Start with the provider-free replay in
+`tests/gaming-post-generation-coverage.test.ts`, the adapter checks in
+`tests/live-validation-gaming-adapter.test.ts` and the synthetic local
+controller in `scripts/live-validation-gaming-semantic.test.mjs`. A previous
+receipt that omitted rejected text cannot recover the original draft.
+
+Capture defaults to off. A live diagnostic needs separate approval for the
+exact reviewed head, plan digest, case and spend within the cumulative
+ceiling. The original exclusive PR case claim applies. A consumed case stays
+closed even if the observed cost was below its reservation. Do not use a
+different controller, directory, PR number or target to replay a claim.
+
+Only a single grounded `--gaming-case` on the local `gaming-semantic-v2`
+profile is eligible. Set `"captureGamingFailures": true` in its protected
+target. Use both `--capture-gaming-failures` and
+`--confirm-encrypted-24h-cleanup` for planning, rehearsal and any approved
+execution. Supply an explicit `--evidence-dir` outside the checkout on
+approved encrypted temporary storage. Verify expiry and cleanup before
+attesting. The writer verifies owner-only access and readback and records
+a 24-hour deadline. The storage environment must provide encryption and
+cleanup. Leave capture off if either cannot be verified.
+
+After completed generation, an actual coverage rejection can write
+`private-<caseId>/semantic-evidence.json` under the job directory. The local
+receipt records `failureCapture` status and the digest on retention. The
+original failure, stop and usage accounting remain in force. No replay
+can grant acceptance. Conversation, public MCP, incomplete or fallback
+generation and failures before the delivery comparison are ineligible.
+
+Compare the selected record IDs, source hashes, citation numbers and screened
+passages with `failureEvidence.stages.generated`, `honestyFiltered` and
+`evaluated`. Each checkpoint has a SHA-256 digest and character count.
+If any answer fails privacy screening, all three omit wording. Each passage
+is screened independently. Visible text is limited to 4,096 characters per
+checkpoint or passage. Never publish the artifact. It excludes intake,
+reasoning, original prompts, provider bodies and credentials.
+
+Read `generatedRequirements`, `honestyFilteredRequirements` and
+`requirements` in order. The first two replay the same coverage test
+against the selection in memory. The last contains the delivery decision
+itself. A change from `COVERED` to `MISSING_RESTRICTION`, for example,
+locates the loss of a required condition. A changed text hash alone cannot
+identify the cause. Review only the comparison needed and remove the
+diagnostic as soon as documented, within 24 hours. Keep the original
+claims and receipts.
 
 #### Reconcile hosted delivery without new inference
 

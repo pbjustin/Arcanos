@@ -57,6 +57,7 @@ let sourceHtml = guideHtml;
 let sourceContentType = 'text/html';
 let sourceTextLimit: number | undefined;
 let generatedAnswer = groundedAnswer;
+let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
 let emitProviderStages = true;
 
@@ -150,6 +151,7 @@ beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); sourceHtml = guideHtml; sourceContentType = 'text/html';
   sourceTextLimit = undefined;
   generatedAnswer = groundedAnswer; emitProviderStages = true;
+  diagnosticDraft = undefined;
   queryHandoffs.length = 0; candidateHandoffs.length = 0;
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env); clock = Date.parse('2026-10-05T12:00:00Z');
@@ -181,6 +183,7 @@ beforeEach(() => {
     }
     const result = request.context.runOptions?.directAnswerSystemPolicyPrompt
       ? generatedAnswer : `${generatedAnswer} [Source 1]`;
+    if (diagnosticDraft) request.context.runOptions?.observeGamingFixtureAnswer?.(...diagnosticDraft);
     return { result, gamingPresentationPolicy: request.context.runOptions?.gamingPresentationPolicy, fallbackFlag: false, dryRun: false,
       meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } };
   });
@@ -241,7 +244,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(mockTrinity).not.toHaveBeenCalled();
   });
 
-  async function run(index: number, article: string, answer: string) {
+  async function run(index: number, article: string, answer: string, isSafeText?: (text: string) => boolean) {
     const profile = profiles[index];
     const { game } = profile.input.query;
     sourceHtml = '<html><title>' + game + ' walkthrough</title><body><article><h1>' + game + ' walkthrough</h1>'
@@ -251,13 +254,34 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     const { adapter, observer } = harness();
     const validated = adapter.validateInput(profile.input);
     if (!validated.ok) throw new Error('Invalid semantic fixture.');
-    const result = await adapter.execute(validated.input, observer, index === 3 ? 'model_knowledge' : undefined, profile.id);
+    const result = await adapter.execute(validated.input, observer, index === 3 ? 'model_knowledge' : undefined, profile.id,
+      isSafeText ? { captureGamingFailures: true, isSafeText } : undefined);
     expect(mockHttp).toHaveBeenCalledTimes(profile.input.candidateUrls.length);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
     expect(result.privateSemantic).toMatchObject({ caseId: profile.id, game, question: profile.input.query.question,
       semanticAssistance: queryHandoffs[0].payload.semanticAssistance });
     const observed = adapter.getLastObservation();
     const trace = result.privateSemantic!;
+    if (result.failureEvidence && isSafeText) {
+      // Feed the adapter's actual record IDs, citations and withheld outcome to
+      // the runtime projector. Only the provider ledger is synthetic here.
+      const { captureGamingFailure } = await import('../scripts/live-validation-gaming-failure.mjs');
+      const identity = { sourceCommit: 'a'.repeat(40), approvedSourceCommit: 'a'.repeat(40),
+        deploymentId: 'offline-coverage-fixture', moduleId: 'gaming', mode: LIVE_PREVIEW_MODE };
+      const evidence = createLivePreviewEvidence(identity, { caseId: 'useful_grounded_guide', result: result.result,
+        acceptanceProfile: LIVE_PREVIEW_PRESENTATION_PROFILE, stages: { source_acquisition: 'passed', source_validation: 'passed',
+          generation: 'passed', delivery: 'rejected' }, usage: { requests: 4, providerCalls: 3, generationCalls: 3, auditCalls: 0,
+          reservedInputTokens: 3000, reservedOutputTokens: 600, reservedTotalTokens: 3600, reservedSpendMicroUsd: 4500,
+          observedInputTokens: 1500, observedOutputTokens: 240, observedSpendMicroUsd: 1800, elapsedMs: 100,
+          limits: { maxRequests: 4, maxInputTokensPerRequest: 128000, maxOutputTokensPerRequest: 4096, maxTotalTokens: 400000,
+            durationMs: 180000, maxSpendMicroUsd: 600000, maxConcurrency: 1, maxRetries: 0 } } });
+      const ledger = { counts: { pendingRequests: 0 }, stages: Array.from({ length: 3 },
+        () => ({ caseId: profile.id, stage: 'generation', outcome: 'completed' })) };
+      const projected = captureGamingFailure(result, { entry: { ...profile, caseId: 'useful_grounded_guide' },
+        observation: observed, evidence, ledger, identity, isSafeText });
+      expect(projected).toMatchObject({ failureEvidence: result.failureEvidence,
+        selected: trace.records.map(row => ({ recordId: row.recordId, citation: row.citation, passage: { sha256: row.textHash } })) });
+    }
     if (trace.accepted) {
       expect(observed).toMatchObject({ outcome: 'accepted', semanticGap: 'NONE', selectedEvidenceCount: trace.records.length });
       expect(trace.outcome).toMatchObject({ accepted: true, status: 200, state: 'answer_ready', nextAction: 'answer' });
@@ -365,7 +389,45 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: false },
       checks: [{ check: 4, status: 'FAIL', replays: { original: false, control: true } }] });
     expect(result.privateAnswer).toBeUndefined();
+    expect(result.failureEvidence).toBeUndefined();
     expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('compares rejected checkpoints without changing delivery or leaking text, safe=%s', async safe => {
+    const final = 'Return the ledger to the keeper.';
+    diagnosticDraft = [restriction + ' [1]', 'For Lost Parcel, return the ledger to the keeper. [1]'];
+    const result = await run(1, quest + restriction, final, text => safe || text !== diagnosticDraft![0]);
+    const recordId = result.privateSemantic!.records[0].recordId;
+    const failure = result.failureEvidence!;
+    expect(failure).toMatchObject({
+      version: 'gaming-coverage-failure/v1',
+      generatedRequirements: [{ requirement: 'mission or quest completion', accepted: true, reason: 'COVERED', evidenceIds: [recordId] }],
+      honestyFilteredRequirements: [{ accepted: false, reason: 'OBJECTIVE_MISMATCH', evidenceIds: [recordId] }],
+      requirements: [{ accepted: false, reason: 'MISSING_RESTRICTION', evidenceIds: [recordId] }]
+    });
+    const point = (text: string) => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length,
+      ...(safe && { visibleText: text }) });
+    expect(failure.stages).toEqual({ generated: point(diagnosticDraft[0]), honestyFiltered: point(diagnosticDraft[1]),
+      evaluated: point(final + ' [Source 1]') });
+    expect(result.accepted).toBe(false);
+    expect(result.privateAnswer).toBeUndefined();
+    expect(result.privateSemantic!.outcome).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false, status: 503 });
+    expect(JSON.stringify(candidateHandoffs.at(-1)!.result)).not.toMatch(/visibleText|failureEvidence|ledger|Lost Parcel/u);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a positive paraphrase out of rejected captures and replays the original restriction controls', async () => {
+    const answer = 'Return the ledger to the keeper. Do not break the seal.';
+    diagnosticDraft = [answer, answer];
+    const result = await run(1, quest + restriction, answer, () => true);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, checks: [{ check: 4, status: 'PASS' }] });
+    expect(result.failureEvidence).toBeUndefined();
+  });
+
+  it('withholds diagnostics when an earlier stage is missing', async () => {
+    const result = await run(1, quest + restriction, 'Return the ledger to the keeper.', () => true);
+    expect(result.accepted).toBe(false);
+    expect(result.failureEvidence).toBeUndefined();
   });
 
   it('requires the acquired mechanic and rejects location-only evidence before generation', async () => {
@@ -389,6 +451,9 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   it('does not allow input fields or a legacy case to enable private observation', async () => {
     const { adapter, observer } = harness();
     const { input, id } = profiles[3];
+    expect(adapter.validateInput({ ...input, captureGamingFailures: true })).toEqual({ ok: false });
+    expect(await adapter.execute(input, observer, 'model_knowledge', id, { captureGamingFailures: true,
+      isSafeText: () => true })).toEqual({ accepted: false });
     expect(adapter.validateInput({ ...input, semanticCaseId: id })).toEqual({ ok: false });
     expect(await adapter.execute(input, observer, 'model_knowledge')).toEqual({ accepted: false });
     expect(await adapter.execute(gtaConversationalInput, observer, 'model_knowledge', id)).toEqual({ accepted: false });

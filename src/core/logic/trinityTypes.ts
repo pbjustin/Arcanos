@@ -283,6 +283,8 @@ export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' 
 export interface TrinityRunOptions {
   /** In-process only. The isolated fixture adapter reduces these values before any evidence leaves runtime. */
   observeCoreFixtureStage?: (stage: TrinityCoreFixtureStage, text: string) => void;
+  /** Isolated Gaming diagnostic. Only final answer prose, never intake or reasoning. */
+  observeGamingFixtureAnswer?: (generated: string, honestyFiltered: string) => void;
   /** In-process first-pass review for isolated explained Core fixtures. */
   observeCoreFixtureHonesty?: (unit: TrinityCoreFixtureHonestyUnit) => void;
   /** Require validated provider CLEAR scores for isolated Core replacement fixtures. */

@@ -108,7 +108,8 @@ export function validateLiveValidationTarget(input, { local = false } = {}) {
   const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
   const requiredLimits = semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS : liveValidationRequiredCoreLimits(target?.profile);
   const failureCapture = core && target.profile === LIVE_VALIDATION_CORE_PROFILE && target.captureCoreFailures === true;
-  const targetKeys = core || semantic ? [...keys, 'profile', ...(failureCapture ? ['captureCoreFailures'] : [])] : keys;
+  const targetKeys = core || semantic ? [...keys, 'profile', ...(failureCapture ? ['captureCoreFailures'] : []),
+    ...(semantic && target.captureGamingFailures === true ? ['captureGamingFailures'] : [])] : keys;
   requireTarget(exactKeys(target, targetKeys) && target.version === LIVE_VALIDATION_TARGET_VERSION
     && target.repository === LIVE_VALIDATION_REPOSITORY && target.projectId === LIVE_VALIDATION_PROJECT_ID
     && target.environmentName === 'live-validation' && target.writes === false, 'LIVE_VALIDATION_TARGET_INVALID');

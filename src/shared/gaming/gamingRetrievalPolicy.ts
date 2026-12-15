@@ -1042,7 +1042,7 @@ function mechanicAction(text: string, framed: boolean): RegExpExecArray | null {
 
 /** One independently comparable assertion per effect. Only a consecutive
  * predicate or a coordinated object can inherit the named subject. */
-export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement): string[] {
+export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement, delivery = false): string[] {
   if (!requirement.terms.length) return [];
   const subject = requirement.terms.map(gamingRegistryLiteralPattern).join("[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}");
   const entity = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])(?:' + subject + ')(?![\\p{L}\\p{M}\\p{N}_])', 'iu');
@@ -1086,8 +1086,10 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       }
       continue;
     }
-    if (/^(?:choose|select|use)(?: the| an?)?$/iu.test(before)) {
-      const action = /^(?:and (?:choose|confirm|select) ([^.!?;]{1,80}?) )?(?:to |you want to )(.+)/iu.exec(after);
+    const passive = delivery && !before && /^can be used to /iu.test(after);
+    if (passive || /^(?:choose|select|use)(?: the| an?)?$/iu.test(before)) {
+      const action = /^(?:and (?:choose|confirm|select) ([^.!?;]{1,80}?) )?(?:to |you want to )(.+)/iu
+        .exec(passive ? after.slice('can be used '.length) : after);
       if (!action) continue;
       // In "choose <object> to <verb>", the object precedes the action.
       const effect = mechanicAction(action[2].replace(/[.!]$/u, '') + (action[1] ? ' ' + action[1] : ''), true);
@@ -1102,11 +1104,19 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
     const suffix = /\s+(?:only\s+(?:at|in|on|with|for|by|from)|(?:only\s+)?(?:when|while|if|unless|after|before|during|until))\s+.+$/iu.exec(predicate);
     const shared = suffix && separator.test(predicate.slice(0, suffix.index)) ? suffix[0] : '';
     let previous = '';
-    for (const part of predicate.slice(0, predicate.length - shared.length).split(separator)) {
+    const parts = predicate.slice(0, predicate.length - shared.length).split(separator);
+    for (const [i, part] of parts.entries()) {
       const action = part.replace(/^(?:also|then)\s+/iu, '');
-      const effect = mechanicAction(action, predicate !== after && !after.startsWith(':'));
+      const effect = mechanicAction(action, (!delivery || !previous) && predicate !== after && !after.startsWith(':'));
       if (!effect) {
-        if (previous && claimDetail(part)) claims.push(previous + ':' + claimDetail(part + shared + ' ' + condition));
+        if (previous && claimDetail(part)) {
+          // At delivery compare the full tail. Only a simple coordinated
+          // object can safely carry this subject through to another effect.
+          const simple = /^[\p{L}\p{N}’-]+[.!]?$/u.test(part);
+          const object = delivery && !simple ? parts.slice(i).join(' and ') : part;
+          claims.push(previous + ':' + claimDetail(object + shared + ' ' + condition));
+          if (delivery && simple) continue;
+        }
         break;
       }
       const object = claimDetail(effect[2]);
@@ -1531,15 +1541,18 @@ type CompletionProse = string | readonly { prose: string; cited: boolean }[];
 /** Only a named objective or its immediate reference can own an instruction.
  * A new heading closes the previous scope even when both share a command. */
 function completionLines(prose: CompletionProse, title: string, requireOwner: boolean, source: boolean,
-  explanations: Set<string>): string[] {
+  explanations: Set<string>, passage = ''): string[] | undefined {
   const objective = completionTarget(title);
   const prefix = '^(?:' + COMPLETION_GOAL + '|(?:for|in|during) )?';
   const owner = new RegExp(prefix + objective + '[,:] *', 'iu');
+  const label = new RegExp('^(?:#{1,6} )?' + objective + '[:.]?$', 'iu');
   const reference = new RegExp(prefix + COMPLETION_REFERENCE + '[,:] *', 'iu');
   const genericSuffix = new RegExp(' ' + COMPLETION_GOAL + COMPLETION_REFERENCE + '[.!]?$', 'iu');
   const heading = source ? new RegExp('^' + completionTarget(title) + ' +', 'iu') : undefined;
   const suffix = new RegExp(' ' + COMPLETION_GOAL + objective + '[.!]?$', 'iu');
   let active = !requireOwner;
+  let owned = false;
+  let previousAction = false;
   let scopedLength = 0;
   let totalLength = 0;
   const commands: string[] = [];
@@ -1549,15 +1562,28 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
     totalLength += line.length;
     if (totalLength > 12_000) return [];
     let statement = line.trim().replace(/\s+/gu, ' ');
+    if (!source && label.test(statement)) {
+      active = true;
+      previousAction = false;
+      continue;
+    }
     if (owner.test(statement) || suffix.test(statement)) active = true;
     else if (reference.test(statement) || genericSuffix.test(statement)) {
       // An anaphoric reference can keep the current scope but cannot reset it.
       statement = statement.replace(reference, '').replace(genericSuffix, '');
     } else if (/^(?:(?:for|in|during) [^,:]+,|[^:]{1,150}:)/iu.test(statement)
-      || OTHER_COMPLETION.test(statement)) active = false;
+      || OTHER_COMPLETION.test(statement) || !source && /^#{1,6} /u.test(statement)) {
+      if (!source && !requireOwner) return;
+      active = false;
+    }
     // Preserve scope changes even on rows citing another source. Only this
     // objective's credited rows count against its procedure budget.
-    if (!active || !cited) continue;
+    if (!source && active && !cited && statement.replace(owner, '').trim()) return [];
+    if (!active || !cited) {
+      previousAction = false;
+      continue;
+    }
+    owned = true;
     scopedLength += line.length + (scopedLength ? 1 : 0);
     if (!source && scopedLength > 1_200) return [];
     statement = statement.replace(owner, '').replace(suffix, '');
@@ -1566,7 +1592,30 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
     // the docks, enter the car." Never strip an arbitrary answer preamble.
     const purpose = source && /^to ([^,]{1,100}), (.+)$/iu.exec(statement);
     if (purpose && completionCommands(purpose[1]).length) statement = purpose[2];
+    if (!source) {
+      // A prohibition can qualify only the immediately preceding instruction
+      // under this owner and citation. It can never supply an action itself.
+      const limit = previousAction && /^(?:do not|don['’]t|never) ([a-z]{2,24}) ([\p{L}\p{N} ’'-]{1,120})[.!]?$/iu.exec(statement);
+      if (limit) {
+        const verb = limit[1].toLowerCase();
+        const stem = /^(?:drop|hit|stop|run|swim|cut|get|let|put|set)$/u.test(verb) ? verb + verb.at(-1) : verb.replace(/([^e])e$/u, '$1');
+        const gerund = stem + 'ing';
+        commands[commands.length - 1] += ' without ' + gerund + ' ' + claimDetail(limit[2]);
+        previousAction = false;
+        continue;
+      }
+      statement = statement.replace(/^((?:drive|travel|walk|ride|head) to [^,]{1,120}), following /iu, '$1 by following ');
+      // Preserve each recipient and location in order. Only the exact
+      // parenthetical places on this row can also be expressed with "at".
+      if (/^(?:collect|gather|deliver|bring|retrieve)\b/iu.test(statement)) {
+        for (const [, place] of passage.matchAll(/\(([\p{L}\p{N} ’'-]{1,80})\)/gu)) {
+          const at = new RegExp(' at (?:the )?' + gamingRegistryLiteralPattern(place) + '(?=[,.!]| and | without |$)', 'giu');
+          statement = statement.replace(at, ' (' + place + ')');
+        }
+      }
+    }
     const steps = completionCommands(statement, source);
+    previousAction = steps.length > 0;
     if (steps.length) commands.push(...steps);
     else if (statement) {
       // Compare complete statements, including qualifiers. Explanations
@@ -1578,22 +1627,46 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
     }
     if (commands.length > COMPLETION_LIMIT) return [];
   }
-  return commands;
+  return owned ? commands : undefined;
+}
+
+/** Compare only whole, affirmative movement commands. The same means of
+ * travel may be phrased as a purpose or modifier instead of a second step. */
+function routeKey(command: string): string {
+  if (COMPLETION_RESTRICTION.test(command)) return command;
+  return command
+    .replace(/^follow ([\p{L}\p{N} ’'-]{1,80}) to ((?:drive|travel|walk|ride|head) to .+)$/u, '$2 and follow $1')
+    .replace(/^((?:drive|travel|walk|ride|head) to .+) along (.+)$/u, '$1 and follow $2');
 }
 
 /** Check the cited command and any additional steps against affirmative
  * instructions. A substring of a prohibition cannot support a command. */
+export function gamingCompletionAnswerDecision(prose: CompletionProse, actions: readonly string[], title: string,
+  passage = '', requireOwner = false) {
+  if (!actions.length || !title || title.length > 120 || prose.length > 12_000 || passage.length > 8_000) return 'NO_SUPPORT';
+  const explanations = new Set<string>();
+  const support = completionLines(passage, title, false, true, explanations) ?? [];
+  const commands = completionLines(prose, title, requireOwner, false, explanations, passage);
+  if (!commands) return 'OBJECTIVE_MISMATCH';
+  if (!commands.length) return 'ACTION_MISMATCH';
+  // A repeated place name in the destination can be omitted, never added.
+  const expected = actions.map(routeKey).flatMap(action => [action,
+    action.replace(/^((?:drive|travel|walk|ride|head) to ([\p{L} ’'-]{3,60}) (?:safehouse|station|harbor|port|tower|gate|inn)) in \2(?= and follow |$)/u, '$1')]);
+  const actual = routeKey(completionCommand(commands));
+  if (!expected.includes(actual)) {
+    if (expected.every(value => COMPLETION_RESTRICTION.test(value)) && !COMPLETION_RESTRICTION.test(actual)) return 'MISSING_RESTRICTION';
+    const action = actual.split(COMPLETION_RESTRICTION, 1)[0];
+    return expected.some(value => value.split(COMPLETION_RESTRICTION, 1)[0] === action) ? 'RESTRICTION_MISMATCH' : 'ACTION_MISMATCH';
+  }
+  const supported = commands.slice(0, -1).every(command => support.some(step => step === command
+    || step.startsWith(command + ' ') && !COMPLETION_RESTRICTION.test(step.slice(command.length)))
+    || expected.some(action => action.startsWith(routeKey(command) + ' and ')));
+  return supported ? 'COVERED' : 'UNSUPPORTED_CLAIM';
+}
+
 export function gamingAnswerIncludesCompletion(prose: CompletionProse, actions: readonly string[], title: string,
   passage = '', requireOwner = false): boolean {
-  if (!actions.length || !title || title.length > 120 || prose.length > 12_000 || passage.length > 8_000) return false;
-  const explanations = new Set<string>();
-  const support = completionLines(passage, title, false, true, explanations);
-  const commands = completionLines(prose, title, requireOwner, false, explanations);
-  if (!commands.length || !actions.includes(completionCommand(commands))) return false;
-  if (commands.length === 1) return true;
-  return commands.slice(0, -1).every(command => support.some(step => step === command
-    || step.startsWith(command + ' ') && !COMPLETION_RESTRICTION.test(step.slice(command.length)))
-    || actions.some(action => action.startsWith(command + ' and ')));
+  return gamingCompletionAnswerDecision(prose, actions, title, passage, requireOwner) === 'COVERED';
 }
 
 export function gamingRequirementSupported(text: string, requirement: GamingRequestRequirement, intactText = text): boolean {

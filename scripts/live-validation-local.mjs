@@ -24,6 +24,7 @@ import {
   resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
 import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_CASES, semanticGamingCaseLimits } from './live-validation-budget.mjs';
+import { gamingFailureTextFilter, isGamingFailureCase, projectGamingFailure } from './live-validation-gaming-failure.mjs';
 import { isSemanticLiveValidationSuite, readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
@@ -277,6 +278,8 @@ function readReady(value, config) {
     && readiness?.providerCallsEnabled === false && readiness.durableWritesEnabled === false
     && readiness.modelCredentialBound === Boolean(config.credential)
     && readiness.gamingCase === config.gamingCase
+    && readiness.captureGamingFailures === config.target.captureGamingFailures
+    && (!config.target.captureGamingFailures || readiness.targetHash === validationHash(config.target))
     && (!config.gamingCase || validationHash(readiness.caseLimits ?? null) === validationHash(semanticGamingCaseLimits(config.gamingCase)))
     && Number.isSafeInteger(readiness.runtimeTimeMs)
     && (!core || readiness.targetHash === validationHash(config.target)
@@ -365,6 +368,7 @@ function validateSemanticEvidence(trace, entry, observed, answer, secrets) {
 /** One local owned process per selected profile. Authorization is verified by the universal controller. */
 export async function runLocalLiveValidation({
   repositoryRoot, controllerRoot = ROOT, commitSha, prNumber, target, profile, gamingCase, artifact, profileHash, windowsPython,
+  captureGamingFailures, confirmEncryptedCleanup,
   evidenceDirectory, paidAuthorized = false, rehearse = false, readCredential, signal, assertCurrentHead
 }, dependencies = {}) {
   const started = performance.now();
@@ -399,6 +403,10 @@ export async function runLocalLiveValidation({
       && (!target.profile || target.profile === profile), 'LIVE_VALIDATION_LOCAL_ARGUMENTS_INVALID');
     requireValidation(!paidAuthorized || typeof assertCurrentHead === 'function' && typeof readCredential === 'function',
       'LIVE_VALIDATION_LOCAL_AUTHORIZATION_REQUIRED');
+    requireValidation(captureGamingFailures === target.captureGamingFailures && confirmEncryptedCleanup === captureGamingFailures
+      && (captureGamingFailures === undefined || captureGamingFailures === true && semantic && isGamingFailureCase(gamingCase)
+        && typeof evidenceDirectory === 'string' && path.isAbsolute(evidenceDirectory)),
+    'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
     requireValidation(!native || (dependencies.platform ?? process.platform) === 'win32', 'LIVE_VALIDATION_DAEMON_WINDOWS_REQUIRED');
     signal?.throwIfAborted();
     const root = realpathSync(repositoryRoot);
@@ -482,7 +490,8 @@ export async function runLocalLiveValidation({
       request = localRequest(origin, config, signal, dependencies.fetchImplementation ?? globalThis.fetch);
       const readyMs = readReady(await request('/ready'), config);
       plan = { runId: randomUUID(), prNumber, commitSha, runtimeDeploymentId: identity.deploymentId,
-        profileHash: reviewedHash, expiresAtMs: readyMs + runLimits.durationMs, paidAuthorized: true };
+        profileHash: reviewedHash, expiresAtMs: readyMs + runLimits.durationMs, paidAuthorized: true,
+        ...(captureGamingFailures ? { captureGamingFailures } : {}) };
       if (!paidAuthorized) {
         const denied = await request('/runs', { method: 'POST', body: plan, allowFailure: true, authenticated: false });
         requireValidation(denied.status === 401, 'LIVE_VALIDATION_LOCAL_REHEARSAL_AUTH_FAILED');
@@ -526,6 +535,9 @@ export async function runLocalLiveValidation({
           requireValidation(response.caseId === entry.id && response.productionChanged === false && response.durableWrites === 0
             && response.playerPersistence === 0 && validationHash(response.identity) === validationHash(identity)
             && usage.workflows === previous.workflows + 1, 'LIVE_VALIDATION_PROFILE_FAILED');
+          const secrets = [credential, token];
+          requireValidation(response.gamingFailure === undefined || captureGamingFailures && response.profilePassed === false,
+            'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
           if (core) {
             observed.observation = projectLiveValidationCoreObservation(response.observation, entry, target);
             observed.runtimeClaimedPass = response.profilePassed === true;
@@ -546,9 +558,28 @@ export async function runLocalLiveValidation({
                 result.checks[item.check - 1].status = item.status;
               }
             }
+            // A failed case stops the provider before this read. Retain the screened
+            // comparison only after checking its independent ledger and closed observation.
+            if (captureGamingFailures && response.profilePassed === false) {
+              observed.failureCapture = { status: 'WITHHELD' };
+              if (!requestSignal?.aborted && usage.status === 'stopped' && response.privateAnswer === undefined
+                && response.gamingFailure && validationHash(rawUsage.identity ?? null) === validationHash(identity)) {
+                try {
+                  observed.actualUsage = projectLiveValidationGamingUsage(usage, previous, entry, suite);
+                  const failure = projectGamingFailure(response.gamingFailure, { entry, identity, observation: observed.observation,
+                    evidence: observed.evidence, ledger: rawUsage, isSafeText: gamingFailureTextFilter(entry, secrets) });
+                  const serialized = failure && JSON.stringify(failure).toLowerCase();
+                  if (serialized && !secrets.some(secret => serialized.includes(secret.toLowerCase()))) {
+                    observed.failureCapture = retainPrivateEvidence(scratchRoot, {
+                      commitSha, prNumber, profileHash: reviewedHash, caseId: entry.id, runId: plan.runId,
+                      deploymentId: identity.deploymentId, reason: observed.observation.reason, ...failure
+                    }, true);
+                  }
+                } catch { /* A diagnostic never changes the verdict. */ }
+              }
+            }
           }
           requireValidation(usage.status === 'active' && rawUsage.counts.pendingRequests === 0, 'LIVE_VALIDATION_PROFILE_FAILED');
-          const secrets = [credential, token];
           let answer;
           if (core) {
             const { privateAnswer, diagnosticEvidence, failureEvidence, ...projected } = projectLiveValidationCoreCase(response,

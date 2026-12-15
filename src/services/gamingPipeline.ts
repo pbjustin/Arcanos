@@ -667,6 +667,7 @@ export interface GamingPipelineRuntime {
   skipStoredRetrieval: true;
   onRetrieval?: (result: GamingRagContext) => void;
   onEvidenceAssessment?: (assessment: GamingClearAssessment) => void;
+  observeGamingFixtureAnswer?: import('@core/logic/trinityTypes.js').TrinityRunOptions['observeGamingFixtureAnswer'];
   onStage?: (event: Readonly<GamingPipelineStageObservation>) => void;
 }
 
@@ -1364,6 +1365,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
                 }
               } } : {}),
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
+              ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer
+                ? { observeGamingFixtureAnswer: runtime.observeGamingFixtureAnswer } : {}),
               ...(prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
                 && evidenceAssessment?.decision === 'accept' ? {
                   reviewGamingClaim: prepared.reviewGamingClaim,

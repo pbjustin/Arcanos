@@ -250,6 +250,7 @@ describe('Gaming compact Trinity intake through the real Responses adapter', () 
     expect(result.result).toBe(candidate + "\n\nI can't verify current external state here without live access.");
     expect(result.gamingPresentationPolicy).toBe(GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
     expect(responsesCreate).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(responsesCreate.mock.calls[0]?.[0])).not.toContain('one supporting passage or table row');
     expect(runStructuredReasoning).not.toHaveBeenCalled();
     expect(createGPT5Reasoning).not.toHaveBeenCalled();
   });
@@ -466,6 +467,9 @@ describe('Gaming compact Trinity intake through the real Responses adapter', () 
       .flatMap(message => message.content.map(part => part.text)).join(' ');
     expect(instructions).toContain(GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
     expect(instructions).toContain('Within this generation attempt');
+    expect(instructions).toContain('one supporting passage or table row');
+    expect(instructions).toContain('same sentence or list item');
+    expect(JSON.stringify(intake)).not.toContain('one supporting passage or table row');
     for (const dimension of ['Clarity', 'Leverage', 'Efficiency', 'Alignment', 'Resilience']) {
       expect(instructions).toContain(dimension);
     }
@@ -681,6 +685,26 @@ describe('Gaming compact Trinity intake through the real Responses adapter', () 
     expect(intake).toMatchObject({ max_output_tokens: 500 });
     expect(intake).toMatchObject({ reasoning: { effort: 'none' } });
     expect(JSON.stringify(intake)).not.toContain('compact-v1');
+  });
+
+  it.each([false, true])('limits answer-only checkpoints to isolated guide execution (isolated=%s)', async isolated => {
+    const observer = jest.fn();
+    const params = request();
+    const options = params.context.runOptions as TrinityRunOptions;
+    options.observeGamingFixtureAnswer = observer;
+    options.disableMemoryAccess = isolated;
+    const generated = 'Turn the west valve. [1]\n\nI checked the live servers and verified this just now.';
+    responsesCreate.mockResolvedValueOnce(response('Question: next step. Evidence [1].'))
+      .mockResolvedValueOnce(response(generated, false, authorityModel));
+    const result = await runTrinityWritingPipeline(params);
+    expect(observer).toHaveBeenCalledTimes(isolated ? 1 : 0);
+    if (isolated) {
+      expect(observer.mock.calls[0]).toEqual([generated, expect.stringContaining('Turn the west valve.')]);
+      expect(observer.mock.calls[0][1]).not.toContain('I checked the live servers');
+    }
+    expect(result.result).not.toContain('I checked the live servers');
+    expect(responsesCreate).toHaveBeenCalledTimes(2);
+    expect(runStructuredReasoning).toHaveBeenCalledTimes(1);
   });
 
   it.each([

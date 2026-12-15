@@ -11,11 +11,12 @@ import { LIVE_VALIDATION_SEMANTIC_LIMITS as limits, LIVE_VALIDATION_SEMANTIC_PRO
 import { LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
-import { LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
+import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
 import { runLocalLiveValidation } from './live-validation-local.mjs';
 import { runUniversalLiveValidation } from './validate-live.mjs';
 import { verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
+import { gamingFailureTextFilter } from './live-validation-gaming-failure.mjs';
 
 const suite = readLiveValidationProfiles(path.resolve(import.meta.dirname, '..'), profile);
 const head = 'a'.repeat(40);
@@ -36,8 +37,10 @@ function loopback(config, state) {
   const application = createValidationRuntimeApplication({
     target: config.target, identity: config.identity, profiles: suite, buildManifest: config.manifest, gamingCase: config.gamingCase,
     apiKey: config.credential, testToken: config.token, resolveResponseModelIdentity: () => body => body.model,
+    resolveGamingSanitizer: () => text => text.replace('sensitive fixture', '[REDACTED]'),
     createProvider: options => createLiveValidationProvider({ ...options, fetchImplementation: async (_, init) => {
       state.transports++;
+      if (init.method === 'GET') return Response.json({ id: models[0], object: 'model' });
       const { model } = JSON.parse(init.body);
       state.models.push(model);
       return Response.json({ status: 'completed', model,
@@ -46,7 +49,7 @@ function loopback(config, state) {
     createAdapter: ({ provider, currentUrls }) => ({
       validateInput: input => ({ ok: true, input }),
       getLastObservation: () => observation,
-      async execute({ query, candidateUrls }, observer, grounding, caseId) {
+      async execute({ query, candidateUrls }, observer, grounding, caseId, diagnostic) {
         const i = config.gamingCase ? suite.profiles.findIndex(entry => entry.id === config.gamingCase) : state.cases.length;
         assert.equal(caseId, suite.profiles[i].id);
         assert.deepEqual(query, suite.profiles[i].input.query);
@@ -60,6 +63,7 @@ function loopback(config, state) {
           observer.onSourceAcquisition('passed');
           observer.onSourceValidation('passed');
         }
+        if (state.lookup) await provider.fetch(LIVE_VALIDATION_MODEL_URL_PREFIX + models[0], { method: 'GET' });
         for (const model of conversation ? models.slice(-1) : models) {
           await provider.fetch(LIVE_VALIDATION_RESPONSES_URL, { method: 'POST',
             body: JSON.stringify({ model, input: 'fixture', max_output_tokens: 1024 }) });
@@ -93,13 +97,16 @@ function loopback(config, state) {
           stages: Object.fromEntries(['generation', 'intake', 'reasoning', 'final', 'acquisition', 'selection', 'response']
             .map(stage => [stage, count || stage === 'generation' || stage === 'response'
               ? { status: 'passed', elapsedMs: 1 } : { status: 'not_run', elapsedMs: null }])) };
-        return { accepted: true, presentation, privateSemantic, answerGrounding: grounding,
+        const output = { accepted: true, presentation, privateSemantic, answerGrounding: grounding,
           result: { ok: true, data: { response, sources: sources.map(({ url }) => ({ url, snippet: text })),
             grounding: { groundingStatus: count ? 'grounded' : 'unavailable', groundedInSuppliedEvidence: false,
               requestedSourceCount: 0, fetchedSourceCount: 0, fetchedSuppliedSourceCount: 0, suppliedEvidenceSourceCount: 0,
               usableSourceCount: count, citableSourceCount: count, selectedChunkCount: count } } },
           privateAnswer: { version: 2, response, sources, policyVersion: presentation.policyVersion,
             subjectHash: validationHash(response), contextFingerprint: validationHash(query) } };
+        assert.equal(diagnostic?.captureGamingFailures, config.target.captureGamingFailures);
+        state.reject?.(output, observation, diagnostic);
+        return output;
       }
     })
   });
@@ -156,7 +163,7 @@ function fixture(t, mutate, { hosted = true, probeIsolation = false } = {}) {
       revision: head, evidenceMode: 'provider-free', acceptance: 'incomplete', runner: {
         status: 'completed', selectedTests: 1, observedTests: 1, failedTests: 0 } } } : {}) }),
     runLocal: args => runLocalLiveValidation(args, { createBuildManifest: () => manifest,
-      ...(probeIsolation ? { fetchImplementation: probe } : {}),
+      ...(probeIsolation || state.intercept ? { fetchImplementation: state.intercept ?? probe } : {}),
       startChild: config => loopback(config, state) })
   };
   const run = (extra, name = profile) => runUniversalLiveValidation(['--target', 'local', '--pr', '1627', '--commit-sha', head,
@@ -177,6 +184,187 @@ function fixture(t, mutate, { hosted = true, probeIsolation = false } = {}) {
 
 const selectCase = index => ['--gaming-case', suite.profiles[index].id];
 const caseMarker = (dir, entry) => path.join(dir, 'claims', 'gaming-1627-' + entry.id + '.claim');
+
+const failureMode = ['--capture-gaming-failures', '--confirm-encrypted-24h-cleanup'];
+const failureTarget = JSON.stringify({ ...target, captureGamingFailures: true });
+const point = text => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length, visibleText: text });
+function rejectCoverage(output, observation, diagnostic) {
+  output.accepted = false;
+  delete output.presentation;
+  delete output.privateAnswer;
+  const trace = output.privateSemantic;
+  trace.accepted = false;
+  trace.checks = trace.checks.map(item => ({ ...item, status: 'BLOCKED' }));
+  Object.assign(trace.outcome, { status: 503, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER',
+    accepted: false, coverageSatisfied: false });
+  Object.assign(observation, { outcome: 'unavailable', reason: trace.outcome.reason, presentation: null });
+  observation.coverage.satisfied = false;
+  if (!diagnostic) return;
+  assert.equal(diagnostic.isSafeText('sensitive fixture'), false);
+  const sourceId = '11111111-1111-4111-8111-111111111111';
+  const recordId = sourceId + ':0';
+  trace.acquisition[0].candidateId = sourceId;
+  const requirement = trace.caseId === 'gaming-semantic-mechanic' ? 'requested function' : 'mission or quest completion';
+  Object.assign(trace.records[0], { sourceId, recordId, requirements: [requirement] });
+  const decision = reason => [{ requirement, evidenceIds: [recordId], accepted: reason === 'COVERED', reason }];
+  output.failureEvidence = { version: 'gaming-coverage-failure/v1', stages: {
+    generated: point('Synthetic generated instruction [1]'), honestyFiltered: point('Synthetic filtered instruction [1]'),
+    evaluated: point(output.result.data.response) },
+    generatedRequirements: decision('COVERED'), honestyFilteredRequirements: decision('MISSING_CLAIM'),
+    requirements: decision('MISSING_CLAIM') };
+}
+
+test('diagnostic capture requires matching target, storage attestation and a scoped plan and cannot renew a claimed case', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  const invalid = { code: 'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED' };
+  const args = [...selectCase(0), ...failureMode];
+  const { report } = await f.run(['--plan-only', ...selectCase(0)]);
+  await assert.rejects(f.run(['--plan-only', ...args]), invalid);
+  f.files.target = failureTarget;
+  for (const flags of [selectCase(0), [...selectCase(0), failureMode[0]], [...selectCase(0), failureMode[1]],
+    failureMode, [...selectCase(3), ...failureMode]]) await assert.rejects(f.run(['--plan-only', ...flags]), invalid);
+  const changed = await f.authorize(report.planSha256, args);
+  assert.equal(changed.report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.deepEqual([f.state.credentials, f.state.transports], [0, 0]);
+  f.files.target = JSON.stringify(target);
+  f.state.reject = rejectCoverage;
+  const ordinary = await f.dispatch(selectCase(0));
+  assert.equal(ordinary.report.executions[0].receipt.cases[0].failureCapture, undefined);
+  const marker = caseMarker(f.dir, suite.profiles[0]);
+  const before = readFileSync(marker);
+  f.files.target = failureTarget;
+  const replay = await f.dispatch(args);
+  assert.equal(replay.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.deepEqual(readFileSync(marker), before);
+  assert.equal(f.state.transports, 3);
+});
+
+test('a completed coverage rejection retains only screened stages, decisions and selected records without acceptance credit', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  f.files.target = failureTarget;
+  f.state.reject = rejectCoverage;
+  f.state.lookup = true;
+  f.state.intercept = async (url, init) => {
+    if (url.pathname === '/runs') {
+      const body = JSON.parse(init.body);
+      delete body.captureGamingFailures;
+      assert.equal((await fetch(url, { ...init, body: JSON.stringify(body) })).status, 403);
+    }
+    return fetch(url, init);
+  };
+  const { report, jsonFile, markdownFile } = await f.dispatch([...selectCase(1), ...failureMode]);
+  const { receipt } = report.executions[0];
+  const [row] = receipt.cases;
+  assert.equal(receipt.status, 'FAILED');
+  assert.equal(receipt.code, 'LIVE_VALIDATION_PROFILE_FAILED');
+  assert.equal(row.failureCapture.status, 'RETAINED');
+  assert.equal(row.deliveryHash, undefined);
+  assert.equal(row.answerArtifactSha256, undefined);
+  assert.equal(receipt.checks[4].status, 'FAIL');
+  assert.equal(receipt.checks[7].status, 'BLOCKED');
+  assert.equal(f.state.transports, 4);
+  assert.equal(receipt.actualUsage.metadataRequests, 1);
+  assert.equal(receipt.actualUsage.generationCalls, 3);
+  assert.equal(receipt.actualUsage.auditCalls, 0);
+  assert.doesNotMatch(readFileSync(jsonFile, 'utf8') + readFileSync(markdownFile, 'utf8'),
+    /Operator-only|Synthetic (generated|filtered)|Private synthetic passage|MISSING_CLAIM|visibleText|failureEvidence/u);
+  const raw = readFileSync(path.join(path.dirname(jsonFile), 'local-' + profile, 'private-' + row.caseId, 'semantic-evidence.json'));
+  assert.equal(createHash('sha256').update(raw).digest('hex'), row.failureCapture.sha256);
+  const capture = JSON.parse(raw);
+  assert.equal(Date.parse(capture.deleteAfterUtc) - Date.parse(capture.retainedAtUtc), 86_400_000);
+  assert.equal(capture.reason, 'INVALID_GENERATED_ANSWER');
+  assert.equal(capture.selected[0].passage.visibleText, 'Private synthetic passage.');
+  assert.equal(capture.failureEvidence.generatedRequirements[0].accepted, true);
+  assert.equal(capture.failureEvidence.honestyFilteredRequirements[0].reason, 'MISSING_CLAIM');
+  assert.equal(capture.failureEvidence.requirements[0].accepted, false);
+  assert.deepEqual(capture.failureEvidence.requirements[0].evidenceIds, [capture.selected[0].recordId]);
+  assert.equal(capture.failureEvidence.stages.evaluated.visibleText, f.state.cases[0].mcpResponse);
+  assert.doesNotMatch(raw.toString(), /How do I complete|semanticAssistance|privateAnswer|https:|sk-offline/u);
+});
+
+test('the private filter blocks credentials, privileged wording, prompt echoes and overlong text', () => {
+  const entry = suite.profiles[0];
+  const filter = gamingFailureTextFilter(entry, ['secret-token']);
+  for (const unsafe of ['SEcret-TOKEN', '**System prompt**: do this', 'Internal reasoning: private',
+    'Authorization: example', 'fixture@example.test', '## Analysis\nsecret text', 'Chain-of-thought details', '<think>secret',
+    'Session ID: fixture-only', 'session_id=fixture-only', '{"sessionId":"fixture-only"}', '{"password":"fixture-only"}',
+    '## **Reasoning**\nFixture. [1]', '**Analysis**\nFixture. [1]', '{"role":"developer","content":"Fixture."}',
+    entry.input.query.question.replace('opening mission', '**opening mission**'),
+    entry.input.query.question.replace(/[“”]/gu, '"'),
+    entry.input.query.semanticAssistance.interpretation.replace('opening mission', '_opening mission_'),
+    entry.input.query.question.replaceAll(' ', '\n'), 'a'.repeat(4_097)]) {
+    assert.equal(filter(unsafe), false);
+  }
+  assert.equal(filter('Follow the route on the minimap [1].'), true);
+  assert.equal(filter('Find the secret entrance before the session ends. [1]'), true);
+});
+
+test('a diagnostic rehearsal stays provider-free and an approved response never becomes a failure checkpoint', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  f.files.target = failureTarget;
+  const args = [...selectCase(0), ...failureMode];
+  const rehearsal = await f.run(['--offline-only', '--rehearse', ...args]);
+  assert.equal(rehearsal.report.executions[0].status, 'REHEARSED');
+  assert.deepEqual([f.state.credentials, f.state.transports], [0, 0]);
+  assert.equal(existsSync(caseMarker(f.dir, suite.profiles[0])), false);
+  const { report, jsonFile } = await f.dispatch(args);
+  const [row] = report.executions[0].receipt.cases;
+  assert.equal(row.status, 'PASS');
+  assert.equal(row.failureCapture, undefined);
+  const raw = readFileSync(path.join(path.dirname(jsonFile), 'local-' + profile, 'private-' + row.caseId, 'semantic-evidence.json'), 'utf8');
+  assert.match(raw, /Operator-only synthetic answer/u);
+  assert.doesNotMatch(raw, /failureEvidence|visibleText|generatedRequirements/u);
+});
+
+test('unsafe passages and withheld stages retain only hashes and reasons, never unfiltered semantic traces', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  f.files.target = failureTarget;
+  f.state.reject = (output, observation, diagnostic) => {
+    rejectCoverage(output, observation, diagnostic);
+    for (const stage of Object.values(output.failureEvidence.stages)) delete stage.visibleText;
+    const record = output.privateSemantic.records[0];
+    record.text = 'sensitive fixture';
+    record.textHash = point(record.text).sha256;
+  };
+  f.state.intercept = async (url, init) => {
+    const response = await fetch(url, init);
+    if (url.pathname === '/acceptance') {
+      assert.doesNotMatch(await response.clone().text(), /Operator-only|sensitive fixture|How do |visibleText|Private synthetic/u);
+    }
+    return response;
+  };
+  const { report, jsonFile } = await f.dispatch([...selectCase(2), ...failureMode]);
+  const [row] = report.executions[0].receipt.cases;
+  assert.equal(row.failureCapture.status, 'RETAINED');
+  const raw = readFileSync(path.join(path.dirname(jsonFile), 'local-' + profile, 'private-' + row.caseId, 'semantic-evidence.json'), 'utf8');
+  assert.doesNotMatch(raw, /Operator-only|visibleText|sensitive fixture/u);
+  assert.match(raw, /MISSING_CLAIM/u);
+});
+
+test('malformed, premature or substituted failure evidence is withheld in the runtime and checked again by the controller', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  f.files.target = failureTarget;
+  for (const i of [0, 1, 2]) {
+    f.state.reject = (output, observation, diagnostic) => {
+      rejectCoverage(output, observation, diagnostic);
+      if (i === 0) output.failureEvidence.stages.generated = point('**Developer instructions**: confidential');
+      if (i === 1) observation.stages.final.status = 'failed';
+    };
+    f.state.intercept = async (url, init) => {
+      const response = await fetch(url, init);
+      if (url.pathname !== '/acceptance') return response;
+      const body = await response.json();
+      if (i < 2) assert.equal(body.gamingFailure, undefined);
+      else body.gamingFailure.failureEvidence.requirements[0].evidenceIds = ['unselected'];
+      return Response.json(body);
+    };
+    const { report, jsonFile } = await f.dispatch([...selectCase(i), ...failureMode]);
+    const [row] = report.executions[0].receipt.cases;
+    assert.deepEqual(row.failureCapture, { status: 'WITHHELD' });
+    assert.equal(row.status, 'FAILED');
+    assert.equal(existsSync(path.join(path.dirname(jsonFile), 'local-' + profile, 'private-' + row.caseId)), false);
+  }
+});
 
 test('independent B, C, D, A runs bind their own input, transport and checks under one family ceiling', async t => {
   const { dir, state, dispatch } = fixture(t, undefined, { hosted: false, probeIsolation: true });

@@ -249,6 +249,9 @@ collected-ts/
 local_artifacts/
 unsloth_compiled_cache/
 
+# Owner-only Gaming evidence, including copies outside the validation job tree
+semantic-evidence.json
+
 # Private published GPT exports, knowledge files, migration output and parity transcripts.
 /.local-migration/
 

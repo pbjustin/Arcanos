@@ -89,8 +89,21 @@ or unrelated objective is insufficient. Restrictions on earlier steps
 remain attached to the final action. A separate explanation can accompany
 the commands if the credited passage supports the complete statement,
 including its qualifications. It cannot replace a command.
-The bounded English matcher recognizes
-some equivalent instructions, such as “speak with” and “talk to”. It can
+The bounded English matcher recognizes some equivalent instructions,
+such as “speak with” and “talk to”. When the credited procedure specifies
+both travel and directions, “travel to the tower by following the lanterns”
+can express both steps. A separate prohibition can qualify the immediately
+preceding action under the same objective and citation. Named recipients
+and their parenthetical locations must still match in order. For mechanic
+claims, “act as” and “serve as” can describe the same effect. Quantities,
+conditions and additional effects still need their own support. A later
+contradiction invalidates an earlier matching claim.
+
+The existing Trinity final pass asks for those details and adjacent source
+numbers. The backend makes the final decision for each requirement.
+[Private Gaming coverage diagnostics](LIVE_VALIDATION.md#private-gaming-coverage-diagnostic)
+can compare a rejected answer with earlier checkpoints in an explicitly
+authorized isolated fixture. They add no model request. The matcher can
 withhold unfamiliar paraphrases, longer routes, or routes that need several
 records to establish the endpoint. Independent requests retain separate
 evidence and citations. Normal clarification and recovery limits still apply.

@@ -13,7 +13,8 @@ import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { isLiveValidationDaemonProfile } from './live-validation-core-policy.mjs';
 import { resolveLiveValidationDaemonDriver } from './live-validation-daemon-client.mjs';
-import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
+import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_CONVERSATIONAL_CASE,
+  semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 import { gamingHostKeyDigest, verifyGamingDelivery } from './live-validation-gaming-delivery.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
@@ -43,7 +44,8 @@ export function parseUniversalLiveArguments(argv) {
     '--target-file': 'targetFile', '--windows-python': 'windowsPython', '--authorize-plan': 'authorization',
     '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests' };
   const switches = { '--offline-only': 'offlineOnly', '--plan-only': 'planOnly', '--rehearse': 'rehearse',
-    '--local-key-stdin': 'localKeyStdin' };
+    '--local-key-stdin': 'localKeyStdin', '--capture-gaming-failures': 'captureGamingFailures',
+    '--confirm-encrypted-24h-cleanup': 'confirmEncryptedCleanup' };
   const seen = new Set();
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
@@ -71,6 +73,11 @@ export function parseUniversalLiveArguments(argv) {
   const semantic = args.profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE);
   if (args.gamingCase !== undefined) requireUniversal(semantic && LIVE_VALIDATION_SEMANTIC_CASES.includes(args.gamingCase)
     && !args.gamingHostKey && !args.gamingRunReport && !args.gamingDelivery, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  if (args.captureGamingFailures || args.confirmEncryptedCleanup) {
+    requireUniversal(args.captureGamingFailures && args.confirmEncryptedCleanup && args.targetFile && args.evidenceDirectory
+      && args.gamingCase && args.gamingCase !== LIVE_VALIDATION_CONVERSATIONAL_CASE,
+    'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
+  }
   requireUniversal(!(args.gamingHostKey || args.gamingRunReport || args.gamingDelivery) || semantic,
     'LIVE_VALIDATION_GAMING_ONLY');
   if (args.gamingRunReport || args.gamingDelivery) {
@@ -600,6 +607,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const hostKey = args.gamingHostKey ? readConfiguration(args.gamingHostKey, root) : undefined;
   const hostKeyDigest = hostKey === undefined ? null : gamingHostKeyDigest(hostKey);
   const baseTarget = args.targetFile ? validateLiveValidationTarget(JSON.parse(readConfiguration(args.targetFile, root)), { local: semantic }) : undefined;
+  requireUniversal(args.captureGamingFailures === baseTarget?.captureGamingFailures,
+    'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
   const offlineRequested = args.offlineOnly || !!args.authorization;
   const createManifest = dependencies.createManifest ?? readLocalArtifact;
   const offline = offlineRequested
@@ -626,6 +635,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         // cannot convert these seven checks into a hosted delivery receipt.
         semanticChecks: hostKeyDigest ? SEMANTIC_CHECKS : SEMANTIC_CHECKS.slice(0, 7),
         ...(args.gamingCase ? { gamingCase: args.gamingCase, caseLimits: semanticGamingCaseLimits(args.gamingCase) } : {}),
+        ...(args.captureGamingFailures ? { captureGamingFailures: true, confirmEncryptedCleanup: true } : {}),
         hostKeyDigest, tokenLimits: target ? semanticGamingTokenLimits(target.models, args.gamingCase) : null
       } : {}),
       profileHash, artifactSha256: localArtifact ? validationHash(localArtifact) : null,
@@ -683,6 +693,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
         const receipt = await local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
           prNumber: pr.prNumber, target, profile: job.profile, gamingCase: job.gamingCase, artifact: localArtifact, profileHash: job.profileHash,
+          ...(job.captureGamingFailures ? { captureGamingFailures: true, confirmEncryptedCleanup: job.confirmEncryptedCleanup } : {}),
           evidenceDirectory: jobDirectory, windowsPython: args.windowsPython, rehearse: true, signal: dependencies.signal });
         results[index] = { ...results[index], status: receipt.status === 'PASS' ? 'REHEARSED' : receipt.status, code: receipt.code, receipt };
       }
@@ -715,6 +726,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
             'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH'),
           run: () => local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
             prNumber: pr.prNumber, target, profile: job.profile, gamingCase: job.gamingCase, artifact: localArtifact, profileHash: job.profileHash,
+            ...(job.captureGamingFailures ? { captureGamingFailures: true, confirmEncryptedCleanup: job.confirmEncryptedCleanup } : {}),
             evidenceDirectory: jobDirectory, windowsPython, paidAuthorized: true,
             signal: dependencies.signal, assertCurrentHead,
             readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential }),
