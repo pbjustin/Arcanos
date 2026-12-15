@@ -574,7 +574,7 @@ export function assessGamingStructuralUsability(input: {
     const sameScope = [...anchored].every(([key, values]) => values.size === 1 && values.has(normal(fields.get(key) ?? '')));
     const qualifierText = [sourceValues, ...unit.fields.map(field => field.label), ...(unit.context.qualifiers ?? []),
       unit.context.heading ?? '', unit.context.caption ?? '', unit.context.attribution ?? ''].join(' ');
-    const qualified = isGamingQualifiedRecord(qualifierText)
+    const qualified = isGamingQualifiedRecord(qualifierText, unit.context)
       || claimShape === 'location' && /\b(?:not\s+\S+|depleted|old patch|no longer available|correction)\b/iu.test(qualifierText);
     const relevant = terms.length > 0 && hasValueAnchor && gamingTermCoverage(unit.text, terms) >= 0.25;
     return { unit, missing, relevant, sameScope, qualified };

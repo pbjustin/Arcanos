@@ -113,6 +113,7 @@ describe('grounded objective procedures', () => {
   });
 
   test.each([
+    ['caption', 'Example'], ['heading', 'Example'], ['attribution', 'Example'],
     ['caption', 'Example only'], ['heading', 'Unconfirmed quests'], ['attribution', 'Retracted'], ['caption', 'Superseded']
   ] as const)('rejects a qualified objective %s (%s) before field fallback and delivery', (field, qualification) => {
     const input = { ...request, prompt: 'How do I finish the quest Safe Delivery?' };
@@ -154,6 +155,19 @@ describe('grounded objective procedures', () => {
     expect(check(continued, 'Park the car.')).toBe(true);
     expect(check(continued.replace('3. Drive to the tower.\n', ''), 'Enter the car.')).toBe(false);
     expect(check(continued.replace('3. Drive to the tower.\n', ''), 'Park the car.')).toBe(false);
+  });
+
+  test.each(['You receive 500 gold.', 'You earn 25 experience points.'])('recognizes a terminal scene with %s', reward => {
+    const scene = 'Night Shift Walkthrough\n1. Walk to the garage.\n2. Enter the car.\nA cutscene starts.\n';
+    const route = scene + reward;
+    expect(check(route, 'Enter the car.')).toBe(true);
+    expect(check(route, 'Enter the car. ' + reward)).toBe(true);
+    expect(check(route, 'Enter the car. You receive 100 gold.')).toBe(false);
+    expect(check(route + '\n3. Drive to the tower.\n4. Park the car.', 'Enter the car.')).toBe(false);
+    expect(check(route + '\nOnly after reaching the tower.', 'Enter the car.')).toBe(false);
+    expect(check(scene + reward.replace('.', ' if you beat the timer.'), 'Enter the car.')).toBe(false);
+    expect(check(scene + 'You receive 500 damage.', 'Enter the car.')).toBe(false);
+    expect(check(scene + 'You do not receive 500 gold.', 'Enter the car.')).toBe(false);
   });
 
   test('does not treat a prohibited step alongside the supported command as evidence for that step', () => {

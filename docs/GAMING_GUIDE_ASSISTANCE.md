@@ -67,6 +67,8 @@ needs distinct, connected player actions leading to a concrete endpoint
 or a successful outcome. A bounded introduction can precede a walkthrough
 heading or numbered steps. Descriptive scene context supplies no action.
 A cutscene followed by another numbered step cannot end the procedure.
+A final scene can be followed by a simple reward report such as “You
+receive 500 gold.” The report cannot hide a later step or condition.
 A separate rewards or tips section can end a route with an established
 handoff. A new owner, missing numbered step or contradictory instruction
 prevents that inference. If the result names a remaining action, the

@@ -1306,6 +1306,7 @@ const PROCEDURE_SECTION = /^(?:walkthrough|(?:mission|quest|level|chapter) walkt
 const AFTER_PROCEDURE = /^(?:Rewards?|Unlocks?|Tips|Trivia|Achievements?)(?:$|[.:]|\s+(?:and (?:unlocks|rewards)\b|[\p{Lu}\d$]))/u;
 const SCENE = /^watch (?:closing |final |ending )?(?:cutscene|cinematic)$/u;
 const SCENE_EVENT = /^(?:a|the) (?:cutscene|cinematic) /iu;
+const SCENE_REWARD = /^you (?:receive|earn) (?:[1-9]\d{0,8} (?:gold|silver|coins?|credits?|tokens?|experience points?|xp)|(?:a |the )?reward)[.!]?$/iu;
 const AFTER_SCENE_COMPLETION = /^(?:(?:when|once) it ends, )?you (?:will )?(?:complete|finish) (?:this|the) (?:mission|quest|level|chapter)[.!]$/iu;
 
 function completionBoundary(next: string): boolean {
@@ -1406,6 +1407,9 @@ function completionResult(lines: string[], index: number): string {
     // A scene can separate instructions. Only a section boundary or an
     // explicit outcome can make it the end of the procedure.
     if (!SCENE_EVENT.test(event) || completionBoundary(next)) return event;
+    // A payment can also occur mid-route. It qualifies a scene only when
+    // the procedure ends here, never ahead of more steps or conditions.
+    if (SCENE_REWARD.test(next)) return completionBoundary(lines[index + 2] ?? '') ? event + ' ' + next : '';
     return AFTER_SCENE_COMPLETION.test(next) || completionOutcome(next) && !SCENE_EVENT.test(next)
       ? event + ' ' + next : '';
   }
@@ -1416,8 +1420,15 @@ function completionResult(lines: string[], index: number): string {
 }
 
 /** Shared veto for non-affirmative record context and field values. */
-export function isGamingQualifiedRecord(text: string): boolean {
-  return /\b(?:unconfirmed|example\s+only|retracted|superseded)\b/iu.test(text.normalize('NFKC'));
+export function isGamingQualifiedRecord(text: string, context: GamingEvidenceUnit['context']): boolean {
+  const qualified = /\b(?:unconfirmed|example\s+only|retracted|superseded)\b/iu;
+  if (qualified.test(text.normalize('NFKC'))) return true;
+  // A standalone label qualifies the whole record. A bare word in an item
+  // name or instruction does not carry the same meaning.
+  return [context.heading, context.caption, context.attribution].some(value => {
+    const label = value?.normalize('NFKC').trim();
+    return label && (/^examples?[.:]?$/iu.test(label) || qualified.test(label));
+  });
 }
 
 /** The owner and action must come from the same complete publisher row.
@@ -1426,8 +1437,7 @@ export function isGamingQualifiedRecord(text: string): boolean {
 export function gamingObjectiveRowProcedure(unit: GamingEvidenceUnit, title: string) {
   if (unit.kind !== 'table_row' || unit.integrity.status !== 'complete' || unit.integrity.reasons.length
     || unit.context.qualifiers?.length || unit.text.length > 1_200 || !title || title.length > 120) return;
-  if ([unit.text, unit.context.heading, unit.context.caption, unit.context.attribution]
-    .some(value => value && isGamingQualifiedRecord(value))) return;
+  if (isGamingQualifiedRecord(unit.text, unit.context)) return;
   const owners = unit.fields.filter(field => /^(?:quest|mission|level|chapter)$/iu.test(field.label));
   const descriptions = unit.fields.filter(field => /^(?:what happens|walkthrough|instructions|objective)$/iu.test(field.label));
   if (owners.length !== 1 || descriptions.length !== 1
@@ -1642,7 +1652,8 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
       // neither supply an action nor excuse an unsupported command.
       const key = statement.toLowerCase().replace(/[.!]$/u, '');
       if (source && !NON_AFFIRMATIVE_COMPLETION.test(statement)
-        && (SOURCE_RELATION.test(statement) || FINITE_RELATION.test(statement) || completionOutcome(statement))) explanations.add(key);
+        && (SOURCE_RELATION.test(statement) || FINITE_RELATION.test(statement) || completionOutcome(statement)
+          || SCENE_REWARD.test(statement))) explanations.add(key);
       else if (!source && !explanations.has(key)) return [];
     }
     if (commands.length > COMPLETION_LIMIT) return [];
