@@ -901,7 +901,12 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
     : applicableDocument;
   const supporting = ['patch_authority', 'currentness_index', 'live_status'].includes(role);
   const intactText = gamingClearIntactSourceText(evidenceDocument);
-  const proseText = gamingAttributableClaimText(gamingClearIntactProseText(evidenceDocument), input.game, evidenceDocument.metadata);
+  // Source screening and passage verification must see the same action
+  // vocabulary for a requested procedure. Only the intact owner-bound
+  // procedure can subsequently satisfy the requirement.
+  const requirements = options.allowPartialCoverage ? buildGamingRequestRequirements(input) : [];
+  const proseText = gamingAttributableClaimText(gamingClearIntactProseText(evidenceDocument), input.game,
+    { ...evidenceDocument.metadata, completion: requirements.some(item => item.completionTitle) });
   const structural = assessGamingStructuralUsability({ units: evidenceDocument.evidenceUnits, ...input, proseText });
   const supportText = structural.hasIntactUsableUnit ? intactText : proseText;
   const coverage = gamingTermCoverage(supportText, buildGamingRetrievalTerms(input).focusTerms);
@@ -915,8 +920,7 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
     && (proseText.length >= 120 || completeShortProse) && gamingTermCoverage(proseText, buildGamingRetrievalTerms(input).focusTerms) >= 0.25;
   const referenceOnly = !supporting && (documentQuality === 'metadata-only' || documentQuality === 'unusable');
   const usable = !referenceOnly && (structural.hasIntactUsableUnit || intactText.trim().length >= 120 || completeShortProse);
-  const partialTopic = options.allowPartialCoverage === true
-    && buildGamingRequestRequirements(input).some(requirement => gamingTermCoverage(supportText, requirement.terms) === 1);
+  const partialTopic = requirements.some(requirement => gamingTermCoverage(supportText, requirement.terms) === 1);
   const contribution = options.allowPartialCoverage === true && hasGamingRelevantGuideContribution(supportText, input);
   const partial = options.allowPartialCoverage === true && usable && (coverage >= 0.25 || partialTopic || contribution)
     && !structural.reasonCodes.includes('CONTRADICTORY_STRUCTURAL_RECORDS');

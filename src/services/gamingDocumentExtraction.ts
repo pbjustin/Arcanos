@@ -251,15 +251,16 @@ export function filterGamingDocumentInstructions(text: string): string {
 
 export const GAMEPLAY_CONTENT_PATTERN = /\b(?:boss|route|walkthrough|build|patch|weapon|stat|skill|class|quest|location|level|damage|talent|gear|rotation|viable|craft|resource|upgrade|exploration|progress|economy|unit|mission|encounter|ability|loadout|mechanic)\b/i;
 
+function hasGameplayAction(sentence: string): boolean {
+  return GAMEPLAY_CONTENT_PATTERN.test(sentence)
+    && new Set(sentence.toLowerCase().split(/[^a-z0-9+]+/i).filter((part) => part.length >= 3)).size >= 8
+    && /(?:^(?:(?:first|next|then)[,:]?\s+)?(?:to\s+)?|\b(?:should|must|can|then)\s+)(?:attack|avoid|block|collect|defeat|dodge|equip|explore|follow|gather|heal|jump|move|open|press|restore|save|select|spend|upgrade|use|wait)\b/i.test(sentence.trim());
+}
+
 /** Complete player actions distinguish authored gameplay prose from link labels.
  * This establishes text quality only; identity and claim support remain separate. */
 export function hasGamingActionableProse(text: string): boolean {
-  return text.split(/(?<=[.!?])\s+/).some((sentence) =>
-    /[.!?]$/u.test(sentence.trim())
-    && GAMEPLAY_CONTENT_PATTERN.test(sentence)
-    && new Set(sentence.toLowerCase().split(/[^a-z0-9+]+/i).filter((part) => part.length >= 3)).size >= 8
-    && /(?:^(?:(?:first|next|then)[,:]?\s+)?(?:to\s+)?|\b(?:should|must|can|then)\s+)(?:attack|avoid|block|collect|defeat|dodge|equip|explore|follow|gather|heal|jump|move|open|press|restore|save|select|spend|upgrade|use|wait)\b/i.test(sentence.trim())
-  );
+  return text.split(/(?<=[.!?])\s+/).some(sentence => /[.!?]$/u.test(sentence.trim()) && hasGameplayAction(sentence));
 }
 
 export function isGamingCatalogMetadataOnly(text: string): boolean {
@@ -269,9 +270,5 @@ export function isGamingCatalogMetadataOnly(text: string): boolean {
   }
   // A title or catalog label can overlap the requested game without describing
   // gameplay. Preserve catalog pages only when they also contain gameplay prose.
-  return !text.split(/(?<=[.!?])\s+/).some((sentence) =>
-    GAMEPLAY_CONTENT_PATTERN.test(sentence)
-    && new Set(sentence.toLowerCase().split(/[^a-z0-9+]+/i).filter((part) => part.length >= 3)).size >= 8
-    && /(?:^(?:(?:first|next|then)[,:]?\s+)?(?:to\s+)?|\b(?:should|must|can|then)\s+)(?:attack|avoid|block|collect|defeat|dodge|equip|explore|follow|gather|heal|jump|move|open|press|restore|save|select|spend|upgrade|use|wait)\b/i.test(sentence.trim())
-  );
+  return !text.split(/(?<=[.!?])\s+/).some(hasGameplayAction);
 }

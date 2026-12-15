@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T20:39:32.571Z",
+  "generatedAt": "2026-12-15T21:54:47.653Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4931,6 +4931,9 @@
         },
         {
           "relativePath": "tests/gaming-json-evidence.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-language-heldout.test.ts"
         },
         {
           "relativePath": "tests/gaming-large-guide-rag.integration.test.ts"

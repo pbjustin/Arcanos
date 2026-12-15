@@ -13,6 +13,7 @@ import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatf
 import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 
+export const GAMING_COVERAGE_DISCLAIMER = /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu;
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
 export const PATCH_EXCERPT_HEADING = '### Official patch notes (selected excerpts only)';
@@ -489,7 +490,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     // removed. Deleting “Do not” could otherwise reverse the command.
     .replace(QUOTED_EXCERPT, ' ? ') : answer;
   const rows = citedStatements(attributed, knowledge);
-  const disclaimer = rows.some(({ prose }) => /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose));
+  const disclaimer = rows.some(({ prose }) => GAMING_COVERAGE_DISCLAIMER.test(prose));
   const topics = requirements.filter(item => item.relation === 'patch');
   const patchCovered = !topics.length || supportedPatchAnswer(rows, topics, input, knowledge, coverage, index, article, 'answer');
   const game = input.game && gamingRegistryLiteralPattern(input.game);

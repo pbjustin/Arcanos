@@ -418,7 +418,6 @@ export function selectStoredGamingEvidence<RecordType extends GamingStoredEviden
   assessCoverage?: GamingCoverageEvidenceAssessor): GamingStoredEvidenceCandidate[] {
   const pool = projectStoredGamingEvidenceCandidates(records, input, limits, resolvePatch);
   if (input.requireRequestCoverage) return selectGamingCoverageEvidence(pool, input, limits, assessCoverage);
-  const requirements = input.requireRequestCoverage ? buildGamingRequestRequirements(input) : [];
   const selected: GamingStoredEvidenceCandidate[] = [];
   const selectedUrls = new Set<string>();
   const limit = Math.min(8, limits.maxChunks, boundedInteger(input.limit, limits.maxChunks, 0, 8));
@@ -426,12 +425,9 @@ export function selectStoredGamingEvidence<RecordType extends GamingStoredEviden
     input.signal?.throwIfAborted();
     const scored = pool.map(candidate => {
       const overlap = Math.max(0, ...selected.map(entry => redundancy(candidate.evidence, entry.evidence)));
-      const selectedText = selected.map(entry => entry.evidence.text).join(' ');
-      const usefulCoverage = requirements.filter(requirement => gamingTermCoverage(selectedText, requirement.terms) < 1)
-        .reduce((sum, requirement) => sum + gamingTermCoverage(candidate.evidence.text, requirement.terms), 0);
       const required = input.requiredSourceIds?.includes(candidate.source.sourceId)
         && !selected.some(entry => entry.source.sourceId === candidate.source.sourceId) ? 100 : 0;
-      return { candidate, overlap, score: candidate.evidence.combinedScore * (1 - 0.55 * overlap) + usefulCoverage + required };
+      return { candidate, overlap, score: candidate.evidence.combinedScore * (1 - 0.55 * overlap) + required };
     }).sort((a, b) => b.score - a.score || (a.candidate.evidence.recordId < b.candidate.evidence.recordId ? -1 : a.candidate.evidence.recordId > b.candidate.evidence.recordId ? 1 : 0));
     const best = scored[0];
     pool.splice(pool.indexOf(best.candidate), 1);

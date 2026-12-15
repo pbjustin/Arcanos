@@ -4,6 +4,9 @@ export type GamingFreshnessRequirement = 'current_patch' | 'live_status';
 type GamingFreshnessRequest = { prompt: string; mode?: string; requestedVersion?: string;
   freshnessRequirement?: GamingFreshnessRequirement };
 
+const RECENT_CHANGES = /\bwhat\s+(?:changed|changes)\b[^?!.\n]{0,60}\b(?:today|now|currently)\b/iu;
+export const GAMING_HISTORICAL_SCOPE = /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu;
+
 /** Keep discovery and each evidence requirement on the same release intent.
  * Preserve any named topic instead of assuming a fixed list of patch subjects. */
 export function gamingPatchChangeRequest(prompt: string): { balance: boolean; topic: string } | undefined {
@@ -67,7 +70,7 @@ export function classifyGamingQuestionFreshness(input: GamingFreshnessRequest): 
   const effectivenessOrTime = /\b(?:best|better|strong(?:est|er)?|weak(?:est|er)?|effective(?:ness)?|powerful|optimal|viab(?:le|ility)|top|good|today|currently|now)\b/iu.test(prompt);
   const recommendationIntent = /\b(?:recommend(?:ed|ation|ations)?|suggest(?:ed|ion|ions)?)\b|\bshould\b.{0,80}\b(?:choose|pick|select|use|equip|play)\b/iu.test(prompt);
   if (input.requestedVersion || input.mode === 'meta' || input.mode === 'build' && !basicBuildQuestion || (combatSubject && (effectivenessOrTime || recommendationIntent))
-    || /\bwhat\s+(?:changed|changes)\b[^?!.\n]{0,60}\b(?:today|now|currently)\b/iu.test(prompt)
+    || RECENT_CHANGES.test(prompt)
     || /\b(?:as\s+of|historical)\b/iu.test(prompt)
     || /\b(?:patch|hotfix|balance|nerf|buff|meta|viable|latest|current(?!\s+(?:area|checkpoint|location|objective|progress|quest)\b)|right\s+now|dps|damage\s+(?:value|number)|weapon\s+effectiveness|(?:best|strongest)\s+(?:weapon|build|class|loadout|talent|equipment))\b/iu.test(prompt)) return 'patch_sensitive';
   return 'stable';
@@ -110,16 +113,12 @@ export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest)
     || asksAboutBalanceChanges(prompt)
     || currentRelease
     || explicitCurrentRecommendation
-    || /\bwhat\s+(?:changed|changes)\b[^?!.\n]{0,60}\b(?:today|now|currently)\b/iu.test(prompt)
-    || /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu.test(prompt)
+    || RECENT_CHANGES.test(prompt)
+    || GAMING_HISTORICAL_SCOPE.test(prompt)
     || asksIdentity
     || asksActiveIdentity
     || currentStateRequest
     || /\b(?:current|latest)\b[^?!.\n]{0,80}\bbuild\s+(?:number|version)\b/iu.test(prompt)
-    || /\b(?:what|which)\b.{0,60}\b(?:season|event)\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt)
-    || /\b(?:is|are)\b.{0,100}\b(?:event|maintenance|servers?)\b.{0,60}\b(?:active|running|available|online|offline|down|live|over|ongoing|today|now)\b/iu.test(prompt)
-    || /\b(?:event|maintenance|servers?)\b.{0,40}\b(?:is|are|still)\s+(?:still\s+)?(?:active|running|available|online|offline|down|live|over|ongoing)\b/iu.test(prompt)
-    || /\b(?:event|maintenance)\b.{0,40}\b(?:has|have|is)\s+(?:already\s+|now\s+)?(?:end(?:ed)?|finish(?:ed)?|begun|started|cancelled|canceled|postponed)\b/iu.test(prompt)
-    || /\b(?:has|have|did)\b.{0,60}\b(?:event|maintenance)\b.{0,30}\b(?:end(?:ed)?|finish(?:ed)?|begun|started|cancelled|canceled|postponed)\b/iu.test(prompt)) return 'REQUIRED';
+    || /\b(?:what|which)\b.{0,60}\b(?:season|event)\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt)) return 'REQUIRED';
   return classification === 'stable' ? 'NOT_REQUIRED' : 'ADVISORY';
 }

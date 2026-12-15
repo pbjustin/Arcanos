@@ -14,6 +14,9 @@ const SOURCE_RELATION = /\b(?:is|are|was|were|has|have|uses?|costs?|requires?|ne
 // Productive finite verbs bind an object without relying on game vocabulary.
 // An arbitrary plural noun ending in "s" is not by itself a predicate.
 const FINITE_RELATION = /\b[\p{L}][\p{L}'’-]*(?:ates|ifies|izes|ises|ects|uces|ores|ows|cks|ches|shes|rms|rns|nks|lds|nts)\s+(?!(?:and|or|plus|as|is|are|was|were|has|have|can|could|must|should|may|will|would)\b)\S/iu;
+const ATTRIBUTABLE_IMPERATIVE = /(?:^|[,:])\s*(?:(?:first|next|then)[,:]?\s+)?(?!(?:about|above|below|under|over|at|in|on|of|with|without|for|from|as|through|during|after|before|unless|because|while|where|when|if|that|this|the|an?|and|or|plus|but|its|their|these|those|your|our|my|we|you|they|he|she|is|are|was|were|has|does)\b)[\p{L}][\p{L}'’-]*\s+(?:the|a|an|your|our|their|its|this|that)\s+\p{L}/iu;
+const CLAIM_CONTINUATION = /,\s*(?:(?:and|while|but|whereas)\s+)?|\s+(?:while|but|whereas)\s+/iu;
+const NEGATED_SELECTION = /\b(?:no|not|never|except|unless|unlike|without)\b/iu;
 const ACTION_COUNTS: Readonly<Record<string, number>> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const FIRST_ACTIONS = /\bfirst\s+(zero|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:(?:concrete|ordered)\s+)?actions?\b/iu;
 const ACTION_COUNT_ACQUISITION_TITLE = /\bfirst\s+(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+actions?\s+(?:book|manual|handbook|tome)\b/iu;
@@ -194,6 +197,8 @@ export interface GamingRetrievalPolicyInput extends GamingPlayerContext {
   mode?: 'guide' | 'build' | 'meta';
   /** Request-local ranking hints. Never part of the claim or identity terms. */
   semanticTerms?: readonly string[];
+  /** A proposed name must independently bind to this player's request. */
+  procedureFocus?: string;
 }
 
 export interface GamingRetrievalTerms {
@@ -505,7 +510,7 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
     const definitionMatch = definition?.exec(clause);
     if (definitionMatch) clause = clause.slice(definitionMatch[0].length).trim();
     if (authorship.test(clause)) {
-      const continuation = /,\s*(?:(?:and|while|but|whereas)\s+)?|\s+(?:while|but|whereas)\s+/iu.exec(clause);
+      const continuation = CLAIM_CONTINUATION.exec(clause);
       clause = continuation ? clause.slice(continuation.index + continuation[0].length).trim() : '';
     }
     if (definitionMatch) clause = clause.replace(/^(?:and|while|but|where|whereas)\s+/iu, '');
@@ -513,7 +518,7 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
     // Reading a source link supplies no acquired gameplay, even when its label
     // repeats the requested item. Preserve a separate authored continuation.
     if (/^(?:(?:first|next|then)[,:]?\s+)?(?:read|consult|browse)\s+[^.!?;:\n]{0,180}\b(?:walkthroughs?|guides?|articles?|pages?|wiki|catalog|index|directory)\b/iu.test(clause)) {
-      const continuation = /,\s*(?:(?:and|while|but|whereas)\s+)?|\s+(?:while|but|whereas)\s+/iu.exec(clause);
+      const continuation = CLAIM_CONTINUATION.exec(clause);
       clause = continuation ? clause.slice(continuation.index + continuation[0].length).trim() : '';
       if (!clause) return '';
     }
@@ -560,7 +565,7 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
     const browsingOnly = referenceObject.test(clause) && !mechanicalResult;
     const instruction = /^(?:(?:first|next|then)[,:]?\s+)?(?:to\s+)?([\p{L}][\p{L}'’-]*)\s+\S/iu.exec(actionClause);
     const localInstruction = /(?:^|[,:])\s*(?:(?:first|next|then)[,:]?\s+|[1-8][.)]\s+)?(?:to\s+)?([\p{L}][\p{L}'’-]*)\s+\S/giu;
-    const imperative = /(?:^|[,:])\s*(?:(?:first|next|then)[,:]?\s+)?(?!(?:about|above|below|under|over|at|in|on|of|with|without|for|from|as|through|during|after|before|unless|because|while|where|when|if|that|this|the|an?|and|or|plus|but|its|their|these|those|your|our|my|we|you|they|he|she|is|are|was|were|has|does)\b)[\p{L}][\p{L}'’-]*\s+(?:the|a|an|your|our|their|its|this|that)\s+\p{L}/iu.test(actionClause);
+    const imperative = ATTRIBUTABLE_IMPERATIVE.test(actionClause);
     if (!browsingOnly && (imperative || instruction && action.test(instruction[1])
       || [...actionClause.matchAll(localInstruction)].some(match => action.test(match[1])))) return claimText;
     const modal = /\b(?:can|could|must|should|may|will|would)\s+[\p{L}][\p{L}'’-]*\s+\S/giu;
@@ -707,16 +712,20 @@ function gamingProcedureRequest(clause: string): GamingRequestRequirement['proce
   return undefined;
 }
 
-/** An affirmative player action, not a question, passive fact or nominal list. */
-function gamingActionInstruction(text: string, allowGerund = true, verbs = GAMEPLAY_ACTIONS): string | undefined {
-  if (text.includes('?')) return undefined;
-  const instruction = text.trim().replace(/^(?:you|players?|commanders?)\s+(?:(?:can|could|may|must|should|will)\s+)/iu, '')
+function gamingActionBody(text: string): string {
+  return text.trim().replace(/^(?:you|players?|commanders?)\s+(?:(?:can|could|may|must|should|will)\s+)/iu, '')
     .replace(/^(?:(?:first|next|then)[,:]?\s+|[1-8][.)]\s+)/iu, '');
+}
+
+/** An affirmative player action, not a question, passive fact or nominal list. */
+function gamingActionInstruction(text: string, allowGerund = true, verbs: ReadonlySet<string> | null = GAMEPLAY_ACTIONS): string | undefined {
+  if (text.includes('?')) return undefined;
+  const instruction = gamingActionBody(text);
   const match = /^([\p{L}][\p{L}'’-]*)\s+(.+)/u.exec(instruction);
   if (!match) return undefined;
   const word = match[1].toLowerCase();
   const stem = word.replace(/ing$/u, '');
-  const verb = [word, ...(allowGerund && stem !== word ? [stem, `${stem}e`, stem.replace(/(.)\1$/u, '$1')] : [])]
+  const verb = !verbs ? word : [word, ...(allowGerund && stem !== word ? [stem, `${stem}e`, stem.replace(/(.)\1$/u, '$1')] : [])]
     .find(value => verbs.has(value));
   const object = match[2].split(/\b(?:where|which|who|that|because)\b/iu, 1)[0];
   if (!verb || verb === 'avoid' || /\b(?:is|are|was|were|has|have|can|could|must|should|will|would|begins?|starts?|requires?|needs?|sells?)\b/iu.test(object)) return undefined;
@@ -804,7 +813,7 @@ function gamingStartingActions(text: string, terms: readonly string[]): number {
       if (selection) {
         const object = gamingActionObject(selection);
         if (!terms.includes(object.terms.at(-1) ?? '') || object.suffix
-          || /\b(?:no|not|never|except|unless|unlike|without)\b/iu.test(sentence)) { active = false; continue; }
+          || NEGATED_SELECTION.test(sentence)) { active = false; continue; }
         handoffObject = object.terms.join(' ');
         routeObjects.add(handoffObject);
         actions.add(`select ${handoffObject}`);
@@ -818,7 +827,7 @@ function gamingStartingActions(text: string, terms: readonly string[]): number {
         const object = action && gamingActionObject(action);
         const location = gamingLexicalTokens(afterSelection[3]).join(' ');
         if (!object || !object.terms.length || !location || !terms.includes(location) || !(dependency === location || dependency.endsWith(` ${location}`))
-          || /\b(?:no|not|never|except|unless|unlike|without)\b/iu.test(sentence)) { active = false; continue; }
+          || NEGATED_SELECTION.test(sentence)) { active = false; continue; }
         const selectedObject = object.terms.join(' ');
         routeObjects.add(selectedObject);
         actions.add(['select', selectedObject, object.suffix].filter(Boolean).join(' '));
@@ -833,9 +842,7 @@ function gamingStartingActions(text: string, terms: readonly string[]): number {
         actions.clear();
       }
       if (!active) continue;
-      const sequence = (tail ?? sentence).trim()
-        .replace(/^(?:you|players?|commanders?)\s+(?:(?:can|could|may|must|should|will)\s+)/iu, '')
-        .replace(/^(?:(?:first|next|then)[,:]?\s+|[1-8][.)]\s+)/iu, '');
+      const sequence = gamingActionBody(tail ?? sentence);
       const fragments = sequence.split(/\s+(?:and(?:\s+then)?|then)\s+|,\s*/iu);
       if (!gamingActionInstruction(fragments[0]) && !AVOIDING_ACTION.test(fragments[0])) break;
       const clauseActions = new Set<string>();
@@ -1047,7 +1054,7 @@ const LOCATION = /^(?:(?:is|are|can be|rests?|lies?|sits?)\s+)?(?:(?:located|fou
  * a concrete object and exclude passive location and reference-only prose. */
 function mechanicAction(text: string, framed: boolean): RegExpExecArray | null {
   if (LOCATION.test(text) || HANDOFF_REFERENCE_ONLY.test(text) || /\b(?:guides?|walkthroughs?|articles?|wiki|pages?|be found|be located)\b/iu.test(text)
-    || /^(?:be|being|is|are|was|were|has|have|do|does|not|never|the|an?|your|its|their|they|you|with|from|on|to|for)\b/iu.test(text)) return null;
+    || /^(?:be|being|is|are|was|were|has|have|do|does|no|neither|not|never|the|an?|your|its|their|they|you|with|from|on|to|for)\b/iu.test(text)) return null;
   const bare = BARE_EFFECT.exec(text);
   if (bare) return bare;
   const action = /^([\p{L}][\p{L}'’-]*)\s+(.+)/iu.exec(text);
@@ -1117,7 +1124,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       }
       continue;
     }
-    const predicate = after.replace(/^(?:(?:lets?|allows?|enables?)\s+(?:you|players?)\s+(?:to\s+)?|(?:is|are)\s+used\s+(?:to|for)\s+|(?:you\s+can|can|to)\s+|,\s*(?:you|players?)\s+can\s+|:\s*)/iu, '');
+    const predicate = after.replace(/^(?:(?:lets?|allows?|enables?)\s+(?:you|players?)\s+(?:to\s+)?|(?:is|are|can be)\s+used\s+(?:to|for)\s+|(?:you\s+can|can|to)\s+|,\s*(?:you|players?)\s+can\s+|:\s*)/iu, '');
     const suffix = /\s+(?:only\s+(?:at|in|on|with|for|by|from)|(?:(?:only|except|not)\s+)?(?:when|while|if|unless|after|before|during|until|without))\s+.+$/iu.exec(predicate);
     if (delivery && requirement.condition) {
       // Compare full condition spans before the lossy claim normalization.
@@ -1126,10 +1133,9 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       const conditions = [condition, suffix?.[0] ?? ''].filter(Boolean);
       if (!conditions.length || conditions.some(value => value.trim().replace(/[,.!]$/u, '').toLowerCase() !== expected)) continue;
     }
-    const passive = delivery && !before && /^can be used to /iu.test(after);
-    if (passive || /^(?:choose|select|use)(?: the| an?)?$/iu.test(before)) {
+    if (/^(?:choose|select|use)(?: the| an?)?$/iu.test(before)) {
       const action = /^(?:and (?:choose|confirm|select) ([^.!?;]{1,80}?) )?(?:to |you want to )(.+)/iu
-        .exec(passive ? after.slice('can be used '.length) : after);
+        .exec(after);
       if (!action) continue;
       // In "choose <object> to <verb>", the object precedes the action.
       const effect = mechanicAction(action[2].replace(/[.!]$/u, '') + (action[1] ? ' ' + action[1] : ''), true);
@@ -1312,15 +1318,43 @@ export function gamingReleaseContradictsBalanceAbsence(text: string): boolean {
 
 /** Match a complete request frame only. Additional qualifiers and player
  * restrictions must not disappear into a guessed mission name. */
-function requestedCompletionTitle(clause: string, game?: string): string | undefined {
+function requestedCompletionTitle(clause: string, game?: string, focus?: string): string | undefined {
   const entry = game && resolveGamingRegistryGame(game);
   const names = entry ? [entry.name, ...entry.aliases] : game ? [game.trim()] : [];
   const request = names.length ? clause.replace(new RegExp('\\s+in\\s+(?:'
     + names.map(gamingRegistryLiteralPattern).join('|') + ')(?=\\s*[.!?]?\\s*$)', 'iu'), '') : clause;
   const title = /^\s*(?:please\s+)?(?:(?:how\s+(?:do|can|should)\s+(?:i|we)|how\s+to|help\s+me)\s+)?(?:complete|finish|beat|clear)\s+(?:the\s+)?(?:(?:opening|first|main|side|story)\s+)?(?:mission|quest|level|chapter)\s+(?:called\s+|named\s+)?(?:["“]([^"”\n]{1,120})["”]|([\p{L}\p{N}][\p{L}\p{N} '’-]{0,119}))\s*[.!?]?\s*$/iu.exec(request);
-  return (title?.[1] ?? title?.[2])?.trim();
+  return (title?.[1] ?? title?.[2])?.trim() ?? focusedCompletionTitle(request, focus);
 }
 
+function focusedCompletionTitle(request: string, focus?: string): string | undefined {
+  // A v2 reading can identify a name in a fragment or a reordered
+  // question. The name must be a unique, whole span of this clause. Never
+  // derive a title from a search alias, evidence, or a different question.
+  // An explicit player quote takes precedence even when no proposal
+  // survives. A misleading hint must not downgrade a named task to prose.
+  const quoted = request.match(/["“]([^"”\n]+)["”]/u);
+  const name = (quoted?.[1] ?? focus)?.trim();
+  if (!name || name.length > 120) return;
+  const literal = new RegExp('(?<![\\p{L}\\p{N}’\\x27-])' + gamingRegistryLiteralPattern(name)
+    + '(?![\\p{L}\\p{N}’\\x27-])', 'giu');
+  const matches = [...request.matchAll(literal)];
+  if (matches.length !== 1) return;
+  const frame = request.replace(literal, ' ');
+  // Preserve unmatched names, numbers, conditions and competing goals.
+  // A topic alone, even an exact title, is never a completion request.
+  // Ranking stopwords include substantive terms such as "boss" and
+  // "strategy". Only neutral framing may surround one intent and name.
+  const words = gamingLexicalTokens(frame);
+  const kind = words.find(word => OBJECTIVE_NOUN.test(word));
+  const substantive = words.filter(word => word !== kind && !QUESTION_FRAME.has(word));
+  if (substantive.length === 1 && (COMPLETION_INTENT.test(substantive[0])
+    || kind && substantive[0] === 'stuck')) return matches[0][0];
+}
+
+const QUESTION_FRAME = new Set('a an the i m im am me my we it this how can do should to for on please help'.split(' '));
+const OBJECTIVE_NOUN = /^(?:mission|quest|level|chapter)$/u;
+const COMPLETION_INTENT = /^(?:complete|finish|beat|clear|walkthrough)$/u;
 const COMPLETION_ACTIONS = new Set([...GAMEPLAY_ACTIONS, ...'drive park talk speak meet deliver hand interact escort bring destroy rescue walk run climb ride get pull pick retrieve stop head give watch'.split(' ')]);
 const COMPLETION_GOAL = 'to (?:complete|finish|beat|clear|end) ';
 const COMPLETION_REFERENCE = '(?:this|the) (?:mission|quest|level|chapter)';
@@ -1336,8 +1370,10 @@ const COMPLETION_RESTRICTION = /\b(?:without|until|while|before|after|only)\b/iu
  * an instruction or effect out of a longer record. */
 export function gamingDetachedQualification(line: string, others: readonly GamingRequestRequirement[] = [],
   following?: { requirement: GamingRequestRequirement; text: string }): boolean {
+  // A dependent continuation cannot be silently left out of the effect.
+  if (!following && /^(?:it|they|this|that)\s+/iu.test(line.trim())) return true;
   const modifier = COMPLETION_RESTRICTION.exec(line);
-  const warning = /\b(?:not|never|cannot|unless|except|must|if|required)\b|n['’]t\b/iu;
+  const warning = /\b(?:not|never|cannot|unless|except|must|if|required|requires?|needs?|prerequisites?)\b|n['’]t\b/iu;
   if (!warning.test(line)) {
     if (!modifier) return false;
     // A modifier on another complete action belongs to its own clause.
@@ -1406,7 +1442,7 @@ function completionInstruction(sentence: string): string {
 
 /** Recognize an affirmative instruction from its beginning. Do not fish a
  * matching verb out of a prohibition, quotation, condition or reported claim. */
-function completionCommands(sentence: string, source = false): string[] {
+function completionCommands(sentence: string, source = false, namedGoal = false, playerResult = false): string[] {
   if (!sentence || sentence.length > 600 || COMPLETION_CONFLICT.test(sentence) || NON_AFFIRMATIVE_COMPLETION.test(sentence)
     || GAMEPLAY_FUTURE_RELEASE.test(sentence) || OTHER_COMPLETION.test(sentence)) return [];
   const commands: string[] = [];
@@ -1424,7 +1460,12 @@ function completionCommands(sentence: string, source = false): string[] {
       .some(word => COMPLETION_ACTIONS.has(word)));
   for (const part of objects ? [instruction] : parts) {
     const clause = part.replace(COMPLETION_PLAYER_FRAME, '');
-    const command = gamingActionInstruction(completionDetail(clause), false, COMPLETION_ACTIONS);
+    // A named goal with an explicit player directive and a concrete
+    // object can supply its own verb. A bare noun phrase cannot.
+    const explicit = source && namedGoal && (clause !== part || playerResult && !commands.length)
+      && ATTRIBUTABLE_IMPERATIVE.exec(clause)?.index === 0
+      && !HANDOFF_REFERENCE_ONLY.test(clause) && Boolean(mechanicAction(clause, true));
+    const command = gamingActionInstruction(completionDetail(clause), false, explicit ? null : COMPLETION_ACTIONS);
     if (!command || commands.length >= COMPLETION_LIMIT || /^(?:complete|finish|read|confirm) /u.test(command)
       || !gamingLexicalTokens(command).slice(1).some(term => !STOP_WORDS.has(term) && !CONTINUITY_FILLER.has(term)
         && !['there', 'here', 'something', 'anything'].includes(term))) return [];
@@ -1563,7 +1604,7 @@ export function gamingCompletionProcedures(intact: string, title: string) {
   if (!title || title.length > 120 || intact.length > 8_000) return matches;
   const target = completionTarget(title);
   const goal = COMPLETION_GOAL + target;
-  const lead = new RegExp('^(?:' + goal + '[,:] *|' + target + COMPLETION_RESULT + ')(.+)$', 'iu');
+  const lead = new RegExp('^(?:' + goal + '[,:] *|(' + target + COMPLETION_RESULT + '))(.+)$', 'iu');
   const result = new RegExp('^' + COMPLETION_REFERENCE + COMPLETION_RESULT + '(.+)$', 'iu');
   const tail = new RegExp('^(.+?) ' + goal + '[.!]?$', 'iu');
   const scoped = new RegExp('^(.+?) ' + COMPLETION_GOAL + COMPLETION_REFERENCE + '[.!]?$', 'iu');
@@ -1574,7 +1615,8 @@ export function gamingCompletionProcedures(intact: string, title: string) {
   const units = splitGamingProse(intact.normalize('NFKC'), /\n+|(?<=[.!?;])(?<!\b[1-8]\.)\s+/u)
     .map(unit => unit.trim().replace(/\s+/gu, ' ')).filter(Boolean);
   for (const [index, unit] of units.entries()) {
-    const direct = lead.exec(unit)?.[1] ?? tail.exec(unit)?.[1];
+    const start = lead.exec(unit);
+    const direct = start?.[2] ?? tail.exec(unit)?.[1];
     const heading = anchor.exec(unit);
     if (!direct && !heading) continue;
     const prior = units[index - 1] ?? '';
@@ -1613,7 +1655,7 @@ export function gamingCompletionProcedures(intact: string, title: string) {
         section = true;
       }
       const end = scoped.exec(step)?.[1] ?? result.exec(step)?.[1];
-      const actions = completionCommands(end ?? step, true);
+      const actions = completionCommands(end ?? step, true, Boolean(direct || end), Boolean(start?.[1]));
       const next = units[i + 1] ?? '';
       const boundary = completionBoundary(next);
       passage = passage ? passage + ' ' + line : line;
@@ -1925,7 +1967,7 @@ function gamingRequestClauses(input: GamingRetrievalPolicyInput): { clauses: str
   });
   const detailStart = /\b(?:including|covering|include|covers?)\s+|\bwith\s+(?=[^.!?]*(?:\band\b|;))/iu.exec(topicalQuestion);
   const subject = detailStart && topicalQuestion.slice(0, detailStart.index).replace(/[,\s]+$/u, '');
-  const namedGoal = subject && requestedCompletionTitle(restore(subject), input.game);
+  const namedGoal = subject && requestedCompletionTitle(restore(subject), input.game, input.procedureFocus);
   const details = detailStart ? topicalQuestion.slice(detailStart.index + detailStart[0].length) : topicalQuestion;
   // A request to carry through whatever restrictions the guide supplies
   // qualifies the named procedure. Its actual restrictions remain bound
@@ -1965,8 +2007,16 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
   const genericTerms = new Set('identify list required materials prerequisites requirements actions needed its them concrete ordered'.split(' '));
   const topicTerms = buildGamingClaimCoverageTerms({ game: input.game, prompt: subject }).filter(term => !genericTerms.has(term));
   let hasAtomicTarget = false;
+  let completing = false;
   const requirements = clauses.map<GamingRequestRequirement>((clause, index) => {
-    const completionTitle = requestedCompletionTitle(clause, input.game);
+    // A list can share its predicate. Only a complete, explicitly named
+    // sibling passes the same owner parser. Never spread a frontend guess.
+    const direct = requestedCompletionTitle(clause, input.game, input.procedureFocus);
+    const sibling = completing && (clause.includes('"') || clause.includes('“'))
+      ? requestedCompletionTitle('complete ' + clause.trim(), input.game) : undefined;
+    const completionTitle = direct ?? sibling;
+    completing = Boolean(completionTitle && clause.includes(completionTitle)
+      && (clause.includes('"') || clause.includes('“')));
     if (completionTitle) {
       const terms = gamingLexicalTokens(completionTitle).filter(term => !STOP_WORDS.has(term));
       if (terms.length) return { requirement: 'mission or quest completion', terms, completionTitle };
@@ -1985,8 +2035,11 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
     }
     const mechanic = /\b(?:what\s+(?:are|is)\s+(.{1,120}?)\s+(?:used for\b|for(?=\s*[.!?]|$))|what\s+(?:do|does)\s+(.{1,120}?)\s+do\b|how\s+(?:do|does)\s+(?!(?:i|we|you)\b)(.{1,120}?)\s+work\b|why\s+(?:would|should)\s+(?:i|we)\s+use\s+([^.!?]{1,120})|(?:the\s+)?(?:purpose|function)\s+of\s+([^.!?]{1,120}))/iu.exec(clause);
     const strategy = /\bstrategy\s+(?:for|against|to (?:defeat|beat))\s+([^.!?]{1,120})/iu.exec(clause);
-    const location = /\band\s+what\s+(?:is|are|do|does)\b/iu.test(input.prompt)
-      && /^where\s+(?:is|are)\s+([^.!?]{1,120})/iu.exec(clause.trim());
+    // A subject match alone cannot answer a request for its whereabouts.
+    // Keep material sourcing on its existing per-material acquisition path.
+    const location = /^where\s+(?:can|do)\s+(?:i|we)\s+(?:find|locate)\s+(?!materials\s+for\b)([^.!?]{1,120})[.?!]?$/iu.exec(clause.trim())
+      ?? (/\band\s+what\s+(?:is|are|do|does)\b/iu.test(input.prompt)
+        && /^where\s+(?:is|are)\s+([^.!?]{1,120})/iu.exec(clause.trim()));
     const target = mechanic?.slice(1).find(Boolean) ?? strategy?.[1] ?? (location ? location[1] : undefined);
     if (target) {
       const terms = buildGamingClaimCoverageTerms({ game: input.game, prompt: target });

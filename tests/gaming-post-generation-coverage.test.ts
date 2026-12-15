@@ -4,7 +4,7 @@ import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCov
   type GamingAnswerRequirementDecision } from '../src/services/gamingAnswerIntegrity.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingGameplaySelection } from '../src/services/gamingGameplaySelection.js';
-import { scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { gamingMechanicClaims, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { buildGamingSourceEditionQualification } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -349,6 +349,14 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(fixture.selection()).toBeUndefined();
   });
 
+  test('a location lookup requires an actual destination even when suggested terminology describes a use', () => {
+    const input = { game: 'Delta Hearth', prompt: 'Where can I locate Sun Dials?', semanticTerms: ['function'] };
+    const fixture = selected(input, 'Sun Dials are found near the Observatory.');
+    expect(fixture('Sun Dials are near the Observatory. [1]')).toBe(true);
+    expect(fixture('Sun Dials are near the Wharf. [1]')).toBe(false);
+    expect(fixture('Sun Dials let you measure time. [1]')).toBe(false);
+  });
+
   test('an acquired game preamble does not suppress the supported function', () => {
     const input = { game: 'Cloud Fallow', prompt: 'What do Hoppers do?' };
     const selector = selected(input, 'In Cloud Fallow, Hoppers restore 12 stamina.').selection()!;
@@ -366,6 +374,21 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     const fronted = selected(input, 'Without redstone, Hoppers move items between containers.').selection()!;
     expect(fronted.render(JSON.stringify({ claims: [JSON.parse(fronted.sourceCatalog).facts[0].id] })))
       .toBe('Without redstone, Hoppers move items between containers. [1]');
+  });
+
+  test('a negative passive idiom does not supply an effect', () => {
+    expect(gamingMechanicClaims('Hoppers can be used to no avail.',
+      { relation: 'function', terms: ['hoppers'], requirement: 'requested function' })).toEqual([]);
+  });
+
+  test.each(['can be used to reset progress; only after dusk.',
+    'can be used to reset progress. This is false.', 'can be used to reset progress. It costs 12 mana.',
+    'can be used to reset progress. Visit the tower. Hoppers can be used to reset progress. This requires two gems.',
+    'restore 3 HP but testing does not verify its use.', 'let you restore health but the source does not verify its use.',
+    'can be used to reset progress. This requires two gems.', 'can be used to reset progress. It needs a key.',
+    'can be used to reset progress. Never reset progress.'])('cannot turn an incomplete passive effect into an unconditional fact: %s', predicate => {
+    const input = { game: 'Cloud Fallow', prompt: 'What do Hoppers do?' };
+    expect(selected(input, 'Hoppers ' + predicate).selection()).toBeUndefined();
   });
 
   test.each([

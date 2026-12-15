@@ -5,13 +5,14 @@ import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { buildGamingRequestRequirements, gamingDetachedQualification, gamingEligibleCompletionProcedures,
   gamingMechanicClaims, gamingMechanicSentences, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerQualifications, gamingRequirementPassages,
+import { checkGamingAnswerIntegrity, GAMING_COVERAGE_DISCLAIMER, gamingAnswerQualifications, gamingRequirementPassages,
   renderGamingEffect, renderGamingProcedure } from './gamingAnswerIntegrity.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { gamingSelectionFormat, MAX_CATALOG_CHARS, MAX_FACTS, readGamingSelection } from './gamingEvidenceSelection.js';
 
 export interface GamingGameplaySelection extends GamingEvidenceSelection {
   matches(answer: string): boolean;
+  matchesDelivery(answer: string): boolean;
   present(answer: string, honesty?: TrinityReasoningHonesty): string;
   coverageText(answer: string): string;
 }
@@ -27,7 +28,8 @@ function present(fact: Fact): string {
 }
 
 function safeSpan(text: string): boolean {
-  return !!text && !/[[\]<>\\*_#;]|https?:/iu.test(text) && filterGamingDocumentInstructions(text) === text;
+  return !!text && !/[[\]<>\\*_#;]|https?:/iu.test(text) && !GAMING_COVERAGE_DISCLAIMER.test(text)
+    && filterGamingDocumentInstructions(text) === text;
 }
 
 /** Decide before building the catalog. A failed construction for these
@@ -52,10 +54,9 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
   const requirements = buildGamingRequestRequirements(input);
   if (!requirements.length || requirements.length !== coverage.requirementSupport.length
     || requirements.some(item => !item.completionTitle && item.relation !== 'function')) return;
-  const fingerprint = () => gamingClearHash([input, knowledge.clearEvidenceAssessment?.contextFingerprint,
-    knowledge.clearEvidenceAssessment?.subjectHash, knowledge.clearEvidenceAssessment?.decision,
-    knowledge.sources.map(source => [source.sourceId, source.url]), knowledge.evidence,
-    coverage.requirementSupport, coverage.requirementUnitSupport]);
+  const fingerprint = () => gamingClearHash([input, knowledge.clearEvidenceAssessment,
+    knowledge.sources.map(source => [source.sourceId, source.url]), gamingAnswerQualifications(input, knowledge),
+    knowledge.evidence, coverage]);
   const binding = fingerprint();
   const facts: Fact[] = [];
   for (const requirement of requirements) {
@@ -80,15 +81,17 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
         }
       } else {
         const original = passage.unitId ? passage.text : chunk.text;
-        const sentences = original.split(/\n+|(?<=[.!?])\s+/u);
+        const sentences = original.split(/\n+|(?<=[.!?])\s+|;\s*/u);
         for (const line of gamingMechanicSentences(passage.text, requirement)) {
           const effect = line.trim();
           if (!gamingMechanicClaims(effect, requirement, true).length) continue;
-          const i = sentences.findIndex(sentence => sentence.includes(effect));
           const others = requirements.filter(other => other !== requirement);
-          if (i < 0 || effect.length > 600 || !safeSpan(effect)
-            || gamingDetachedQualification(sentences[i - 1] ?? '', others, { requirement, text: sentences[i] })
-            || gamingDetachedQualification(sentences[i + 1] ?? '', others)) return;
+          // The same sentence can recur under different conditions. A safe
+          // first occurrence cannot clear a later qualified occurrence.
+          if (!original.includes(effect) || !passage.text.includes(effect) || effect.length > 600 || !safeSpan(effect)
+            || sentences.some((sentence, i) => sentence.includes(effect)
+              && (gamingDetachedQualification(sentences[i - 1] ?? '', others, { requirement, text: sentence })
+                || gamingDetachedQualification(sentences[i + 1] ?? '', others)))) return;
           add({ effect });
         }
       }
@@ -112,9 +115,12 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
   let approved: string | undefined;
   let delivered: string | undefined;
   const matches = (answer: string) => approved !== undefined && answer === approved && binding === fingerprint();
+  const matchesDelivery = (answer: string) => delivered !== undefined && answer === delivered && binding === fingerprint();
   return {
     sourceCatalog,
     instructions: 'Check the original question, reasoning draft and selected evidence independently. Interpret equivalent wording in context. '
+      + 'Read the complete passage to resolve unfamiliar actions, references and alternatives. Reject a suggested objective '
+      + 'that changes the player’s intent, even if the named subject is present. '
       + 'Select one complete route per objective and all required effects. Verify game, edition, subject, order, destination, '
       + 'quantities, prerequisites, prohibitions, spoiler limits and exceptions. Never infer support from an ID or a frontend suggestion. '
       + 'Use an empty claims array for a conflict, missing requirement or unsupported instruction.',
@@ -124,21 +130,21 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
       delivered = undefined;
       const selected = readGamingSelection(candidate, ids);
       const chosen = facts.filter(fact => selected.includes(fact.id));
-      const answer = chosen.map(present).join('\n\n');
-      if (binding !== fingerprint() || requirements.some(item => {
+      // Only the backend's intact, source-bound spans can be rendered.
+      // The grammar for matching arbitrary generated prose does not apply.
+      const blocks = chosen.map(present);
+      const answer = blocks.join('\n\n');
+      if (binding !== fingerprint() || new Set(blocks).size !== blocks.length || requirements.some(item => {
         const count = chosen.filter(fact => fact.requirement === item.requirement).length;
         return item.completionTitle ? count !== 1 : count === 0;
       }) || checkGamingAnswerIntegrity({ answer, knowledge, prompt: input.prompt, advisory: false })) {
         throw new Error('Invalid Gaming gameplay selection');
       }
-      const decisions = assessGamingAnswerCoverage(answer, input, knowledge, coverage);
-      if (decisions.length !== requirements.length || decisions.some(item => !item.accepted)) {
-        throw new Error('Unverified Gaming gameplay selection');
-      }
       approved = answer;
       return answer;
     },
     matches,
+    matchesDelivery,
     present(answer, honesty) {
       delivered = undefined;
       if (!matches(answer) || honesty?.responseMode === 'refusal') throw new Error('Unbound Gaming gameplay answer');
@@ -150,7 +156,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
     coverageText(answer) {
       // Only this exact presentation may be projected back onto its claims.
       // A different suffix, modified body or stale binding earns no exemption.
-      return approved && answer === delivered && binding === fingerprint() ? approved : answer;
+      return approved && matchesDelivery(answer) ? approved : answer;
     }
   };
 }

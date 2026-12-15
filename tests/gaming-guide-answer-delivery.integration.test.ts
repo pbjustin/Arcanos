@@ -1318,6 +1318,15 @@ describe('GTA IV opening mission controls', () => {
   });
   const semanticV2 = { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation,
     topic: 'The Cousins Bellic', evidenceRequirements: ['Mission objective', 'Required actions', 'Completion condition'] };
+  it.each(['“The Cousins Bellic” — how do I finish it?', 'I’m stuck on the mission “The Cousins Bellic”. Help!'])(
+    'uses a player-owned title from the v2 proposal while preserving the raw question "%s"', async question => {
+      scenario = { ...walkthrough, question };
+      const { result } = await submit({ semanticAssistance: { ...semanticV2, interpretation: 'The route may go elsewhere.' } });
+      expect(result.answer?.response).toBe(selectedRoute);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(messageText(sdk.mock.calls[2][0])).toContain(question);
+      expect(sdk.mock.calls[2][0].text.format.name).toBe('gaming_gameplay_selection_v1');
+    });
   it('keeps a verified route intact when the reasoning stage cannot check current live state', async () => {
     scenario = walkthrough;
     replayColonisationTasks = 'live-verification';
@@ -1377,7 +1386,8 @@ describe('GTA IV opening mission controls', () => {
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
   });
 
-  it.each(['Follow the GPS route.', 'Proceed via the GPS route.', 'Drive by following the GPS route.'])(
+  it.each(['Follow the GPS route.', 'Proceed via the GPS route.', 'Drive by following the GPS route.',
+    'Using the GPS directions, head there.', 'Proceed along the GPS route.', 'Let the satnav guide you.'])(
     'carries the draft "%s" to independent final selection and returns the source route', async wording => {
       scenario = { ...walkthrough, claims: [{ ...walkthrough.claims[0], draft: 'Drive to Hove Beach. ' + wording }] };
       const { result } = await submit({ semanticAssistance: { ...semanticV2,

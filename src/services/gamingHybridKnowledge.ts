@@ -16,7 +16,7 @@ import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_C
   resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
-import { isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
+import { GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
 import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, evaluateGamingFreshness, getGamingCurrentnessDiscoverySources,
@@ -719,7 +719,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     if (advisory && !advisory.conflict) for (const id of advisory.selectedEvidenceIds) selected.add(id);
     if (freshness.usable) {
-      const historical = Boolean(input.requestedVersion && /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu.test(input.question));
+      const historical = Boolean(input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(input.question));
       const selectedProof = evidence.filter(item => selected.has(item.id));
       const timeProof = historical ? [] : selectedProof.filter(item => freshness.classification === 'stable'
         || freshness.classification === 'live_status' || item.currentness === 'current_index');
@@ -983,9 +983,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
-      const gameplay = gamingGameplaySelection?.coverageText(response) ?? response;
-      const decisions = finalCoverage && assessGamingAnswerCoverage(gameplay, workflow.pipeline, usable, finalCoverage, releaseIndex, article);
-      if (!decisions || decisions.some(row => !row.accepted)) {
+      // A failed presentation binding must never get another chance under
+      // the looser paraphrase comparison used for unbound guide prose.
+      const decisions = !gamingGameplaySelection && finalCoverage
+        ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article) : undefined;
+      if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response) : !decisions?.every(row => row.accepted)) {
         if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       }
@@ -1130,7 +1132,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
             requestedVersion: workflow.input.requestedVersion,
             patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
-              && !(workflow.input.requestedVersion && /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu.test(workflow.input.question)),
+              && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.input.question)),
             queryVariants: true, refreshSearch: workflow.round > 0, signal: searchAbort?.signal ?? context.signal,
             excludedUrls: [...new Set([...workflow.submittedUrls, ...workflow.attemptedAcquisitionUrls])] });
         } finally {
@@ -1225,7 +1227,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       // The goals may describe it in any language. Matching a topic alone is insufficient.
       let procedureFocus: string | undefined;
       if (research && assistance?.version === 'gaming-semantic-v2' && assistance.topic && assistance.evidenceRequirements?.length) {
-        const requirements = buildGamingRequestRequirements({ game: input.game, prompt: input.question });
+        const requirements = buildGamingRequestRequirements({ ...request, procedureFocus: assistance.topic });
         const title = requirements.length === 1 && requirements[0].completionTitle;
         if (title && gamingLexicalTokens(title).join(' ') === gamingLexicalTokens(assistance.topic).join(' ')) procedureFocus = title;
       }

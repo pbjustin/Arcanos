@@ -57,11 +57,15 @@ admission. Neither a claimed game nor a suggested title establishes
 identity or contributes source text. Hints cannot replace missing gameplay
 scope, remove a player requirement or resolve a source conflict.
 
-For one named objective, a v2 topic matching the player's title and one or
-more proposed goals can focus retrieval on the ordered section
-within a record. The backend first checks the owner and procedure against
-the intact acquired body. The player must have asked to complete the
-objective. The goals need no particular English keywords. The preference applies only when the summary
+For one named objective, a v2 topic and one or more proposed goals can
+identify the player's title outside a fixed sentence order. Only a unique
+name in the original clause qualifies. A quoted title has priority even
+when a suggestion conflicts. Remaining words must still establish a
+completion request without a different task or an unbound qualification.
+Quoted objectives can share a completion verb. Each needs separate evidence.
+The goals need no particular English keywords. The same topic may focus
+retrieval on the ordered section of an intact record. The backend checks
+the owner and procedure against the acquired body. The preference applies only when the summary
 and route agree on the endpoint and restrictions. Membership verification
 repeats that projection with the same request-derived title. A topic alone
 cannot establish an objective or fill in a missing instruction.
@@ -82,6 +86,14 @@ procedure must include that action. The limit of eight instructions and
 several cite one source. The backend checks the original record before
 crediting a shortened excerpt. Separate records cannot supply consecutive
 steps of an implied procedure.
+
+The initial source screen and the requirement check share the completion
+action vocabulary. A direct named goal can supply an unfamiliar action
+through an affirmative player instruction with a concrete object. A bare
+verb under an ambiguous heading still needs stronger support. The source
+and answer checks also share the passive form of a mechanic's use. A
+location lookup needs a supported place. Evidence for an item's function
+alone cannot establish where to find it.
 
 A complete quest or mission table row can bind a named objective to
 a single instruction and its immediate successful outcome. The owner
@@ -117,7 +129,7 @@ or abstain. It cannot change its wording or add a stop.
 | Responsibility | Earlier path | Semantic v2 guide path |
 | --- | --- | --- |
 | Frontend | Suggested a reading and ranked topics | Also proposes alternate terms, referents, goals and likely sections using the same fields |
-| Request analysis | Backend separates gameplay, research and presentation using bounded English rules | Keeps those checks. The original objective governs section preference without a keyword list for goals |
+| Request analysis | Backend separates gameplay, research and presentation using bounded English rules | A v2 proposal can locate an explicit objective within the question. The backend checks remaining scope and preserves every separate requirement |
 | Evidence | Backend attributes passages and table rows to individual requirements | Also binds the complete steps or effect to the original requirement, source, record, revision, unit and CLEAR context |
 | Final authority | Wrote prose that had to match the backend's recognized grammar | Reviews equivalence in context and selects whole facts. Server renders and rechecks the cited text |
 
@@ -142,10 +154,13 @@ gameplay text before the server adds any limitation. A blocked task can
 produce a standard capability or evidence notice. Reasoning-stage prose
 cannot supply new instructions. A refusal or empty selection remains
 ineligible. The selector binds the exact presentation, including leading
-source notices and any trailing limitation, to the verified body. Delivery
-and the [local verifier](../src/liveValidationGamingSemantic.ts) recheck
-that body's claims against the selected evidence. Citations and the final
-answer hash cover the complete presentation.
+source notices and any trailing limitation, to the verified body, original
+requirements, CLEAR assessment, selected record revisions and supporting
+units. Delivery checks exact equality and recomputes that binding. An
+altered presentation cannot fall back to free-form paraphrase comparison.
+The [local verifier](../src/liveValidationGamingSemantic.ts) separately
+replays its acceptance controls. Citations and the final answer hash
+cover the complete presentation.
 There is no second generation or audit call.
 
 This is a bounded delivery guarantee. Source and question recognition
@@ -157,9 +172,10 @@ can also be withheld when an important qualification cannot be attributed.
 Other request shapes, semantic v1 and unassisted queries retain their
 existing paths. The [selection regressions](../tests/gaming-verified-selection-regression.test.ts)
 cover alternate routes, independently cited objectives and notice tampering.
-The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts)
-simulate drafts and final choices. They test the enforcement and rendering
-steps. They do not measure live semantic accuracy.
+The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
+[cross-game language tests](../tests/gaming-language-heldout.test.ts)
+simulate drafts and final choices. They test enforcement and rendering.
+Live semantic accuracy requires separate validation.
 
 ### Checking prose answers
 
