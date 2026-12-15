@@ -8,7 +8,8 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
   async resolve6() { return []; }
   cancel() {}
 } }));
-const { assessGamingClearSourceIdentity } = await import('../src/shared/gaming/gamingClearSource.js');
+const { assessGamingClearSourceIdentity, gamingClearIntactSourceText } = await import('../src/shared/gaming/gamingClearSource.js');
+const { resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
 const { assessGamingSourcePolicy } = await import('../src/shared/gaming/gamingFreshnessCore.js');
 const { selectGamingGameScopedDocument } = await import('../src/shared/gaming/gamingStructuralEvidence.js');
 const { evaluateGamingHybridCandidates } = await import('../src/services/gamingHybridCandidates.js');
@@ -24,6 +25,63 @@ function assess(text: string, title = mission, requested = game) {
   return assessGamingClearSourceIdentity(document, { game: requested, mode: 'guide', prompt: 'How do I complete this mission?' },
     assessGamingSourcePolicy(url, requested));
 }
+
+describe('acquired label cells sharing a spanning table heading', () => {
+  // A wiki infobox can put the field name and value in adjacent data cells.
+  // Use the actual parser and wholly authored synthetic gameplay passages.
+  async function acquire(owner: string, introduction: string) {
+    const table = '<table><tr><th colspan="2">Mission facts</th></tr><tr><td>Game:</td><td>' + owner + '</td></tr></table>';
+    const article = '<article><h1>Lantern Crossing</h1><p>' + introduction + '</p>' + table
+      + '<p>Follow the trail until it reaches the gate. Pull the lever to open the gate and continue along the trail.</p></article>';
+    http.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' },
+      data: '<html><title>Lantern Crossing</title><body>' + article + '</body></html>' });
+    return resolveGamingDocument(url);
+  }
+
+  function identity(document: Awaited<ReturnType<typeof acquire>>, requested: string, edition?: string) {
+    return assessGamingClearSourceIdentity(document, { game: requested, edition, mode: 'guide', prompt: 'How do I open the gate?' },
+      assessGamingSourcePolicy(url, requested), true);
+  }
+
+  it.each([[game, game], [game, 'GTA IV'], ['Portal 2', 'Portal 2'], ['Amber Pilgrim', 'Amber Pilgrim']])(
+    'accepts independent %s prose with a matching %s value while withholding the ambiguous row', async (requested, owner) => {
+      const document = await acquire(owner, 'In ' + requested + ', find the marked trail.');
+      const row = document.evidenceUnits?.find(unit => unit.kind === 'table_row');
+      expect(row).toMatchObject({ integrity: { status: 'ambiguous', reasons: ['ambiguous_field_mapping'] },
+        fields: [{ label: 'Mission facts', value: 'Game:' }, { label: 'Mission facts', value: owner }] });
+      expect(document.text).toContain('Mission facts: Game:; Mission facts: ' + owner);
+      expect(identity(document, requested)).toMatchObject({ status: 'verified', gameIdentityVerified: true });
+      expect(gamingClearIntactSourceText(document)).not.toContain('Mission facts');
+    });
+
+  it.each(['Grand Theft Auto V', 'Diablo IV', 'Copperwind Loom'])(
+    'retains the contradictory acquired table value %s', async owner => {
+      const document = await acquire(owner, 'In ' + game + ', find the marked trail.');
+      expect(identity(document, game)).toMatchObject({ status: 'conflict', reasonCodes: ['GAME_MISMATCH'] });
+    });
+
+  it('keeps matching cells from supplying identity or masking a different game or expansion', async () => {
+    const requested = 'Elden Ring';
+    expect(identity(await acquire(requested, 'Find the marked trail.'), requested))
+      .toMatchObject({ status: 'unknown', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
+    expect(identity(await acquire(requested, 'In Elden Ring, find the trail. Game: Diablo IV.'), requested))
+      .toMatchObject({ status: 'conflict', reasonCodes: ['GAME_MISMATCH'] });
+    expect(identity(await acquire(requested, 'In Elden Ring, find the trail. This guide requires Shadow of the Erdtree.'), requested, 'base-game'))
+      .toMatchObject({ status: 'conflict', reasonCodes: ['EDITION_CONFLICT'] });
+  });
+
+  it('does not infer a field relationship from copied text, missing values or unbound rows', async () => {
+    const document = await acquire(game, 'In ' + game + ', find the marked trail.');
+    const missing = await acquire('', 'In ' + game + ', find the marked trail.');
+    const shortened = await acquire(game + ' Remastered', 'In ' + game + ', find the marked trail.');
+    shortened.evidenceUnits![0].fields[1].value = game;
+    const sources = [{ ...document, evidenceUnits: [] }, { ...document, text: document.text + '\nGame:;' },
+      { ...document, text: document.text + '\n\n' + document.evidenceUnits![0].text }, missing, shortened,
+      await acquire('Unknown', 'In ' + game + ', find the marked trail.')];
+    expect(missing.text).toContain('Game:;');
+    expect(sources.map(source => identity(source, game).reasonCodes)).toEqual(sources.map(() => ['GAME_IDENTITY_UNVERIFIED']));
+  });
+});
 
 describe('independent topic ownership and sentence-local cross-game references', () => {
   it.each(['in Elden Ring', 'in the game Elden Ring', 'of the game Elden Ring'])(

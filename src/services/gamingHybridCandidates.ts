@@ -604,6 +604,8 @@ export async function evaluateGamingHybridCandidates(
       updateGamingSourceEvaluation(evaluation, 'relevance', records.length ? 'passed' : 'not_applicable', 'GAMEPLAY_CONTRIBUTION_VERIFIED');
       updateGamingSourceEvaluation(evaluation, 'generation', 'not_run', 'GENERATION_NOT_EVALUATED');
       const sourceContext = { ...pickGamingPlayerContext(input), game: input.game, prompt: input.prompt, mode: input.mode,
+        // Membership reprojects the exact same independently owned passage.
+        ...(input.procedureFocus ? { procedureFocus: input.procedureFocus } : {}),
         requestedVersion: input.requestedVersion, region: input.region,
         ...(input.freshnessRequirement ? { freshnessRequirement: input.freshnessRequirement } : {}) };
       const artifact: GamingHybridAcceptedCandidate = { candidateId, actorScopeHash: actorHash(context.actorKey),

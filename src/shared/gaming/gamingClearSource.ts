@@ -366,11 +366,36 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   let scopeScanComplete = bodyScopes.complete && acquiredAliases.complete
     && articleScopeAssertionsValid && articleScopeAssertionScopes.complete;
   let acquiredLabels = 0;
+  // A spanning table header can serialize two cells as "Header: Game:;
+  // Header: Title". Bind the label to its exact parser-owned position only.
+  // The ambiguous row can veto a contradiction but cannot supply an anchor.
+  const gameCells = new Map<number, string>();
+  for (const unit of units) {
+    const [key, value] = unit.fields;
+    if (unit.kind !== 'table_row' || unit.provenance.strategy !== 'html_table' || unit.provenance.representation !== 'html_dom'
+      || unit.integrity.status !== 'ambiguous' || unit.integrity.reasons.length !== 1
+      || unit.integrity.reasons[0] !== 'ambiguous_field_mapping' || unit.fields.length !== 2
+      || key.label !== value.label || !/^game\s*:$/iu.test(key.value)) continue;
+    const pair = key.label + ': ' + key.value + '; ' + value.label + ': ' + value.value;
+    const tail = [pair, ...(unit.context.qualifiers ?? [])].join('; ');
+    const local = unit.text.length - tail.length;
+    if (!unit.text.endsWith(tail) || local > 0 && unit.text.slice(local - 2, local) !== '; ') continue;
+    const start = document.text.indexOf(unit.text);
+    if (start < 0 || start !== document.text.lastIndexOf(unit.text)) continue;
+    gameCells.set(start + local + key.label.length, value.value);
+  }
   // A nested field after an editorial label can still contradict the article.
   // Preserve offsets and never give such a field positive authority.
   const labelProse = bodyScopes.unquotedText.replace(/:(?=\s*game\s*:)/giu, ';');
   for (const label of labelProse.matchAll(gamingAcquiredGameDeclarationPattern())) {
     if (++acquiredLabels > IDENTITY_SCOPE_SCAN_LIMITS.assertions) { scopeScanComplete = false; break; }
+    if (!label[1].trim()) {
+      const cell = gameCells.get(label.index);
+      if (!cell || !/[\p{L}\p{N}]/u.test(cell) || /^(?:unknown|n\/?a|not specified)$/iu.test(cell)) scopeScanComplete = false;
+      else if (!literalSourceGameMatches(cell))
+        return result('conflict', 'GAME_MISMATCH', 'gaming.identity.structured_game_conflict', 'structured_field');
+      continue;
+    }
     if (!sourceGameMatches(label[1]))
       return result('conflict', 'GAME_MISMATCH', 'gaming.identity.acquired_game_label_conflict', 'prose_metadata');
     // Full-source contradiction checks never widen the existing positive anchor.

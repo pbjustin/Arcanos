@@ -63,6 +63,7 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   /** Server-only hybrid scope: exact catalog identity across existing record types. */
   hybridRetrieval?: boolean;
   semanticTerms?: readonly string[];
+  procedureFocus?: string;
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;
   /** Server-only preservation of explicitly required supplied sources. */
@@ -295,11 +296,12 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     for (const requirement of requirements) {
       const { completionTitle } = requirement;
       if (!completionTitle) continue;
-      const excerpt = selectGamingCompletionExcerpt(body, completionTitle, excerptLimit);
+      const preferRoute = requirements.length === 1 && input.procedureFocus === completionTitle;
+      const excerpt = selectGamingCompletionExcerpt(body, completionTitle, excerptLimit, preferRoute, prose);
       // A shortened route must not turn the last retained step into an
       // endpoint. Recheck against the original, unabridged record.
       if (!excerpt && gamingRequirementSupported(prose, requirement)) return null;
-      if (excerpt && !prose.includes(excerpt)) prose = excerpt;
+      if (excerpt) prose = excerpt;
     }
     for (const requirement of requirements) {
       if ((requirement.minimumActions ?? 0) < 2 || gamingRequirementSupported(prose, requirement)) continue;

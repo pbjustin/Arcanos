@@ -53,10 +53,22 @@ admission. Neither a claimed game nor a suggested title establishes
 identity or contributes source text. Hints cannot replace missing gameplay
 scope, remove a player requirement or resolve a source conflict.
 
+For one named objective, a v2 topic matching the player's title and a
+request for actions or steps can focus retrieval on the ordered section
+within a record. The backend first checks the owner and procedure against
+the intact acquired body. The preference applies only when the summary
+and route agree on the endpoint and restrictions. Membership verification
+repeats that projection with the same request-derived title. A topic alone
+cannot establish an objective or fill in a missing instruction.
+
 For a named mission or quest, the backend can use a direct completion
 instruction or a sequence under the acquired objective name. A sequence
-needs distinct, consecutive player actions leading to a concrete endpoint
-or a successful outcome. If the result names a remaining action, the
+needs distinct, connected player actions leading to a concrete endpoint
+or a successful outcome. A bounded introduction can precede a walkthrough
+heading or numbered steps. Descriptive scene context supplies no action.
+A separate rewards or tips section can end a route with an established
+handoff. A new owner, missing numbered step or contradictory instruction
+prevents that inference. If the result names a remaining action, the
 procedure must include that action. The limit of eight instructions and
 1,200 characters applies separately to each named objective, even when
 several cite one source. The backend checks the original record before
@@ -1010,7 +1022,7 @@ automatically false; fetching an old document does not make its facts current.
 ### Server-owned policy and decisions
 
 The server-owned CLEAR policy separates audit profile, question profile and
-source role. The current internal version is `gaming-clear-policy/v8`.
+source role. The current internal version is `gaming-clear-policy/v9`.
 Requests and source text cannot supply policy weights, floors or approval.
 These initial hypotheses are conservative rubric judgments, not calibrated
 probabilities or accuracy percentages.
@@ -1363,7 +1375,7 @@ currentness adapters and durable storage eligibility require their separate
 existing source-policy review. Runtime submissions cannot mutate the registry.
 
 CLEAR policy v3 introduced rejection of persisted v1/v2 assessments. The
-current v8 policy also rejects v3/v4/v5/v6/v7 assessments until sources are reassessed.
+current v9 policy also rejects v3/v4/v5/v6/v7/v8 assessments until sources are reassessed.
 Both preserve the public `gaming-clear/v1` rubric and wire shape.
 Context fingerprints bind the registry schema, revision and a hash of its exact
 reviewed data. Existing bounded extraction caches can reuse acquired bytes, but
@@ -1445,6 +1457,12 @@ does not explain. The acquired text and adjacent caveats remain intact; negative
 gameplay advice is still usable evidence. Affirmative contradictory owners of the
 same acquired article topic remain binding even when its title names the requested
 game. URL identity and frontend labels cannot resolve that contradiction.
+
+An HTML table may place a game label and its value under the same spanning
+header. A unique parser-bound pair can reveal an incompatible game. An
+empty or unbound value leaves identity unresolved. An ambiguous row cannot
+verify identity, establish a gameplay fact or authorize storage. The body
+still needs independent evidence of the requested game.
 
 Starting-procedure coverage requires an affirmative acquired action tied to the
 requested topic. An introductory topic mention, a question, an unavailable

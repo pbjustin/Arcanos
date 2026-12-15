@@ -15,7 +15,7 @@ import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_C
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
   resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
-import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
@@ -1192,6 +1192,15 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         ? [assistance.topic, ...(assistance.evidenceRequirements ?? []), interpretation] : [interpretation];
       const semanticTerms = research && assistance
         ? gamingSemanticTerms(hints.flatMap(value => value ? [redactString(value)] : [])) : undefined;
+      // Bind a suggested walkthrough to a single objective independently
+      // parsed from the player's words. No proposed action becomes evidence.
+      let procedureFocus: string | undefined;
+      if (research && assistance?.version === 'gaming-semantic-v2' && assistance.topic
+        && assistance.evidenceRequirements?.some(goal => /\b(?:actions?|steps?|procedure|walkthrough)\b/iu.test(goal))) {
+        const requirements = buildGamingRequestRequirements({ game: input.game, prompt: input.question });
+        const title = requirements.length === 1 && requirements[0].completionTitle;
+        if (title && gamingLexicalTokens(title).join(' ') === gamingLexicalTokens(assistance.topic).join(' ')) procedureFocus = title;
+      }
       const key = hash([context.actorKey, input.idempotencyKey]);
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && expiredQueries.has(key))
         return failure(context, 'WORKFLOW_EXPIRED', 409, undefined, input.contractVersion);
@@ -1331,6 +1340,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(),
         round: 0, currentnessRound: 0, accepted: [], operations: new Map(),
         pipeline: { ...playerContext, game: input.game, prompt: input.question, ...(semanticTerms?.length ? { semanticTerms } : {}),
+          ...(procedureFocus ? { procedureFocus } : {}),
           mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition(input),
           guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),
           ...(conversation ? { conversation } : {}) } };

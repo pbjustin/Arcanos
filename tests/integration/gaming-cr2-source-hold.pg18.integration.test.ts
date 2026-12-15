@@ -203,14 +203,14 @@ withDatabase('CR2 source-use authority holds on PostgreSQL18', () => {
     });
   }, 30000);
 
-  test.each(['legacy-v6', 'missing-current-stamp', 'legacy-unapproved'] as const)('reassesses fresh live bytes instead of reusing %s authority history', async variant => {
+  test.each(['legacy-v7', 'legacy-v8', 'missing-current-stamp', 'legacy-unapproved'] as const)('reassesses fresh live bytes instead of reusing %s authority history', async variant => {
     await withConfiguredLiveCache(async ({ buildGamingRagContext, isCitableGamingWebSource }) => {
       const source = await fixture(); const input = { ...request, guideUrl: source.url, guideUrls: [] };
       expect((await buildGamingRagContext(input)).sources.filter(isCitableGamingWebSource)).toHaveLength(1);
       const approval = await source.approve();
       const current = approval.sources[0].hybridApproval.gamingClear;
-      const assessment = variant === 'legacy-v6' ? { ...current,
-        policyProfile: current.policyProfile.replace('gaming-clear-policy/v8', 'gaming-clear-policy/v7') } : current;
+      const assessment = variant === 'legacy-v7' || variant === 'legacy-v8' ? { ...current,
+        policyProfile: current.policyProfile.replace('gaming-clear-policy/v9', 'gaming-clear-policy/' + variant.slice('legacy-'.length)) } : current;
       const provenance = variant === 'legacy-unapproved'
         ? { acquiredApplicability: { extractorVersion: GAMING_FRESHNESS_POLICY_VERSION, game, contentHash: hash(guidance) } }
         : { gamingClear: assessment, approvedContentHash: approval.sources[0].hybridApproval.contentHash };

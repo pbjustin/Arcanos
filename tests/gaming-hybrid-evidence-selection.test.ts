@@ -15,7 +15,7 @@ const { selectGamingHybridEvidence, evaluateGamingHybridCandidates, selectGaming
 const { assessGamingClearEvidence, assessGamingRequestCoverage } = await import('../src/shared/gaming/gamingClearEvidence.js');
 const { gamingAnswerCoversRequest } = await import('../src/services/gamingAnswerIntegrity.js');
 const { isGamingMcpOutput } = await import('../src/shared/chatgpt/gamingMcpContract.js');
-const { buildGamingRequestRequirements } = await import('../src/shared/gaming/gamingRetrievalPolicy.js');
+const { buildGamingRequestRequirements, selectGamingCompletionExcerpt } = await import('../src/shared/gaming/gamingRetrievalPolicy.js');
 const { GAMING_HYBRID_V2_LIMITS } = await import('../src/shared/gaming/gamingHybridContract.js');
 const { extractGamingFreshnessMetadata } = await import('../src/shared/gaming/gamingFreshnessCore.js');
 const { GamingDocumentAcquisitionError } = await import('../src/services/gamingDocumentResolution.js');
@@ -57,6 +57,78 @@ describe('v2 existing backend evidence selection and request coverage', () => {
     expect(select([title, lead, 'The remainder is unknown.', end].join(' ')).coverageSatisfied).toBe(false);
     expect(select([title, 'Follow the yellow GPS route.', end].join(' ')).coverageSatisfied).toBe(true);
     expect(select([title, 'Follow the path. Open the gate.', 'This is only the first step.'].join(' ')).coverageSatisfied).toBe(false);
+  });
+
+  it.each([
+    ['Skyrim', 'The Golden Claw', 'The Golden Claw is a quest in Skyrim. The merchant is missing a family heirloom. '
+      + 'Walkthrough 1. Retrieve the claw. 2. Return the claw to Lucan. Rewards Gold and supplies.', 'Return the claw to Lucan.'],
+    ['Tideglass', 'Last Courier', 'Last Courier\nThis job starts at the harbor.\nWalkthrough\n'
+      + '1. Pick up the parcel.\n2. Ride to the north gate.\n3. Deliver the parcel to the guard without breaking the seal.\nRewards\nA brass pin.',
+      'Deliver the parcel to the guard without breaking the seal.'],
+    ['Cobalt Dusk', 'High Water', 'High Water/Walkthrough The following is a walkthrough for the quest “High Water” in Cobalt Dusk. '
+      + 'Walkthrough You are now in control of the ferry. You are at Northport and need to travel to the island. '
+      + 'Just follow the lanterns, which lead down the channel. Once you reach the pier, a cinematic begins. '
+      + 'When it ends, you finish the quest. Head to the quay for the next quest.',
+      'Travel to the island and follow the lanterns.'],
+    ['Stone Relay', 'Glass Road', 'Glass Road Overview Glass Road is the first level in Stone Relay. '
+      + 'The pass opens at dawn. Walkthrough Get into the wagon, since the bridge is narrow. '
+      + 'Follow the trail and the white markers. The ride is a tutorial for steering. '
+      + 'Enter the courtyard and watch the final cutscene, in which the duke greets the party. Tips Hold the reins.',
+      'Enter the courtyard and watch the final cutscene.']
+  ])('keeps a complete owned publisher section for %s', (game, title, text, answer) => {
+    const request = { ...input, game, prompt: 'How do I finish the quest “' + title + '”?' };
+    const selected = selectGamingHybridEvidence(request, knowledge([text], game));
+    expect(selected.coverageSatisfied).toBe(true);
+    const excerpt = selectGamingCompletionExcerpt(text, title, 900);
+    expect(excerpt).toContain(title);
+    expect(excerpt).not.toMatch(/Rewards|Tips|next quest/u);
+    expect(text.replace(/\s+/gu, ' ')).toContain(excerpt.replace(/\s+/gu, ' '));
+    const delivers = (prose: string) => gamingAnswerCoversRequest(prose + ' [1]', request, selected.knowledge,
+      assessGamingRequestCoverage(request, selected.knowledge));
+    expect(delivers(answer)).toBe(true);
+    expect(delivers('For Old Mill, ' + answer)).toBe(false);
+    if (answer.includes('without')) expect(delivers('Deliver the parcel to the guard.')).toBe(false);
+    if (answer.includes('follow')) expect(delivers('Follow the lanterns.')).toBe(false);
+  });
+
+  it.each([
+    'Early Shift is another mission. Walkthrough 1. Follow the pier. 2. Enter the cabin.',
+    'Another Fare: Walkthrough 1. Follow the pier. 2. Enter the cabin.',
+    'Walkthrough 1. Follow the pier. For Silent Noon, enter the cabin.',
+    'Walkthrough 1. Follow the pier. 3. Enter the cabin.',
+    'Walkthrough 1. Follow the pier. If the signal appears, enter the cabin.',
+    'Walkthrough 1. Follow the pier. The tutorial says never to enter the cabin. 2. Enter the cabin.',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin, which is forbidden unless you have the crest.',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin. The job continues outside.',
+    'Walkthrough 1. Follow the pier. 2. It is wrong to enter the cabin.',
+    'Walkthrough 1. Follow the pier. 2. “Enter the cabin.”',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin to finish Silent Noon.',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin. Never enter the cabin.',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin, which ends in failure.',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin, where access is prohibited.',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin. Tips Do not enter the cabin.',
+    'Walkthrough 1. Follow the pier. 2. Enter the cabin. A cutscene starts. The mission fails.',
+    'Walkthrough 1. Follow the pier. 2. Watch the closing cutscene.'
+  ])('keeps structural and polarity boundaries even with a matching focus: %s', body => {
+    const request = { ...input, prompt: 'How do I complete the quest Night Watch?', procedureFocus: 'Night Watch' };
+    const text = 'Night Watch Overview The watch begins at dusk. ' + body + ' Rewards A badge.';
+    expect(selectGamingHybridEvidence(request, knowledge([text])).coverageSatisfied).toBe(false);
+  });
+
+  it('rejects a longer objective name and actions joined by topical filtering', () => {
+    const prompt = 'How do I complete the quest Night Watch?';
+    const request = { ...input, prompt };
+    const wrong = 'Night Watch/Walkthrough The following is a walkthrough for the mission Night Watch Again in Cobalt Dusk. '
+      + 'Walkthrough 1. Follow the pier. 2. Enter the cabin. Rewards A badge.';
+    expect(selectGamingHybridEvidence(request, knowledge([wrong])).coverageSatisfied).toBe(false);
+    const source = 'To finish Night Watch, use the brass key. Night Watch Walkthrough Follow the pier. '
+      + 'Another Fare begins at the docks. Enter the Night Watch cabin.';
+    const shortened = source.replace('Another Fare begins at the docks. ', '');
+    expect(selectGamingCompletionExcerpt(source, 'Night Watch', 900, false, shortened)).toBe('To finish Night Watch, use the brass key.');
+    const selected = selectGamingHybridEvidence(request, knowledge([source]));
+    expect(selected.coverageSatisfied).toBe(true);
+    expect(gamingAnswerCoversRequest('Enter the Night Watch cabin. [1]', request, selected.knowledge,
+      assessGamingRequestCoverage(request, selected.knowledge))).toBe(false);
   });
 
   it('requires the credited completion command at delivery, including its object and polarity', () => {

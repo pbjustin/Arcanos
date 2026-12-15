@@ -1248,7 +1248,7 @@ function requestedCompletionTitle(clause: string, game?: string): string | undef
   return (title?.[1] ?? title?.[2])?.trim();
 }
 
-const COMPLETION_ACTIONS = new Set([...GAMEPLAY_ACTIONS, ...'drive park talk speak meet deliver hand interact escort bring destroy rescue walk run climb ride get pull pick retrieve stop head give'.split(' ')]);
+const COMPLETION_ACTIONS = new Set([...GAMEPLAY_ACTIONS, ...'drive park talk speak meet deliver hand interact escort bring destroy rescue walk run climb ride get pull pick retrieve stop head give watch'.split(' ')]);
 const COMPLETION_GOAL = 'to (?:complete|finish|beat|clear|end) ';
 const COMPLETION_REFERENCE = '(?:this|the) (?:mission|quest|level|chapter)';
 const COMPLETION_LIMIT = 8;
@@ -1256,14 +1256,17 @@ const COMPLETION_RESULT = ' (?:ends|is completed?) (?:only )?(?:once|when|after)
 const OTHER_COMPLETION = new RegExp('\\b' + COMPLETION_GOAL, 'iu');
 const NON_AFFIRMATIVE_COMPLETION = /[?:"“”‘\x60–—]|(?:^|\s)'|\b(?:not|never|cannot|unless|if|could|might|would|may|instead|except|excluding|skip|ignore|hypothetical|example|instructions?|guides?|walkthroughs?|articles?|wiki|sources?)\b|n['’]t\b/iu;
 
+const COMPLETION_RESTRICTION = /\b(?:without|until|while|before|after|only)\b/iu;
+const COMPLETION_CONFLICT = /\b(?:fail(?:s|ed|ing|ure)?|wrong|forbidden|prohibited|invalid|incorrect|forbids?|prohibits?|dies?|death|los(?:e|es|t|s))\b/iu;
+
 /** A result must describe a complete event. A remaining player action is
  * parsed as a command on the next iteration, never as a successful prefix. */
 function completionOutcome(line: string): boolean {
   if (!line || line.length > 240 || NON_AFFIRMATIVE_COMPLETION.test(line)
-    || /\b(?:only|without|until|fail(?:s|ed|ing|ure)?|dies?|death|los(?:e|es|t|s)|defeat(?:ed)?)\b/iu.test(line)) return false;
+    || COMPLETION_CONFLICT.test(line) || /\b(?:only|without|until|defeat(?:ed)?)\b/iu.test(line)) return false;
   return /^(?:this|the) (?:quest|mission|chapter|level) (?:ends|is completed?)(?: successfully| after (?:a|the) cutscene| (?:once|when) (?:a|the) [\p{L}'-]+ [\p{L}]+s)?[.!]?$/iu.test(line)
     || /^you (?:receive|earn) (?:a |the )?reward[.!]?$/iu.test(line)
-    || /^(?:a|the) cutscene (?:starts|begins|plays)(?: (?:at|in|inside|outside|near) (?:the )?[\p{L}'-]+(?: [\p{L}'-]+){0,3})?[.!]?$/iu.test(line);
+    || /^(?:a|the) (?:cutscene|cinematic) (?:starts|begins|plays)(?: (?:at|in|inside|outside|near) (?:the )?[\p{L}'-]+(?: [\p{L}'-]+){0,3})?[.!]?$/iu.test(line);
 }
 
 function completionTarget(title: string): string {
@@ -1277,14 +1280,32 @@ function completionDetail(text: string): string {
     .replace(/\bby following /gu, 'along ');
 }
 
+const PROCEDURE_SECTION = /^(?:walkthrough|(?:mission|quest|level|chapter) walkthrough|steps|instructions|objectives)(?:\s*[:.–—-])?(?:\s+|$)/iu;
+const AFTER_PROCEDURE = /^(?:Rewards?|Unlocks?|Tips|Trivia|Achievements?)(?:$|[.:]|\s+(?:and (?:unlocks|rewards)\b|[\p{Lu}\d$]))/u;
+const SCENE = /^watch (?:closing |final |ending )?(?:cutscene|cinematic)$/u;
+
+/** A comma can introduce a descriptive aside. Inspect the whole sentence
+ * before trimming it. Never discard an action, condition or restriction. */
+function completionInstruction(sentence: string): string {
+  const aside = /, (?:since|because|(?:in )?which|where|who) (.+)$/iu.exec(sentence);
+  if (!aside || COMPLETION_CONFLICT.test(sentence) || NON_AFFIRMATIVE_COMPLETION.test(sentence) || OTHER_COMPLETION.test(sentence)
+    || GAMEPLAY_FUTURE_RELEASE.test(sentence) || COMPLETION_RESTRICTION.test(aside[0])
+    || /^(?:you|players?)\b|\b(?:must|should|then|need|fails?|but|and|or|requires?)\b/iu.test(aside[1])) return sentence;
+  return sentence.slice(0, aside.index);
+}
+
 /** Recognize an affirmative instruction from its beginning. Do not fish a
  * matching verb out of a prohibition, quotation, condition or reported claim. */
-function completionCommands(sentence: string): string[] {
-  if (!sentence || sentence.length > 600 || NON_AFFIRMATIVE_COMPLETION.test(sentence)
+function completionCommands(sentence: string, source = false): string[] {
+  if (!sentence || sentence.length > 600 || COMPLETION_CONFLICT.test(sentence) || NON_AFFIRMATIVE_COMPLETION.test(sentence)
     || GAMEPLAY_FUTURE_RELEASE.test(sentence) || OTHER_COMPLETION.test(sentence)) return [];
   const commands: string[] = [];
-  const instruction = sentence.replace(/^(?:[1-8][.)]|(?:first|next|then|finally)[,:]?)\s+/iu, '');
-  for (const part of instruction.split(/,\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+/iu)) {
+  const instruction = (source ? completionInstruction(sentence)
+    .replace(/^you are (?:in|at|near) [\p{L}\p{N}’'-]+(?: [\p{L}\p{N}’'-]+){0,5} and (?:have|need) to /iu, '') : sentence)
+    .replace(/^(?:[1-8][.)]|(?:first|next|then|finally)[,:]?)\s+/iu, '').replace(/^just /iu, '');
+  // A conjunction can join objects of one action. Split only an actual
+  // second instruction, keeping the entire object in the comparison.
+  for (const part of instruction.split(/,\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+(?!(?:the|a|an|your|their|his|her) )/iu)) {
     const clause = part.replace(/^you (?:must|should|can|need to|have to) /iu, '');
     const command = gamingActionInstruction(completionDetail(clause), false, COMPLETION_ACTIONS);
     if (!command || commands.length >= COMPLETION_LIMIT || /^(?:complete|finish|read|confirm) /u.test(command)
@@ -1296,8 +1317,13 @@ function completionCommands(sentence: string): string[] {
 }
 
 function completionCommand(commands: string[]): string {
-  const restricted = commands.findIndex(action => /\b(?:without|until|while|before|after|only)\b/u.test(action));
-  return restricted < 0 ? commands.at(-1)! : commands.slice(restricted).join(' and ');
+  const restricted = commands.findIndex(action => COMPLETION_RESTRICTION.test(action));
+  // Following directions and watching a scene qualify the destination
+  // action. Neither is a sufficient answer on its own.
+  const terminal = commands.at(-1)!;
+  const last = (SCENE.test(terminal) || terminal.startsWith('follow ')) && commands.length > 1
+    ? commands.length - 2 : commands.length - 1;
+  return commands.slice(restricted < 0 ? last : Math.min(last, restricted)).join(' and ');
 }
 
 /** An implied endpoint needs a handoff, not just two different verbs.
@@ -1311,9 +1337,45 @@ function completionHandoff(commands: readonly string[]): boolean {
   return gamingTermCoverage(terminal.slice(terminal.indexOf(' ')), objects) > 0;
 }
 
-/** A bounded, uninterrupted sequence must be anchored to the requested
- * objective. Only a named goal, a concrete handoff or a stated result can
- * close it. Never infer ordering from filtered claim text or across records. */
+/** A walkthrough can follow a synopsis. Only step past short descriptive
+ * sentences while seeking the section. A new label, condition, player
+ * action or different objective ends that search. Inside a route only
+ * non-action commentary on the current scene can separate two steps. */
+function completionNarrative(line: string, inside: boolean): boolean {
+  if (!line || line.length > 320 || !/[.!]$/u.test(line) || NON_AFFIRMATIVE_COMPLETION.test(line)
+    || COMPLETION_CONFLICT.test(line) || OTHER_COMPLETION.test(line) || GAMEPLAY_FUTURE_RELEASE.test(line)
+    || /^(?:for|during|in|to|when|instead)\b|\b(?:mission|quest|level|chapter|must|should|need)\b/iu.test(line)
+    || COMPLETION_RESTRICTION.test(line.replace(/^after /iu, ''))
+    || COMPLETION_ACTIONS.has(line.split(' ', 1)[0].toLowerCase())) return false;
+  if (inside) return /\b(?:tutorials?|cutscene|gameplay|control)\b/iu.test(line);
+  return SOURCE_RELATION.test(line) || FINITE_RELATION.test(line);
+}
+
+/** Read a neutral heading/lead separately from a new named objective.
+ * The owner was already matched against the original question. */
+function completionIntroduction(step: string, named: RegExp): boolean {
+  const text = step.replace(/^overview\b[.:]?\s*/iu, '').replace(named, 'procedure')
+    .replace(/^(?:this|the) (?:quest|mission|chapter|level) (?=is |begins |starts )/iu, 'it ')
+    .replace(/^is (?:the |an? )?(?:\p{L}+ ){0,2}(?:mission|quest|level|chapter)\b/iu, 'subject is a task');
+  return !text || completionNarrative(text, false);
+}
+
+/** The result of arriving can be narrated across an event and its outcome.
+ * Neither sentence may introduce a further task or a failure condition. */
+function completionResult(lines: string[], index: number): string {
+  const event = lines[index] ?? '';
+  const next = lines[index + 1] ?? '';
+  if (completionOutcome(event)) return COMPLETION_CONFLICT.test(next) ? '' : event;
+  if (!next || NON_AFFIRMATIVE_COMPLETION.test(event) || COMPLETION_CONFLICT.test(event) || COMPLETION_RESTRICTION.test(event.replace(/^after /iu, ''))) return '';
+  const arrival = /^(?:when|once|after) you (?:arrive|reach|enter) [\p{L} '’-]{1,80}, (.+)$/iu.exec(event);
+  if (!arrival || !completionOutcome(arrival[1].replace(/\bnew /iu, ''))) return '';
+  return /^(?:(?:when|once) it ends, )?you (?:will )?(?:complete|finish) (?:this|the) (?:mission|quest|level|chapter)[.!]$/iu.test(next)
+    ? event + ' ' + next : '';
+}
+
+/** The selected body flattens headings into their following paragraph.
+ * Preserve an uninterrupted, re-parsable source span, including its owner.
+ * Setup is bounded separately from commands and never counts as an action. */
 export function gamingCompletionProcedures(intact: string, title: string) {
   const matches: Array<{ passage: string; command: string; implicitRoute: boolean }> = [];
   if (!title || title.length > 120 || intact.length > 8_000) return matches;
@@ -1323,7 +1385,9 @@ export function gamingCompletionProcedures(intact: string, title: string) {
   const result = new RegExp('^' + COMPLETION_REFERENCE + COMPLETION_RESULT + '(.+)$', 'iu');
   const tail = new RegExp('^(.+?) ' + goal + '[.!]?$', 'iu');
   const scoped = new RegExp('^(.+?) ' + COMPLETION_GOAL + COMPLETION_REFERENCE + '[.!]?$', 'iu');
-  const anchor = new RegExp('^(?:(?:in|during|for) )?' + target + '(?:[,:.–—-] *| +|$)', 'iu');
+  const anchor = new RegExp('^(?:(?:in|during|for) )?' + target + '(?:[,:.–—/-] *| +|$)', 'iu');
+  const named = new RegExp('\\bwalkthrough for (?:the )?(?:mission|quest|level|chapter) ["“]?'
+    + gamingRegistryLiteralPattern(title) + '["”]?(?= (?:in|of) |[.!]|$)', 'iu');
   const units = splitGamingProse(intact.normalize('NFKC'), /\n+|(?<=[.!?;])(?<!\b[1-8]\.)\s+/u)
     .map(unit => unit.trim().replace(/\s+/gu, ' ')).filter(Boolean);
   for (const [index, unit] of units.entries()) {
@@ -1332,22 +1396,59 @@ export function gamingCompletionProcedures(intact: string, title: string) {
     if (!direct && !heading) continue;
     const commands: string[] = [];
     let passage = '';
-    for (let i = index; i < Math.min(units.length, index + COMPLETION_LIMIT); i++) {
-      const line = units[i];
+    let overview = false;
+    let section = false;
+    let ordinal = 0;
+    for (let i = index; i < Math.min(units.length, index + 2 * COMPLETION_LIMIT); i++) {
+      let line = units[i];
       const first = !passage;
+      let step = first ? direct ?? line.slice(heading![0].length) : line;
+      if (first && !direct) {
+        const intro = step.replace(/^overview\b[.:]?\s*/iu, '');
+        // A repeated subject after an overview is the closer owner. Retain
+        // its exact occurrence, never prepend a title to detached steps.
+        if (intro !== step && anchor.test(intro)) {
+          line = intro;
+          step = intro.replace(anchor, '');
+        }
+      }
+      if (!direct && !commands.length) {
+        if (PROCEDURE_SECTION.test(step)) {
+          section = true;
+          step = step.replace(PROCEDURE_SECTION, '');
+        }
+      }
+      const number = NUMBERED_ACTION_PREFIX.exec(step);
+      if (number) {
+        if (Number(number[1]) !== ordinal + 1) break;
+        ordinal++;
+        section = true;
+      }
+      const end = scoped.exec(step)?.[1] ?? result.exec(step)?.[1];
+      const actions = completionCommands(end ?? step, true);
+      const next = units[i + 1] ?? '';
+      const boundary = !next || AFTER_PROCEDURE.test(next) && !NON_AFFIRMATIVE_COMPLETION.test(next)
+        && !COMPLETION_CONFLICT.test(next) && !COMPLETION_RESTRICTION.test(next);
+      if (actions.length && boundary && !direct && !end) line = completionInstruction(line);
       passage = passage ? passage + ' ' + line : line;
       if (passage.length > 1_200) break;
-      const step = first ? direct ?? line.slice(heading![0].length) : line;
-      if (first && !step) continue;
-      const end = scoped.exec(step)?.[1] ?? result.exec(step)?.[1];
-      const actions = completionCommands(end ?? step);
-      if (!actions.length || commands.length + actions.length > COMPLETION_LIMIT) break;
+      if (!step && !commands.length) continue;
+      if (!actions.length) {
+        if (direct || end || number) break;
+        if (!commands.length && completionIntroduction(step, named)) {
+          overview = true;
+          continue;
+        }
+        if (section && completionNarrative(step, true)) continue;
+        break;
+      }
+      if (overview && !section || commands.length + actions.length > COMPLETION_LIMIT) break;
       commands.push(...actions);
-      const next = units[i + 1] ?? '';
-      const outcome = completionOutcome(next) && passage.length + 1 + next.length <= 1_200;
-      if (direct || end || new Set(commands).size >= 2 && (outcome || !next && completionHandoff(commands))) {
-        const excerpt = outcome ? passage + ' ' + next : passage;
-        if (filterGamingDocumentInstructions(excerpt) === excerpt)
+      const outcome = completionResult(units, i + 1);
+      const route = SCENE.test(commands.at(-1)!) ? commands.slice(0, -1) : commands;
+      if (direct || end || new Set(route).size >= 2 && (outcome || boundary && completionHandoff(route))) {
+        const excerpt = outcome ? passage + ' ' + outcome : passage;
+        if (excerpt.length <= 1_200 && filterGamingDocumentInstructions(excerpt) === excerpt)
           matches.push({ passage: excerpt, command: completionCommand(commands), implicitRoute: !direct && !end });
         break;
       }
@@ -1365,8 +1466,20 @@ export function gamingCompletionActions(text: string, title: string, intactText 
 
 /** Preserve the exact source window when ordinary topical scoping would
  * remove a step or concatenate fragments from unrelated objectives. */
-export function selectGamingCompletionExcerpt(source: string, title: string, maxChars: number): string {
-  return gamingCompletionProcedures(source, title).find(match => match.passage.length <= maxChars)?.passage ?? '';
+export function selectGamingCompletionExcerpt(source: string, title: string, maxChars: number, preferRoute = false, prose = ''): string {
+  const procedures = gamingCompletionProcedures(source, title);
+  const fits = procedures.filter(match => match.passage.length <= maxChars);
+  // Prefer an ordered section to a summary only for the identical endpoint
+  // and restrictions. Hints cannot decide between conflicting instructions.
+  const first = fits[0];
+  const focused = preferRoute && first && procedures.every(match => match.command === first.command)
+    ? fits.find(match => match.implicitRoute) : undefined;
+  if (focused) return focused.passage;
+  // Topical filtering can remove a change of subject. Keep surrounding
+  // context only if every credited procedure survives on the original.
+  if (first && prose.includes(first.passage) && gamingCompletionProcedures(prose, title)
+    .every(projected => fits.some(item => item.passage === projected.passage && item.command === projected.command))) return prose;
+  return first?.passage ?? '';
 }
 
 type CompletionProse = string | readonly { prose: string; cited: boolean }[];
@@ -1409,7 +1522,7 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
     // the docks, enter the car." Never strip an arbitrary answer preamble.
     const purpose = source && /^to ([^,]{1,100}), (.+)$/iu.exec(statement);
     if (purpose && completionCommands(purpose[1]).length) statement = purpose[2];
-    const steps = completionCommands(statement);
+    const steps = completionCommands(statement, source);
     if (steps.length) commands.push(...steps);
     else if (statement) {
       // Compare complete statements, including qualifiers. Explanations
@@ -1435,7 +1548,7 @@ export function gamingAnswerIncludesCompletion(prose: CompletionProse, actions: 
   if (!commands.length || !actions.includes(completionCommand(commands))) return false;
   if (commands.length === 1) return true;
   return commands.slice(0, -1).every(command => support.some(step => step === command
-    || step.startsWith(command + ' ') && !/\b(?:without|until|while|before|after|only)\b/u.test(step.slice(command.length)))
+    || step.startsWith(command + ' ') && !COMPLETION_RESTRICTION.test(step.slice(command.length)))
     || actions.some(action => action.startsWith(command + ' and ')));
 }
 

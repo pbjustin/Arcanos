@@ -291,6 +291,33 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     return result;
   }
 
+  it.each([
+    ['corroborated objective', 'The Cousins Bellic', ['Required gameplay actions'], true],
+    ['different objective', 'Off Course', ['Required gameplay actions'], false],
+    ['no procedure goal', 'The Cousins Bellic', ['Reward'], false]
+  ] as const)('uses the %s to focus an acquired section before scoring', async (_name, topic, goals, focused) => {
+    const { input, id } = structuredClone(profiles[0]);
+    if (input.query.contractVersion !== 'gaming-hybrid-v2') throw new Error('Unexpected protocol');
+    input.query.semanticAssistance = { version: 'gaming-semantic-v2', topic, evidenceRequirements: [...goals], evidenceNeed: 'required' };
+    const summary = 'To complete The Cousins Bellic, park at the garage.';
+    const steps = 'The Cousins Bellic Walkthrough 1. Follow the road to the garage. 2. Park at the garage.';
+    sourceHtml = '<html><title>The Cousins Bellic</title><body><article><h1>The Cousins Bellic</h1>'
+      + '<p>The Cousins Bellic is the opening mission in Grand Theft Auto IV. ' + summary + '</p>'
+      + '<h2>The Cousins Bellic</h2><h3>Walkthrough</h3><p>1. Follow the road to the garage.</p>'
+      + '<p>2. Park at the garage.</p><h2>Rewards</h2><p>The player receives a new map and a bonus.</p></article></body></html>';
+    generatedAnswer = 'Park at the garage.';
+    const { adapter, observer } = harness();
+    const result = await adapter.execute(input, observer, undefined, id);
+    const trace = result.privateSemantic!;
+    expect(trace.outcome).toMatchObject({ coverageSatisfied: true, clearDecision: 'accept' });
+    expect(trace.records).toHaveLength(1);
+    expect(trace.records[0].text).toContain(focused ? steps : summary);
+    if (focused) {
+      expect(trace.records[0].text).toBe(steps);
+      expect(trace.checks.map(check => check.status)).toEqual(['PASS', 'PASS']);
+    }
+  });
+
   it('reuses an intact selected route and real citation for four mission negatives', async () => {
     const answer = 'Park in the destination marker.';
     const result = await run(0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route, answer);

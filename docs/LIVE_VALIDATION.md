@@ -561,7 +561,7 @@ After a credential correction, a separately authorized metadata-only check can
 verify that the credential can retrieve metadata for the configured model.
 Full acceptance requires a new authorized run identity and the existing
 exact-commit admission gates. The positive Gaming profile must acquire the
-supplied public guide, independently verify its game identity, pass CLEAR policy v7
+supplied public guide, independently verify its game identity, pass CLEAR policy v9
 source validation, and select passages that cover the question. Trinity intake,
 reasoning and final generation must succeed with Gaming CLEAR Presentation v1
 applied inside the existing generation attempt. Delivery requires a complete
@@ -1275,6 +1275,16 @@ one and zero retries. No extra audit, fallback, second profile or budget reset
 is allowed. Negative controls are deterministic replays with no model calls.
 A missing route or restriction leaves the check unproven and stops the run.
 Do not invent a restriction or substitute a publisher after approval.
+
+Before requesting a fresh paid run after a source failure, replay the
+pinned questions and leads without a provider. Retain the source hashes
+locally and compare extracted text, identity decisions, eligible records,
+selected passages and CLEAR gates. Verify coverage and CLEAR acceptance
+for each grounded turn, including an intact cited route for A and a
+supported restriction for B. A replay can test citation controls with
+authored answers. It cannot establish Trinity generation or hosted delivery.
+Keep the failed receipt and consumed claim. A changed head or source list
+needs a new plan digest and separate operator authorization.
 
 The [budget guard](../scripts/live-validation-budget.mjs) reserves each
 request before transport using UTF-8 request bytes plus 1,024 tokens and

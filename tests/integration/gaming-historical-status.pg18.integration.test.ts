@@ -19,7 +19,7 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const actorScope = (actor: string) => hash(`${actor}\ngaming-source-ingestion`);
 const retained = JSON.parse(readFileSync(new URL('../fixtures/gaming-historical-status/records.json', import.meta.url), 'utf8'));
 // Authored fixtures for prior policies with the same source-approval shape.
-const priorPolicies = ['v6', 'v7'].map(version => ({
+const priorPolicies = ['v6', 'v7', 'v8'].map(version => ({
   version, provenance: { commit: `synthetic-policy-${version}-compatibility` },
   actorKey: `prior-policy-status-${randomUUID()}`, body: undefined as any
 }));

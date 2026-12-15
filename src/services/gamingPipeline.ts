@@ -80,6 +80,8 @@ export type GamingPipelineInput = Pick<
   freshnessRequirement?: GamingFreshnessRequirement;
   /** Untrusted, request-local ranking terms for grounded hybrid retrieval. */
   semanticTerms?: readonly string[];
+  /** Request-derived title for preferring a verified ordered section. */
+  procedureFocus?: string;
   /** Server-selected before retrieval. An empty object still selects conversation. */
   conversation?: GamingPromptInput['conversation'] & { clarified?: boolean };
 };
