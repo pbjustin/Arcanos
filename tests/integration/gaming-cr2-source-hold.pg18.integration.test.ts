@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals
 import { Client, Pool } from 'pg';
 import { gamingAcquisitionAxios } from '../testUtils/gamingAcquisitionFixtures.js';
 import { gamingStructuredResourceFixtures } from '../testUtils/gamingStructuredResourceFixtures.js';
+import { GAMING_CLEAR_POLICY_VERSION, gamingClearAssessmentRecordSchema, gamingClearHash, parseGamingClearAssessment } from '../../src/shared/gaming/gamingClearPolicy.js';
+import { GAMING_STORED_AUTHORITY_VERSION } from '../../src/shared/gaming/gamingSourceAuthority.js';
 import { assertDisposablePostgresTestDatabaseUrl, POSTGRES_TEST_DATABASE_NAME, resolvePostgresTestDatabaseUrl } from './postgresTestDatabase.js';
 
 const databaseEnvironment = 'JOB_CLAIM_FENCING_TEST_DATABASE_URL';
@@ -203,41 +205,58 @@ withDatabase('CR2 source-use authority holds on PostgreSQL18', () => {
     });
   }, 30000);
 
-  test.each(['legacy-v7', 'legacy-v8', 'missing-current-stamp', 'legacy-unapproved'] as const)('reassesses fresh live bytes instead of reusing %s authority history', async variant => {
+  test.each(['legacy-v7', 'legacy-v8', 'current-stamp', 'missing-current-stamp', 'legacy-unapproved'] as const)('reassesses fresh live bytes instead of reusing %s authority history', async variant => {
     await withConfiguredLiveCache(async ({ buildGamingRagContext, isCitableGamingWebSource }) => {
       const source = await fixture(); const input = { ...request, guideUrl: source.url, guideUrls: [] };
       expect((await buildGamingRagContext(input)).sources.filter(isCitableGamingWebSource)).toHaveLength(1);
-      const approval = await source.approve();
-      const current = approval.sources[0].hybridApproval.gamingClear;
-      const assessment = variant === 'legacy-v7' || variant === 'legacy-v8' ? { ...current,
-        policyProfile: current.policyProfile.replace('gaming-clear-policy/v9', 'gaming-clear-policy/' + variant.slice('legacy-'.length)) } : current;
+      const { gamingClear: current, contentHash: approvedContentHash } = (await source.approve()).sources[0].hybridApproval;
+      const contentHash = hash(guidance);
+      const legacy = variant === 'legacy-v7' || variant === 'legacy-v8';
+      const policy = legacy ? 'gaming-clear-policy/' + variant.slice('legacy-'.length) : GAMING_CLEAR_POLICY_VERSION;
+      const assessment = gamingClearAssessmentRecordSchema.parse({ ...current,
+        policyProfile: current.policyProfile.replace(GAMING_CLEAR_POLICY_VERSION, policy) });
+      const { evaluatedAt: _evaluatedAt, ...bound } = assessment;
+      const stamp = { version: GAMING_STORED_AUTHORITY_VERSION, revisionContentHash: contentHash,
+        approvedDocumentHash: approvedContentHash, assessmentHash: gamingClearHash(bound), restrictedRevisionCount: 0 };
       const provenance = variant === 'legacy-unapproved'
-        ? { acquiredApplicability: { extractorVersion: GAMING_FRESHNESS_POLICY_VERSION, game, contentHash: hash(guidance) } }
-        : { gamingClear: assessment, approvedContentHash: approval.sources[0].hybridApproval.contentHash };
+        ? { acquiredApplicability: { extractorVersion: GAMING_FRESHNESS_POLICY_VERSION, game, contentHash } }
+        : { gamingClear: assessment, approvedContentHash, sourceIdentityPolicyVersion: policy,
+          classification: 'verified', generationEligible: true };
       const seeded = await repository.persistGamingSourceRevision({ gameKey: 'eve-online', gameName: game,
-        canonicalUrl: source.url, publicUrl: source.url, sourceType: 'supplied', contentHash: hash(guidance),
+        canonicalUrl: source.url, publicUrl: source.url, sourceType: 'supplied', contentHash,
         cleanedContent: guidance, fetchedAt: new Date().toISOString(), extractor: 'legacy-source-fixture',
         extractorVersion: '1', normalizerSchemaVersion: '1',
         provenance,
+        ...(variant === 'current-stamp' && { authorityAuthorization: { revisionContentHash: contentHash,
+          approvedDocumentHash: approvedContentHash, assessment, restrictedRevisionCount: 0 } }),
         records: [{ recordType: 'guide', semanticKey: 'legacy-prism', payloadHash: hash(guidance), title: `${game} guide`, searchText: guidance, normalized: { text: guidance,
           chunk: { ordinal: 0, totalChunks: 1, startChar: 0, endChar: guidance.length, headingPath: [] } } }] });
       try {
+        // The current writer strips caller-supplied stamps and cannot issue historical grants.
+        // Seed only the old stamp on the disposable fixture, using the same hash binding as the current control.
+        if (legacy) {
+          expect(parseGamingClearAssessment(assessment)).toBeNull();
+          await pool.query('UPDATE gaming_source_revisions SET provenance = provenance || $2::jsonb WHERE id=$1',
+            [seeded.revisionId, JSON.stringify({ authorityAssessment: stamp })]);
+        }
+        const expected = legacy || variant === 'current-stamp' ? { ...provenance, authorityAssessment: stamp } : provenance;
         expect(await service.captureGamingSourceAuthorityRestrictionCount(game, source.url)).toBe(0);
         const raw = await repository.searchActiveGamingKnowledge({ gameKey: 'eve-online', query: 'platinum', sourceIds: [seeded.sourceId] });
         expect(raw).toHaveLength(1);
+        expect(raw[0].provenance).toEqual(expected);
         if (variant === 'legacy-unapproved') {
-          expect(raw[0].provenance).toEqual(provenance);
           const stored = await service.buildStoredGamingKnowledgeContext(request);
           expect(stored.context).toContain('platinum prism');
           expect(stored.clearEvidenceAssessment?.decision).not.toBe('accept');
           expect(stored.sources[0].freshnessMetadata?.metadataUnverified).toBe(true);
-        } else expect(raw.every(row => row.authorityReassessmentRequired)).toBe(true);
+        } else if (variant === 'current-stamp') expect(raw[0].authorityReassessmentRequired).toBeUndefined();
+        else expect(raw[0].authorityReassessmentRequired).toBe(true);
         const fresh = await buildGamingRagContext(input);
         expect(fresh.cacheHit).toBe(false);
         expect(fresh.sources.filter(isCitableGamingWebSource)).toHaveLength(1);
         expect(fresh.clearKnowledge?.sources[0].clearSourceAssessment).toMatchObject({ profile: 'source', qualityEligible: true });
         expect((await pool.query('SELECT provenance FROM gaming_source_revisions WHERE id=$1', [seeded.revisionId])).rows[0].provenance)
-          .toEqual(provenance);
+          .toEqual(expected);
       } finally {
         // This deliberately readable legacy source must not leak into later
         // whole-game fresh-process assertions in the shared disposable schema.
