@@ -1249,6 +1249,19 @@ describe('GTA IV opening mission controls', () => {
     else expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
   });
   it.each([
+    ['Hove Beach', true], ['Star Junction', false]
+  ] as const)('checks an explanation beside a cited objective command (%s)', async (destination, supported) => {
+    const finalAnswer = 'Park in the destination marker. [1]\nThe destination is ' + destination + '. [1]';
+    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
+      ...storyArticle, body: storyArticle.body.replace('</p>',
+        ' To finish The Cousins Bellic, park in the destination marker. The destination is Hove Beach.</p>')
+    }] };
+    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    if (supported) expect(result.answer?.response).toBe(finalAnswer);
+    else expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+  });
+  it.each([
     { version: 'gaming-semantic-v1', evidenceNeed: 'required' },
     { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation },
     { version: 'gaming-semantic-v2', interpretation, topic: 'The Cousins Bellic',

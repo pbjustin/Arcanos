@@ -443,7 +443,7 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
       // restriction. A second objective needs its own attribution.
       const requireOwner = requirements.filter(item => item.completionTitle).length > 1;
       if (!commands.some(command => gamingAnswerIncludesCompletion(
-        rows.filter(row => row.cited.has(command.url)).map(row => row.prose).join('\n'),
+        rows.map(row => ({ prose: row.prose, cited: row.cited.has(command.url) })),
         command.actions, title, command.text, requireOwner))) return false;
       continue;
     }

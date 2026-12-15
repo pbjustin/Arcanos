@@ -121,6 +121,56 @@ describe('grounded objective procedures', () => {
     expect(check(source, 'Drive across town.')).toBe(false);
   });
 
+  test('allows a separately supported explanation without treating it as an action', () => {
+    const source = explicit + ' The reward is gold.';
+    const action = 'Park in the destination marker.';
+    expect(check(source, action + ' [1]\nThe reward is gold.')).toBe(true);
+    expect(check(source, 'The reward is gold. [1]\n' + action)).toBe(true);
+    expect(check(source, 'The reward is gold.')).toBe(false);
+    expect(check(source, action + ' [1]\nThe reward is silver.')).toBe(false);
+    expect(check(explicit + ' The reward is gold only if you beat the timer.', action + ' The reward is gold.')).toBe(false);
+    expect(check(explicit + ' For Early Shift, collect the parcel. The reward is gold.', action + ' The reward is gold.')).toBe(false);
+  });
+
+  test.each(['only after', 'only when', 'once'])('requires the final prerequisite after “%s”', condition => {
+    const route = 'Night Shift: Collect the seal. Walk to the gate. The mission is complete '
+      + condition + ' you deliver the seal to the keeper.';
+    expect(check(route, 'Walk to the gate.')).toBe(false);
+    expect(check(route, 'Deliver the seal to the keeper.')).toBe(true);
+  });
+
+  test.each(['The mission ends in failure.', 'The mission ends when the player dies.',
+    'The quest ends only after payment.', 'A cutscene starts if you lose.', 'You earn a reward for failing.'])(
+    'does not infer success from an incomplete or failed result: %s', result => {
+      const source = 'Night Shift: Collect the seal. Walk to the gate. ' + result;
+      expect(assessGamingRequestCoverage(request, knowledge(request.game, [source])).coverageSatisfied).toBe(false);
+    });
+
+  test('bounds each independently named procedure even when one source covers all three', () => {
+    const titles = ['Amber Path', 'Violet Dawn', 'Ivory House'];
+    const input = { ...request, prompt: titles.map(title => 'how do I finish the quest ' + title).join(' and ') + '?' };
+    const routes = titles.map((title, i) => 'For ' + title + ', collect the seal from the brass box behind '
+      + 'the stack of books on the second floor of the old observatory overlooking the harbor. '
+      + 'Follow the winding cliffside road from the northern observatory past the abandoned harbor '
+      + 'toward the old lighthouse on the far side of the bay below the castle. '
+      + 'Deliver the seal to keeper ' + (i + 1) + ' at the entrance to the underground library '
+      + 'beside the central staircase below the fireplace in the main hall of the royal residence. You receive a reward.');
+    const data = knowledge(request.game, [routes.join(' ')]);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const sections = routes.map(route => route.replace(' You receive a reward.', ' [1]'));
+    expect(sections.every(section => section.length < 1_200)).toBe(true);
+    const answer = sections.join('\n');
+    expect(answer.length).toBeGreaterThan(1_200);
+    expect(gamingAnswerCoversRequest(answer, input, data, coverage)).toBe(true);
+    expect(gamingAnswerCoversRequest(answer.replace('keeper 2', 'keeper 1'), input, data, coverage)).toBe(false);
+    const repeated = sections[0].slice(sections[0].indexOf('Deliver'));
+    const longer = (count: number) => sections[0] + ('\n' + repeated).repeat(count);
+    expect(gamingAnswerCoversRequest([longer(1), ...sections.slice(1)].join('\n'), input, data, coverage)).toBe(true);
+    expect(longer(5).replaceAll(' [1]', '').length).toBeGreaterThan(1_200);
+    expect(gamingAnswerCoversRequest([longer(5), ...sections.slice(1)].join('\n'), input, data, coverage)).toBe(false);
+  });
+
   test('does not borrow a later action across records or discard a preceding restriction', () => {
     const lead = 'In Night Shift, drive without hitting the barrier.';
     const end = 'Park in the destination marker.';

@@ -56,15 +56,20 @@ scope, remove a player requirement or resolve a source conflict.
 For a named mission or quest, the backend can use a direct completion
 instruction or a sequence under the acquired objective name. A sequence
 needs distinct, consecutive player actions leading to a concrete endpoint
-or a stated outcome. It may span up to eight instructions within one
-1,200-character passage. The backend checks the original record before
+or a successful outcome. If the result names a remaining action, the
+procedure must include that action. The limit of eight instructions and
+1,200 characters applies separately to each named objective, even when
+several cite one source. The backend checks the original record before
 crediting a shortened excerpt. Separate records cannot supply consecutive
 steps of an implied procedure.
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition
 or unrelated objective is insufficient. Restrictions on earlier steps
-remain attached to the final action. The bounded English matcher recognizes
+remain attached to the final action. A separate explanation can accompany
+the commands if the credited passage supports the complete statement,
+including its qualifications. It cannot replace a command.
+The bounded English matcher recognizes
 some equivalent instructions, such as “speak with” and “talk to”. It can
 withhold unfamiliar paraphrases, longer routes, or routes that need several
 records to establish the endpoint. Independent requests retain separate
