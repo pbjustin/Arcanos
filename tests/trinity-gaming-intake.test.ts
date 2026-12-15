@@ -518,8 +518,95 @@ describe('Gaming compact Trinity intake through the real Responses adapter', () 
     (input.context.runOptions as TrinityRunOptions).onStage = event => { events.push({ ...event }); };
     await expect(runTrinityWritingPipeline(input)).rejects.toMatchObject({ code: 'OPENAI_COMPLETION_INCOMPLETE' });
     expect(events.map(event => [event.stage, event.phase])).toEqual([['intake', 'started'], ['intake', 'failed']]);
+    expect(events[1].intakeFailure).toBe('incomplete');
     expect(events[1].elapsedMs).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(events)).not.toContain('PRIVATE');
+    expect(runStructuredReasoning).not.toHaveBeenCalled();
+  });
+
+  function selectedGuide() {
+    const input = request();
+    const options = input.context.runOptions as TrinityRunOptions;
+    const events: TrinityStageObservation[] = [];
+    options.onStage = event => { events.push({ ...event }); };
+    options.gamingGameplaySelection = {
+      sourceCatalog: '{"facts":[{"id":"route"}]}',
+      instructions: 'Check the acquired procedure.',
+      format: { type: 'json_schema', json_schema: { name: 'gaming_gameplay_selection_v1', strict: true,
+        schema: { type: 'object', properties: { claims: { type: 'array', items: { type: 'string', enum: ['route'] } } },
+          required: ['claims'], additionalProperties: false } } },
+      render: () => 'Turn the west valve. [1]'
+    };
+    return { input, events };
+  }
+
+  it.each(['refusal', 'tool_output', 'nonterminal_message', 'commentary_only', 'conversion'])(
+    'reports a bounded %s observation even when transport returns text', async kind => {
+      const { input, events } = selectedGuide();
+      const text = JSON.stringify({ task_card: 'PRIVATE unapproved content' });
+      const message = { type: 'message', role: 'assistant', status: kind === 'nonterminal_message' ? 'incomplete' : 'completed',
+        phase: kind === 'commentary_only' ? 'commentary' : 'final_answer',
+        content: kind === 'refusal' ? [{ type: 'refusal', refusal: 'PRIVATE refusal' }] : [{ type: 'output_text', text }] };
+      responsesCreate.mockResolvedValue({ ...response(text), status: kind === 'conversion' ? 'failed' : 'completed',
+        output: kind === 'tool_output' ? [{ type: 'web_search_call', status: 'completed' }, message] : [message] });
+      await expect(runTrinityWritingPipeline(input)).rejects.toMatchObject({
+        code: kind === 'conversion' ? 'OPENAI_RESPONSE_LEGACY_CONVERSION_ERROR' : 'OPENAI_COMPLETION_UNUSABLE_OUTPUT'
+      });
+      expect(events.at(-1)).toMatchObject({ stage: 'intake', phase: 'failed', intakeFailure: kind });
+      expect(JSON.stringify(events)).not.toContain('PRIVATE');
+      expect(responsesCreate).toHaveBeenCalledTimes(1);
+      expect(runStructuredReasoning).not.toHaveBeenCalled();
+    });
+
+  it('never turns reasoning-only text into a Gaming task card', async () => {
+    const { input, events } = selectedGuide();
+    responsesCreate.mockResolvedValue({ ...response(''), output: [{ type: 'reasoning',
+      content: [{ type: 'reasoning_text', text: JSON.stringify({ task_card: 'PRIVATE hidden text' }) }] }] });
+    await expect(runTrinityWritingPipeline(input)).rejects.toMatchObject({ code: 'OPENAI_COMPLETION_UNUSABLE_OUTPUT' });
+    expect(events.at(-1)).toMatchObject({ stage: 'intake', phase: 'failed', intakeFailure: 'unusable' });
+    expect(JSON.stringify(events)).not.toContain('PRIVATE');
+    expect(responsesCreate).toHaveBeenCalledTimes(1);
+    expect(runStructuredReasoning).not.toHaveBeenCalled();
+  });
+
+  it('constrains only the intermediate card and keeps the original question and evidence independent', async () => {
+    const { input, events } = selectedGuide();
+    const task = 'Question: ouvrir la voie ?\nEvidence [1]. Keep the player’s constraint: "no shortcuts".';
+    responsesCreate.mockResolvedValueOnce(response(JSON.stringify({ task_card: task })))
+      .mockResolvedValueOnce(response('{"claims":["route"]}', false, authorityModel));
+    const result = await runTrinityWritingPipeline(input);
+    expect(result.result).toBe('Turn the west valve. [1]');
+    const intake = responsesCreate.mock.calls[0][0];
+    expect(intake).toMatchObject({ max_output_tokens: 500, text: { format: { type: 'json_schema', strict: true,
+      name: 'gaming_intake_card_v1', schema: { required: ['task_card'], additionalProperties: false } } } });
+    expect(responsesCreate.mock.calls[0][1]).toMatchObject({ maxRetries: 0 });
+    expect(JSON.stringify(intake)).not.toMatch(/still answer the achievable portion|Prefer the shortest truthful answer|no JSON/u);
+    const reasoning = runStructuredReasoning.mock.calls[0][2] as string;
+    expect(reasoning).toContain('ouvrir la voie');
+    expect(reasoning).toContain(syntheticEvidence);
+    expect(reasoning).not.toContain('task_card');
+    expect(responsesCreate.mock.calls[1][0]).toMatchObject({ text: { format: { name: 'gaming_gameplay_selection_v1' } } });
+    expect(events.every(event => event.phase !== 'failed')).toBe(true);
+  });
+
+  it.each([
+    ['plain text', 'PRIVATE unframed text', 'invalid_card'],
+    ['extra property', '{"task_card":"PRIVATE","claim":"free prose"}', 'invalid_card'],
+    ['duplicate key', '{"task_card":"PRIVATE","task_card":"replacement"}', 'invalid_card'],
+    ['non-string', '{"task_card":["PRIVATE"]}', 'invalid_card'],
+    ['oversize', JSON.stringify({ task_card: 'X'.repeat(4096) }), 'invalid_card'],
+    ['malformed', '{"task_card":"PRIVATE\\q"}', 'invalid_card'],
+    ['invisible', '{"task_card":"\u200b"}', 'empty']
+  ])('withholds %s intake without substituting the original request or leaking content', async (_label, card, failure) => {
+    const { input, events } = selectedGuide();
+    responsesCreate.mockResolvedValue(response(card));
+    await expect(runTrinityWritingPipeline(input)).rejects.toMatchObject({
+      code: failure === 'empty' ? 'GAMING_PROVIDER_EMPTY_RESPONSE' : 'GAMING_INTAKE_INVALID_CARD'
+    });
+    expect(events).toEqual([expect.objectContaining({ stage: 'intake', phase: 'started' }),
+      expect.objectContaining({ stage: 'intake', phase: 'failed', intakeFailure: failure })]);
+    expect(JSON.stringify(events)).not.toContain('PRIVATE');
+    expect(responsesCreate).toHaveBeenCalledTimes(1);
     expect(runStructuredReasoning).not.toHaveBeenCalled();
   });
 

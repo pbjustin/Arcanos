@@ -650,7 +650,7 @@ export interface GamingPreparedEvidence {
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
 
-/** Timing-only server observation; no prompts, evidence passages or answers. */
+/** Server-only timing and failure metadata, no prompts, evidence passages or answers. */
 export interface GamingPipelineStageObservation {
   stage: 'selection' | 'intake' | 'reasoning' | 'final';
   phase: 'started' | 'completed' | 'failed';
@@ -658,6 +658,7 @@ export interface GamingPipelineStageObservation {
   remainingBudgetMs?: number | null;
   requestRemainingMs?: number | null;
   timedOut?: boolean;
+  intakeFailure?: import('@shared/gaming/liveValidationObservation.js').GamingIntakeFailure;
 }
 
 /** Server-owned transient execution dependencies; never accepted from a public request body. */

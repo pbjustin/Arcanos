@@ -5,7 +5,13 @@ import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING,
 
 export const LIVE_VALIDATION_STAGES = ['acquisition', 'selection', 'generation', 'intake', 'reasoning', 'final', 'response'] as const;
 export type LiveValidationStage = typeof LIVE_VALIDATION_STAGES[number];
-/** Server-owned events contain timing metadata only, never model content. */
+/** Closed diagnostic categories. The standalone controller rechecks this
+ * list before retaining a private receipt, independently of the candidate. */
+export const GAMING_INTAKE_FAILURES = Object.freeze(['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal',
+  'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'timeout', 'unknown'] as const);
+export type GamingIntakeFailure = typeof GAMING_INTAKE_FAILURES[number];
+
+/** Server-owned events contain timing and failure metadata, never model content. */
 export interface LiveValidationStageEvent {
   stage: LiveValidationStage;
   phase: 'started' | 'completed' | 'failed';
@@ -13,10 +19,12 @@ export interface LiveValidationStageEvent {
   remainingBudgetMs?: number | null;
   requestRemainingMs?: number | null;
   timedOut?: boolean;
+  intakeFailure?: GamingIntakeFailure;
 }
 export interface LiveValidationStageTiming {
   status: 'not_run' | 'started' | 'passed' | 'failed' | 'timed_out';
   elapsedMs: number | null;
+  failureKind?: GamingIntakeFailure;
 }
 export interface LiveValidationAuditProviderDiagnostic {
   resultClass: 'complete' | 'provider_incomplete' | 'unexpected_finish' | 'commentary_only' | 'unsupported_output'

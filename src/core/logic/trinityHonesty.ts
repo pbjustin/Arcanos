@@ -2848,7 +2848,8 @@ export function buildCapabilityFlagsPromptBlock(capabilityFlags: TrinityCapabili
 export function buildIntakeCapabilityEnvelope(
   userRequest: string,
   capabilityFlags: TrinityCapabilityFlags,
-  requestIntent: TrinityIntentMode = 'EXECUTE_TASK'
+  requestIntent: TrinityIntentMode = 'EXECUTE_TASK',
+  compactIntake = false
 ): string {
   return renderPromptGuidanceSections({
     Role: 'ARCANOS Trinity intake agent for the AI gateway.',
@@ -2867,7 +2868,9 @@ export function buildIntakeCapabilityEnvelope(
     ],
     Constraints: [
       'Preserve these capability flags exactly as written.',
-      'If the request mixes achievable and impossible work, keep the limitation explicit and still answer the achievable portion.',
+      compactIntake
+        ? 'Identify blocked operations separately from the gameplay question. Leave answering to the later stages.'
+        : 'If the request mixes achievable and impossible work, keep the limitation explicit and still answer the achievable portion.',
       'Do not imply browsing, live verification, backend execution, or persistence unless the capability flags allow it.'
     ],
     'Tool rules': [
@@ -3331,6 +3334,7 @@ export function buildTrinityStageContractBlock(params: {
   stage: 'intake' | 'reasoning' | 'final';
   capabilityFlags: TrinityCapabilityFlags;
   outputControls: TrinityOutputControls;
+  compactIntake?: boolean;
 }): string {
   const intentMode = readIntentMode(params.outputControls);
   const contract = [
@@ -3350,6 +3354,10 @@ export function buildTrinityStageContractBlock(params: {
     `can_persist_data=${params.capabilityFlags.canPersistData}`,
     `can_call_backend=${params.capabilityFlags.canCallBackend}`
   ].join('\n');
+
+  if (params.stage === 'intake' && params.compactIntake) {
+    return [contract, 'Record the original task and its limits. Answer mode, length and formatting apply to the eventual player answer only.'].join('\n');
+  }
 
   return renderPromptGuidanceSections({
     Role: `ARCANOS Trinity ${params.stage} stage contract enforcer.`,

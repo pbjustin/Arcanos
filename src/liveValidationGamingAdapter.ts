@@ -11,7 +11,7 @@ import { validateGamingPlayerContextInput } from './shared/gaming/gamingPlayerCo
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswer, type GamingPresentedAnswerCarrier } from './shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash, type GamingClearAssessment } from './shared/gaming/gamingClearPolicy.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './shared/gaming/gamingPromptCore.js';
-import { createLiveValidationObservation, emptyLiveValidationStages, liveValidationDuration,
+import { createLiveValidationObservation, emptyLiveValidationStages, GAMING_INTAKE_FAILURES, liveValidationDuration,
   type LiveValidationObservation, type LiveValidationStageEvent, type LiveValidationClarification } from './shared/gaming/liveValidationObservation.js';
 import type { LivePreviewPresentation, LivePreviewFailureCode } from '../scripts/live-pr-preview-verifier.mjs';
 import { createGamingFailureCapture, createGamingSemanticTrace, type GamingSemanticCaseId, type GamingSemanticTrace } from './liveValidationGamingSemantic.js';
@@ -130,6 +130,10 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
         } else {
           stages[event.stage] = { status: event.phase === 'completed' ? 'passed' : event.timedOut ? 'timed_out' : 'failed',
             elapsedMs: liveValidationDuration(event.elapsedMs) ?? (started.has(event.stage) ? Math.max(0, now() - started.get(event.stage)!) : null) };
+          if (event.stage === 'intake' && event.phase === 'failed' && event.intakeFailure
+            && GAMING_INTAKE_FAILURES.includes(event.intakeFailure) && (event.intakeFailure === 'timeout') === !!event.timedOut) {
+            stages.intake.failureKind = event.intakeFailure;
+          }
           if (event.phase === 'failed' && event.timedOut && ['intake', 'reasoning', 'final'].includes(event.stage)) {
             fail('MODEL_TIMEOUT');
             onStage({ stage: 'generation', phase: 'failed', timedOut: true });

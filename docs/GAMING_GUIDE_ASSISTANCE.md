@@ -454,12 +454,23 @@ The server-owned `gamingGuideIntakePolicy: compact-v1` is accepted only for the
 Gaming module's guide endpoint and guide request. It asks for a plain-text task
 card of at most 120 words: question, material player constraints, and evidence
 references. It explicitly forbids writing the walkthrough at intake. Original
-bounded evidence remains available independently of that card.
+bounded evidence and the original request reach the later stages independently
+of that card. Answer length and formatting requirements apply to the eventual
+player answer. Intake records the task and its limits without answering it.
+
+When the backend has already prepared a grounded gameplay selection for
+semantic v2, intake uses the existing Responses structured-output path. The
+only field is a plain-text `task_card` string. The backend rejects malformed,
+duplicate, additional or non-string fields and empty or invisible cards. It
+passes only the extracted text to reasoning as untrusted context. Other compact
+requests keep their plain-text response format. All compact requests reject
+refusals, tool output, commentary alone and unfinished messages before reasoning.
+No replacement card is synthesized from the question.
 
 The intake allocation remains **500 output tokens**, selected through the
 existing provider token-parameter adapter. Supported models receive disabled
 reasoning effort for this compact intake task; configured model identities do
-not change. There is **no new recovery attempt**. A settled length/incomplete
+not change. Compact intake has one attempt with zero retries. A settled length/incomplete
 completion throws `OPENAI_COMPLETION_INCOMPLETE`; no partial text is accepted as
 a completed task card or concatenated into an answer. Repeated incompleteness,
 provider errors, exhausted runtime, and cancellation remain terminal/degraded.

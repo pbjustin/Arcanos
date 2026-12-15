@@ -1520,6 +1520,15 @@ An observed intake, reasoning or final timeout remains `MODEL_TIMEOUT` with
 generation marked `timed_out`, even if upstream cancellation reaches the provider
 before its own timer. Generic cancellation alone does not establish a timeout.
 
+A settled generation request records transport completion and usage. Trinity
+separately checks whether the model returned a usable task card. For an
+unavailable v2 result, a failed or timed-out compact Gaming intake may include
+`stages.intake.failureKind`. The controller retains only a recognized category
+such as `refusal`, `invalid_card`, `empty` or `incomplete`, and permits `timeout`
+only for a timed-out stage. It excludes raw errors and card text. This optional
+diagnostic changes neither the verdict nor the spending ledger. Older receipts
+without it cannot distinguish the rejection reasons from token counts alone.
+
 The v2 profile records `grounded-presented-answer-v2` and `auditCalls: 0`.
 Historical `grounded-audited-answer-v1` receipts still retain their original
 audit results and stage diagnostics. Negative evidence retains the source

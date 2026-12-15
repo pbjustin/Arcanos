@@ -11,6 +11,7 @@ import { LIVE_VALIDATION_SEMANTIC_LIMITS as limits, LIVE_VALIDATION_SEMANTIC_PRO
 import { LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
+import { sanitizeLiveValidationObservation } from './live-validation-controller.mjs';
 import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 import { createValidationRuntimeApplication } from './start-live-validation-runtime.mjs';
 import { runLocalLiveValidation } from './live-validation-local.mjs';
@@ -19,6 +20,28 @@ import { verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
 import { gamingFailureTextFilter } from './live-validation-gaming-failure.mjs';
 
 const suite = readLiveValidationProfiles(path.resolve(import.meta.dirname, '..'), profile);
+
+test('private receipts retain only allowlisted failure kinds for a failed Gaming intake', () => {
+  const project = (failureKind, status = 'failed', outcome = 'unavailable') => sanitizeLiveValidationObservation({
+    schemaVersion: 2, contractVersion: 'gaming-hybrid-v2', outcome, semanticGap: 'UNOBSERVED', presentation: null,
+    stages: Object.fromEntries(['generation', 'intake', 'reasoning', 'final', 'acquisition', 'selection', 'response']
+      .map(stage => [stage, { status, elapsedMs: 1, failureKind, raw: 'PRIVATE_PROVIDER_DETAIL' }]))
+  }).stages;
+  for (const kind of ['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal', 'tool_output', 'nonterminal_message',
+    'commentary_only', 'unusable', 'unknown', 'timeout']) {
+    const status = kind === 'timeout' ? 'timed_out' : 'failed';
+    const stages = project(kind, status);
+    assert.deepEqual(stages.intake, { status, elapsedMs: 1, failureKind: kind });
+    assert.deepEqual(stages.reasoning, { status, elapsedMs: 1 });
+    assert.equal(JSON.stringify(stages).includes('PRIVATE_PROVIDER_DETAIL'), false);
+  }
+  for (const invalid of ['PRIVATE_PROVIDER_DETAIL', 'timeout', 'refusal\n', ['empty'], { message: 'empty' }]) {
+    assert.deepEqual(project(invalid).intake, { status: 'failed', elapsedMs: 1 });
+  }
+  assert.equal(project('invalid_card', 'passed').intake.failureKind, undefined);
+  assert.equal(project('invalid_card', 'timed_out').intake.failureKind, undefined);
+  assert.equal(project('invalid_card', 'failed', 'accepted').intake.failureKind, undefined);
+});
 const head = 'a'.repeat(40);
 const repo = { full_name: 'pbjustin/Arcanos' };
 const manifest = { version: 1, role: 'runtime', repository: repo.full_name, sourceCommit: head, treeSha: 'b'.repeat(40),

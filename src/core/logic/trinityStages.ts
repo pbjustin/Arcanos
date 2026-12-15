@@ -477,9 +477,17 @@ export function buildInternalArchitecturalMessages(
   return messages;
 }
 
-/**
- * Execute the intake stage while attaching hard capability constraints and output controls to the framed request.
- */
+/** The only permitted payload is one string. Validate the wire shape before
+ * JSON.parse can collapse duplicate keys. Never use the raw carrier as a card. */
+function readGamingIntakeCard(raw: string): string | null {
+  if (raw.length <= 4096 && /^\s*\{\s*"task_card"\s*:\s*"(?:[^"\\]|\\.)*"\s*\}\s*$/u.test(raw)) {
+    try { return (JSON.parse(raw) as { task_card: string }).task_card; }
+    catch { /* Do not surface provider output in parser errors. */ }
+  }
+  return null;
+}
+
+/** Execute intake with the server-owned capability and framing policy. */
 export async function runIntakeStage(
   client: OpenAI,
   arcanosModel: string,
@@ -493,11 +501,12 @@ export async function runIntakeStage(
   explicitTimeoutMs?: number,
   gamingGuideIntakePolicy?: 'compact-v1',
   redactSensitiveDiagnostics?: boolean,
+  structuredGamingCard = false,
 ): Promise<TrinityIntakeOutput> {
   if (runtimeBudget) assertBudgetAvailable(runtimeBudget);
 
   const gamingIntakeContract = gamingGuideIntakePolicy === GAMING_GUIDE_INTAKE_POLICY_VERSION
-    ? buildGamingGuideIntakeContract(arcanosModel) : undefined;
+    ? buildGamingGuideIntakeContract(arcanosModel, structuredGamingCard) : undefined;
   const intakeSystemPrompt = [
     systemPromptOverride || ARCANOS_SYSTEM_PROMPTS.INTAKE(memoryContextSummary),
     ...(gamingIntakeContract ? [gamingIntakeContract.instructions] : [])
@@ -523,11 +532,13 @@ export async function runIntakeStage(
           buildIntakeCapabilityEnvelope(
             auditSafePrompt,
             capabilityFlags,
-            readIntentMode(outputControls)
+            readIntentMode(outputControls),
+            Boolean(gamingIntakeContract)
           ),
           '',
           buildTrinityStageContractBlock({
             stage: 'intake',
+            compactIntake: Boolean(gamingIntakeContract),
             capabilityFlags,
             outputControls
           })
@@ -540,10 +551,12 @@ export async function runIntakeStage(
       ? { reasoning_effort: normalizeTrinityReasoningEffort(arcanosModel, 'none') }
       : {}),
     ...(gamingIntakeContract ? {
+      requireCompletedTextOutput: true, maxRetries: 0 as const,
+      ...(gamingIntakeContract.format ? { responsesTextFormat: gamingIntakeContract.format } : {}),
       ...(gamingIntakeContract.reasoningEffort ? { reasoning_effort: gamingIntakeContract.reasoningEffort } : {})
     } : {}),
     timeoutMs: resolveIntakeStageTimeoutMs(runtimeBudget, explicitTimeoutMs),
-    ...(redactSensitiveDiagnostics ? { redactErrorDetails: true } : {}),
+    ...(gamingIntakeContract || redactSensitiveDiagnostics ? { redactErrorDetails: true } : {}),
     ...intakeTokenParams
   }, 'intake').catch((error: unknown) => {
     if (gamingIntakeContract) {
@@ -559,24 +572,32 @@ export async function runIntakeStage(
     throw error;
   });
 
+  const content = intakeResponse.choices[0]?.message?.content ?? '';
+  let framedRequest = content;
   if (gamingIntakeContract) {
-    const hasTaskCard = hasVisibleContent(intakeResponse.choices[0]?.message?.content ?? '');
+    const card = gamingIntakeContract.format && hasVisibleContent(content) ? readGamingIntakeCard(content) : content;
+    const completionStatus = card === null ? 'invalid_card' : hasVisibleContent(card) ? 'completed' : 'empty';
     logger.info('trinity.gaming.intake.complete', {
       policyVersion: gamingGuideIntakePolicy,
       outputAllocation: intakeOutputAllocation,
-      completionStatus: hasTaskCard ? 'completed' : 'empty',
+      completionStatus,
       usageCompletion: intakeResponse.usage?.completion_tokens ?? null,
       usageTotal: intakeResponse.usage?.total_tokens ?? null,
-      recovery: 'not_needed'
+      recovery: completionStatus === 'completed' ? 'not_needed' : 'not_attempted'
     });
-    if (!hasTaskCard) {
+    if (card === null) {
+      throw Object.assign(new Error('Invalid Gaming intake card.'), { code: 'GAMING_INTAKE_INVALID_CARD' });
+    }
+    if (completionStatus === 'empty') {
       throw Object.assign(new Error('Gaming intake returned no usable task card.'), {
         code: 'GAMING_PROVIDER_EMPTY_RESPONSE'
       });
     }
+    framedRequest = card;
+  } else if (!framedRequest) {
+    framedRequest = auditSafePrompt;
   }
 
-  const framedRequest = intakeResponse.choices[0]?.message?.content || auditSafePrompt;
   const actualModel = intakeResponse.activeModel || arcanosModel;
   const isFallback = intakeResponse.fallbackFlag || false;
 

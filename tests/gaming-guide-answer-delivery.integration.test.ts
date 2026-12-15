@@ -313,6 +313,7 @@ beforeEach(() => {
         final_answer: draft(payload) });
     } else if (input.includes('Gaming guide intake policy: compact-v1')) {
       stages.push('intake'); output = 'Use the acquired guide passages, preserve qualifications and spoiler limits, and cite each factual recommendation.';
+      if (payload.text?.format?.name === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output });
     } else {
       stages.push('final');
       const trustedPrompt = messageText({ input: payload.input.filter((message: any) =>
@@ -1359,6 +1360,9 @@ describe('GTA IV opening mission controls', () => {
     expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
       coverageSatisfied: true, missingCoverage: [], answer: { response: semanticAssistance === semanticV2 ? selectedRoute : scenario.claims[0].draft + ' [1]',
         provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+    const intakeFormat = sdk.mock.calls[0][0].text?.format;
+    if (semanticAssistance === semanticV2) expect(intakeFormat).toMatchObject({ name: 'gaming_intake_card_v1', strict: true });
+    else expect(intakeFormat?.name).toBeUndefined();
     expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url
       && chunk.text.includes(naturalRoute))).toBe(true);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);

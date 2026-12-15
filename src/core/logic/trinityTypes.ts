@@ -270,7 +270,7 @@ export interface TrinityResult {
   bypassedSubsystems?: string[];
 }
 
-/** Timing-only server observation; contains no model input, output or reasoning. */
+/** Server observation of timing and failure category only. */
 export interface TrinityStageObservation {
   stage: string;
   phase: 'started' | 'completed' | 'failed';
@@ -278,6 +278,7 @@ export interface TrinityStageObservation {
   remainingBudgetMs: number;
   requestRemainingMs: number | null;
   timedOut?: boolean;
+  intakeFailure?: import('@shared/gaming/liveValidationObservation.js').GamingIntakeFailure;
 }
 
 export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' | 'raw-authority'

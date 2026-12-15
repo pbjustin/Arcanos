@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
+import type { TrinityStageObservation } from '../src/core/logic/trinityTypes.js';
 import type { GamingSuccessEnvelope } from '../src/services/gamingModes.js';
 import type { LivePrPreviewModuleObserver } from '../src/liveValidationGamingAdapter.js';
 import type { LiveValidationGamingExecutor, LiveValidationGamingInput } from '../src/liveValidationGamingAdapter.js';
@@ -1113,12 +1114,31 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
+  it.each(['invalid_card', 'unknown', 'PRIVATE_PROVIDER_DETAIL'])('keeps only the bounded intake failure category (%s)', async kind => {
+    mockTrinity.mockImplementationOnce(async (request: TrinityWritingPipelineRequest) => {
+      const event = { stage: 'intake', phase: 'failed', elapsedMs: 23, remainingBudgetMs: 1000,
+        requestRemainingMs: null, intakeFailure: kind, raw: 'PRIVATE_PROVIDER_DETAIL' };
+      request.context.runOptions?.onStage?.(event as TrinityStageObservation);
+      throw new Error('PRIVATE_PROVIDER_DETAIL');
+    });
+    const run = harness();
+    const output = await run.run();
+    const observed = run.adapter.getLastObservation()!;
+    expect(observed.stages.intake).toEqual({ status: 'failed', elapsedMs: 23,
+      ...(kind === 'PRIVATE_PROVIDER_DETAIL' ? {} : { failureKind: kind }) });
+    expect(output.accepted).toBe(false);
+    expect(output.failureCode).toBeUndefined();
+    expect(JSON.stringify(observed)).not.toContain('PRIVATE_PROVIDER_DETAIL');
+    expect(JSON.stringify(output)).not.toContain('failureKind');
+  });
+
   it.each(['intake', 'reasoning', 'final'] as const)('preserves an observed %s timeout when upstream cancellation reaches the provider first', async stage => {
     mockTrinity.mockImplementationOnce(async (request: TrinityWritingPipelineRequest) => {
       const budget = { remainingBudgetMs: getSafeRemainingMs(request.context.runtimeBudget!), requestRemainingMs: getRequestRemainingMs() ?? null };
       request.context.runOptions?.onStage?.({ stage, phase: 'started', elapsedMs: 0, ...budget });
       advance(23);
-      request.context.runOptions?.onStage?.({ stage, phase: 'failed', elapsedMs: 23, timedOut: true, ...budget });
+      request.context.runOptions?.onStage?.({ stage, phase: 'failed', elapsedMs: 23, timedOut: true, ...budget,
+        ...(stage === 'intake' ? { intakeFailure: 'timeout' as const } : {}) });
       throw Object.assign(new Error('Sealed upstream stage cancellation.'), { name: 'AbortError', code: 'LIVE_VALIDATION_PROVIDER_CANCELLED' });
     });
     const run = harness(); const output = await run.run();
@@ -1127,7 +1147,8 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output.accepted).toBe(false); expect(mockAuditCompletion).not.toHaveBeenCalled();
     expect(output).not.toHaveProperty('privateAnswer');
     const observation = run.adapter.getLastObservation()!;
-    expect(observation.stages[stage]).toEqual({ status: 'timed_out', elapsedMs: 23 });
+    expect(observation.stages[stage]).toEqual({ status: 'timed_out', elapsedMs: 23,
+      ...(stage === 'intake' ? { failureKind: 'timeout' } : {}) });
     expect(observation.stages.generation).toEqual({ status: 'timed_out', elapsedMs: 23 });
   });
 

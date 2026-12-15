@@ -666,6 +666,11 @@ export async function resolveLiveValidationSelection(github, selection, { signal
   return { prNumber, commitSha: pr.head.sha };
 }
 
+// Verify the closed projection independently of the candidate and never
+// retain provider error strings, arbitrary keys or untrusted nested objects.
+const GAMING_INTAKE_FAILURES = new Set(['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal',
+  'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'unknown']);
+
 export function sanitizeLiveValidationObservation(value) {
   const presented = value?.schemaVersion === 2;
   const presentation = sanitizeLivePreviewPresentation(value?.presentation);
@@ -678,6 +683,11 @@ export function sanitizeLiveValidationObservation(value) {
   const stages = ['acquisition', 'selection', 'generation', 'intake', 'reasoning', 'final', ...(presented ? [] : ['answer_audit']), 'response'];
   requireController(record(value.stages) && stages.every(stage => ['not_run', 'started', 'passed', 'failed', 'timed_out'].includes(value.stages[stage]?.status)
     && (value.stages[stage].elapsedMs === null || integer(value.stages[stage].elapsedMs, 0, 3_600_000))), 'LIVE_VALIDATION_PROFILE_OBSERVATION_FAILED');
+  const intake = value.stages.intake;
+  const failureKind = intake.failureKind;
+  const includeIntakeFailure = presented && value.outcome === 'unavailable' && (
+    intake.status === 'timed_out' ? failureKind === 'timeout'
+      : intake.status === 'failed' && GAMING_INTAKE_FAILURES.has(failureKind));
   const budget = amount => integer(amount, 0, LIVE_VALIDATION_HARD_LIMITS.durationMs) ? amount : null;
   const count = amount => integer(amount, 0, 64) ? amount : null;
   const audit = value.audit;
@@ -722,7 +732,8 @@ export function sanitizeLiveValidationObservation(value) {
         requestRemainingMs: budget(value.auditStartBudget?.requestRemainingMs) }
     }),
     ...(clarification ? { clarification } : {}),
-    stages: Object.fromEntries(stages.map(stage => [stage, { status: value.stages[stage].status, elapsedMs: value.stages[stage].elapsedMs }])) };
+    stages: Object.fromEntries(stages.map(stage => [stage, { status: value.stages[stage].status, elapsedMs: value.stages[stage].elapsedMs,
+      ...(stage === 'intake' && includeIntakeFailure ? { failureKind } : {}) }])) };
 }
 export function assertProfileRequirements(expected) {
   requireController(record(expected), 'LIVE_VALIDATION_PROFILE_INVALID');

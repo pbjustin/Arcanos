@@ -21,6 +21,7 @@ import { countWords } from '@shared/text/countWords.js';
 import { markFinalizedPublicAnswer } from '@shared/http/clientResponseCommon.js';
 import { CORE_GPT_JOB_PATH } from '@shared/chatgpt/coreJob.js';
 import { resolveGamingGuideIntakeEndpointPolicy } from '@shared/gaming/gamingGuideIntakeCore.js';
+import type { GamingIntakeFailure } from '@shared/gaming/liveValidationObservation.js';
 import {
   buildGamingClearPresentationPolicy,
   GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
@@ -505,13 +506,31 @@ async function runLoggedStage<T>(params: {
   preserveAggregateAbortContext?: boolean;
   redactErrorDetails?: boolean;
   onStage?: TrinityRunOptions['onStage'];
+  gamingGuideIntakePolicy?: TrinityRunOptions['gamingGuideIntakePolicy'];
 }): Promise<T> {
   throwIfRequestAborted();
   const preserveAggregateAbortContext =
     params.preserveAggregateAbortContext === true && getRequestAbortSignal() !== undefined;
   const startedAt = Date.now();
   const remainingBudgetAtStartMs = getSafeRemainingMs(params.runtimeBudget);
-  const observeStage = (phase: 'started' | 'completed' | 'failed', timedOut?: boolean) => {
+  // Never forward the exception, arbitrary codes, or provider-supplied prose.
+  function classifyIntakeFailure(error: unknown, timedOut?: boolean): GamingIntakeFailure {
+    if (timedOut) return 'timeout';
+    if (!error || typeof error !== 'object' || !('code' in error)) return 'unknown';
+    switch (error.code) {
+      case 'GAMING_INTAKE_INVALID_CARD': return 'invalid_card';
+      case 'GAMING_PROVIDER_EMPTY_RESPONSE': return 'empty';
+      case 'OPENAI_COMPLETION_INCOMPLETE': return 'incomplete';
+      case 'OPENAI_RESPONSE_LEGACY_CONVERSION_ERROR': return 'conversion';
+      case 'OPENAI_COMPLETION_UNUSABLE_OUTPUT': {
+        const reason = 'reason' in error ? error.reason : undefined;
+        return reason === 'refusal' || reason === 'tool_output' || reason === 'nonterminal_message'
+          || reason === 'commentary_only' ? reason : 'unusable';
+      }
+      default: return 'unknown';
+    }
+  }
+  const observeStage = (phase: 'started' | 'completed' | 'failed', timedOut?: boolean, error?: unknown) => {
     if (!params.onStage) return;
     try {
       params.onStage(Object.freeze({
@@ -520,6 +539,8 @@ async function runLoggedStage<T>(params: {
         elapsedMs: Date.now() - startedAt,
         remainingBudgetMs: getSafeRemainingMs(params.runtimeBudget),
         requestRemainingMs: getRequestRemainingMs() ?? null,
+        ...(phase === 'failed' && params.stage === 'intake' && params.gamingGuideIntakePolicy === 'compact-v1'
+          ? { intakeFailure: classifyIntakeFailure(error, timedOut) } : {}),
         ...(timedOut ? { timedOut: true } : {})
       }));
     } catch {
@@ -609,7 +630,7 @@ async function runLoggedStage<T>(params: {
       error: diagnosticError,
       level: 'warn'
     });
-    observeStage('failed', isAbortError(error));
+    observeStage('failed', isAbortError(error), error);
     throw error;
   }
 }
@@ -1917,6 +1938,7 @@ export async function runThroughBrain(
       intakeOutput = await runLoggedStage({
         requestId,
         stage: 'intake',
+        gamingGuideIntakePolicy,
         runtimeBudget,
         redactErrorDetails: options.redactAuditContent,
         onStage: options.onStage,
@@ -1935,7 +1957,8 @@ export async function runThroughBrain(
             runtimeBudget,
             intakeTimeoutMs,
             gamingGuideIntakePolicy,
-            options.redactAuditContent
+            options.redactAuditContent,
+            Boolean(gamingGameplaySelection)
           )
       });
     } catch (error) {
