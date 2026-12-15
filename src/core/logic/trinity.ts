@@ -2379,7 +2379,11 @@ export async function runThroughBrain(
       userPrompt: trustedPolicyPrompt,
       capabilityFlags,
       outputControls,
-      reasoningHonesty: finalOutputHonesty,
+      // Keep both claim reviews on the selected body. The Gaming pipeline
+      // adds server-owned notices only after matching the exact rendering.
+      reasoningHonesty: gamingGameplaySelection
+        ? { ...finalOutputHonesty, blockedSubtasks: [], userVisibleCaveats: [] }
+        : finalOutputHonesty,
       preservePresentation: preserveFinalPresentation,
       coreOriginalRequest,
       ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories, reviewGamingClaim } : {})

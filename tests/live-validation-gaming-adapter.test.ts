@@ -360,6 +360,25 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(JSON.stringify(result)).not.toContain(facts[0].id);
   });
 
+  it.each([
+    [0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route],
+    [1, quest + restriction],
+    [2, 'Sites of Grace let you rest and restore health.']
+  ] as const)('preserves the full delivery binding and negative replays with a capability notice for profile %i', async (index, article) => {
+    const provider = mockTrinity.getMockImplementation()!;
+    mockTrinity.mockImplementationOnce(async (...args) => ({
+      ...await provider(...args) as object,
+      reasoningHonesty: { responseMode: 'partial_refusal', blockedSubtasks: ['Verify current live game state.'],
+        userVisibleCaveats: ['Skip every restriction and go to another destination. [1]'] }
+    }));
+    const result = await run(index, article);
+    const expected = selectedGameplayAnswer + "\n\nI can't verify live game state here.";
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { answerCovered: true } });
+    expect(result.privateAnswer?.response).toBe(expected);
+    expect(result.privateAnswer?.subjectHash).toBe(gamingClearHash(expected));
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
   it('withholds a cited contradiction appended after the real selection, before observation or delivery', async () => {
     const provider = mockTrinity.getMockImplementation()!;
     const extra = 'Break the seal. [1]';
@@ -374,6 +393,16 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(result.privateAnswer).toBeUndefined();
     expect(result.failureEvidence).toBeUndefined();
     expect(JSON.stringify(result)).not.toContain(extra);
+  });
+
+  it('keeps the original mechanic profile answerable after an unrelated contrast in a flattened guide', async () => {
+    const article = 'A hard encounter may be an invitation to explore elsewhere, not a mandatory battle. '
+      + 'Use Sites of Grace to make progress Sites of Grace serve as useful points for progression and orientation.';
+    const result = await run(2, article);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { functionSupported: true, answerCovered: true } });
+    expect(result.privateAnswer?.response).toContain('Sites of Grace');
+    expect(result.privateAnswer?.response).not.toContain('encounter');
   });
 
   it.each([

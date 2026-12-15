@@ -2196,6 +2196,16 @@ function ensureRequiredLimitation(
   );
 }
 
+const GAMING_EVIDENCE_LIMIT = 'The available evidence does not establish every requested detail.';
+
+/** A selected guide may carry capability notices, never prose from the
+ * reasoning model. Render on an empty body so a notice cannot rewrite a
+ * selected step or reclassify a source sentence as a disclaimer. */
+export function gamingSelectionNotice(honesty: TrinityReasoningHonesty): string {
+  const notice = applyGamingLimitations('', honesty, []);
+  return !notice && honesty.responseMode === 'partial_refusal' ? GAMING_EVIDENCE_LIMIT : notice;
+}
+
 /** Gaming keeps task summaries private and renders player-facing caveats after the guidance. */
 function applyGamingLimitations(
   text: string, reasoningHonesty: TrinityReasoningHonesty, caveats: string[]
@@ -2248,7 +2258,7 @@ function applyGamingLimitations(
 
   if (hasOtherBlockedTask && !caveats.some(caveat =>
     !capabilityLimitations.some(entry => entry.task.test(capabilityScope(caveat))))) {
-    caveats.push('The available evidence does not establish every requested detail.');
+    caveats.push(GAMING_EVIDENCE_LIMIT);
   }
 
   const missing = new Map(caveats.filter(caveat => !existing.has(normalizeCaveat(caveat)))
@@ -2979,10 +2989,14 @@ export function buildFinalHonestyInstruction(
       'No unsupported certainty or tool-action claim reaches the user.'
     ],
     Constraints: [
-      'If reasoning marked any subtask as blocked or unverifiable, keep that limitation explicit in the user-facing answer.',
+      gamingSelection === 'gameplay'
+        ? 'The server adds capability notices separately. A blocked research operation cannot invalidate facts already supported by the selected evidence. Return empty claims if a requested gameplay fact or restriction lacks support.'
+        : 'If reasoning marked any subtask as blocked or unverifiable, keep that limitation explicit in the user-facing answer.',
       'Do not upgrade `unverified`, `inferred`, or `unavailable` claims into verified, checked, current, or confirmed wording.',
       'Do not claim backend calls, saves, writes, or successful tool actions unless there is explicit tool-backed verified evidence.',
-      'If the request has both achievable and blocked parts, answer the achievable part and qualify the blocked part instead of refusing everything.',
+      ...(gamingSelection === 'gameplay' ? [] : [
+        'If the request has both achievable and blocked parts, answer the achievable part and qualify the blocked part instead of refusing everything.'
+      ]),
     ...(requestIntent === 'PROMPT_GENERATION'
       ? [
           '- For PROMPT_GENERATION, downstream repo/runtime/API steps are instructions for another executor, not unsupported claims by this backend.',

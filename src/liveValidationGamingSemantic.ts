@@ -77,8 +77,9 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
   const restricted = procedures.find(item => item.restriction);
   // Replay against the identical bounded records, request, applicability and
   // coverage. Never regenerate, acquire another page or amend a live verdict.
+  const gameplay = (answer: string) => prepared.gamingGameplaySelection?.coverageText(answer) ?? answer;
   const covers = (answer: string) => !checkGamingAnswerIntegrity({ answer, prompt: params.prompt, knowledge,
-    advisory: prepared.advisoryFreshnessAllowed === true }) && gamingAnswerCoversRequest(answer, params, knowledge, coverage);
+    advisory: prepared.advisoryFreshnessAllowed === true }) && gamingAnswerCoversRequest(gameplay(answer), params, knowledge, coverage);
   function checks(caseId: GamingSemanticCaseId, answer: string): ReplayCheck[] {
     const mission = caseId === 'gaming-semantic-mission';
     const quest = caseId === 'gaming-semantic-quest';
@@ -90,7 +91,7 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
     const cites = (item: typeof procedures[number]) => {
       const support = coverage.requirementSupport.map(row => row.requirement === objective?.requirement
         ? { ...row, evidenceIds: [item.recordId] } : row);
-      return original && gamingAnswerCoversRequest(answer, params, knowledge, { ...coverage, requirementSupport: support });
+      return original && gamingAnswerCoversRequest(gameplay(answer), params, knowledge, { ...coverage, requirementSupport: support });
     };
     const proof = quest ? restricted : procedures.find(cites);
     const results: ReplayCheck[] = [];
@@ -119,7 +120,7 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
       replays: { original, control, ...negatives } });
     return results;
   }
-  const assess = (text: string) => assessGamingAnswerCoverage(text, params, knowledge, coverage);
+  const assess = (text: string) => assessGamingAnswerCoverage(gameplay(text), params, knowledge, coverage);
   return { records, functionSupported, coverage, covers, checks, assess };
 }
 

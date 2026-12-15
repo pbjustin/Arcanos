@@ -338,6 +338,8 @@ beforeEach(() => {
           schema: { additionalProperties: false, required: ['claims'] } });
         const ids = format.schema.properties.claims.items.enum as string[];
         expect(trustedPrompt).toContain('Interpret equivalent wording in context');
+        expect(input).toContain('The server adds capability notices separately.');
+        expect(input).toContain('Return empty claims if a requested gameplay fact or restriction lacks support.');
         expect(trustedPrompt).not.toContain(ids[0]);
         expect(input).toContain(ids[0]);
         // Simulate the final decision, never inject arbitrary answer prose
@@ -1315,7 +1317,26 @@ describe('GTA IV opening mission controls', () => {
   });
   const semanticV2 = { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation,
     topic: 'The Cousins Bellic', evidenceRequirements: ['Mission objective', 'Required actions', 'Completion condition'] };
+  it('keeps a verified route intact when the reasoning stage cannot check current live state', async () => {
+    scenario = walkthrough;
+    replayColonisationTasks = 'live-verification';
+    const { result } = await submit({ semanticAssistance: semanticV2 });
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result.answer?.response).toBe(selectedRoute + "\n\nI can't verify live game state here.");
+  });
+
+  it('does not use a capability notice to rescue an abstention', async () => {
+    scenario = walkthrough;
+    replayColonisationTasks = 'live-verification';
+    selectGameplayFacts = () => JSON.stringify({ claims: [] });
+    const { result } = await submit({ semanticAssistance: semanticV2 });
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
   it('delivers a complete selected route with the server edition and partial-extraction notices intact', async () => {
+    replayColonisationTasks = 'live-verification';
     scenario = { ...walkthrough, pages: walkthrough.pages.map(page => ({ ...page,
       body: page.body.replace('A cutscene starts inside the apartment.', 'The mission ends.') + '<p>Edition: base game.</p>' })) };
     sourceTextLimit = 900;
@@ -1325,7 +1346,8 @@ describe('GTA IV opening mission controls', () => {
       state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', stages: ['intake', 'reasoning', 'final']
     });
     const edition = 'The cited guide reports edition: base-game. Your edition was not specified; advice is limited to that guide\'s reported scope. Compatibility with other editions was not independently verified.';
-    expect(result.answer?.response).toBe([edition, partialExtractionWarning, selectedRoute].join('\n\n'));
+    expect(result.answer?.response).toBe([edition, partialExtractionWarning, selectedRoute,
+      "I can't verify live game state here."].join('\n\n'));
   });
   it.each([
     ['unassisted', undefined],

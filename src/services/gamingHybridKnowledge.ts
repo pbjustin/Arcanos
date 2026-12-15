@@ -983,7 +983,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
-      const decisions = finalCoverage && assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article);
+      const gameplay = gamingGameplaySelection?.coverageText(response) ?? response;
+      const decisions = finalCoverage && assessGamingAnswerCoverage(gameplay, workflow.pipeline, usable, finalCoverage, releaseIndex, article);
       if (!decisions || decisions.some(row => !row.accepted)) {
         if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };

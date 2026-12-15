@@ -587,6 +587,8 @@ export function hasGamingRelevantGuideContribution(text: string, input: GamingRe
           gamingAttributableClaimText(paragraph, input.game, { patchNotes: requirement.relation === 'patch' })).join('\n\n'), requirement, text));
 }
 
+const PRECEDING_REQUIREMENT = /\b(?:prerequisites?|requirements?|requires?|must first|only if)\b/iu;
+
 /** Prefer explicit paragraphs; flattened documents reuse the existing sentence boundary convention. */
 export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput): string {
   if (input.mode !== 'guide') return text;
@@ -600,7 +602,7 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
   for (const effect of effects) {
     const others = requirements.filter(item => item !== effect);
     if (lines.some((line, i) => gamingMechanicClaims(line, effect).length
-      && (gamingDetachedQualification(lines[i - 1] ?? '', others, true)
+      && (gamingDetachedQualification(lines[i - 1] ?? '', others, { requirement: effect, text: line })
         || gamingDetachedQualification(lines[i + 1] ?? '', others)))) return '';
   }
   if (input.spoilerMode === 'full') return text;
@@ -621,7 +623,7 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
     if (gamingTermCoverage(unit, focusTerms) === 0 && !semanticRequirements.some(requirement =>
       gamingRequirementSupported(gamingAttributableClaimText(unit, input.game, { patchNotes: requirement.relation === 'patch' }), requirement, unit))) continue;
     included.add(index);
-    if (index > 0 && /\b(?:prerequisite|requires?|must first|only if)\b/iu.test(units[index - 1])) included.add(index - 1);
+    if (index > 0 && PRECEDING_REQUIREMENT.test(units[index - 1])) included.add(index - 1);
     // A paragraph is already a complete source unit; do not infer that the next
     // paragraph continues the same mechanic merely from a discourse prefix.
     if (paragraphs.length > 1) continue;
@@ -1332,13 +1334,27 @@ const NON_AFFIRMATIVE_COMPLETION = /[?:"“”‘\x60–—]|(?:^|\s)'|\b(?:not|
 const COMPLETION_RESTRICTION = /\b(?:without|until|while|before|after|only)\b/iu;
 /** A detached qualification cannot be silently dropped when projecting
  * an instruction or effect out of a longer record. */
-export function gamingDetachedQualification(line: string, others: readonly GamingRequestRequirement[] = [], preceding = false): boolean {
+export function gamingDetachedQualification(line: string, others: readonly GamingRequestRequirement[] = [],
+  following?: { requirement: GamingRequestRequirement; text: string }): boolean {
   const modifier = COMPLETION_RESTRICTION.exec(line);
-  if (!/\b(?:not|never|cannot|unless|except|must|if|required)\b|n['’]t\b/iu.test(line)) {
+  const warning = /\b(?:not|never|cannot|unless|except|must|if|required)\b|n['’]t\b/iu;
+  if (!warning.test(line)) {
     if (!modifier) return false;
     // A modifier on another complete action belongs to its own clause.
     if (modifier.index && (GAMEPLAY_ACTIONS.has(line.split(' ', 1)[0].toLowerCase())
-      || preceding && gamingAttributableClaimText(line.slice(0, modifier.index)))) return false;
+      || following && gamingAttributableClaimText(line.slice(0, modifier.index)))) return false;
+  } else if (following && !modifier && !PRECEDING_REQUIREMENT.test(line)
+    && !gamingTermCoverage(line, following.requirement.terms)) {
+    // A flattened heading and an independent sentence repeating the same
+    // subject establish a new section. Only an unrelated noun contrast can
+    // end there. Keep conditions, directives and ambiguous adjacency closed.
+    const parts = line.split(/,\s+not\s+/iu);
+    if (parts.length === 2 && parts.every(part => !warning.test(part))
+      && /^(?:an?|the)\s+(?!(?:next|following)\b)[^,;:!?]+\s(?:is|are|was|were|be)\s+(?:an?|the)\s+/iu.test(parts[0])
+      && /^(?:an?|the)\s+/iu.test(parts[1]) && !gamingAttributableClaimText(parts[1])) {
+      const section = gamingMechanicSentences(following.text, following.requirement);
+      if (section.length === 2 && section.every(part => gamingMechanicClaims(part, following.requirement).length)) return false;
+    }
   }
   return !others.some(other => other.relation === 'function' && gamingMechanicClaims(line, other).length
     || other.completionTitle && gamingCompletionActions(line, other.completionTitle).length);

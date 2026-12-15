@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T18:26:02.957Z",
+  "generatedAt": "2026-12-15T20:39:32.571Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5237,6 +5237,9 @@
         },
         {
           "relativePath": "tests/gaming-unrequested-base-edition.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-verified-selection-regression.test.ts"
         },
         {
           "relativePath": "tests/gaming-version.test.ts"

@@ -1,16 +1,19 @@
 import type { GamingEvidenceSelection } from '@core/logic/trinityTypes.js';
+import { gamingSelectionNotice, type TrinityReasoningHonesty } from '@core/logic/trinityHonesty.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { buildGamingRequestRequirements, gamingDetachedQualification, gamingEligibleCompletionProcedures,
   gamingMechanicClaims, gamingMechanicSentences, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingRequirementPassages,
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerQualifications, gamingRequirementPassages,
   renderGamingEffect, renderGamingProcedure } from './gamingAnswerIntegrity.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { gamingSelectionFormat, MAX_CATALOG_CHARS, MAX_FACTS, readGamingSelection } from './gamingEvidenceSelection.js';
 
 export interface GamingGameplaySelection extends GamingEvidenceSelection {
   matches(answer: string): boolean;
+  present(answer: string, honesty?: TrinityReasoningHonesty): string;
+  coverageText(answer: string): string;
 }
 
 type Content = { steps: string[] } | { effect: string };
@@ -84,7 +87,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
           const i = sentences.findIndex(sentence => sentence.includes(effect));
           const others = requirements.filter(other => other !== requirement);
           if (i < 0 || effect.length > 600 || !safeSpan(effect)
-            || gamingDetachedQualification(sentences[i - 1] ?? '', others, true)
+            || gamingDetachedQualification(sentences[i - 1] ?? '', others, { requirement, text: sentences[i] })
             || gamingDetachedQualification(sentences[i + 1] ?? '', others)) return;
           add({ effect });
         }
@@ -107,6 +110,8 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
   if (sourceCatalog.length > MAX_CATALOG_CHARS) return;
   const ids = facts.map(fact => fact.id);
   let approved: string | undefined;
+  let delivered: string | undefined;
+  const matches = (answer: string) => approved !== undefined && answer === approved && binding === fingerprint();
   return {
     sourceCatalog,
     instructions: 'Check the original question, reasoning draft and selected evidence independently. Interpret equivalent wording in context. '
@@ -116,6 +121,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
     format: gamingSelectionFormat('gaming_gameplay_selection_v1', ids),
     render(candidate) {
       approved = undefined;
+      delivered = undefined;
       const selected = readGamingSelection(candidate, ids);
       const chosen = facts.filter(fact => selected.includes(fact.id));
       const answer = chosen.map(present).join('\n\n');
@@ -132,6 +138,19 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
       approved = answer;
       return answer;
     },
-    matches: answer => approved !== undefined && answer === approved && binding === fingerprint()
+    matches,
+    present(answer, honesty) {
+      delivered = undefined;
+      if (!matches(answer) || honesty?.responseMode === 'refusal') throw new Error('Unbound Gaming gameplay answer');
+      const notice = honesty && gamingSelectionNotice(honesty);
+      const presentation = notice ? answer + '\n\n' + notice : answer;
+      delivered = [...gamingAnswerQualifications(input, knowledge), presentation].join('\n\n');
+      return presentation;
+    },
+    coverageText(answer) {
+      // Only this exact presentation may be projected back onto its claims.
+      // A different suffix, modified body or stale binding earns no exemption.
+      return approved && answer === delivered && binding === fingerprint() ? approved : answer;
+    }
   };
 }

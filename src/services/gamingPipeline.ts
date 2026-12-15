@@ -1427,8 +1427,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
     }
-    if (prepared?.gamingGameplaySelection && !prepared.gamingGameplaySelection.matches(trinityResult.result)) {
-      throw Object.assign(new Error("Unbound Gaming gameplay answer."), { code: "GAMING_PROVIDER_UNUSABLE_RESPONSE" });
+    if (prepared?.gamingGameplaySelection) {
+      trinityResult.result = prepared.gamingGameplaySelection.present(trinityResult.result, trinityResult.reasoningHonesty);
     }
     trinityResult.result = qualifyAnswer(trinityResult.result);
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness };

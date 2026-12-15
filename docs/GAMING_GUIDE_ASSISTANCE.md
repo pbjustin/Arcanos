@@ -129,12 +129,23 @@ within the eight-step limit. A shortened route cannot earn credit from its
 last command alone. A mechanic's requested condition can precede the
 subject or follow the effect. Conflicting or missing conditions withhold
 that claim. Effects keep the source's quantities and qualifications. Ambiguous
-adjacent restrictions can prevent selection. Conflicting numeric values
+adjacent restrictions can prevent selection. For flattened guides, an
+unrelated contrast in the preceding sentence can end at a new heading
+when the heading and the next assertion each independently describe the
+requested mechanic. A prerequisite, a warning about that subject, or an
+ambiguous boundary still blocks the excerpt. Conflicting numeric values
 for otherwise identical claims block the catalog. A missing objective,
 unknown ID, model-authored prose or a change to the selected answer
 withholds delivery. The backend keeps required edition and partial-extraction
-notices in the answer. Only exact leading paragraphs reconstructed from
-selected source metadata are excluded from procedure checks.
+notices in the answer. Both Trinity honesty passes check the selected
+gameplay text before the server adds any limitation. A blocked task can
+produce a standard capability or evidence notice. Reasoning-stage prose
+cannot supply new instructions. A refusal or empty selection remains
+ineligible. The selector binds the exact presentation, including leading
+source notices and any trailing limitation, to the verified body. Delivery
+and the [local verifier](../src/liveValidationGamingSemantic.ts) recheck
+that body's claims against the selected evidence. Citations and the final
+answer hash cover the complete presentation.
 There is no second generation or audit call.
 
 This is a bounded delivery guarantee. Source and question recognition
@@ -144,7 +155,9 @@ Unrecognized phrasing, indirect conditions and conflicts across differently
 worded passages can still escape classification. A complete selection
 can also be withheld when an important qualification cannot be attributed.
 Other request shapes, semantic v1 and unassisted queries retain their
-existing paths. The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts)
+existing paths. The [selection regressions](../tests/gaming-verified-selection-regression.test.ts)
+cover alternate routes, independently cited objectives and notice tampering.
+The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts)
 simulate drafts and final choices. They test the enforcement and rendering
 steps. They do not measure live semantic accuracy.
 
