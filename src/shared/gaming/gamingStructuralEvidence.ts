@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION } from './gamingEvidenceUnits.js';
 import { resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
-import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingTermCoverage } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingTermCoverage, isGamingQualifiedRecord } from './gamingRetrievalPolicy.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
 import { isGamingAcquiredGameSurface, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
@@ -116,7 +116,8 @@ function withoutBoundedGamingReferences(text: string, units: readonly GamingEvid
     excludedReferenceCount++;
     return ' ';
   });
-  const projected = withoutAppearances.replace(/(?:^|(?<=[.!?])\s+)(?:(?:historically|previously)[,:]?\s+in(?:\s+the\s+game)?\s+|(?:for|by)\s+comparison\s*[,:]\s+in(?:\s+the\s+game)?\s+|(?:historical references?|related (?:articles?|guides?)|recommended(?:\s+(?:articles?|guides?|reading))?|read next|references?|see also)\s*:\s*)(?:(?![.!?](?=\s|$))[^\n]){1,512}[.!?](?=\s|$)/giu,
+  // Removing an opening appearance leaves whitespace before the next sentence.
+  const projected = withoutAppearances.replace(/(?:^\s*|(?<=[.!?])\s+)(?:(?:historically|previously)[,:]?\s+in(?:\s+the\s+game)?\s+|(?:for|by)\s+comparison\s*[,:]\s+in(?:\s+the\s+game)?\s+|(?:historical references?|related (?:articles?|guides?)|recommended(?:\s+(?:articles?|guides?|reading))?|read next|references?|see also)\s*:\s*)(?:(?![.!?](?=\s|$))[^\n]){1,512}[.!?](?=\s|$)/giu,
     reference => {
       if (hasUnquotedPrimarySourceDeclaration(reference) || /\b(?:game|edition)\s*:/iu.test(reference)
         || /^\s*see also\s*:/iu.test(reference) && /\b(?:in|requires?|needs?|only|expansion|edition|dlc|remake|remaster(?:ed)?)\b/iu.test(reference)
@@ -573,7 +574,7 @@ export function assessGamingStructuralUsability(input: {
     const sameScope = [...anchored].every(([key, values]) => values.size === 1 && values.has(normal(fields.get(key) ?? '')));
     const qualifierText = [sourceValues, ...unit.fields.map(field => field.label), ...(unit.context.qualifiers ?? []),
       unit.context.heading ?? '', unit.context.caption ?? '', unit.context.attribution ?? ''].join(' ');
-    const qualified = /\b(?:unconfirmed|example only|retracted|superseded)\b/iu.test(qualifierText)
+    const qualified = isGamingQualifiedRecord(qualifierText)
       || claimShape === 'location' && /\b(?:not\s+\S+|depleted|old patch|no longer available|correction)\b/iu.test(qualifierText);
     const relevant = terms.length > 0 && hasValueAnchor && gamingTermCoverage(unit.text, terms) >= 0.25;
     return { unit, missing, relevant, sameScope, qualified };

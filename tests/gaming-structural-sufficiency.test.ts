@@ -4,7 +4,7 @@ import type { ResolvedGamingDocument } from '../src/services/gamingDocumentResol
 import { assessGamingClearSource, gamingClearIntactSourceText } from '../src/shared/gaming/gamingClearSource.js';
 import { assessGamingSourcePolicy, extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
-import { assessGamingStructuralUsability, selectGamingEditionScopedEvidence } from '../src/shared/gaming/gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, selectGamingEditionScopedEvidence, selectGamingGameScopedDocument } from '../src/shared/gaming/gamingStructuralEvidence.js';
 import { chunkGamingDocument, hashGamingDocumentRevision } from '../src/services/gamingDurableDocumentChunks.js';
 import { formatStoredGamingEvidence, selectStoredGamingEvidence, GAMING_STORED_APPLICABILITY_VERSION,
   type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -35,6 +35,26 @@ function mixedKnowledge(prose: string, units: GamingEvidenceUnit[]): GamingStore
     ...units.map((unit, index) => ({ sourceId: 'source', revisionId: 'revision', recordId: `row-${index}`, recordType: 'guide', publicUrl: url,
       text: unit.text, evidenceUnits: [unit], lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt: now.toISOString() } }))] };
 }
+
+describe('sentence-local references at the start of a gameplay passage', () => {
+  const appearance = 'Roman also appears in Grand Theft Auto V.';
+  const related = 'See also: Diablo IV walkthrough: take the wrong route.';
+  const instruction = 'Follow the marker to the apartment.';
+  const scope = (text: string) => selectGamingGameScopedDocument({ publicUrl: url, text }, 'Grand Theft Auto IV');
+
+  it.each([[appearance, related], [related, appearance]])('excludes both references beginning with %s', (first, second) => {
+    const projected = scope([first, second, instruction].join(' '));
+    expect(projected.excludedReferenceCount).toBe(2);
+    expect(projected.document.text.trim()).toBe(instruction);
+  });
+
+  it.each(['See also: This guide covers Diablo IV.', 'See also: Expansion required.'])(
+    'preserves a binding declaration or restriction after an appearance: %s', binding => {
+      const projected = scope(appearance + ' ' + binding);
+      expect(projected.excludedReferenceCount).toBe(1);
+      expect(projected.document.text.trim()).toBe(binding);
+    });
+});
 
 describe('independently acquired base-game scope', () => {
   const input = { game: 'Elden Ring', edition: 'Base game', prompt: 'Explain the Samurai Uchigatana Unsheathe build', mode: 'build' as const };

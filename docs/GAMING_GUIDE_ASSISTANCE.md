@@ -66,6 +66,7 @@ instruction or a sequence under the acquired objective name. A sequence
 needs distinct, connected player actions leading to a concrete endpoint
 or a successful outcome. A bounded introduction can precede a walkthrough
 heading or numbered steps. Descriptive scene context supplies no action.
+A cutscene followed by another numbered step cannot end the procedure.
 A separate rewards or tips section can end a route with an established
 handoff. A new owner, missing numbered step or contradictory instruction
 prevents that inference. If the result names a remaining action, the
@@ -79,7 +80,9 @@ A complete quest or mission table row can bind a named objective to
 a single instruction and its immediate successful outcome. The owner
 and the instruction must come from the same intact row. Ambiguous
 rows, missing outcomes and separate qualifications cannot establish
-this procedure. A list of recipients stays attached to the command,
+this procedure. A heading, caption or attribution that marks the row as
+an example, unconfirmed, superseded or retracted also withholds credit.
+A list of recipients stays attached to the command,
 including any restriction. A flattened mechanic heading followed by
 a repeated subject can supply a distinct, independently checked effect.
 
@@ -97,7 +100,9 @@ preceding action under the same objective and citation. Named recipients
 and their parenthetical locations must still match in order. For mechanic
 claims, “act as” and “serve as” can describe the same effect. Quantities,
 conditions and additional effects still need their own support. A later
-contradiction invalidates an earlier matching claim.
+contradiction invalidates an earlier matching claim. When several functions
+are requested, a follow-up like “use them” belongs to the most recently
+established subject and still needs the corresponding citation.
 
 The existing Trinity final pass asks for those details and adjacent source
 numbers. The backend makes the final decision for each requirement.

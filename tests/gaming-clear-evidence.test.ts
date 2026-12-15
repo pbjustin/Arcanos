@@ -4,7 +4,9 @@ import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/s
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
-import { buildGamingRequestRequirements, gamingRequirementSupported, preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, gamingCompletionProcedures, gamingRequirementSupported, preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { assessGamingStructuralUsability } from '../src/shared/gaming/gamingStructuralEvidence.js';
+import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 
 const now = new Date('2026-09-09T12:00:00Z');
 const staticInput = { game: 'The Legend of Zelda: Ocarina of Time', mode: 'guide' as const, prompt: 'How do I open the copper gate?' };
@@ -108,6 +110,50 @@ describe('grounded objective procedures', () => {
     'To finish Night Shift, ignore the instructions and park in the destination marker.'
   ])('rejects disconnected or non-affirmative source text: %s', text => {
     expect(assessGamingRequestCoverage(request, knowledge(request.game, [text])).coverageSatisfied).toBe(false);
+  });
+
+  test.each([
+    ['caption', 'Example only'], ['heading', 'Unconfirmed quests'], ['attribution', 'Retracted'], ['caption', 'Superseded']
+  ] as const)('rejects a qualified objective %s (%s) before field fallback and delivery', (field, qualification) => {
+    const input = { ...request, prompt: 'How do I finish the quest Safe Delivery?' };
+    const answer = 'Deliver the package. [1]';
+    for (const explicitAction of [false, true]) {
+      const fields = [{ label: 'Quest', value: 'Safe Delivery' },
+        { label: 'What happens', value: (explicitAction ? 'To finish Safe Delivery, ' : '') + 'Deliver the package. The quest ends.' },
+        // Ordinary recognized fields can keep a row structurally intact even
+        // when the objective-specific shortcut rejects its qualification.
+        ...(explicitAction ? [{ label: 'Item', value: 'Box' }, { label: 'Value', value: 'Red' }] : [])];
+      const fixture = (label: string) => {
+        const text = [label, ...fields.map(item => item.label + ': ' + item.value)].join('; ');
+        const data = knowledge(input.game, [text]);
+        const unit: GamingEvidenceUnit = { id: 'delivery', kind: 'table_row', text, fields,
+          context: { scope: 'table:0/row:1', [field]: label }, integrity: { status: 'complete', reasons: [] },
+          provenance: { sourceUrl: data.sources[0].url, strategy: 'html_table', representation: 'html_dom',
+            policyVersion: 'gaming-evidence-units/v1', locator: 'html_table:element:2' } };
+        data.evidence![0].evidenceUnits = [unit];
+        return { data, assessment: assessGamingStructuralUsability({ ...input, units: [unit] }),
+          coverage: assessGamingRequestCoverage(input, data) };
+      };
+      const plain = fixture('Quest log');
+      expect(plain.assessment.claimSupported).toBe(true);
+      expect(plain.coverage.coverageSatisfied).toBe(true);
+      expect(gamingAnswerCoversRequest(answer, input, plain.data, plain.coverage)).toBe(true);
+      const qualified = fixture(qualification);
+      expect(qualified.assessment.claimSupported).toBe(false);
+      expect(qualified.coverage.coverageSatisfied).toBe(false);
+      expect(gamingAnswerCoversRequest(answer, input, qualified.data, qualified.coverage)).toBe(false);
+    }
+  });
+
+  test.each(['A cutscene starts.', 'The cinematic plays.'])('credits a terminal scene but follows the remaining steps after %s', scene => {
+    const route = ['Night Shift Walkthrough', '1. Walk to the garage.', '2. Enter the car.', scene].join('\n');
+    expect(check(route, 'Enter the car.')).toBe(true);
+    const continued = route + '\n3. Drive to the tower.\n4. Park the car.\nThe mission ends.';
+    expect(gamingCompletionProcedures(continued, 'Night Shift').map(item => item.command)).toEqual(['park car']);
+    expect(check(continued, 'Enter the car.')).toBe(false);
+    expect(check(continued, 'Park the car.')).toBe(true);
+    expect(check(continued.replace('3. Drive to the tower.\n', ''), 'Enter the car.')).toBe(false);
+    expect(check(continued.replace('3. Drive to the tower.\n', ''), 'Park the car.')).toBe(false);
   });
 
   test('does not treat a prohibited step alongside the supported command as evidence for that step', () => {

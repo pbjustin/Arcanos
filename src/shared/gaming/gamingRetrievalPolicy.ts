@@ -1305,6 +1305,13 @@ function completionDetail(text: string): string {
 const PROCEDURE_SECTION = /^(?:walkthrough|(?:mission|quest|level|chapter) walkthrough|steps|instructions|objectives)(?:\s*[:.–—-])?(?:\s+|$)/iu;
 const AFTER_PROCEDURE = /^(?:Rewards?|Unlocks?|Tips|Trivia|Achievements?)(?:$|[.:]|\s+(?:and (?:unlocks|rewards)\b|[\p{Lu}\d$]))/u;
 const SCENE = /^watch (?:closing |final |ending )?(?:cutscene|cinematic)$/u;
+const SCENE_EVENT = /^(?:a|the) (?:cutscene|cinematic) /iu;
+const AFTER_SCENE_COMPLETION = /^(?:(?:when|once) it ends, )?you (?:will )?(?:complete|finish) (?:this|the) (?:mission|quest|level|chapter)[.!]$/iu;
+
+function completionBoundary(next: string): boolean {
+  return !next || AFTER_PROCEDURE.test(next) && !NON_AFFIRMATIVE_COMPLETION.test(next)
+    && !COMPLETION_CONFLICT.test(next) && !COMPLETION_RESTRICTION.test(next);
+}
 
 /** A comma can introduce a descriptive aside. Inspect the whole sentence
  * before trimming it. Never discard an action, condition or restriction. */
@@ -1394,12 +1401,23 @@ function completionIntroduction(step: string, named: RegExp): boolean {
 function completionResult(lines: string[], index: number): string {
   const event = lines[index] ?? '';
   const next = lines[index + 1] ?? '';
-  if (completionOutcome(event)) return COMPLETION_CONFLICT.test(next) ? '' : event;
+  if (completionOutcome(event)) {
+    if (COMPLETION_CONFLICT.test(next)) return '';
+    // A scene can separate instructions. Only a section boundary or an
+    // explicit outcome can make it the end of the procedure.
+    if (!SCENE_EVENT.test(event) || completionBoundary(next)) return event;
+    return AFTER_SCENE_COMPLETION.test(next) || completionOutcome(next) && !SCENE_EVENT.test(next)
+      ? event + ' ' + next : '';
+  }
   if (!next || NON_AFFIRMATIVE_COMPLETION.test(event) || COMPLETION_CONFLICT.test(event) || COMPLETION_RESTRICTION.test(event.replace(/^after /iu, ''))) return '';
   const arrival = /^(?:when|once|after) you (?:arrive|reach|enter) [\p{L} '’-]{1,80}, (.+)$/iu.exec(event);
   if (!arrival || !completionOutcome(arrival[1].replace(/\bnew /iu, ''))) return '';
-  return /^(?:(?:when|once) it ends, )?you (?:will )?(?:complete|finish) (?:this|the) (?:mission|quest|level|chapter)[.!]$/iu.test(next)
-    ? event + ' ' + next : '';
+  return AFTER_SCENE_COMPLETION.test(next) ? event + ' ' + next : '';
+}
+
+/** Shared veto for non-affirmative record context and field values. */
+export function isGamingQualifiedRecord(text: string): boolean {
+  return /\b(?:unconfirmed|example\s+only|retracted|superseded)\b/iu.test(text.normalize('NFKC'));
 }
 
 /** The owner and action must come from the same complete publisher row.
@@ -1408,6 +1426,8 @@ function completionResult(lines: string[], index: number): string {
 export function gamingObjectiveRowProcedure(unit: GamingEvidenceUnit, title: string) {
   if (unit.kind !== 'table_row' || unit.integrity.status !== 'complete' || unit.integrity.reasons.length
     || unit.context.qualifiers?.length || unit.text.length > 1_200 || !title || title.length > 120) return;
+  if ([unit.text, unit.context.heading, unit.context.caption, unit.context.attribution]
+    .some(value => value && isGamingQualifiedRecord(value))) return;
   const owners = unit.fields.filter(field => /^(?:quest|mission|level|chapter)$/iu.test(field.label));
   const descriptions = unit.fields.filter(field => /^(?:what happens|walkthrough|instructions|objective)$/iu.test(field.label));
   if (owners.length !== 1 || descriptions.length !== 1
@@ -1481,8 +1501,7 @@ export function gamingCompletionProcedures(intact: string, title: string) {
       const end = scoped.exec(step)?.[1] ?? result.exec(step)?.[1];
       const actions = completionCommands(end ?? step, true);
       const next = units[i + 1] ?? '';
-      const boundary = !next || AFTER_PROCEDURE.test(next) && !NON_AFFIRMATIVE_COMPLETION.test(next)
-        && !COMPLETION_CONFLICT.test(next) && !COMPLETION_RESTRICTION.test(next);
+      const boundary = completionBoundary(next);
       if (actions.length && boundary && !direct && !end) line = completionInstruction(line);
       passage = passage ? passage + ' ' + line : line;
       if (passage.length > 1_200) break;
@@ -1493,6 +1512,7 @@ export function gamingCompletionProcedures(intact: string, title: string) {
           overview = true;
           continue;
         }
+        if (commands.length && SCENE_EVENT.test(step) && completionOutcome(step)) continue;
         if (section && completionNarrative(step, true)) continue;
         break;
       }
