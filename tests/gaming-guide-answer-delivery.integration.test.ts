@@ -1233,6 +1233,8 @@ describe('GTA IV opening mission controls', () => {
   const interpretation = 'Complete the opening mission The Cousins Bellic';
   it.each([
     ['Park in the destination marker to finish the mission. [1]', true],
+    ['To complete The Cousins Bellic, park in the destination marker. [1]', true],
+    ['To complete the mission Another Fare, park in the destination marker. [1]', false],
     ['Do anything except park in the destination marker. [1]', false]
   ] as const)('checks the cited terminal action through the signed workflow: %s', async (finalAnswer, valid) => {
     scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{

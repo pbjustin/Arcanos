@@ -1283,6 +1283,9 @@ export function gamingCompletionActions(text: string, title: string, intactText 
     const parts = instruction.split(/(?:,\s*(?:then\s+)?|\s+(?:and|then)\s+)/iu);
     let terminal = parts.length - 1;
     while (terminal > 0 && !gamingActionInstruction(parts[terminal], false, COMPLETION_ACTIONS)) terminal--;
+    // Preserve an earlier restriction with its action instead of crediting
+    // the final command on its own. Keep the original order and punctuation.
+    if (parts.slice(0, terminal).some(part => /\bwithout\b/iu.test(part))) terminal = 0;
     actions.push(claimDetail(terminal > 0 ? parts.slice(terminal).join(' ') : instruction));
   }
   return actions;
@@ -1292,7 +1295,12 @@ export function gamingCompletionActions(text: string, title: string, intactText 
  * Surrounding steps can be presented separately or in one ordered sentence. */
 export function gamingAnswerIncludesCompletion(prose: string, actions: readonly string[], title: string): boolean {
   if (/\b(?:not|never|unless|instead|cannot|avoid|except|excluding|skip|might|if)\b|n['’]t\b|\?/iu.test(prose)) return false;
-  const suffix = new RegExp(' ' + COMPLETION_GOAL + '(?:' + completionTarget(title) + '|' + COMPLETION_REFERENCE + ')[.!]?$', 'iu');
+  const objective = '(?:' + completionTarget(title) + '|' + COMPLETION_REFERENCE + ')';
+  // Check an explicit leading objective before normalization erases the
+  // clause boundary. A matching last command cannot support another mission.
+  const foreignGoal = new RegExp('(?:^|[,:]\\s*)(?:(?:first|then|next) )?' + COMPLETION_GOAL + '(?!' + objective + '[,:])', 'iu');
+  if (foreignGoal.test(prose)) return false;
+  const suffix = new RegExp(' ' + COMPLETION_GOAL + objective + '[.!]?$', 'iu');
   const line = claimDetail(prose.replace(suffix, ''));
   // A restriction within the command must match the normalized source.
   // "Without" before the command reverses the instruction.

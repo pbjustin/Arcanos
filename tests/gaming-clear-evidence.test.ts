@@ -54,6 +54,18 @@ describe('Gaming CLEAR bounded evidence decisions', () => {
     expect(delivers('Do not park the car without hitting the barrier.')).toBe(false);
   });
 
+  test('a restriction on a preceding action stays bound to the completion command', () => {
+    const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I complete the mission Night Shift?' };
+    const route = 'Drive without hitting the barrier and park the car.';
+    const data = knowledge(input.game, ['To complete Night Shift, ' + route]);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const delivers = (answer: string) => gamingAnswerCoversRequest(answer + ' [1]', input, data, coverage);
+    expect(delivers(route)).toBe(true);
+    expect(delivers('Park the car.')).toBe(false);
+    expect(delivers('Drive without hitting the fence and park the car.')).toBe(false);
+  });
+
   test('a matching suffix cannot turn an excluded command into completion evidence', () => {
     const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I complete the mission Night Shift?' };
     const data = knowledge(input.game, ['To complete the mission Night Shift, park the car.']);
@@ -66,6 +78,8 @@ describe('Gaming CLEAR bounded evidence decisions', () => {
     expect(delivers('Park the car to finish the mission Early Shift.')).toBe(false);
     for (const goal of ['complete', 'finish', 'beat', 'clear', 'end']) {
       expect(delivers('Park the car to ' + goal + ' the mission Night Shift.')).toBe(true);
+      expect(delivers('To ' + goal + ' Night Shift, park the car.')).toBe(true);
+      expect(delivers('To ' + goal + ' the mission Early Shift, park the car.')).toBe(false);
     }
   });
 
