@@ -502,14 +502,19 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     const named = new RegExp('\\b' + subject + '\\b', 'iu');
     const label = new RegExp('^(?:#{1,6} )?(?:the )?' + subject + '[:.]?$', 'iu');
     const explanation = new RegExp('^(?:these|this|those) ' + subject + ' ', 'iu');
+    const otherMechanics = mechanic ? requirements.filter(item => item !== requirement && item.relation === 'function') : [];
     let covered = false;
+    let active = false;
     for (const { prose: raw, cited } of rows) {
       const prose = /^in\s+/iu.test(raw) ? gamingAttributableClaimText(raw, input.game) || raw : raw;
       // Strip only the affirmative player frame. A denial following an
       // affirmative assertion cannot disappear as an unrecognized predicate.
       const framed = mechanic ? prose.replace(/^(?:you|players) can (?=use )/iu, '') : prose;
       const name = requirement.terms.join(' ');
-      const statement: string = covered ? framed.replace(/^(?:it|they|you can)\s+(?:also\s+)?/iu, name + ' ')
+      // An explicit claim about a different requested mechanic ends this
+      // subject's scope. Its earlier evidence remains credited independently.
+      if (active && otherMechanics.some(item => gamingMechanicClaims(framed, item, true).length)) active = false;
+      const statement: string = active ? framed.replace(/^(?:it|they|you can)\s+(?:also\s+)?/iu, name + ' ')
         .replace(/^use (?:them|it) to /iu, 'Use ' + name + ' to ') : framed;
       const claims = gamingMechanicClaims(statement, requirement, mechanic).map(effectKey);
       for (const claim of claims) {
@@ -525,7 +530,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
         // Check unparsed continuations, including denials, even after a
         // supported claim. A negative condition can have exact source support.
         if (!claims.length && !places.length && !label.test(statement) && (named.test(statement)
-          || covered && (singular.test(prose) || /^(?:this|that)\s+|\b(?:they|them|it)\b/iu.test(prose)))) {
+          || covered && singular.test(prose) || active && /^(?:this|that)\s+|\b(?:they|them|it)\b/iu.test(prose))) {
           // A demonstrative explanation can be outside the extracted action
           // predicate. Require the complete sentence on the same selected
           // record. It cannot establish a function or negate an earlier one.
@@ -536,7 +541,10 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
           if (!explained) return decision('UNSUPPORTED_CLAIM');
         }
       }
-      if (claims.length) covered = true;
+      if (claims.length) {
+        covered = true;
+        active = true;
+      }
     }
     return decision(covered ? 'COVERED' : 'MISSING_CLAIM');
   });

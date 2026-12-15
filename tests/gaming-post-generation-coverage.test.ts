@@ -188,6 +188,21 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers('Sites of Grace replenish HP. [1]', 'COVERED', 'MISSING_CLAIM')).toBe(false);
   });
 
+  test('binds a follow-up to the last named mechanic without transferring evidence or citations', () => {
+    const input = { game: 'Wild Vista', prompt: 'How do Amber Shrines and Golden Seeds work?' };
+    const shrines = 'Amber Shrines restore health.';
+    const seeds = 'Golden Seeds increase flask charges.';
+    const covers = selected(input, shrines, seeds);
+    const both = shrines + ' [1] ' + seeds + ' [2] ';
+    expect(covers(both + 'Use them to increase flask charges. [2]', 'COVERED', 'COVERED')).toBe(true);
+    expect(covers(both + 'They increase flask charges. [2]')).toBe(true);
+    expect(covers(both + 'Use them to restore health. [1]', 'COVERED', 'UNSUPPORTED_CLAIM')).toBe(false);
+    expect(covers(both + 'Use them to increase flask charges. [1]', 'COVERED', 'CITATION_MISMATCH')).toBe(false);
+    expect(covers(both + 'They do not increase flask charges. [2]')).toBe(false);
+    expect(covers(both + shrines + ' [1] Use them to restore health. [1]')).toBe(true);
+    expect(covers(both + 'Use them to grant gold. [2]')).toBe(false);
+  });
+
   test('another game keeps its own destination, route and location qualifier', () => {
     const input = { game: 'Tideglass', prompt: 'How do I complete the quest “Lantern Duty”?' };
     const covers = selected(input, 'Lantern Duty: Travel to the watchtower in Northport. Follow the lanterns. The quest ends.');
