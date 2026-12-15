@@ -23,7 +23,8 @@ import {
   exerciseLiveValidationDaemon, isLiveValidationDaemonFailureCode, liveValidationDaemonFailureCode,
   resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
-import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_CASES } from './live-validation-budget.mjs';
+import { isSemanticLiveValidationSuite, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
   projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
@@ -51,9 +52,10 @@ function isOutside(root, directory) {
 }
 
 /** Publish only closed observations, after the owned directory and file are protected. */
-function retainCoreHonestyEvidence(root, document) {
-  const directory = path.join(root, 'private-core-honesty');
-  const file = path.join(directory, PRIVATE_HONESTY_FILE);
+function retainPrivateEvidence(root, document, gaming = false) {
+  const directory = path.join(root, gaming ? 'private-' + document.caseId : 'private-core-honesty');
+  const filename = gaming ? 'semantic-evidence.json' : PRIVATE_HONESTY_FILE;
+  const file = path.join(directory, filename);
   const retainedAt = Date.now();
   const bytes = Buffer.from(JSON.stringify({ ...document, retainedAtUtc: new Date(retainedAt).toISOString(),
     deleteAfterUtc: new Date(retainedAt + CORE_HONESTY_RETENTION_MS).toISOString() }) + '\n', 'utf8');
@@ -67,7 +69,7 @@ function retainCoreHonestyEvidence(root, document) {
       requireValidation(systemRoot && path.isAbsolute(systemRoot), 'LIVE_VALIDATION_LOCAL_PROTECTED_EVIDENCE_FAILED');
       const powershell = path.join(systemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
       execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File',
-        WINDOWS_PRIVATE_WRITER, '-ArtifactName', PRIVATE_HONESTY_FILE], {
+        WINDOWS_PRIVATE_WRITER, '-ArtifactName', filename], {
         input: bytes, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: CONTROL_TIMEOUT_MS,
         env: { SystemRoot: systemRoot, ARCANOS_DAEMON_PRIVATE_ANSWER_DIRECTORY: directory,
           ARCANOS_DAEMON_PRIVATE_ANSWER_SHA256: sha256 }
@@ -304,6 +306,60 @@ function localRequest(origin, config, signal, fetchImplementation) {
   };
 }
 
+/** Reconcile the private replay record with the independently projected
+ * observation, cited sources and the exact operator-reviewed input. */
+function validateSemanticEvidence(trace, entry, observed, answer, secrets) {
+  const { query, candidateUrls } = entry.input;
+  const index = LIVE_VALIDATION_SEMANTIC_CASES.indexOf(entry.id);
+  const expected = [[2, 3], [4], [], []][index];
+  const check = ok => requireValidation(ok, 'LIVE_VALIDATION_SEMANTIC_EVIDENCE_INVALID');
+  const raw = JSON.stringify(trace)?.toLowerCase();
+  check(raw && !secrets.some(secret => raw.includes(secret.toLowerCase()))
+    && trace.version === 1 && trace.caseId === entry.id && trace.accepted === true
+    && ['game', 'question', 'contractVersion', 'storagePolicy', 'spoilerTolerance', 'progressPoint']
+      .every(key => trace[key] === query[key])
+    && validationHash(trace.semanticAssistance) === validationHash(query.semanticAssistance)
+    && trace.outcome?.accepted === true && trace.outcome.status === 200
+    && trace.outcome.state === 'answer_ready' && trace.outcome.nextAction === 'answer'
+    && validationHash(trace.answerUrls) === validationHash(answer.sources.map(item => item.url))
+    && Array.isArray(trace.acquisition) && trace.acquisition.length === candidateUrls.length
+    && Array.isArray(trace.records) && trace.records.length === observed.observation.selectedEvidenceCount
+    && Array.isArray(trace.checks) && trace.checks.length === expected.length);
+  if (index === 3) {
+    check(!trace.records.length && !trace.outcome.evidenceSelected && !trace.outcome.coverageSatisfied);
+    return expected;
+  }
+  check(trace.outcome.clearDecision === 'accept' && trace.outcome.coverageSatisfied === true
+    && trace.outcome.evidenceSelected === true && trace.outcome.answerCovered === true
+    && (index !== 2 || trace.outcome.functionSupported === true)
+    && new Set(trace.records.map(item => item.recordId)).size === trace.records.length);
+  for (const record of trace.records) {
+    check(record.recordId && record.sourceId && record.identity === 'verified' && record.compatibility === 'verified'
+      && record.revisionId === record.contentHash && HASH.test(record.contentHash)
+      && typeof record.text === 'string' && record.text.trim()
+      && record.textHash === createHash('sha256').update(record.text).digest('hex')
+      && candidateUrls.includes(record.publicUrl) && trace.answerUrls[record.citation - 1] === record.publicUrl
+      && trace.acquisition.some(item => item.candidateId === record.sourceId && item.contentHash === record.contentHash
+        && item.url === record.publicUrl && HASH.test(item.acquiredTextHash)
+        && item.reasonCodes.includes('VALIDATED_RELEVANT_CONTENT')));
+  }
+  for (const [position, number] of expected.entries()) {
+    const item = trace.checks[position];
+    const record = trace.records.find(row => row.recordId === item.recordId);
+    check(item.check === number && item.status === 'PASS' && record
+      && observed.evidence.result.citationIndices.includes(record.citation));
+    if (number === 2) {
+      check(item.passage && record.text.normalize('NFKC').replace(/\s+/gu, ' ').includes(item.passage));
+    } else {
+      const negatives = number === 3 ? ['forOtherMission', 'leadingOtherMission', 'trailingOtherMission', 'negative']
+        : ['omitted', 'reversed'];
+      check(item.command && item.replays?.original === true && item.replays.control === true
+        && negatives.every(key => item.replays[key] === false));
+    }
+  }
+  return expected;
+}
+
 /** One local owned process per selected profile. Authorization is verified by the universal controller. */
 export async function runLocalLiveValidation({
   repositoryRoot, controllerRoot = ROOT, commitSha, prNumber, target, profile, artifact, profileHash, windowsPython,
@@ -315,6 +371,7 @@ export async function runLocalLiveValidation({
   const readSuite = dependencies.readProfiles ?? readLiveValidationProfiles;
   const start = dependencies.startChild ?? startChild;
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
+  const semantic = profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
   const coreHonestyDiagnostic = profile === CORE_HONESTY_DIAGNOSTIC_PROFILE;
   const native = profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
   const daemon = profile === LIVE_VALIDATION_DAEMON_PROFILE;
@@ -322,6 +379,9 @@ export async function runLocalLiveValidation({
   const scope = paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE_REHEARSAL';
   const result = { status: 'BLOCKED', scope, executionPath, prNumber, commitSha, profile, cases: [],
     ...(native || daemon ? { nativeClientStatus: 'NOT_RUN' } : {}) };
+  if (semantic) result.checks = Array.from({ length: 8 }, (_, index) => ({
+    check: index + 1, status: index === 7 && paidAuthorized ? 'BLOCKED' : 'NOT_RUN'
+  }));
   let scratch;
   let scratchRoot;
   let child;
@@ -347,6 +407,9 @@ export async function runLocalLiveValidation({
       && (!paidAuthorized || artifact?.compiledSha256 === manifest.compiledSha256 && artifact?.treeSha === manifest.treeSha),
     'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
     const suite = readSuite(controllerRoot, profile);
+    requireValidation(semantic === isSemanticLiveValidationSuite(suite)
+      && (!semantic || target.profile === profile && (!paidAuthorized || evidenceDirectory && path.isAbsolute(evidenceDirectory))),
+    'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
     if (!core) suite.profiles.forEach(entry => assertProfileRequirements(entry.expected));
     const reviewedHash = validationHash(suite);
     requireValidation(!paidAuthorized || profileHash === reviewedHash, 'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
@@ -364,7 +427,7 @@ export async function runLocalLiveValidation({
     }
     scratchRoot = realpathSync(evidenceDirectory ?? dependencies.tempDirectory ?? tmpdir());
     requireValidation(isOutside(root, scratchRoot)
-      && (!coreHonestyDiagnostic || isOutside(realpathSync(controllerRoot), scratchRoot)),
+      && (!(coreHonestyDiagnostic || semantic) || isOutside(realpathSync(controllerRoot), scratchRoot)),
       'LIVE_VALIDATION_LOCAL_SCRATCH_INSIDE_SOURCE');
     const resolveDriver = dependencies.resolveDaemonDriver ?? resolveLiveValidationDaemonDriver;
     const driver = native || daemon ? resolveDriver({ root, python: windowsPython }) : undefined;
@@ -446,6 +509,8 @@ export async function runLocalLiveValidation({
           const caseStarted = performance.now();
           const observed = { caseId: entry.id, status: 'FAILED' };
           result.cases.push(observed);
+          const primary = semantic ? [1, 5, 6, 7][previous.workflows] : undefined;
+          if (semantic) result.checks[primary - 1].status = 'FAIL';
           const response = await request('/acceptance', { method: 'POST', body: { runId: plan.runId, caseId: entry.id, input: entry.input },
             timeoutMs: LIVE_VALIDATION_ACCEPTANCE_TRANSPORT_TIMEOUT_MS, signal: requestSignal });
           const rawUsage = await request('/usage');
@@ -466,6 +531,13 @@ export async function runLocalLiveValidation({
               if (providerStages) observed.providerStages = providerStages;
             }
           }
+          if (semantic) {
+            for (const item of response.privateSemantic?.checks ?? []) {
+              if ([2, 3, 4].includes(item.check) && ['FAIL', 'BLOCKED'].includes(item.status)) {
+                result.checks[item.check - 1].status = item.status;
+              }
+            }
+          }
           requireValidation(usage.status === 'active' && rawUsage.counts.pendingRequests === 0, 'LIVE_VALIDATION_PROFILE_FAILED');
           const secrets = [credential, token];
           let answer;
@@ -478,7 +550,7 @@ export async function runLocalLiveValidation({
               const diagnostic = !requestSignal?.aborted && validationHash(rawUsage.identity ?? null) === validationHash(identity)
                 ? projectLiveValidationCoreHonestyEvidence(response.honestyEvidence, entry, projected.observation) : null;
               observed.honestyDiagnostic = diagnostic
-                ? retainCoreHonestyEvidence(scratchRoot, { prNumber, commitSha, profile, profileHash: reviewedHash,
+                ? retainPrivateEvidence(scratchRoot, { prNumber, commitSha, profile, profileHash: reviewedHash,
                     caseId: entry.id, runId: plan.runId, runtimeIdentity: identity, diagnostic })
                 : { status: 'WITHHELD' };
             }
@@ -487,7 +559,7 @@ export async function runLocalLiveValidation({
             'LIVE_VALIDATION_PROFILE_FAILED');
             answer = privateAnswer;
           } else {
-            Object.assign(observed, projectLiveValidationGamingEvidence(response, identity));
+            Object.assign(observed, projectLiveValidationGamingEvidence(response, identity, semantic && primary !== 7));
             requireValidation(response.profilePassed === true, 'LIVE_VALIDATION_PROFILE_FAILED');
             assertLiveValidationGamingEvidence(observed, entry);
             observed.actualUsage = projectLiveValidationGamingUsage(usage, previous, entry, suite);
@@ -495,6 +567,22 @@ export async function runLocalLiveValidation({
               const validated = validateLiveValidationPrivateAnswer(response.privateAnswer,
                 { evidence: observed.evidence, observation: observed.observation, secrets });
               observed.answerArtifactSha256 = validationHash(validated);
+              if (semantic) {
+                const trace = response.privateSemantic;
+                const checks = validateSemanticEvidence(trace, entry, observed, validated, secrets);
+                requireValidation(usage.metadataRequests - previous.metadataRequests >= 0
+                  && usage.metadataRequests - previous.metadataRequests <= 1
+                  && usage.reservedSpendMicroUsd > previous.reservedSpendMicroUsd
+                  && usage.observedSpendMicroUsd >= previous.observedSpendMicroUsd,
+                'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED');
+                const { response: text, sources } = validated;
+                observed.deliveryHash = validationHash({ response: text, sources });
+                observed.privateEvidence = retainPrivateEvidence(scratchRoot, { commitSha, prNumber, profileHash,
+                  caseId: entry.id, runId: plan.runId, deploymentId: identity.deploymentId, trace, answer: validated,
+                  observation: observed.observation, verification: observed.verification, usage }, true);
+                requireValidation(observed.privateEvidence.status === 'RETAINED', 'LIVE_VALIDATION_LOCAL_PROTECTED_EVIDENCE_FAILED');
+                for (const number of [primary, ...checks]) result.checks[number - 1].status = 'PASS';
+              }
             } else requireValidation(response.privateAnswer === undefined, 'LIVE_VALIDATION_PRIVATE_ANSWER_INVALID');
           }
           observed.status = 'PASS';
@@ -508,6 +596,8 @@ export async function runLocalLiveValidation({
           result.nativeClientStatus = 'PASS';
         } else for (const entry of suite.profiles) await executeCase(entry);
         requireValidation(previous.workflows === suite.profiles.length, 'LIVE_VALIDATION_WORKFLOW_COUNT_FAILED');
+        if (semantic) requireValidation(previous.generationCalls === 10 && previous.auditCalls === 0
+          && result.checks.slice(0, 7).every(item => item.status === 'PASS'), 'LIVE_VALIDATION_PROFILE_FAILED');
         Object.assign(result, { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_ACCEPTANCE_PASS' });
       }
     }
@@ -543,7 +633,7 @@ export async function runLocalLiveValidation({
     }
     result.cleanup = { status: processClosed && listenerClosed && scratchRemoved ? 'PASS' : 'FAIL',
       stopped, processClosed, listenerClosed, scratchRemoved };
-    if (result.cleanup.status !== 'PASS' && result.status === 'PASS') {
+    if ((result.cleanup.status !== 'PASS' || semantic && !stopped) && result.status === 'PASS') {
       Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED' });
     }
   }

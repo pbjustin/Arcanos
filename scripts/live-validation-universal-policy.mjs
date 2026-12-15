@@ -9,6 +9,7 @@ import {
   LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
   liveValidationCoreCaseIds, liveValidationCorePrNumber
 } from './live-validation-core-policy.mjs';
+import { LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
 import { LIVE_VALIDATION_HARD_LIMITS } from './live-validation-target.mjs';
 
 const RAILWAY = Object.freeze(['railway']);
@@ -32,6 +33,7 @@ function historicalCore(name, filename, { models, limits } = {}) {
 }
 
 export const UNIVERSAL_PROFILES = Object.freeze({
+  [LIVE_VALIDATION_SEMANTIC_PROFILE]: profile('gaming', LOCAL, 'gaming-semantic-v2-profiles.json', { limits: LIVE_VALIDATION_SEMANTIC_LIMITS }),
   'gaming-guide': profile('gaming', LOCAL, 'profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
   'gaming-gta-iv': profile('gaming', LOCAL, 'gta-iv-profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
   'gaming-gta-iv-dual': profile('gaming', LOCAL, 'gta-iv-dual-profiles.json', { limits: LIVE_VALIDATION_HARD_LIMITS }),
@@ -110,7 +112,7 @@ const offlineGate = (id, runner, args, prerequisites = [], extras = {}) => (
 );
 
 const WINDOWS_RUNTIME_SUITES = [
-  'budget', 'core-authority-comparison', 'core-budget', 'core-profiles', 'core-runtime', 'credential',
+  'budget', 'gaming-budget', 'gaming-delivery', 'gaming-profiles', 'gaming-semantic', 'core-authority-comparison', 'core-budget', 'core-profiles', 'core-runtime', 'credential',
   'daemon-relay', 'daemon', 'egress', 'local', 'provider', 'replacement-controller', 'replacement-policy',
   'services', 'target', 'universal-policy', 'universal'
 ];
@@ -191,6 +193,8 @@ export function selectUniversalValidation({
     || !Array.isArray(domains) || domains.some(domain => !UNIVERSAL_DOMAINS.includes(domain))
     || !Array.isArray(profiles) || profiles.some(name => !Object.hasOwn(UNIVERSAL_PROFILES, name))
     || target !== 'local'
+    || (profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE)
+      && (profiles.length !== 1 || domains.some(domain => domain !== 'gaming')))
     || (profiles.includes(LIVE_VALIDATION_CORE_HONESTY_PROFILE)
       && (profiles.length !== 1 || domains.some(domain => domain !== 'core')))) {
     throw Object.assign(new Error('LIVE_VALIDATION_SELECTION_INVALID'), { code: 'LIVE_VALIDATION_SELECTION_INVALID' });

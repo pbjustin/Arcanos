@@ -1,4 +1,5 @@
 import type OpenAI from 'openai';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -7,12 +8,13 @@ import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWri
 import type { GamingSuccessEnvelope } from '../src/services/gamingModes.js';
 import type { LivePrPreviewModuleObserver } from '../src/liveValidationGamingAdapter.js';
 import type { LiveValidationGamingExecutor, LiveValidationGamingInput } from '../src/liveValidationGamingAdapter.js';
+import type { GamingSemanticCaseId } from '../src/liveValidationGamingSemantic.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
-import { createLivePreviewEvidence, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_POLICY, LIVE_PREVIEW_PRESENTATION_PROFILE, verifyLivePreviewEvidence,
+import { createLivePreviewEvidence, extractLivePreviewNumericCitations, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_POLICY, LIVE_PREVIEW_PRESENTATION_PROFILE, verifyLivePreviewEvidence,
   type LivePreviewCaseId } from '../scripts/live-pr-preview-verifier.mjs';
 
 const guideUrl = 'https://guides.example.org/elden-ring/early-samurai';
@@ -193,12 +195,12 @@ afterEach(() => {
   jest.restoreAllMocks(); jest.useRealTimers(); resetSafetyRuntimeStateForTests();
 });
 
-function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnvelope) {
+function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnvelope, sourceGuard?: (url: string) => void) {
   const execute = jest.fn<LiveValidationGamingExecutor>(async (input, prepared, hooks) => {
     const value = await runGameplayPipeline(input, prepared, { ...hooks, client: scopedClient, skipStoredRetrieval: true });
     return transform ? transform(value) : value;
   });
-  const adapter = createLiveValidationGamingAdapter(execute, { now: () => clock });
+  const adapter = createLiveValidationGamingAdapter(execute, { now: () => clock, sourceGuard });
   const observer: LivePrPreviewModuleObserver = {
     onSourceAcquisition: jest.fn(), onSourceValidation: jest.fn(), onFailure: jest.fn()
   };
@@ -210,6 +212,162 @@ function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnve
   }
   return { adapter, observer, execute, run };
 }
+
+describe('private semantic v2 observation and zero-generation replays', () => {
+  const profiles = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-v2-profiles.json', import.meta.url),
+    'utf8')).profiles as Array<{ id: GamingSemanticCaseId; input: LiveValidationGamingInput }>;
+  // Authored test fixtures. Both URL responses are synthetic, never publisher captures.
+  const route = 'In The Cousins Bellic, get into the car. Follow the yellow route to the apartment. '
+    + 'Park in the destination marker. A cutscene starts inside the apartment.';
+  const restriction = 'Return the ledger to the keeper without breaking the seal.';
+  const quest = 'Taking Care of Business is a quest in Skyrim. To complete Taking Care of Business, ';
+  it('stops a redirect outside the admitted case before transport', async () => {
+    const { id, input } = profiles[0];
+    const foreign = new URL('/unreviewed-article', input.candidateUrls[0]).href;
+    const guard = jest.fn((url: string) => {
+      if (!input.candidateUrls.includes(url)) throw new Error('Unreviewed hop');
+    });
+    mockHttp.mockImplementation(async () => {
+      const headers = { location: foreign, 'content-type': 'text/html' };
+      const data = Object.assign(Readable.from([]), { rawHeaders: ['location', foreign] });
+      data.on('error', () => undefined);
+      return { status: 302, headers, data };
+    });
+    const { adapter, observer } = harness(undefined, guard);
+    const result = await adapter.execute(input, observer, undefined, id);
+    expect(result.accepted).toBe(false);
+    expect(guard).toHaveBeenCalledWith(foreign);
+    expect(mockHttp).toHaveBeenCalledTimes(input.candidateUrls.length);
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+
+  async function run(index: number, article: string, answer: string) {
+    const profile = profiles[index];
+    const { game } = profile.input.query;
+    sourceHtml = '<html><title>' + game + ' walkthrough</title><body><article><h1>' + game + ' walkthrough</h1>'
+      + '<p>In the game ' + game + ', this guide explains the starting objectives and the available route.</p><p>'
+      + article + '</p></article></body></html>';
+    generatedAnswer = answer;
+    const { adapter, observer } = harness();
+    const validated = adapter.validateInput(profile.input);
+    if (!validated.ok) throw new Error('Invalid semantic fixture.');
+    const result = await adapter.execute(validated.input, observer, index === 3 ? 'model_knowledge' : undefined, profile.id);
+    expect(mockHttp).toHaveBeenCalledTimes(profile.input.candidateUrls.length);
+    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(result.privateSemantic).toMatchObject({ caseId: profile.id, game, question: profile.input.query.question,
+      semanticAssistance: queryHandoffs[0].payload.semanticAssistance });
+    const observed = adapter.getLastObservation();
+    const trace = result.privateSemantic!;
+    if (trace.accepted) {
+      expect(observed).toMatchObject({ outcome: 'accepted', semanticGap: 'NONE', selectedEvidenceCount: trace.records.length });
+      expect(trace.outcome).toMatchObject({ accepted: true, status: 200, state: 'answer_ready', nextAction: 'answer' });
+      expect(trace.acquisition).toHaveLength(profile.input.candidateUrls.length);
+      expect(trace.answerUrls).toEqual(result.privateAnswer?.sources.map(item => item.url));
+      const { grounding, response } = (result.result as GamingSuccessEnvelope).data;
+      expect(grounding).toMatchObject({ groundingStatus: index === 3 ? 'unavailable' : 'grounded',
+        groundedInSuppliedEvidence: false, fetchedSuppliedSourceCount: 0, suppliedEvidenceSourceCount: 0,
+        selectedChunkCount: trace.records.length, usableSourceCount: trace.answerUrls.length, citableSourceCount: trace.answerUrls.length });
+      const citations = extractLivePreviewNumericCitations(response);
+      expect(citations).toEqual(index === 3 ? [] : [1]);
+      for (const record of trace.records) {
+        expect(record.identity).toBe('verified');
+        expect(record.compatibility).toBe('verified');
+        expect(profile.input.candidateUrls).toContain(record.publicUrl);
+        expect(trace.answerUrls[record.citation - 1]).toBe(record.publicUrl);
+        expect(record.contentHash).toMatch(/^[a-f0-9]{64}$/u);
+        expect(record.revisionId).toBe(record.contentHash);
+        expect(record.textHash).toBe(createHash('sha256').update(record.text).digest('hex'));
+        expect(trace.acquisition).toContainEqual(expect.objectContaining({ candidateId: record.sourceId,
+          url: record.publicUrl, contentHash: record.contentHash, acquiredTextHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+          reasonCodes: expect.arrayContaining(['VALIDATED_RELEVANT_CONTENT']) }));
+      }
+      for (const check of trace.checks)
+        expect(citations).toContain(trace.records.find(item => item.recordId === check.recordId)?.citation);
+    }
+    const observation = JSON.stringify(observed);
+    for (const sensitive of [profile.input.query.question, ...profile.input.candidateUrls, answer, ...(article ? [article] : [])])
+      expect(observation).not.toContain(sensitive);
+    expect(JSON.stringify(result.privateSemantic)).not.toMatch(/actorKey|workflowId|requestId|idempotencyKey|actorScopeHash/u);
+    return result;
+  }
+
+  it('reuses an intact selected route and real citation for four mission negatives', async () => {
+    const answer = 'Park in the destination marker.';
+    const result = await run(0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route, answer);
+    const trace = result.privateSemantic!;
+    expect(trace.acquisition.map(item => item.reasonCodes)).toEqual([['VALIDATED_RELEVANT_CONTENT'], ['VALIDATED_RELEVANT_CONTENT']]);
+    expect(trace).toMatchObject({ accepted: true, outcome: { accepted: true, coverageSatisfied: true, clearDecision: 'accept' },
+      checks: [{ check: 2, status: 'PASS', passage: route },
+        { check: 3, status: 'PASS', replays: { original: true, control: true,
+          forOtherMission: false, leadingOtherMission: false, trailingOtherMission: false, negative: false } }] });
+    const record = trace.records.find(item => item.recordId === trace.checks[1].recordId)!;
+    expect(record.text).toContain(route);
+    expect(result.privateAnswer?.response).toBe(answer + ' [Source 1]');
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mistake a single result predicate followed by a cutscene for an ordered route', async () => {
+    const result = await run(0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. '
+      + 'The Cousins Bellic ends when you park in the destination marker. A cutscene starts.', 'Park in the destination marker.');
+    expect(result.privateSemantic?.checks[0]).toMatchObject({ check: 2, status: 'BLOCKED' });
+  });
+
+  it('withholds natural-route credit for an isolated explicit command', async () => {
+    const result = await run(0, 'To complete The Cousins Bellic, park in the destination marker.', 'Park in the destination marker.');
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: true },
+      checks: [{ check: 2, status: 'BLOCKED' }, { check: 3, status: 'PASS' }] });
+  });
+
+  it('derives the restriction before generation and rejects omission and polarity reversal', async () => {
+    const result = await run(1, quest + restriction, restriction);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, checks: [{ check: 4, status: 'PASS',
+      command: 'return ledger to keeper without breaking seal', replays: { original: true, control: true, omitted: false, reversed: false } }] });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks a missing restriction without manufacturing one', async () => {
+    const command = 'Return the ledger to the keeper.';
+    const result = await run(1, quest + command, command);
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: true },
+      checks: [{ check: 4, status: 'BLOCKED', reason: 'NO_SELECTED_RESTRICTION' }] });
+  });
+
+  it('cannot substitute a positive replay for an original rejection', async () => {
+    const result = await run(1, quest + restriction, 'Return the ledger to the keeper.');
+    expect(result.accepted).toBe(false);
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: false },
+      checks: [{ check: 4, status: 'FAIL', replays: { original: false, control: true } }] });
+    expect(result.privateAnswer).toBeUndefined();
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires the acquired mechanic and rejects location-only evidence before generation', async () => {
+    const answer = 'Sites of Grace let you rest and restore health.';
+    const valid = await run(2, answer, answer);
+    expect(valid.privateSemantic).toMatchObject({ accepted: true, outcome: { functionSupported: true, answerCovered: true } });
+    mockHttp.mockClear();
+    const invalid = await run(2, 'Sites of Grace can be found near Limgrave and the main gate. The map shows their names and locations.', answer);
+    expect(invalid.privateSemantic).toMatchObject({ accepted: false, records: [] });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the pinned conversation source-free with progress and no spoilers', async () => {
+    const result = await run(3, '', gtaConversationalAnswer);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, acquisition: [], records: [], checks: [], answerUrls: [],
+      progressPoint: 'Just got off the boat.', spoilerTolerance: 'none', outcome: { evidenceSelected: false, coverageSatisfied: false } });
+    expect(result.answerGrounding).toBe('model_knowledge');
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not allow input fields or a legacy case to enable private observation', async () => {
+    const { adapter, observer } = harness();
+    const { input, id } = profiles[3];
+    expect(adapter.validateInput({ ...input, semanticCaseId: id })).toEqual({ ok: false });
+    expect(await adapter.execute(input, observer, 'model_knowledge')).toEqual({ accepted: false });
+    expect(await adapter.execute(gtaConversationalInput, observer, 'model_knowledge', id)).toEqual({ accepted: false });
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+});
 
 describe('private Gaming live-validation adapter through the real transient v2 workflow', () => {
   it.each([

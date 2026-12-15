@@ -6,7 +6,18 @@ export const LIVE_VALIDATION_BUDGET_CAPS = Object.freeze({ maxSpendMicroUsd: 2_0
   maxRequests: 32, maxWorkflows: 2, durationMs: 600_000 });
 export const LIVE_VALIDATION_TOKEN_LIMITS = Object.freeze({ maxInputTokensPerRequest: 128_000,
   maxOutputTokensPerRequest: 4_096, maxTotalTokens: 400_000 });
+export const LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD = 1_024;
 export const LIVE_VALIDATION_CONVERSATIONAL_CASE = 'gaming-guide-conversational';
+export const LIVE_VALIDATION_SEMANTIC_PROFILE = 'gaming-semantic-v2';
+export const LIVE_VALIDATION_SEMANTIC_CASES = Object.freeze([
+  'gaming-semantic-mission', 'gaming-semantic-quest', 'gaming-semantic-mechanic', LIVE_VALIDATION_CONVERSATIONAL_CASE
+]);
+export const LIVE_VALIDATION_SEMANTIC_LIMITS = Object.freeze({
+  ...LIVE_VALIDATION_BUDGET_CAPS, maxRequests: 14, maxWorkflows: LIVE_VALIDATION_SEMANTIC_CASES.length
+});
+const GROUNDED = { generation: 3, metadata: 1, stages: ['intake', 'reasoning', 'final'] };
+const CONVERSATION = { generation: 1, metadata: 1, stages: ['direct-answer'] };
+const semanticBounds = id => id === LIVE_VALIDATION_CONVERSATIONAL_CASE ? CONVERSATION : GROUNDED;
 const CASES = new Set(['gaming-guide-positive', 'gaming-guide-negative', LIVE_VALIDATION_CONVERSATIONAL_CASE]);
 const STAGES = new Set(['generation', 'answer_audit', 'metadata']);
 const MODEL = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/u;
@@ -28,16 +39,42 @@ function price(model, inputTokens, outputTokens) {
   requireBudget(integer(amount), 'LIVE_VALIDATION_BUDGET_PRICE_INVALID'); return amount;
 }
 
+function semanticStageModels(models) {
+  const authority = models.find(model => model.id.startsWith('ft:') && model.id.length > 3);
+  return liveValidationCoreStageModels(authority?.id, LIVE_VALIDATION_SEMANTIC_PROFILE);
+}
+
+/** Bound the entire run before egress, while allowing the four prompts to differ in length.
+ * Charge every reserved token at the highest input price, add the positive output
+ * premium for each fixed stage and allow one microUSD of rounding per generation. */
+export function semanticGamingTokenLimits(models) {
+  const roles = semanticStageModels(models);
+  const stages = LIVE_VALIDATION_SEMANTIC_CASES.flatMap(id => semanticBounds(id).stages);
+  const prices = stages.map(stage => models.find(model => model.id === roles[stage]));
+  requireBudget(models.length === 3 && prices.every(Boolean), 'LIVE_VALIDATION_BUDGET_MODELS_INVALID');
+  const maxInputRate = Math.max(...models.map(model => model.inputMicroUsdPerToken));
+  const outputPremium = prices.reduce((sum, model) => sum + LIVE_VALIDATION_TOKEN_LIMITS.maxOutputTokensPerRequest
+    * Math.max(0, model.outputMicroUsdPerToken - maxInputRate), 0);
+  const maxTotalTokens = Math.min(LIVE_VALIDATION_TOKEN_LIMITS.maxTotalTokens,
+    Math.floor((LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd - stages.length - outputPremium) / maxInputRate));
+  // Each dispatch already reserves the SDK framing allowance plus the complete output limit.
+  requireBudget(maxTotalTokens >= stages.length * (LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD + LIVE_VALIDATION_TOKEN_LIMITS.maxOutputTokensPerRequest),
+    'LIVE_VALIDATION_SEMANTIC_BUDGET_INSUFFICIENT');
+  return Object.freeze({ ...LIVE_VALIDATION_TOKEN_LIMITS, maxTotalTokens });
+}
+
 /** The Railway service is single replica; process restart requires a new explicitly authorized run. */
 export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATION_BUDGET_CAPS, models,
   profile, now = Date.now, expiresAtMs } = {}) {
   requireBudget(typeof now === 'function', 'LIVE_VALIDATION_BUDGET_CLOCK_INVALID');
-  const caseIds = liveValidationCoreCaseIds(profile);
-  const core = Boolean(caseIds);
-  requireBudget(profile === undefined || core, 'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
-  const caps = core ? { ...LIVE_VALIDATION_BUDGET_CAPS, maxWorkflows: caseIds.length } : LIVE_VALIDATION_BUDGET_CAPS;
+  const semantic = profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  const caseIds = semantic ? LIVE_VALIDATION_SEMANTIC_CASES : liveValidationCoreCaseIds(profile);
+  const core = !semantic && Boolean(caseIds);
+  requireBudget(profile === undefined || caseIds, 'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
+  const caps = semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS
+    : core ? { ...LIVE_VALIDATION_BUDGET_CAPS, maxWorkflows: caseIds.length } : LIVE_VALIDATION_BUDGET_CAPS;
   requireBudget(plain(configured, Object.keys(LIVE_VALIDATION_BUDGET_CAPS))
-    && Object.entries(caps).every(([key, maximum]) => integer(configured[key], 1, maximum)),
+    && Object.entries(caps).every(([key, maximum]) => semantic ? configured[key] === maximum : integer(configured[key], 1, maximum)),
   'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
   requireBudget(Array.isArray(models) && models.length > 0 && models.length <= 8
     && models.every(model => plain(model, ['id', 'inputMicroUsdPerToken', 'outputMicroUsdPerToken'])
@@ -47,9 +84,11 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
     && new Set(models.map(model => model.id)).size === models.length, 'LIVE_VALIDATION_BUDGET_MODELS_INVALID');
   const approvedModels = models.map(model => ({ ...model }));
   if (core) assertLiveValidationCoreBudget({ profile, limits: configured, models: approvedModels });
-  const coreStageModels = core
-    ? liveValidationCoreStageModels(liveValidationCoreAuthorityModel({ profile, models: approvedModels }), profile) : undefined;
-  const tokenLimits = core ? LIVE_VALIDATION_CORE_TOKEN_LIMITS : LIVE_VALIDATION_TOKEN_LIMITS;
+  const tokenLimits = semantic ? semanticGamingTokenLimits(approvedModels)
+    : core ? LIVE_VALIDATION_CORE_TOKEN_LIMITS : LIVE_VALIDATION_TOKEN_LIMITS;
+  const stageModels = semantic ? semanticStageModels(approvedModels)
+    : core ? liveValidationCoreStageModels(liveValidationCoreAuthorityModel({ profile, models: approvedModels }), profile) : undefined;
+  const caseBounds = semantic ? semanticBounds : liveValidationCoreCaseBounds;
   const limits = Object.freeze({ ...tokenLimits, ...configured, maxConcurrency: 1, maxRetries: 0 });
   const startedAtMs = now(); let lastSeenAtMs = startedAtMs;
   requireBudget(integer(startedAtMs), 'LIVE_VALIDATION_BUDGET_CLOCK_INVALID');
@@ -60,7 +99,7 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
     'observedInputTokens', 'observedOutputTokens', 'observedSpendMicroUsd'].map(key => [key, 0]));
   const workflows = new Set(); let workflow; let pending; let closed = false;
   let conversationalGenerationReserved = false;
-  let coreRequests;
+  let caseRequests;
   function close() { closed = true; }
   function current() {
     const value = now();
@@ -81,14 +120,15 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
   }
   return Object.freeze({
     beginWorkflow(caseId) {
-      current(); requireBudget(core ? caseIds.includes(caseId) : CASES.has(caseId),
+      current(); requireBudget(caseIds ? caseIds.includes(caseId) : CASES.has(caseId),
         'LIVE_VALIDATION_CASE_FORBIDDEN');
       requireBudget(!workflow && !pending, 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
       requireBudget(!workflows.has(caseId), 'LIVE_VALIDATION_WORKFLOW_REPLAY');
       requireBudget(workflows.size < limits.maxWorkflows, 'LIVE_VALIDATION_WORKFLOW_LIMIT');
-      if (core) {
-        requireBudget(caseId === caseIds[workflows.size], 'LIVE_VALIDATION_CORE_CASE_ORDER_INVALID');
-        coreRequests = { generation: 0, metadata: 0 };
+      if (caseIds) {
+        requireBudget(caseId === caseIds[workflows.size], semantic
+          ? 'LIVE_VALIDATION_SEMANTIC_CASE_ORDER_INVALID' : 'LIVE_VALIDATION_CORE_CASE_ORDER_INVALID');
+        caseRequests = { generation: 0, metadata: 0 };
       }
       workflows.add(caseId); workflow = caseId;
     },
@@ -96,7 +136,7 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
       current(); requireBudget(workflow && !pending, 'LIVE_VALIDATION_WORKFLOW_INVALID');
       requireBudget(workflow !== LIVE_VALIDATION_CONVERSATIONAL_CASE || conversationalGenerationReserved,
         'LIVE_VALIDATION_GENERATION_REQUIRED');
-      if (core && coreRequests.generation !== liveValidationCoreCaseBounds(workflow).generation) {
+      if (caseIds && caseRequests.generation !== caseBounds(workflow).generation) {
         close(); throw new LiveValidationBudgetError('LIVE_VALIDATION_GENERATION_REQUIRED');
       }
       workflow = undefined;
@@ -105,20 +145,22 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
       current(); requireBudget(!pending, 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
       requireBudget(plain(request, ['model', 'inputTokens', 'outputTokens', 'stage']) && STAGES.has(request.stage),
         'LIVE_VALIDATION_BUDGET_RESERVATION_INVALID');
-      if (core) {
-        const bounds = liveValidationCoreCaseBounds(workflow);
-        requireBudget(bounds, 'LIVE_VALIDATION_WORKFLOW_REQUIRED');
+      if (caseIds) {
+        requireBudget(workflow, 'LIVE_VALIDATION_WORKFLOW_REQUIRED');
+        const bounds = caseBounds(workflow);
         if (request.stage === 'answer_audit') {
           close(); throw new LiveValidationBudgetError('LIVE_VALIDATION_AUDIT_FORBIDDEN');
         }
-        if (coreRequests[request.stage] >= bounds[request.stage]
-          || request.stage === 'metadata' && coreRequests.generation > 0) {
-          close(); throw new LiveValidationBudgetError('LIVE_VALIDATION_CORE_REQUEST_LIMIT');
+        if (caseRequests[request.stage] >= bounds[request.stage]
+          || request.stage === 'metadata' && caseRequests.generation > 0) {
+          close(); throw new LiveValidationBudgetError(semantic
+            ? 'LIVE_VALIDATION_SEMANTIC_REQUEST_LIMIT' : 'LIVE_VALIDATION_CORE_REQUEST_LIMIT');
         }
         const expectedModel = request.stage === 'metadata'
-          ? coreStageModels.intake : coreStageModels[bounds.stages[coreRequests.generation]];
+          ? stageModels.intake : stageModels[bounds.stages[caseRequests.generation]];
         if (request.model !== expectedModel) {
-          close(); throw new LiveValidationBudgetError('LIVE_VALIDATION_CORE_MODEL_STAGE_MISMATCH');
+          close(); throw new LiveValidationBudgetError(semantic
+            ? 'LIVE_VALIDATION_SEMANTIC_MODEL_STAGE_MISMATCH' : 'LIVE_VALIDATION_CORE_MODEL_STAGE_MISMATCH');
         }
       }
       if (workflow === 'gaming-guide-negative') { close(); throw new LiveValidationBudgetError('LIVE_VALIDATION_NEGATIVE_PROVIDER_FORBIDDEN'); }
@@ -129,7 +171,7 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
       if (conversationalContent && conversationalGenerationReserved) {
         close(); throw new LiveValidationBudgetError('LIVE_VALIDATION_CONVERSATIONAL_RETRY_FORBIDDEN');
       }
-      requireBudget(core || request.stage === 'metadata' || workflow === 'gaming-guide-positive' || conversationalContent,
+      requireBudget(caseIds || request.stage === 'metadata' || workflow === 'gaming-guide-positive' || conversationalContent,
         'LIVE_VALIDATION_WORKFLOW_REQUIRED');
       const model = approvedModels.find(candidate => candidate.id === request.model);
       requireBudget(model, 'LIVE_VALIDATION_MODEL_UNAPPROVED');
@@ -150,7 +192,7 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
       usage.reservedInputTokens += request.inputTokens; usage.reservedOutputTokens += request.outputTokens;
       usage.reservedTotalTokens += request.inputTokens + request.outputTokens;
       usage.reservedSpendMicroUsd += reservedSpendMicroUsd;
-      if (core) coreRequests[request.stage]++;
+      if (caseIds) caseRequests[request.stage]++;
       if (conversationalContent) conversationalGenerationReserved = true;
       pending = { ...request, id: usage.requests, modelPrice: model }; return pending.id;
     },
@@ -165,7 +207,7 @@ export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATIO
       const estimatedCostMicroUsd = price(pending.modelPrice, observed.inputTokens, observed.outputTokens);
       usage.observedSpendMicroUsd += estimatedCostMicroUsd;
       pending = undefined;
-      if (core) return { inputTokens: observed.inputTokens, outputTokens: observed.outputTokens, estimatedCostMicroUsd };
+      if (caseIds) return { inputTokens: observed.inputTokens, outputTokens: observed.outputTokens, estimatedCostMicroUsd };
     },
     remainingMs() { return deadline - current(); }, snapshot, close
   });

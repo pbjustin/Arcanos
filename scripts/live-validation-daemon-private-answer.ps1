@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('approved-answer.txt', 'honesty-diagnostics.json')]
+    [ValidateSet('approved-answer.txt', 'honesty-diagnostics.json', 'semantic-evidence.json')]
     [string]$ArtifactName = 'approved-answer.txt'
 )
 

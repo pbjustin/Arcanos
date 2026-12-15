@@ -16,6 +16,18 @@ function knowledge(game: string, paragraphs: string[]): GamingStoredKnowledgeCon
 }
 
 describe('source discovery language remains retrieval framing', () => {
+  it('keeps the named quest and binds source-qualified restrictions to the acquired action', () => {
+    const prompt = 'How do I complete the quest “Taking Care of Business” in Skyrim? '
+      + 'Use live grounded research and cite the steps. Include any restrictions the source gives for completing the job.';
+    const input = { prompt, game: 'Skyrim', mode: 'guide' as const };
+    expect(buildGamingRequestRequirements(input)).toEqual([expect.objectContaining({ completionTitle: 'Taking Care of Business' })]);
+    expect(assessGamingRequestCoverage(input, knowledge('Skyrim', ['The job has restrictions.'])).coverageSatisfied).toBe(false);
+    expect(assessGamingRequestCoverage(input, knowledge('Skyrim',
+      ['To finish Taking Care of Business, return the gold without losing a coin.'])).coverageSatisfied).toBe(true);
+    const extra = prompt.replace('any restrictions the source gives for completing the job', 'the restrictions on trading and the reward');
+    expect(buildGamingRequestRequirements({ ...input, prompt: extra })).toHaveLength(3);
+  });
+
   const mission = 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV?';
   it.each([
     'Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.',

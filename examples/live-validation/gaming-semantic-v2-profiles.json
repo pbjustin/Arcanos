@@ -1,0 +1,156 @@
+{
+  "version": 2,
+  "acceptanceProfile": "gaming-semantic-v2",
+  "sourceReachability": "unverified",
+  "profiles": [
+    {
+      "id": "gaming-semantic-mission",
+      "scenarioId": "gta-iv-the-cousins-bellic",
+      "caseId": "useful_grounded_guide",
+      "moduleId": "gaming",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "game": "Grand Theft Auto IV",
+          "mode": "guide",
+          "question": "How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV? Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.",
+          "idempotencyKey": "live-validation-semantic-mission",
+          "storagePolicy": "transient_only",
+          "spoilerTolerance": "none",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "interpretation": "Complete the opening mission The Cousins Bellic",
+            "topic": "The Cousins Bellic",
+            "evidenceRequirements": [
+              "Mission objective",
+              "Required gameplay actions",
+              "Mission completion condition"
+            ],
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://www.grandtheftwiki.com/The_Cousins_Bellic/Walkthrough",
+          "https://gtadb.io/gta-4/missions/the-cousins-bellic"
+        ]
+      },
+      "expected": {
+        "outcome": "accepted",
+        "semanticGap": "NONE",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "final"
+        ]
+      }
+    },
+    {
+      "id": "gaming-semantic-quest",
+      "scenarioId": "skyrim-taking-care-of-business",
+      "caseId": "useful_grounded_guide",
+      "moduleId": "gaming",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "game": "Skyrim",
+          "mode": "guide",
+          "question": "How do I complete the quest “Taking Care of Business” in Skyrim? Use live grounded research and cite the steps. Include any restrictions the source gives for completing the job.",
+          "idempotencyKey": "live-validation-semantic-quest",
+          "storagePolicy": "transient_only",
+          "spoilerTolerance": "none",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "interpretation": "Complete Taking Care of Business while observing any restrictions on the job.",
+            "topic": "Taking Care of Business",
+            "evidenceRequirements": [
+              "Quest objective",
+              "Required gameplay actions",
+              "Job restrictions",
+              "Quest completion condition"
+            ],
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://en.uesp.net/wiki/Skyrim:Taking_Care_of_Business",
+          "https://elderscrolls.fandom.com/wiki/Taking_Care_of_Business_(Skyrim)"
+        ]
+      },
+      "expected": {
+        "outcome": "accepted",
+        "semanticGap": "NONE",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "final"
+        ]
+      }
+    },
+    {
+      "id": "gaming-semantic-mechanic",
+      "scenarioId": "elden-ring-sites-of-grace",
+      "caseId": "useful_grounded_guide",
+      "moduleId": "gaming",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "game": "Elden Ring",
+          "mode": "guide",
+          "question": "How do Sites of Grace work in Elden Ring? Use live grounded research and cite your sources.",
+          "idempotencyKey": "live-validation-semantic-mechanic",
+          "storagePolicy": "transient_only",
+          "spoilerTolerance": "none",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "interpretation": "Explain the gameplay functions of Sites of Grace.",
+            "topic": "Sites of Grace",
+            "evidenceRequirements": [
+              "Gameplay functions of Sites of Grace"
+            ],
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://eldenring.wiki.fextralife.com/Sites+of+Grace",
+          "https://eldenring.fandom.com/wiki/Site_of_Grace"
+        ]
+      },
+      "expected": {
+        "outcome": "accepted",
+        "semanticGap": "NONE",
+        "requiredModelStages": [
+          "intake",
+          "reasoning",
+          "final"
+        ]
+      }
+    },
+    {
+      "id": "gaming-guide-conversational",
+      "scenarioId": "gta-iv-opening-boat-no-source",
+      "caseId": "useful_conversational_guide",
+      "moduleId": "gaming",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "game": "Grand Theft Auto IV",
+          "mode": "guide",
+          "question": "I just got off the boat in GTA IV. What now?",
+          "idempotencyKey": "live-validation-semantic-conversation",
+          "storagePolicy": "transient_only",
+          "progressPoint": "Just got off the boat.",
+          "spoilerTolerance": "none",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "interpretation": "What should I do next after getting off the boat?"
+          }
+        },
+        "candidateUrls": []
+      },
+      "expected": {
+        "outcome": "accepted",
+        "semanticGap": "NONE"
+      }
+    }
+  ]
+}

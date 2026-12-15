@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T22:41:35.757Z",
+  "generatedAt": "2026-12-15T03:00:42.644Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -822,6 +822,9 @@
         },
         {
           "relativePath": "src/liveValidationGamingAdapter.ts"
+        },
+        {
+          "relativePath": "src/liveValidationGamingSemantic.ts"
         },
         {
           "relativePath": "src/mcp/arcanos-core-advisory-stdio.ts"

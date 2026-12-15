@@ -122,7 +122,7 @@ the same plan eligible to run again on that operator host.
 | Domain | Reviewed local profiles | Paid evidence scope |
 | --- | --- | --- |
 | Core | `core-regression`, `core-honesty-diagnostic` | Stateless adapter |
-| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual` | Transient guide workflows |
+| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual`, `gaming-semantic-v2` | Transient guide workflows |
 | Native Windows daemon | `daemon-windows`, `daemon-windows-resilience` | Native delivery and restart recovery |
 | Tutor, Booker, standalone Trinity and CLEAR, shared backend | Applicable domain suites | Provider-free only |
 
@@ -1245,6 +1245,134 @@ These are application controls. **No Railway-native domain egress ACL is claimed
 Normal Railway HTTPS networking is used; there is no runtime-to-supervisor hop,
 custom CA, certificate issuance, peer pin, signed supervisor session or private
 verifier tunnel to provision.
+
+### Eight semantic v2 checks under one USD 2 ceiling
+
+The explicit local profile [gaming-semantic-v2](../examples/live-validation/gaming-semantic-v2-profiles.json)
+pins four player turns, the exact original questions, semantic fields, ordered
+candidate URLs and expected stages. It runs through the existing transient
+Gaming workflow. Discovery uses only those public leads, after the backend
+grants search. The protected HTTP transport and every redirect must stay
+within the current case's reviewed URLs. Availability and applicability are
+unverified until acquisition. There is no paid search service.
+
+| Check | Turn | Required evidence |
+| --- | --- | --- |
+| 1 | A, GTA IV | The original opening mission research request, selected records, complete coverage, CLEAR acceptance, all three Trinity stages, approved answer and resolved citations |
+| 2 | A | An intact, naturally worded procedure from a selected, independently acquired article |
+| 3 | A | Positive cited command, then wrong mission in three positions and wrong polarity withheld against the same records |
+| 4 | B, Skyrim | A cited restriction in the selected procedure, preserved in the answer, with omission and reversal withheld |
+| 5 | B | Independent named quest and its own evidence with the same grounded gates as A |
+| 6 | C, Elden Ring | A cited function of Sites of Grace. A location alone fails. |
+| 7 | D, GTA IV | One model-knowledge response after leaving the boat with no acquisition, selection, citations or verification claim |
+| 8 | A–D | Separately attested existing hosted connection, eight tools, exact v2 calls, MCP responses, rendered answers and ordered citations |
+
+The three grounded workflows each reserve one intake, reasoning and final
+generation. The conversational workflow reserves one direct answer. All four
+share **2,000,000 microUSD**, at most 14 provider requests including one
+optional metadata lookup before generation per turn, 600 seconds, concurrency
+one and zero retries. No extra audit, fallback, second profile or budget reset
+is allowed. Negative controls are deterministic replays with no model calls.
+A missing route or restriction leaves the check unproven and stops the run.
+Do not invent a restriction or substitute a publisher after approval.
+
+The [budget guard](../scripts/live-validation-budget.mjs) reserves each
+request before transport using UTF-8 request bytes plus 1,024 tokens and
+the full requested output limit. It also lowers the shared 400,000-token
+maximum when required by the highest approved input price, output premiums
+for the ten model slots and rounding. Limits remain 128,000 input and 4,096
+output tokens per request. Failed, interrupted and uncertain requests retain
+their reservations. Observed spend never replenishes the budget. Rates must
+be reviewed upper bounds for all applicable billed tokens. Metadata and
+external observation must be free of incremental charges. Withhold approval
+if these conditions cannot be verified. Only the isolated runtime can spend
+under this plan. The controller cannot cap separately initiated services.
+
+#### Provider-free preparation
+
+Use a clean, reviewed, built checkout of the exact open PR head. The first
+two commands exercise the budget, four pinned inputs, private evidence
+writer, hosted verifier and synthetic loopback path without remote inference.
+The remaining commands use GitHub metadata for exact revision binding.
+
+```powershell
+node --test scripts/live-validation-gaming-*.test.mjs
+node scripts/run-jest.mjs --runInBand --coverage=false --runTestsByPath tests/live-validation-gaming-adapter.test.ts tests/gaming-discovery-request-framing.test.ts
+$Head = git rev-parse HEAD
+$PlanArgs = @('--pr', '1627', '--commit-sha', $Head, '--target', 'local',
+  '--profile', 'gaming-semantic-v2', '--candidate-dir', (Get-Location).Path)
+npm.cmd run validate:live -- @PlanArgs --plan-only
+```
+
+For a bound rehearsal prepare a protected copy of the [target template](../infra/live-validation/target.example.json)
+outside both checkouts. Add `"profile": "gaming-semantic-v2"`, set the four
+limits to the exact values above (`durationMs` is 600000), use the dedicated
+target identities and populate the approved Gaming fine-tune and helper
+model price ceilings. Set `$Target` and `$HostKey` to the absolute target
+file and an independently trusted delivery observer's Ed25519 public SPKI PEM.
+Set `$WindowsPython` to the reviewed daemon test interpreter on Windows.
+Omit the interpreter argument when unnecessary.
+
+```powershell
+$Bound = $PlanArgs + @('--target-file', $Target, '--gaming-host-key', $HostKey)
+npm.cmd run validate:live -- @Bound --offline-only --rehearse --windows-python $WindowsPython
+```
+
+Check every required offline gate, authenticated loopback readiness, refusal
+of uncredentialed admission and teardown. A rehearsal using fixture rates or
+an ephemeral key has no live authority. Review the fresh digest after any
+change to the target, key, sources, build, controller or PR. The digest binds
+the artifact, operator public key, model prices, limits, cases and order.
+Only after separate approval of that exact digest, use the existing one-shot
+stdin launcher with the same bound arguments, `--authorize-plan` and the
+approved digest, `--max-spend-micro-usd 2000000 --max-provider-requests 14`
+and `--local-key-stdin`. Supply the dedicated key only through protected stdin.
+Never put it on a command line or in a receipt. Keep the permanent claim.
+
+Passing cases retain owner-only `private-<caseId>/semantic-evidence.json`
+under the job directory. Inspect the exact question, semantic metadata,
+acquired and selected record hashes and excerpts, replay results, stage
+observations, approved text and citation mapping there. Keep these private
+and remove them by the recorded 24-hour deadline. Public receipts expose
+only projected evidence, counts, digests and verdicts. A successful local
+result still leaves check 8 blocked.
+
+#### Reconcile hosted delivery without new inference
+
+The [delivery verifier](../scripts/live-validation-gaming-delivery.mjs) reads
+an existing protected capture. It cannot connect ChatGPT to loopback or
+produce platform evidence. An independent trusted observer must actually
+witness the existing authenticated host delivering these four approved
+outputs without any additional paid calls. If the host cannot demonstrate
+that, leave check 8 blocked. An operator signature attests to that observation.
+It does not independently establish platform billing or installation.
+
+The capture file contains exactly `{capture, signature}`. The observer signs
+UTF-8 `canonicalLiveValidationJson(capture)` using Ed25519 and encodes the
+signature as padded base64. Use [the existing canonicalization helpers](../scripts/live-validation-bootstrap.mjs).
+The capture binds all of the following fields.
+
+- `version` 1, `surface` `chatgpt-hosted`, `path` `/chatgpt/gaming/mcp`,
+  `authenticated` and `existingConnection` true, and `tools` containing the
+  eight exact discovered tool names.
+- `commitSha`, `planSha256`, `reportSha256` from `validationHash(report)`,
+  `runId` from actual usage and `deploymentId` from runtime identity.
+- `extraProviderRequests` and `extraSpendMicroUsd` both zero,
+  `negativeReplaysDelivered` false, and `cases` in the approved order.
+  Each case contains `caseId` (the profile entry ID), the actual `query`,
+  `mcpResponse`, `displayedResponse`, `mcpSources` and `displayedSources`.
+  Both response strings must equal the approved answer exactly. Both
+  source arrays must preserve the approved ordered `{index, url}` pairs.
+  Conversation uses empty arrays.
+
+Use the same checkout, claim directory and bound inputs. Set `$Report` to
+the original successful JSON report and `$Capture` to the signed capture
+outside the checkout. Keep the original report. Verification publishes a
+separate result and never loads a provider credential or repeats a workflow.
+
+```powershell
+npm.cmd run validate:live -- @Bound --gaming-run-report $Report --verify-gaming-delivery $Capture
+```
 
 ## Sanitized stage evidence
 

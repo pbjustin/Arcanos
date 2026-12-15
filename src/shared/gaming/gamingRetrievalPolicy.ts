@@ -261,7 +261,7 @@ export function prioritizeGamingTerms(terms: string[], hints?: readonly string[]
 // research or presentation object. A modifier, title or game noun alone is
 // never a reason to remove a clause ("research points", "live bait").
 const RESEARCH_TASK = /^(?:(?:use|do|conduct|perform)\s+(?:(?:live|grounded|online|web|independent|verified|current|external)\s+){0,4}research|(?:research|verify|check|fact[- ]check)\s+(?:this|that|it|(?:your|the)\s+(?:answer|steps|facts))|look\s+(?:this|that|it)\s+up|search\s+(?:the\s+)?(?:web|internet))(?:\s+(?:online|for me|on the web))?$/iu;
-const CITATION_TASK = /^(?:cite|include|provide|show|give|with)\s+(?:(?:me|your|the|a|an|these|official|actual|verified|guide|source)\s+){0,4}(?:sources?|references?|citations?)(?:\s+for\s+(?:(?:the|each|your)\s+)?(?:steps?|answer|walkthrough|claims?))?$/iu;
+const CITATION_TASK = /^(?:cite\s+(?:(?:the|each|your)\s+)?(?:steps?|claims?|answer|walkthrough)|(?:cite|include|provide|show|give|with)\s+(?:(?:me|your|the|a|an|these|official|actual|verified|guide|source)\s+){0,4}(?:sources?|references?|citations?)(?:\s+for\s+(?:(?:the|each|your)\s+)?(?:steps?|answer|walkthrough|claims?))?)$/iu;
 const PRESENTATION_TASK = /^(?:(?:give|show|provide)\s+(?:(?:me|us|a|an|the|clear|concrete|ordered|numbered|actionable|short|brief|detailed)\s+){0,5}(?:steps|instructions|explanation|summary|walkthrough)(?:\s+with\s+citations)?|(?:keep|make)\s+(?:it|the (?:answer|walkthrough))\s+(?:short|brief|concise|detailed|spoiler[ -]?free)|(?:limit|restrict|keep)\s+(?:it|the (?:answer|walkthrough|guide))\s+(?:(?:limited|restricted)\s+)?to\s+(?:this|that)\s+(?:mission|quest|topic|chapter)(?:\s+only)?)$/iu;
 
 /** Preserve clause boundaries and quoted names. Unknown clauses fail closed
@@ -1314,8 +1314,8 @@ function completionHandoff(commands: readonly string[]): boolean {
 /** A bounded, uninterrupted sequence must be anchored to the requested
  * objective. Only a named goal, a concrete handoff or a stated result can
  * close it. Never infer ordering from filtered claim text or across records. */
-function completionProcedures(intact: string, title: string) {
-  const matches: Array<{ passage: string; command: string }> = [];
+export function gamingCompletionProcedures(intact: string, title: string) {
+  const matches: Array<{ passage: string; command: string; implicitRoute: boolean }> = [];
   if (!title || title.length > 120 || intact.length > 8_000) return matches;
   const target = completionTarget(title);
   const goal = COMPLETION_GOAL + target;
@@ -1348,7 +1348,7 @@ function completionProcedures(intact: string, title: string) {
       if (direct || end || new Set(commands).size >= 2 && (outcome || !next && completionHandoff(commands))) {
         const excerpt = outcome ? passage + ' ' + next : passage;
         if (filterGamingDocumentInstructions(excerpt) === excerpt)
-          matches.push({ passage: excerpt, command: completionCommand(commands) });
+          matches.push({ passage: excerpt, command: completionCommand(commands), implicitRoute: !direct && !end });
         break;
       }
     }
@@ -1359,14 +1359,14 @@ function completionProcedures(intact: string, title: string) {
 export function gamingCompletionActions(text: string, title: string, intactText = text): string[] {
   if (!text || text.length > 8_000) return [];
   const eligible = completionDetail(text);
-  return completionProcedures(intactText, title).filter(match =>
+  return gamingCompletionProcedures(intactText, title).filter(match =>
     match.command.split(' and ').every(step => eligible.includes(step))).map(match => match.command);
 }
 
 /** Preserve the exact source window when ordinary topical scoping would
  * remove a step or concatenate fragments from unrelated objectives. */
 export function selectGamingCompletionExcerpt(source: string, title: string, maxChars: number): string {
-  return completionProcedures(source, title).find(match => match.passage.length <= maxChars)?.passage ?? '';
+  return gamingCompletionProcedures(source, title).find(match => match.passage.length <= maxChars)?.passage ?? '';
 }
 
 type CompletionProse = string | readonly { prose: string; cited: boolean }[];
@@ -1542,7 +1542,12 @@ function gamingRequestClauses(input: GamingRetrievalPolicyInput): { clauses: str
   const detailStart = /\b(?:including|covering|include|covers?)\s+|\bwith\s+(?=[^.!?]*(?:\band\b|;))/iu.exec(topicalQuestion);
   const subject = detailStart && topicalQuestion.slice(0, detailStart.index).replace(/[,\s]+$/u, '');
   const namedGoal = subject && requestedCompletionTitle(restore(subject), input.game);
-  const requested = detailStart ? (namedGoal ? subject + '; ' : '') + topicalQuestion.slice(detailStart.index + detailStart[0].length) : topicalQuestion;
+  const details = detailStart ? topicalQuestion.slice(detailStart.index + detailStart[0].length) : topicalQuestion;
+  // A request to carry through whatever restrictions the guide supplies
+  // qualifies the named procedure. Its actual restrictions remain bound
+  // to the acquired actions. An explicit additional topic stays independent.
+  const carryRestrictions = namedGoal && /^any (?:restrictions|conditions|limitations) (?:the |your )?(?:sources?|guides?) (?:gives?|lists?|mentions?|specif(?:y|ies))(?: for (?:completing|finishing) (?:the |this )?(?:job|mission|quest|task))?[.?!]?$/iu.test(details.trim());
+  const requested = namedGoal ? subject + (carryRestrictions ? '' : '; ' + details) : details;
   const clauses = requested.split(/\s+(?:and|plus|as well as)\s+|[;,]|[.!?]\s+(?=(?:(?:also|then)\s+)?(?:what|where|how|which|why|can|could|should|please|explain|describe|recommend|show|list|tell)\b)/iu)
     .map(clause => restore(clause).replace(/^\s*(?:also|then)\s+(?=(?:what|where|how|which|why|can|could|should|please|explain|describe|recommend|show|list|tell)\b)/iu, ''))
     .filter(clause => gamingProcedureRequest(clause) || buildGamingRetrievalTerms({ game: input.game, prompt: clause }).requestTerms.length > 0);

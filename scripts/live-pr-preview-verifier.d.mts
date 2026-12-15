@@ -144,6 +144,7 @@ export function extractLivePreviewNumericCitations(answer: string): number[];
 export function livePreviewSourceReferencesAbsent(answer: unknown): boolean;
 export function createLivePreviewEvidence(identity: LivePreviewIdentity, input: LivePreviewEvidenceInput): LivePreviewEvidence;
 export function verifyLivePreviewEvidence(evidence: unknown, expectedIdentity: LivePreviewIdentity): LivePreviewCaseVerification;
+export function verifyDiscoveredGamingEvidence(evidence: unknown, expectedIdentity: LivePreviewIdentity): LivePreviewCaseVerification;
 export function verifyLivePreviewSuite(evidence: unknown, expectedIdentity: LivePreviewIdentity): {
   status: 'PASS' | 'FAIL'; code: 'LIVE_BACKEND_PREVIEW_CONTRACT_PASS' | 'LIVE_BACKEND_PREVIEW_CONTRACT_FAILED';
   cases: LivePreviewCaseVerification[];

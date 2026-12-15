@@ -1,7 +1,7 @@
 /** Checked-in profile files shared by the controller and isolated runtime. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
+import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
 import { LIVE_PREVIEW_PRESENTATION_PROFILE } from './live-pr-preview-verifier.mjs';
 import { LiveValidationBootstrapError, requireValidation, validationHash } from './live-validation-bootstrap.mjs';
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE,
@@ -25,6 +25,8 @@ const PROFILE_FILES = Object.freeze({
 });
 
 export const LIVE_VALIDATION_PROFILE_NAMES = Object.freeze(Object.keys(PROFILE_FILES));
+// The semantic suite is explicit and local only. Keep it out of both Railway profile lists.
+const SEMANTIC_PROFILE_DIGEST = '70ad85a7b162c426cce9059bada87f5568a9b7d41bbbe4095e7b5f936243d884'; // gitleaks:allow -- public profile digest
 const CORE_DIAGNOSTIC_PROFILE_DIGEST = '324efcdfc8c0be957ead9939079711c2cc88b293cf2796074dcb1ae4294fe441'; // gitleaks:allow -- public profile digest
 const CORE_PROFILE_DIGESTS = Object.freeze({
   [LIVE_VALIDATION_CORE_PROFILE]: 'c91f481f776ff5000f0f2117ed3df647abca9bf5ceb608383a6791a91cf50a6a', // gitleaks:allow -- public profile digest
@@ -51,6 +53,15 @@ export function isCoreLiveValidationSuite(suite, profile) {
   }
 }
 
+/** Bind all four ordered requests, their source leads, hints and expected observations. */
+export function isSemanticLiveValidationSuite(suite) {
+  try {
+    return validationHash(suite) === SEMANTIC_PROFILE_DIGEST;
+  } catch {
+    return false;
+  }
+}
+
 export const LIVE_VALIDATION_PAIRED_SUITE = 'paired-gta-iv-v1';
 export const LIVE_VALIDATION_PAIRED_PROFILE = 'gaming-gta-iv-dual';
 export const LIVE_VALIDATION_CONVERSATIONAL_CASE_ID = 'useful_conversational_guide';
@@ -66,6 +77,7 @@ export function isLiveValidationProfileSuite(suite) {
     LIVE_VALIDATION_DAEMON_SUITE, LIVE_VALIDATION_DAEMON_RESILIENCE_SUITE].includes(suite?.acceptanceProfile)) {
     return isCoreLiveValidationSuite(suite);
   }
+  if (suite?.acceptanceProfile === LIVE_VALIDATION_SEMANTIC_PROFILE) return isSemanticLiveValidationSuite(suite);
   const paired = isPairedLiveValidationSuite(suite);
   const entries = suite?.profiles;
   if (suite?.version !== 2 || !paired && suite.acceptanceProfile !== LIVE_PREVIEW_PRESENTATION_PROFILE
@@ -97,12 +109,15 @@ export function readLiveValidationProfiles(root, name) {
     requireValidation(isCoreLiveValidationSuite(suite, name), 'LIVE_VALIDATION_PROFILE_INVALID');
     return suite;
   }
-  requireValidation(LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(name) || name === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
+  const semantic = name === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  requireValidation(semantic || LIVE_VALIDATION_ALL_PROFILE_NAMES.includes(name) || name === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
     'LIVE_VALIDATION_PROFILE_INVALID');
   const core = Object.hasOwn(CORE_PROFILE_DIGESTS, name);
   const fixture = name === LIVE_VALIDATION_CORE_REPLACEMENT_PROFILE ? LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE : name;
   try {
-    const suite = JSON.parse(readFileSync(path.join(root, 'examples/live-validation', core ? fixture + '-profiles.json' : PROFILE_FILES[name]), 'utf8'));
+    const suite = JSON.parse(readFileSync(path.join(root, 'examples/live-validation', core || semantic ? fixture + '-profiles.json' : PROFILE_FILES[name]), 'utf8'));
+    requireValidation(semantic ? isSemanticLiveValidationSuite(suite) : suite?.acceptanceProfile !== LIVE_VALIDATION_SEMANTIC_PROFILE,
+      'LIVE_VALIDATION_PROFILE_INVALID');
     requireValidation(!core || isCoreLiveValidationSuite(suite, name), 'LIVE_VALIDATION_PROFILE_INVALID');
     return suite;
   } catch {

@@ -5,11 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractLivePreviewNumericCitations, livePreviewSourceReferencesAbsent, sanitizeLivePreviewEvidence, sanitizeLiveValidationAuditProviderDiagnostic,
   sanitizeLiveValidationAuditRejection, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_PRESENTATION_PROFILE, LIVE_PREVIEW_PRESENTATION_POLICY,
-  sanitizeLivePreviewPresentation, verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
+  sanitizeLivePreviewPresentation, verifyDiscoveredGamingEvidence, verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
 import { validateLiveValidationTarget, assertLiveValidationInventory,
   LIVE_VALIDATION_HARD_LIMITS } from './live-validation-target.mjs';
 import { canonicalLiveValidationJson } from './live-validation-bootstrap.mjs';
-import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, LIVE_VALIDATION_CONVERSATIONAL_CASE_ID,
+import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, isSemanticLiveValidationSuite, LIVE_VALIDATION_CONVERSATIONAL_CASE_ID,
   LIVE_VALIDATION_PAIRED_PROFILE, LIVE_VALIDATION_ALL_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, liveValidationCoreCaseBounds, liveValidationCoreCaseIds,
   liveValidationCoreStageModels, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure, projectLiveValidationCoreObservation,
@@ -770,11 +770,12 @@ function assertProfileObservation(value, expected, conversational) {
   'LIVE_VALIDATION_FRESHNESS_QUALIFICATION_FAILED');
 }
 
-export function projectLiveValidationGamingEvidence(response, { sourceCommit, deploymentId }) {
+export function projectLiveValidationGamingEvidence(response, { sourceCommit, deploymentId }, discovered = false) {
   const projected = {};
   try { projected.evidence = sanitizeLivePreviewEvidence(response.evidence); } catch { projected.evidenceProjection = 'unavailable'; }
   try { projected.observation = sanitizeLiveValidationObservation(response.observation); } catch { projected.observationProjection = 'unavailable'; }
-  if (projected.evidence) projected.verification = verifyLivePreviewEvidence(projected.evidence, {
+  const verify = discovered ? verifyDiscoveredGamingEvidence : verifyLivePreviewEvidence;
+  if (projected.evidence) projected.verification = verify(projected.evidence, {
     sourceCommit, approvedSourceCommit: sourceCommit, deploymentId, moduleId: 'gaming', mode: 'live-backend-v1' });
   return projected;
 }
@@ -800,7 +801,7 @@ export function projectLiveValidationGamingUsage(usage, previous, entry, profile
   const generationCalls = usage.generationCalls - previous.generationCalls;
   const auditCalls = usage.auditCalls - previous.auditCalls;
   const validCallCount = entry.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE_ID ? generationCalls === 1
-    : isPairedLiveValidationSuite(profiles) ? generationCalls === MODEL_STAGES.length
+    : isPairedLiveValidationSuite(profiles) || isSemanticLiveValidationSuite(profiles) ? generationCalls === MODEL_STAGES.length
       : entry.expected.providerCalls === 0 ? generationCalls === 0 : generationCalls > 0;
   requireController(auditCalls === 0 && providerCalls === generationCalls && validCallCount,
     'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED');
