@@ -317,6 +317,8 @@ describe('Gaming MCP HTTP boundary', () => {
     expect(initialized.body.result.serverInfo).toEqual({ name: 'arcanos-gaming-private', version: '1.1.0' });
     expect(initialized.body.result.instructions).toContain('semanticAssistance.version=gaming-semantic-v2');
     expect(initialized.body.result.instructions).toContain('semanticAssistance.version=gaming-semantic-v1');
+    expect(initialized.body.result.instructions).toContain('equivalent expressions');
+    expect(initialized.body.result.instructions).toContain('Never reconstruct withheld answers');
     expect(initialized.body.result.instructions).toContain('current expectedRevision');
     const listed = await post(application).set('Authorization', authorization).send({ jsonrpc: '2.0', id: 2, method: 'tools/list' }).expect(200);
     expect(listed.headers['cache-control']).toBe('no-store');

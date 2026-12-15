@@ -424,7 +424,10 @@ describe('explicit Gaming hybrid v2 contract compatibility', () => {
     const accepts = (input: unknown) => [validateAction(input), validateMcp(input),
       isGamingMcpInput('arcanos_gaming_hybrid_query', input), gamingHybridQuerySchema.safeParse(input).success];
     const limit = '🎮'.repeat(120);
-    for (const semanticAssistance of [assistance, { version: assistance.version },
+    const instructions = readFileSync('docs/gpt/arcanos-gaming-semantic-assistance.instructions.md', 'utf8');
+    const examples = Array.from(instructions.matchAll(/```json\s+([\s\S]*?)```/gu), match => JSON.parse(match[1]));
+    expect(examples.length).toBeGreaterThanOrEqual(2);
+    for (const semanticAssistance of [...examples, assistance, { version: assistance.version },
       { ...assistance, topic: limit, evidenceRequirements: Array(6).fill(limit) }]) {
       const input = { ...query, semanticAssistance };
       expect(accepts(input)).toEqual([true, true, true, true]);

@@ -249,8 +249,13 @@ export function gamingLexicalTokens(text: string): string[] {
 /** Normalize bounded advisory text once. Only the player's independently
  * derived, sanitized tokens may be promoted into an external search query. */
 export function gamingSemanticTerms(hints: readonly string[]): string[] {
-  return [...new Set(hints.flatMap(value => gamingLexicalTokens(filterGamingDocumentInstructions(value)))
-    .filter(term => term.length > 2 && term.length <= 40 && !STOP_WORDS.has(term) && !/\d{7}/u.test(term)))].slice(0, 16);
+  const groups = hints.map(value => gamingLexicalTokens(filterGamingDocumentInstructions(value))
+    .filter(term => term.length > 2 && term.length <= 40 && !STOP_WORDS.has(term) && !/\d{7}/u.test(term)));
+  const terms = [...new Set(groups.flat())];
+  if (terms.length <= 16) return terms;
+  // Reserve room for the topic, up to six objectives and the interpretation.
+  // A long early hint must not crowd out later aliases or section names.
+  return [...new Set([...groups.flatMap(group => group.slice(0, 2)), ...terms])].slice(0, 16);
 }
 
 export function prioritizeGamingTerms(terms: string[], hints?: readonly string[]): string[] {
@@ -584,13 +589,25 @@ export function hasGamingRelevantGuideContribution(text: string, input: GamingRe
 
 /** Prefer explicit paragraphs; flattened documents reuse the existing sentence boundary convention. */
 export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput): string {
-  if (input.mode !== 'guide' || input.spoilerMode === 'full') return text;
-  const { focusTerms } = buildGamingRetrievalTerms(input);
+  if (input.mode !== 'guide') return text;
   const paragraphs = text.split(/\n\s*\n/u).map(part => part.trim()).filter(Boolean);
+  const requirements = buildGamingRequestRequirements(input);
+  // Inspect the original record before topical filtering can erase a
+  // dependent condition. A neighboring assertion about another requested
+  // subject keeps its own scope. Never append unselected source material.
+  const effects = requirements.filter(item => item.relation === 'function');
+  const lines = effects.length ? splitGamingProse(text, /\n+|(?<=[.!?;])\s+/u) : [];
+  for (const effect of effects) {
+    const others = requirements.filter(item => item !== effect);
+    if (lines.some((line, i) => gamingMechanicClaims(line, effect).length
+      && (gamingDetachedQualification(lines[i - 1] ?? '', others, true)
+        || gamingDetachedQualification(lines[i + 1] ?? '', others)))) return '';
+  }
+  if (input.spoilerMode === 'full') return text;
+  const { focusTerms } = buildGamingRetrievalTerms(input);
   if (!focusTerms.length) return text;
   const units = paragraphs.length > 1 ? paragraphs : splitGamingProse(text, /(?<=[.!?])\s+/u).filter(Boolean);
   if (units.length < 2) return text;
-  const requirements = buildGamingRequestRequirements(input);
   const countedStarts = requirements.filter(requirement => (requirement.minimumActions ?? 0) > 1);
   const semanticRequirements = requirements.filter(isGamingSemanticCoverageRequirement);
   const maxRouteUnits = Math.max(5, ...countedStarts.map(requirement => requirement.minimumActions ?? 1));
@@ -661,6 +678,8 @@ export interface GamingRequestRequirement {
   minimumActions?: number;
   relation?: 'materials' | 'acquisition' | 'function' | 'strategy' | 'location' | 'patch';
   patchScope?: 'release' | 'balance' | 'topic';
+  /** Verbatim player condition outside the named function's subject. */
+  condition?: string;
   equipmentUpgrade?: GamingEquipmentUpgrade;
   completionTitle?: string;
   disembarkation?: GamingDisembarkationCheckpoint;
@@ -1040,15 +1059,16 @@ function mechanicAction(text: string, framed: boolean): RegExpExecArray | null {
   return action;
 }
 
-/** One independently comparable assertion per effect. Only a consecutive
- * predicate or a coordinated object can inherit the named subject. */
-export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement, delivery = false): string[] {
-  if (!requirement.terms.length) return [];
+function mechanicSubject(requirement: GamingRequestRequirement) {
   const subject = requirement.terms.map(gamingRegistryLiteralPattern).join("[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}");
-  const entity = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])(?:' + subject + ')(?![\\p{L}\\p{M}\\p{N}_])', 'iu');
-  const claims: string[] = [];
+  return new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])(?:' + subject + ')(?![\\p{L}\\p{M}\\p{N}_])', 'iu');
+}
+
+/** Keep the actual source sentences beside the normalized effect keys. */
+export function gamingMechanicSentences(text: string, requirement: GamingRequestRequirement) {
+  const entity = mechanicSubject(requirement);
   const sentences = text.normalize('NFKC').replace(/[*_]/gu, '').split(/\n+|(?<=[.!?])\s+|;\s*/u);
-  for (const sentence of sentences.flatMap(line => {
+  return sentences.flatMap(line => {
     // HTML extraction can join a short imperative heading to a sentence
     // repeating its exact subject. Check both claims with the ordinary parser.
     const heading = requirement.relation === 'function'
@@ -1058,7 +1078,16 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       || !GAMEPLAY_ACTIONS.has(heading[2]) && heading[2] !== 'make'
       || /^(?:that|whether|until|while|when|before|after|where|how|why|what|which|without|with|for)$/u.test(heading[3])) return [];
     return [heading[0].trimEnd(), line.slice(heading[0].length)];
-  })) {
+  });
+}
+
+/** One independently comparable assertion per effect. Only a consecutive
+ * predicate or a coordinated object can inherit the named subject. */
+export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement, delivery = false): string[] {
+  if (!requirement.terms.length) return [];
+  const entity = mechanicSubject(requirement);
+  const claims: string[] = [];
+  for (const sentence of gamingMechanicSentences(text, requirement)) {
     if (sentence.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(sentence) || /\b(?:unknown|unclear|unspecified|unconfirmed|perhaps|might|rumou?red)\b/iu.test(sentence)) continue;
     const match = entity.exec(sentence);
     if (!match) continue;
@@ -1275,7 +1304,10 @@ export function gamingReleaseContradictsBalanceAbsence(text: string): boolean {
 /** Match a complete request frame only. Additional qualifiers and player
  * restrictions must not disappear into a guessed mission name. */
 function requestedCompletionTitle(clause: string, game?: string): string | undefined {
-  const request = game ? clause.replace(new RegExp('\\s+in\\s+' + gamingRegistryLiteralPattern(game.trim()) + '(?=\\s*[.!?]?\\s*$)', 'iu'), '') : clause;
+  const entry = game && resolveGamingRegistryGame(game);
+  const names = entry ? [entry.name, ...entry.aliases] : game ? [game.trim()] : [];
+  const request = names.length ? clause.replace(new RegExp('\\s+in\\s+(?:'
+    + names.map(gamingRegistryLiteralPattern).join('|') + ')(?=\\s*[.!?]?\\s*$)', 'iu'), '') : clause;
   const title = /^\s*(?:please\s+)?(?:(?:how\s+(?:do|can|should)\s+(?:i|we)|how\s+to|help\s+me)\s+)?(?:complete|finish|beat|clear)\s+(?:the\s+)?(?:(?:opening|first|main|side|story)\s+)?(?:mission|quest|level|chapter)\s+(?:called\s+|named\s+)?(?:["“]([^"”\n]{1,120})["”]|([\p{L}\p{N}][\p{L}\p{N} '’-]{0,119}))\s*[.!?]?\s*$/iu.exec(request);
   return (title?.[1] ?? title?.[2])?.trim();
 }
@@ -1291,6 +1323,19 @@ const OTHER_COMPLETION = new RegExp('\\b' + COMPLETION_GOAL, 'iu');
 const NON_AFFIRMATIVE_COMPLETION = /[?:"“”‘\x60–—]|(?:^|\s)'|\b(?:not|never|cannot|unless|if|could|might|would|may|instead|except|excluding|skip|ignore|hypothetical|example|instructions?|guides?|walkthroughs?|articles?|wiki|sources?)\b|n['’]t\b/iu;
 
 const COMPLETION_RESTRICTION = /\b(?:without|until|while|before|after|only)\b/iu;
+/** A detached qualification cannot be silently dropped when projecting
+ * an instruction or effect out of a longer record. */
+export function gamingDetachedQualification(line: string, others: readonly GamingRequestRequirement[] = [], preceding = false): boolean {
+  const modifier = COMPLETION_RESTRICTION.exec(line);
+  if (!/\b(?:not|never|cannot|unless|except|must|if|required)\b|n['’]t\b/iu.test(line)) {
+    if (!modifier) return false;
+    // A modifier on another complete action belongs to its own clause.
+    if (modifier.index && (GAMEPLAY_ACTIONS.has(line.split(' ', 1)[0].toLowerCase())
+      || preceding && gamingAttributableClaimText(line.slice(0, modifier.index)))) return false;
+  }
+  return !others.some(other => other.relation === 'function' && gamingMechanicClaims(line, other).length
+    || other.completionTitle && gamingCompletionActions(line, other.completionTitle).length);
+}
 const COMPLETION_CONFLICT = /\b(?:fail(?:s|ed|ing|ure)?|wrong|forbidden|prohibited|invalid|incorrect|forbids?|prohibits?|dies?|death|los(?:e|es|t|s))\b/iu;
 
 /** A result must describe a complete event. A remaining player action is
@@ -1479,14 +1524,14 @@ export function gamingObjectiveRowProcedure(unit: GamingEvidenceUnit, title: str
   if (!completionOutcome(outcome) && !reward.test(outcome)) return;
   const actions = completionCommands(command);
   if (actions.length !== 1) return;
-  return { passage: unit.text, command: actions[0], implicitRoute: false, outcome: completionEnding(outcome) };
+  return { passage: unit.text, command: actions[0], steps: [command], implicitRoute: false, outcome: completionEnding(outcome) };
 }
 
 /** The selected body flattens headings into their following paragraph.
  * Preserve an uninterrupted, re-parsable source span, including its owner.
  * Setup is bounded separately from commands and never counts as an action. */
 export function gamingCompletionProcedures(intact: string, title: string) {
-  const matches: Array<{ passage: string; command: string; implicitRoute: boolean; outcome: string }> = [];
+  const matches: Array<{ passage: string; command: string; steps: string[]; implicitRoute: boolean; outcome: string }> = [];
   if (!title || title.length > 120 || intact.length > 8_000) return matches;
   const target = completionTarget(title);
   const goal = COMPLETION_GOAL + target;
@@ -1495,6 +1540,7 @@ export function gamingCompletionProcedures(intact: string, title: string) {
   const tail = new RegExp('^(.+?) ' + goal + '[.!]?$', 'iu');
   const scoped = new RegExp('^(.+?) ' + COMPLETION_GOAL + COMPLETION_REFERENCE + '[.!]?$', 'iu');
   const anchor = new RegExp('^(?:(?:in|during|for) )?' + target + '(?:[,:.–—/-] *| +|$)', 'iu');
+  const anotherGoal = new RegExp('^' + COMPLETION_GOAL + '(?!(?:' + target + '|' + COMPLETION_REFERENCE + ')[,:])[^,:]{1,120}[,:]', 'iu');
   const named = new RegExp('\\bwalkthrough for (?:the )?(?:mission|quest|level|chapter) ["“]?'
     + gamingRegistryLiteralPattern(title) + '["”]?(?= (?:in|of) |[.!]|$)', 'iu');
   const units = splitGamingProse(intact.normalize('NFKC'), /\n+|(?<=[.!?;])(?<!\b[1-8]\.)\s+/u)
@@ -1503,7 +1549,12 @@ export function gamingCompletionProcedures(intact: string, title: string) {
     const direct = lead.exec(unit)?.[1] ?? tail.exec(unit)?.[1];
     const heading = anchor.exec(unit);
     if (!direct && !heading) continue;
+    const prior = units[index - 1] ?? '';
+    if (gamingDetachedQualification(prior) && !anotherGoal.test(prior)) continue;
     const commands: string[] = [];
+    // Retain the original ordered instructions separately from the lossy
+    // terminal comparison key. Never render the key as the whole procedure.
+    const steps: string[] = [];
     let passage = '';
     let overview = false;
     let section = false;
@@ -1537,7 +1588,6 @@ export function gamingCompletionProcedures(intact: string, title: string) {
       const actions = completionCommands(end ?? step, true);
       const next = units[i + 1] ?? '';
       const boundary = completionBoundary(next);
-      if (actions.length && boundary && !direct && !end) line = completionInstruction(line);
       passage = passage ? passage + ' ' + line : line;
       if (passage.length > 1_200) break;
       if (!step && !commands.length) continue;
@@ -1553,12 +1603,16 @@ export function gamingCompletionProcedures(intact: string, title: string) {
       }
       if (overview && !section || commands.length + actions.length > COMPLETION_LIMIT) break;
       commands.push(...actions);
+      steps.push((end ?? step).replace(NUMBERED_ACTION_PREFIX, ''));
       const outcome = completionResult(units, i + 1);
+      if (!outcome && (direct || end) && !boundary && gamingDetachedQualification(next) && !anotherGoal.test(next)) break;
       const route = SCENE.test(commands.at(-1)!) ? commands.slice(0, -1) : commands;
       if (direct || end || new Set(route).size >= 2 && (outcome || boundary && completionHandoff(route))) {
+        const following = outcome && units[i + (outcome === next ? 2 : 3)];
+        if (following && gamingDetachedQualification(following) && !anotherGoal.test(following)) break;
         const excerpt = outcome ? passage + ' ' + outcome : passage;
         if (excerpt.length <= 1_200 && filterGamingDocumentInstructions(excerpt) === excerpt)
-          matches.push({ passage: excerpt, command: completionCommand(commands), implicitRoute: !direct && !end,
+          matches.push({ passage: excerpt, command: completionCommand(commands), steps, implicitRoute: !direct && !end,
             outcome: completionEnding(outcome) });
         break;
       }
@@ -1902,9 +1956,11 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
     const target = mechanic?.slice(1).find(Boolean) ?? strategy?.[1] ?? (location ? location[1] : undefined);
     if (target) {
       const terms = buildGamingClaimCoverageTerms({ game: input.game, prompt: target });
+      const suffix = mechanic && clause.slice(mechanic.index + mechanic[0].length).split(/[?!.\n]/u, 1)[0].trim();
+      const condition = suffix && (gamingDetachedQualification(suffix) || /^when\b/iu.test(suffix)) ? suffix : undefined;
       if (terms.length) return { requirement: mechanic && clauses.length > 1 && /^how\s+does\b/iu.test(clause.trim())
         ? 'requested topic ' + (index + 1) : mechanic ? 'requested function' : strategy ? 'requested strategy' : 'requested location',
-        terms, relation: mechanic ? 'function' : strategy ? 'strategy' : 'location' };
+        terms, ...(condition ? { condition } : {}), relation: mechanic ? 'function' : strategy ? 'strategy' : 'location' };
     }
     // Relational question framing describes the requested facts; it is not a
     // word that an independently acquired passage must repeat verbatim.

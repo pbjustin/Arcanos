@@ -41,13 +41,16 @@ export interface TrinityStructuredOutputContract {
   schema: Record<string, unknown>;
 }
 
-/** Backend-only selection over the current request's admitted publisher evidence. */
-export interface GamingPatchSelection {
+/** Backend-only selection over the current request's admitted evidence. */
+export interface GamingEvidenceSelection {
   instructions: string;
   sourceCatalog: string;
   format: { type: 'json_schema'; json_schema: TrinityStructuredOutputContract & { strict: true } };
   render(candidate: string): string;
 }
+
+/** Retain the existing publisher-side TypeScript name. */
+export type GamingPatchSelection = GamingEvidenceSelection;
 
 export interface TrinityReasoningConfig {
   effort: TrinityReasoningEffort;
@@ -306,7 +309,9 @@ export interface TrinityRunOptions {
   reviewGamingClaim?: ((statement: string) => boolean | 'linked' | 'heading' | 'limitation' | undefined)
     & { bindCitations?(line: string): string };
   /** Selection is valid only alongside a server-owned publisher reviewer. */
-  gamingPatchSelection?: GamingPatchSelection;
+  gamingPatchSelection?: GamingEvidenceSelection;
+  /** Gameplay can select whole instructions, with no publisher claim privileges. */
+  gamingGameplaySelection?: GamingEvidenceSelection;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

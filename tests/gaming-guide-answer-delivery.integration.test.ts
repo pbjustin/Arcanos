@@ -172,6 +172,7 @@ const acquired: string[] = [];
 const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
 let selectPatchFacts: ((ids: string[]) => string) | undefined;
+let selectGameplayFacts: ((ids: string[]) => string) | undefined;
 const finalEvidence: Array<{ sourceIndex: number; url: string; text: string }> = [];
 let presentSteps = false;
 let replayColonisationTasks: 'none' | 'observed' | 'structured' | 'live-verification' = 'none';
@@ -253,6 +254,7 @@ beforeEach(() => {
   omitFinalCitations = false;
   stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
   selectPatchFacts = undefined;
+  selectGameplayFacts = undefined;
   acquisitionDurations.length = 0; generationStarted = 0; generationFinished = 0;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
@@ -330,7 +332,19 @@ beforeEach(() => {
       if (citeFallback) output += useNumberedLink ? ` [1](${scenario.pages[0].url})` : ' [1]';
       if (finalQualificationPresentation) output = `${finalQualificationPresentation}\n\n${output}`;
       if (omitFinalCitations) output = output.replace(/ \[\d+\]/gu, '');
-      if (selectPatchFacts) {
+      if (payload.text?.format?.name === 'gaming_gameplay_selection_v1') {
+        const format = payload.text.format;
+        expect(format).toMatchObject({ type: 'json_schema', strict: true,
+          schema: { additionalProperties: false, required: ['claims'] } });
+        const ids = format.schema.properties.claims.items.enum as string[];
+        expect(trustedPrompt).toContain('Interpret equivalent wording in context');
+        expect(trustedPrompt).not.toContain(ids[0]);
+        expect(input).toContain(ids[0]);
+        // Simulate the final decision, never inject arbitrary answer prose
+        // into the success path. Invalid citation fixtures keep their prose.
+        if (selectGameplayFacts) output = selectGameplayFacts(ids);
+        else if (wrongCitation === 'none') output = JSON.stringify({ claims: [ids[0]] });
+      } else if (selectPatchFacts) {
         const format = payload.text?.format;
         expect(format).toMatchObject({ type: 'json_schema', name: 'gaming_patch_selection_v1', strict: true,
           schema: { additionalProperties: false, required: ['claims'] } });
@@ -1250,13 +1264,13 @@ describe('GTA IV opening mission controls', () => {
   });
   it.each([
     ['Hove Beach', true], ['Star Junction', false]
-  ] as const)('checks an explanation beside a cited objective command (%s)', async (destination, supported) => {
+  ] as const)('checks an explanation beside a cited legacy prose command (%s)', async (destination, supported) => {
     const finalAnswer = 'Park in the destination marker. [1]\nThe destination is ' + destination + '. [1]';
     scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
       ...storyArticle, body: storyArticle.body.replace('</p>',
         ' To finish The Cousins Bellic, park in the destination marker. The destination is Hove Beach.</p>')
     }] };
-    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
+    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     if (supported) expect(result.answer?.response).toBe(finalAnswer);
     else expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
@@ -1277,7 +1291,9 @@ describe('GTA IV opening mission controls', () => {
       .toMatchObject({ accepted: 1, selected: 1, missing: [], state: 'answer_ready' });
     expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'answer',
       answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
-    expect(result.answer!.response).toMatch(scenario.claims[0].answerProbe);
+    if (semanticAssistance.version === 'gaming-semantic-v2') {
+      expect(result.answer!.response).toContain('Drive Roman to Hove Beach along the yellow GPS route and park in the destination marker. [1]');
+    } else expect(result.answer!.response).toMatch(scenario.claims[0].answerProbe);
     expect(result.answer!.response).toContain('[1]');
     expect(write).not.toHaveBeenCalled();
   });
@@ -1288,12 +1304,14 @@ describe('GTA IV opening mission controls', () => {
   const walkthrough = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined,
     pages: [{ ...storyArticle, body: storyArticle.body.replace(storyLead,
       'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + naturalRoute) }] };
+  const selectedRoute = "### The Cousins Bellic\n1. Get into Roman's car at the East Hook docks. [1]\n"
+    + "2. Drive him to Hove Beach along the yellow GPS route to Roman's apartment, then park in the destination marker. [1]";
   it('keeps a natural route under an acquired heading without repeating the mission name', async () => {
     scenario = { ...walkthrough, pages: [{ ...storyArticle, body: '<p>In the game Grand Theft Auto IV, use the minimap to navigate Liberty City.</p>'
       + '<h2>The Cousins Bellic</h2><p>' + naturalRoute.replace('In The Cousins Bellic, get', 'Get') + '</p>' }] };
     const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
-      answer: { response: scenario.claims[0].draft + ' [1]' } });
+      answer: { response: selectedRoute } });
   });
   const semanticV2 = { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation,
     topic: 'The Cousins Bellic', evidenceRequirements: ['Mission objective', 'Required actions', 'Completion condition'] };
@@ -1305,7 +1323,7 @@ describe('GTA IV opening mission controls', () => {
     scenario = walkthrough;
     const { result } = await submit({ semanticAssistance });
     expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
-      coverageSatisfied: true, missingCoverage: [], answer: { response: scenario.claims[0].draft + ' [1]',
+      coverageSatisfied: true, missingCoverage: [], answer: { response: semanticAssistance === semanticV2 ? selectedRoute : scenario.claims[0].draft + ' [1]',
         provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
     expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url
       && chunk.text.includes(naturalRoute))).toBe(true);
@@ -1319,6 +1337,38 @@ describe('GTA IV opening mission controls', () => {
     expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, reason: 'GENERATION_UNAVAILABLE' });
     expect(result.answer).toBeUndefined();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it.each(['Follow the GPS route.', 'Proceed via the GPS route.', 'Drive by following the GPS route.'])(
+    'carries the draft "%s" to independent final selection and returns the source route', async wording => {
+      scenario = { ...walkthrough, claims: [{ ...walkthrough.claims[0], draft: 'Drive to Hove Beach. ' + wording }] };
+      const { result } = await submit({ semanticAssistance: { ...semanticV2,
+        interpretation: 'The player might mean a different destination. Try Star Junction.' } });
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      const reasoning = messageText(sdk.mock.calls[1][0]);
+      expect(reasoning).toContain('associate each objective');
+      expect(reasoning).toContain('Star Junction');
+      const final = messageText(sdk.mock.calls[2][0]);
+      expect(final).toContain(wording);
+      expect(final).toContain(missionQuestion);
+      expect(result.answer?.response).toBe(selectedRoute);
+      expect(JSON.stringify(result)).not.toMatch(/fact_[0-9a-f]{24}|Star Junction|gaming_gameplay_selection/u);
+    });
+
+  it.each([
+    ['extra prose', (id: string) => JSON.stringify({ claims: [id], answer: 'Drive to Star Junction. [1]' })],
+    ['invented ID', () => '{"claims":["fact_invented"]}'],
+    ['duplicate', (id: string) => JSON.stringify({ claims: [id, id] })],
+    ['abstention', () => '{"claims":[]}'],
+    ['unstructured answer', () => 'Skip the journey. [1]']
+  ] as const)('withholds %s without a retry or a prose fallback', async (_label, carrier) => {
+    scenario = walkthrough;
+    selectGameplayFacts = ids => carrier(ids[0]);
+    const { result } = await submit({ semanticAssistance: semanticV2 });
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+    expect(JSON.stringify(result)).not.toContain('fact_');
   });
 
   it('retains prose alongside complete and ambiguous records, ignoring related-game navigation', async () => {

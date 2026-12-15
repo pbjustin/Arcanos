@@ -132,8 +132,11 @@ Queries using `gaming-hybrid-v2` can opt into server-selected routing with
 Both support a one-line `interpretation` of up to 400 Unicode code points.
 Semantic v2 also accepts a `topic` and an `evidenceRequirements` list of one
 to six gameplay goals. Each topic or goal is a single line of up to 120 code
-points. These fields are optional. They can prioritize matches before
-selection. Only the backend establishes evidence and coverage. Optional
+points. These optional fields can prioritize matches before selection.
+Grounded v2 requests also carry a filtered, tentative reading into Trinity.
+The backend alone establishes evidence, coverage and delivery. Its private
+[gameplay claim selection](GAMING_GUIDE_ASSISTANCE.md#selecting-complete-gameplay-claims)
+adds no public arguments, IDs or response fields. Optional
 `evidenceNeed` reinforces grounding as `required`, `specific_source`,
 `current_patch` or `live_status`. In a follow-up, `requiredSourceUrl` can carry
 one literal HTTP(S) link previously supplied by the player, even when the

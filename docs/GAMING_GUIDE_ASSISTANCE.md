@@ -36,6 +36,10 @@ Keep the question verbatim. The frontend can use `interpretation` to explain
 intent, spelling or an established conversational reference. Semantic v2 adds
 an optional `topic` and one to six optional `evidenceRequirements` entries.
 Describe what needs checking, leaving facts and answers for the backend.
+Use these fields for tentative equivalences, ambiguous words, gameplay
+entities, requested actions and conditions, and likely section names.
+The backend filters and escapes v2 suggestions before passing them to
+Trinity alongside the verbatim question. They stay outside the evidence.
 An unrecognized title still needs independently acquired game identity.
 
 Before retrieval, the backend separates whole research, citation and formatting
@@ -53,10 +57,11 @@ admission. Neither a claimed game nor a suggested title establishes
 identity or contributes source text. Hints cannot replace missing gameplay
 scope, remove a player requirement or resolve a source conflict.
 
-For one named objective, a v2 topic matching the player's title and a
-request for actions or steps can focus retrieval on the ordered section
+For one named objective, a v2 topic matching the player's title and one or
+more proposed goals can focus retrieval on the ordered section
 within a record. The backend first checks the owner and procedure against
-the intact acquired body. The preference applies only when the summary
+the intact acquired body. The player must have asked to complete the
+objective. The goals need no particular English keywords. The preference applies only when the summary
 and route agree on the endpoint and restrictions. Membership verification
 repeats that projection with the same request-derived title. A topic alone
 cannot establish an objective or fill in a missing instruction.
@@ -87,6 +92,55 @@ an example, unconfirmed, superseded or retracted also withholds credit.
 A list of recipients stays attached to the command,
 including any restriction. A flattened mechanic heading followed by
 a repeated subject can supply a distinct, independently checked effect.
+
+### Selecting complete gameplay claims
+
+On grounded semantic v2 guides with usable freshness, a request consisting
+entirely of recognized named completions or mechanic functions uses the
+existing Trinity final authority to select evidence. This happens after
+identity, applicability, requirement coverage and CLEAR. Intake still
+receives the full request. Reasoning maps the player's phrasing to the
+subject, instructions, conditions and source numbers. The final stage
+reviews the draft against the question and the selected evidence. The
+frontend never sees a withheld answer and cannot repair one.
+
+For example, a reasoning draft may say “proceed via the GPS route.” When
+the selected walkthrough says to drive to a particular destination and
+follow the GPS route, the final stage can choose that procedure. The server
+renders all its actions in order with the destination and citations.
+The draft itself never becomes an instruction. If the draft conflicts
+with the evidence, the final authority can select the supported procedure
+or abstain. It cannot change its wording or add a stop.
+
+| Responsibility | Earlier path | Semantic v2 guide path |
+| --- | --- | --- |
+| Frontend | Suggested a reading and ranked topics | Also proposes alternate terms, referents, goals and likely sections using the same fields |
+| Request analysis | Backend separates gameplay, research and presentation using bounded English rules | Keeps those checks. The original objective governs section preference without a keyword list for goals |
+| Evidence | Backend attributes passages and table rows to individual requirements | Also binds the complete steps or effect to the original requirement, source, record, revision, unit and CLEAR context |
+| Final authority | Wrote prose that had to match the backend's recognized grammar | Reviews equivalence in context and selects whole facts. Server renders and rechecks the cited text |
+
+The [selector](../src/services/gamingGameplaySelection.ts) admits at most
+eight facts and a 4,096-character catalog. Each procedure includes every
+retained instruction. The terminal comparison key alone can omit earlier
+steps. Effects keep the source's quantities and qualifications. Ambiguous
+adjacent restrictions can prevent selection. Conflicting numeric values
+for otherwise identical claims block the catalog. A missing objective,
+unknown ID, model-authored prose or a change to the selected answer
+withholds delivery. Only the existing server qualification mechanism
+can add a required notice. There is no second generation or audit call.
+
+This is a bounded delivery guarantee. Source and question recognition
+still depend on the existing English parsers. A frontend topic alone
+cannot make a location request into a question about an item's function.
+Unrecognized phrasing, indirect conditions and conflicts across differently
+worded passages can still escape classification. A complete selection
+can also be withheld when an important qualification cannot be attributed.
+Other request shapes, semantic v1 and unassisted queries retain their
+existing paths. The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts)
+simulate drafts and final choices. They test the enforcement and rendering
+steps. They do not measure live semantic accuracy.
+
+### Checking prose answers
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition

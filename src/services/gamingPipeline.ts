@@ -632,7 +632,7 @@ function buildGamingRunOptions(mode: GamingMode, conversational: boolean) {
 
 export interface GamingPreparedEvidence {
   /** Tentative frontend reading, excluded from source and coverage decisions. */
-  interpretation?: string;
+  interpretation?: GamingPromptInput['researchInterpretation'];
   /** Internal authorization scope; never accepted from the public request body. */
   actorScopeHash?: string;
   knowledge: GamingStoredKnowledgeContext;
@@ -645,7 +645,8 @@ export interface GamingPreparedEvidence {
   requireRequestCoverage?: boolean;
   /** Bound to this workflow's selected evidence, never serialized into a prompt. */
   reviewGamingClaim?: import('@core/logic/trinityTypes.js').TrinityRunOptions['reviewGamingClaim'];
-  gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingPatchSelection;
+  gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingEvidenceSelection;
+  gamingGameplaySelection?: import('./gamingGameplaySelection.js').GamingGameplaySelection;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
@@ -1367,6 +1368,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
               ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer
                 ? { observeGamingFixtureAnswer: runtime.observeGamingFixtureAnswer } : {}),
+              ...(prepared?.current && prepared.requireRequestCoverage && prepared.gamingGameplaySelection
+                && evidenceAssessment?.decision === 'accept' ? { gamingGameplaySelection: prepared.gamingGameplaySelection } : {}),
               ...(prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
                 && evidenceAssessment?.decision === 'accept' ? {
                   reviewGamingClaim: prepared.reviewGamingClaim,
@@ -1377,7 +1380,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               ...(conversation ? { directAnswerSystemPolicyPrompt: conversation.clarified
                 ? GAMING_CONVERSATIONAL_SYSTEM_POLICY + '\nUse the player’s clarification in the updated context to answer the original request. Do not repeat a resolved question.'
                 : GAMING_CONVERSATIONAL_SYSTEM_POLICY } : {}),
-              ...(params.mode === "guide" || conversation ? { trustedPolicyPrompt: resolvedParams.prompt, internalMode: false } : {}),
+              ...(params.mode === "guide" || prepared || conversation ? { trustedPolicyPrompt: resolvedParams.prompt, internalMode: false } : {}),
               intentMode: "EXECUTE_TASK",
               ...(retrievalHadUsableSources
                 ? { toolBackedCapabilities: { verifyProvidedData: true } }
@@ -1430,13 +1433,16 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
     }
+    if (prepared?.gamingGameplaySelection && !prepared.gamingGameplaySelection.matches(trinityResult.result)) {
+      throw Object.assign(new Error("Unbound Gaming gameplay answer."), { code: "GAMING_PROVIDER_UNUSABLE_RESPONSE" });
+    }
     trinityResult.result = qualifyAnswer(trinityResult.result);
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity });
     if (!conversation && !integrityFailure && resolvedParams.mode === 'guide' && resolvedParams.game) {
       const candidate = trinityResult.result;
-      const formatted = formatGamingGuidePresentation({
+      const formatted = prepared?.gamingGameplaySelection ? candidate : formatGamingGuidePresentation({
         answer: candidate, prompt: resolvedParams.prompt, game: resolvedParams.game,
         singleSource: clearKnowledge.sources.length === 1,
         leadingQualifications: [...answerQualifications, PARTIAL_EXTRACTION_QUALIFICATION]

@@ -10,7 +10,7 @@ import { logger } from '@platform/logging/structuredLogging.js';
 import { redactString } from '@shared/redaction.js';
 import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMING_HYBRID_V2_LIMITS, gamingHybridLimitsForVersion, GAMING_HYBRID_LIMITS as LIMITS,
   gamingHybridQuerySchema, gamingHybridCandidatesSchema, gamingHybridIngestionSchema, gamingHybridRequestedContractVersion,
-  type GamingHybridQuery, type GamingHybridResponse } from '@shared/gaming/gamingHybridContract.js';
+  type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
   resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
@@ -38,7 +38,9 @@ import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
+import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
+import { createGamingGameplaySelection, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
   gamingQuestionRequestsCitations, gamingUnquotedText, type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
@@ -93,6 +95,19 @@ type Workflow = {
   evidenceExpiresAt?: number;
 };
 const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+/** Forward only the tentative reading. Source URLs and evidence policy are handled separately. */
+function gamingResearchInterpretation(hints?: GamingSemanticAssistance) {
+  if (hints?.version !== 'gaming-semantic-v2') return hints?.interpretation && redactString(hints.interpretation);
+  const clean = (value: string) => filterGamingDocumentInstructions(redactString(value));
+  const interpretation = hints.interpretation && clean(hints.interpretation);
+  const topic = hints.topic && clean(hints.topic);
+  const evidenceRequirements = hints.evidenceRequirements?.map(clean).filter(Boolean);
+  if (!interpretation && !topic && !evidenceRequirements?.length) return undefined;
+  return { ...(interpretation ? { interpretation } : {}), ...(topic ? { topic } : {}),
+    ...(evidenceRequirements?.length ? { evidenceRequirements } : {}) };
+}
+
 /** Admit optional acquisition only with a full intake allowance, an ordinary
  * stage window for reasoning, downstream reserves and existing outer headroom.
  * This is a conservative admission target, not a new reasoning cap or deadline. */
@@ -925,10 +940,17 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         Math.min(workflow.evidenceExpiresAt, article.expiresAt, index.expiresAt), deps.now) : undefined;
     const gamingPatchSelection = reviewGamingClaim && releaseIndex && article && finalCoverage
       ? createGamingPatchSelection(workflow.pipeline, usable, finalCoverage, releaseIndex, article, reviewGamingClaim) : undefined;
+    const requireGameplay = v2 && input.semanticAssistance?.version === 'gaming-semantic-v2' && !patchReport
+      && freshness.usable && requiresGamingGameplaySelection(workflow.pipeline);
+    const gamingGameplaySelection = requireGameplay && finalCoverage
+      ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage) : undefined;
+    if (requireGameplay && !gamingGameplaySelection) return discovery(context, workflow, { ...body,
+      evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown },
+      ...(gamingGameplaySelection ? { gamingGameplaySelection } : {}),
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
-      ...(v2 && input.semanticAssistance?.interpretation ? { interpretation: redactString(input.semanticAssistance.interpretation) } : {}),
+      interpretation: v2 ? gamingResearchInterpretation(input.semanticAssistance) : undefined,
       current: freshness.usable, qualification, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(v2 ? { requireRequestCoverage: true, suppliedGuides: projectGamingHybridSuppliedGuides({ requiredUrls: workflow.pipeline.guideUrls ?? [],
         accepted: acceptedCandidates, knowledge: usable, actorScopeHash: createHash('sha256').update(context.actorKey, 'utf8').digest('hex'),
@@ -1198,11 +1220,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         ? [assistance.topic, ...(assistance.evidenceRequirements ?? []), interpretation] : [interpretation];
       const semanticTerms = research && assistance
         ? gamingSemanticTerms(hints.flatMap(value => value ? [redactString(value)] : [])) : undefined;
-      // Bind a suggested walkthrough to a single objective independently
-      // parsed from the player's words. No proposed action becomes evidence.
+      // Only the player's own completion request can establish a procedure.
+      // The goals may describe it in any language. Matching a topic alone is insufficient.
       let procedureFocus: string | undefined;
-      if (research && assistance?.version === 'gaming-semantic-v2' && assistance.topic
-        && assistance.evidenceRequirements?.some(goal => /\b(?:actions?|steps?|procedure|walkthrough)\b/iu.test(goal))) {
+      if (research && assistance?.version === 'gaming-semantic-v2' && assistance.topic && assistance.evidenceRequirements?.length) {
         const requirements = buildGamingRequestRequirements({ game: input.game, prompt: input.question });
         const title = requirements.length === 1 && requirements[0].completionTitle;
         if (title && gamingLexicalTokens(title).join(' ') === gamingLexicalTokens(assistance.topic).join(' ')) procedureFocus = title;

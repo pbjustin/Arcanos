@@ -429,6 +429,13 @@ export interface GamingAnswerRequirementDecision {
     | 'UNSUPPORTED_CLAIM' | 'UNSUPPORTED_LOCATION' | 'MISSING_CLAIM';
 }
 
+/** Reconstruct the only permitted whole-route presentation from source
+ * spans. The terminal comparison key can omit earlier steps and asides. */
+export function renderGamingProcedure(title: string, steps: string[], source: number): string {
+  return '### ' + title + '\n' + steps.map((step, i) => (i + 1) + '. ' + step[0].toUpperCase() + step.slice(1)
+    + (/[.!]$/u.test(step) ? '' : '.') + ' [' + source + ']').join('\n');
+}
+
 /** The serving gate and private checkpoint replays use the same comparison.
  * Evidence IDs refer to selected support, never to model-supplied identifiers. */
 export function assessGamingAnswerCoverage(answer: string, input: GamingRetrievalPolicyInput,
@@ -495,6 +502,10 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
         const eligible = passage.procedure ? [passage.procedure] : gamingEligibleCompletionProcedures(passage.text, title, passage.unitId
           ? passage.text : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text);
         if (!eligible.length) continue;
+        const source = knowledge.sources.findIndex(item => item.sourceId === passage.sourceId && item.url === passage.publicUrl) + 1;
+        if (requirements.length === 1 && source && eligible.some(route => route.steps.length
+          && route.steps.every(step => step && passage.text.includes(step))
+          && answer === renderGamingProcedure(title, route.steps, source))) return decision('COVERED');
         if (!procedure.some(row => row.prose && row.cited.has(passage.publicUrl))) {
           if (reason === 'NO_SUPPORT') reason = 'CITATION_MISMATCH';
           continue;

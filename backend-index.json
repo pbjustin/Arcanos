@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T06:26:51.206Z",
+  "generatedAt": "2026-12-15T18:26:02.957Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2012,7 +2012,13 @@
           "relativePath": "src/services/gamingDurableDocumentChunks.ts"
         },
         {
+          "relativePath": "src/services/gamingEvidenceSelection.ts"
+        },
+        {
           "relativePath": "src/services/gamingGameDetection.ts"
+        },
+        {
+          "relativePath": "src/services/gamingGameplaySelection.ts"
         },
         {
           "relativePath": "src/services/gamingGuidePresentation.ts"
@@ -5114,6 +5120,9 @@
         },
         {
           "relativePath": "tests/gaming-search-discovery.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-semantic-held-out.test.ts"
         },
         {
           "relativePath": "tests/gaming-semantic-identity.test.ts"

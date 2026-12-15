@@ -69,8 +69,10 @@ Hybrid v2 accepts a closed, optional `semanticAssistance` object with
 an optional `interpretation` of up to 400 Unicode code points. Semantic v2
 adds an optional `topic` and optional `evidenceRequirements` array of one to six
 gameplay goals. The topic and each goal are limited to 120 code points.
-These fields supply advisory ranking terms. Neither missing goals nor claims
-in the hints can change the evidence the backend requires.
+These fields supply advisory ranking terms and tentative context for grounded
+Trinity reasoning. Neither missing goals nor claims in the hints can change
+the evidence the backend requires. The private final-stage selection schema
+is not an MCP input or output. A client cannot nominate verified claims.
 
 These three text fields share the `GamingSemanticText` rule. It requires
 a non-space character and excludes Unicode control, format, line-separator

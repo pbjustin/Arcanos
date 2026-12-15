@@ -2947,7 +2947,7 @@ export function buildFinalHonestyInstruction(
   capabilityFlags: TrinityCapabilityFlags,
   reasoningHonesty: TrinityReasoningHonesty,
   requestIntent: TrinityIntentMode = 'EXECUTE_TASK',
-  gamingPatchSelection = false
+  gamingSelection: boolean | 'gameplay' = false
 ): string {
   const reasoningHonestyBlock = [
     '<reasoning_honesty>',
@@ -3005,7 +3005,9 @@ export function buildFinalHonestyInstruction(
       'Check final wording against blocked_subtasks, user_visible_caveats, and claim_tags before returning.',
       'Remove first-person claims that say this backend verified live state or executed actions without evidence.'
     ],
-    'Output contract': gamingPatchSelection
+    'Output contract': gamingSelection === 'gameplay'
+      ? 'Return only the gameplay selection JSON. The server renders the approved claims.'
+      : gamingSelection
       ? 'Return only the required Gaming patch selection JSON. The server renders the player-facing answer from the selected evidence.'
       : 'Return only the final user-facing answer.',
     'Stop rules': [

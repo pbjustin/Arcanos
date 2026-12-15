@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from '@jest/globals';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest,
   type GamingAnswerRequirementDecision } from '../src/services/gamingAnswerIntegrity.js';
-import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
+import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
+import { createGamingGameplaySelection, requiresGamingGameplaySelection } from '../src/services/gamingGameplaySelection.js';
+import { scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
@@ -29,7 +31,7 @@ function selected(input: { game: string; prompt: string }, passage: string | Gam
   const pipeline = { ...input, mode: 'guide' as const };
   const coverage = assessGamingRequestCoverage(pipeline, knowledge);
   expect(coverage.coverageSatisfied).toBe(true);
-  return (answer: string, ...reasons: GamingAnswerRequirementDecision['reason'][]) => {
+  const covers = (answer: string, ...reasons: GamingAnswerRequirementDecision['reason'][]) => {
     // Even negative controls must clear the structural check so failures
     // exercise attribution to the specific requirement and its evidence.
     expect(checkGamingAnswerIntegrity({ answer, prompt: input.prompt, knowledge, advisory: false })).toBeUndefined();
@@ -41,6 +43,10 @@ function selected(input: { game: string; prompt: string }, passage: string | Gam
     }
     return gamingAnswerCoversRequest(answer, pipeline, knowledge, coverage);
   };
+  return Object.assign(covers, { pipeline, knowledge, coverage, selection() {
+    knowledge.clearEvidenceAssessment = assessGamingClearEvidence(pipeline, knowledge, { requireRequestCoverage: true });
+    return createGamingGameplaySelection(pipeline, knowledge, coverage);
+  } });
 }
 
 describe('post-generation coverage of cited gameplay instructions', () => {
@@ -48,6 +54,20 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     + 'Just follow the GPS route, which takes you right next to the cab depot. When you arrive at the apartment, a new cutscene begins. '
     + 'When it ends, you will complete the mission.';
   const navigate = 'Drive to the Hove Beach Safehouse in Hove Beach and follow the GPS route.';
+
+  test('a selected route includes every action, even when only the endpoint was needed for legacy coverage', () => {
+    const fixture = selected(request('mission'), route);
+    const selector = fixture.selection()!;
+    const { facts } = JSON.parse(selector.sourceCatalog);
+    const answer = selector.render(JSON.stringify({ claims: [facts[0].id] }));
+    expect(answer).toBe('### The Cousins Bellic\n1. You are in East Hook and have to drive to the Hove Beach Safehouse in Hove Beach. [1]\n'
+      + '2. Just follow the GPS route, which takes you right next to the cab depot. [1]');
+    expect(selector.matches(answer.split('\n').at(-1)!)).toBe(false);
+    expect(selector.matches(answer.replace('Hove Beach', 'South Beach'))).toBe(false);
+    expect(selector.matches(answer.replace('Just follow', 'Do not follow'))).toBe(false);
+    expect(selector.matches(answer + ' You also earn 700 credits. [1]')).toBe(false);
+    expect(fixture(answer)).toBe(true);
+  });
 
   test.each([
     navigate,
@@ -196,6 +216,102 @@ describe('post-generation coverage of cited gameplay instructions', () => {
 
   const use = 'Sites of Grace serve as useful points for progression and orientation.';
   const mechanic = 'Use Sites of Grace to make progress ' + use;
+  test('three reviewed profile shapes produce cited claims from authored passages', () => {
+    for (const [name, source, expected] of [['mission', route, 'Just follow the GPS route, which takes you right next to the cab depot.'],
+      ['quest', row, debts + ' without killing anyone.'], ['mechanic', mechanic, use]] as const) {
+      const fixture = selected(request(name), source);
+      const selector = fixture.selection()!;
+      expect(selector).toBeDefined();
+      const { facts } = JSON.parse(selector.sourceCatalog);
+      const answer = selector.render(JSON.stringify({ claims: facts.map((fact: { id: string }) => fact.id) }));
+      expect(answer).toContain(expected + ' [1]');
+      expect(fixture(answer)).toBe(true);
+    }
+  });
+
+  test('each objective needs its own complete selection, including restrictions and assigned citations', () => {
+    const input = { game: 'Tideglass', prompt: 'How do I finish the quest “Quiet Bell”? How do I complete the quest “Last Light”?' };
+    const fixture = selected(input, 'To finish Quiet Bell, open the gate without ringing the bell.',
+      'To finish Last Light, bring 3 lanterns to Sol.');
+    const selector = fixture.selection()!;
+    const { facts } = JSON.parse(selector.sourceCatalog);
+    const ids = facts.map((fact: { id: string }) => fact.id);
+    expect(ids).toHaveLength(2);
+    expect(() => selector.render(JSON.stringify({ claims: [ids[0]] }))).toThrow();
+    expect(() => selector.render(JSON.stringify({ claims: [ids[1]] }))).toThrow();
+    const answer = selector.render(JSON.stringify({ claims: ids.reverse() }));
+    expect(answer).toBe('### Quiet Bell\n1. Open the gate without ringing the bell. [1]\n\n### Last Light\n1. Bring 3 lanterns to Sol. [2]');
+    expect(selector.matches(answer.replace('without ringing', 'while ringing'))).toBe(false);
+    expect(selector.matches(answer.replace('[1]', '[2]'))).toBe(false);
+    fixture.knowledge.evidence![0].revisionId = 'changed';
+    expect(selector.matches(answer)).toBe(false);
+    expect(() => selector.render(JSON.stringify({ claims: ids }))).toThrow();
+  });
+
+  test.each(['Where can I find Hoppers?', 'Can Hoppers move water?', 'How do I craft Hoppers?'])(
+    'topic overlap cannot convert a different question into a function request: %s', prompt => {
+      const input = { game: 'Cloud Fallow', mode: 'guide' as const, prompt, semanticTerms: ['hoppers', 'items'] };
+      expect(requiresGamingGameplaySelection(input)).toBe(false);
+    });
+
+  test('keeps every requested subject and rejects forged references', () => {
+    const input = { game: 'Elden Ring', prompt: 'How do Sites of Grace and Golden Seeds work?' };
+    const fixture = selected(input, 'Sites of Grace restore health.', 'Golden Seeds increase flask charges.');
+    const selector = fixture.selection()!;
+    const ids: string[] = JSON.parse(selector.sourceCatalog).facts.map((fact: { id: string }) => fact.id);
+    expect(ids).toHaveLength(2);
+    expect(() => selector.render(JSON.stringify({ claims: [ids[0]] }))).toThrow();
+    expect(selector.render(JSON.stringify({ claims: ids }))).toBe('Sites of Grace restore health. [1]\n\nGolden Seeds increase flask charges. [2]');
+    fixture.coverage.requirementSupport[0].evidenceIds = ['record-1'];
+    expect(fixture.selection()).toBeUndefined();
+  });
+
+  test('an acquired game preamble does not suppress the supported function', () => {
+    const input = { game: 'Cloud Fallow', prompt: 'What do Hoppers do?' };
+    const selector = selected(input, 'In Cloud Fallow, Hoppers restore 12 stamina.').selection()!;
+    expect(selector.render(JSON.stringify({ claims: [JSON.parse(selector.sourceCatalog).facts[0].id] })))
+      .toBe('Hoppers restore 12 stamina. [1]');
+  });
+
+  test('a condition in the question must survive selection', () => {
+    const input = { game: 'Cloud Fallow', prompt: 'How do Hoppers work without redstone?' };
+    expect(selected(input, 'Hoppers move items between containers only with redstone.').selection()).toBeUndefined();
+    expect(selected(input, 'Hoppers move items between containers.').selection()).toBeUndefined();
+    const selector = selected(input, 'Hoppers move items between containers without redstone.').selection()!;
+    expect(selector.render(JSON.stringify({ claims: [JSON.parse(selector.sourceCatalog).facts[0].id] })))
+      .toBe('Hoppers move items between containers without redstone. [1]');
+  });
+
+  test('a separate warning stays relevant without borrowing another paragraph’s procedure', () => {
+    const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do Amber Shrines work?' };
+    const fact = 'Amber Shrines restore 20 health.';
+    expect(scopeGamingEvidenceParagraphs(fact + '\n\nOnly at dawn.', input)).toBe('');
+    expect(scopeGamingEvidenceParagraphs('Reach the harbor. Check the map before leaving.\n\n' + fact, input)).toBe(fact);
+  });
+
+  test('keeps a complete source qualification even when the legacy action key omitted an aside', () => {
+    const input = { game: 'Cloud Fallow', prompt: 'How do I finish the quest “First Light”?' };
+    const selector = selected(input, 'To finish First Light, bring 2 parcels to Vale, where entry is limited to dawn.').selection()!;
+    expect(selector.render(JSON.stringify({ claims: [JSON.parse(selector.sourceCatalog).facts[0].id] })))
+      .toBe('### First Light\n1. Bring 2 parcels to Vale, where entry is limited to dawn. [1]');
+  });
+
+  test('does not select one of two incompatible quantities for the same claim', () => {
+    const game = 'Cloud Fallow';
+    expect(selected({ game, prompt: 'What do Hoppers do?' },
+      'Hoppers restore 12 stamina. Hoppers restore 20 stamina.').selection()).toBeUndefined();
+    expect(selected({ game, prompt: 'How do I finish the quest “First Light”?' },
+      'To finish First Light, bring 2 parcels to Vale. To finish First Light, bring 4 parcels to Vale.').selection()).toBeUndefined();
+  });
+
+  test('accepts the requested game’s registered alias without inventing cross-edition equivalence', () => {
+    const input = { ...request('quest'), game: 'The Elder Scrolls V: Skyrim' };
+    const selector = selected(input, row).selection()!;
+    expect(selector.render(JSON.stringify({ claims: [JSON.parse(selector.sourceCatalog).facts[0].id] })))
+      .toContain(debts + ' without killing anyone.');
+    expect(requiresGamingGameplaySelection({ ...input, mode: 'guide',
+      prompt: input.prompt.replace('in Skyrim', 'in Oblivion') })).toBe(false);
+  });
   test.each([
     use,
     'Sites of Grace act as useful points for progression and orientation.',

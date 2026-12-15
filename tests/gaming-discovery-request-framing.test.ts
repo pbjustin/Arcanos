@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs }
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingSemanticTerms, prioritizeGamingTerms,
+  safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs }
   from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -16,6 +17,18 @@ function knowledge(game: string, paragraphs: string[]): GamingStoredKnowledgeCon
 }
 
 describe('source discovery language remains retrieval framing', () => {
+  it('retains later equivalents and section hints in the bounded local ranking even when the first goals fill it', () => {
+    const terms = gamingSemanticTerms([
+      'Salt Lock', 'Skiff passage via narrow floodgate near old harbor', 'Energy usage per crossing at low tide',
+      'Fuel requirements during storm conditions', 'Canal alternatives', 'Return crossing', 'Navigation charts',
+      'Burning charges may mean consuming energy'
+    ]);
+    expect(terms).toHaveLength(16);
+    expect(terms).toEqual(expect.arrayContaining(['salt', 'lock', 'skiff', 'energy', 'fuel', 'canal', 'return',
+      'navigation', 'charts', 'burning', 'charges']));
+    expect(prioritizeGamingTerms(['open', 'salt', 'lock', 'skiff'], terms)).toEqual(['salt', 'lock', 'skiff', 'open']);
+  });
+
   it('keeps the named quest and binds source-qualified restrictions to the acquired action', () => {
     const prompt = 'How do I complete the quest “Taking Care of Business” in Skyrim? '
       + 'Use live grounded research and cite the steps. Include any restrictions the source gives for completing the job.';

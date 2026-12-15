@@ -86,6 +86,24 @@ Unsupported request shapes and ordinary direct answers continue through their
 existing paths. The internal policy leaves `arcanos-behavior/v1` and public
 domain output contracts intact.
 
+### Gameplay evidence in Gaming
+
+Grounded semantic v2 guide requests for named objectives and mechanic
+functions can use a private `gaming_gameplay_selection_v1` final response.
+It reuses the publisher selector's closed `claims` array and its existing
+final model call. The reasoning stage receives the original question,
+tentative frontend data and selected passages. Its draft goes to the final
+stage alongside a separate untrusted catalog of eligible facts.
+
+The final model chooses complete facts for each original requirement.
+The server checks the selection, builds the cited text from the retained
+instructions and effects, and checks coverage again. Both ordinary honesty
+passes must preserve the entire answer. The pipeline compares it with the
+approved rendering before adding server-owned notices and binding the response.
+This path cannot invoke the publisher reviewer, add live verification
+capabilities, or send a rejected answer to the frontend. The internal flag
+is `GAMING_GAMEPLAY_SELECTION`. See [Gaming guide assistance](GAMING_GUIDE_ASSISTANCE.md#selecting-complete-gameplay-claims).
+
 ### Publisher evidence in Gaming
 
 An explained Gaming patch report can pass a backend-only function to the

@@ -18,14 +18,21 @@ A client with only `gaming-semantic-v1` can keep using its existing fields.
   from the current conversation. Include
   `semanticAssistance: { version: "gaming-semantic-v2" }` on the first call.
   Use `interpretation` for a short reading of intent, colloquial names, obvious
-  typos and established references. For “How do I make this thing hit harder?”
+  typos and established references. Relate the player's phrasing to equivalent
+  expressions in context. Preserve uncertainty if several meanings fit.
+  For “How do I make this thing hit harder?”
   after the player names an item, identify that item in the interpretation.
   Never supply an answer, inferred progression, URLs, unrelated chat, private
   information or copied source text in these hints.
 - For research, identify the central gameplay subject in `topic` when useful.
   It can be a mission, quest, item, ability or mechanic. Use
   `evidenceRequirements` for the specific gameplay facts to check. Include
-  each independent goal. Leave out requests for searching, citations, length
+  each independent goal. Phrase each as something to check. Identify the
+  subject, action, target, conditions and restrictions when the player names
+  them. Preserve order, amounts, prohibitions and optional choices. Include
+  likely section names or alternative terminology when useful for locating
+  the evidence. Never assert that a section exists or supports a claim.
+  Leave out requests for searching, citations, length
   or formatting. Keep “research” or “live” when part of a gameplay term,
   such as research points or live bait. These hints help prioritize relevant
   passages. ARCANOS checks the original question and acquired evidence.
@@ -73,6 +80,21 @@ this object in `semanticAssistance` alongside `game: "Grand Theft Auto IV"`.
 }
 ```
 
+For “Can I get the skiff through Salt Lock without burning a second charge?
+Look it up and cite it,” the player may be asking about an energy cost. Keep
+that reading tentative unless earlier context resolves what “charge” means.
+Use the same fields even for an unfamiliar game.
+
+```json
+{
+  "version": "gaming-semantic-v2",
+  "interpretation": "Burning a charge may mean spending energy. Check whether the limit applies to the crossing.",
+  "topic": "Salt Lock",
+  "evidenceRequirements": ["Skiff passage through Salt Lock", "Energy cost and alternatives that avoid a second charge"],
+  "evidenceNeed": "required"
+}
+```
+
 ### Choosing candidates after a discovery grant
 
 Search only on the backend's explicit grant. Follow its public query hints
@@ -89,8 +111,10 @@ A backend mismatch, coverage or freshness decision remains binding.
 
 ## Handling the result
 
-For `answer_ready` with `nextAction: answer`, present the backend's answer and
-preserve its ordering, conditions, spoiler limits and qualifications. An answer
+For `answer_ready` with `nextAction: answer`, present the backend's answer
+intact. Preserve its ordering, conditions, spoiler limits and qualifications.
+Never paraphrase a restriction, add an action, or reconstruct withheld guidance
+from a hint, source title or evidence identifier. An answer
 marked `model_knowledge` uses conversational knowledge and carries no
 citations. Present its guidance directly with relevant uncertainty. On the
 grounded path, present only the selected backend citations and preserve their
