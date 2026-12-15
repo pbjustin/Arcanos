@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -119,11 +119,12 @@ function loopback(config, state) {
     async close() {
       application.close();
       await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+      state.onClose?.();
     }
   };
 }
 
-function fixture(t, mutate, { hosted = true, probeIsolation = false } = {}) {
+function fixture(t, mutate, { hosted = true, probeIsolation = false, signal } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'semantic-offline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const candidate = mkdtempSync(path.join(dir, 'candidate-'));
@@ -152,7 +153,7 @@ function fixture(t, mutate, { hosted = true, probeIsolation = false } = {}) {
     return result;
   }
   const dependencies = {
-    platform: 'linux', environment: { PATH: process.env.PATH },
+    platform: 'linux', environment: { PATH: process.env.PATH }, signal,
     github: { get: async route => route.includes('files?') ? [{ filename: 'src/services/gamingHybridKnowledge.ts' }]
       : { state: 'open', changed_files: 1, head: { sha: head, repo }, base: { sha: 'b'.repeat(40), ref: 'main', repo } } },
     readGitState: root => ({ head: root === candidate ? head : state.controller, clean: true }),
@@ -420,6 +421,65 @@ test('independent B, C, D, A runs bind their own input, transport and checks und
   assert.deepEqual([totalCap, totalRequests], [2_000_000, 14]);
   assert.deepEqual([state.credentials, state.transports, state.cases.length, state.denied.length], [4, 10, 4, 16]);
 });
+
+test('cancellation while the semantic child closes withholds acceptance and preserves completed case evidence', async t => {
+  const abort = new AbortController();
+  const f = fixture(t, undefined, { hosted: false, signal: abort.signal });
+  f.state.onClose = () => abort.abort();
+  const { report } = await f.dispatch(selectCase(1));
+  const { receipt } = report.executions[0];
+  assert.equal(receipt.status, 'BLOCKED');
+  assert.equal(receipt.code, 'LIVE_VALIDATION_LOCAL_CANCELLED');
+  assert.equal(receipt.cleanup.status, 'PASS');
+  assert.equal(receipt.cases[0].status, 'PASS');
+  assert.equal(receipt.checks[4].status, 'PASS');
+  assert.equal(receipt.actualUsage.generationCalls, 3);
+  assert.equal(readFileSync(caseMarker(f.dir, suite.profiles[1]), 'utf8'), report.planSha256);
+});
+
+test('semantic cleanup fails without a confirmed stop even when all other cleanup completes', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  f.state.intercept = (url, init) => url.pathname === '/stop' ? Response.json({ stopped: false }) : fetch(url, init);
+  const { report, markdownFile } = await f.dispatch(selectCase(2));
+  const { receipt } = report.executions[0];
+  assert.equal(receipt.status, 'BLOCKED');
+  assert.equal(receipt.code, 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED');
+  assert.deepEqual(receipt.cleanup, { status: 'FAIL', stopped: false, processClosed: true, listenerClosed: true, scratchRemoved: true });
+  assert.match(readFileSync(markdownFile, 'utf8'), /Cleanup \*\*FAIL\*\*/u);
+});
+
+for (const failure of ['USAGE_WRITE', 'USAGE_READBACK', 'LOCK_RELEASE']) {
+  test('a post-run ' + failure + ' failure blocks acceptance without discarding the completed receipt', async t => {
+    const f = fixture(t, undefined, { hosted: false });
+    const prefix = path.join(f.dir, 'claims', 'gaming-1627-');
+    const entry = suite.profiles[1];
+    f.state.onClose = () => {
+      // Only the throwaway fixture claim directory is affected.
+      if (failure === 'USAGE_WRITE') writeFileSync(prefix + entry.id + '.usage', 'occupied', { flag: 'wx' });
+      if (failure === 'USAGE_READBACK') {
+        writeFileSync(caseMarker(f.dir, suite.profiles[0]), 'fixture', { flag: 'wx' });
+        writeFileSync(prefix + suite.profiles[0].id + '.usage', 'invalid', { flag: 'wx' });
+      }
+      if (failure === 'LOCK_RELEASE') unlinkSync(prefix + 'active');
+    };
+    const { report, jsonFile, markdownFile } = await f.dispatch(selectCase(1));
+    const job = report.executions[0];
+    const expected = 'LIVE_VALIDATION_GAMING_' + failure + '_FAILED';
+    assert.equal(report.code, expected);
+    assert.equal(job.status, 'BLOCKED');
+    assert.deepEqual(job.receipt.accountingFailures, [expected]);
+    assert.equal(job.receipt.status, 'PASS');
+    assert.equal(job.receipt.cases[0].status, 'PASS');
+    assert.equal(job.receipt.actualUsage.generationCalls, 3);
+    assert.deepEqual(JSON.parse(readFileSync(jsonFile, 'utf8')).executions[0].receipt.actualUsage,
+      JSON.parse(JSON.stringify(job.receipt.actualUsage)));
+    assert.ok(readFileSync(markdownFile, 'utf8').includes(expected));
+    assert.equal(readFileSync(caseMarker(f.dir, entry), 'utf8'), report.planSha256);
+    assert.equal(existsSync(path.join(f.dir, 'claims', report.planSha256 + '.claim')), true);
+    assert.equal((await f.dispatch(selectCase(1))).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+    assert.equal(f.state.transports, 3);
+  });
+}
 
 test('a case plan cannot switch its case, profile, host binding or target before authorization', async t => {
   const f = fixture(t, undefined, { hosted: false });

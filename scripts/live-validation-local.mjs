@@ -675,16 +675,16 @@ export async function runLocalLiveValidation({
         }
       } catch { /* retain failure in evidence */ }
     }
-    result.cleanup = { status: processClosed && listenerClosed && scratchRemoved ? 'PASS' : 'FAIL',
+    result.cleanup = { status: processClosed && listenerClosed && scratchRemoved && (!semantic || stopped) ? 'PASS' : 'FAIL',
       stopped, processClosed, listenerClosed, scratchRemoved };
-    if ((result.cleanup.status !== 'PASS' || semantic && !stopped) && result.status === 'PASS') {
+    if (result.cleanup.status !== 'PASS' && result.status === 'PASS') {
       Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED' });
     }
   }
+  if ((semantic || native && child) && signal?.aborted && result.status === 'PASS') {
+    Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CANCELLED' });
+  }
   if (native && child) {
-    if (signal?.aborted && result.status === 'PASS') {
-      Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CANCELLED' });
-    }
     if (!result.daemonEvidence && (signal?.aborted || result.code === 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED')) {
       result.nativeEvidenceStatus = 'UNAVAILABLE';
     }

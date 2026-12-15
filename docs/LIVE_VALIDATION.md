@@ -1333,6 +1333,13 @@ The aggregate receipt distinguishes committed ceilings, observed cost at
 configured rates, token reservations and missing usage. The claim files
 contain no credential or answer.
 
+If a usage write, readback or lock release fails after a case finishes,
+the controller blocks acceptance and records `accountingFailures` separately
+from the case receipt. Keep the completed usage and verdict for review.
+No accounting error authorizes a repeat. Semantic cleanup requires stop
+confirmation as well as process, listener and scratch cleanup. Cancellation
+during shutdown also blocks acceptance.
+
 Use `$PlanArgs += @('--gaming-case', 'gaming-semantic-mission')` after
 constructing the arguments below and before running the planner. Do not
 supply a host key for an individual scenario. Each remaining local case

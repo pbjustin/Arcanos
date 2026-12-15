@@ -88,6 +88,18 @@ test('even newly signed captures must show all tools, exact queries, delivery, c
   }
 });
 
+test('out-of-range citations fail even with matching delivery and report hashes and a fresh signature', () => {
+  const { check, capture, receipt, report } = fixture();
+  assert.deepEqual(check(), { check: 8, status: 'PASS' });
+  const item = capture.cases[0];
+  const sources = item.mcpSources;
+  const response = 'Synthetic cited step. [' + (sources.length + 1) + ']';
+  item.mcpResponse = item.displayedResponse = response;
+  receipt.cases[0].deliveryHash = validationHash({ response, sources });
+  capture.reportSha256 = validationHash(report);
+  denied(() => check());
+});
+
 test('signed acknowledgements cannot upgrade a failed, over-budget or incomplete run', () => {
   for (const alter of [
     (r, report) => { report.executions[0].hostKeyDigest = 'e'.repeat(64); },

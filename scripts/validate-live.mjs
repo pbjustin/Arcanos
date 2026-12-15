@@ -426,11 +426,14 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
     requireUniversal(error.code !== 'EEXIST', 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
     throw error;
   }
+  let receipt;
+  let accountingCode = 'LIVE_VALIDATION_GAMING_USAGE_WRITE_FAILED';
+  const accountingFailures = [];
   try {
     requireUniversal(ids.every(id => !existsSync(marker(id))), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
     claimPaidPlan(planSha256, directory);
     for (const id of ids) writeFileSync(marker(id), planSha256, { flag: 'wx', mode: 0o600, flush: true });
-    const receipt = await run();
+    receipt = await run();
     const claimed = LIVE_VALIDATION_SEMANTIC_CASES.filter(id => existsSync(marker(id)));
     const committed = claimed.reduce((n, id) => n + semanticGamingCaseLimits(id).maxSpendMicroUsd, 0);
     const usage = receipt.actualUsage;
@@ -443,6 +446,7 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
     if (known) writeFileSync(prefix + (gamingCase ?? 'suite') + '.usage', JSON.stringify({
       planSha256, observed: usage.observedSpendMicroUsd, reserved: usage.reservedSpendMicroUsd
     }), { flag: 'wx', mode: 0o600, flush: true });
+    accountingCode = 'LIVE_VALIDATION_GAMING_USAGE_READBACK_FAILED';
     const aggregate = { claimed, committedMicroUsd: committed,
       remainingMicroUsd: LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd - committed,
       observedMicroUsd: 0, reservedMicroUsd: 0, unknown: [] };
@@ -460,8 +464,19 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
       aggregate.observedMicroUsd += item.observed;
       aggregate.reservedMicroUsd += item.reserved;
     }
-    return { ...receipt, aggregate };
-  } finally { unlinkSync(lock); }
+    receipt = { ...receipt, aggregate };
+  } catch (error) {
+    if (!receipt) throw error;
+    accountingFailures.push(error.code === 'LIVE_VALIDATION_USAGE_LIMIT_FAILED' ? error.code : accountingCode);
+  } finally {
+    try { unlinkSync(lock); }
+    catch {
+      // A pre-dispatch failure already propagates. Never replace completed
+      // provider evidence with a lock error or remove the permanent claims.
+      if (receipt) accountingFailures.push('LIVE_VALIDATION_GAMING_LOCK_RELEASE_FAILED');
+    }
+  }
+  return accountingFailures.length ? { ...receipt, accountingFailures } : receipt;
 }
 
 function reserveReport(directory) {
@@ -498,6 +513,8 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
       return [
         `- ${job.domain} / ${job.profile} / ${job.target} **${job.status}**${job.code || job.reason ? ' (' + (job.code ?? job.reason) + ')' : ''}`,
         ...(models ? [`  - Models ${models}.`] : []),
+        ...(receipt?.accountingFailures ? ['  - Run receipt **' + receipt.status + '** (' + receipt.code
+          + '). Accounting failures ' + receipt.accountingFailures.join(', ') + '.'] : []),
         ...(job.gamingCase ? ['  - Reviewed case ' + job.gamingCase + ', ceiling ' + job.caseLimits.maxSpendMicroUsd + ' microUSD.'] : []),
         ...(receipt?.aggregate ? ['  - Aggregate committed ' + receipt.aggregate.committedMicroUsd + ' microUSD, '
           + receipt.aggregate.remainingMicroUsd + ' microUSD unclaimed. Known observed usage '
@@ -751,9 +768,11 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         } catch (error) {
           receipt = { status: 'BLOCKED', code: errorCode(error) };
         }
-        results[index] = { ...results[index], status: receipt.status, code: receipt.code, receipt };
-        if (semantic && receipt.status === 'BLOCKED') requireUniversal(false, receipt.code);
-        if (receipt.status !== 'PASS') break;
+        const outcome = semantic && receipt.accountingFailures?.length
+          ? { status: 'BLOCKED', code: receipt.accountingFailures[0] } : receipt;
+        results[index] = { ...results[index], status: outcome.status, code: outcome.code, receipt };
+        if (semantic && outcome.status === 'BLOCKED') requireUniversal(false, outcome.code);
+        if (outcome.status !== 'PASS') break;
       }
       code = 'LIVE_VALIDATION_EXECUTION_COMPLETE';
     }
