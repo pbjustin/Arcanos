@@ -4,7 +4,7 @@ import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnsw
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
-  gamingCompletionActions, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure,
+  gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -456,7 +456,22 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
   const disclaimer = rows.some(({ prose }) => /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu.test(prose));
   const topics = requirements.filter(item => item.relation === 'patch');
   const patchCovered = !topics.length || supportedPatchAnswer(rows, topics, input, knowledge, coverage, index, article, 'answer');
-  const gamePrefix = input.game && new RegExp('^in (?:the game )?' + gamingRegistryLiteralPattern(input.game) + ',\\s+', 'iu');
+  const game = input.game && gamingRegistryLiteralPattern(input.game);
+  const gamePrefix = game && new RegExp('^in (?:the game )?' + game + ',\\s+', 'iu');
+  const joiner = "[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}";
+  const subjectPattern = (item: typeof requirements[number]) => item.terms.map(gamingRegistryLiteralPattern).join(joiner);
+  // A game title between a requested subject and its predicate can be
+  // attribution. Keep actual locations, conditions and other games intact.
+  const scopes = game ? requirements.filter(item => item.relation === 'function').map(item => ({
+    item, pattern: new RegExp('^((?:the )?' + subjectPattern(item) + ') in ' + game + ' ', 'iu')
+  })) : [];
+  const functionRows = scopes.length ? rows.map(row => {
+    for (const { item, pattern } of scopes) {
+      const prose = row.prose.replace(pattern, '$1 ');
+      if (prose !== row.prose && gamingMechanicClaims(prose, item, true).length) return { ...row, prose };
+    }
+    return row;
+  }) : rows;
   return requirements.map(requirement => {
     const evidenceIds = coverage.requirementSupport.find(row => row.requirement === requirement.requirement)?.evidenceIds ?? [];
     const decision = (reason: GamingAnswerRequirementDecision['reason']) =>
@@ -469,7 +484,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
       const title = requirement.completionTitle;
       // An independently requested effect is checked against its own
       // citations below. Unrelated steps still belong to this procedure.
-      const procedure = rows.map(row => {
+      const procedure = functionRows.map(row => {
         const prose = gamePrefix ? row.prose.replace(gamePrefix, '') : row.prose;
         const separate = requirements.some(other => other.relation && other.relation !== 'patch'
           && gamingMechanicClaims(prose, other, true).length > 0);
@@ -477,15 +492,25 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
       });
       let reason: GamingAnswerRequirementDecision['reason'] = 'NO_SUPPORT';
       for (const passage of passages) {
-        const actions = passage.procedure ? [passage.procedure.command] : gamingCompletionActions(passage.text, title, passage.unitId
+        const eligible = passage.procedure ? [passage.procedure] : gamingEligibleCompletionProcedures(passage.text, title, passage.unitId
           ? passage.text : knowledge.evidence?.find(chunk => chunk.recordId === passage.recordId && chunk.sourceId === passage.sourceId)?.text);
-        if (!actions.length) continue;
+        if (!eligible.length) continue;
         if (!procedure.some(row => row.prose && row.cited.has(passage.publicUrl))) {
           if (reason === 'NO_SUPPORT') reason = 'CITATION_MISMATCH';
           continue;
         }
-        reason = gamingCompletionAnswerDecision(procedure.map(row => ({ prose: row.prose, cited: !!row.prose && row.cited.has(passage.publicUrl) })),
-          actions, title, passage.text, objectives.length > 1);
+        const steps = procedure.map(row => ({ prose: row.prose, cited: !!row.prose && row.cited.has(passage.publicUrl) }));
+        // A terminal event may span two sentences. Credit only the complete,
+        // cited ending of one unambiguous procedure. The remaining steps
+        // still have to establish the objective, action and restrictions.
+        const outcome = objectives.length === 1 && eligible.length === 1 && eligible[0].outcome;
+        if (outcome) {
+          const ending = outcome.split(/(?<=[.!?])\s+/u);
+          const tail = steps.slice(-ending.length);
+          if (steps.length > ending.length && tail.every((step, i) => step.cited
+            && step.prose.replace(/\.$/u, '') === ending[i].replace(/\.$/u, ''))) steps.length -= ending.length;
+        }
+        reason = gamingCompletionAnswerDecision(steps, eligible.map(item => item.command), title, passage.text, objectives.length > 1);
         if (reason === 'COVERED') break;
       }
       return decision(reason);
@@ -493,8 +518,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     const mechanic = requirement.relation === 'function';
     const effectKey = (claim: string) => mechanic ? claim.replace(/^act as:/u, 'serve as:') : claim;
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement, mechanic).map(effectKey) }));
-    const joiner = "[\\s'’-]+(?:(?:of|the|a)\\s+){0,2}";
-    const subject = requirement.terms.map(gamingRegistryLiteralPattern).join(joiner);
+    const subject = subjectPattern(requirement);
     // A singular reference may identify an unsupported follow-up. It never
     // establishes a positive claim or changes which records are eligible.
     const singular = new RegExp('^(?:each|every|an?|the) ' + requirement.terms.map(term =>
@@ -505,7 +529,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     const otherMechanics = mechanic ? requirements.filter(item => item !== requirement && item.relation === 'function') : [];
     let covered = false;
     let active = false;
-    for (const { prose: raw, cited } of rows) {
+    for (const { prose: raw, cited } of mechanic ? functionRows : rows) {
       const prose = /^in\s+/iu.test(raw) ? gamingAttributableClaimText(raw, input.game) || raw : raw;
       // Strip only the affirmative player frame. A denial following an
       // affirmative assertion cannot disappear as an unrecognized predicate.

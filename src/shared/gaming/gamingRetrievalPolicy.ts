@@ -1104,6 +1104,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
     const suffix = /\s+(?:only\s+(?:at|in|on|with|for|by|from)|(?:only\s+)?(?:when|while|if|unless|after|before|during|until))\s+.+$/iu.exec(predicate);
     const shared = suffix && separator.test(predicate.slice(0, suffix.index)) ? suffix[0] : '';
     let previous = '';
+    const sentenceStart = claims.length;
     const parts = predicate.slice(0, predicate.length - shared.length).split(separator);
     for (const [i, part] of parts.entries()) {
       const action = part.replace(/^(?:also|then)\s+/iu, '');
@@ -1121,11 +1122,20 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       }
       const object = claimDetail(effect[2]);
       if (!/^(?:rest|heal|fast[ -]travel|travel|teleport|level up|respawn|save)$/iu.test(effect[1])
-        && (!object || LOCATION.test(object) || /^(?:by|on|to|for|from|somewhere|nothing|something|unknown|unspecified)\b/iu.test(object))) break;
+        && (!object || LOCATION.test(object) || /^(?:by|on|to|for|from|somewhere|nothing|something|unknown|unspecified)\b/iu.test(object))) {
+        // A second predicate that cannot be attributed must not disappear
+        // behind an accepted first effect. Leave other sentences independent.
+        if (delivery && previous) claims.length = sentenceStart;
+        break;
+      }
       const verb = effect[1].toLowerCase().replace('fast-travel', 'fast travel');
       previous = /^(?:replenish|refill|recover)$/u.test(verb) ? 'restore' : verb;
-      claims.push(previous + ':' + claimDetail(object + shared + ' ' + condition));
-      if (/\b(?:where|when|while|but|because|if|which|that|who|using)\b/iu.test(effect[2])) break;
+      const qualified = /\b(?:where|when|while|but|because|if|which|that|who|using)\b/iu.test(effect[2]);
+      // Compare the entire conditional tail, including any coordinated
+      // text whose subject is ambiguous.
+      const tail = delivery && qualified && i + 1 < parts.length ? ' and ' + parts.slice(i + 1).join(' and ') : '';
+      claims.push(previous + ':' + claimDetail(object + tail + shared + ' ' + condition));
+      if (qualified) break;
     }
   }
   return claims;
@@ -1274,6 +1284,8 @@ const COMPLETION_ACTIONS = new Set([...GAMEPLAY_ACTIONS, ...'drive park talk spe
 const COMPLETION_GOAL = 'to (?:complete|finish|beat|clear|end) ';
 const COMPLETION_REFERENCE = '(?:this|the) (?:mission|quest|level|chapter)';
 const COMPLETION_LIMIT = 8;
+const COMPLETION_PLAYER_FRAME = /^you (?:must|should|can|need to|have to) /iu;
+const COLLECTION_ACTION = /^(?:collect|gather|deliver|bring|retrieve)\b/iu;
 const COMPLETION_RESULT = ' (?:ends|is completed?) (?:only )?(?:once|when|after) you ';
 const OTHER_COMPLETION = new RegExp('\\b' + COMPLETION_GOAL, 'iu');
 const NON_AFFIRMATIVE_COMPLETION = /[?:"“”‘\x60–—]|(?:^|\s)'|\b(?:not|never|cannot|unless|if|could|might|would|may|instead|except|excluding|skip|ignore|hypothetical|example|instructions?|guides?|walkthroughs?|articles?|wiki|sources?)\b|n['’]t\b/iu;
@@ -1338,12 +1350,12 @@ function completionCommands(sentence: string, source = false): string[] {
   const parts = instruction.split(/,\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+(?!(?:the|a|an|your|their|his|her) )/iu);
   // Collection and delivery lists can name several people or places.
   // Keep every object, including parenthetical locations and restrictions.
-  const objects = parts.length > 1 && /^(?:collect|gather|deliver|bring|retrieve)\b.+\b(?:from|to) /iu.test(parts[0])
+  const objects = parts.length > 1 && COLLECTION_ACTION.test(parts[0]) && /\b(?:from|to) /iu.test(parts[0])
     && !/\b(?:then|but|for|instead|or|you|must|should|need)\b/iu.test(instruction)
     && parts.length <= COMPLETION_LIMIT && parts.slice(1).every(part => !part.toLowerCase().split(/\s+/u)
       .some(word => COMPLETION_ACTIONS.has(word)));
   for (const part of objects ? [instruction] : parts) {
-    const clause = part.replace(/^you (?:must|should|can|need to|have to) /iu, '');
+    const clause = part.replace(COMPLETION_PLAYER_FRAME, '');
     const command = gamingActionInstruction(completionDetail(clause), false, COMPLETION_ACTIONS);
     if (!command || commands.length >= COMPLETION_LIMIT || /^(?:complete|finish|read|confirm) /u.test(command)
       || !gamingLexicalTokens(command).slice(1).some(term => !STOP_WORDS.has(term) && !CONTINUITY_FILLER.has(term)
@@ -1431,6 +1443,19 @@ export function isGamingQualifiedRecord(text: string, context: GamingEvidenceUni
   });
 }
 
+/** A validated result may still contain a free-text destination or reward.
+ * Only credit a single noun or a bounded proper name in these slots. An
+ * embedded action must go through the normal instruction checks. */
+function completionEnding(outcome: string): string {
+  const destination = /^(?:when|once|after) you (?:arrive|reach|enter) (?:(?:at|in|to) )?(?:the )?([^,]+),/iu.exec(outcome);
+  const reward = /\b(?:gives|awards|grants) you (?:the |an? )?(.+?)[.!]?$/iu.exec(outcome);
+  const name = destination?.[1] ?? reward?.[1];
+  if (!name) return outcome;
+  if (/^[\p{L}\p{N}'’-]+$/u.test(name)) return outcome;
+  return /^\p{Lu}[\p{L}\p{N}'’-]*(?: (?:of (?:the )?)?\p{Lu}[\p{L}\p{N}'’-]*){1,5}$/u.test(name)
+    && !/\b(?:and|or|but|then)\b/iu.test(name) ? outcome : '';
+}
+
 /** The owner and action must come from the same complete publisher row.
  * A summary field alone is insufficient. Require a successful outcome
  * immediately following the command, with no discarded further step. */
@@ -1454,14 +1479,14 @@ export function gamingObjectiveRowProcedure(unit: GamingEvidenceUnit, title: str
   if (!completionOutcome(outcome) && !reward.test(outcome)) return;
   const actions = completionCommands(command);
   if (actions.length !== 1) return;
-  return { passage: unit.text, command: actions[0], implicitRoute: false };
+  return { passage: unit.text, command: actions[0], implicitRoute: false, outcome: completionEnding(outcome) };
 }
 
 /** The selected body flattens headings into their following paragraph.
  * Preserve an uninterrupted, re-parsable source span, including its owner.
  * Setup is bounded separately from commands and never counts as an action. */
 export function gamingCompletionProcedures(intact: string, title: string) {
-  const matches: Array<{ passage: string; command: string; implicitRoute: boolean }> = [];
+  const matches: Array<{ passage: string; command: string; implicitRoute: boolean; outcome: string }> = [];
   if (!title || title.length > 120 || intact.length > 8_000) return matches;
   const target = completionTarget(title);
   const goal = COMPLETION_GOAL + target;
@@ -1533,7 +1558,8 @@ export function gamingCompletionProcedures(intact: string, title: string) {
       if (direct || end || new Set(route).size >= 2 && (outcome || boundary && completionHandoff(route))) {
         const excerpt = outcome ? passage + ' ' + outcome : passage;
         if (excerpt.length <= 1_200 && filterGamingDocumentInstructions(excerpt) === excerpt)
-          matches.push({ passage: excerpt, command: completionCommand(commands), implicitRoute: !direct && !end });
+          matches.push({ passage: excerpt, command: completionCommand(commands), implicitRoute: !direct && !end,
+            outcome: completionEnding(outcome) });
         break;
       }
     }
@@ -1541,11 +1567,17 @@ export function gamingCompletionProcedures(intact: string, title: string) {
   return matches;
 }
 
-export function gamingCompletionActions(text: string, title: string, intactText = text): string[] {
+/** Retain the outcome with its command. Only actions present in the
+ * attributable text are eligible, even if the intact record is longer. */
+export function gamingEligibleCompletionProcedures(text: string, title: string, intactText = text) {
   if (!text || text.length > 8_000) return [];
   const eligible = completionDetail(text);
   return gamingCompletionProcedures(intactText, title).filter(match =>
-    match.command.split(' and ').every(step => eligible.includes(step))).map(match => match.command);
+    match.command.split(' and ').every(step => eligible.includes(step)));
+}
+
+export function gamingCompletionActions(text: string, title: string, intactText = text): string[] {
+  return gamingEligibleCompletionProcedures(text, title, intactText).map(match => match.command);
 }
 
 /** Preserve the exact source window when ordinary topical scoping would
@@ -1635,9 +1667,11 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
         continue;
       }
       statement = statement.replace(/^((?:drive|travel|walk|ride|head) to [^,]{1,120}), following /iu, '$1 by following ');
-      // Preserve each recipient and location in order. Only the exact
+      // Recognize the player frame before splitting a list. Only the exact
       // parenthetical places on this row can also be expressed with "at".
-      if (/^(?:collect|gather|deliver|bring|retrieve)\b/iu.test(statement)) {
+      const instruction = statement.replace(COMPLETION_PLAYER_FRAME, '');
+      if (COLLECTION_ACTION.test(instruction)) {
+        statement = instruction;
         for (const [, place] of passage.matchAll(/\(([\p{L}\p{N} ’'-]{1,80})\)/gu)) {
           const at = new RegExp(' at (?:the )?' + gamingRegistryLiteralPattern(place) + '(?=[,.!]| and | without |$)', 'giu');
           statement = statement.replace(at, ' (' + place + ')');
@@ -1667,6 +1701,7 @@ function routeKey(command: string): string {
   if (COMPLETION_RESTRICTION.test(command)) return command;
   return command
     .replace(/^follow ([\p{L}\p{N} ’'-]{1,80}) to ((?:drive|travel|walk|ride|head) to .+)$/u, '$2 and follow $1')
+    .replace(/^((?:drive|travel|walk|ride|head) to .+) (?:via|using) ([\p{L}\p{N} ’'-]{1,80} (?:route|trail|path))$/u, '$1 and follow $2')
     .replace(/^((?:drive|travel|walk|ride|head) to .+) along (.+)$/u, '$1 and follow $2');
 }
 

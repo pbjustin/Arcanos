@@ -91,6 +91,28 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers('Buy a coat. ' + navigate + ' [1]', 'UNSUPPORTED_CLAIM')).toBe(false);
   });
 
+  test('a route modifier must identify the same journey and the same directions', () => {
+    const covers = selected(request('mission'), route);
+    const drive = 'Drive to the Hove Beach Safehouse';
+    expect(covers(drive + ' using the GPS route. [1]', 'COVERED')).toBe(true);
+    expect(covers(drive + ' via the GPS route. [1]', 'COVERED')).toBe(true);
+    expect(covers(drive + ' via the coastal route. [1]', 'ACTION_MISMATCH')).toBe(false);
+    expect(covers('Walk to the Hove Beach Safehouse using the GPS route. [1]')).toBe(false);
+    expect(covers('Drive to East Hook using the GPS route. [1]')).toBe(false);
+    expect(covers('For Another Fare, ' + drive + ' via the GPS route. [1]', 'OBJECTIVE_MISMATCH')).toBe(false);
+    expect(covers(drive + ' using the GPS route only at night. [1]')).toBe(false);
+  });
+
+  test('only the validated arrival and outcome may follow the matching cited route', () => {
+    const covers = selected(request('mission'), route, 'Another Fare: Follow the taxi. The mission ends.');
+    const outcome = 'When you arrive at the apartment, a new cutscene begins. When it ends, you will complete the mission.';
+    expect(covers(navigate + ' ' + outcome + ' [1]', 'COVERED')).toBe(true);
+    expect(covers(navigate + ' [1] ' + outcome + ' [2]')).toBe(false);
+    expect(covers(navigate + ' ' + outcome.replace('apartment', 'depot') + ' [1]')).toBe(false);
+    expect(covers(navigate.replace('GPS', 'coastal') + ' ' + outcome + ' [1]')).toBe(false);
+    expect(covers(outcome + ' [1]')).toBe(false);
+  });
+
   test.each([
     'Buy a coat. [2] ' + navigate + ' [1]',
     navigate + ' [1] Do not drive to the Hove Beach Safehouse in Hove Beach. [2]'
@@ -139,6 +161,39 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers(debts + '. [1] Do not kill anyone. [1]', 'COVERED')).toBe(true);
   });
 
+  test('an affirmative player frame preserves the complete list and its restriction', () => {
+    const covers = selected(request('quest'), row);
+    const collect = recipients.replace('Collect', 'collect');
+    expect(covers('You must ' + collect + ' without killing anyone. [1]', 'COVERED')).toBe(true);
+    expect(covers('To finish Taking Care of Business, you need to ' + collect + '. Do not kill anyone. [1]', 'COVERED')).toBe(true);
+    expect(covers('You must ' + collect + '. [1]', 'MISSING_RESTRICTION')).toBe(false);
+    expect(covers('You must ' + collect + '. Do not kill Keerava. [1]', 'RESTRICTION_MISMATCH')).toBe(false);
+    expect(covers('You must ' + collect.replace('Pawned Prawn', 'Bunkhouse') + ' without killing anyone. [1]', 'ACTION_MISMATCH')).toBe(false);
+    expect(covers('You must not ' + collect + ' without killing anyone. [1]')).toBe(false);
+    expect(covers('You must ' + collect + ' without killing anyone. Buy a coat. [1]')).toBe(false);
+  });
+
+  test('only the outcome in the same validated objective row can accompany a restricted action', () => {
+    const reward = 'You are now a member and Tonilia gives you the Thieves Guild Armor';
+    const rewardFields = [fields[0], { ...fields[1], value: debts + ' without killing anyone. ' + reward }];
+    const covers = selected(request('quest'), { ...row, fields: rewardFields,
+      text: rewardFields.map(field => field.label + ': ' + field.value).join('; ') });
+    const action = debts + ' without killing anyone. ';
+    expect(covers(action + reward + '. [1]', 'COVERED')).toBe(true);
+    expect(covers(action + reward.replace('Armor', 'Gold') + '. [1]')).toBe(false);
+    expect(covers(debts + '. ' + reward + '. [1]')).toBe(false);
+    expect(covers(reward + '. [1]')).toBe(false);
+  });
+
+  test('a copied reward cannot authorize an additional instruction', () => {
+    const action = debts + ' without killing anyone. ';
+    const extra = 'Tonilia gives you the armor and you can kill everyone.';
+    const extended = [fields[0], { ...fields[1], value: action + extra }];
+    const covers = selected(request('quest'), { ...row, fields: extended,
+      text: extended.map(field => field.label + ': ' + field.value).join('; ') });
+    expect(covers(action + extra + ' [1]')).toBe(false);
+  });
+
   const use = 'Sites of Grace serve as useful points for progression and orientation.';
   const mechanic = 'Use Sites of Grace to make progress ' + use;
   test.each([
@@ -180,6 +235,18 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers(claim + ' [2]', 'CITATION_MISMATCH')).toBe(false);
   });
 
+  test('distinguishes the requested game in a function statement from a claim about location', () => {
+    const covers = selected(request('mechanic'), mechanic, 'Sites of Grace let you rest.');
+    const scoped = use.replace('Grace serve', 'Grace in Elden Ring serve');
+    expect(covers(scoped + ' [1]', 'COVERED')).toBe(true);
+    expect(covers(scoped + ' [2]', 'CITATION_MISMATCH')).toBe(false);
+    expect(covers(scoped.replace('Elden Ring', 'Skyrim') + ' [1]', 'UNSUPPORTED_LOCATION')).toBe(false);
+    expect(covers(scoped.replace('serve', 'do not serve') + ' [1]')).toBe(false);
+    expect(covers(scoped + ' They are found near Northport. [1]', 'UNSUPPORTED_LOCATION')).toBe(false);
+    expect(covers(scoped + ' They grant unlimited runes. [1]', 'UNSUPPORTED_CLAIM')).toBe(false);
+    expect(covers(use + ' They are found in Elden Ring. [1]', 'UNSUPPORTED_LOCATION')).toBe(false);
+  });
+
   test('each requested function retains its own verdict and evidence even when the first claim fails', () => {
     const input = { game: 'Elden Ring', prompt: 'How do Sites of Grace and Golden Seeds work?' };
     const seeds = 'Golden Seeds increase flask charges.';
@@ -211,17 +278,33 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers('For The Cousins Bellic, travel to the watchtower in Northport and follow the lanterns. [1]')).toBe(false);
   });
 
+  test('a different game binds the trail and terminal event to its own objective', () => {
+    const input = { game: 'Tideglass', prompt: 'How do I complete the quest “Lantern Duty”?' };
+    const covers = selected(input, 'Lantern Duty: Travel to the watchtower in Northport. Follow the blue trail. The quest ends.');
+    const instruction = 'Travel to the watchtower in Northport via the blue trail. The quest ends.';
+    expect(covers(instruction + ' [1]', 'COVERED')).toBe(true);
+    expect(covers(instruction.replace('blue', 'red') + ' [1]')).toBe(false);
+    expect(covers(instruction.replace(' in Northport', '') + ' [1]')).toBe(false);
+  });
+
   test('another quest accepts a separate prohibition only for the same restricted object', () => {
     const input = { game: 'Harbor Light', prompt: 'How do I finish the quest “Safe Delivery”?' };
     const covers = selected(input, 'To finish Safe Delivery, deliver the package without breaking the seal.');
     expect(covers('Deliver the package. Don’t break the seal. [1]')).toBe(true);
     expect(covers('Deliver the package. Don’t break the lock. [1]')).toBe(false);
     expect(covers('Deliver the package. Break the seal. [1]')).toBe(false);
+    const action = 'Deliver the package without breaking the seal. ';
+    const extra = 'When you arrive at the tower and break the seal, a new cutscene begins. When it ends, you will complete the quest.';
+    const extended = selected(input, 'To finish Safe Delivery, ' + action + extra);
+    expect(extended(action + extra + ' [1]')).toBe(false);
   });
 
   test('another game keeps its own mechanic, subject and quantity', () => {
     const input = { game: 'Wild Vista', prompt: 'How do Amber Shrines work?' };
     const covers = selected(input, 'Use Amber Shrines to restore 20 health.');
+    expect(covers('Amber Shrines in Wild Vista restore 20 HP. [1]', 'COVERED')).toBe(true);
+    expect(covers('Amber Shrines in Wild Vista restore 200 HP. [1]', 'UNSUPPORTED_CLAIM')).toBe(false);
+    expect(covers('Amber Shrines in Wild Vista only restore 20 HP. [1]')).toBe(false);
     expect(covers('You can use Amber Shrines to restore 20 HP. [1]')).toBe(true);
     expect(covers('Amber Shrines can be used to restore 20 HP. [1]')).toBe(true);
     expect(covers('You can use Amber Shrines to restore 200 HP. [1]')).toBe(false);
@@ -236,6 +319,15 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     const covers = selected(input, effect);
     expect(covers(effect + ' [1]')).toBe(true);
     expect(covers(effect.replace('not ', '') + ' [1]')).toBe(false);
+  });
+
+  test.each(['Amber Shrines', 'Amber Shrines in Wild Vista'])('preserves the entire effect of %s', subject => {
+    const input = { game: 'Wild Vista', prompt: 'How do Amber Shrines work?' };
+    const covers = selected(input, 'Amber Shrines restore 20 health.');
+    expect(covers(subject + ' restore 20 health and recharge at dusk. [1]')).toBe(false);
+    const conditional = selected(input, 'Amber Shrines restore 20 health when you rest.');
+    expect(conditional(subject + ' restore 20 health when you rest and grant unlimited gold. [1]')).toBe(false);
+    expect(conditional(subject + ' restore 20 health when you rest and are found in Stone Bay. [1]')).toBe(false);
   });
 
   test('checks every effect after coordinated objects against the selected sentence', () => {
@@ -270,6 +362,8 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     const quest = 'For Safe Delivery, ' + task + ' [1]';
     expect(covers(quest + ' ' + effect + ' [2]', 'COVERED', 'COVERED')).toBe(true);
     expect(covers(effect + ' [2] ' + quest, 'COVERED', 'COVERED')).toBe(true);
+    expect(covers(quest + ' Amber Shrines in Wild Vista restore health. [2]', 'COVERED', 'COVERED')).toBe(true);
+    expect(covers(quest + ' Amber Shrines in Wild Vista restore mana. [2]', 'COVERED', 'UNSUPPORTED_CLAIM')).toBe(false);
     expect(covers(quest + ' ' + effect.replace('health', 'mana') + ' [2]')).toBe(false);
   });
 
