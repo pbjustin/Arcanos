@@ -9,7 +9,7 @@ import contract from '../packages/protocol/schemas/v1/tools/arcanos-gaming/contr
 import { canonicalLiveValidationJson, validationHash } from './live-validation-bootstrap.mjs';
 import { LIVE_VALIDATION_SEMANTIC_LIMITS as limits, LIVE_VALIDATION_SEMANTIC_PROFILE as profile } from './live-validation-budget.mjs';
 import { LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
-import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { sanitizeLiveValidationObservation } from './live-validation-controller.mjs';
 import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
@@ -20,6 +20,9 @@ import { verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
 import { gamingFailureTextFilter } from './live-validation-gaming-failure.mjs';
 
 const suite = readLiveValidationProfiles(path.resolve(import.meta.dirname, '..'), profile);
+const versionCase = 'gaming-semantic-version';
+const [versionProfile] = scopedLiveValidationSuite(suite, versionCase).profiles;
+const versionNotice = 'This fixture covers version 8.0 only. Subsequent patches have not been verified.';
 
 test('private receipts retain only allowlisted failure kinds for a failed Gaming intake', () => {
   const project = (failureKind, status = 'failed', outcome = 'unavailable') => sanitizeLiveValidationObservation({
@@ -73,10 +76,12 @@ function loopback(config, state) {
       validateInput: input => ({ ok: true, input }),
       getLastObservation: () => observation,
       async execute({ query, candidateUrls }, observer, grounding, caseId, diagnostic) {
+        const versioned = config.gamingCase === versionCase;
         const i = config.gamingCase ? suite.profiles.findIndex(entry => entry.id === config.gamingCase) : state.cases.length;
-        assert.equal(caseId, suite.profiles[i].id);
-        assert.deepEqual(query, suite.profiles[i].input.query);
-        assert.deepEqual(candidateUrls, suite.profiles[i].input.candidateUrls);
+        const selected = versioned ? versionProfile : suite.profiles[i];
+        assert.equal(caseId, selected.id);
+        assert.deepEqual(query, selected.input.query);
+        assert.deepEqual(candidateUrls, selected.input.candidateUrls);
         assert.deepEqual(currentUrls(), candidateUrls);
         state.budgets.push(provider.snapshot().limits);
         const conversation = i === 3;
@@ -92,7 +97,7 @@ function loopback(config, state) {
             body: JSON.stringify({ model, input: 'fixture', max_output_tokens: 1024 }) });
         }
         const presentation = { policyVersion: 'gaming-clear-presentation/v1', boundToFinalAnswer: true };
-        const response = 'Operator-only synthetic answer' + (count ? ' [1]' : '');
+        const response = (versioned ? versionNotice + '\n\n' : '') + 'Operator-only synthetic answer' + (count ? ' [1]' : '');
         const text = 'Private synthetic passage.';
         const sources = candidateUrls.slice(0, 1).map(url => ({ index: 1, url }));
         state.cases.push({ caseId, query, mcpResponse: response, displayedResponse: response, mcpSources: sources, displayedSources: sources });
@@ -104,17 +109,20 @@ function loopback(config, state) {
           : i === 1 ? [{ check: 4, status: 'PASS', recordId, command: 'restricted',
             replays: { control: true, original: true, omitted: false, reversed: false } }] : [];
         const privateSemantic = { ...query, version: 1, caseId, accepted: true, checks,
+          ...(versioned && { requestedVersion: query.version, effectivePatch: query.version, scopedNotice: versionNotice }),
           outcome: { status: 200, state: 'answer_ready', nextAction: 'answer', accepted: true,
             coverageSatisfied: !!count, evidenceSelected: !!count, answerCovered: !!count, clearDecision: count ? 'accept' : undefined,
             functionSupported: i === 2 },
           acquisition: candidateUrls.map((url, n) => ({ candidateId: 'id' + n, url, contentHash,
+            ...(versioned && { identity: 'verified', compatibility: 'verified', patch: query.version }),
             acquiredTextHash: validationHash(url), reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] })),
           records: sources.map(({ url }) => ({ recordId, sourceId: 'id0', contentHash, revisionId: contentHash,
             publicUrl: url, citation: 1, text, textHash: createHash('sha256').update(text).digest('hex'),
             identity: 'verified', compatibility: 'verified' })),
           answerUrls: sources.map(({ url }) => url) };
         state.mutate?.(privateSemantic, i);
-        observation = { schemaVersion: 2, contractVersion: 'gaming-hybrid-v2', outcome: 'accepted', semanticGap: 'NONE',
+        observation = { schemaVersion: 2, contractVersion: 'gaming-hybrid-v2', outcome: 'accepted', semanticGap: selected.expected.semanticGap,
+          ...(versioned && { qualification: { visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false } }),
           coverage: { satisfied: !!count, assessmentStatus: count ? 'assessed' : 'not_assessed', missingCount: 0 },
           selectedCandidateCount: count, selectedEvidenceCount: count, presentation, candidates: [],
           stages: Object.fromEntries(['generation', 'intake', 'reasoning', 'final', 'acquisition', 'selection', 'response']
@@ -387,6 +395,59 @@ test('malformed, premature or substituted failure evidence is withheld in the ru
     assert.deepEqual(row.failureCapture, { status: 'WITHHELD' });
     assert.equal(row.status, 'FAILED');
     assert.equal(existsSync(path.join(path.dirname(jsonFile), 'local-' + profile, 'private-' + row.caseId)), false);
+  }
+});
+
+const versionArgs = ['--gaming-case', versionCase];
+const versionLimits = { maxSpendMicroUsd: 600_000, maxRequests: 4, maxWorkflows: 1, durationMs: 180_000 };
+const runVersion = (f, digest) => f.run([...versionArgs, '--authorize-plan', digest,
+  '--max-spend-micro-usd', '600000', '--max-provider-requests', '4', '--local-key-stdin']);
+
+test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
+  const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
+  const { report } = await f.run([...versionArgs, '--plan-only']);
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.deepEqual(report.executions[0].caseLimits, versionLimits);
+  assert.equal(report.executions[0].profileHash, validationHash({ ...suite, profiles: [versionProfile] }));
+  assert.equal(f.state.credentials, 0);
+  await assert.rejects(() => f.authorize(report.planSha256, versionArgs), { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
+  assert.equal(f.state.credentials, 0);
+  f.state.lookup = true;
+  const result = await runVersion(f, report.planSha256);
+  const [job] = result.report.executions;
+  assert.equal(job.status, 'PASS', job.code);
+  assert.equal(job.receipt.checks[8].status, 'PASS');
+  assert.deepEqual(job.receipt.caseLimits, versionLimits);
+  assert.equal(job.receipt.aggregate.committedMicroUsd, 600_000);
+  assert.equal(f.state.budgets[0].maxRetries, 0);
+  assert.equal(f.state.transports, 4);
+  assert.deepEqual(f.state.models, models);
+  assert.equal(f.state.cases.length, 1);
+  const [{ query }] = f.state.cases;
+  assert.equal(query.question, 'Tell me more about these expert venture mode in Star Wars Zero Republic 8.0');
+  assert.equal(query.game, 'Star Wars: The Old Republic');
+  assert.equal(query.version, '8.0');
+  assert.equal(query.storagePolicy, 'transient_only');
+  assert.equal(query.semanticAssistance.topic, 'Expert Venture');
+  assert.equal(query.semanticAssistance.evidenceNeed, 'required');
+  assert.deepEqual(versionProfile.input.candidateUrls, [
+    'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/',
+    'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/'
+  ]);
+  for (const other of [selectCase(2), []]) {
+    const blocked = await f.dispatch(other);
+    assert.equal(blocked.report.executions[0].code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+    assert.equal(f.state.transports, 4);
+  }
+});
+
+test('standalone version evidence fails closed on a lost warning, wrong patch or unverified second source', async t => {
+  for (const mutate of [trace => { trace.scopedNotice = 'Missing notice for 8.0'; },
+    trace => { trace.effectivePatch = '7.0'; }, trace => { trace.acquisition[1].identity = 'unverified'; }]) {
+    const f = fixture(t, mutate, { hosted: false });
+    const { report } = await f.run([...versionArgs, '--plan-only']);
+    const result = await runVersion(f, report.planSha256);
+    assert.equal(result.report.executions[0].code, 'LIVE_VALIDATION_SEMANTIC_EVIDENCE_INVALID');
   }
 });
 

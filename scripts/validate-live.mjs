@@ -14,7 +14,7 @@ import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { isLiveValidationDaemonProfile } from './live-validation-core-policy.mjs';
 import { resolveLiveValidationDaemonDriver } from './live-validation-daemon-client.mjs';
 import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_CONVERSATIONAL_CASE,
-  semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
+  gamingClaimSlot, SELECTABLE_GAMING_CASES, VERSION_CASE, semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 import { gamingHostKeyDigest, verifyGamingDelivery } from './live-validation-gaming-delivery.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
@@ -35,6 +35,10 @@ function requireUniversal(condition, code) {
 
 const errorCode = error => SAFE_CODE.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_UNIVERSAL_BLOCKED';
 const isPositiveInteger = value => /^[1-9][0-9]*$/u.test(value ?? '') && Number.isSafeInteger(Number(value));
+
+// Existing suite plans retain their original aggregate authorization. The
+// standalone version case must only ever authorize its one non-transferable share.
+const semanticEnvelope = id => id === VERSION_CASE ? semanticGamingCaseLimits(id) : LIVE_VALIDATION_SEMANTIC_LIMITS;
 
 export function parseUniversalLiveArguments(argv) {
   const args = { domains: [], profiles: [] };
@@ -71,11 +75,11 @@ export function parseUniversalLiveArguments(argv) {
       && new Set(args[field]).size === args[field].length, 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   }
   const semantic = args.profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE);
-  if (args.gamingCase !== undefined) requireUniversal(semantic && LIVE_VALIDATION_SEMANTIC_CASES.includes(args.gamingCase)
+  if (args.gamingCase !== undefined) requireUniversal(semantic && SELECTABLE_GAMING_CASES.includes(args.gamingCase)
     && !args.gamingHostKey && !args.gamingRunReport && !args.gamingDelivery, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
   if (args.captureGamingFailures || args.confirmEncryptedCleanup) {
     requireUniversal(args.captureGamingFailures && args.confirmEncryptedCleanup && args.targetFile && args.evidenceDirectory
-      && args.gamingCase && args.gamingCase !== LIVE_VALIDATION_CONVERSATIONAL_CASE,
+      && args.gamingCase && args.gamingCase !== LIVE_VALIDATION_CONVERSATIONAL_CASE && args.gamingCase !== VERSION_CASE,
     'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
   }
   requireUniversal(!(args.gamingHostKey || args.gamingRunReport || args.gamingDelivery) || semantic,
@@ -86,8 +90,8 @@ export function parseUniversalLiveArguments(argv) {
       && !args.offlineOnly && !args.planOnly, 'LIVE_VALIDATION_GAMING_DELIVERY_INVALID');
   }
   if (semantic && args.authorization) requireUniversal(args.commitSha
-    && Number(args.maxSpendMicroUsd) === LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd
-    && Number(args.maxRequests) === LIVE_VALIDATION_SEMANTIC_LIMITS.maxRequests,
+    && Number(args.maxSpendMicroUsd) === semanticEnvelope(args.gamingCase).maxSpendMicroUsd
+    && Number(args.maxRequests) === semanticEnvelope(args.gamingCase).maxRequests,
   'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
   for (const field of ['targetFile', 'candidateDirectory', 'evidenceDirectory', 'windowsPython',
     'gamingHostKey', 'gamingRunReport', 'gamingDelivery']) {
@@ -419,7 +423,8 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
   ensureClaimDirectory(directory);
   const prefix = path.join(directory, 'gaming-' + prNumber + '-');
   const marker = id => prefix + id + '.claim';
-  const ids = gamingCase ? [gamingCase] : LIVE_VALIDATION_SEMANTIC_CASES;
+  const slot = gamingClaimSlot(gamingCase);
+  const ids = slot ? [slot] : LIVE_VALIDATION_SEMANTIC_CASES;
   const lock = prefix + 'active';
   try { writeFileSync(lock, planSha256, { flag: 'wx', mode: 0o600, flush: true }); }
   catch (error) {
@@ -443,7 +448,7 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
       && usage.reservedSpendMicroUsd <= (gamingCase ? semanticGamingCaseLimits(gamingCase) : LIVE_VALIDATION_SEMANTIC_LIMITS).maxSpendMicroUsd;
     // Diagnostics only. An interrupted dispatch consumes the entire slot
     // even if the process never got a usage readback.
-    if (known) writeFileSync(prefix + (gamingCase ?? 'suite') + '.usage', JSON.stringify({
+    if (known) writeFileSync(prefix + (slot ?? 'suite') + '.usage', JSON.stringify({
       planSha256, observed: usage.observedSpendMicroUsd, reserved: usage.reservedSpendMicroUsd
     }), { flag: 'wx', mode: 0o600, flush: true });
     accountingCode = 'LIVE_VALIDATION_GAMING_USAGE_READBACK_FAILED';
@@ -648,9 +653,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     const profileHash = validationHash(scopedLiveValidationSuite(readLiveValidationProfiles(root, job.profile), args.gamingCase));
     return { ...job, requirements: [...job.requirements, 'clean-candidate-build', 'dedicated-key-stdin'],
       ...(job.profile === LIVE_VALIDATION_SEMANTIC_PROFILE ? {
-        // Commit to local-only scope before authorization. A later observer
-        // cannot convert these seven checks into a hosted delivery receipt.
-        semanticChecks: hostKeyDigest ? SEMANTIC_CHECKS : SEMANTIC_CHECKS.slice(0, 7),
+        // A later observer cannot convert a local plan into a hosted delivery receipt.
+        ...(args.gamingCase === VERSION_CASE
+          ? { limits: semanticEnvelope(args.gamingCase), semanticChecks: ['Version applicability and visible currentness warning'] }
+          : { semanticChecks: hostKeyDigest ? SEMANTIC_CHECKS : SEMANTIC_CHECKS.slice(0, 7) }),
         ...(args.gamingCase ? { gamingCase: args.gamingCase, caseLimits: semanticGamingCaseLimits(args.gamingCase) } : {}),
         ...(args.captureGamingFailures ? { captureGamingFailures: true, confirmEncryptedCleanup: true } : {}),
         hostKeyDigest, tokenLimits: target ? semanticGamingTokenLimits(target.models, args.gamingCase) : null
@@ -659,7 +665,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       targetHash: target ? validationHash(target) : null, modelIds: target ? target.models.map(model => model.id) : [] };
   });
   const envelope = aggregateLiveLimits(planned);
-  if (semantic) requireUniversal(validationHash(envelope) === validationHash(LIVE_VALIDATION_SEMANTIC_LIMITS)
+  if (semantic) requireUniversal(validationHash(envelope) === validationHash(semanticEnvelope(args.gamingCase))
     && planned.filter(job => job.status === 'PLANNED').length === 1, 'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID');
   const planSha256 = validationHash({ prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
     controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });

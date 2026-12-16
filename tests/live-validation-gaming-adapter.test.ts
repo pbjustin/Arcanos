@@ -235,6 +235,28 @@ function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnve
 describe('private semantic v2 observation and zero-generation replays', () => {
   const profiles = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-v2-profiles.json', import.meta.url),
     'utf8')).profiles as Array<{ id: GamingSemanticCaseId; input: LiveValidationGamingInput }>;
+  it('keeps the version-scoped warning and both independently assessed sources in the Expert Venture trace', async () => {
+    const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
+    // Authored fixture for both transports, never publisher content.
+    sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
+      + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
+      + '<p>In update 8.0, Expert Venture mode requires the player to activate the silver console before entering the training room.</p>'
+      + '</article></body></html>';
+    const { adapter, observer } = harness();
+    const validated = adapter.validateInput(input);
+    if (!validated.ok) throw new Error('Invalid version fixture.');
+    const result = await adapter.execute(validated.input, observer, undefined, id);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, requestedVersion: '8.0', effectivePatch: '8.0',
+      game: 'Star Wars: The Old Republic', question: input.query.question, scopedNotice: expect.stringContaining('version 8.0') });
+    expect(result.privateSemantic?.acquisition).toHaveLength(2);
+    for (const source of result.privateSemantic!.acquisition)
+      expect(source).toMatchObject({ identity: 'verified', compatibility: 'verified', patch: '8.0' });
+    expect(result.privateAnswer?.response).toContain(result.privateSemantic!.scopedNotice);
+    expect(adapter.getLastObservation()).toMatchObject({ semanticGap: 'NONCRITICAL_GAP',
+      qualification: { visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false } });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
   // Authored test fixtures. Both URL responses are synthetic, never publisher captures.
   const route = 'In The Cousins Bellic, get into the car. Follow the yellow route to the apartment. '
     + 'Park in the destination marker. A cutscene starts inside the apartment.';

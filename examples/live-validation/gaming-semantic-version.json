@@ -1,0 +1,37 @@
+{
+  "id": "gaming-semantic-version",
+  "scenarioId": "swtor-8-0-expert-venture",
+  "caseId": "useful_grounded_guide",
+  "moduleId": "gaming",
+  "input": {
+    "query": {
+      "contractVersion": "gaming-hybrid-v2",
+      "game": "Star Wars: The Old Republic",
+      "version": "8.0",
+      "mode": "guide",
+      "question": "Tell me more about these expert venture mode in Star Wars Zero Republic 8.0",
+      "idempotencyKey": "live-validation-semantic-version",
+      "storagePolicy": "transient_only",
+      "semanticAssistance": {
+        "version": "gaming-semantic-v2",
+        "interpretation": "Explain Expert Venture mode in update 8.0.",
+        "topic": "Expert Venture",
+        "evidenceNeed": "required"
+      }
+    },
+    "candidateUrls": [
+      "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/",
+      "https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/"
+    ]
+  },
+  "expected": {
+    "outcome": "accepted",
+    "semanticGap": "NONCRITICAL_GAP",
+    "qualifiedUnknownPatch": true,
+    "requiredModelStages": [
+      "intake",
+      "reasoning",
+      "final"
+    ]
+  }
+}

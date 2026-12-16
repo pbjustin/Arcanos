@@ -1303,7 +1303,8 @@ under this plan. The controller cannot cap separately initiated services.
 
 Use `--gaming-case` with one reviewed ID from the table below to run just
 that scenario. Omit it to select the full suite. The target file and
-authorization use the original aggregate ceiling. Planning, rehearsal,
+authorization use the original aggregate ceiling for the four cases below.
+Planning, rehearsal,
 and execution must use the same case. The controller and runtime each
 verify the complete corpus before hashing the selected entry. The local
 runtime admits just that entry and its reviewed URLs.
@@ -1314,6 +1315,25 @@ runtime admits just that entry and its reviewed URLs.
 | `gaming-semantic-quest` | 4–5 | USD 0.60 | 4 | 180 |
 | `gaming-semantic-mechanic` | 6 | USD 0.60 | 4 | 180 |
 | `gaming-guide-conversational` | 7 | USD 0.20 | 2 | 60 |
+
+#### Standalone version check
+
+Select `--gaming-case gaming-semantic-version` for the
+[Expert Venture check](../examples/live-validation/gaming-semantic-version.json).
+Check 9 preserves the original transcription alongside the normalized game,
+version 8.0 and semantic topic. Only the two listed official pages may be
+acquired. Both must independently verify identity and version. Selected
+evidence must support the cited answer, with the backend's version notice
+visible and live currentness unverified. The profile is transient and local.
+
+This case and `gaming-semantic-mechanic` share one exclusive claim.
+Running either prevents the other and the full suite on that PR. The default
+four turns are unchanged. Keep the same protected suite target. For this case
+only, planning and authorization use the narrower ceiling of **USD 0.60**,
+one workflow, 180 seconds and four requests (at most one free metadata
+lookup and three generation stages, zero retries). Use
+`--max-spend-micro-usd 600000 --max-provider-requests 4` for an approved
+execution. The larger suite authorization is rejected.
 
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
@@ -1363,6 +1383,10 @@ $PlanArgs = @('--pr', '1627', '--commit-sha', $Head, '--target', 'local',
 npm.cmd run validate:live -- @PlanArgs --plan-only
 ```
 
+For PR #1628, set the PR number to `1628` and include
+`--gaming-case gaming-semantic-version` in `$PlanArgs` from the first plan
+through rehearsal and any separately authorized execution.
+
 For a bound rehearsal prepare a protected copy of the [target template](../infra/live-validation/target.example.json)
 outside both checkouts. Add `"profile": "gaming-semantic-v2"`, set the four
 limits to the exact values above (`durationMs` is 600000), use the dedicated
@@ -1391,7 +1415,8 @@ the artifact, selected scope, optional observer public key, model prices,
 limits, cases and order.
 Only after separate approval of that exact digest, use the existing one-shot
 stdin launcher with the same bound arguments, `--authorize-plan` and the
-approved digest, `--max-spend-micro-usd 2000000 --max-provider-requests 14`
+approved digest, the limits for the selected plan (the original suite uses
+`--max-spend-micro-usd 2000000 --max-provider-requests 14`)
 and `--local-key-stdin`. Supply the dedicated key only through protected stdin.
 Never put it on a command line or in a receipt. Keep the permanent claim.
 

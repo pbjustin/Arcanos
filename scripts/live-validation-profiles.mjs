@@ -1,7 +1,7 @@
 /** Checked-in profile files shared by the controller and isolated runtime. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
+import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_SEMANTIC_PROFILE, VERSION_CASE } from './live-validation-budget.mjs';
 import { LIVE_PREVIEW_PRESENTATION_PROFILE } from './live-pr-preview-verifier.mjs';
 import { LiveValidationBootstrapError, requireValidation, validationHash } from './live-validation-bootstrap.mjs';
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE,
@@ -67,6 +67,13 @@ export function isSemanticLiveValidationSuite(suite) {
 export function scopedLiveValidationSuite(suite, gamingCase) {
   if (gamingCase === undefined) return suite;
   requireValidation(isSemanticLiveValidationSuite(suite), 'LIVE_VALIDATION_PROFILE_INVALID');
+  if (gamingCase === VERSION_CASE) {
+    // Opt-in only. Keep the default suite and existing hosted receipts unchanged.
+    const entry = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
+    requireValidation(validationHash(entry) === 'c14aed10ec3dd8a25998ccb72ab51d3a485135dcd9d7a851c93f9f58eff754d7', // gitleaks:allow -- public profile digest
+      'LIVE_VALIDATION_PROFILE_INVALID');
+    return { ...suite, profiles: [entry] };
+  }
   const profiles = suite.profiles.filter(entry => entry.id === gamingCase);
   requireValidation(profiles.length === 1, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
   return { ...suite, profiles };

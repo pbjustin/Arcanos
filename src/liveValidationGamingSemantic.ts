@@ -12,7 +12,7 @@ import { buildGamingRequestRequirements, gamingCompletionActions, gamingMechanic
   gamingCompletionProcedures } from './shared/gaming/gamingRetrievalPolicy.js';
 
 export type GamingSemanticCaseId = 'gaming-semantic-mission' | 'gaming-semantic-quest' | 'gaming-semantic-mechanic'
-  | 'gaming-guide-conversational';
+  | 'gaming-guide-conversational' | 'gaming-semantic-version';
 type Acquisition = Awaited<ReturnType<typeof evaluateGamingHybridCandidates>>;
 type ReplayCheck = {
   check: 2 | 3 | 4;
@@ -162,12 +162,16 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
   let acquired: Acquisition | undefined;
   let selection: ReturnType<typeof selectionProof> | undefined;
   let promptPreserved = false;
+  let requestedVersion: string | undefined;
+  let scopedNotice: string | undefined;
   const conversation = caseId === 'gaming-guide-conversational';
   return {
     acquire(evaluation: Acquisition) { acquired = evaluation; },
     assessCheckpoint(text: string) { return selection?.assess(text); },
     select(params: GamingPipelineInput, prepared?: GamingPreparedEvidence) {
       promptPreserved = params.prompt === query.question && params.game === query.game;
+      requestedVersion = params.requestedVersion;
+      scopedNotice = prepared?.scopedNotice;
       if (prepared) selection = selectionProof(params, prepared, acquired);
     },
     finish(final: GamingHybridResult | undefined, approved: boolean, clear?: GamingClearAssessment) {
@@ -179,7 +183,8 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
         const source = acquired?.accepted.find(item => item.candidateId === candidateId);
         return { submittedIndex, candidateId, url, decision, reasonCodes, contentHash,
           ...(source && { acquiredTextHash: digest(source.document.text), identity: source.sourceAssessment.gates.identity,
-            compatibility: source.sourceAssessment.gates.compatibility, edition: source.freshness.edition }) };
+            compatibility: source.sourceAssessment.gates.compatibility, edition: source.freshness.edition,
+            patch: source.freshness.patch }) };
       }) ?? [];
       const answerCovered = Boolean(response && selection?.coverage.coverageSatisfied && selection.covers(response));
       const checks = selection?.checks(caseId, response ?? '') ?? [];
@@ -197,6 +202,7 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
               && record.identity === 'verified' && record.compatibility === 'verified'
               && answerUrls[record.citation - 1] === record.publicUrl));
       return { version: 1 as const, caseId, contractVersion: query.contractVersion, storagePolicy: query.storagePolicy, game: query.game,
+        ...(caseId === 'gaming-semantic-version' && { requestedVersion, effectivePatch: body?.effectivePatch, scopedNotice }),
         question: query.question, semanticAssistance: query.contractVersion === 'gaming-hybrid-v2' ? query.semanticAssistance : undefined,
         spoilerTolerance: query.spoilerTolerance, progressPoint: query.progressPoint,
         outcome: { status: final?.status, state: body?.state, nextAction: body?.nextAction, reason: body?.reason,

@@ -12,6 +12,11 @@ export const LIVE_VALIDATION_SEMANTIC_PROFILE = 'gaming-semantic-v2';
 export const LIVE_VALIDATION_SEMANTIC_CASES = Object.freeze([
   'gaming-semantic-mission', 'gaming-semantic-quest', 'gaming-semantic-mechanic', LIVE_VALIDATION_CONVERSATIONAL_CASE
 ]);
+// A standalone version check uses the existing mechanic allocation. It never
+// extends the default corpus, stage count or per-PR spending authority.
+export const VERSION_CASE = 'gaming-semantic-version';
+export const SELECTABLE_GAMING_CASES = Object.freeze([...LIVE_VALIDATION_SEMANTIC_CASES, VERSION_CASE]);
+export const gamingClaimSlot = id => id === VERSION_CASE ? 'gaming-semantic-mechanic' : id;
 export const LIVE_VALIDATION_SEMANTIC_LIMITS = Object.freeze({
   ...LIVE_VALIDATION_BUDGET_CAPS, maxRequests: 14, maxWorkflows: LIVE_VALIDATION_SEMANTIC_CASES.length
 });
@@ -47,7 +52,7 @@ function semanticStageModels(models) {
 /** Disjoint, non-transferable shares of the reviewed suite. One share per
  * generation slot, with a separate free metadata lookup per workflow. */
 export function semanticGamingCaseLimits(id) {
-  requireBudget(LIVE_VALIDATION_SEMANTIC_CASES.includes(id), 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  requireBudget(SELECTABLE_GAMING_CASES.includes(id), 'LIVE_VALIDATION_GAMING_CASE_INVALID');
   const { generation, metadata } = semanticBounds(id);
   const total = LIVE_VALIDATION_SEMANTIC_CASES.reduce((n, key) => n + semanticBounds(key).generation, 0);
   const share = amount => Math.floor(amount * generation / total);

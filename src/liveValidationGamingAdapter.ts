@@ -111,7 +111,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       if (semanticCaseId !== undefined && (assistance?.version !== 'gaming-semantic-v2'
         || input.query.storagePolicy !== 'transient_only' || input.query.mode !== 'guide' || input.clarificationReplies?.length
         || (conversational ? semanticCaseId !== 'gaming-guide-conversational' || !input.query.progressPoint || input.query.spoilerTolerance !== 'none'
-          : !['gaming-semantic-mission', 'gaming-semantic-quest', 'gaming-semantic-mechanic'].includes(semanticCaseId)
+          : !['gaming-semantic-mission', 'gaming-semantic-quest', 'gaming-semantic-mechanic', 'gaming-semantic-version'].includes(semanticCaseId)
             || assistance.evidenceNeed !== 'required' || !input.candidateUrls.length))) return { accepted: false };
       if (conversational) {
         if (assistance?.version !== (semanticCaseId ? 'gaming-semantic-v2' : 'gaming-semantic-v1') || assistance.evidenceNeed || assistance.requiredSourceUrl
