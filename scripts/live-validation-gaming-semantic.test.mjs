@@ -44,7 +44,7 @@ test('private receipts retain only allowlisted failure kinds for a failed Gaming
   assert.equal(project('invalid_card', 'passed').intake.failureKind, undefined);
   assert.equal(project('invalid_card', 'timed_out').intake.failureKind, undefined);
   assert.equal(project('invalid_card', 'failed', 'accepted').intake.failureKind, undefined);
-  for (const kind of ['honesty_filtered', 'trinity_fallback', 'unusable_response', 'citation_rejected', 'integrity_rejected']) {
+  for (const kind of ['honesty_filtered', 'trinity_fallback', 'unusable_response', 'no_gameplay', 'citation_rejected', 'integrity_rejected']) {
     assert.deepEqual(project(kind).generation, { status: 'failed', elapsedMs: 1, failureKind: kind });
     assert.equal(project(kind).final.failureKind, undefined);
     assert.equal(project(kind, 'passed').generation.failureKind, undefined);

@@ -1425,6 +1425,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       || typeof trinityResult.result !== "string"
       || !hasVisibleContent(trinityResult.result)
     ) {
+      observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed', generationFailure: 'no_gameplay' });
       throw Object.assign(new Error("Gaming provider returned an empty response."), {
         code: "GAMING_PROVIDER_EMPTY_RESPONSE"
       });
@@ -1442,6 +1443,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       || isPureGamingProviderRefusal(substantiveCandidate)
       || !hasVisibleContent(substantiveCandidate)
     ) {
+      // A citation after the removed sentence can survive as a separate segment.
+      // It supplies no gameplay, regardless of why the sentence was absent.
+      observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed',
+        generationFailure: hasVisibleContent(substantiveCandidate) ? 'unusable_response' : 'no_gameplay' });
       throw Object.assign(new Error("Gaming provider returned a refusal instead of gameplay guidance."), {
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });

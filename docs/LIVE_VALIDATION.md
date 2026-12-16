@@ -1557,7 +1557,8 @@ without it cannot distinguish the rejection reasons from token counts alone.
 The three model stages can complete before Gaming rejects delivery. For
 unavailable v2 answers, `stages.generation.failureKind` can distinguish
 `honesty_filtered` (no substantive gameplay survived), `trinity_fallback`,
-`unusable_response`, `citation_rejected` and `integrity_rejected`. The
+`unusable_response`, `no_gameplay` (empty or only citations or qualifications),
+`citation_rejected` and `integrity_rejected`. The
 adapter and controller allow only these categories on failed generation.
 This diagnostic retains no rejected text and cannot authorize a retry.
 An older `GENERATION_UNAVAILABLE` receipt alone does not establish which

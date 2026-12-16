@@ -1139,9 +1139,10 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   it.each([
     ['honesty_filtered', true, GAMING_FILTERED_ANSWER_REASON],
     ['trinity_fallback', true, 'PRIVATE_PROVIDER_DETAIL'],
+    ['no_gameplay', false, 'PRIVATE_PROVIDER_DETAIL'],
     ['citation_rejected', false, 'PRIVATE_PROVIDER_DETAIL']
   ] as const)('distinguishes %s without retaining rejected prose', async (kind, fallbackFlag, reason) => {
-    mockTrinity.mockResolvedValueOnce({ result: groundedAnswer + ' [99]', fallbackFlag, dryRun: false,
+    mockTrinity.mockResolvedValueOnce({ result: kind === 'no_gameplay' ? '[1]' : groundedAnswer + ' [99]', fallbackFlag, dryRun: false,
       fallbackSummary: { fallbackReasons: [reason] }, gamingPresentationPolicy: LIVE_PREVIEW_PRESENTATION_POLICY,
       meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } });
     const run = harness();

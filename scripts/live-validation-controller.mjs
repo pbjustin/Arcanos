@@ -671,7 +671,7 @@ export async function resolveLiveValidationSelection(github, selection, { signal
 const GAMING_INTAKE_FAILURES = new Set(['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal',
   'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'unknown']);
 const GAMING_GENERATION_FAILURES = new Set(['honesty_filtered', 'trinity_fallback', 'unusable_response',
-  'citation_rejected', 'integrity_rejected']);
+  'no_gameplay', 'citation_rejected', 'integrity_rejected']);
 
 export function sanitizeLiveValidationObservation(value) {
   const presented = value?.schemaVersion === 2;

@@ -11,7 +11,7 @@ export const GAMING_INTAKE_FAILURES = Object.freeze(['invalid_card', 'empty', 'i
   'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'timeout', 'unknown'] as const);
 export type GamingIntakeFailure = typeof GAMING_INTAKE_FAILURES[number];
 export const GAMING_GENERATION_FAILURES = Object.freeze(['honesty_filtered', 'trinity_fallback', 'unusable_response',
-  'citation_rejected', 'integrity_rejected'] as const);
+  'no_gameplay', 'citation_rejected', 'integrity_rejected'] as const);
 export type GamingGenerationFailure = typeof GAMING_GENERATION_FAILURES[number];
 
 /** Server-owned events contain timing and failure metadata, never model content. */
