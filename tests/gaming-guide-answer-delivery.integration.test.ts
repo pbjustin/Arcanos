@@ -444,18 +444,23 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
 describe('documented version through both Trinity reviews', () => {
   const { query, candidateUrls } = JSON.parse(readFileSync(
     new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8')).input;
-  // Authored publisher and SDK fixtures. The rejected live answer was not retained.
+  // Authored publisher and SDK fixtures, including a reconstruction of the
+  // adjacent lists. Never persist the private validation artifact here.
   const fact = 'Expert Venture has eight stages and awards a reward for each completed stage.';
-  async function explain(finalAnswer: string) {
+  const categories = 'Its primary categories are Exploration, Heroic Missions and High Value Targets.';
+  const adjacent = '<h2>Classic Venture</h2><p>Classic Venture has five stages. Its categories are Story, Exploration, Combat and General.</p>'
+    + '<h2>Expert Venture</h2><p>' + fact + ' Its primary categories are Exploration, Heroic Missions and High Value Targets.</p>';
+  async function explain(finalAnswer: string, supplied = false) {
     scenario = {
       id: 'version', game: query.game, question: query.question, finalAnswer,
       pages: candidateUrls.map((url: string) => ({ url, includeTitleHeading: false, title: 'Game Update 8.0 | ' + query.game,
         body: '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
-          + '<p>In update 8.0, ' + fact + ' Players complete objectives to progress through each stage.</p>' })),
+          + (supplied ? adjacent : '<p>In update 8.0, ' + fact + ' Players complete objectives to progress through each stage.</p>') })),
       claims: [{ url: candidateUrls[0], draft: fact, answerProbe: /eight stages/u, support: [/eight stages/u] }]
     };
     const run = harness(false);
-    const initial = await run.query(query);
+    const initial = await run.query(supplied ? { ...query, semanticAssistance: { ...query.semanticAssistance,
+      requiredSourceUrl: candidateUrls[0] } } : query);
     expect(initial.result.nextAction).toBe('search');
     const submitted = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion: query.contractVersion,
       workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'version-gameplay-submit',
@@ -466,6 +471,25 @@ describe('documented version through both Trinity reviews', () => {
     expect(submitted.result).toMatchObject({ effectivePatch: '8.0', freshnessStatus: 'unverified', evidenceSelected: true });
     return submitted.result;
   }
+
+  it.each([categories, 'Its primary categories are Exploration, Combat and General.'])(
+    'checks the categories against the requested section of the required guide: %s', async statement => {
+      const result = await explain(fact + ' [1] ' + statement + ' [1]', true);
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+      expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
+      expect(result.answer?.response).toContain(fact + ' [1]');
+      expect(result.answer?.response?.includes(categories)).toBe(statement === categories);
+      expect(result.answer?.response).not.toMatch(/Combat|General/u);
+      expect(result.answer?.sources[0].url).toBe(candidateUrls[0]);
+      expect(finalEvidence.some(record => record.text.includes('High Value Targets'))).toBe(true);
+      expect(finalEvidence.some(record => /Classic Venture|Combat and General/u.test(record.text))).toBe(false);
+    });
+
+  it('withholds an inseparable mixture despite the correct supplied citation', async () => {
+    const result = await explain('Expert Venture has eight stages with Exploration, Combat and General [1].', true);
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+  });
 
   it.each(['version 8.0', 'Game Update 8.0', 'update 8.0', '**Update 8.0**', 'patch 8.0', 'patch ８.０'])('preserves a cited %s release noun', async release => {
     const answer = 'In ' + release + ', ' + fact + ' [1]';

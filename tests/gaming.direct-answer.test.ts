@@ -45,12 +45,12 @@ jest.unstable_mockModule('@shared/gaming/gamingClearEvidence.js', () => ({
 }));
 
 /** Provider-only regressions must first have real selected evidence from the controlled repository. */
-function useControlledStoredGuideEvidence(): void {
+function useControlledStoredGuideEvidence(snippet = 'Synthetic guide: turn the canal valve to open the door. The temple boss lowers its guard after striking.'): void {
   mockBuildStoredGamingKnowledgeContext.mockResolvedValue({
     context: 'Synthetic guide evidence.', sourceKnown: true,
     sources: [{ url: 'https://example.com/controlled-guide', sourceId: 'controlled-source',
       sourceType: 'supplied', fetchedAt: '2026-09-01T00:00:00Z',
-      snippet: 'Synthetic guide: turn the canal valve to open the door. The temple boss lowers its guard after striking.' }]
+      snippet }]
   });
 }
 
@@ -289,17 +289,18 @@ describe('gaming guide output hardening', () => {
     { fallbackFlag: true },
     { dryRun: true }
   ])('does not promote or cache incomplete and fallback provider results: %j', async (metadata) => {
-    useControlledStoredGuideEvidence();
+    const fact = 'The canal valve opens the door.';
+    useControlledStoredGuideEvidence(fact);
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'PRIVATE PARTIAL ANSWER', ...metadata });
     const input = { game: 'Fixture Quest', prompt: 'Explain the canal valve.', guideUrls: [], auditEnabled: false };
     const first = await runGuidePipeline(input);
     expect(first.data.fallbackReason).toBeDefined();
     expect(first.data.grounding?.groundedInSuppliedEvidence).toBe(false);
     expect(first.data.response).not.toContain('PRIVATE PARTIAL ANSWER');
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'Turn the valve.' });
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: fact + ' [1]' });
     const second = await runGuidePipeline(input);
     expect(second.data.fallbackReason).toBeUndefined();
-    expect(second.data.response).toBe('Turn the valve.');
+    expect(second.data.response).toBe(fact + ' [1]');
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(2);
   });
 

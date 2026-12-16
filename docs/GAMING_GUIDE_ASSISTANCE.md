@@ -192,6 +192,24 @@ Live semantic accuracy requires separate validation.
 
 ### Checking prose answers
 
+For a named guide overview, the backend derives the subject from the original
+question. Frontend terms can rank eligible passages. They cannot establish
+who owns a list, quantity or requirement. Selection starts at the acquired
+subject, discards orphaned list entries before it and keeps dependent entries
+and qualifications together. This applies to required guides and full spoiler
+mode too. An explicit joint statement can support both subjects.
+
+CLEAR credits only records supporting that subject and any recognized
+requested detail. For an overview, a complete passage with labeled entries
+takes precedence over a cheaper passing mention. At delivery, the backend
+checks claims against those records at the cited source. It checks list
+labels separately from their descriptions and keeps counts with their units.
+An unsupported sentence can be omitted when the remainder independently
+answers the question with its citations. Otherwise delivery stops. The same
+check applies to private acceptance replay. Backend qualifications remain
+mandatory. The bounded English checks can withhold unfamiliar phrasing or
+an incomplete list and do not establish general semantic entailment.
+
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition
 or unrelated objective is insufficient. Restrictions on earlier steps
@@ -636,7 +654,7 @@ The procedure is documented only; this coding PR does not deploy or execute it.
 
 ## Retrieval, spoilers, and attribution
 
-`gaming-player-retrieval/v1` separates exact question terms from supporting
+`gaming-player-retrieval/v2` separates exact question terms from supporting
 area/checkpoint/objective/class/constraint terms. Specific item/boss terms stay
 the relevance anchor; for an ambiguous question such as "What next?", player
 context supplies that anchor. Common progress phrases such as "just arrived"

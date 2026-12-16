@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, gamingRequirementPassages,
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, gamingRequirementPassages, gamingAnswerQualifications,
   type GamingAnswerRequirementDecision } from './services/gamingAnswerIntegrity.js';
 import { MidLayerTranslator } from './services/midLayerTranslator.js';
 import type { evaluateGamingHybridCandidates } from './services/gamingHybridCandidates.js';
@@ -78,8 +78,11 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
   // Replay against the identical bounded records, request, applicability and
   // coverage. Never regenerate, acquire another page or amend a live verdict.
   const gameplay = (answer: string) => prepared.gamingGameplaySelection?.coverageText(answer) ?? answer;
+  const qualifications = gamingAnswerQualifications(params, knowledge,
+    prepared.advisoryFreshnessAllowed ? prepared.qualification : undefined, prepared.scopedNotice);
+  const assess = (text: string) => assessGamingAnswerCoverage(gameplay(text), params, knowledge, coverage, undefined, undefined, qualifications);
   const covers = (answer: string) => !checkGamingAnswerIntegrity({ answer, prompt: params.prompt, knowledge,
-    advisory: prepared.advisoryFreshnessAllowed === true }) && gamingAnswerCoversRequest(gameplay(answer), params, knowledge, coverage);
+    advisory: prepared.advisoryFreshnessAllowed === true }) && assess(answer).every(row => row.accepted);
   function checks(caseId: GamingSemanticCaseId, answer: string): ReplayCheck[] {
     const mission = caseId === 'gaming-semantic-mission';
     const quest = caseId === 'gaming-semantic-quest';
@@ -120,7 +123,6 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
       replays: { original, control, ...negatives } });
     return results;
   }
-  const assess = (text: string) => assessGamingAnswerCoverage(gameplay(text), params, knowledge, coverage);
   return { records, functionSupported, coverage, covers, checks, assess };
 }
 

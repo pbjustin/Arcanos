@@ -563,16 +563,21 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   }
   const chosen: GamingStoredEvidenceCandidate[] = [];
   const sourceNumbers = new Map<string, number>();
-  let winner: { candidates: GamingStoredEvidenceCandidate[]; cost: number; fit: number; ids: string } | undefined;
+  let winner: { candidates: GamingStoredEvidenceCandidate[]; cost: number; fit: number; ids: string; details: number } | undefined;
   // Compare only independently complete, formatted covers. Keep the minimum
   // cost and record count first. Advisory fit precedes the stable ID tie-break.
   const consider = (selection: GamingStoredEvidenceCandidate[], cost: number) => {
     const ids = selection.map(identity).sort(compareIds).join('\u0001');
     const fit = input.semanticTerms?.length
       ? gamingTermCoverage(selection.map(item => item.evidence.text).join(' '), input.semanticTerms) : 0;
-    if (!winner || cost < winner.cost || cost === winner.cost && (selection.length < winner.candidates.length
-      || selection.length === winner.candidates.length && (fit > winner.fit || fit === winner.fit && compareIds(ids, winner.ids) < 0)))
-      winner = { candidates: [...selection], cost, fit, ids };
+    // A short mention must not displace the owner's enumerated details.
+    // Compare complete single passages before applying the normal cost bound.
+    const details = requirements[0]?.relation === 'subject' && selection.length === 1
+      ? selection[0].evidence.text.match(/(?:^|[.!?:]\s+)(?:[\p{L}\p{N}'’-]+\s+){1,6}[-–—]\s+/gu)?.length ?? 0 : 0;
+    if (!winner || details > winner.details || details === winner.details
+      && (cost < winner.cost || cost === winner.cost && (selection.length < winner.candidates.length
+        || selection.length === winner.candidates.length && (fit > winner.fit || fit === winner.fit && compareIds(ids, winner.ids) < 0))))
+      winner = { candidates: [...selection], cost, fit, ids, details };
   };
   const intact = (selection: readonly GamingStoredEvidenceCandidate[]) => {
     const formatted = formatStoredGamingEvidence(selection, input, limits);

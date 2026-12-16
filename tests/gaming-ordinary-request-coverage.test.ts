@@ -1,7 +1,7 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
-import { checkGamingAnswerIntegrity, gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
-import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
+import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 
 const game = 'Elden Ring';
@@ -16,6 +16,124 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
     publicUrl: sources[index].url, text, lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt }
   })) };
 }
+
+describe('subject ownership in a single verified guide', () => {
+  const input = { game: 'Star Wars: The Old Republic', mode: 'guide' as const, requestedVersion: '8.0',
+    prompt: 'Tell me more about these expert venture mode in Star Wars Zero Republic 8.0' };
+  // Reconstruct the observed boundary with authored prose. No private trace text.
+  const tail = 'Exploration - Visit landmarks. Combat - Defeat opponents. General - Learn skills. ';
+  const owner = '(Expert Venture progress window) Players progress through Expert Venture across 8 stages and earn rewards. ';
+  const list = 'There are 3 primary categories: Exploration - Discover locations. Heroic Missions - Finish missions. '
+    + 'High Value Targets - Find rare opponents. Note that categories change in later stages.';
+  const bad = 'Expert Venture has eight stages. Its primary categories are Exploration, Combat and General [1].';
+  const good = 'Expert Venture has eight stages [1]. Its primary categories are Exploration, Heroic Missions and High Value Targets [1].';
+
+  it('rejects the observed attribution even with a valid citation and a matching version', () => {
+    const data = knowledge([tail + owner + list.split(' Heroic')[0]], input.game);
+    data.sources[0].verifiedPatchVersion = '8.0';
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(checkGamingAnswerIntegrity({ answer: bad, knowledge: data, prompt: input.prompt, advisory: false })).toBeUndefined();
+    expect(assessGamingAnswerCoverage(bad, input, data, coverage)).toContainEqual(expect.objectContaining({ accepted: false }));
+    expect(gamingAnswerCoversRequest(good, input, data, coverage)).toBe(false);
+  });
+
+  it('starts at the actual owner and keeps each list item and its qualification together', () => {
+    const scoped = scopeGamingEvidenceParagraphs(tail + owner + list, { ...input, spoilerMode: 'full' });
+    expect(scoped.replace(/\s+/gu, ' ')).toBe(owner + list);
+    const data = knowledge([scoped], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(gamingAnswerCoversRequest(good, input, data, coverage)).toBe(true);
+    for (const wrong of [bad, good.replace('eight', 'five'), good.replace('Heroic Missions', '"Combat"'),
+      'Expert Venture has 3 stages [1].', 'Expert Venture has eight stages and requires a silver pass [1].'])
+      expect(gamingAnswerCoversRequest(wrong, input, data, coverage)).toBe(false);
+  });
+
+  it('chooses the owner and complete list over a cheaper mention in the same required guide', () => {
+    const records = [
+      'In update 8.0, Classic Venture mode has five stages and requires a red seal.',
+      'Expert Venture has a vendor selling optional supplies.',
+      tail.repeat(4) + owner + list
+    ].map((text, i) => ({ recordId: 'record-' + i, recordType: 'guide' as const, title: null,
+      searchText: text, normalized: { text }, sourceId: 's', publicUrl: 'https://guides.example.org/guide',
+      sourceType: 'supplied', revisionId: 'revision', fetchedAt: new Date(0), publishedAt: null, provenance: {}, relevance: 1 }));
+    const select = (pool: typeof records) => selectStoredGamingEvidence(pool, { ...input,
+      requireRequestCoverage: true, requiredSourceIds: ['s'], semanticTerms: ['classic', 'venture'] },
+    { chunkChars: 900, maxChunks: 6, maxSources: 3, maxContextChars: 5000, structuredEvidenceChars: 8000 },
+    undefined, assessGamingRequestCoverage);
+    expect(select(records.slice(0, 1))).toEqual([]);
+    expect(select(records).map(item => item.evidence.text)).toEqual([owner + list]);
+  });
+
+  it('cannot pool a sibling, a topic label or a shared URL to license an unrelated claim', () => {
+    const other = 'In update 8.0, Classic Venture mode has 5 stages. Its categories are Story, Exploration, Combat and General.';
+    for (const text of [other, 'Expert Venture\n\n' + other, 'Expert Venture is not covered. ' + other]) {
+      expect(assessGamingRequestCoverage(input, knowledge([text], input.game)).coverageSatisfied).toBe(false);
+    }
+    const data = knowledge([other, owner + list], input.game);
+    data.evidence![0].publicUrl = data.sources[0].url = data.sources[1].url;
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.requirementSupport[0].evidenceIds).toEqual(['record-1']);
+    expect(gamingAnswerCoversRequest(bad, input, data, coverage)).toBe(false);
+    expect(gamingAnswerCoversRequest(good, input, data, coverage)).toBe(true);
+  });
+
+  it.each(['What are the primary categories of Expert Venture?', 'What are Expert Venture’s categories?',
+    'What are the Expert Venture categories?'])('requires the requested list for %s', prompt => {
+    const request = { ...input, prompt };
+    const data = knowledge([owner + list], input.game);
+    expect(assessGamingRequestCoverage(request, knowledge([owner], input.game)).coverageSatisfied).toBe(false);
+    expect(retainGamingSubjectClaims(good, request, data, [])).toBe(good);
+    expect(retainGamingSubjectClaims(bad, request, data, [])).toBeUndefined();
+  });
+
+  it('does not credit labels found only in descriptions or infer a complete list from an excerpt', () => {
+    const request = { ...input, prompt: 'Explain expert venture.' };
+    const data = knowledge([owner + list.replace('Finish missions', 'Finish combat missions').replace('rare', 'general')], input.game);
+    const coverage = assessGamingRequestCoverage(request, data);
+    const heading = '## Expert Venture\n**Primary categories:**\n- Exploration\n- ';
+    expect(gamingAnswerCoversRequest(heading + 'Combat\n- General [1].', request, data, coverage)).toBe(false);
+    expect(gamingAnswerCoversRequest(heading + 'Heroic Missions\n- High Value Targets [1].', request, data, coverage)).toBe(true);
+    const partial = knowledge([owner + list.split(' Heroic')[0]], input.game);
+    expect(gamingAnswerCoversRequest('Expert Venture primary categories are Exploration [1].', request,
+      partial, assessGamingRequestCoverage(request, partial))).toBe(false);
+    expect(retainGamingSubjectClaims(good + ' It requires a golden seal [1].', request, data, [])).toBe(good);
+  });
+
+  it.each(['no longer requires a ticket', 'doesn’t require a ticket', 'may require a ticket',
+    'requires a ticket or a pass', 'has up to eight stages', 'has 3 stages, while Gold Mode has 8 stages',
+    'unlocks Gold Mode, which has 8 stages', '\n## Gold Mode\nIt has eight stages'])(
+    'rejects an unrestricted or misattributed claim from %s', description => {
+      const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Silver Class.' };
+      const data = knowledge(['Silver Class ' + description + '.'], request.game);
+      for (const detail of ['requires a ticket', 'has eight stages']) {
+        expect(gamingAnswerCoversRequest('Silver Class ' + detail + ' [1].', request, data,
+          assessGamingRequestCoverage(request, data))).toBe(false);
+      }
+    });
+
+  it.each([
+    ['Forza Horizon 5', 'Night Circuit', 'Day Circuit'],
+    ['Diablo IV', 'Veteran Mode', 'Normal Mode'],
+    ['Tidal Archive', 'Silver Class', 'Gold Class']
+  ])('keeps shared rules and separates adjacent headings in %s (synthetic)', (requestedGame, subject, other) => {
+    const request = { game: requestedGame, mode: 'guide' as const, prompt: 'Explain ' + subject + '.',
+      semanticTerms: other.toLowerCase().split(' ') };
+    const shared = 'Both ' + subject + ' and ' + other + ' require a ticket.';
+    const passage = shared + '\n## ' + subject + '\nIt requires 2 blue keys.\n## ' + other + '\nIt requires 7 red keys.';
+    const scoped = scopeGamingEvidenceParagraphs(passage, request);
+    expect(scoped).toContain(shared);
+    expect(scoped).toContain('2 blue keys');
+    expect(scoped).not.toContain('7 red keys');
+    const data = knowledge([passage], requestedGame);
+    const coverage = assessGamingRequestCoverage(request, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    for (const [detail, ok] of [['requires a ticket', true], ['requires two blue keys', true],
+      ['requires 7 red keys', false], ['requires two red keys', false], ['requires seven blue keys', false]] as const) {
+      expect(gamingAnswerCoversRequest(subject + ' ' + detail + ' [1].', request, data, coverage)).toBe(ok);
+    }
+  });
+});
 
 describe('ordinary gameplay request coverage', () => {
   test('requires the starting procedure without making a matched patch label part of its subject', () => {

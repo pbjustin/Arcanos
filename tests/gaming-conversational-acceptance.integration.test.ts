@@ -1139,13 +1139,15 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(result.selectedCandidateIds).toContain(result.candidates?.[0].candidateId);
     expect(trinity).not.toHaveBeenCalled();
 
-    completeWith(claim + ' [1]');
+    // The first citation is the currentness index. Only the feature supports this mechanic.
+    completeWith(claim + ' [2]');
     const verified = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion, workflowId: result.workflowId,
       expectedRevision: result.revision, idempotencyKey: 'venture-currentness', discoveryType: 'currentness_verification',
       candidates: [{ url: index }] });
     expect(verified.structuredContent.result).toMatchObject({ state: 'answer_ready', evidenceSelected: true,
       coverageSatisfied: true, effectivePatch: '8.0', applicabilityStatus: 'verified_current',
       answer: { sources: expect.arrayContaining([expect.objectContaining({ url: feature })]) } });
+    expect(verified.structuredContent.result.answer?.sources[1]?.url).toBe(feature);
     expect(trinity).toHaveBeenCalledTimes(1);
     expect(trinity.mock.calls[0][0].context.runOptions?.gamingDocumentedVersion).toBe('8.0');
     expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(question);

@@ -235,9 +235,11 @@ function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnve
 describe('private semantic v2 observation and zero-generation replays', () => {
   const profiles = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-v2-profiles.json', import.meta.url),
     'utf8')).profiles as Array<{ id: GamingSemanticCaseId; input: LiveValidationGamingInput }>;
-  it('keeps the version-scoped warning and both independently assessed sources in the Expert Venture trace', async () => {
+  it.each([true, false])('binds the Expert Venture trace to its own cited gameplay, supported=%s', async supported => {
     const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
     // Authored fixture for both transports, never publisher content.
+    generatedAnswer = supported
+      ? 'Expert Venture mode requires the player to activate the silver console before entering the training room.' : groundedAnswer;
     sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
       + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
       + '<p>In update 8.0, Expert Venture mode requires the player to activate the silver console before entering the training room.</p>'
@@ -246,6 +248,12 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     const validated = adapter.validateInput(input);
     if (!validated.ok) throw new Error('Invalid version fixture.');
     const result = await adapter.execute(validated.input, observer, undefined, id);
+    if (!supported) {
+      expect(result.accepted).toBe(false);
+      expect(result.privateSemantic?.accepted).toBe(false);
+      expect(result.privateAnswer).toBeUndefined();
+      return;
+    }
     expect(result.privateSemantic).toMatchObject({ accepted: true, requestedVersion: '8.0', effectivePatch: '8.0',
       freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified',
       game: 'Star Wars: The Old Republic', question: input.query.question, scopedNotice: expect.stringContaining('version 8.0') });

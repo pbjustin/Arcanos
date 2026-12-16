@@ -66,7 +66,7 @@ import { readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybr
 import { assessGamingClearEvidence } from '@shared/gaming/gamingClearEvidence.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
-  PARTIAL_EXTRACTION_QUALIFICATION, resolveGamingGuideCitations } from '@services/gamingAnswerIntegrity.js';
+  PARTIAL_EXTRACTION_QUALIFICATION, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, type GamingPresentedAnswer } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
@@ -1478,6 +1478,14 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         } else if (answer !== trinityResult.result) {
           integrityFailure = checkGamingAnswerIntegrity({ answer, ...integrity });
           trinityResult.result = answer;
+        }
+      }
+      if (!integrityFailure) {
+        const retained = retainGamingSubjectClaims(trinityResult.result, resolvedParams, clearKnowledge, answerQualifications);
+        if (!retained) integrityFailure = 'UNSUPPORTED_CLAIM';
+        else if (retained !== trinityResult.result) {
+          trinityResult.result = qualifyAnswer(retained);
+          integrityFailure = checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity });
         }
       }
     }

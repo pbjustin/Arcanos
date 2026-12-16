@@ -38,6 +38,7 @@ export function buildGamingClearPresentationPolicy(selection: boolean | 'gamepla
     'Check each recommended action against the specific item, prerequisites and game edition. Apply general advice such as upgrades only to eligible items. Explain exceptions beside the recommendation. If eligibility is uncertain, qualify the step or omit it.',
     'Preserve gameplay facts, mandatory action order, qualifications, and the citation attached to each claim. Never add a factual requirement or cite a source merely to improve presentation.',
     ...(grounded && !selection ? [
+      'Check each detail against the passage for the requested subject. Keep counts, list entries and requirements with their owner even within one source. Share a rule only when the passage applies it to both. Keep named lists and their qualifications intact.',
       'For mission or quest completion, name each requested objective in plain text with its own steps. Give direct player instructions in order through the final action, using one supporting passage or table row per objective.',
       'Retain the action, object, destination and all named participants. Keep prerequisites, prohibitions and exceptions with the affected step. Preserve the difference between required, optional and forbidden actions.',
       'For a mechanic, name the subject and explain its documented effect. Keep the direction, amount and conditions of any change. A location alone does not explain how it works.',
@@ -81,6 +82,7 @@ const outputShapeInstructions: Partial<Record<GamingMode, string>> = {
 
 const groundedGuideOutputInstruction = [
   "Answer the user's actual gameplay question first, using the retrieved guide evidence as the primary basis.",
+  "Keep each fact with the subject named in its passage. A shared document does not make a rule common to different subjects. Omit incomplete lists and preserve exceptions.",
   "Then give relevant steps or details, with headings or lists when helpful; do not repeat the opening answer.",
   "Do not open with a blanket disclaimer or list of missing game, platform, version, difficulty, or progress fields.",
   "Do not refuse useful supported guidance merely because optional context is absent.",

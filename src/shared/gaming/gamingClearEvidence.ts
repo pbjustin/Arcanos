@@ -290,7 +290,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const support = requirements.map(requirement => {
     const handoffs = new Set<string>();
     const supportsRequirement = (claims: string, intactProse = '') => {
-      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims);
+      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims, input.game);
       const matching = gamingDisembarkationHandoffs(claims, requirement.disembarkation, intactProse);
       for (const handoff of matching) {
         if (handoffs.size >= 2) break;
@@ -326,13 +326,15 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
           if (assessment.reasonCodes.includes('QUALIFIED_RECORD_NOT_AFFIRMATIVE') || hasGamingObjectiveQualificationField(unit)) return false;
           if (gamingObjectiveRowProcedure(unit, requirement.completionTitle)) return true;
         }
-        if (isGamingSemanticCoverageRequirement(requirement)) return unit.fields.map(field => supportsRequirement(field.value)).some(Boolean);
+        if (isGamingSemanticCoverageRequirement(requirement) && requirement.relation !== 'subject')
+          return unit.fields.map(field => supportsRequirement(field.value)).some(Boolean);
         if (requirement.operationSetting) return unit.fields.some(field => gamingRequirementSupported(field.value, requirement));
         if (gamingTermCoverage(unit.text, gamingStructuralCoverageTerms(input, unit, requirement.terms)) !== 1) return false;
         if (!requirement.procedure && !requirement.relation) return true;
         const fields = new Map(unit.fields.map(field => [normalizeGamingStructuralFieldLabel(field.label), field.value]));
         const mechanic = fields.get('mechanic');
         const value = fields.get('value');
+        if (requirement.relation === 'subject' && !requirement.facet && value && mechanic?.toLowerCase() === requirement.terms.join(' ')) return true;
         // A field label or source heading cannot manufacture a procedure. Keep
         // explicit value claims and a same-row mechanic/predicate relationship;
         // do not attach an independently named subject to the mechanic.
@@ -355,6 +357,10 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const explicitSemanticSupport = !structural.materialConflict && requirements.some((requirement, index) =>
     isGamingSemanticCoverageRequirement(requirement) && support[index].evidenceIds.length > 0);
   const coverageSatisfied = (topicSupport || explicitSemanticSupport) && missingCoverage.length === 0;
+  // A named overview needs an owner, but the name alone does not tell us
+  // which mechanic is missing during discovery.
+  if (!coverageSatisfied && requirements[0]?.relation === 'subject' && !requirements[0].facet)
+    return { coverageSatisfied, missingCoverage: [], gapAssessmentStatus: 'unknown', requirementSupport: [] };
   // With no explicit independently assessable request clauses, a lexical miss is
   // not proof of a particular missing mechanic. Keep the gap explicitly unknown.
   return { coverageSatisfied, missingCoverage, gapAssessmentStatus: coverageSatisfied || requirements.length ? 'assessed' : 'unknown',
