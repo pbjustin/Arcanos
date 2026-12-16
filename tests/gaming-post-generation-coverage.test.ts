@@ -296,6 +296,24 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(fixture(answer + '\n\nSkip the gate. [1]')).toBe(false);
   });
 
+  test('a rendered objective and a separate location must each match their own complete cited block', () => {
+    const input = { game: 'Wild Vista', prompt: 'How do I complete "Night Shift", and where can I find Amber Shrines?' };
+    const place = 'Amber Shrines are found in Golden Vale.';
+    const covers = selected(input, 'To complete Night Shift, park in the destination marker.', place);
+    const objective = '### Night Shift\n1. Park in the destination marker. [1]';
+    const location = place + ' [2]';
+    const answer = objective + '\n\n' + location;
+    expect(covers(answer, 'COVERED', 'COVERED')).toBe(true);
+    expect(covers(location + '\n\n' + objective)).toBe(true);
+    for (const invalid of [objective, answer.replace('[2]', '[1]'), answer.replace('Golden Vale', 'Silver Vale'),
+      answer + '\n\n' + location, answer + '\n\nBuy a coat. [2]', answer + ' Buy a coat. [2]']) {
+      expect(covers(invalid)).toBe(false);
+    }
+    const multi = selected(input, 'Night Shift: Get into the car. Park in the destination marker.', place);
+    expect(multi(answer.replace('1. Park', '1. Get into the car. [1]\n2. Park'))).toBe(true);
+    expect(multi(answer)).toBe(false);
+  });
+
   test('only the exact standalone notices established by the selected source can precede a route', () => {
     const input = { game: 'Tideglass', prompt: 'How do I finish the quest “First Light”?' };
     const fixture = selected(input, 'To finish First Light, bring 2 parcels to Vale, where entry is limited to dawn.');

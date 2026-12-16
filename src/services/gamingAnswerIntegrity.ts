@@ -560,15 +560,6 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
       return decision(reason);
     }
     const mechanic = requirement.relation === 'function';
-    if (blocks && mechanic) {
-      for (const passage of passages) {
-        const source = knowledge.sources.findIndex(item => item.sourceId === passage.sourceId && item.url === passage.publicUrl) + 1;
-        for (const sentence of gamingMechanicSentences(passage.text, requirement)) {
-          if (source && gamingMechanicClaims(sentence, requirement, true).length)
-            remaining.delete(renderGamingEffect(sentence.trim(), source));
-        }
-      }
-    }
     const effectKey = (claim: string) => mechanic ? claim.replace(/^act as:/u, 'serve as:') : claim;
     const supports = passages.map(chunk => ({ url: chunk.publicUrl, claims: gamingMechanicClaims(chunk.text, requirement, mechanic).map(effectKey) }));
     const subject = subjectPattern(requirement);
@@ -623,7 +614,17 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
         active = true;
       }
     }
-    return decision(covered ? 'COVERED' : 'MISSING_CLAIM');
+    if (!covered) return decision('MISSING_CLAIM');
+    if (blocks && (mechanic || requirement.relation === 'location')) {
+      for (const passage of passages) {
+        const source = knowledge.sources.findIndex(item => item.sourceId === passage.sourceId && item.url === passage.publicUrl) + 1;
+        for (const sentence of gamingMechanicSentences(passage.text, requirement)) {
+          if (source && gamingMechanicClaims(sentence, requirement, true).length)
+            remaining.delete(renderGamingEffect(sentence.trim(), source));
+        }
+      }
+    }
+    return decision('COVERED');
   });
   if (blocks && (remaining.size || new Set(blocks).size !== blocks.length)) {
     return decisions.map(row => row.accepted ? { ...row, accepted: false, reason: 'UNSUPPORTED_CLAIM' } : row);
