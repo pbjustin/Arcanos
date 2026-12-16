@@ -364,6 +364,18 @@ describe('current patch, hotfix, baseline, and rollout applicability', () => {
     expect(evaluate([source('guide')], { ...scope, question }).usable).toBe(false);
   });
 
+  test('an unrelated current index cannot displace or supply the requested documented release', () => {
+    const guide = source('guide');
+    const newer = index({ patch: undefined, currentPatch: '2.5' });
+    const result = evaluate([guide, newer], scope);
+    expect(result).toEqual(evaluate([guide], scope));
+    expect(result.qualification).toContain('Do not claim that it is the active release');
+    expect(evaluate([newer], scope).usable).toBe(false);
+    expect(evaluate([guide, newer], { ...scope, freshnessRequirement: 'current_patch' })).toMatchObject({
+      usable: false, status: 'not_applicable', reasons: expect.arrayContaining(['REQUESTED_PATCH_NOT_CURRENT']) });
+    expect(evaluate([guide, newer, index({ id: 'conflict', currentPatch: '2.6' })], scope).status).toBe('conflicting');
+  });
+
   test('the version scope never excuses incomplete applicability or material conflicts', () => {
     for (const override of [{ patch: undefined }, { patch: '2.4.10' }, { metadataUnverified: true },
       { metadataConfidence: 'unknown' as const }, { edition: 'Reforged' }, { effectiveUntil: AGO(1000) },

@@ -21,6 +21,10 @@ export function gamingGuideScopeNotice(input: { supplied: boolean; historical: b
     + ' only. ' + (input.expired ? 'The documented period of applicability has ended. ' : '') + GAMING_VERSION_WARNING;
 }
 
+// A denial governs only its immediate version predicate. Check every sibling.
+const NUMBERED_CURRENTNESS = /\b\d+(?:\.\d+){1,3}\s+(?:is|remains)\s+(?:still\s+)?(?:the\s+)?(?:current|latest|newest|active|live)\b/giu;
+const UNCERTAIN_VERSION = /\b(?:(?:cannot|can['’]t|could not|couldn['’]t)\s+(?:independently\s+)?(?:confirm|verify|establish|tell)|unsure|uncertain|unclear|not sure)\s+(?:whether|if)\s+(?:the\s+)?(?:(?:patch|update|release|version|build)\s+)?$/iu;
+
 /** Obvious affirmative freshness claims are forbidden on qualified recommendations. */
 export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
   const text = answer.replaceAll(GAMING_UNVERIFIED_GUIDE_WARNING, '').replaceAll(GAMING_STALE_GUIDE_WARNING, '')
@@ -32,7 +36,8 @@ export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
     || /\b(?:compatible\s+with|works?\s+on|applies\s+to|valid\s+(?:for|on)|tested\s+(?:on|for)|updated\s+for|optimized\s+for|verified\s+for)\s+(?:the\s+)?(?:latest|current|newest|live)\s+(?:patch|build|release|version|update|servers?)\b/iu.test(text)
     || /\b(?:latest|current|newest)\s+patch\s+(?:compatible|compatibility\s+(?:is\s+)?(?:verified|confirmed|established|proven))\b/iu.test(text)
     || /\b(?:current|latest|newest|active)\s+(?:patch|hotfix|update|release|version|build(?:\s+(?:number|version))?)\s*(?:is|are|:|=)\s*(?:v(?:ersion)?\.?\s*)?\d/iu.test(text)
-    || /\b\d+(?:\.\d+){1,3}\s+(?:is|remains)\s+(?:still\s+)?(?:the\s+)?(?:current|latest|newest|active|live)\b/iu.test(text)
+    || [...text.matchAll(NUMBERED_CURRENTNESS)].some(match =>
+      !UNCERTAIN_VERSION.test(text.slice(Math.max(0, match.index - 160), match.index)))
     || /\b(?:on|for|in)\s+(?:the\s+)?(?:current|latest|newest)\s+patch\s+(?:v(?:ersion)?\.?\s*)?\d/iu.test(text)
     || /\b(?:is|are|remains?)\s+(?:the\s+)?(?:current|latest)\s+(?:best|meta|optimal|strongest|build|guide|recommendation)\b/iu.test(text);
 }

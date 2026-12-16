@@ -582,9 +582,11 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
     && (!input.region || item.regions?.some(region => same(region, input.region) || same(region, 'all')))
     && timestamp(item.effectiveFrom) !== undefined && (classification === 'seasonal' ? item.currentSeason : item.currentPatch)
     && (!seasonalPatchRequired || item.currentPatch));
-  // A numbered guide must pass the same positive patch, scope and conflict
-  // checks as a historical request. Never substitute undated gameplay evidence.
-  if (historical || documented && !indexes.length) {
+  const versions = new Set(indexes.map(item => [classification === 'seasonal' ? item.currentSeason : '', item.currentPatch,
+    item.currentBuild ?? ''].map(value => normalized(value ?? '')).join('|')));
+  // A current index for another release neither supplies nor invalidates a
+  // documented guide. Conflicting indexes still take the conservative path.
+  if (historical || documented && versions.size <= 1 && !same(indexes[0]?.currentPatch, input.requestedVersion)) {
     const matching = scoped.filter(item => item.currentness !== 'current_index' && item.currentness !== 'live_status'
       && item.metadataConfidence === 'content_extracted' && same(item.patch, input.requestedVersion)
       && timestamp(item.verifiedAt) !== undefined && timestamp(item.verifiedAt)! <= now
@@ -627,8 +629,6 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
       && !recent(item, GAMING_FRESHNESS_DEFAULTS[classification]));
     return result(outdatedIndex ? 'stale' : 'unverified', [...reasons, outdatedIndex ? 'REVALIDATION_DUE' : 'CURRENT_OFFICIAL_INDEX_REQUIRED']);
   }
-  const versions = new Set(indexes.map(item => [classification === 'seasonal' ? item.currentSeason : '', item.currentPatch,
-    item.currentBuild ?? ''].map(value => normalized(value ?? '')).join('|')));
   if (versions.size !== 1) return result('conflicting', [...reasons, 'OFFICIAL_CURRENT_APPLICABILITY_CONFLICT']);
   const index = indexes[0];
   const patch = index.currentPatch;

@@ -859,6 +859,8 @@ describe('explicit Gaming research with semantic assistance', () => {
     { question: 'According to that guide, how do I avoid heavy rolling?' },
     { question: 'Analyze this pasted guide. Keep your equipment load low to roll faster.' },
     { question: 'Explain this pasted guide. Keep your equipment load low.', semanticAssistance: undefined },
+    { question: 'Explain this guide.', semanticAssistance: undefined },
+    { question: "I don't want you to explain this guide, but read that article.", semanticAssistance: undefined },
     { question: 'What about rolling?', semanticAssistance: { version: semanticVersion, evidenceNeed: 'specific_source' } }
   ])('asks for a link for a specific missing source: $question', async fields => {
     const run = harness();
@@ -868,6 +870,15 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(result.result.answer).toBeUndefined();
     expect(run.retrieve).not.toHaveBeenCalled();
     expect(trinity).not.toHaveBeenCalled();
+  });
+
+  it.each(["I don't want you to explain this guide.", 'I do not need you to review that article.',
+    'Don’t consult this walkthrough.'])('retains ordinary retrieval after a negated instruction: %s', async denial => {
+    const run = harness();
+    const question = denial + ' How does Expert Venture work?';
+    const response = await run.query({ question, semanticAssistance: undefined });
+    expect(response.result.reason).not.toBe('SOURCE_LINK_REQUIRED');
+    expect(run.retrieve).toHaveBeenCalledWith(expect.objectContaining({ prompt: question }));
   });
 
   it('requires the source named by a contextual URL even if another guide is usable', async () => {
@@ -918,7 +929,7 @@ describe('explicit Gaming research with semantic assistance', () => {
       expect(trinity).not.toHaveBeenCalled();
     });
 
-  it('explains an expired supplied guide only for its explicitly verified historical patch', async () => {
+  it.each([undefined, 'current_patch', 'live_status'])('keeps a verified historical patch despite the hint %s', async evidenceNeed => {
     const run = harness();
     const url = fixture('equipment-load');
     const path = new URL(url).pathname;
@@ -926,7 +937,7 @@ describe('explicit Gaming research with semantic assistance', () => {
       'Game: Elden Ring. Patch: 1.12. Effective from: 2024-01-01. Effective until: 2024-08-01.'));
     completeWith('Keep your equipped weight below 70 percent of your maximum equipment load to avoid heavy rolling. [Source 1]');
     const initial = await run.query({ question: defaultQuestion + ' For historical patch 1.12.', version: '1.12',
-      semanticAssistance: { version: semanticVersion, requiredSourceUrl: url } });
+      semanticAssistance: { version: semanticVersion, requiredSourceUrl: url, evidenceNeed } });
     const { result } = await run.submit(initial.result, [url]);
     expect(result).toMatchObject({ state: 'answer_ready', freshnessStatus: 'stale', applicabilityStatus: 'stale',
       effectivePatch: '1.12', answer: { sources: [{ url }] } });
@@ -1067,9 +1078,9 @@ describe('explicit Gaming research with semantic assistance', () => {
   });
 
   it.each([
-    ['Star Wars: The Old Republic', false], ['SWTOR', false], ['SW:TOR', false],
-    ['Star Wars: The Old Republic', true]
-  ] as const)('binds Expert Venture evidence for %s with current patch required=%s', async (requestedGame, live) => {
+    ['Star Wars: The Old Republic', false, false], ['SWTOR', false, false], ['SW:TOR', false, false],
+    ['Star Wars: The Old Republic', true, false], ['Star Wars: The Old Republic', false, true]
+  ] as const)('binds Expert Venture evidence for %s with current patch required=%s and newer index=%s', async (requestedGame, live, newer) => {
     const game = 'Star Wars: The Old Republic';
     const question = 'Tell me more about these expert venture mode in Star Wars Zero Republic 8.0';
     const feature = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
@@ -1085,7 +1096,7 @@ describe('explicit Gaming research with semantic assistance', () => {
       <body><article><h1>Game Update 8.0 "Masters of the Force"</h1><p>Celebrate SWTOR’s anniversary with the launch of 8.0!</p>
       <p>Expert Venture mode includes a new training room. The silver console opens its entrance for the player.</p></article></body></html>`);
     pages.set(new URL(index).pathname, `<html><title>${game} Patch Notes</title><body><main>
-      <p>Game: ${game}. Current patch: 8.0. Effective from: 2026-09-08.</p>
+      <p>Game: ${game}. Current patch: ${newer ? '8.1' : '8.0'}. Effective from: 2026-09-08.</p>
       <p>This official release index identifies the active update and installed client version. The release is available for online play.</p>
       </main></body></html>`);
     const { ProtectedDocumentFetchError } = await import('../src/shared/webFetcher.js');
@@ -1103,17 +1114,18 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(initial.result.reason).toBe('REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE');
     expect(run.retrieve).toHaveBeenCalledWith(expect.objectContaining({ game: requestedGame, prompt: question, requestedVersion: '8.0' }));
     if (!live) completeWith(claim + ' [1]');
-    const { result } = await run.submit(initial.result, [feature, notes, help]);
+    const { result } = await run.submit(initial.result, [feature, notes, newer ? index : help]);
     expect(result.candidates).toMatchObject([
       { url: feature, decision: 'accepted_transient', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] },
       { url: notes, decision: 'eligible_for_ingestion', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] },
-      { url: help, decision: 'rejected', reasonCodes: ['SOURCE_TIMEOUT'] }
+      newer ? { url: index, decision: 'accepted_transient' } : { url: help, decision: 'rejected', reasonCodes: ['SOURCE_TIMEOUT'] }
     ]);
     if (!live) {
       expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
         coverageSatisfied: true, freshnessStatus: 'unverified', effectivePatch: '8.0',
         answer: { sources: expect.arrayContaining([expect.objectContaining({ url: feature })]) } });
       expect(result.applicabilityStatus).toBe('partially_verified');
+      expect(result.answer?.sources.map(source => source.url)).not.toContain(index);
       expect(result.answer?.response).toContain(claim);
       expect(result.answer?.response).toMatch(/^.*version 8\.0.*hotfixes.*not.*verified/iu);
       expect(result.qualification).toContain('version 8.0');

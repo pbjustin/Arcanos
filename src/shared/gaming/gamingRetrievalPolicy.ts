@@ -2060,7 +2060,10 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
   if (clauses.length + Number(Boolean(disembarkation)) > 8) return [];
   const subject = gamingScopedRequest(input.prompt).split(/\b(?:including|covering|include|covers?)\s+/iu, 1)[0];
   const genericTerms = new Set('identify list required materials prerequisites requirements actions needed its them concrete ordered'.split(' '));
-  const topicTerms = buildGamingClaimCoverageTerms({ game: input.game, prompt: subject }).filter(term => !genericTerms.has(term));
+  const coverageTerms = (prompt: string) => buildGamingClaimCoverageTerms({
+    game: input.game, requestedVersion: input.requestedVersion, prompt
+  });
+  const topicTerms = coverageTerms(subject).filter(term => !genericTerms.has(term));
   let hasAtomicTarget = false;
   let completing = false;
   const requirements = clauses.map<GamingRequestRequirement>((clause, index) => {
@@ -2081,10 +2084,10 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
       const { balance, topic } = patch;
       const scopedTopic = input.platform?.trim() ? topic.replace(new RegExp(
         '\\b(?:on|for)\\s+(?:the\\s+)?' + gamingRegistryLiteralPattern(input.platform.trim()) + '(?=\\s|[?.!,]|$)', 'giu'), ' ') : topic;
-      const focus = buildGamingClaimCoverageTerms({ game: input.game, prompt: scopedTopic })
+      const focus = coverageTerms(scopedTopic)
         .filter(term => !/^(?:pc|steam)$/u.test(term));
       if (!focus.length) return { requirement: balance ? 'combat balance changes' : 'release changes',
-        terms: balance ? ['balance'] : buildGamingClaimCoverageTerms({ game: input.game, prompt: clause }),
+        terms: balance ? ['balance'] : coverageTerms(clause),
         relation: 'patch', patchScope: balance ? 'balance' : 'release' };
       return { requirement: 'requested patch topic', terms: focus, relation: 'patch', patchScope: 'topic' };
     }
@@ -2097,7 +2100,7 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
         && /^where\s+(?:is|are)\s+([^.!?]{1,120})/iu.exec(clause.trim()));
     const target = mechanic?.slice(1).find(Boolean) ?? strategy?.[1] ?? (location ? location[1] : undefined);
     if (target) {
-      const terms = buildGamingClaimCoverageTerms({ game: input.game, prompt: target });
+      const terms = coverageTerms(target);
       const suffix = mechanic && clause.slice(mechanic.index + mechanic[0].length).split(/[?!.\n]/u, 1)[0].trim();
       const condition = suffix && (gamingDetachedQualification(suffix) || /^when\b/iu.test(suffix)) ? suffix : undefined;
       if (terms.length) return { requirement: mechanic && clauses.length > 1 && /^how\s+does\b/iu.test(clause.trim())
@@ -2117,7 +2120,7 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
       : /\bwhat\s+materials\s+do\s+(?:i|we)\s+need\s+for\b|\b(?:identify|list|describe)\s+(?:the\s+)?required\s+materials\b/iu.test(topicalClause) ? 'materials' as const : undefined;
     const atomic = gamingLiteralAcquisitionTitle(clause);
     hasAtomicTarget ||= atomic;
-    let terms = buildGamingClaimCoverageTerms({ game: input.game, prompt: topicalClause })
+    let terms = coverageTerms(topicalClause)
       .filter(term => !['recommend', 'recommended', 'recommendation', 'recommendations', 'provide', 'describe', 'including', 'include', 'cover', 'covering'].includes(term))
       .filter(term => !/[0-9]{6,}/u.test(term));
     if (relation) terms = terms.filter(term => !genericTerms.has(term));

@@ -1208,7 +1208,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const guideUrls = contextSource ? [contextSource] : originalGuideUrls;
       // Ignore negated lookup directives without altering the question or its supplied links.
       const sourceRequest = input.question.replace(
-        /\b(?:do\s+not|don['’]t)\s+(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e|look\s+up|find|locate|link)\s+/giu, ' ');
+        /\b(?:do\s+not|don['’]t)\s+(?:(?:want|need)\s+(?:you\s+)?to\s+)?(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e|look\s+up|find|locate|link)\s+/giu, ' ');
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && !guideUrls.length
         && (assistance?.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest, Boolean(assistance)))) {
         const missing = failure(context, 'SOURCE_LINK_REQUIRED', 400, undefined, input.contractVersion);
@@ -1223,8 +1223,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       input.requestedVersion ??= versions[0];
       const hint = assistance?.evidenceNeed;
       const explicitFreshness = resolveGamingFreshnessDisposition({ ...request, requestedVersion: input.requestedVersion }) === 'REQUIRED';
-      // The question's explicit patch or live scope takes precedence over hints.
-      const freshnessRequirement = !requiresGamingLiveCurrentness(request)
+      // A version alone can accompany a current-patch request. Explicit historical
+      // and live questions take precedence over conflicting frontend hints.
+      const historical = GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' '));
+      const freshnessRequirement = !historical && !requiresGamingLiveCurrentness(request)
         && (hint === 'live_status' || hint === 'current_patch') ? hint : undefined;
       const research = !assistance || hint !== undefined || guideUrls.length > 0 || explicitFreshness
         || gamingRequestNeedsSources(sourceRequest);

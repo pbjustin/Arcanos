@@ -477,6 +477,14 @@ describe('documented version through both Trinity reviews', () => {
     expect(result.answer?.sources[0].url).toBe(candidateUrls[0]);
   });
 
+  it.each(['I cannot confirm whether patch 8.0 is still current.', 'I cannot confirm whether patch 8.0 is current.'])(
+    'keeps an explicit denial with the documented release through both reviews: %s', async denial => {
+      const answer = 'In the 8.0 update, ' + fact + ' [1] ' + denial;
+      const result = await explain(answer);
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, applicabilityStatus: 'partially_verified' });
+      expect(result.answer?.response).toContain(answer);
+    });
+
   it('keeps the documented scope and the original citation when a separate action is withheld', async () => {
     const body = 'In Game Update 8.0, ' + fact + ' [1]';
     const result = await explain(body + ' I updated your profile. [2]');

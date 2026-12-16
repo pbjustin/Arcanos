@@ -18,6 +18,19 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 }
 
 describe('ordinary gameplay request coverage', () => {
+  test('requires the starting procedure without making a matched patch label part of its subject', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, requestedVersion: '8.0',
+      prompt: 'How do I start Expert Venture in patch 8.0?' };
+    const data = knowledge(['To start Expert Venture, activate the silver console before entering the training room.'], input.game);
+    data.sources[0].verifiedPatchVersion = '8.0';
+    expect(assessGamingRequestCoverage(input, data).coverageSatisfied).toBe(true);
+    expect(buildGamingRequestRequirements(input)).toEqual(buildGamingRequestRequirements({
+      ...input, prompt: 'How do I start Expert Venture?' }));
+    const mismatch = { ...input, requestedVersion: '8.1' };
+    expect(buildGamingRequestRequirements(mismatch)[0].terms).toContain('patch');
+    expect(assessGamingRequestCoverage(mismatch, data).coverageSatisfied).toBe(false);
+  });
+
   test('distinguishes a verified game preamble from a material location condition', () => {
     const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Where is the Prism Loom?' };
     for (const [prefix, ok] of [['In the game Tidal Archive', true], ['In Low Tide', false]] as const) {
