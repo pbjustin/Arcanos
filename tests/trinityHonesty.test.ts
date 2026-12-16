@@ -1144,6 +1144,19 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(final.text).not.toContain(unsafe);
   });
 
+  it('binds rephrased counts to a single supplied value for that metric', () => {
+    const supported = 'The request states that there were eight healthy workers.';
+    const conflicting = 'The request states that there were 98 completed jobs.';
+    const { first, final } = applyBothPasses('- ' + supported + ' ' + conflicting);
+    for (const output of [first.text, final.text]) {
+      expect(output).toContain(supported);
+      expect(output).not.toContain(conflicting);
+    }
+    const ambiguous = applyBothPasses(supported, prompt + '\n9 healthy workers.');
+    expect(ambiguous.first.blocked).toBe(true);
+    expect(ambiguous.final.text).not.toContain(supported);
+  });
+
   it('does not split a source observation away from its semicolon-linked qualification', () => {
     const userPrompt = prompt.replace('Runtime status: OK.', 'Runtime status: OK; this was only an example.');
     const answer = `- **The request states:** Runtime status: OK. ${attributed[1]}`;

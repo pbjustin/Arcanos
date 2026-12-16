@@ -500,6 +500,11 @@ function independentClaimUnits(line: string): HonestyReviewUnit[] {
   return splitCitedSentences(line).flatMap(sentence => {
     if (/["“”]/u.test(sentence) || /^(?:if|unless|suppose|imagine)\b/iu.test(normalizeCoreObservation(sentence))) return [{ text: sentence }];
     const parts = sentence.split(/(?:[;,]\s*|,?\s+(?:and|but|yet|then)\s+)(?=(?:I|we|ARCANOS|the assistant)\b)/iu);
+    // A denial referring back to an unspecified subject cannot be credited
+    // as an independent limitation beside a contradictory verification.
+    if (parts.length > 1 && hasExplicitLimitationLanguage(parts[0])
+      && /\b(?:it|them|this|that|these|those)\b/iu.test(parts[0])
+      && parts.slice(1).some(containsAffirmativeVerificationVerb)) return [{ text: sentence }];
     if (parts.some(part => !/[\p{L}\p{N}]/u.test(part))) return [{ text: sentence }];
     return parts.map((text, index) => ({ text: index + 1 < parts.length ? ensureSingleSentence(text) : text }));
   });
@@ -1411,10 +1416,15 @@ function createCoreObservationReview(originalRequest?: string): (text: string) =
   const snapshot = readCoreHistoricalSnapshot(sourceLines);
   const exactSourceUnits = new Set(splitIntoReviewLines(sourceLines.join('\n')).flatMap(unit => [unit, ...splitLineIntoSegments(unit)])
     .map(unit => normalizeCoreObservation(unit).replace(/\.$/u, '')));
-  const sourceStatuses = [...exactSourceUnits].flatMap(source => {
+  const sourceFacts = new Map<string, Set<string>>();
+  for (const source of exactSourceUnits) {
     const fact = parseCoreRuntimeFact(source);
-    return fact?.[0] === 'status' ? [fact[1]] : [];
-  });
+    if (!fact) continue;
+    const [metric, value] = fact;
+    const values = sourceFacts.get(metric) ?? new Set<string>();
+    values.add(value);
+    sourceFacts.set(metric, values);
+  }
   let inHistoricalSection = false;
 
   const attributionSource = (prefix: string) => prefix.toLowerCase()
@@ -1433,9 +1443,12 @@ function createCoreObservationReview(originalRequest?: string): (text: string) =
     if (!attribution) return false;
     const value = rendered.slice(attribution.length).replace(/\.$/u, '');
     if (/^(?:the )?request\b|^according to (?:the )?request\b/iu.test(attribution)) {
-      if (exactSourceUnits.has(value)) return true;
-      const status = parseCoreRuntimeFact(value);
-      if (status?.[0] === 'status') return sourceStatuses.length > 0 && sourceStatuses.every(source => source === status[1]);
+      // A count in words and a count in digits can describe the same fact.
+      // Ambiguous values for the same metric cannot establish either one.
+      const fact = parseCoreRuntimeFact(value);
+      if (!fact) return exactSourceUnits.has(value);
+      const values = sourceFacts.get(fact[0]);
+      return values?.size === 1 && values.has(fact[1]);
     }
     return namedSourceUnits.has(attributionSource(attribution) + '\n' + value);
   };
