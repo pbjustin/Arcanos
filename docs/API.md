@@ -147,6 +147,13 @@ one literal HTTP(S) link previously supplied by the player, even when the
 request also needs patch or live-status verification. Source links in the
 original question take precedence. A missing required link produces
 `SOURCE_LINK_REQUIRED`. ARCANOS independently acquires and validates the source.
+It must select evidence from every required guide. Pasted text and supplementary
+links cannot replace a required acquisition. A guide can explain a verified
+numbered version with `freshnessStatus: unverified` and a backend warning about
+later updates. This does not verify the active patch. Requests for the current
+patch, current meta or live status still require independent proof. Preserve
+the returned answer's qualifications and citations. See
+[documented versions and live currentness](GAMING_GUIDE_ASSISTANCE.md#documented-versions-and-live-currentness).
 A conversational success has `answer.grounding: model_knowledge` and an empty
 `answer.sources`. Without the opt-in field, existing v2 queries keep their
 grounded workflow. V1 rejects semantic assistance. See the

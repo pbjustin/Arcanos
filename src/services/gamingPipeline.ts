@@ -70,7 +70,8 @@ import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, g
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, type GamingPresentedAnswer } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
-import { resolveGamingFreshnessDisposition, type GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
+import { requiresGamingLiveCurrentness, resolveGamingFreshnessDisposition, type GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
+import { gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 
 export type GamingPipelineInput = Pick<
   ValidatedGamingRequest,
@@ -636,6 +637,8 @@ export interface GamingPreparedEvidence {
   actorScopeHash?: string;
   knowledge: GamingStoredKnowledgeContext;
   current: boolean;
+  /** Backend qualification for an acquired guide or a verified release scope. */
+  scopedNotice?: string;
   /** Hybrid-only grant after the bounded currentness operation was exhausted. */
   advisoryFreshnessAllowed?: boolean;
   qualification: string;
@@ -1140,8 +1143,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const allowAdvisoryFreshness = prepared?.advisoryFreshnessAllowed === true
     && prepared.qualification.trim().length > 0
     && resolveGamingFreshnessDisposition(resolvedParams) === 'ADVISORY';
+  const scopedNotice = prepared?.requireRequestCoverage && !requiresGamingLiveCurrentness(resolvedParams)
+    ? prepared.scopedNotice : undefined;
   const answerQualifications = gamingAnswerQualifications(resolvedParams, clearKnowledge,
-    allowAdvisoryFreshness ? prepared?.qualification : undefined);
+    allowAdvisoryFreshness ? prepared?.qualification : undefined, scopedNotice);
   // Preserve trusted qualifiers in the delivered answer without turning
   // an empty provider answer into a substantive candidate.
   const qualifyAnswer = (answer: string): string => {
@@ -1161,7 +1166,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     return [...answerQualifications.filter(qualification => !present.has(qualification)),
       leadingNotices + paragraphs.slice(endOfNotices).join('')].join('\n\n');
   };
-  if (freshnessSensitive && !currentEvidenceAvailable && !allowAdvisoryFreshness) {
+  if (freshnessSensitive && !currentEvidenceAvailable && !allowAdvisoryFreshness && !(scopedNotice && resolvedParams.requestedVersion)) {
     const currentEvidenceFallbackReason: GamingFallbackReason = "CURRENT_EVIDENCE_UNAVAILABLE";
     logger.warn("gaming.fallback.used", {
       ...baseLogContext,
@@ -1203,7 +1208,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   }
 
   clearKnowledge = { ...clearKnowledge, context: webContext };
-  const evidenceContext = { actorScopeHash: prepared?.actorScopeHash, allowAdvisoryFreshness,
+  const evidenceContext = { actorScopeHash: prepared?.actorScopeHash, allowAdvisoryFreshness, allowVersionScope: Boolean(scopedNotice),
     requireRequestCoverage: prepared?.requireRequestCoverage === true };
   let evidenceAssessment: GamingClearAssessment | undefined;
   if (!conversation) {
@@ -1363,7 +1368,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
               ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer
                 ? { observeGamingFixtureAnswer: runtime.observeGamingFixtureAnswer } : {}),
-              ...(prepared?.current && prepared.requireRequestCoverage && prepared.gamingGameplaySelection
+              ...((prepared?.current || scopedNotice) && prepared?.requireRequestCoverage && prepared.gamingGameplaySelection
                 && evidenceAssessment?.decision === 'accept' ? { gamingGameplaySelection: prepared.gamingGameplaySelection } : {}),
               ...(prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
                 && evidenceAssessment?.decision === 'accept' ? {
@@ -1435,6 +1440,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity });
+    if (scopedNotice && gamingAnswerClaimsVerifiedCurrentness(trinityResult.result)) integrityFailure = 'UNSUPPORTED_CURRENTNESS_CLAIM';
     if (!conversation && !integrityFailure && resolvedParams.mode === 'guide' && resolvedParams.game) {
       const candidate = trinityResult.result;
       const formatted = prepared?.gamingGameplaySelection ? candidate : formatGamingGuidePresentation({

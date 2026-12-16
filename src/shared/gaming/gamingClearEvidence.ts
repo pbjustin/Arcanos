@@ -7,6 +7,7 @@ import { gamingEditionIdentitiesMatch, normalizeGamingEvidenceGameIdentity, reso
 import { assessGamingProgressionRequest } from './gamingProgressionPolicy.js';
 import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
+import type { GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
 import { assessGamingStructuralUsability, gamingCrossSourceStructuralConflict, gamingStructuralCoverageTerms, normalizeGamingStructuralFieldLabel } from './gamingStructuralEvidence.js';
 import { gamingClearGuideTopicCoverageText, gamingClearIntactProseText } from './gamingClearSource.js';
@@ -22,6 +23,8 @@ export interface GamingClearEvidenceOptions {
   identityVerified?: boolean;
   /** Internal workflow grant; never supplied through a public request. */
   allowAdvisoryFreshness?: boolean;
+  /** Recheck the exact documented patch of every retained source. */
+  allowVersionScope?: boolean;
   /** Backend-only opt-in; explicit request requirements apply on every route. */
   requireRequestCoverage?: boolean;
 }
@@ -54,7 +57,7 @@ function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidenc
  * against the composed answer. Source count never stands in for corroboration.
  */
 export function assessGamingClearEvidence(
-  input: GamingRetrievalPolicyInput & { game: string; requestedVersion?: string; region?: string },
+  input: GamingRetrievalPolicyInput & { game: string; requestedVersion?: string; region?: string; freshnessRequirement?: GamingFreshnessRequirement },
   knowledge: GamingStoredKnowledgeContext,
   options: GamingClearEvidenceOptions = {}
 ): GamingClearAssessment {
@@ -82,6 +85,7 @@ export function assessGamingClearEvidence(
   const evaluatedNow = options.now ?? new Date();
   const freshness = options.freshness ?? (patchSensitive && relevantMetadata.length
     ? evaluateGamingFreshness({ question: input.prompt, game: input.game, mode: input.mode,
+      freshnessRequirement: input.freshnessRequirement, allowVersionScope: options.allowVersionScope,
       requestedVersion: input.requestedVersion, edition: input.edition, platform: input.platform, region: input.region,
       evidence: relevantMetadata, now: evaluatedNow }) : undefined);
   const freshnessCoversSet = freshness?.usable === true && sources.every(source =>

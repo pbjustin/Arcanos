@@ -337,6 +337,45 @@ describe('reviewed ownership and independently extracted source metadata', () =>
 });
 
 describe('current patch, hotfix, baseline, and rollout applicability', () => {
+  const scope = { mode: 'guide', question: 'Explain the gate mechanic in version 2.4.1.',
+    requestedVersion: '2.4.1', allowVersionScope: true };
+  test('verified documentation is usable for its own patch without proving a live release', () => {
+    const result = evaluate([source('guide'), source('undated', { patch: undefined })], scope);
+    expect(result).toMatchObject({ status: 'unverified', usable: true, effectivePatch: '2.4.1',
+      selectedEvidenceIds: ['guide'], reasons: ['DOCUMENTED_PATCH_APPLICABILITY_VERIFIED'] });
+    expect(result.verifiedAsOf).toBeUndefined();
+    expect(evaluate([source('guide'), index({ effectiveFrom: undefined })], scope)).toMatchObject({
+      status: 'unverified', usable: true, selectedEvidenceIds: ['guide'] });
+    expect(evaluate([source('guide')], { ...scope, question: scope.question + ' https://prism.test/current-patch-2-4-1/' })
+      .usable).toBe(true);
+    expect(evaluate([source('guide')], { ...scope, allowVersionScope: false }).usable).toBe(false);
+    expect(evaluate([source('guide')], { ...scope, mode: 'build' }).usable).toBe(false);
+    expect(evaluate([source('guide')], { ...scope, freshnessRequirement: 'current_patch' }).usable).toBe(false);
+    expect(evaluate([source('guide')], { ...scope, freshnessRequirement: 'live_status' }).usable).toBe(false);
+  });
+
+  test.each([
+    'Is patch 2.4.1 still current?', 'Does this guide work on the latest patch?', 'Is this guide up to date?',
+    'Is patch 2.4.1 live?', 'What is the current meta?', 'Are the servers down now?',
+    'Is 2.4.1 the latest?', 'Explain the 2.4.1 guide. Is it still compatible?', 'Is this guide still applicable?', 'Is it valid as of today?',
+    'Does this work on live servers?', 'Is this guide valid for the live update?',
+    'Explain historical patch 2.4.1 and confirm compatibility with the latest patch.'
+  ])('a numbered request cannot downgrade live verification for %s', question => {
+    expect(evaluate([source('guide')], { ...scope, question }).usable).toBe(false);
+  });
+
+  test('the version scope never excuses incomplete applicability or material conflicts', () => {
+    for (const override of [{ patch: undefined }, { patch: '2.4.10' }, { metadataUnverified: true },
+      { metadataConfidence: 'unknown' as const }, { edition: 'Reforged' }, { effectiveUntil: AGO(1000) },
+      { verifiedAt: undefined }, { effectiveFrom: '2027-01-01' }]) {
+      expect(evaluate([source('guide', override)], scope).usable).toBe(false);
+    }
+    for (const conflicts of [
+      [source('a', { build: 'alpha' }), source('b', { build: 'beta' })],
+      [source('a', { mechanicValues: { damage: '7' } }), source('b', { mechanicValues: { damage: '5' } })]
+    ]) expect(evaluate(conflicts, scope)).toMatchObject({ usable: false, status: 'conflicting' });
+  });
+
   test('explicit historical patch evidence is evaluated against the requested version, not current age', () => {
     const old = source('historical', { patch: '1.0', publishedAt: '2020-01-01', effectiveFrom: '2020-01-01',
       effectiveUntil: '2021-01-01', fetchedAt: '2022-01-01', verifiedAt: '2022-01-01' });

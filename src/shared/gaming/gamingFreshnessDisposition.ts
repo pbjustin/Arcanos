@@ -9,6 +9,18 @@ export { resolveGamingFreshnessDisposition, type GamingFreshnessDisposition } fr
 export const GAMING_UNVERIFIED_GUIDE_WARNING = 'Current patch compatibility could not be verified. These recommendations are based on the available grounded guides and may be outdated if recent balance changes affected these items or mechanics.';
 export const GAMING_STALE_GUIDE_WARNING = 'The available grounded guide evidence appears out of date. These recommendations may be outdated, and compatibility with the current patch has not been established.';
 
+export const GAMING_SUPPLIED_GUIDE_WARNING = 'This answer uses your supplied guide. Compatibility with the latest patch has not been independently verified.';
+export const GAMING_VERSION_WARNING = 'Later patches and hotfixes have not been independently verified. Mechanics may have changed.';
+
+/** Display only the scope the backend checked. Never infer publisher authority. */
+export function gamingGuideScopeNotice(input: { supplied: boolean; historical: boolean; version?: string; expired: boolean }): string {
+  const basis = input.supplied ? 'your supplied guide' : 'the cited documentation';
+  if (!input.version) return GAMING_SUPPLIED_GUIDE_WARNING;
+  const version = /^\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$/u.test(input.version) ? 'version ' + input.version : 'the requested version';
+  return 'This answer uses ' + basis + ' for ' + (input.historical ? 'historical ' : '') + version
+    + ' only. ' + (input.expired ? 'The documented period of applicability has ended. ' : '') + GAMING_VERSION_WARNING;
+}
+
 /** Obvious affirmative freshness claims are forbidden on qualified recommendations. */
 export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
   const text = answer.replaceAll(GAMING_UNVERIFIED_GUIDE_WARNING, '').replaceAll(GAMING_STALE_GUIDE_WARNING, '')
@@ -17,9 +29,10 @@ export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
     || /\b(?:this|the|these|my|our)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:is|are|remains?)\s+(?:verified\s+)?(?:current|up[- ]to[- ]date|(?:latest|current)[- ]patch\s+compatible)\b/iu.test(text)
     || /\b(?:this|the|these|my|our)\s+(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:(?:is|are|remains?)\s+)?(?:verified\s+)?(?:current|up[- ]to[- ]date)\b/iu.test(text)
     || /\b(?:here\s+is|this\s+is|these\s+are|use|choose|equip|try|this|these|our|my)\s+(?:an?\s+|the\s+)?(?:current|latest|newest|up[- ]to[- ]date)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|loadout|strategy|meta)\b/iu.test(text)
-    || /\b(?:compatible\s+with|works?\s+on|valid\s+for|tested\s+(?:on|for)|updated\s+for|optimized\s+for|verified\s+for)\s+(?:the\s+)?(?:latest|current|newest)\s+(?:patch|build|release|version)\b/iu.test(text)
+    || /\b(?:compatible\s+with|works?\s+on|applies\s+to|valid\s+(?:for|on)|tested\s+(?:on|for)|updated\s+for|optimized\s+for|verified\s+for)\s+(?:the\s+)?(?:latest|current|newest|live)\s+(?:patch|build|release|version|update|servers?)\b/iu.test(text)
     || /\b(?:latest|current|newest)\s+patch\s+(?:compatible|compatibility\s+(?:is\s+)?(?:verified|confirmed|established|proven))\b/iu.test(text)
-    || /\b(?:current|latest|newest|active)\s+(?:patch|hotfix|update|release|build(?:\s+(?:number|version))?)\s*(?:is|are|:|=)\s*(?:v(?:ersion)?\.?\s*)?\d/iu.test(text)
+    || /\b(?:current|latest|newest|active)\s+(?:patch|hotfix|update|release|version|build(?:\s+(?:number|version))?)\s*(?:is|are|:|=)\s*(?:v(?:ersion)?\.?\s*)?\d/iu.test(text)
+    || /\b\d+(?:\.\d+){1,3}\s+(?:is|remains)\s+(?:still\s+)?(?:the\s+)?(?:current|latest|newest|active|live)\b/iu.test(text)
     || /\b(?:on|for|in)\s+(?:the\s+)?(?:current|latest|newest)\s+patch\s+(?:v(?:ersion)?\.?\s*)?\d/iu.test(text)
     || /\b(?:is|are|remains?)\s+(?:the\s+)?(?:current|latest)\s+(?:best|meta|optimal|strongest|build|guide|recommendation)\b/iu.test(text);
 }

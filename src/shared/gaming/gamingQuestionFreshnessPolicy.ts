@@ -7,6 +7,15 @@ type GamingFreshnessRequest = { prompt: string; mode?: string; requestedVersion?
 const RECENT_CHANGES = /\bwhat\s+(?:changed|changes)\b[^?!.\n]{0,60}\b(?:today|now|currently)\b/iu;
 export const GAMING_HISTORICAL_SCOPE = /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu;
 
+function asksCurrentCompatibility(prompt: string): boolean {
+  return /\bas of (?:today|now)\b/iu.test(prompt)
+    || /\b(?:guide|patch|update|version|build|mechanics?|it|this|that)\b.{0,60}\b(?:still (?:works?|valid|accurate|compatible|applicable|appl(?:y|ies))|up[ -]to[ -]date|is (?:still )?current|current today)\b/iu.test(prompt)
+    || /\b(?:is|are|does|do)\b.{0,80}\b(?:still (?:work|apply)|current|latest|newest|live|compatible (?:today|now))\s*[?!.]*$/iu.test(prompt)
+    || /\b(?:current|latest|live)\s+(?:game\s+)?(?:meta|compatibility|mechanics?|rules?|patch|version|update|release|client|servers?)\b/iu.test(prompt)
+    || /\b(?:patch|version|update)\s+v?\d+(?:\.\d+){1,3}\b.{0,40}\b(?:active|live|current|latest|newest|today|now)\b/iu.test(prompt)
+    || /\b(?:does|do|is|are)\b.{0,80}\b(?:work|apply|valid|accurate|compatible|viable)\s+(?:right\s+)?(?:now|today)\b/iu.test(prompt);
+}
+
 /** Keep discovery and each evidence requirement on the same release intent.
  * Preserve any named topic instead of assuming a fixed list of patch subjects. */
 export function gamingPatchChangeRequest(prompt: string): { balance: boolean; topic: string } | undefined {
@@ -27,7 +36,7 @@ export function isGamingPatchChangeQuestion(prompt: string): boolean {
 
 /** Question policy is conservative even when an explicit client mode says "guide". */
 export function classifyGamingQuestionFreshness(input: GamingFreshnessRequest): GamingQuestionFreshness {
-  const prompt = input.prompt.slice(0, 8_000);
+  const prompt = input.prompt.slice(0, 8_000).replace(/https?:\/\/\S+/giu, ' ');
   if (input.freshnessRequirement === 'live_status'
     || /\b(?:is|are)\s+(?:the\s+)?servers?\s+(?:up|back)(?=\s*(?:[?!.;,]|$))/iu.test(prompt)
     || /\b(?:are\s+)?servers?\s+(?:back\s+up|up\s+yet|up\s+right\s+now)\b/iu.test(prompt)
@@ -39,7 +48,7 @@ export function classifyGamingQuestionFreshness(input: GamingFreshnessRequest): 
     || /\b(?:has|have|did)\b.{0,60}\b(?:event|maintenance)\b.{0,30}\b(?:end(?:ed)?|finish(?:ed)?|begun|started|cancelled|canceled|postponed)\b/iu.test(prompt)
     || /\b(?:what|which)\b.{0,60}\bevent\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt)) return 'live_status';
   if (/\b(?:season|seasonal|battle\s+pass|current\s+league)\b/iu.test(prompt)) return 'seasonal';
-  if (input.freshnessRequirement === 'current_patch' || asksAboutBalanceChanges(prompt)
+  if (input.freshnessRequirement === 'current_patch' || asksAboutBalanceChanges(prompt) || asksCurrentCompatibility(prompt)
     || isGamingPatchChangeQuestion(prompt)) return 'patch_sensitive';
   // A build label alone does not turn a basic mechanic or initial attribute
   // decision into a claim about current balance. This only narrows the mode
@@ -83,9 +92,10 @@ function asksAboutBalanceChanges(prompt: string): boolean {
     || /\b(?:what\s+(?:got|was|has\s+been)|(?:has|have)\b[^?!.\n]{1,74}\bbeen)\s+(?:nerfed|buffed|rebalanced)\b/iu.test(prompt);
 }
 
-/** Current-state facts need proof; recommendation usefulness and freshness are separate. */
-export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest): GamingFreshnessDisposition {
-  const prompt = input.prompt.slice(0, 8_000).replace(/\bcurrent\s*\/\s*latest\b/giu, 'latest')
+/** A version is an applicability constraint. Only a request about live state
+ * needs independent evidence of which release is active. */
+export function requiresGamingLiveCurrentness(input: GamingFreshnessRequest): boolean {
+  const prompt = input.prompt.slice(0, 8_000).replace(/https?:\/\/\S+/giu, ' ').replace(/\bcurrent\s*\/\s*latest\b/giu, 'latest')
     .replace(/\bcurrent\s+(area|checkpoint|location|objective|progress|quest)\b/giu, '$1')
     .replace(/\bmy\s+current\s+(build|loadout|class|weapon|gear)\b/giu, 'my existing $1');
   const classification = classifyGamingQuestionFreshness({ ...input, prompt });
@@ -107,18 +117,24 @@ export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest)
       || /\b(?:patch|hotfix|update|release|version|season|league|event)\b/iu.test(object)
       && !/\b(?:build|loadout|strategy|guide|weapons?|class|meta|recommend(?:ation|ations)?|tactics?)\b/iu.test(object);
   });
-  if (input.requestedVersion || input.freshnessRequirement
+  return Boolean(input.freshnessRequirement
     || classification === 'live_status'
     || isGamingPatchChangeQuestion(prompt)
     || asksAboutBalanceChanges(prompt)
     || currentRelease
     || explicitCurrentRecommendation
     || RECENT_CHANGES.test(prompt)
-    || GAMING_HISTORICAL_SCOPE.test(prompt)
+    || asksCurrentCompatibility(prompt)
     || asksIdentity
     || asksActiveIdentity
     || currentStateRequest
     || /\b(?:current|latest)\b[^?!.\n]{0,80}\bbuild\s+(?:number|version)\b/iu.test(prompt)
-    || /\b(?:what|which)\b.{0,60}\b(?:season|event)\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt)) return 'REQUIRED';
+    || /\b(?:what|which)\b.{0,60}\b(?:season|event)\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt));
+}
+
+/** Both historical and numbered requests still require verified version scope. */
+export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest): GamingFreshnessDisposition {
+  if (input.requestedVersion || GAMING_HISTORICAL_SCOPE.test(input.prompt) || requiresGamingLiveCurrentness(input)) return 'REQUIRED';
+  const classification = classifyGamingQuestionFreshness(input);
   return classification === 'stable' ? 'NOT_REQUIRED' : 'ADVISORY';
 }

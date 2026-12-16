@@ -1,4 +1,4 @@
-import { classifyGamingQuestionFreshness, isGamingPatchChangeQuestion, type GamingFreshnessRequirement, type GamingQuestionFreshness } from './gamingQuestionFreshnessPolicy.js';
+import { classifyGamingQuestionFreshness, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness, type GamingFreshnessRequirement, type GamingQuestionFreshness } from './gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingProsePlatformDeclarationPattern, normalizeGamingPlatformIdentity } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from './gamingGameDeclaration.js';
 import { readGamingAcquiredRelease } from './gamingAcquiredIdentity.js';
@@ -447,6 +447,8 @@ export interface GamingFreshnessEvaluationInput {
   mode?: string;
   requestedVersion?: string;
   freshnessRequirement?: GamingFreshnessRequirement;
+  /** Hybrid v2 can explain a documented release without asserting it is active. */
+  allowVersionScope?: boolean;
   evidence: readonly GamingFreshnessEvidence[];
   now?: Date;
 }
@@ -504,7 +506,11 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
   const classification = classifyGamingQuestionFreshness({ ...input, prompt: input.question });
   const seasonalPatchRequired = gamingSeasonalPatchRequired(input);
   const now = (input.now ?? new Date()).getTime();
-  const historical = /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu.test(input.question);
+  const live = requiresGamingLiveCurrentness({ ...input, prompt: input.question });
+  const historical = GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' ')) && !live;
+  const documented = input.allowVersionScope && input.mode === 'guide' && input.requestedVersion
+    && /^\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$/u.test(input.requestedVersion)
+    && classification === 'patch_sensitive' && !live && !historical;
   let guideApplicability: GamingGuideApplicability[] | undefined;
   const gameplayEvidence = input.evidence.slice(0, GAMING_FRESHNESS_DEFAULTS.maxEvidence).filter(isGamingGameplayFreshnessEvidence);
   const result = (status: GamingFreshnessStatus, reasons: string[], selected: readonly GamingFreshnessEvidence[] = [], extra: Partial<GamingFreshnessEvaluation> = {}): GamingFreshnessEvaluation => ({
@@ -568,21 +574,35 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
     return checked !== undefined && fetched !== undefined && checked <= now && fetched <= checked && now - checked <= age;
   };
   const oldestVerification = (items: readonly GamingFreshnessEvidence[]): string => new Date(Math.min(...items.map(item => timestamp(item.verifiedAt)!))).toISOString();
-  if (historical) {
-    const matching = scoped.filter(item => item.currentness !== 'current_index'
+  const indexes = scoped.filter(item => item.authority === 'official' && item.currentness === 'current_index'
+    && (!item.currentnessMetadata || item.currentnessMetadata.status === 'verified'
+      && item.currentnessMetadata.adapterVersion === GAMING_CURRENTNESS_ADAPTER_VERSION)
+    && item.metadataConfidence === 'content_extracted' && recent(item, GAMING_FRESHNESS_DEFAULTS[classification])
+    && (!input.platform || gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform))
+    && (!input.region || item.regions?.some(region => same(region, input.region) || same(region, 'all')))
+    && timestamp(item.effectiveFrom) !== undefined && (classification === 'seasonal' ? item.currentSeason : item.currentPatch)
+    && (!seasonalPatchRequired || item.currentPatch));
+  // A numbered guide must pass the same positive patch, scope and conflict
+  // checks as a historical request. Never substitute undated gameplay evidence.
+  if (historical || documented && !indexes.length) {
+    const matching = scoped.filter(item => item.currentness !== 'current_index' && item.currentness !== 'live_status'
       && item.metadataConfidence === 'content_extracted' && same(item.patch, input.requestedVersion)
       && timestamp(item.verifiedAt) !== undefined && timestamp(item.verifiedAt)! <= now
       && timestamp(item.fetchedAt) !== undefined && timestamp(item.fetchedAt)! <= timestamp(item.verifiedAt)!
       && (!input.platform || gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform))
       && (!input.region || item.regions?.some(region => same(region, input.region) || same(region, 'all'))));
-    if (!matching.length) return result('unverified', [...reasons, 'HISTORICAL_PATCH_COVERAGE_MISSING']);
+    if (!matching.length) return result('unverified', [...reasons, historical ? 'HISTORICAL_PATCH_COVERAGE_MISSING' : 'REQUESTED_PATCH_COVERAGE_MISSING']);
     if (new Set(matching.flatMap(item => item.build ? [normalized(item.build)] : [])).size > 1)
-      return result('conflicting', [...reasons, 'HISTORICAL_BUILD_APPLICABILITY_CONFLICT']);
+      return result('conflicting', [...reasons, historical ? 'HISTORICAL_BUILD_APPLICABILITY_CONFLICT' : 'REQUESTED_BUILD_APPLICABILITY_CONFLICT']);
     const claims = new Map<string, string>();
     for (const item of matching) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
       if (claims.has(key) && claims.get(key) !== value) return result('conflicting', [...reasons, 'EXPLICIT_MECHANIC_VALUE_CONFLICT']);
       claims.set(key, value);
     }
+    if (documented) return result('unverified', [...reasons, 'DOCUMENTED_PATCH_APPLICABILITY_VERIFIED'], matching, {
+      usable: true, effectivePatch: input.requestedVersion,
+      qualification: 'Only the documented version is verified. Do not claim that it is the active release.'
+    });
     return result('current', [...reasons, 'HISTORICAL_PATCH_APPLICABILITY_VERIFIED'], matching, {
       effectivePatch: input.requestedVersion, verifiedAsOf: oldestVerification(matching),
       qualification: 'Applies only to the explicitly requested historical patch; this is not a claim that the patch is currently active.'
@@ -602,14 +622,6 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
     return statuses.length ? result('current', [...reasons, 'LIVE_STATUS_VERIFIED'], statuses, { verifiedAsOf: oldestVerification(statuses) })
       : result('unverified', [...reasons, 'LIVE_OFFICIAL_STATUS_REQUIRED']);
   }
-  const indexes = scoped.filter(item => item.authority === 'official' && item.currentness === 'current_index'
-    && (!item.currentnessMetadata || item.currentnessMetadata.status === 'verified'
-      && item.currentnessMetadata.adapterVersion === GAMING_CURRENTNESS_ADAPTER_VERSION)
-    && item.metadataConfidence === 'content_extracted' && recent(item, GAMING_FRESHNESS_DEFAULTS[classification])
-    && (!input.platform || gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform))
-    && (!input.region || item.regions?.some(region => same(region, input.region) || same(region, 'all')))
-    && timestamp(item.effectiveFrom) !== undefined && (classification === 'seasonal' ? item.currentSeason : item.currentPatch)
-    && (!seasonalPatchRequired || item.currentPatch));
   if (!indexes.length) {
     const outdatedIndex = scoped.some(item => item.authority === 'official' && item.currentness === 'current_index'
       && !recent(item, GAMING_FRESHNESS_DEFAULTS[classification]));

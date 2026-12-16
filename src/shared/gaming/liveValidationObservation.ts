@@ -1,6 +1,6 @@
 import type { GamingHybridResponse } from './gamingHybridContract.js';
 import type { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './gamingPromptCore.js';
-import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING,
+import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, GAMING_SUPPLIED_GUIDE_WARNING, GAMING_VERSION_WARNING,
   gamingAnswerClaimsVerifiedCurrentness } from './gamingFreshnessDisposition.js';
 
 export const LIVE_VALIDATION_STAGES = ['acquisition', 'selection', 'generation', 'intake', 'reasoning', 'final', 'response'] as const;
@@ -100,10 +100,14 @@ export function createLiveValidationObservation(input: {
 }): LiveValidationObservation {
   const { body, accepted } = input;
   const response = body?.answer?.response ?? '';
+  // A stable supplied-guide explanation has no missing gameplay requirement.
+  // Report its scope notice independently of a patch-sensitive evidence gap.
+  const patchWarning = [GAMING_UNVERIFIED_GUIDE_WARNING, GAMING_STALE_GUIDE_WARNING, GAMING_VERSION_WARNING]
+    .some(warning => response.includes(warning));
   const qualification = { patchCompatibility: body?.freshnessStatus === 'unverified' ? 'unverified' as const
     : body?.freshnessStatus === 'stale' ? 'stale' as const : body?.freshnessStatus === 'not_applicable' ? 'not_required' as const
       : body?.freshnessStatus === 'current' ? 'verified' as const : 'unobserved' as const,
-  visible: response.includes(GAMING_UNVERIFIED_GUIDE_WARNING) || response.includes(GAMING_STALE_GUIDE_WARNING),
+  visible: patchWarning || response.includes(GAMING_SUPPLIED_GUIDE_WARNING),
   claimsVerifiedCurrentness: gamingAnswerClaimsVerifiedCurrentness(response) };
   const candidates = (body?.candidates ?? []).slice(0, 8).map(candidate => ({
     decision: ['accepted_transient', 'eligible_for_ingestion', 'already_indexed', 'rejected', 'requires_confirmation'].includes(candidate.decision)
@@ -117,7 +121,7 @@ export function createLiveValidationObservation(input: {
   const outcome = accepted ? 'accepted' : body?.state === 'clarification_required' && body.nextAction === 'clarify'
     ? 'clarification_required' : body?.state === 'discovery_required' ? 'need_new_source' : 'unavailable';
   const semanticGap = conflict ? 'CONFLICT' : outcome === 'clarification_required' ? 'USER_DECISION_GAP'
-    : accepted && qualification.visible && ['unverified', 'stale'].includes(qualification.patchCompatibility) ? 'NONCRITICAL_GAP'
+    : accepted && patchWarning && ['unverified', 'stale'].includes(qualification.patchCompatibility) ? 'NONCRITICAL_GAP'
       : accepted ? 'NONE' : outcome === 'need_new_source' ? 'EVIDENCE_GAP' : 'UNOBSERVED';
   const clarification = clarificationProjection(input.clarification);
   return { schemaVersion: 2, contractVersion: 'gaming-hybrid-v2', outcome, reason, semanticGap,

@@ -1035,6 +1035,42 @@ currentness claim without verification. An explicit historical patch can use
 matching patch evidence among active records; date-only historical mapping and
 searching inactive historical source revisions remain unsupported.
 
+### Documented versions and live currentness
+
+Hybrid v2 evaluates the requested version separately from the active release.
+For example, “Explain the mechanic in version 8.0” needs evidence that describes
+8.0. “Does it still work on the latest patch?” also needs an independently
+verified current release. A version alone still requires research. A source
+without an acquired patch declaration or corroborated release cannot establish
+the requested version through a candidate label or a hint.
+
+For a numbered guide without a live requirement, ARCANOS can verify the
+documented patch using the same exact game, version, platform, region, timing
+and conflict checks used for historical evidence. The selected passages must
+still cover the gameplay question. The answer identifies its version and warns
+that later patches and hotfixes have not been independently verified.
+`effectivePatch` identifies this scope. `freshnessStatus: unverified` means
+the backend has made no claim that the patch is active. Applicability is
+`partially_verified` for that version. An explicitly
+historical request may use an expired guide for its verified historical
+patch. An expired guide carries a historical warning and `stale` status.
+A date alone or an incompatible version cannot authorize that use.
+
+For a supplied guide, keep the player's URL in the original question or
+use `requiredSourceUrl` for a link supplied earlier. ARCANOS must acquire
+that exact guide and retain its evidence through final selection. Other
+sources can supplement it. An inaccessible or unverified guide cannot be
+replaced, and pasted prose provides no public acquisition receipt. A stable
+guide explanation warns when latest-patch compatibility is unverified.
+The backend inserts the notice before integrity checks and final answer
+binding. ChatGPT preserves the notice, citations and qualifications.
+Analyzing a guide does not authorize storage.
+
+Explicit current-patch compatibility, current meta, live status and
+corresponding semantic requirements remain strict even alongside a version
+or a historical reference. A disclaimer cannot resolve a conflict, incomplete
+coverage, a failed acquisition or missing applicability proof.
+
 For ordinary v2 recommendations, missing current-patch verification qualifies
 the answer instead of requiring an official discovery round. CLEAR, gameplay
 coverage and grounded generation must still pass. If an official operation was

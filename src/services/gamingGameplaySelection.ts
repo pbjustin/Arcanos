@@ -44,7 +44,7 @@ export function requiresGamingGameplaySelection(input: GamingRetrievalPolicyInpu
  * for the original requirements may supply facts. The ordinary evidence and
  * authority checks still run before generation and after presentation. */
 export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  coverage: GamingRequestCoverageAssessment): GamingGameplaySelection | undefined {
+  coverage: GamingRequestCoverageAssessment, scopedNotice?: string): GamingGameplaySelection | undefined {
   const clear = knowledge.clearEvidenceAssessment;
   if (!input.game || input.mode !== 'guide' || clear?.decision !== 'accept' || clear.profile !== 'evidence'
     || clear.gates.identity !== 'verified' || clear.gates.compatibility !== 'verified' || clear.gates.claimSupport !== 'verified'
@@ -55,7 +55,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
   if (!requirements.length || requirements.length !== coverage.requirementSupport.length
     || requirements.some(item => !item.completionTitle && item.relation !== 'function')) return;
   const fingerprint = () => gamingClearHash([input, knowledge.clearEvidenceAssessment,
-    knowledge.sources.map(source => [source.sourceId, source.url]), gamingAnswerQualifications(input, knowledge),
+    knowledge.sources.map(source => [source.sourceId, source.url]), gamingAnswerQualifications(input, knowledge, undefined, scopedNotice),
     knowledge.evidence, coverage]);
   const binding = fingerprint();
   const facts: Fact[] = [];
@@ -150,7 +150,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
       if (!matches(answer) || honesty?.responseMode === 'refusal') throw new Error('Unbound Gaming gameplay answer');
       const notice = honesty && gamingSelectionNotice(honesty);
       const presentation = notice ? answer + '\n\n' + notice : answer;
-      delivered = [...gamingAnswerQualifications(input, knowledge), presentation].join('\n\n');
+      delivered = [...gamingAnswerQualifications(input, knowledge, undefined, scopedNotice), presentation].join('\n\n');
       return presentation;
     },
     coverageText(answer) {

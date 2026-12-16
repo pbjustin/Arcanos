@@ -14,7 +14,7 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
-import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
+import { GAMING_SUPPLIED_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import { createLivePreviewEvidence, extractLivePreviewNumericCitations, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_POLICY,
   LIVE_PREVIEW_PRESENTATION_PROFILE, verifyDiscoveredGamingEvidence, verifyLivePreviewEvidence,
   type LivePreviewCaseId } from '../scripts/live-pr-preview-verifier.mjs';
@@ -927,9 +927,8 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       expect(profile.input.candidateUrls).toEqual(['https://www.elitedangerous.com/news/system-colonisation-guide']);
       expect(candidateHandoffs[0].result.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
       expect(observation.selectedEvidenceCount).toBeGreaterThan(0);
-      // The exact procedural request is stable under the existing freshness
-      // policy; unlike the Samurai build, it does not assert current balance.
-      expect(observation.qualification).toMatchObject({ visible: false, claimsVerifiedCurrentness: false });
+      // Stable guide coverage does not attest to latest-patch compatibility.
+      expect(observation.qualification).toMatchObject({ visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false });
       expect(observation.clarification).toBeUndefined();
       for (const stage of ['acquisition', 'selection', 'intake', 'reasoning', 'final', 'generation'] as const) {
         expect(observation.stages[stage].status).toBe('passed');
@@ -937,6 +936,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       }
       const result = output.result as GamingSuccessEnvelope;
       expect(result.data.response).toContain(authoredEliteAnswer);
+      expect(result.data.response).toContain(GAMING_SUPPLIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(partialExtractionWarning);
       expect(result.data.response).toContain('[Source 1]');
@@ -982,7 +982,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(trinityRequest.input.prompt).toContain('only partially extracted');
     expect(mockAuditCompletion).not.toHaveBeenCalled();
     const result = output.result as GamingSuccessEnvelope;
-    expect(result.data.response).toBe(`${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
+    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING}\n\n${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(output.privateAnswer).toMatchObject({ response: result.data.response, subjectHash: gamingClearHash(result.data.response),
       sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });

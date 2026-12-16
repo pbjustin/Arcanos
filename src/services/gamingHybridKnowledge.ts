@@ -16,7 +16,7 @@ import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_C
   resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
-import { GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
+import { GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
 import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, evaluateGamingFreshness, getGamingCurrentnessDiscoverySources,
@@ -34,7 +34,7 @@ import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
   GAMING_GENERATION_TERMINAL_HEADROOM_MS, GAMING_RUNTIME_BUDGET_SAFETY_BUFFER_MS } from '@shared/gaming/gamingGenerationBudgetCore.js';
 import { readGamingSourceAuthoritySnapshot } from '@core/db/repositories/gamingSourceRepository.js';
 import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence, isGamingAdvisoryCurrentnessOperation,
-  gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
+  gamingAnswerClaimsVerifiedCurrentness, gamingGuideScopeNotice } from '@shared/gaming/gamingFreshnessDisposition.js';
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
@@ -132,7 +132,7 @@ const normalizedBudgetValue = (value: unknown): unknown => typeof value === 'str
   : Array.isArray(value) ? value.map(normalizedBudgetValue) : value;
 function gamingRequestRefersToSpecificSource(question: string): boolean {
   return /\b(?:according\s+to|based\s+on)\s+(?:the|that|this)\s+(?:[\p{L}\d'-]+\s+){0,4}(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question)
-    || /\b(?:use|check|read|consult|summari[sz]e|review)\s+(?:that|this)\s+(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question);
+    || /\b(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e)\s+(?:that|this)\s+(?:pasted\s+)?(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question);
 }
 
 function gamingRequestNeedsSources(question: string): boolean {
@@ -688,7 +688,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     evidence.splice(0, evidence.length, ...combineGamingCurrentnessEvidence(evidence, new Date(deps.now())));
     const freshness = evaluateGamingFreshness({ question: input.question, game: input.game, mode: input.mode,
       requestedVersion: input.requestedVersion, edition: input.edition, platform: input.platform, region: input.region,
-      freshnessRequirement: workflow.pipeline.freshnessRequirement, evidence, now: new Date(deps.now()) });
+      freshnessRequirement: workflow.pipeline.freshnessRequirement, allowVersionScope: v2, evidence, now: new Date(deps.now()) });
     const disposition = resolveGamingFreshnessDisposition(workflow.pipeline);
     const advisory = disposition === 'ADVISORY' && !freshness.usable
       ? selectGamingAdvisoryGameplayEvidence({ game: input.game, freshness, evidence, now: new Date(deps.now()) }) : undefined;
@@ -718,8 +718,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       }
     }
     if (advisory && !advisory.conflict) for (const id of advisory.selectedEvidenceIds) selected.add(id);
+    const historical = freshness.reasons.includes('HISTORICAL_PATCH_APPLICABILITY_VERIFIED');
     if (freshness.usable) {
-      const historical = Boolean(input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(input.question));
       const selectedProof = evidence.filter(item => selected.has(item.id));
       const timeProof = historical ? [] : selectedProof.filter(item => freshness.classification === 'stable'
         || freshness.classification === 'live_status' || item.currentness === 'current_index');
@@ -787,7 +787,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       .map(item => buildGamingSourceEditionQualification(item.edition, workflow.pipeline)).filter(Boolean))];
     const patchPlatforms = !input.platform && freshness.usable && patchReport
       ? evidence.filter(item => selected.has(item.id)).map(item => gamingReviewedPatchPlatforms(item, input.question)).find(Boolean) : undefined;
-    const qualification = [advisory ? advisory.qualification : freshness.qualification, ...sourceEditionQualifications,
+    const versionScoped = historical || freshness.reasons.includes('DOCUMENTED_PATCH_APPLICABILITY_VERIFIED');
+    const supplied = requiredSourceIds.length > 0;
+    const expired = v2 && historical && evidence.some(item => selected.has(item.id) && item.effectiveUntil
+      && Date.parse(item.effectiveUntil) <= deps.now());
+    const scopedNotice = v2 && freshness.usable && (versionScoped || supplied && freshness.classification === 'stable')
+      ? gamingGuideScopeNotice({ supplied, historical, expired, version: versionScoped ? freshness.effectivePatch : undefined }) : undefined;
+    const qualification = [v2 && supplied && advisoryAllowed ? 'This answer uses your supplied guide.' : '',
+      scopedNotice ?? (advisory ? advisory.qualification : freshness.qualification), ...sourceEditionQualifications,
       patchPlatforms ? `Official release scope only: ${patchPlatforms.join(', ')}. Do not imply other platforms.` : '',
       patchReport ? 'Cite the patch article for each change. Keep the affected items, limits and scope. Distinguish documented fixes from balance adjustments. Do not infer absence from an excerpt.' : '',
       ...evidence.filter(item => selected.has(item.id)).slice(0, 3).flatMap(item => [
@@ -862,14 +869,15 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       : guideStatuses.length && guideStatuses.every(item => item.status === 'verified_current') ? 'verified_current'
         : guideStatuses.some(item => item.status === 'verified_current' || item.status === 'partially_verified') ? 'partially_verified'
           : guideStatuses.some(item => item.status === 'stale') ? 'stale' : 'unverified';
-    const applicabilityStatus = advisoryAllowed && evaluatedApplicabilityStatus === 'verified_current'
-      ? 'partially_verified' : advisoryAllowed && advisory?.status === 'stale' ? 'stale' : evaluatedApplicabilityStatus;
+    const applicabilityStatus = expired ? 'stale'
+      : v2 && versionScoped || advisoryAllowed && evaluatedApplicabilityStatus === 'verified_current' ? 'partially_verified'
+        : advisoryAllowed && advisory?.status === 'stale' ? 'stale' : evaluatedApplicabilityStatus;
     body = { ...body, evidenceSelected: (freshness.usable || advisoryAllowed) && gameplaySelected,
-      freshnessStatus: advisory?.conflict ? 'conflicting' : advisoryAllowed ? advisory!.status
+      freshnessStatus: expired ? 'stale' : scopedNotice ? 'unverified' : advisory?.conflict ? 'conflicting' : advisoryAllowed ? advisory!.status
         : applicabilityUnverified ? 'unverified' : freshness.status,
       acceptedGameplayCandidateCount: gameplayCandidates.length,
       ...(freshness.classification !== 'stable' ? { applicabilityStatus,
-        gameplayEvidenceStatus: freshness.usable && gameplaySelected ? 'freshness_verified' as const
+        gameplayEvidenceStatus: freshness.usable && gameplaySelected && !scopedNotice ? 'freshness_verified' as const
           : applicabilityStatus === 'stale' ? 'stale' as const : hasGameplayEvidence ? 'accepted_transient' as const : 'unverified' as const } : {}),
       ...(freshness.verifiedAsOf && !applicabilityUnverified ? { verifiedAsOf: freshness.verifiedAsOf } : {}),
       ...(freshness.effectivePatch ? { effectivePatch: freshness.effectivePatch } : {}),
@@ -943,7 +951,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const requireGameplay = v2 && input.semanticAssistance?.version === 'gaming-semantic-v2' && !patchReport
       && freshness.usable && requiresGamingGameplaySelection(workflow.pipeline);
     const gamingGameplaySelection = requireGameplay && finalCoverage
-      ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage) : undefined;
+      ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage, scopedNotice) : undefined;
     if (requireGameplay && !gamingGameplaySelection) return discovery(context, workflow, { ...body,
       evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown },
@@ -951,7 +959,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
       interpretation: v2 ? gamingResearchInterpretation(input.semanticAssistance) : undefined,
-      current: freshness.usable, qualification, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
+      current: freshness.usable && !scopedNotice, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(v2 ? { requireRequestCoverage: true, suppliedGuides: projectGamingHybridSuppliedGuides({ requiredUrls: workflow.pipeline.guideUrls ?? [],
         accepted: acceptedCandidates, knowledge: usable, actorScopeHash: createHash('sha256').update(context.actorKey, 'utf8').digest('hex'),
         workflowId: workflow.id, now: deps.now() }) } : {}) };
@@ -968,7 +976,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ? `${advisory!.qualification}\n\n${generated.data.response}` : generated.data.response;
     if (generated.data.fallbackReason || generated.data.grounding?.groundingStatus !== 'grounded'
       || !generated.data.response.trim() || response.length > 18_000
-      || advisoryAllowed && gamingAnswerClaimsVerifiedCurrentness(generated.data.response)) {
+      || (advisoryAllowed || scopedNotice) && gamingAnswerClaimsVerifiedCurrentness(generated.data.response)) {
       const reason = generated.data.fallbackReason || !v2 ? resolveGamingGenerationFailureReason({
         fallbackReason: generated.data.fallbackReason, evidenceSelected: body.evidenceSelected
       }) : 'INVALID_GENERATED_ANSWER';
@@ -976,7 +984,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     if (v2) {
       const finalPipelineEvidenceAssessment = assessGamingClearEvidence({ ...workflow.pipeline, game: input.game }, usable,
-        { actorScopeHash: workflow.actor, allowAdvisoryFreshness: advisoryAllowed, requireRequestCoverage: true });
+        { actorScopeHash: workflow.actor, allowAdvisoryFreshness: advisoryAllowed, allowVersionScope: Boolean(scopedNotice), requireRequestCoverage: true });
       const binding = (generated.data as typeof generated.data & GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
       if (finalPipelineEvidenceAssessment.decision !== 'accept' || !hasBoundGamingPresentedAnswer(generated.data)
         || binding?.contextFingerprint !== finalPipelineEvidenceAssessment.contextFingerprint
@@ -995,7 +1003,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || generated.data.sources.some(source => !usable.sources.some(selectedSource => source.url === selectedSource.url
         && (source.sourceId === undefined || source.sourceId === selectedSource.sourceId))))
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_CITATIONS' } };
-      if (qualification && !response.includes(qualification) && advisoryAllowed && !response.includes(advisory!.qualification))
+      if (scopedNotice && !response.split(/\r?\n\r?\n/u).includes(scopedNotice)
+        || qualification && !response.includes(qualification) && advisoryAllowed && !response.includes(advisory!.qualification))
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'REQUIRED_QUALIFICATION_MISSING' } };
       if (sourceEditionQualifications.some(warning => !response.includes(warning)))
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'REQUIRED_QUALIFICATION_MISSING' } };
@@ -1197,9 +1206,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const guideUrls = contextSource ? [contextSource] : originalGuideUrls;
       // Ignore negated lookup directives without altering the question or its supplied links.
       const sourceRequest = input.question.replace(
-        /\b(?:do\s+not|don['’]t)\s+(?:use|check|read|consult|summari[sz]e|review|look\s+up|find|locate|link)\s+/giu, ' ');
-      if (assistance && !guideUrls.length
-        && (assistance.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest))) {
+        /\b(?:do\s+not|don['’]t)\s+(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e|look\s+up|find|locate|link)\s+/giu, ' ');
+      if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && !guideUrls.length
+        && (assistance?.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest))) {
         const missing = failure(context, 'SOURCE_LINK_REQUIRED', 400, undefined, input.contractVersion);
         missing.body.clarification = 'Which guide should I use? Please provide the link.';
         return missing;
@@ -1213,7 +1222,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const hint = assistance?.evidenceNeed;
       const explicitFreshness = resolveGamingFreshnessDisposition({ ...request, requestedVersion: input.requestedVersion }) === 'REQUIRED';
       // The question's explicit patch or live scope takes precedence over hints.
-      const freshnessRequirement = !explicitFreshness && (hint === 'live_status' || hint === 'current_patch') ? hint : undefined;
+      const freshnessRequirement = !requiresGamingLiveCurrentness(request)
+        && (hint === 'live_status' || hint === 'current_patch') ? hint : undefined;
       const research = !assistance || hint !== undefined || guideUrls.length > 0 || explicitFreshness
         || gamingRequestNeedsSources(sourceRequest);
       const interpretation = assistance?.interpretation;

@@ -192,6 +192,7 @@ function gamingScopedRequest(prompt: string): string {
 }
 
 export interface GamingRetrievalPolicyInput extends GamingPlayerContext {
+  requestedVersion?: string;
   game?: string;
   prompt: string;
   mode?: 'guide' | 'build' | 'meta';
@@ -416,7 +417,11 @@ export function gamingTermCoverage(text: string, terms: readonly string[]): numb
 /** Claim coverage excludes request style and contextual freshness qualifiers.
  * The original request remains intact for identity, applicability and freshness. */
 export function buildGamingClaimCoverageTerms(input: GamingRetrievalPolicyInput): string[] {
-  const prompt = input.prompt.replace(/\b(?:on|for|at|as of)\s+(?:the\s+)?(?:latest|current|newest|live)\s+(?:patch|version|build|season)\b(?!\s+(?:changes|updates|notes|differences|effects)\b)/giu, '');
+  const prompt = input.prompt.replace(/\b(?:on|for|at|as of)\s+(?:the\s+)?(?:latest|current|newest|live)\s+(?:patch|version|build|season)\b(?!\s+(?:changes|updates|notes|differences|effects)\b)/giu, '')
+    // A patch label must be proven by applicability metadata. It is not a
+    // gameplay claim that must also appear in the selected instructions.
+    .replace(/\b(?:in|on|for|at|as of)\s+(?:the\s+)?(?:historical\s+)?(?:patch|version|update)\s+(\d+(?:\.\d+){1,2})\b(?![.-]\w|\s+(?:changes|updates|notes|differences|effects)\b)/giu,
+      (label, version: string) => version === input.requestedVersion ? '' : label);
   return buildGamingRetrievalTerms({ ...input, prompt }).focusTerms
     .filter(term => !['recommend', 'recommended', 'recommendation', 'recommendations', 'best', 'good'].includes(term));
 }
