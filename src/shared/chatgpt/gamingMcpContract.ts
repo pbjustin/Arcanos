@@ -9,7 +9,7 @@ const writes = new Set<ChatGptGamingToolName>(['arcanos_gaming_ingest_sources', 
 const descriptions: Record<ChatGptGamingToolName, string> = {
   arcanos_gaming_query: 'Gameplay guidance with progress/spoiler limits; transient.',
   arcanos_gaming_canary: 'Bundled fixture without live effects.',
-  arcanos_gaming_hybrid_query: 'Use released gaming-hybrid-v2 with semanticAssistance (gaming-semantic-v1); explicit v1 supported. Follow nextAction.',
+  arcanos_gaming_hybrid_query: 'Use released gaming-hybrid-v2 with semanticAssistance (gaming-semantic-v2). Follow nextAction. Legacy explicit v1 supported.',
   arcanos_gaming_submit_candidates: 'Acquire 1-3 granted public URLs. V2 requires expectedRevision.',
   arcanos_gaming_ingestion_status: 'Owned ingestion status; at most 3 polls.',
   arcanos_gaming_ingest_sources: 'Store 1-4 public URLs with write scope, policy, consent and stable key.',

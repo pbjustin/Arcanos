@@ -1,4 +1,4 @@
-import { resolveGamingRequestEdition, buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
+import { resolveGamingRequestEdition } from '@shared/gaming/gamingGameIdentity.js';
 import type OpenAI from 'openai';
 import { runTrinityWritingPipeline } from "@core/logic/trinityWritingPipeline.js";
 import { logger } from "@platform/logging/structuredLogging.js";
@@ -65,7 +65,8 @@ import { GAMING_HYBRID_INTAKE } from '@shared/gaming/gamingGuideIntakeCore.js';
 import { readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence } from '@shared/gaming/gamingClearEvidence.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
-import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, isGamingSourcePartiallyExtracted, resolveGamingGuideCitations } from '@services/gamingAnswerIntegrity.js';
+import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
+  PARTIAL_EXTRACTION_QUALIFICATION, resolveGamingGuideCitations } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, type GamingPresentedAnswer } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
@@ -78,6 +79,10 @@ export type GamingPipelineInput = Pick<
   /** Region already validated by the hybrid request contract. */
   region?: string;
   freshnessRequirement?: GamingFreshnessRequirement;
+  /** Untrusted, request-local ranking terms for grounded hybrid retrieval. */
+  semanticTerms?: readonly string[];
+  /** Request-derived title for preferring a verified ordered section. */
+  procedureFocus?: string;
   /** Server-selected before retrieval. An empty object still selects conversation. */
   conversation?: GamingPromptInput['conversation'] & { clarified?: boolean };
 };
@@ -127,8 +132,6 @@ function createGamingGameRequiredError(mode: GamingMode): Error {
   Object.assign(error, { code: "GAMING_GAME_REQUIRED", mode });
   return error;
 }
-
-const PARTIAL_EXTRACTION_QUALIFICATION = 'Some selected source material was only partially extracted. This answer is limited to the intact passages available for review.';
 
 const PROVIDER_TIMEOUT_ERROR_MARKERS = [
   "openai_call_aborted_due_to_budget",
@@ -628,7 +631,7 @@ function buildGamingRunOptions(mode: GamingMode, conversational: boolean) {
 
 export interface GamingPreparedEvidence {
   /** Tentative frontend reading, excluded from source and coverage decisions. */
-  interpretation?: string;
+  interpretation?: GamingPromptInput['researchInterpretation'];
   /** Internal authorization scope; never accepted from the public request body. */
   actorScopeHash?: string;
   knowledge: GamingStoredKnowledgeContext;
@@ -641,12 +644,13 @@ export interface GamingPreparedEvidence {
   requireRequestCoverage?: boolean;
   /** Bound to this workflow's selected evidence, never serialized into a prompt. */
   reviewGamingClaim?: import('@core/logic/trinityTypes.js').TrinityRunOptions['reviewGamingClaim'];
-  gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingPatchSelection;
+  gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingEvidenceSelection;
+  gamingGameplaySelection?: import('./gamingGameplaySelection.js').GamingGameplaySelection;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
 
-/** Timing-only server observation; no prompts, evidence passages or answers. */
+/** Server-only timing and failure metadata, no prompts, evidence passages or answers. */
 export interface GamingPipelineStageObservation {
   stage: 'selection' | 'intake' | 'reasoning' | 'final';
   phase: 'started' | 'completed' | 'failed';
@@ -654,6 +658,7 @@ export interface GamingPipelineStageObservation {
   remainingBudgetMs?: number | null;
   requestRemainingMs?: number | null;
   timedOut?: boolean;
+  intakeFailure?: import('@shared/gaming/liveValidationObservation.js').GamingIntakeFailure;
 }
 
 /** Server-owned transient execution dependencies; never accepted from a public request body. */
@@ -663,6 +668,7 @@ export interface GamingPipelineRuntime {
   skipStoredRetrieval: true;
   onRetrieval?: (result: GamingRagContext) => void;
   onEvidenceAssessment?: (assessment: GamingClearAssessment) => void;
+  observeGamingFixtureAnswer?: import('@core/logic/trinityTypes.js').TrinityRunOptions['observeGamingFixtureAnswer'];
   onStage?: (event: Readonly<GamingPipelineStageObservation>) => void;
 }
 
@@ -1134,13 +1140,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const allowAdvisoryFreshness = prepared?.advisoryFreshnessAllowed === true
     && prepared.qualification.trim().length > 0
     && resolveGamingFreshnessDisposition(resolvedParams) === 'ADVISORY';
-  const sourceEditionQualification = [...new Set(clearKnowledge.sources.map(source =>
-    buildGamingSourceEditionQualification(typeof source.freshnessMetadata?.edition === 'string'
-      ? source.freshnessMetadata.edition : undefined, resolvedParams)).filter(Boolean))].join(' ');
-  const answerQualifications = [
-    allowAdvisoryFreshness && prepared ? prepared.qualification : sourceEditionQualification,
-    clearKnowledge.sources.some(isGamingSourcePartiallyExtracted) ? PARTIAL_EXTRACTION_QUALIFICATION : ''
-  ].filter(Boolean);
+  const answerQualifications = gamingAnswerQualifications(resolvedParams, clearKnowledge,
+    allowAdvisoryFreshness ? prepared?.qualification : undefined);
   // Preserve trusted qualifiers in the delivered answer without turning
   // an empty provider answer into a substantive candidate.
   const qualifyAnswer = (answer: string): string => {
@@ -1360,6 +1361,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
                 }
               } } : {}),
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
+              ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer
+                ? { observeGamingFixtureAnswer: runtime.observeGamingFixtureAnswer } : {}),
+              ...(prepared?.current && prepared.requireRequestCoverage && prepared.gamingGameplaySelection
+                && evidenceAssessment?.decision === 'accept' ? { gamingGameplaySelection: prepared.gamingGameplaySelection } : {}),
               ...(prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
                 && evidenceAssessment?.decision === 'accept' ? {
                   reviewGamingClaim: prepared.reviewGamingClaim,
@@ -1370,7 +1375,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               ...(conversation ? { directAnswerSystemPolicyPrompt: conversation.clarified
                 ? GAMING_CONVERSATIONAL_SYSTEM_POLICY + '\nUse the player’s clarification in the updated context to answer the original request. Do not repeat a resolved question.'
                 : GAMING_CONVERSATIONAL_SYSTEM_POLICY } : {}),
-              ...(params.mode === "guide" || conversation ? { trustedPolicyPrompt: resolvedParams.prompt, internalMode: false } : {}),
+              ...(params.mode === "guide" || prepared || conversation ? { trustedPolicyPrompt: resolvedParams.prompt, internalMode: false } : {}),
               intentMode: "EXECUTE_TASK",
               ...(retrievalHadUsableSources
                 ? { toolBackedCapabilities: { verifyProvidedData: true } }
@@ -1423,13 +1428,16 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
     }
+    if (prepared?.gamingGameplaySelection) {
+      trinityResult.result = prepared.gamingGameplaySelection.present(trinityResult.result, trinityResult.reasoningHonesty);
+    }
     trinityResult.result = qualifyAnswer(trinityResult.result);
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity });
     if (!conversation && !integrityFailure && resolvedParams.mode === 'guide' && resolvedParams.game) {
       const candidate = trinityResult.result;
-      const formatted = formatGamingGuidePresentation({
+      const formatted = prepared?.gamingGameplaySelection ? candidate : formatGamingGuidePresentation({
         answer: candidate, prompt: resolvedParams.prompt, game: resolvedParams.game,
         singleSource: clearKnowledge.sources.length === 1,
         leadingQualifications: [...answerQualifications, PARTIAL_EXTRACTION_QUALIFICATION]

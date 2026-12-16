@@ -62,7 +62,7 @@ export function buildGamingAnswerPolicyInstruction(policy: GamingAnswerPolicy, m
     DEPTH_GUIDANCE[policy.depth],
     SPOILER_GUIDANCE[policy.spoilerMode],
     ...(modelKnowledge ? [] : [
-      'Use compact existing source-number citations at the relevant paragraph or group of steps. Several chunks from one document are one source. Do not invent page numbers or cite unsupported details.'
+      'Cite each source-backed sentence or list item with its assigned source number. Several chunks from one document are one source. Do not invent page numbers or cite unsupported details.'
     ]),
     'Do not invent an action to satisfy answer-first. Explain unfamiliar mechanics plainly. Use headings and lists only when useful; no fixed number of bullets or mandatory section names.',
     'Respect explicit requests for brevity or detail within server budgets. Preserve complete sentences, Markdown, links, lists, and citations; never cut them to meet a soft length target.',

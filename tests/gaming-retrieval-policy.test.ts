@@ -31,6 +31,37 @@ describe('game-independent evidence relationships', () => {
     expect(source).toContain(gamingMechanicClaims('Prism Loom restores health only when charged.', loom)[0]);
   });
 
+  test('keeps an unrelated preceding assertion from qualifying the next mechanic', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'How does the Prism Loom work?' };
+    const fact = 'Use Prism Loom to make progress Prism Loom restores stamina.';
+    const prior = 'The ferry is a shortcut, not a destination.';
+    expect(scopeGamingEvidenceParagraphs(prior + ' ' + fact, input)).toBe(fact);
+    expect(scopeGamingEvidenceParagraphs(prior + '\n\n' + fact, input)).toBe(fact);
+    expect(scopeGamingEvidenceParagraphs(prior + ' Prism Loom restores stamina.', input)).toBe('');
+    for (const warning of ['If you do not have a pass, wait at the gate.', 'A pass is required, not a ticket.',
+      'A pass is needed, not a ticket.', 'A key is essential, not a bonus.', 'The effect depends on weather, not a level.',
+      'The next claim is a myth, not a fact.', 'The following is a myth, not a guide.',
+      'The Prism Loom is a map marker, not a recovery point.', 'Do not try this at night.', 'This is a rumor, not a fact.',
+      'A gate opens only after sunset, not at dawn.', 'A pass is a prerequisite, not a suggestion.',
+      'The ferry is a shortcut, not a route you can use if hurt.', 'Use the ferry, not the bridge.']) {
+      expect(scopeGamingEvidenceParagraphs(warning + ' ' + fact, input)).toBe('');
+    }
+    expect(scopeGamingEvidenceParagraphs(fact + ' This works only at dawn.', input)).toBe('');
+  });
+
+  test('compares the requested mechanic condition independently of its position at delivery', () => {
+    const request = mechanic('What does the Prism Loom do when charge is below 20%?');
+    expect(request.condition).toBe('when charge is below 20%');
+    const claims = (source: string) => gamingMechanicClaims(source, request, true);
+    const expected = ['restore:health when charge is below 20%', 'restore:stamina when charge is below 20%'];
+    expect(claims('When charge is below 20%, the Prism Loom restores health and stamina.')).toEqual(expected);
+    expect(claims('The Prism Loom restores health and stamina when charge is below 20%.')).toEqual(expected);
+    expect(claims('When charge is below 10%, the Prism Loom restores health.')).toEqual([]);
+    expect(claims('The Prism Loom restores health except when charge is below 20%.')).toEqual([]);
+    expect(claims('The Prism Loom restores health when charge is below 20% and rising.')).toEqual([]);
+    expect(claims('The Prism Loom restores health. When charge is below 20%, the Moon Gate opens.')).toEqual([]);
+  });
+
   test.each(['only at night', 'only in the rain', 'only on the ridge', 'only with a pearl'])(
     'keeps a trailing prerequisite attached to both effects: %s', condition => {
       const claims = gamingMechanicClaims('Prism Loom restores health and stamina ' + condition + '.', loom);

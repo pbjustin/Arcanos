@@ -127,9 +127,16 @@ within that workflow. Ingestion selects `candidateIds`, the matching storage
 policy, logical key and `confirmStore` for conversational approval when required.
 
 Queries using `gaming-hybrid-v2` can opt into server-selected routing with
-`semanticAssistance: { version: "gaming-semantic-v1" }`. The original
-question is still required. The optional `interpretation` supplies a short
-request-scoped reading of conversational intent or a referent. Optional
+`semanticAssistance: { version: "gaming-semantic-v2" }` or the existing
+`gaming-semantic-v1`. Send the verbatim player question with either version.
+Both support a one-line `interpretation` of up to 400 Unicode code points.
+Semantic v2 also accepts a `topic` and an `evidenceRequirements` list of one
+to six gameplay goals. Each topic or goal is a single line of up to 120 code
+points. These optional fields can prioritize matches before selection.
+Grounded v2 requests also carry a filtered, tentative reading into Trinity.
+The backend alone establishes evidence, coverage and delivery. Its private
+[gameplay claim selection](GAMING_GUIDE_ASSISTANCE.md#selecting-complete-gameplay-claims)
+adds no public arguments, IDs or response fields. Optional
 `evidenceNeed` reinforces grounding as `required`, `specific_source`,
 `current_patch` or `live_status`. In a follow-up, `requiredSourceUrl` can carry
 one literal HTTP(S) link previously supplied by the player, even when the
@@ -2665,8 +2672,9 @@ backend selection, coverage and bounded recovery diagnostics. It adds no tool,
 generic invocation path, scope or model selector. The
 [released frontend instructions](gpt/arcanos-gaming-hybrid-v2.instructions.md)
 select v2 for normal guide/build/meta traffic. Send
-`semanticAssistance: { "version": "gaming-semantic-v1" }` for ordinary
-conversation. V2 without this opt-in retains the grounded default. The
+`semanticAssistance: { "version": "gaming-semantic-v2" }` for ordinary
+conversation when advertised. Semantic v1 remains supported. Hybrid v2
+without this opt-in retains the grounded default. The
 authenticated `tools/list` response includes self-contained input and output
 schemas and is served with `Cache-Control: no-store`. See the
 [existing connection and catalog evidence](../integrations/arcanos-gaming/README.md#connection-and-catalog-verification)

@@ -10,7 +10,7 @@ const game = (id: string, name: string, aliases: string[] = []): GamingRegistryG
 
 /** Recognition data only. Publisher authority, acquired evidence and storage permissions live elsewhere. */
 export const GAMING_GAME_REGISTRY_DATA: GamingGameRegistry = {
-  version: 'gaming-game-registry/v1', revision: '2026-11-15.3',
+  version: 'gaming-game-registry/v1', revision: '2026-12-15.1',
   topicVocabulary: ['samurai', 'katana', 'katanas', 'blade', 'blades', 'bleed', 'blood', 'dexterity',
     'strength', 'intelligence', 'faith', 'arcane', 'vigor', 'endurance', 'weapon', 'weapons',
     'beginner', 'beginners', 'starting', 'equipment', 'skills', 'talents', 'heavy', 'gunner', 'power', 'armor', 'armour'],
@@ -60,6 +60,11 @@ export const GAMING_GAME_REGISTRY_DATA: GamingGameRegistry = {
       provenance: { reviewedAt: '2026-11-15', references: ['https://www.rockstargames.com/games/IV',
         'https://www.gta4.tv/gta4/guides/the-cousins-bellic'] } },
     game('grand-theft-auto-v', 'Grand Theft Auto V', ['Grand Theft Auto 5', 'GTA V', 'GTA 5']),
+    { ...game('the-elder-scrolls-v-skyrim', 'The Elder Scrolls V: Skyrim', ['Skyrim']),
+      provenance: { reviewedAt: '2026-12-15', references: [
+        'https://elderscrolls.bethesda.net/en-EU/news/what-makes-the-elder-scrolls-v-skyrim-special',
+        'https://elderscrolls.bethesda.net/en-US/Skyrim'
+      ] } },
     { ...game('xenoblade-chronicles-2', 'Xenoblade Chronicles 2', ['XC2']),
       guideTopics: [{ heading: 'Driver Arts', entities: ['Rex', 'Pyra', 'auto attacks'],
         actions: [{ verbs: ['charge', 'charges', 'charging', 'recharge', 'recharges', 'recharging'],

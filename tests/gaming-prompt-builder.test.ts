@@ -151,6 +151,8 @@ describe('grounded gaming guide response guidance', () => {
     expect(prompt).not.toContain('No accepted guide evidence is available.');
     expect(prompt).toContain('headings or lists when helpful; do not repeat the opening answer');
     expect(prompt).toContain(guideEvidence);
+    expect(prompt).toContain('Cite each source-backed sentence or list item');
+    expect(prompt).not.toContain('paragraph or group of steps');
   });
 
   it('retains relevant qualifications and clarification without demanding diagnostic labels', () => {
@@ -203,6 +205,25 @@ describe('grounded gaming guide response guidance', () => {
 
 describe('Gaming CLEAR final presentation', () => {
   const policy = buildGamingClearPresentationPolicy();
+
+  it('keeps grounded gameplay requirements out of direct answers and structured patch selection', () => {
+    const grounded = buildGamingClearPresentationPolicy(false, true);
+    const patch = buildGamingClearPresentationPolicy(true, true);
+    for (const instruction of [
+      'name each requested objective',
+      'one supporting passage or table row',
+      'all named participants',
+      'Keep prerequisites, prohibitions and exceptions',
+      'name the subject and explain its documented effect',
+      'direction, amount and conditions',
+      'Omit unsupported steps, effects and rewards'
+    ]) {
+      expect(grounded).toContain(instruction);
+      expect(policy).not.toContain(instruction);
+      expect(patch).not.toContain(instruction);
+    }
+    expect(patch).toContain('Return only the Gaming patch selection JSON');
+  });
 
   it('leads a procedure with supported prerequisites and numbers supported actions in order', () => {
     expect(policy).toContain('For procedures, give established prerequisites first when relevant, then number the supported actions in the order the player should take them.');

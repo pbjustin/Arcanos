@@ -8,8 +8,8 @@ deployment.
 ## Request flow
 
 A `gaming-hybrid-v2` query that sends
-`semanticAssistance: { version: "gaming-semantic-v1" }` lets ARCANOS choose the
-path before retrieval. Ordinary gameplay questions reach Trinity with the
+`semanticAssistance: { version: "gaming-semantic-v2" }` or an existing
+`gaming-semantic-v1` object lets ARCANOS choose the path before retrieval. Ordinary gameplay questions reach Trinity with the
 original question, request-scoped player context and any short interpretation
 hint. The game may be absent from the registry. If more than one game is
 plausible and the choice changes the answer, ask one targeted question.
@@ -29,6 +29,182 @@ should explain exceptions and qualify or omit uncertain steps. The delivery
 check can withhold a direct contradiction between an unconditional limitation
 and an instruction for the same item in the answer or selected evidence.
 It cannot infer an unstated item restriction from the item's name.
+
+### Interpreting a grounded request
+
+Keep the question verbatim. The frontend can use `interpretation` to explain
+intent, spelling or an established conversational reference. Semantic v2 adds
+an optional `topic` and one to six optional `evidenceRequirements` entries.
+Describe what needs checking, leaving facts and answers for the backend.
+Use these fields for tentative equivalences, ambiguous words, gameplay
+entities, requested actions and conditions, and likely section names.
+The backend filters and escapes v2 suggestions before passing them to
+Trinity alongside the verbatim question. They stay outside the evidence.
+An unrecognized title still needs independently acquired game identity.
+
+Before retrieval, the backend separates whole research, citation and formatting
+instructions from gameplay clauses. “Use live grounded research” asks for
+evidence. “How do I collect research points?” concerns a mechanic. Quoted
+titles can contain conjunctions. Independent gameplay requests retain their
+own coverage checks. The original request continues to govern version, live
+status, player context, progression, spoilers, presentation and citations.
+
+Ranking hints can promote terms already in the sanitized search request.
+The backend keeps additional terms local to rank eligible passages, and
+uses overlap to break ties between complete covers of the same cost and
+size. A submitted title can favor matching gameplay terms only after
+admission. Neither a claimed game nor a suggested title establishes
+identity or contributes source text. Hints cannot replace missing gameplay
+scope, remove a player requirement or resolve a source conflict.
+
+For one named objective, a v2 topic and one or more proposed goals can
+identify the player's title outside a fixed sentence order. Only a unique
+name in the original clause qualifies. A quoted title has priority even
+when a suggestion conflicts. Remaining words must still establish a
+completion request without a different task or an unbound qualification.
+Quoted objectives can share a completion verb. Each needs separate evidence.
+The goals need no particular English keywords. The same topic may focus
+retrieval on the ordered section of an intact record. The backend checks
+the owner and procedure against the acquired body. The preference applies only when the summary
+and route agree on the endpoint and restrictions. Membership verification
+repeats that projection with the same request-derived title. A topic alone
+cannot establish an objective or fill in a missing instruction.
+
+For a named mission or quest, the backend can use a direct completion
+instruction or a sequence under the acquired objective name. A sequence
+needs distinct, connected player actions leading to a concrete endpoint
+or a successful outcome. A bounded introduction can precede a walkthrough
+heading or numbered steps. Descriptive scene context supplies no action.
+A cutscene followed by another numbered step cannot end the procedure.
+A final scene can be followed by a simple reward report such as “You
+receive 500 gold.” The report cannot hide a later step or condition.
+A separate rewards or tips section can end a route with an established
+handoff. A new owner, missing numbered step or contradictory instruction
+prevents that inference. If the result names a remaining action, the
+procedure must include that action. The limit of eight instructions and
+1,200 characters applies separately to each named objective, even when
+several cite one source. The backend checks the original record before
+crediting a shortened excerpt. Separate records cannot supply consecutive
+steps of an implied procedure.
+
+The initial source screen and the requirement check share the completion
+action vocabulary. A direct named goal can supply an unfamiliar action
+through an affirmative player instruction with a concrete object. A bare
+verb under an ambiguous heading still needs stronger support. The source
+and answer checks also share the passive form of a mechanic's use. A
+location lookup needs a supported place. Evidence for an item's function
+alone cannot establish where to find it.
+
+A complete quest or mission table row can bind a named objective to
+a single instruction and its immediate successful outcome. The owner
+and the instruction must come from the same intact row. Ambiguous
+rows, missing outcomes and separate qualifications cannot establish
+this procedure. A separate prerequisite column disqualifies the procedure
+even if an individual field names the objective and its final action.
+A heading, caption or attribution that marks the row as
+an example, unconfirmed, superseded or retracted also withholds credit.
+A list of recipients stays attached to the command,
+including any restriction. A flattened mechanic heading followed by
+a repeated subject can supply a distinct, independently checked effect.
+
+### Selecting complete gameplay claims
+
+On grounded semantic v2 guides with usable freshness, a request consisting
+entirely of recognized named completions or mechanic functions uses the
+existing Trinity final authority to select evidence. This happens after
+identity, applicability, requirement coverage and CLEAR. Intake still
+receives the full request. Reasoning maps the player's phrasing to the
+subject, instructions, conditions and source numbers. The final stage
+reviews the draft against the question and the selected evidence. The
+frontend never sees a withheld answer and cannot repair one.
+
+For example, a reasoning draft may say “proceed via the GPS route.” When
+the selected walkthrough says to drive to a particular destination and
+follow the GPS route, the final stage can choose that procedure. The server
+renders all its actions in order with the destination and citations.
+The draft itself never becomes an instruction. If the draft conflicts
+with the evidence, the final authority can select the supported procedure
+or abstain. It cannot change its wording or add a stop.
+
+| Responsibility | Earlier path | Semantic v2 guide path |
+| --- | --- | --- |
+| Frontend | Suggested a reading and ranked topics | Also proposes alternate terms, referents, goals and likely sections using the same fields |
+| Request analysis | Backend separates gameplay, research and presentation using bounded English rules | A v2 proposal can locate an explicit objective within the question. The backend checks remaining scope and preserves every separate requirement |
+| Evidence | Backend attributes passages and table rows to individual requirements | Also binds the complete steps or effect to the original requirement, source, record, revision, unit and CLEAR context |
+| Final authority | Wrote prose that had to match the backend's recognized grammar | Reviews equivalence in context and selects whole facts. Server renders and rechecks the cited text |
+
+The [selector](../src/services/gamingGameplaySelection.ts) admits at most
+eight facts and a 4,096-character catalog. Each objective's complete
+numbered block must match its own cited procedure. If completion depends
+on reaching a destination, the validated arrival and ending stay together
+within the eight-step limit. A shortened route cannot earn credit from its
+last command alone. A mechanic's requested condition can precede the
+subject or follow the effect. Conflicting or missing conditions withhold
+that claim. Effects keep the source's quantities and qualifications. Ambiguous
+adjacent restrictions can prevent selection. For flattened guides, an
+unrelated contrast in the preceding sentence can end at a new heading
+when the heading and the next assertion each independently describe the
+requested mechanic. A prerequisite, a warning about that subject, or an
+ambiguous boundary still blocks the excerpt. Conflicting numeric values
+for otherwise identical claims block the catalog. A missing objective,
+unknown ID, model-authored prose or a change to the selected answer
+withholds delivery. The backend keeps required edition and partial-extraction
+notices in the answer. Both Trinity honesty passes check the selected
+gameplay text before the server adds any limitation. A blocked task can
+produce a standard capability or evidence notice. Reasoning-stage prose
+cannot supply new instructions. A refusal or empty selection remains
+ineligible. The selector binds the exact presentation, including leading
+source notices and any trailing limitation, to the verified body, original
+requirements, CLEAR assessment, selected record revisions and supporting
+units. Delivery checks exact equality and recomputes that binding. An
+altered presentation cannot fall back to free-form paraphrase comparison.
+The [local verifier](../src/liveValidationGamingSemantic.ts) separately
+replays its acceptance controls. Citations and the final answer hash
+cover the complete presentation.
+There is no second generation or audit call.
+
+This is a bounded delivery guarantee. Source and question recognition
+still depend on the existing English parsers. A frontend topic alone
+cannot make a location request into a question about an item's function.
+Unrecognized phrasing, indirect conditions and conflicts across differently
+worded passages can still escape classification. A complete selection
+can also be withheld when an important qualification cannot be attributed.
+Other request shapes, semantic v1 and unassisted queries retain their
+existing paths. The [selection regressions](../tests/gaming-verified-selection-regression.test.ts)
+cover alternate routes, independently cited objectives and notice tampering.
+The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
+[cross-game language tests](../tests/gaming-language-heldout.test.ts)
+simulate drafts and final choices. They test enforcement and rendering.
+Live semantic accuracy requires separate validation.
+
+### Checking prose answers
+
+At delivery the action must belong to the requested objective and its
+credited source. A matching verb inside a quotation, prohibition, condition
+or unrelated objective is insufficient. Restrictions on earlier steps
+remain attached to the final action. A separate explanation can accompany
+the commands if the credited passage supports the complete statement,
+including its qualifications. It cannot replace a command.
+The bounded English matcher recognizes some equivalent instructions,
+such as “speak with” and “talk to”. When the credited procedure specifies
+both travel and directions, “travel to the tower by following the lanterns”
+can express both steps. A separate prohibition can qualify the immediately
+preceding action under the same objective and citation. Named recipients
+and their parenthetical locations must still match in order. For mechanic
+claims, “act as” and “serve as” can describe the same effect. Quantities,
+conditions and additional effects still need their own support. A later
+contradiction invalidates an earlier matching claim. When several functions
+are requested, a follow-up like “use them” belongs to the most recently
+established subject and still needs the corresponding citation.
+
+The existing Trinity final pass asks for those details and adjacent source
+numbers. The backend makes the final decision for each requirement.
+[Private Gaming coverage diagnostics](LIVE_VALIDATION.md#private-gaming-coverage-diagnostic)
+can compare a rejected answer with earlier checkpoints in an explicitly
+authorized isolated fixture. They add no model request. The matcher can
+withhold unfamiliar paraphrases, longer routes, or routes that need several
+records to establish the endpoint. Independent requests retain separate
+evidence and citations. Normal clarification and recovery limits still apply.
 
 Requests for a specific source, citations, patch facts or live status use the
 grounded workflow. The frontend can reinforce these requirements, including
@@ -294,12 +470,23 @@ The server-owned `gamingGuideIntakePolicy: compact-v1` is accepted only for the
 Gaming module's guide endpoint and guide request. It asks for a plain-text task
 card of at most 120 words: question, material player constraints, and evidence
 references. It explicitly forbids writing the walkthrough at intake. Original
-bounded evidence remains available independently of that card.
+bounded evidence and the original request reach the later stages independently
+of that card. Answer length and formatting requirements apply to the eventual
+player answer. Intake records the task and its limits without answering it.
+
+When the backend has already prepared a grounded gameplay selection for
+semantic v2, intake uses the existing Responses structured-output path. The
+only field is a plain-text `task_card` string. The backend rejects malformed,
+duplicate, additional or non-string fields and empty or invisible cards. It
+passes only the extracted text to reasoning as untrusted context. Other compact
+requests keep their plain-text response format. All compact requests reject
+refusals, tool output, commentary alone and unfinished messages before reasoning.
+No replacement card is synthesized from the question.
 
 The intake allocation remains **500 output tokens**, selected through the
 existing provider token-parameter adapter. Supported models receive disabled
 reasoning effort for this compact intake task; configured model identities do
-not change. There is **no new recovery attempt**. A settled length/incomplete
+not change. Compact intake has one attempt with zero retries. A settled length/incomplete
 completion throws `OPENAI_COMPLETION_INCOMPLETE`; no partial text is accepted as
 a completed task card or concatenated into an answer. Repeated incompleteness,
 provider errors, exhausted runtime, and cancellation remain terminal/degraded.
@@ -626,9 +813,10 @@ blocked. Generic Samurai advice needs no preference question, and unknown patch
 compatibility retains its explicit qualification.
 
 On a clarification the frontend may update `semanticAssistance.interpretation`
-while preserving the version, evidence requirement and supplied URL. The
-player's reply belongs in the requested context field. The tentative reading
-can help Trinity interpret the question after selection. It cannot provide
+while preserving the version, topic, suggested goals, evidence requirement
+and supplied URL. The player's reply belongs in the requested context field.
+The updated reading can reprioritize retained passages before selection and
+help Trinity interpret the question after selection. It cannot provide
 evidence, establish a preference by itself or renew discovery allowances.
 
 For an open playstyle question, preserve the player's actual wording, including
@@ -964,7 +1152,7 @@ automatically false; fetching an old document does not make its facts current.
 ### Server-owned policy and decisions
 
 The server-owned CLEAR policy separates audit profile, question profile and
-source role. The current internal version is `gaming-clear-policy/v7`.
+source role. The current internal version is `gaming-clear-policy/v9`.
 Requests and source text cannot supply policy weights, floors or approval.
 These initial hypotheses are conservative rubric judgments, not calibrated
 probabilities or accuracy percentages.
@@ -1300,6 +1488,16 @@ identity or edition applicability. Unknown games can satisfy the same acquired
 title/body evidence rules; request names, URLs and registry aliases alone are
 insufficient proof. Missing anchors remain unverified.
 
+An acquired statement that a named mission, character, ability or location
+belongs to a game can disambiguate an article heading. A repeated ambiguous
+heading supplies no independent proof. A contradictory game label or incompatible
+topic owner still blocks use. Unknown ownership stays unverified. The existing
+mixed-content projection excludes bounded references such as a complete
+character appearance sentence or a related-article label. Excluded material
+cannot supply gameplay support or promote the projected article to durable
+approval. Explicit game declarations, edition restrictions and contradictory
+instructions remain subject to the full conflict checks.
+
 New entries and alias/relationship changes require a reviewed repository change,
 provenance and a data-revision increment. Review ambiguous aliases, sequel and
 edition boundaries, and add generic regression fixtures. Publisher authority,
@@ -1307,7 +1505,7 @@ currentness adapters and durable storage eligibility require their separate
 existing source-policy review. Runtime submissions cannot mutate the registry.
 
 CLEAR policy v3 introduced rejection of persisted v1/v2 assessments. The
-current v7 policy also rejects v3/v4/v5/v6 assessments until sources are reassessed.
+current v9 policy also rejects v3/v4/v5/v6/v7/v8 assessments until sources are reassessed.
 Both preserve the public `gaming-clear/v1` rubric and wire shape.
 Context fingerprints bind the registry schema, revision and a hash of its exact
 reviewed data. Existing bounded extraction caches can reuse acquired bytes, but
@@ -1389,6 +1587,12 @@ does not explain. The acquired text and adjacent caveats remain intact; negative
 gameplay advice is still usable evidence. Affirmative contradictory owners of the
 same acquired article topic remain binding even when its title names the requested
 game. URL identity and frontend labels cannot resolve that contradiction.
+
+An HTML table may place a game label and its value under the same spanning
+header. A unique parser-bound pair can reveal an incompatible game. An
+empty or unbound value leaves identity unresolved. An ambiguous row cannot
+verify identity, establish a gameplay fact or authorize storage. The body
+still needs independent evidence of the requested game.
 
 Starting-procedure coverage requires an affirmative acquired action tied to the
 requested topic. An introductory topic mention, a question, an unavailable

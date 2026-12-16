@@ -44,7 +44,7 @@ function requireProof(value: unknown): asserts value { if (!value) throw new Err
 export function assertGamingMcpPreviewFixture(): void {
   requireProof(JSON.stringify(gamingMcpTools.map(tool => tool.name)) === JSON.stringify(expectedNames));
   requireProof(gamingMcpTools.filter(tool => isGamingMcpWrite(tool.name)).length === 3);
-  requireProof(Buffer.byteLength(JSON.stringify(gamingMcpTools), 'utf8') === 91_336);
+  requireProof(Buffer.byteLength(JSON.stringify(gamingMcpTools), 'utf8') === 91_960);
   for (const tool of gamingMcpTools) {
     const write = isGamingMcpWrite(tool.name);
     requireProof(tool.inputSchema.type === 'object' && tool.outputSchema.type === 'object');

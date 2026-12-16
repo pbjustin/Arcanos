@@ -5,7 +5,7 @@ import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearCo
   type GamingClearAssessment } from './gamingClearPolicy.js';
 import { gamingEditionIdentitiesMatch, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { assessGamingProgressionRequest } from './gamingProgressionPolicy.js';
-import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
+import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
 import { assessGamingStructuralUsability, gamingCrossSourceStructuralConflict, gamingStructuralCoverageTerms, normalizeGamingStructuralFieldLabel } from './gamingStructuralEvidence.js';
@@ -39,10 +39,10 @@ function safePublicUrl(value: string): boolean {
   } catch { return false; }
 }
 
-function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidence']>[number], source: GamingStoredKnowledgeSource | undefined, game: string | undefined): string {
+function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidence']>[number], source: GamingStoredKnowledgeSource | undefined, game: string | undefined, completion = false): string {
   const prose = gamingClearIntactProseText({ text: chunk.text, evidenceUnits: chunk.evidenceUnits, metrics: { truncated: false } })
     .split(/\n\s*\n/u).map(paragraph => gamingAttributableClaimText(paragraph, game,
-      { title: source?.title, headings: chunk.headingPath?.at(-1),
+      { completion, title: source?.title, headings: chunk.headingPath?.at(-1),
         patchNotes: source?.clearSourceAssessment?.sourceRole === 'patch_authority' })).filter(Boolean).join('\n\n');
   const records = (chunk.evidenceUnits ?? []).filter(unit => assessGamingStructuralUsability({ units: [unit] }).hasIntactUsableUnit);
   return [prose, ...records.map(unit => unit.text)].filter(Boolean).join('\n');
@@ -286,7 +286,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const support = requirements.map(requirement => {
     const handoffs = new Set<string>();
     const supportsRequirement = (claims: string, intactProse = '') => {
-      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement);
+      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims);
       const matching = gamingDisembarkationHandoffs(claims, requirement.disembarkation, intactProse);
       for (const handoff of matching) {
         if (handoffs.size >= 2) break;
@@ -303,7 +303,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
         if (metadata?.authority !== 'official' || metadata.currentness !== 'article' || !metadata.patch
           || source?.clearSourceAssessment?.sourceRole !== 'patch_authority') return [];
       }
-      const claims = chunkClaimText(chunk, source, input.game);
+      const claims = chunkClaimText(chunk, source, input.game, Boolean(requirement.completionTitle));
       const eligibleClaims = filterProgressionTopicClaims
         ? gamingClearGuideTopicCoverageText(claims, input.game) : claims;
       if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text) ? [chunk] : [];
@@ -316,6 +316,12 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
         }
         const assessment = assessGamingStructuralUsability({ units: [unit], ...input, prompt: requirement.terms.join(' ') });
         if (!(assessment.claimShape === 'none' ? assessment.hasIntactUsableUnit : assessment.claimSupported)) return false;
+        if (requirement.completionTitle) {
+          // A generic record can remain intact while qualifying the objective.
+          // Never re-credit a detached instruction through the field fallback.
+          if (assessment.reasonCodes.includes('QUALIFIED_RECORD_NOT_AFFIRMATIVE') || hasGamingObjectiveQualificationField(unit)) return false;
+          if (gamingObjectiveRowProcedure(unit, requirement.completionTitle)) return true;
+        }
         if (isGamingSemanticCoverageRequirement(requirement)) return unit.fields.map(field => supportsRequirement(field.value)).some(Boolean);
         if (requirement.operationSetting) return unit.fields.some(field => gamingRequirementSupported(field.value, requirement));
         if (gamingTermCoverage(unit.text, gamingStructuralCoverageTerms(input, unit, requirement.terms)) !== 1) return false;

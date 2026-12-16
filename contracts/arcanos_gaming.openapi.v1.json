@@ -2644,6 +2644,11 @@
           }
         }
       },
+      "GamingSemanticText": {
+        "type": "string",
+        "maxLength": 400,
+        "pattern": "^\\p{Zs}*[^\\p{Cc}\\p{Cf}\\p{Z}][^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*$"
+      },
       "GamingHybridQueryRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -2671,7 +2676,8 @@
           "question": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 4000
+            "maxLength": 4000,
+            "pattern": "\\S"
           },
           "game": {
             "type": "string",
@@ -2797,15 +2803,18 @@
           "semanticAssistance": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Versioned request-scoped interpretation hints. Preserve the original question and never provide evidence or authority claims.",
+            "description": "Preserve the original question. Use interpretation for intent and established references. V2 adds topic and evidenceRequirements for gameplay needs only, up to 120 characters each. Never send source text or authority claims.",
             "required": ["version"],
             "properties": {
-              "version": { "type": "string", "enum": ["gaming-semantic-v1"] },
-              "interpretation": {
-                "type": "string",
-                "maxLength": 400,
-                "pattern": "^\\p{Zs}*[^\\p{Cc}\\p{Cf}\\p{Z}][^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*$",
-                "description": "A short interpretation of intent or referents from the conversation, without source text or inferred progression."
+              "version": { "type": "string", "enum": ["gaming-semantic-v1", "gaming-semantic-v2"] },
+              "interpretation": { "$ref": "#/components/schemas/GamingSemanticText" },
+              "topic": { "$ref": "#/components/schemas/GamingSemanticText" },
+              "evidenceRequirements": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "items": { "$ref": "#/components/schemas/GamingSemanticText" },
+                "description": "V2 only. Suggest gameplay information to look for, without answers, research instructions or presentation preferences."
               },
               "evidenceNeed": {
                 "type": "string",
@@ -2818,6 +2827,14 @@
                 "maxLength": 2048,
                 "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/\\s\\p{Cc}\\p{Cf}\\\\][^\\s\\p{Cc}\\p{Cf}\\\\]*$",
                 "description": "One literal HTTP(S) URL supplied by the player in the conversation. It requires backend acquisition and does not confer source authority."
+              }
+            },
+            "if": { "properties": { "version": { "enum": ["gaming-semantic-v1"] } } },
+            "then": { "properties": { "topic": false, "evidenceRequirements": false } },
+            "else": {
+              "properties": {
+                "topic": { "type": "string", "maxLength": 120 },
+                "evidenceRequirements": { "type": "array", "items": { "type": "string", "maxLength": 120 } }
               }
             }
           },

@@ -2196,6 +2196,16 @@ function ensureRequiredLimitation(
   );
 }
 
+const GAMING_EVIDENCE_LIMIT = 'The available evidence does not establish every requested detail.';
+
+/** A selected guide may carry capability notices, never prose from the
+ * reasoning model. Render on an empty body so a notice cannot rewrite a
+ * selected step or reclassify a source sentence as a disclaimer. */
+export function gamingSelectionNotice(honesty: TrinityReasoningHonesty): string {
+  const notice = applyGamingLimitations('', honesty, []);
+  return !notice && honesty.responseMode === 'partial_refusal' ? GAMING_EVIDENCE_LIMIT : notice;
+}
+
 /** Gaming keeps task summaries private and renders player-facing caveats after the guidance. */
 function applyGamingLimitations(
   text: string, reasoningHonesty: TrinityReasoningHonesty, caveats: string[]
@@ -2248,7 +2258,7 @@ function applyGamingLimitations(
 
   if (hasOtherBlockedTask && !caveats.some(caveat =>
     !capabilityLimitations.some(entry => entry.task.test(capabilityScope(caveat))))) {
-    caveats.push('The available evidence does not establish every requested detail.');
+    caveats.push(GAMING_EVIDENCE_LIMIT);
   }
 
   const missing = new Map(caveats.filter(caveat => !existing.has(normalizeCaveat(caveat)))
@@ -2838,7 +2848,8 @@ export function buildCapabilityFlagsPromptBlock(capabilityFlags: TrinityCapabili
 export function buildIntakeCapabilityEnvelope(
   userRequest: string,
   capabilityFlags: TrinityCapabilityFlags,
-  requestIntent: TrinityIntentMode = 'EXECUTE_TASK'
+  requestIntent: TrinityIntentMode = 'EXECUTE_TASK',
+  compactIntake = false
 ): string {
   return renderPromptGuidanceSections({
     Role: 'ARCANOS Trinity intake agent for the AI gateway.',
@@ -2857,7 +2868,9 @@ export function buildIntakeCapabilityEnvelope(
     ],
     Constraints: [
       'Preserve these capability flags exactly as written.',
-      'If the request mixes achievable and impossible work, keep the limitation explicit and still answer the achievable portion.',
+      compactIntake
+        ? 'Identify blocked operations separately from the gameplay question. Leave answering to the later stages.'
+        : 'If the request mixes achievable and impossible work, keep the limitation explicit and still answer the achievable portion.',
       'Do not imply browsing, live verification, backend execution, or persistence unless the capability flags allow it.'
     ],
     'Tool rules': [
@@ -2947,7 +2960,7 @@ export function buildFinalHonestyInstruction(
   capabilityFlags: TrinityCapabilityFlags,
   reasoningHonesty: TrinityReasoningHonesty,
   requestIntent: TrinityIntentMode = 'EXECUTE_TASK',
-  gamingPatchSelection = false
+  gamingSelection: boolean | 'gameplay' = false
 ): string {
   const reasoningHonestyBlock = [
     '<reasoning_honesty>',
@@ -2979,10 +2992,14 @@ export function buildFinalHonestyInstruction(
       'No unsupported certainty or tool-action claim reaches the user.'
     ],
     Constraints: [
-      'If reasoning marked any subtask as blocked or unverifiable, keep that limitation explicit in the user-facing answer.',
+      gamingSelection === 'gameplay'
+        ? 'The server adds capability notices separately. A blocked research operation cannot invalidate facts already supported by the selected evidence. Return empty claims if a requested gameplay fact or restriction lacks support.'
+        : 'If reasoning marked any subtask as blocked or unverifiable, keep that limitation explicit in the user-facing answer.',
       'Do not upgrade `unverified`, `inferred`, or `unavailable` claims into verified, checked, current, or confirmed wording.',
       'Do not claim backend calls, saves, writes, or successful tool actions unless there is explicit tool-backed verified evidence.',
-      'If the request has both achievable and blocked parts, answer the achievable part and qualify the blocked part instead of refusing everything.',
+      ...(gamingSelection === 'gameplay' ? [] : [
+        'If the request has both achievable and blocked parts, answer the achievable part and qualify the blocked part instead of refusing everything.'
+      ]),
     ...(requestIntent === 'PROMPT_GENERATION'
       ? [
           '- For PROMPT_GENERATION, downstream repo/runtime/API steps are instructions for another executor, not unsupported claims by this backend.',
@@ -3005,7 +3022,9 @@ export function buildFinalHonestyInstruction(
       'Check final wording against blocked_subtasks, user_visible_caveats, and claim_tags before returning.',
       'Remove first-person claims that say this backend verified live state or executed actions without evidence.'
     ],
-    'Output contract': gamingPatchSelection
+    'Output contract': gamingSelection === 'gameplay'
+      ? 'Return only the gameplay selection JSON. The server renders the approved claims.'
+      : gamingSelection
       ? 'Return only the required Gaming patch selection JSON. The server renders the player-facing answer from the selected evidence.'
       : 'Return only the final user-facing answer.',
     'Stop rules': [
@@ -3315,6 +3334,7 @@ export function buildTrinityStageContractBlock(params: {
   stage: 'intake' | 'reasoning' | 'final';
   capabilityFlags: TrinityCapabilityFlags;
   outputControls: TrinityOutputControls;
+  compactIntake?: boolean;
 }): string {
   const intentMode = readIntentMode(params.outputControls);
   const contract = [
@@ -3334,6 +3354,10 @@ export function buildTrinityStageContractBlock(params: {
     `can_persist_data=${params.capabilityFlags.canPersistData}`,
     `can_call_backend=${params.capabilityFlags.canCallBackend}`
   ].join('\n');
+
+  if (params.stage === 'intake' && params.compactIntake) {
+    return [contract, 'Record the original task and its limits. Answer mode, length and formatting apply to the eventual player answer only.'].join('\n');
+  }
 
   return renderPromptGuidanceSections({
     Role: `ARCANOS Trinity ${params.stage} stage contract enforcer.`,

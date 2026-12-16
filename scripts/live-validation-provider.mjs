@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE } from './live-validation-budget.mjs';
+import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD,
+  LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
 import { isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
   LIVE_VALIDATION_CORE_REGRESSION_PROFILE, liveValidationCoreCaseBounds, liveValidationCoreCaseIds,
   matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX,
   LIVE_VALIDATION_RESPONSES_URL, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
 
-const INPUT_TOKEN_OVERHEAD = 1_024;
 const REQUEST_LIMIT = 4_000_000;
 const STAGES = new Set(['generation', 'answer_audit']);
 const MODEL = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/u;
@@ -29,6 +29,7 @@ export const LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES = Object.freeze([
   'LIVE_VALIDATION_PROVIDER_CANCELLED', 'LIVE_VALIDATION_RUN_CLOSED',
   'LIVE_VALIDATION_NEGATIVE_PROVIDER_FORBIDDEN', 'LIVE_VALIDATION_DURATION_LIMIT',
   'LIVE_VALIDATION_BUDGET_EXHAUSTED', 'LIVE_VALIDATION_BUDGET_EXPIRED', 'LIVE_VALIDATION_CORE_REQUEST_LIMIT',
+  'LIVE_VALIDATION_SEMANTIC_REQUEST_LIMIT', 'LIVE_VALIDATION_SEMANTIC_MODEL_STAGE_MISMATCH',
   'LIVE_VALIDATION_BUDGET_CLOCK_INVALID', 'LIVE_VALIDATION_CONCURRENCY_LIMIT'
 ]);
 export class LiveValidationProviderError extends Error {
@@ -86,7 +87,7 @@ function diagnosticWirePoint(body, prompt) {
 }
 
 /** Direct SDK fetch with one non-resettable paid budget, ordinary public TLS, and no broker. */
-export function createLiveValidationProvider({ target, identity, apiKey, now = Date.now,
+export function createLiveValidationProvider({ target, identity, apiKey, gamingCase, now = Date.now,
   fetchImplementation = globalThis.fetch, getRemainingMs = () => null, observation = () => ({ moduleId: 'gaming', stage: 'generation' }),
   expiresAtMs, responseModelIdentity, generationOnly = false, pairedGtaIv = false, replacementProfileInstructions,
   coreAuthorityOutputFormat } = {}) {
@@ -100,6 +101,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(identity?.deploymentId ?? ''),
   'LIVE_VALIDATION_DEPLOYMENT_MISMATCH');
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
+  const semantic = target?.profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  requireProvider(!semantic || generationOnly === true && !pairedGtaIv, 'LIVE_VALIDATION_SEMANTIC_PROFILE_INVALID');
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target?.profile);
   const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
   const coreRegression = target?.profile === LIVE_VALIDATION_CORE_REGRESSION_PROFILE;
@@ -111,7 +114,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     && replacementProfileInstructions.length <= 8_192
     && replacementProfileInstructions.startsWith(REPLACEMENT_PROFILE_HEADER + '\n')
     : replacementProfileInstructions === undefined, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
-  const budget = createLiveValidationBudget({ profile: target?.profile, limits: target?.limits, models: target?.models, now, expiresAtMs });
+  const budget = createLiveValidationBudget({ profile: target?.profile, gamingCase, limits: target?.limits, models: target?.models, now, expiresAtMs });
   const models = structuredClone(target.models);
   const transport = createLiveValidationProviderTransport({ approvedModels: models, fetchImplementation });
   const reviewedAuthorityFormat = coreRegression ? JSON.parse(JSON.stringify(coreAuthorityOutputFormat)) : undefined;
@@ -134,7 +137,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
     budget.beginWorkflow(caseId);
     const generationLimit = core ? liveValidationCoreCaseBounds(caseId).generation
       : caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE ? 1
-        : pairedGtaIv && caseId === 'gaming-guide-positive' ? 3 : undefined;
+        : semantic || pairedGtaIv && caseId === 'gaming-guide-positive' ? 3 : undefined;
     workflow = { caseId, generationLimit, generationCompleted: 0, auditCompleted: 0, lastContentStage: null,
       ...(diagnostic || solAuthority ? { diagnosticPrompt } : {}), ...(diagnostic ? { diagnosticStages: {} } : {}) };
   }
@@ -196,7 +199,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       && (body.truncation === undefined || body.truncation === 'disabled')
       && (body.service_tier === undefined || body.service_tier === 'default'), 'LIVE_VALIDATION_REQUEST_INVALID');
     // One byte per token plus framing is a conservative upper bound, including JSON schemas.
-    const inputTokens = Buffer.byteLength(JSON.stringify(body), 'utf8') + INPUT_TOKEN_OVERHEAD;
+    const inputTokens = Buffer.byteLength(JSON.stringify(body), 'utf8') + LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD;
     requireProvider(inputTokens <= limits.maxInputTokensPerRequest, 'LIVE_VALIDATION_INPUT_LIMIT');
     const { metadata: _metadata, ...requestBody } = body;
     return { inputTokens, outputTokens: body.max_output_tokens,
@@ -225,7 +228,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
       stage ??= observed?.stage;
       requireProvider(!generationOnly || stage !== 'answer_audit', 'LIVE_VALIDATION_AUDIT_FORBIDDEN');
       if (stage !== 'metadata') {
-        requireProvider(core ? workflow : workflow?.caseId === 'gaming-guide-positive' || workflow?.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE,
+        requireProvider(core || semantic ? workflow : workflow?.caseId === 'gaming-guide-positive' || workflow?.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE,
           'LIVE_VALIDATION_WORKFLOW_REQUIRED');
         requireProvider(stage !== 'generation' || workflow.lastContentStage !== 'answer_audit', 'LIVE_VALIDATION_REGENERATION_FORBIDDEN');
         if (pairedGtaIv && workflow.caseId === 'gaming-guide-positive' && stage === 'generation') {
@@ -235,6 +238,13 @@ export function createLiveValidationProvider({ target, identity, apiKey, now = D
         requireProvider(stage !== 'answer_audit' || workflow.generationCompleted > 0, 'LIVE_VALIDATION_AUDIT_ORDER_INVALID');
       }
       const content = stage === 'metadata' ? { inputTokens: 0, outputTokens: 0 } : contentRequest(request.body);
+      if (semantic && stage === 'generation') {
+        // The Gaming observer labels content traffic as generation. An audit
+        // cannot consume the Luna intake slot even if the observer missed it.
+        requireProvider(!request.body.instructions?.includes(CLEAR_AUDIT_MARKER)
+          && !containsInputText(request.body.input, CLEAR_AUDIT_MARKER, ['system', 'developer']),
+        'LIVE_VALIDATION_AUDIT_FORBIDDEN');
+      }
       if (solAuthority && stage === 'generation') {
         const modelStage = liveValidationCoreCaseBounds(workflow.caseId).stages[workflow.generationCompleted];
         assertReplacementStage(request.body, modelStage, workflow.diagnosticPrompt, replacementProfileInstructions,

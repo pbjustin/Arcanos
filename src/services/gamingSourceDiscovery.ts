@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { logger } from "@platform/logging/structuredLogging.js";
 import { getEnv } from "@platform/runtime/env.js";
 import { GAMING_BUILD_RESOURCE_HARD_LIMITS } from "@services/gamingBuildResourceSchema.js";
-import { buildGamingRetrievalTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
+import { buildGamingRetrievalTerms, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
 import { gamingRegistryLiteralPattern } from "@shared/gaming/gamingGameRegistry.js";
 import type { GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
 import {
@@ -79,6 +79,7 @@ export interface GamingDiscoveredCandidate extends GamingSearchResult {
 
 export interface GamingDiscoveryInput extends Pick<GamingPlayerContext, "class" | "currentArea" | "constraints" | "edition" | "platform"> {
   prompt: string;
+  semanticTerms?: readonly string[];
   game?: string;
   mode: GamingMode;
   patchSensitive?: boolean;
@@ -198,7 +199,7 @@ function buildQueryTopicTerms(input: GamingDiscoveryInput): string[] {
     class: clean(input.class), currentArea: clean(input.currentArea),
     constraints: input.constraints?.map(value => clean(value) ?? "").filter(Boolean)
   });
-  return Array.from(new Set([...terms.focusTerms, ...terms.contextTerms]))
+  return Array.from(new Set([...prioritizeGamingTerms(terms.focusTerms, input.semanticTerms), ...terms.contextTerms]))
     .filter(term => !QUERY_STOP_WORDS.has(term)).slice(0, MAX_QUERY_TOPIC_TERMS);
 }
 
@@ -247,9 +248,9 @@ export function buildGamingDiscoveryQueries(input: GamingDiscoveryInput): string
   const primary = buildGamingDiscoveryQuery(input);
   const scope = buildGamingDiscoveryScope(input);
   if (scope === undefined) return [];
-  const focused = buildGamingRetrievalTerms({
+  const focused = prioritizeGamingTerms(buildGamingRetrievalTerms({
     game: safeSearchText(input.game, 100), prompt: stripUntrustedInstructions(input.prompt).slice(0, 1_000), mode: input.mode
-  }).focusTerms.filter(term => !QUERY_STOP_WORDS.has(term)).slice(0, 8);
+  }).focusTerms, input.semanticTerms).filter(term => !QUERY_STOP_WORDS.has(term)).slice(0, 8);
   const suffix = input.patchSensitive || input.mode === "meta" ? "latest patch notes"
     : input.mode === "build" ? "equipment skills build"
       : focused.some(term => /^(?:quest|walkthrough|route|location|find|reach)$/iu.test(term)) ? "walkthrough" : "mechanics guide";

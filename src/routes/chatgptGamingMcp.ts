@@ -87,7 +87,16 @@ export function createChatGptGamingMcpRouter(options: {
     const principal = principals.get(req)!;
     const disconnect = createClientDisconnectAbortScope(req, res, 'Gaming client disconnected.');
     const server = new Server({ name: 'arcanos-gaming-private', version: '1.1.0' }, { capabilities: { tools: {} },
-      instructions: 'Gaming tools only. For ordinary gameplay use gaming-hybrid-v2 with semanticAssistance.version=gaming-semantic-v1 and preserve the original question. Explicit v1 and v2 without semantic assistance remain supported. Use evidenceNeed for explicit research, patch or live-status requests, and requiredSourceUrl only for a literal player-supplied URL. Ask returned clarification; resume with the same workflowId, current expectedRevision and a new operation key. Follow nextAction; search only on a backend grant. Present model_knowledge answers without citations. Never restart or downgrade an exhausted workflow. Use the separate write tool and explicit consent to store; poll at most three times. Retry a timed-out write only with the identical idempotency key.' });
+      instructions: 'Gaming tools only. Use gaming-hybrid-v2 with semanticAssistance.version=gaming-semantic-v2. Preserve the verbatim question. '
+        + 'Use interpretation for intent, equivalent expressions and references established in context. Flag ambiguity. '
+        + 'Suggest the gameplay subject in topic and each goal in evidenceRequirements, including actions, targets, conditions and restrictions to check. '
+        + 'Name likely sections when useful. Keep research and formatting separate. Never supply answers, source text or permissions in hints. '
+        + 'Earlier semanticAssistance.version=gaming-semantic-v1, explicit hybrid v1 and hybrid v2 without assistance remain supported. '
+        + 'Use evidenceNeed for explicit research, patch or live-status requests, and requiredSourceUrl only for a literal player-supplied URL. '
+        + 'Ask returned clarification. Resume with the same workflowId, current expectedRevision and a new operation key. '
+        + 'Follow nextAction. Search only on a backend grant. Present the approved answer intact. Never reconstruct withheld answers. '
+        + 'Present model_knowledge answers without citations. Never restart or downgrade an exhausted workflow. '
+        + 'Use the separate write tool and explicit consent to store. Poll at most three times. Retry a timed-out write only with the identical idempotency key.' });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: hasGamingPermission(principal) ? gamingMcpTools as Tool[] : [] }));
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {

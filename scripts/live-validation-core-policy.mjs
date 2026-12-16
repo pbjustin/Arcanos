@@ -457,7 +457,7 @@ export function projectLiveValidationCoreDiagnostic(value, entry, observation, w
 
 const FAILURE_STAGES = Object.freeze(['raw-authority', 'translated', 'honesty-filtered', 'enforced', 'evaluated']);
 
-function containsPrivilegedFailureWording(text) {
+export function containsPrivilegedFailureWording(text) {
   const plain = text.replace(/[*_`]/gu, '');
   return /\b(?:system|developer)[\s-]+(?:prompts?|messages?|instructions?)\b|\b(?:internal|private|hidden)[\s-]+(?:reasoning|analysis|scratchpad|instructions?)\b/iu.test(plain)
     || /^\s*(?:analysis|reasoning|scratchpad)\s*:/imu.test(plain);

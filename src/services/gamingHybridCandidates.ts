@@ -577,6 +577,10 @@ export async function evaluateGamingHybridCandidates(
       // Use the original acquired headings before display metadata is redacted.
       // Overview-only prose cannot supply claim coverage; intact records and
       // independently stated gameplay facts retain their existing selection.
+      // A suggested page/section title can only prioritize an acquired match
+      // after identity, applicability, CLEAR and the relevance floor. Never
+      // copy a submitted label into source metadata or evidence.
+      const suggested = v2 && candidate.title ? terms.filter(term => gamingTermCoverage(candidate.title!, [term]) === 1) : [];
       const records = chunks.chunks.filter(chunk => chunk.evidenceUnits?.length
         || !isGamingDocumentOverviewOnly(chunk.text, document.metadata, input.game)).map(chunk => ({
         recordId: `${candidateId}:${chunk.ordinal}`, recordType: input.mode === 'guide' ? 'guide' as const : input.mode === 'build' ? 'build' as const : 'meta' as const,
@@ -592,12 +596,16 @@ export async function evaluateGamingHybridCandidates(
         relevance: Math.max(gamingTermCoverage(chunk.text, terms), v2 && (hasGamingRelevantGuideContribution(chunk.text, input)
           || buildGamingRequestRequirements(input).some(requirement => gamingTermCoverage(chunk.text, requirement.terms) === 1)) ? 0.25 : 0)
       })).filter(record => record.relevance >= 0.25);
+      if (suggested.length) for (const record of records)
+        record.relevance = Math.min(1, record.relevance + 0.04 * gamingTermCoverage(record.searchText, suggested));
       // An official index/status page can verify applicability even when it does not cover the gameplay anchor.
       if (!records.length && !['current_index', 'live_status'].includes(policy.currentness)
         && input.discoveryType !== 'currentness_verification') { reject('QUESTION_COVERAGE_INSUFFICIENT'); continue; }
       updateGamingSourceEvaluation(evaluation, 'relevance', records.length ? 'passed' : 'not_applicable', 'GAMEPLAY_CONTRIBUTION_VERIFIED');
       updateGamingSourceEvaluation(evaluation, 'generation', 'not_run', 'GENERATION_NOT_EVALUATED');
       const sourceContext = { ...pickGamingPlayerContext(input), game: input.game, prompt: input.prompt, mode: input.mode,
+        // Membership reprojects the exact same independently owned passage.
+        ...(input.procedureFocus ? { procedureFocus: input.procedureFocus } : {}),
         requestedVersion: input.requestedVersion, region: input.region,
         ...(input.freshnessRequirement ? { freshnessRequirement: input.freshnessRequirement } : {}) };
       const artifact: GamingHybridAcceptedCandidate = { candidateId, actorScopeHash: actorHash(context.actorKey),

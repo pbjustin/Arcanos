@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs }
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingSemanticTerms, prioritizeGamingTerms,
+  safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs }
   from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -16,6 +17,70 @@ function knowledge(game: string, paragraphs: string[]): GamingStoredKnowledgeCon
 }
 
 describe('source discovery language remains retrieval framing', () => {
+  it('retains later equivalents and section hints in the bounded local ranking even when the first goals fill it', () => {
+    const terms = gamingSemanticTerms([
+      'Salt Lock', 'Skiff passage via narrow floodgate near old harbor', 'Energy usage per crossing at low tide',
+      'Fuel requirements during storm conditions', 'Canal alternatives', 'Return crossing', 'Navigation charts',
+      'Burning charges may mean consuming energy'
+    ]);
+    expect(terms).toHaveLength(16);
+    expect(terms).toEqual(expect.arrayContaining(['salt', 'lock', 'skiff', 'energy', 'fuel', 'canal', 'return',
+      'navigation', 'charts', 'burning', 'charges']));
+    expect(prioritizeGamingTerms(['open', 'salt', 'lock', 'skiff'], terms)).toEqual(['salt', 'lock', 'skiff', 'open']);
+  });
+
+  it('keeps the named quest and binds source-qualified restrictions to the acquired action', () => {
+    const prompt = 'How do I complete the quest “Taking Care of Business” in Skyrim? '
+      + 'Use live grounded research and cite the steps. Include any restrictions the source gives for completing the job.';
+    const input = { prompt, game: 'Skyrim', mode: 'guide' as const };
+    expect(buildGamingRequestRequirements(input)).toEqual([expect.objectContaining({ completionTitle: 'Taking Care of Business' })]);
+    expect(assessGamingRequestCoverage(input, knowledge('Skyrim', ['The job has restrictions.'])).coverageSatisfied).toBe(false);
+    expect(assessGamingRequestCoverage(input, knowledge('Skyrim',
+      ['To finish Taking Care of Business, return the gold without losing a coin.'])).coverageSatisfied).toBe(true);
+    const extra = prompt.replace('any restrictions the source gives for completing the job', 'the restrictions on trading and the reward');
+    expect(buildGamingRequestRequirements({ ...input, prompt: extra })).toHaveLength(3);
+  });
+
+  const mission = 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV?';
+  it.each([
+    'Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.',
+    'Cite your sources.', 'Look it up online.', 'Verify your answer.', 'Give me a detailed explanation.',
+    'Keep it short.', 'Limit the walkthrough to this mission.', 'Research this for me.',
+    'Please perform independent web research and provide verified references for each step.',
+    'Can you check the facts online? Show me the citations.'
+  ])('matches the gameplay-only requirements for %s', instruction => {
+    const bare = { game: 'Grand Theft Auto IV', prompt: mission, mode: 'guide' as const };
+    const framed = { ...bare, prompt: mission + ' ' + instruction };
+    expect(buildGamingRetrievalTerms(framed)).toEqual(buildGamingRetrievalTerms(bare));
+    expect(buildGamingRequestRequirements(framed)).toEqual(buildGamingRequestRequirements(bare));
+    expect(buildGamingRequestRequirements(framed)).toMatchObject([{ terms: ['cousins', 'bellic'] }]);
+  });
+
+  it('keeps both gameplay questions when a presentation clause consumes the conjunction', () => {
+    const input = { game: 'Elden Ring', prompt: 'How do Sites of Grace work? Keep it short and how do Stakes of Marika work?' };
+    const bare = { ...input, prompt: 'How do Sites of Grace work? How do Stakes of Marika work?' };
+    const requirements = buildGamingRequestRequirements(input);
+    expect(requirements).toEqual(buildGamingRequestRequirements(bare));
+    expect(requirements.map(item => item.relation)).toEqual(['function', 'function']);
+    expect(assessGamingRequestCoverage(input, knowledge(input.game, ['Sites of Grace let you rest.'])).coverageSatisfied).toBe(false);
+  });
+
+  it('keeps quoted conjunctions, independent questions and actual game uses of research and live', () => {
+    const input = { game: 'Kepler Garden', prompt: 'Look it up online. How do I finish the quest “Live and Research”? How do I collect research points? Cite your sources.' };
+    expect(buildGamingRequestRequirements(input).map(item => item.terms)).toEqual([['live', 'research'], ['collect', 'research', 'points']]);
+    for (const prompt of ['How do I use live bait?', 'How do I research live specimens?', 'Where can I find “Research This For Me”?']) {
+      expect(buildGamingRetrievalTerms({ ...input, prompt }).focusTerms).toEqual(expect.arrayContaining([prompt.includes('live') ? 'live' : 'research']));
+    }
+  });
+
+  it('requires the named objective as well as requested details and never fills them with frontend assertions', () => {
+    const request = { game: 'Wild Vista', prompt: 'How do I complete the quest “Silver Spring”, including the reward and key location?',
+      semanticTerms: ['reward', 'location'] };
+    expect(buildGamingRequestRequirements(request).map(item => item.terms)).toEqual([['silver', 'spring'], ['reward'], ['key', 'location']]);
+    expect(assessGamingRequestCoverage(request, knowledge(request.game,
+      ['The reward is gold. The key location is the cabin.'])).coverageSatisfied).toBe(false);
+  });
+
   it('does not demand literal source-discovery wording or a second introductory topic for the exact Elite question', () => {
     const input = { game: 'Elite Dangerous', mode: 'guide' as const,
       prompt: 'Find a detailed guide explaining system colonisation and how to get started.' };

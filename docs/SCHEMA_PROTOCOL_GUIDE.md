@@ -26,7 +26,7 @@ Its bundle stays in a dedicated subdirectory; the daemon's flat tool discovery
 continues to load only the existing input/output schema pairs.
 See [Gaming resource behavior](API.md#private-chatgpt-gaming-resource).
 
-The sealed Gaming MCP preview pins the exact eight-tool catalog at 91,336 JSON
+The sealed Gaming MCP preview pins the exact eight-tool catalog at 91,960 JSON
 bytes and its SHA-256, including v2 revision, recovery and
 semantic-assistance fields. Tool names, query/write OAuth scopes and consent
 checks retain their existing authority.
@@ -64,16 +64,27 @@ V2 query clarification continuations pair optional `workflowId` and
 missing context under a new operation key. Both fields are rejected for v1.
 Clarification retains the original workflow, accepted artifacts and budgets;
 actor ownership, revision, expiry, immutable scope and idempotency remain checked.
-The optional v2 `semanticAssistance` object is closed and versioned separately as
-`gaming-semantic-v1`. Interpretation text has a 400-code-point limit, requires
-a non-space character, and excludes Unicode control, format, line-separator
-and paragraph-separator characters. For MCP inputs, the protocol package
-expands the Unicode properties in both the interpretation and source URL
-patterns into equivalent character ranges for Unicode ECMAScript, Rust and
-Python. Use the ECMAScript `u` or `v` flag to interpret supplementary characters
-as code points. The object
-also carries an optional evidence requirement and one optional HTTP(S) source URL up to 2,048
-characters when the player supplied the link in conversation. The backend
+Hybrid v2 accepts a closed, optional `semanticAssistance` object with
+`version` set to `gaming-semantic-v1` or `gaming-semantic-v2`. Both allow
+an optional `interpretation` of up to 400 Unicode code points. Semantic v2
+adds an optional `topic` and optional `evidenceRequirements` array of one to six
+gameplay goals. The topic and each goal are limited to 120 code points.
+These fields supply advisory ranking terms and tentative context for grounded
+Trinity reasoning. Neither missing goals nor claims in the hints can change
+the evidence the backend requires. The private final-stage selection schema
+is not an MCP input or output. A client cannot nominate verified claims.
+
+These three text fields share the `GamingSemanticText` rule. It requires
+a non-space character and excludes Unicode control, format, line-separator
+and paragraph-separator characters. A conditional narrows the topic and goal
+lengths for semantic v2 and rejects both fields in semantic v1. This keeps
+the expanded pattern in the catalog once and avoids relying on siblings
+of a reference in draft-07. For MCP inputs, the protocol package expands
+the Unicode properties in the text and source URL patterns into equivalent
+character ranges for Unicode ECMAScript, Rust and Python. Use the ECMAScript
+`u` or `v` flag to interpret supplementary characters as code points. The object
+also carries an optional evidence requirement and one optional HTTP(S) source
+URL up to 2,048 characters when the player supplied the link in conversation. The backend
 independently validates the required source. Omission of the assistance object
 preserves the grounded default.
 
@@ -91,9 +102,10 @@ refresh of the existing private app and inspection of its imported tools.
 
 Semantic assistance cannot weaken grounding or authorize acquisition and storage. V2 model
 answers carry an explicit `answer.grounding: model_knowledge` marker and no
-sources. The original question and unaltered hint object remain bound to
-clarification and idempotency where the workflow applies.
-It adds no command-envelope ID, ActionPlan shape, Python-owned protocol or
+sources. The server retains the verbatim nonblank question. Clarification may
+update only `interpretation` within the hint object. An idempotent replay must
+preserve the entire request.
+Semantic v2 adds no command-envelope ID, ActionPlan shape, Python-owned protocol or
 schema-catalog family. Query, transient candidate validation, and consequential
 durable ingestion are separate operations. See [Gaming API](API.md#gaming-hybrid-knowledge-actions).
 

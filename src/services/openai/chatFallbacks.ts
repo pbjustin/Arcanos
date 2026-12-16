@@ -166,7 +166,7 @@ function awaitResponsesWithAbortProvenance<T>(
 }
 
 type ChatCompletionResponse = OpenAI.Chat.Completions.ChatCompletion;
-type ChatCompletionOutputIssue = { reason: 'refusal' | 'tool_output' | 'commentary_only' }
+type ChatCompletionOutputIssue = { reason: 'refusal' | 'tool_output' | 'commentary_only' | 'unusable' }
   | { reason: 'nonterminal_message'; messageStatus: 'in_progress' | 'incomplete' };
 type ChatCompletionAttempt = { response: ChatCompletionResponse; outputIssue?: ChatCompletionOutputIssue };
 
@@ -356,7 +356,7 @@ function findCompletionOutputIssue(
 
   const output = Array.isArray(providerResponse.output) ? providerResponse.output : [];
   let hasCommentary = false;
-  let hasFinalText = false;
+  const finalParts: string[] = [];
   for (const item of output) {
     if (!isRecord(item) || item.type !== 'message') continue;
     if (Array.isArray(item.content) && item.content.some(part => isRecord(part) && part.type === 'refusal')) {
@@ -366,12 +366,18 @@ function findCompletionOutputIssue(
       return { reason: 'nonterminal_message', messageStatus: item.status };
     }
     if (item.phase === 'commentary') hasCommentary = true;
-    else if (Array.isArray(item.content) && item.content.some(part =>
-      isRecord(part) && part.type === 'output_text' && typeof part.text === 'string' && part.text.trim())) {
-      hasFinalText = true;
+    else if ((item.phase == null || item.phase === 'final_answer') && (item.role == null || item.role === 'assistant')
+      && Array.isArray(item.content)) {
+      for (const part of item.content) {
+        if (isRecord(part) && part.type === 'output_text' && typeof part.text === 'string') finalParts.push(part.text);
+      }
     }
   }
-  return hasCommentary && !hasFinalText ? { reason: 'commentary_only' } : undefined;
+  const finalText = finalParts.join('');
+  if (hasCommentary && !finalText.trim()) return { reason: 'commentary_only' };
+  // Legacy extraction can fall back to arbitrary content parts, including
+  // reasoning text. When native items exist, bind strict output to the answer.
+  return output.length && semantics.content !== finalText ? { reason: 'unusable' } : undefined;
 }
 
 function convertChatCompletionAttempt(

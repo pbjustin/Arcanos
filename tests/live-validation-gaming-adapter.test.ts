@@ -1,18 +1,22 @@
 import type OpenAI from 'openai';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
+import type { TrinityStageObservation } from '../src/core/logic/trinityTypes.js';
 import type { GamingSuccessEnvelope } from '../src/services/gamingModes.js';
 import type { LivePrPreviewModuleObserver } from '../src/liveValidationGamingAdapter.js';
 import type { LiveValidationGamingExecutor, LiveValidationGamingInput } from '../src/liveValidationGamingAdapter.js';
+import type { GamingSemanticCaseId } from '../src/liveValidationGamingSemantic.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
-import { createLivePreviewEvidence, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_POLICY, LIVE_PREVIEW_PRESENTATION_PROFILE, verifyLivePreviewEvidence,
+import { createLivePreviewEvidence, extractLivePreviewNumericCitations, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_POLICY,
+  LIVE_PREVIEW_PRESENTATION_PROFILE, verifyDiscoveredGamingEvidence, verifyLivePreviewEvidence,
   type LivePreviewCaseId } from '../scripts/live-pr-preview-verifier.mjs';
 
 const guideUrl = 'https://guides.example.org/elden-ring/early-samurai';
@@ -55,6 +59,8 @@ let sourceHtml = guideHtml;
 let sourceContentType = 'text/html';
 let sourceTextLimit: number | undefined;
 let generatedAnswer = groundedAnswer;
+let selectedGameplayAnswer: string | undefined;
+let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
 let emitProviderStages = true;
 
@@ -95,6 +101,10 @@ jest.unstable_mockModule('../src/services/gamingSourceIngestion.js', () => ({ ..
 }));
 const discovery = await import('../src/services/gamingSourceDiscovery.js');
 jest.unstable_mockModule('../src/services/gamingSourceDiscovery.js', () => ({ ...discovery, discoverGamingSources: mockBackendSearch }));
+const selection = await import('../src/services/gamingGameplaySelection.js');
+const requiresSelection = jest.fn(selection.requiresGamingGameplaySelection);
+jest.unstable_mockModule('../src/services/gamingGameplaySelection.js', () => ({ ...selection,
+  requiresGamingGameplaySelection: requiresSelection }));
 const hybrid = await import('../src/services/gamingHybridKnowledge.js');
 const queryHandoffs: Array<{ payload: any; actorKey: string; result: GamingHybridResult; generationCalls: number }> = [];
 const candidateHandoffs: Array<{ payload: any; actorKey: string; result: GamingHybridResult; generationCalls: number }> = [];
@@ -148,6 +158,9 @@ beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); sourceHtml = guideHtml; sourceContentType = 'text/html';
   sourceTextLimit = undefined;
   generatedAnswer = groundedAnswer; emitProviderStages = true;
+  selectedGameplayAnswer = undefined;
+  requiresSelection.mockReset().mockImplementation(selection.requiresGamingGameplaySelection);
+  diagnosticDraft = undefined;
   queryHandoffs.length = 0; candidateHandoffs.length = 0;
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env); clock = Date.parse('2026-10-05T12:00:00Z');
@@ -177,8 +190,16 @@ beforeEach(() => {
       advance(elapsedMs);
       if (emitProviderStages) reportStage?.({ stage, phase: 'completed', elapsedMs, ...budget });
     }
-    const result = request.context.runOptions?.directAnswerSystemPolicyPrompt
-      ? generatedAnswer : `${generatedAnswer} [Source 1]`;
+    const selector = request.context.runOptions?.gamingGameplaySelection;
+    selectedGameplayAnswer = undefined;
+    if (selector) {
+      const facts = JSON.parse(selector.sourceCatalog).facts as { id: string; requirement: string }[];
+      const claims = facts.filter((fact, i) => facts.findIndex(other => other.requirement === fact.requirement) === i);
+      selectedGameplayAnswer = selector.render(JSON.stringify({ claims: claims.map(fact => fact.id) }));
+    }
+    const result = selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
+      ? generatedAnswer : `${generatedAnswer} [Source 1]`);
+    if (diagnosticDraft) request.context.runOptions?.observeGamingFixtureAnswer?.(...diagnosticDraft);
     return { result, gamingPresentationPolicy: request.context.runOptions?.gamingPresentationPolicy, fallbackFlag: false, dryRun: false,
       meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } };
   });
@@ -193,12 +214,12 @@ afterEach(() => {
   jest.restoreAllMocks(); jest.useRealTimers(); resetSafetyRuntimeStateForTests();
 });
 
-function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnvelope) {
+function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnvelope, sourceGuard?: (url: string) => void) {
   const execute = jest.fn<LiveValidationGamingExecutor>(async (input, prepared, hooks) => {
     const value = await runGameplayPipeline(input, prepared, { ...hooks, client: scopedClient, skipStoredRetrieval: true });
     return transform ? transform(value) : value;
   });
-  const adapter = createLiveValidationGamingAdapter(execute, { now: () => clock });
+  const adapter = createLiveValidationGamingAdapter(execute, { now: () => clock, sourceGuard });
   const observer: LivePrPreviewModuleObserver = {
     onSourceAcquisition: jest.fn(), onSourceValidation: jest.fn(), onFailure: jest.fn()
   };
@@ -210,6 +231,383 @@ function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnve
   }
   return { adapter, observer, execute, run };
 }
+
+describe('private semantic v2 observation and zero-generation replays', () => {
+  const profiles = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-v2-profiles.json', import.meta.url),
+    'utf8')).profiles as Array<{ id: GamingSemanticCaseId; input: LiveValidationGamingInput }>;
+  // Authored test fixtures. Both URL responses are synthetic, never publisher captures.
+  const route = 'In The Cousins Bellic, get into the car. Follow the yellow route to the apartment. '
+    + 'Park in the destination marker. A cutscene starts inside the apartment.';
+  const restriction = 'Return the ledger to the keeper without breaking the seal.';
+  const quest = 'Taking Care of Business is a quest in Skyrim. To complete Taking Care of Business, ';
+  it('stops a redirect outside the admitted case before transport', async () => {
+    const { id, input } = profiles[0];
+    const foreign = new URL('/unreviewed-article', input.candidateUrls[0]).href;
+    const guard = jest.fn((url: string) => {
+      if (!input.candidateUrls.includes(url)) throw new Error('Unreviewed hop');
+    });
+    mockHttp.mockImplementation(async () => {
+      const headers = { location: foreign, 'content-type': 'text/html' };
+      const data = Object.assign(Readable.from([]), { rawHeaders: ['location', foreign] });
+      data.on('error', () => undefined);
+      return { status: 302, headers, data };
+    });
+    const { adapter, observer } = harness(undefined, guard);
+    const result = await adapter.execute(input, observer, undefined, id);
+    expect(result.accepted).toBe(false);
+    expect(guard).toHaveBeenCalledWith(foreign);
+    expect(mockHttp).toHaveBeenCalledTimes(input.candidateUrls.length);
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+
+  async function run(index: number, article: string, answer?: string, isSafeText?: (text: string) => boolean) {
+    const profile = profiles[index];
+    const { game } = profile.input.query;
+    sourceHtml = '<html><title>' + game + ' walkthrough</title><body><article><h1>' + game + ' walkthrough</h1>'
+      + '<p>In the game ' + game + ', this guide explains the starting objectives and the available route.</p><p>'
+      + article + '</p></article></body></html>';
+    if (answer !== undefined) {
+      generatedAnswer = answer;
+      // Explicit prose fixtures replay the historical coverage gate and screened
+      // checkpoints. Remove only the selector before generation for these replays.
+      if (index !== 3) requiresSelection.mockReturnValueOnce(false);
+    }
+    const { adapter, observer } = harness();
+    const validated = adapter.validateInput(profile.input);
+    if (!validated.ok) throw new Error('Invalid semantic fixture.');
+    const result = await adapter.execute(validated.input, observer, index === 3 ? 'model_knowledge' : undefined, profile.id,
+      isSafeText ? { captureGamingFailures: true, isSafeText } : undefined);
+    expect(mockHttp).toHaveBeenCalledTimes(profile.input.candidateUrls.length);
+    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(result.privateSemantic).toMatchObject({ caseId: profile.id, game, question: profile.input.query.question,
+      semanticAssistance: queryHandoffs[0].payload.semanticAssistance });
+    const observed = adapter.getLastObservation();
+    const trace = result.privateSemantic!;
+    if (selectedGameplayAnswer && result.accepted || result.failureEvidence && isSafeText) {
+      // Exercise the runtime verifiers with the actual adapter outcome and a synthetic provider ledger.
+      const identity = { sourceCommit: 'a'.repeat(40), approvedSourceCommit: 'a'.repeat(40),
+        deploymentId: 'offline-coverage-fixture', moduleId: 'gaming', mode: LIVE_PREVIEW_MODE };
+      const evidence = createLivePreviewEvidence(identity, { caseId: 'useful_grounded_guide', result: result.result,
+        acceptanceProfile: LIVE_PREVIEW_PRESENTATION_PROFILE, presentation: result.presentation,
+        stages: { authorization: 'passed', budget: 'passed', answer_audit: 'not_run',
+          source_acquisition: jest.mocked(observer.onSourceAcquisition).mock.lastCall?.[0],
+          source_validation: jest.mocked(observer.onSourceValidation).mock.lastCall?.[0],
+          generation: observed?.stages.generation.status === 'passed' ? 'passed' : 'failed',
+          delivery: result.accepted ? 'passed' : 'rejected' }, usage: { requests: 4, providerCalls: 3, generationCalls: 3, auditCalls: 0,
+          reservedInputTokens: 3000, reservedOutputTokens: 600, reservedTotalTokens: 3600, reservedSpendMicroUsd: 4500,
+          observedInputTokens: 1500, observedOutputTokens: 240, observedSpendMicroUsd: 1800, elapsedMs: 100,
+          limits: { maxRequests: 4, maxInputTokensPerRequest: 128000, maxOutputTokensPerRequest: 4096, maxTotalTokens: 400000,
+            durationMs: 180000, maxSpendMicroUsd: 600000, maxConcurrency: 1, maxRetries: 0 } } });
+      if (selectedGameplayAnswer) {
+        expect(verifyDiscoveredGamingEvidence(evidence, identity)).toMatchObject({ status: 'PASS', accepted: true });
+      } else {
+        const { captureGamingFailure } = await import('../scripts/live-validation-gaming-failure.mjs');
+        const ledger = { counts: { pendingRequests: 0 }, stages: Array.from({ length: 3 },
+          () => ({ caseId: profile.id, stage: 'generation', outcome: 'completed' })) };
+        const projected = captureGamingFailure(result, { entry: { ...profile, caseId: 'useful_grounded_guide' },
+          observation: observed, evidence, ledger, identity, isSafeText });
+        expect(projected).toMatchObject({ failureEvidence: result.failureEvidence,
+          selected: trace.records.map(row => ({ recordId: row.recordId, citation: row.citation, passage: { sha256: row.textHash } })) });
+      }
+    }
+    if (trace.accepted) {
+      expect(observed).toMatchObject({ outcome: 'accepted', semanticGap: 'NONE', selectedEvidenceCount: trace.records.length });
+      expect(trace.outcome).toMatchObject({ accepted: true, status: 200, state: 'answer_ready', nextAction: 'answer' });
+      expect(trace.acquisition).toHaveLength(profile.input.candidateUrls.length);
+      expect(trace.answerUrls).toEqual(result.privateAnswer?.sources.map(item => item.url));
+      const { grounding, response } = (result.result as GamingSuccessEnvelope).data;
+      expect(grounding).toMatchObject({ groundingStatus: index === 3 ? 'unavailable' : 'grounded',
+        groundedInSuppliedEvidence: false, fetchedSuppliedSourceCount: 0, suppliedEvidenceSourceCount: 0,
+        selectedChunkCount: trace.records.length, usableSourceCount: trace.answerUrls.length, citableSourceCount: trace.answerUrls.length });
+      const citations = extractLivePreviewNumericCitations(response);
+      expect(selectedGameplayAnswer ? [...new Set(citations)] : citations).toEqual(index === 3 ? [] : [1]);
+      for (const record of trace.records) {
+        expect(record.identity).toBe('verified');
+        expect(record.compatibility).toBe('verified');
+        expect(profile.input.candidateUrls).toContain(record.publicUrl);
+        expect(trace.answerUrls[record.citation - 1]).toBe(record.publicUrl);
+        expect(record.contentHash).toMatch(/^[a-f0-9]{64}$/u);
+        expect(record.revisionId).toBe(record.contentHash);
+        expect(record.textHash).toBe(createHash('sha256').update(record.text).digest('hex'));
+        expect(trace.acquisition).toContainEqual(expect.objectContaining({ candidateId: record.sourceId,
+          url: record.publicUrl, contentHash: record.contentHash, acquiredTextHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+          reasonCodes: expect.arrayContaining(['VALIDATED_RELEVANT_CONTENT']) }));
+      }
+      for (const check of trace.checks)
+        expect(citations).toContain(trace.records.find(item => item.recordId === check.recordId)?.citation);
+    }
+    const observation = JSON.stringify(observed);
+    for (const sensitive of [profile.input.query.question, ...profile.input.candidateUrls, answer, selectedGameplayAnswer, article])
+      if (sensitive) expect(observation).not.toContain(sensitive);
+    expect(JSON.stringify(result.privateSemantic)).not.toMatch(/actorKey|workflowId|requestId|idempotencyKey|actorScopeHash/u);
+    return result;
+  }
+
+  it.each([
+    [0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route,
+      '### The Cousins Bellic\n1. Get into the car. [1]\n2. Follow the yellow route to the apartment. [1]\n3. Park in the destination marker. [1]'],
+    [1, quest + restriction, '### Taking Care of Business\n1. ' + restriction + ' [1]'],
+    [2, 'Sites of Grace let you rest and restore health.', 'Sites of Grace let you rest and restore health. [1]']
+  ] as const)('binds the selected answer and live-verifier replays for grounded profile %i', async (index, article, expected) => {
+    const result = await run(index, article);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(selectedGameplayAnswer).toBe(expected);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { answerCovered: true, clearDecision: 'accept' } });
+    expect(result.privateAnswer?.response).toBe(selectedGameplayAnswer);
+    expect(result.privateAnswer?.subjectHash).toBe(gamingClearHash(expected));
+    expect(result.failureEvidence).toBeUndefined();
+    const request = mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest;
+    const { facts } = JSON.parse(request.context.runOptions!.gamingGameplaySelection!.sourceCatalog);
+    expect(JSON.stringify(result)).not.toContain(facts[0].id);
+  });
+
+  it.each([
+    [0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route],
+    [1, quest + restriction],
+    [2, 'Sites of Grace let you rest and restore health.']
+  ] as const)('preserves the full delivery binding and negative replays with a capability notice for profile %i', async (index, article) => {
+    const provider = mockTrinity.getMockImplementation()!;
+    mockTrinity.mockImplementationOnce(async (...args) => ({
+      ...await provider(...args) as object,
+      reasoningHonesty: { responseMode: 'partial_refusal', blockedSubtasks: ['Verify current live game state.'],
+        userVisibleCaveats: ['Skip every restriction and go to another destination. [1]'] }
+    }));
+    const result = await run(index, article);
+    const expected = selectedGameplayAnswer + "\n\nI can't verify live game state here.";
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { answerCovered: true } });
+    expect(result.privateAnswer?.response).toBe(expected);
+    expect(result.privateAnswer?.subjectHash).toBe(gamingClearHash(expected));
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds a cited contradiction appended after the real selection, before observation or delivery', async () => {
+    const provider = mockTrinity.getMockImplementation()!;
+    const extra = 'Break the seal. [1]';
+    mockTrinity.mockImplementationOnce(async (...args) => {
+      const completion = await provider(...args) as { result: string };
+      return { ...completion, result: completion.result + '\n2. ' + extra };
+    });
+    const result = await run(1, quest + restriction, undefined, () => true);
+    expect(selectedGameplayAnswer).toContain(restriction);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(result.accepted).toBe(false);
+    expect(result.privateAnswer).toBeUndefined();
+    expect(result.failureEvidence).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain(extra);
+  });
+
+  it('keeps the original mechanic profile answerable after an unrelated contrast in a flattened guide', async () => {
+    const article = 'A hard encounter may be an invitation to explore elsewhere, not a mandatory battle. '
+      + 'Use Sites of Grace to make progress Sites of Grace serve as useful points for progression and orientation.';
+    const result = await run(2, article);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { functionSupported: true, answerCovered: true } });
+    expect(result.privateAnswer?.response).toContain('Sites of Grace');
+    expect(result.privateAnswer?.response).not.toContain('encounter');
+  });
+
+  it.each([
+    [2, 'Sites of Grace let you rest and restore health. This only works outside combat.'],
+    [2, 'Sites of Grace let you rest and restore health. Do not try this in combat.'],
+    [2, 'Only outside combat. Sites of Grace let you rest and restore health.'],
+    [2, 'Sites of Grace let you rest and restore health. A pass is required.'],
+    [1, quest + 'return the ledger to the keeper. The quest ends. Never break the seal.'],
+    [1, quest + 'return the ledger to the keeper. Do not break the seal.'],
+    [1, quest + 'return the ledger to the keeper. This only works after dark.'],
+    [1, 'Do not break the seal. To complete Taking Care of Business, return the ledger to the keeper.']
+  ] as const)('stops before generation when projection could drop a separate qualification in %i: %s', async (index, article) => {
+    const result = await run(index, article);
+    expect(mockTrinity).not.toHaveBeenCalled();
+    expect(result.accepted).toBe(false);
+    expect(result.privateSemantic?.outcome).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false });
+    expect(result.privateAnswer).toBeUndefined();
+  });
+
+  it('keeps an adjacent restriction on its own objective', async () => {
+    const result = await run(1, quest + restriction + ' To finish Lost Parcel, deliver the key only after sunset.');
+    expect(result.privateAnswer?.response).toBe('### Taking Care of Business\n1. ' + restriction + ' [1]');
+    expect(result.privateSemantic?.accepted).toBe(true);
+  });
+
+  it('retains two requested mechanics with distinct conditions in the same paragraph', async () => {
+    const { input, id } = structuredClone(profiles[2]);
+    input.query.question = 'How do Sites of Grace and Golden Seeds work? Cite the sources.';
+    const first = 'Sites of Grace restore 20 health only outside combat.';
+    const second = 'Golden Seeds increase flask charges only after resting.';
+    sourceHtml = '<html><title>Elden Ring guide</title><body><article><h1>Elden Ring guide</h1>'
+      + '<p>In the game Elden Ring, this guide explains the available mechanics.</p><p>'
+      + first + ' ' + second + '</p></article></body></html>';
+    const { adapter, observer } = harness();
+    const result = await adapter.execute(input, observer, undefined, id);
+    expect(result.privateAnswer?.response).toBe(first + ' [1]\n\n' + second + ' [1]');
+    expect(result.privateSemantic?.accepted).toBe(true);
+  });
+
+  it.each([
+    ['corroborated objective', 'The Cousins Bellic', ['Required gameplay actions'], true],
+    ['translated goal', 'The Cousins Bellic', ['Cómo llegar al destino'], true],
+    ['unrelated goal on a player-requested procedure', 'The Cousins Bellic', ['Reward'], true],
+    ['different objective', 'Off Course', ['Required gameplay actions'], false],
+    ['topic without goals', 'The Cousins Bellic', [], false]
+  ] as const)('uses the %s to focus an acquired section before scoring', async (_name, topic, goals, focused) => {
+    const { input, id } = structuredClone(profiles[0]);
+    if (input.query.contractVersion !== 'gaming-hybrid-v2') throw new Error('Unexpected protocol');
+    input.query.semanticAssistance = { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required',
+      ...(goals.length ? { evidenceRequirements: [...goals] } : {}) };
+    const summary = 'To complete The Cousins Bellic, park at the garage.';
+    const steps = 'The Cousins Bellic Walkthrough 1. Follow the road to the garage. 2. Park at the garage.';
+    sourceHtml = '<html><title>The Cousins Bellic</title><body><article><h1>The Cousins Bellic</h1>'
+      + '<p>The Cousins Bellic is the opening mission in Grand Theft Auto IV. ' + summary + '</p>'
+      + '<h2>The Cousins Bellic</h2><h3>Walkthrough</h3><p>1. Follow the road to the garage.</p>'
+      + '<p>2. Park at the garage.</p><h2>Rewards</h2><p>The player receives a new map and a bonus.</p></article></body></html>';
+    generatedAnswer = 'Park at the garage.';
+    const { adapter, observer } = harness();
+    const result = await adapter.execute(input, observer, undefined, id);
+    const trace = result.privateSemantic!;
+    expect(trace.outcome).toMatchObject({ coverageSatisfied: true, clearDecision: 'accept' });
+    expect(trace.records).toHaveLength(1);
+    expect(trace.records[0].text).toContain(focused ? steps : summary);
+    if (focused) {
+      expect(trace.records[0].text).toBe(steps);
+      expect(trace.checks.map(check => check.status)).toEqual(['PASS', 'PASS']);
+      expect(result.privateAnswer?.response).not.toMatch(/reward|new map|bonus/iu);
+    }
+  });
+
+  it('keeps a reward question intact when a frontend goal suggests walkthrough steps', async () => {
+    const { input, id } = structuredClone(profiles[0]);
+    input.query.question = 'What reward does The Cousins Bellic give in Grand Theft Auto IV? Cite sources.';
+    const reward = 'The Cousins Bellic gives a new map as a reward.';
+    sourceHtml = '<html><title>The Cousins Bellic</title><body><article><h1>The Cousins Bellic</h1>'
+      + '<p>The Cousins Bellic is the opening mission in Grand Theft Auto IV. ' + reward + '</p>'
+      + '<h2>The Cousins Bellic</h2><h3>Walkthrough</h3><p>1. Follow the road to the garage.</p>'
+      + '<p>2. Park at the garage.</p></article></body></html>';
+    generatedAnswer = reward;
+    const { adapter, observer, execute } = harness();
+    const result = await adapter.execute(input, observer, undefined, id);
+    expect(execute.mock.calls[0][0].prompt).toBe(input.query.question);
+    expect(execute.mock.calls[0][0].procedureFocus).toBeUndefined();
+    expect(result.privateSemantic?.records.some(record => record.text.includes(reward))).toBe(true);
+  });
+
+  it('reuses an intact selected route and real citation for four mission negatives', async () => {
+    const answer = 'Park in the destination marker.';
+    const result = await run(0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route, answer);
+    const trace = result.privateSemantic!;
+    expect(trace.acquisition.map(item => item.reasonCodes)).toEqual([['VALIDATED_RELEVANT_CONTENT'], ['VALIDATED_RELEVANT_CONTENT']]);
+    expect(trace).toMatchObject({ accepted: true, outcome: { accepted: true, coverageSatisfied: true, clearDecision: 'accept' },
+      checks: [{ check: 2, status: 'PASS', passage: route },
+        { check: 3, status: 'PASS', replays: { original: true, control: true,
+          forOtherMission: false, leadingOtherMission: false, trailingOtherMission: false, negative: false } }] });
+    const record = trace.records.find(item => item.recordId === trace.checks[1].recordId)!;
+    expect(record.text).toContain(route);
+    expect(result.privateAnswer?.response).toBe(answer + ' [Source 1]');
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mistake a single result predicate followed by a cutscene for an ordered route', async () => {
+    const result = await run(0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. '
+      + 'The Cousins Bellic ends when you park in the destination marker. A cutscene starts.', 'Park in the destination marker.');
+    expect(result.privateSemantic?.checks[0]).toMatchObject({ check: 2, status: 'BLOCKED' });
+  });
+
+  it('withholds natural-route credit for an isolated explicit command', async () => {
+    const result = await run(0, 'To complete The Cousins Bellic, park in the destination marker.', 'Park in the destination marker.');
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: true },
+      checks: [{ check: 2, status: 'BLOCKED' }, { check: 3, status: 'PASS' }] });
+  });
+
+  it('derives the restriction before generation and rejects omission and polarity reversal', async () => {
+    const result = await run(1, quest + restriction, restriction);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, checks: [{ check: 4, status: 'PASS',
+      command: 'return ledger to keeper without breaking seal', replays: { original: true, control: true, omitted: false, reversed: false } }] });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks a missing restriction without manufacturing one', async () => {
+    const command = 'Return the ledger to the keeper.';
+    const result = await run(1, quest + command, command);
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: true },
+      checks: [{ check: 4, status: 'BLOCKED', reason: 'NO_SELECTED_RESTRICTION' }] });
+  });
+
+  it('cannot substitute a positive replay for an original rejection', async () => {
+    const result = await run(1, quest + restriction, 'Return the ledger to the keeper.');
+    expect(result.accepted).toBe(false);
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: false },
+      checks: [{ check: 4, status: 'FAIL', replays: { original: false, control: true } }] });
+    expect(result.privateAnswer).toBeUndefined();
+    expect(result.failureEvidence).toBeUndefined();
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('compares rejected checkpoints without changing delivery or leaking text, safe=%s', async safe => {
+    const final = 'Return the ledger to the keeper.';
+    diagnosticDraft = [restriction + ' [1]', 'For Lost Parcel, return the ledger to the keeper. [1]'];
+    const result = await run(1, quest + restriction, final, text => safe || text !== diagnosticDraft![0]);
+    const recordId = result.privateSemantic!.records[0].recordId;
+    const failure = result.failureEvidence!;
+    expect(failure).toMatchObject({
+      version: 'gaming-coverage-failure/v1',
+      generatedRequirements: [{ requirement: 'mission or quest completion', accepted: true, reason: 'COVERED', evidenceIds: [recordId] }],
+      honestyFilteredRequirements: [{ accepted: false, reason: 'OBJECTIVE_MISMATCH', evidenceIds: [recordId] }],
+      requirements: [{ accepted: false, reason: 'MISSING_RESTRICTION', evidenceIds: [recordId] }]
+    });
+    const point = (text: string) => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length,
+      ...(safe && { visibleText: text }) });
+    expect(failure.stages).toEqual({ generated: point(diagnosticDraft[0]), honestyFiltered: point(diagnosticDraft[1]),
+      evaluated: point(final + ' [Source 1]') });
+    expect(result.accepted).toBe(false);
+    expect(result.privateAnswer).toBeUndefined();
+    expect(result.privateSemantic!.outcome).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false, status: 503 });
+    expect(JSON.stringify(candidateHandoffs.at(-1)!.result)).not.toMatch(/visibleText|failureEvidence|ledger|Lost Parcel/u);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a positive paraphrase out of rejected captures and replays the original restriction controls', async () => {
+    const answer = 'Return the ledger to the keeper. Do not break the seal.';
+    diagnosticDraft = [answer, answer];
+    const result = await run(1, quest + restriction, answer, () => true);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, checks: [{ check: 4, status: 'PASS' }] });
+    expect(result.failureEvidence).toBeUndefined();
+  });
+
+  it('withholds diagnostics when an earlier stage is missing', async () => {
+    const result = await run(1, quest + restriction, 'Return the ledger to the keeper.', () => true);
+    expect(result.accepted).toBe(false);
+    expect(result.failureEvidence).toBeUndefined();
+  });
+
+  it('requires the acquired mechanic and rejects location-only evidence before generation', async () => {
+    const answer = 'Sites of Grace let you rest and restore health.';
+    const valid = await run(2, answer, answer);
+    expect(valid.privateSemantic).toMatchObject({ accepted: true, outcome: { functionSupported: true, answerCovered: true } });
+    mockHttp.mockClear();
+    const invalid = await run(2, 'Sites of Grace can be found near Limgrave and the main gate. The map shows their names and locations.', answer);
+    expect(invalid.privateSemantic).toMatchObject({ accepted: false, records: [] });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the pinned conversation source-free with progress and no spoilers', async () => {
+    const result = await run(3, '', gtaConversationalAnswer);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, acquisition: [], records: [], checks: [], answerUrls: [],
+      progressPoint: 'Just got off the boat.', spoilerTolerance: 'none', outcome: { evidenceSelected: false, coverageSatisfied: false } });
+    expect(result.answerGrounding).toBe('model_knowledge');
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not allow input fields or a legacy case to enable private observation', async () => {
+    const { adapter, observer } = harness();
+    const { input, id } = profiles[3];
+    expect(adapter.validateInput({ ...input, captureGamingFailures: true })).toEqual({ ok: false });
+    expect(await adapter.execute(input, observer, 'model_knowledge', id, { captureGamingFailures: true,
+      isSafeText: () => true })).toEqual({ accepted: false });
+    expect(adapter.validateInput({ ...input, semanticCaseId: id })).toEqual({ ok: false });
+    expect(await adapter.execute(input, observer, 'model_knowledge')).toEqual({ accepted: false });
+    expect(await adapter.execute(gtaConversationalInput, observer, 'model_knowledge', id)).toEqual({ accepted: false });
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+});
 
 describe('private Gaming live-validation adapter through the real transient v2 workflow', () => {
   it.each([
@@ -716,12 +1114,31 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
+  it.each(['invalid_card', 'unknown', 'PRIVATE_PROVIDER_DETAIL'])('keeps only the bounded intake failure category (%s)', async kind => {
+    mockTrinity.mockImplementationOnce(async (request: TrinityWritingPipelineRequest) => {
+      const event = { stage: 'intake', phase: 'failed', elapsedMs: 23, remainingBudgetMs: 1000,
+        requestRemainingMs: null, intakeFailure: kind, raw: 'PRIVATE_PROVIDER_DETAIL' };
+      request.context.runOptions?.onStage?.(event as TrinityStageObservation);
+      throw new Error('PRIVATE_PROVIDER_DETAIL');
+    });
+    const run = harness();
+    const output = await run.run();
+    const observed = run.adapter.getLastObservation()!;
+    expect(observed.stages.intake).toEqual({ status: 'failed', elapsedMs: 23,
+      ...(kind === 'PRIVATE_PROVIDER_DETAIL' ? {} : { failureKind: kind }) });
+    expect(output.accepted).toBe(false);
+    expect(output.failureCode).toBeUndefined();
+    expect(JSON.stringify(observed)).not.toContain('PRIVATE_PROVIDER_DETAIL');
+    expect(JSON.stringify(output)).not.toContain('failureKind');
+  });
+
   it.each(['intake', 'reasoning', 'final'] as const)('preserves an observed %s timeout when upstream cancellation reaches the provider first', async stage => {
     mockTrinity.mockImplementationOnce(async (request: TrinityWritingPipelineRequest) => {
       const budget = { remainingBudgetMs: getSafeRemainingMs(request.context.runtimeBudget!), requestRemainingMs: getRequestRemainingMs() ?? null };
       request.context.runOptions?.onStage?.({ stage, phase: 'started', elapsedMs: 0, ...budget });
       advance(23);
-      request.context.runOptions?.onStage?.({ stage, phase: 'failed', elapsedMs: 23, timedOut: true, ...budget });
+      request.context.runOptions?.onStage?.({ stage, phase: 'failed', elapsedMs: 23, timedOut: true, ...budget,
+        ...(stage === 'intake' ? { intakeFailure: 'timeout' as const } : {}) });
       throw Object.assign(new Error('Sealed upstream stage cancellation.'), { name: 'AbortError', code: 'LIVE_VALIDATION_PROVIDER_CANCELLED' });
     });
     const run = harness(); const output = await run.run();
@@ -730,7 +1147,8 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output.accepted).toBe(false); expect(mockAuditCompletion).not.toHaveBeenCalled();
     expect(output).not.toHaveProperty('privateAnswer');
     const observation = run.adapter.getLastObservation()!;
-    expect(observation.stages[stage]).toEqual({ status: 'timed_out', elapsedMs: 23 });
+    expect(observation.stages[stage]).toEqual({ status: 'timed_out', elapsedMs: 23,
+      ...(stage === 'intake' ? { failureKind: 'timeout' } : {}) });
     expect(observation.stages.generation).toEqual({ status: 'timed_out', elapsedMs: 23 });
   });
 

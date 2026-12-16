@@ -1415,14 +1415,19 @@ describe('gaming source ingestion', () => {
     expect(execution.output.sources[0]).not.toHaveProperty('patchVersion');
   });
 
-  it.each(['completed', 'failed'] as const)('reads a retained v5 %s result without granting current execution authority', async status => {
+  it.each([
+    ['v5', 'completed'], ['v5', 'failed'], ['v6', 'completed'], ['v6', 'failed'],
+    ['v7', 'completed'], ['v7', 'failed'], ['v8', 'completed'], ['v8', 'failed']
+  ] as const)('reads a retained %s %s result without granting current execution authority', async (version, status) => {
     const job = retainedPolicyV5Job(status);
+    job.input.body.sources[0].hybridApproval.gamingClear.policyProfile = `gaming-clear-policy/${version}:walkthrough:source`;
     getJobByIdMock.mockResolvedValue(job);
     const response = await getGamingSourceIngestionStatus(job.id, { actorKey: 'actor-a' });
     expect(response.statusCode).toBe(200);
     expect(response.payload).toMatchObject({ ok: true, action: 'status', ingestionId: job.id, status,
       sources: [{ status: status === 'failed' ? 'failed' : 'stored' }], counts: job.output.counts });
     expect(JSON.stringify(response.payload)).not.toContain('hybridApproval');
+    expect((await getGamingSourceIngestionStatus(job.id, { actorKey: 'another-actor' })).statusCode).toBe(404);
     await expect(executeQueuedGamingSourceIngestion(job.id, job.input.body)).rejects.toMatchObject({ code: 'GAMING_SOURCE_JOB_INVALID' });
     expect(resolveGamingDocumentMock).not.toHaveBeenCalled();
     expect(persistGamingSourceRevisionMock).not.toHaveBeenCalled();

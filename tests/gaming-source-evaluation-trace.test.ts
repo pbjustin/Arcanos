@@ -37,6 +37,7 @@ describe('Gaming source evaluation decision trace', () => {
       contentHash: 'a'.repeat(64), identityRuleId: 'publisher text', authority: 'official'
     } as never);
     const publicTrace = projectGamingSourceEvaluation(trace);
+    expect(publicTrace).toMatchObject({ contractVersion: 'gaming-source-evaluation/v1', ruleVersion: 'gaming-source-evaluation-rules/v5' });
     expect(publicTrace.requestId).toBeUndefined();
     expect(publicTrace.workflowId).toBe(trace.workflowId);
     expect(publicTrace.stages.extraction.diagnostic).toEqual({ completeRecords: 1, contentHash: 'a'.repeat(64), authority: 'official' });

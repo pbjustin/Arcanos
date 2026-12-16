@@ -103,6 +103,59 @@ describe('bounded stored Gaming chunk evidence', () => {
     expect(selectStoredGamingEvidence([record('legacy', text, { normalized: {} })], input)).toHaveLength(1);
   });
 
+  describe.each(['legacy', 'chunked'])('long %s records', kind => {
+    const request = { ...input, prompt: 'How do I finish the quest Silent Gate?', requireRequestCoverage: true };
+    const step = 'To finish Silent Gate, deliver the parcel to the keeper without breaking the seal.';
+    const padding = 'Unrelated travel notes. '.repeat(400);
+    const select = (passage: string, prompt = request.prompt) => {
+      const row = kind === 'legacy'
+        ? record('legacy', padding + '\n\n' + passage, { normalized: {} })
+        : record('chunked', passage);
+      if (kind === 'chunked') row.normalized.structuredEvidence = padding;
+      return selectStoredGamingEvidence([row], { ...request, prompt }).map(candidate => candidate.evidence.text);
+    };
+
+    test('keeps a complete, attributable step with its restriction despite unrelated material', () => {
+      expect(select(step)).toEqual([step]);
+    });
+
+    test('keeps other requested facts in the same excerpt after verifying the procedure', () => {
+      const both = step + ' Amber Shrines are found in Golden Vale.';
+      expect(select(both, 'How do I finish "Silent Gate", and where can I find Amber Shrines?')).toEqual([both]);
+      const quests = step + ' To finish River Run, return the compass to the pilot.';
+      expect(select(quests, 'How do I finish "Silent Gate" and "River Run"?')).toEqual([quests]);
+    });
+
+    test('cannot promote another instruction at the edge of the inspected context', () => {
+      const second = 'To finish Silent Gate, open the side gate.';
+      const passage = step + '\n\nTravel notes. Road signs.\n\n' + second + '\n\nYou must also report to the guard.';
+      expect(select(passage)).toEqual([step]);
+    });
+
+    test.each([
+      'Silent Gate is the first quest. To finish another quest, deliver the parcel.',
+      'Only on the second visit.\n\n' + step,
+      step + '\n\nYou must also report to the guard.',
+      step + '\n\nYou must also report to the guard.\n\n' + step,
+      'Silent Gate Walkthrough Follow the pier. Enter the cabin.\n\nThe job continues outside.'
+    ])('cannot discard adjacent context or credit an unrelated objective in %s', passage => {
+      expect(select(passage)).toEqual([]);
+    });
+  });
+
+  test('locates the retained step inside a long, flat document without truncating its neighbors', () => {
+    const request = { ...input, prompt: 'How do I finish the quest River Run?', requireRequestCoverage: true };
+    const step = 'To finish River Run, return the compass to the pilot.';
+    const padding = 'Unrelated travel notes. '.repeat(400);
+    const select = (text: string) => selectStoredGamingEvidence([record('flat', text, { normalized: {} })], request)
+      .map(candidate => candidate.evidence.text);
+    expect(select(padding + step + ' ' + padding)).toEqual([step]);
+    const longNote = 'details '.repeat(1_100);
+    expect(select(step + ' ' + longNote + 'about the town.')).toEqual([step]);
+    expect(select(step + ' ' + longNote + 'only after midnight.')).toEqual([]);
+    expect(select(longNote + 'only after midnight. ' + step)).toEqual([]);
+  });
+
   test('CLEAR retains legacy readability while requiring whole-source applicability reassessment', async () => {
     const text = 'The Zephyrglass Compass opens the hidden route beyond the cobalt arch.';
     expect(selectStoredGamingEvidence([record('wrong-game', text, { gameName: 'Synthetic Quest 2' })], input)).toEqual([]);

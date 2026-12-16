@@ -251,6 +251,16 @@ function usageValid(usage) {
 }
 
 export function verifyLivePreviewEvidence(evidence, expectedIdentity) {
+  return verifyCase(evidence, expectedIdentity, false);
+}
+
+// The semantic research cases have no player-supplied URLs. Only the
+// isolated local controller may select this check. A receipt cannot opt in.
+export function verifyDiscoveredGamingEvidence(evidence, expectedIdentity) {
+  return verifyCase(evidence, expectedIdentity, true);
+}
+
+function verifyCase(evidence, expectedIdentity, discovered) {
   const value = isRecord(evidence) ? evidence : {};
   const isConversation = value.acceptanceProfile === LIVE_PREVIEW_CONVERSATIONAL_PROFILE;
   const isPresentation = isPresentedProfile(value.acceptanceProfile);
@@ -268,6 +278,8 @@ export function verifyLivePreviewEvidence(evidence, expectedIdentity) {
     && (!isConversation || identity.moduleId === 'gaming')
     && ['sourceCommit', 'approvedSourceCommit', 'deploymentId', 'moduleId', 'mode'].every(name => identity[name] === expectedIdentity[name]));
   check('known_case', Boolean(expected));
+  if (discovered) check('discovered_gaming_case', expectedIdentity?.moduleId === 'gaming'
+    && value.acceptanceProfile === LIVE_PREVIEW_PRESENTATION_PROFILE && value.caseId === 'useful_grounded_guide');
   check('bounded_resources', usageValid(usage));
   check('exact_failure_code', Boolean(expected) && value.failureCode === expected.failureCode);
   const exhaustedAfterSafeAcquisition = expected?.caseId === 'exhausted_budget'
@@ -294,7 +306,11 @@ export function verifyLivePreviewEvidence(evidence, expectedIdentity) {
     check('bound_presentation_integrity', sanitizeLivePreviewPresentation(value.presentation) !== null);
   } else if (expected?.caseId === 'useful_grounded_guide') {
     const grounding = isRecord(result.grounding) ? result.grounding : {};
-    check('acquired_supplied_grounding', grounding.status === 'grounded' && grounding.groundedInSuppliedEvidence === true
+    if (discovered) check('acquired_discovered_grounding', grounding.status === 'grounded'
+      && grounding.groundedInSuppliedEvidence === false && grounding.fetchedSuppliedSourceCount === 0
+      && grounding.suppliedEvidenceSourceCount === 0 && ['usableSourceCount', 'citableSourceCount', 'selectedChunkCount']
+        .every(name => Number.isSafeInteger(grounding[name]) && grounding[name] > 0));
+    else check('acquired_supplied_grounding', grounding.status === 'grounded' && grounding.groundedInSuppliedEvidence === true
       && GROUNDING_COUNTS.every(name => Number.isSafeInteger(grounding[name]) && grounding[name] > 0));
     const sourceList = Array.isArray(result.sources) ? result.sources : [];
     const references = Array.isArray(result.citationIndices) ? result.citationIndices : [];

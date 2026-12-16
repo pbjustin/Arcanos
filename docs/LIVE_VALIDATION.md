@@ -122,7 +122,7 @@ the same plan eligible to run again on that operator host.
 | Domain | Reviewed local profiles | Paid evidence scope |
 | --- | --- | --- |
 | Core | `core-regression`, `core-honesty-diagnostic` | Stateless adapter |
-| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual` | Transient guide workflows |
+| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual`, `gaming-semantic-v2` | Transient guide workflows |
 | Native Windows daemon | `daemon-windows`, `daemon-windows-resilience` | Native delivery and restart recovery |
 | Tutor, Booker, standalone Trinity and CLEAR, shared backend | Applicable domain suites | Provider-free only |
 
@@ -561,7 +561,7 @@ After a credential correction, a separately authorized metadata-only check can
 verify that the credential can retrieve metadata for the configured model.
 Full acceptance requires a new authorized run identity and the existing
 exact-commit admission gates. The positive Gaming profile must acquire the
-supplied public guide, independently verify its game identity, pass CLEAR policy v7
+supplied public guide, independently verify its game identity, pass CLEAR policy v9
 source validation, and select passages that cover the question. Trinity intake,
 reasoning and final generation must succeed with Gaming CLEAR Presentation v1
 applied inside the existing generation attempt. Delivery requires a complete
@@ -649,8 +649,8 @@ bootstrap command and any follow-up cleanup command. Run the offline preflight
 with this flag before any separately authorized execution. The CLI and the
 authenticated run admission must both agree with the deployed target. The
 fixture order, provider calls, budgets and normal acceptance verdicts stay the
-same. The capture option is unavailable for Gaming, the paired diagnostic, and
-public MCP.
+same. This Core flag is unavailable for Gaming, the paired diagnostic and
+public MCP. Gaming has a separate [isolated coverage diagnostic](#private-gaming-coverage-diagnostic).
 
 An opted-in semantic rejection writes `<case-id>.failure.private.json` under
 the operator's protected evidence directory. The artifact binds the exact PR
@@ -1246,6 +1246,249 @@ Normal Railway HTTPS networking is used; there is no runtime-to-supervisor hop,
 custom CA, certificate issuance, peer pin, signed supervisor session or private
 verifier tunnel to provision.
 
+### Eight semantic v2 checks under one USD 2 ceiling
+
+The explicit local profile [gaming-semantic-v2](../examples/live-validation/gaming-semantic-v2-profiles.json)
+pins four player turns, the exact original questions, semantic fields, ordered
+candidate URLs and expected stages. It runs through the existing transient
+Gaming workflow. Discovery uses only those public leads, after the backend
+grants search. The protected HTTP transport and every redirect must stay
+within the current case's reviewed URLs. Availability and applicability are
+unverified until acquisition. There is no paid search service.
+
+| Check | Turn | Required evidence |
+| --- | --- | --- |
+| 1 | A, GTA IV | The original opening mission research request, selected records, complete coverage, CLEAR acceptance, all three Trinity stages, approved answer and resolved citations |
+| 2 | A | An intact, naturally worded procedure from a selected, independently acquired article |
+| 3 | A | Positive cited command, then wrong mission in three positions and wrong polarity withheld against the same records |
+| 4 | B, Skyrim | A cited restriction in the selected procedure, preserved in the answer, with omission and reversal withheld |
+| 5 | B | Independent named quest and its own evidence with the same grounded gates as A |
+| 6 | C, Elden Ring | A cited function of Sites of Grace. A location alone fails. |
+| 7 | D, GTA IV | One model-knowledge response after leaving the boat with no acquisition, selection, citations or verification claim |
+| 8 | A–D | Separately attested existing hosted connection, eight tools, exact v2 calls, MCP responses, rendered answers and ordered citations |
+
+The three grounded workflows each reserve one intake, reasoning and final
+generation. The conversational workflow reserves one direct answer. All four
+share **2,000,000 microUSD**, at most 14 provider requests including one
+optional metadata lookup before generation per turn, 600 seconds, concurrency
+one and zero retries. No extra audit, fallback, second profile or budget reset
+is allowed. Negative controls are deterministic replays with no model calls.
+A missing route or restriction leaves the check unproven and stops the run.
+Do not invent a restriction or substitute a publisher after approval.
+
+Before requesting a fresh paid run after a source failure, replay the
+pinned questions and leads without a provider. Retain the source hashes
+locally and compare extracted text, identity decisions, eligible records,
+selected passages and CLEAR gates. Verify coverage and CLEAR acceptance
+for the selected grounded turn, including an intact acquired route for
+A or a supported restriction for B. Other turns do not gate an independent
+run. A replay can test citation controls with
+authored answers. It cannot establish Trinity generation or hosted delivery.
+Keep the failed receipt and consumed claim. A changed head or source list
+needs a new plan digest and separate operator authorization.
+
+The [budget guard](../scripts/live-validation-budget.mjs) reserves each
+request before transport using UTF-8 request bytes plus 1,024 tokens and
+the full requested output limit. It also lowers the shared 400,000-token
+maximum when required by the highest approved input price, output premiums
+for the ten model slots and rounding. Limits remain 128,000 input and 4,096
+output tokens per request. Failed, interrupted and uncertain requests retain
+their reservations. Observed spend never replenishes the budget. Rates must
+be reviewed upper bounds for all applicable billed tokens. Metadata and
+external observation must be free of incremental charges. Withhold approval
+if these conditions cannot be verified. Only the isolated runtime can spend
+under this plan. The controller cannot cap separately initiated services.
+
+#### Independent Gaming scenarios
+
+Use `--gaming-case` with one reviewed ID from the table below to run just
+that scenario. Omit it to select the full suite. The target file and
+authorization use the original aggregate ceiling. Planning, rehearsal,
+and execution must use the same case. The controller and runtime each
+verify the complete corpus before hashing the selected entry. The local
+runtime admits just that entry and its reviewed URLs.
+
+| Case ID | Checks | Maximum cost | Requests | Seconds |
+| --- | --- | --- | --- | --- |
+| `gaming-semantic-mission` | 1–3 | USD 0.60 | 4 | 180 |
+| `gaming-semantic-quest` | 4–5 | USD 0.60 | 4 | 180 |
+| `gaming-semantic-mechanic` | 6 | USD 0.60 | 4 | 180 |
+| `gaming-guide-conversational` | 7 | USD 0.20 | 2 | 60 |
+
+The reviewed Skyrim lead is a quest table on
+[Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
+lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
+They must pass normal acquisition, identity, selection and CLEAR checks
+each time. A changed lead requires a reviewed profile digest. Earlier
+results remain bound to their original revision.
+
+Each share is reserved once in the protected local claim directory for
+that PR. Use the same controller account and computer throughout. Spend
+cannot transfer between shares. The active lock serializes execution and
+the exclusive case claims survive failures, different digests, output
+paths and revisions. A full run consumes all four shares and cannot
+overlap a previous individual run. Do not remove claims or restart a
+failed run. An interrupted run can leave a lock pending operator review.
+The aggregate receipt distinguishes committed ceilings, observed cost at
+configured rates, token reservations and missing usage. The claim files
+contain no credential or answer.
+
+If a usage write, readback or lock release fails after a case finishes,
+the controller blocks acceptance and records `accountingFailures` separately
+from the case receipt. Keep the completed usage and verdict for review.
+No accounting error authorizes a repeat. Semantic cleanup requires stop
+confirmation as well as process, listener and scratch cleanup. Cancellation
+during shutdown also blocks acceptance.
+
+Use `$PlanArgs += @('--gaming-case', 'gaming-semantic-mission')` after
+constructing the arguments below and before running the planner. Do not
+supply a host key for an individual scenario. Each remaining local case
+has its own source and approval gates. Check 8 is a separate acceptance
+gate after an authorized backend deployment and refresh of the existing
+plugin. A local scenario receipt cannot certify hosted delivery.
+
+#### Provider-free preparation
+
+Use a clean, reviewed, built checkout of the exact open PR head. The first
+two commands exercise the budget, four pinned inputs, private evidence
+writer, hosted verifier and synthetic loopback path without remote inference.
+The remaining commands use GitHub metadata for exact revision binding.
+
+```powershell
+node --test scripts/live-validation-gaming-*.test.mjs
+node scripts/run-jest.mjs --runInBand --coverage=false --runTestsByPath tests/live-validation-gaming-adapter.test.ts tests/gaming-discovery-request-framing.test.ts
+$Head = git rev-parse HEAD
+$PlanArgs = @('--pr', '1627', '--commit-sha', $Head, '--target', 'local',
+  '--profile', 'gaming-semantic-v2', '--candidate-dir', (Get-Location).Path)
+npm.cmd run validate:live -- @PlanArgs --plan-only
+```
+
+For a bound rehearsal prepare a protected copy of the [target template](../infra/live-validation/target.example.json)
+outside both checkouts. Add `"profile": "gaming-semantic-v2"`, set the four
+limits to the exact values above (`durationMs` is 600000), use the dedicated
+target identities and populate the approved Gaming fine-tune and helper
+model price ceilings. Set `$Target` to the absolute target file.
+Checks 1–7 run locally without an observer key. For check 8 only, include
+`--gaming-host-key` with an independently trusted delivery observer's
+Ed25519 public SPKI PEM when planning, rehearsing and executing. This pins
+the observer before the run. A local-only plan cannot later be promoted to
+hosted evidence by attaching a key.
+Set `$WindowsPython` to the reviewed daemon test interpreter on Windows.
+Omit the interpreter argument when unnecessary.
+
+```powershell
+$Bound = $PlanArgs + @('--target-file', $Target)
+# Only when including check 8, add this before the rehearsal.
+# $Bound += @('--gaming-host-key', $HostKey)
+npm.cmd run validate:live -- @Bound --offline-only --rehearse --windows-python $WindowsPython
+```
+
+Check every required offline gate, authenticated loopback readiness, refusal
+of uncredentialed admission and teardown. A rehearsal using fixture rates or
+an ephemeral key has no live authority. Review the fresh digest after any
+change to the target, key, sources, build, controller or PR. The digest binds
+the artifact, selected scope, optional observer public key, model prices,
+limits, cases and order.
+Only after separate approval of that exact digest, use the existing one-shot
+stdin launcher with the same bound arguments, `--authorize-plan` and the
+approved digest, `--max-spend-micro-usd 2000000 --max-provider-requests 14`
+and `--local-key-stdin`. Supply the dedicated key only through protected stdin.
+Never put it on a command line or in a receipt. Keep the permanent claim.
+
+Passing cases retain owner-only `private-<caseId>/semantic-evidence.json`
+under the job directory. Inspect the exact question, semantic metadata,
+acquired and selected record hashes and excerpts, replay results, stage
+observations, approved text and citation mapping there. Keep these private
+and remove them by the recorded 24-hour deadline. Public receipts expose
+only projected evidence, counts, digests and verdicts. A successful local
+result still leaves check 8 blocked. A local-only run consumes its
+one-shot claim and never creates a hosted reconciliation marker.
+
+#### Private Gaming coverage diagnostic
+
+Start with the provider-free replay in
+`tests/gaming-post-generation-coverage.test.ts`, the adapter checks in
+`tests/live-validation-gaming-adapter.test.ts` and the synthetic local
+controller in `scripts/live-validation-gaming-semantic.test.mjs`. A previous
+receipt that omitted rejected text cannot recover the original draft.
+
+Capture defaults to off. A live diagnostic needs separate approval for the
+exact reviewed head, plan digest, case and spend within the cumulative
+ceiling. The original exclusive PR case claim applies. A consumed case stays
+closed even if the observed cost was below its reservation. Do not use a
+different controller, directory, PR number or target to replay a claim.
+
+Only a single grounded `--gaming-case` on the local `gaming-semantic-v2`
+profile is eligible. Set `"captureGamingFailures": true` in its protected
+target. Use both `--capture-gaming-failures` and
+`--confirm-encrypted-24h-cleanup` for planning, rehearsal and any approved
+execution. Supply an explicit `--evidence-dir` outside the checkout on
+approved encrypted temporary storage. Verify expiry and cleanup before
+attesting. The writer verifies owner-only access and readback and records
+a 24-hour deadline. The storage environment must provide encryption and
+cleanup. Leave capture off if either cannot be verified.
+
+After completed generation, an actual coverage rejection can write
+`private-<caseId>/semantic-evidence.json` under the job directory. The local
+receipt records `failureCapture` status and the digest on retention. The
+original failure, stop and usage accounting remain in force. No replay
+can grant acceptance. Conversation, public MCP, incomplete or fallback
+generation and failures before the delivery comparison are ineligible.
+
+Compare the selected record IDs, source hashes, citation numbers and screened
+passages with `failureEvidence.stages.generated`, `honestyFiltered` and
+`evaluated`. Each checkpoint has a SHA-256 digest and character count.
+If any answer fails privacy screening, all three omit wording. Each passage
+is screened independently. Visible text is limited to 4,096 characters per
+checkpoint or passage. Never publish the artifact. It excludes intake,
+reasoning, original prompts, provider bodies and credentials.
+
+Read `generatedRequirements`, `honestyFilteredRequirements` and
+`requirements` in order. The first two replay the same coverage test
+against the selection in memory. The last contains the delivery decision
+itself. A change from `COVERED` to `MISSING_RESTRICTION`, for example,
+locates the loss of a required condition. A changed text hash alone cannot
+identify the cause. Review only the comparison needed and remove the
+diagnostic as soon as documented, within 24 hours. Keep the original
+claims and receipts.
+
+#### Reconcile hosted delivery without new inference
+
+The [delivery verifier](../scripts/live-validation-gaming-delivery.mjs) reads
+an existing protected capture. It cannot connect ChatGPT to loopback or
+produce platform evidence. An independent trusted observer must actually
+witness the existing authenticated host delivering these four approved
+outputs without any additional paid calls. If the host cannot demonstrate
+that, leave check 8 blocked. An operator signature attests to that observation.
+It does not independently establish platform billing or installation.
+
+The capture file contains exactly `{capture, signature}`. The observer signs
+UTF-8 `canonicalLiveValidationJson(capture)` using Ed25519 and encodes the
+signature as padded base64. Use [the existing canonicalization helpers](../scripts/live-validation-bootstrap.mjs).
+The capture binds all of the following fields.
+
+- `version` 1, `surface` `chatgpt-hosted`, `path` `/chatgpt/gaming/mcp`,
+  `authenticated` and `existingConnection` true, and `tools` containing the
+  eight exact discovered tool names.
+- `commitSha`, `planSha256`, `reportSha256` from `validationHash(report)`,
+  `runId` from actual usage and `deploymentId` from runtime identity.
+- `extraProviderRequests` and `extraSpendMicroUsd` both zero,
+  `negativeReplaysDelivered` false, and `cases` in the approved order.
+  Each case contains `caseId` (the profile entry ID), the actual `query`,
+  `mcpResponse`, `displayedResponse`, `mcpSources` and `displayedSources`.
+  Both response strings must equal the approved answer exactly. Both
+  source arrays must preserve the approved ordered `{index, url}` pairs.
+  Conversation uses empty arrays.
+
+Use the same checkout, claim directory and bound inputs. Set `$Report` to
+the original successful JSON report and `$Capture` to the signed capture
+outside the checkout. Keep the original report. Verification publishes a
+separate result and never loads a provider credential or repeats a workflow.
+
+```powershell
+npm.cmd run validate:live -- @Bound --gaming-run-report $Report --verify-gaming-delivery $Capture
+```
+
 ## Sanitized stage evidence
 
 The authenticated readiness response includes a runtime clock sample. The
@@ -1276,6 +1519,15 @@ raw workflow IDs, replies and evidence text are excluded.
 An observed intake, reasoning or final timeout remains `MODEL_TIMEOUT` with
 generation marked `timed_out`, even if upstream cancellation reaches the provider
 before its own timer. Generic cancellation alone does not establish a timeout.
+
+A settled generation request records transport completion and usage. Trinity
+separately checks whether the model returned a usable task card. For an
+unavailable v2 result, a failed or timed-out compact Gaming intake may include
+`stages.intake.failureKind`. The controller retains only a recognized category
+such as `refusal`, `invalid_card`, `empty` or `incomplete`, and permits `timeout`
+only for a timed-out stage. It excludes raw errors and card text. This optional
+diagnostic changes neither the verdict nor the spending ledger. Older receipts
+without it cannot distinguish the rejection reasons from token counts alone.
 
 The v2 profile records `grounded-presented-answer-v2` and `auditCalls: 0`.
 Historical `grounded-audited-answer-v1` receipts still retain their original

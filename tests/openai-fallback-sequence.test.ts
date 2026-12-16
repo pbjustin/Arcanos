@@ -237,7 +237,11 @@ describe('createChatCompletionWithFallback', () => {
     { name: 'incomplete message', reason: 'nonterminal_message', messageStatus: 'incomplete',
       output: [{ ...transportFixtureMessage, status: 'incomplete' }], legacyFinishReason: 'stop' },
     { name: 'commentary-only message', reason: 'commentary_only',
-      output: [{ ...transportFixtureMessage, phase: 'commentary' }], legacyFinishReason: 'stop' }
+      output: [{ ...transportFixtureMessage, phase: 'commentary' }], legacyFinishReason: 'stop' },
+    { name: 'reasoning-only', reason: 'unusable',
+      output: [{ type: 'reasoning', content: [{ type: 'reasoning_text', text: transportFixtureText }] }], legacyFinishReason: 'stop' },
+    { name: 'non-answer text part', reason: 'unusable',
+      output: [{ ...transportFixtureMessage, content: [{ type: 'reasoning_text', text: transportFixtureText }] }], legacyFinishReason: 'stop' }
   ])('only rejects completed $name output when text-only handling is requested', async ({ reason, output, legacyFinishReason, messageStatus }) => {
     const { adapter, transport } = responseTransportFixture({ output });
     const legacy = await createSingleChatCompletion(adapter, sensitiveCompletionParams);
@@ -252,6 +256,14 @@ describe('createChatCompletionWithFallback', () => {
     expect(JSON.stringify({ ...outcome, message: outcome.message, warnings: warnings.mock.calls }))
       .not.toMatch(/private-provider-output|private-refusal-output|private-tool-id|private-tool-output/);
     expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts the actual answer after a reasoning item and excludes hidden text', async () => {
+    const { adapter } = responseTransportFixture({ output: [
+      { type: 'reasoning', content: [{ type: 'reasoning_text', text: 'PRIVATE hidden context' }] }, transportFixtureMessage
+    ] });
+    const response = await createSingleChatCompletion(adapter, textOnlyCompletionParams);
+    expect(response.choices[0].message.content).toBe(transportFixtureText);
   });
 
   it.each([

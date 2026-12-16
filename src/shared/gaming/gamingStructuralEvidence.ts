@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION } from './gamingEvidenceUnits.js';
 import { resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
-import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingTermCoverage } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingTermCoverage, isGamingQualifiedRecord } from './gamingRetrievalPolicy.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
 import { isGamingAcquiredGameSurface, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
@@ -105,9 +105,22 @@ function withoutBoundedGamingReferences(text: string, units: readonly GamingEvid
   text: string; excludedReferenceCount: number;
 } {
   let excludedReferenceCount = 0;
-  const projected = text.replace(/(?:^|(?<=[.!?])\s+)(?:(?:historically|previously)[,:]?\s+in(?:\s+the\s+game)?\s+|(?:for|by)\s+comparison\s*[,:]\s+in(?:\s+the\s+game)?\s+|(?:historical references?|related (?:articles?|guides?)|recommended(?:\s+(?:articles?|guides?|reading))?|read next|references?)\s*:\s*)(?:(?![.!?](?=\s|$))[^\n]){1,512}[.!?](?=\s|$)/giu,
+  // An appearance elsewhere names a reference, never the current guide's
+  // owner. Only a complete nominal sentence is local. Do not consume an
+  // instruction, a subsequent clause, a global requirement or a partial name.
+  const appearance = /(?:^|(?<=[.!?])\s+)(?:(?:This|The) (?:character|location|item|mission|quest)|\p{Lu}[\p{L}'’-]{0,39}(?: \p{Lu}[\p{L}'’-]{0,39}){0,3}) (?:also appears|also appeared|first appeared) in [\p{Lu}\d][\p{L}\d'’-]{0,39}(?: (?:of|the|and|[\p{Lu}\d][\p{L}\d'’-]{0,39})){0,7}\.(?=\s|$)/gu;
+  const withoutAppearances = text.replace(appearance, reference => {
+    if (reference.length > 512 || /\b(?:game|guide|build|walkthrough|requires?|edition|expansion|dlc|remake|remaster(?:ed)?)\b/iu.test(reference)
+      || /\bin\b.+\bin\b/iu.test(reference)
+      || units.some(unit => unit.text.includes(reference.trim()))) return reference;
+    excludedReferenceCount++;
+    return ' ';
+  });
+  // Removing an opening appearance leaves whitespace before the next sentence.
+  const projected = withoutAppearances.replace(/(?:^\s*|(?<=[.!?])\s+)(?:(?:historically|previously)[,:]?\s+in(?:\s+the\s+game)?\s+|(?:for|by)\s+comparison\s*[,:]\s+in(?:\s+the\s+game)?\s+|(?:historical references?|related (?:articles?|guides?)|recommended(?:\s+(?:articles?|guides?|reading))?|read next|references?|see also)\s*:\s*)(?:(?![.!?](?=\s|$))[^\n]){1,512}[.!?](?=\s|$)/giu,
     reference => {
       if (hasUnquotedPrimarySourceDeclaration(reference) || /\b(?:game|edition)\s*:/iu.test(reference)
+        || /^\s*see also\s*:/iu.test(reference) && /\b(?:in|requires?|needs?|only|expansion|edition|dlc|remake|remaster(?:ed)?)\b/iu.test(reference)
         // The comparison frame owns only its first scope. A subsequent acquired
         // game clause may be an independent contradiction, not a reference.
         || /^\s*(?:for|by)\s+comparison\b/iu.test(reference) && hasAdditionalGamingReferenceScope(reference)
@@ -358,7 +371,8 @@ export function readGamingEvidenceUnits(value: unknown, sourceUrl?: string, text
 function intact(unit: GamingEvidenceUnit): boolean {
   return unit.kind !== 'paragraph' && unit.text.length <= GAMING_STRUCTURAL_EVIDENCE_LIMITS.usableUnitChars
     && unit.integrity.status === 'complete' && unit.integrity.reasons.length === 0
-    && unit.fields.length >= 2 && unit.fields.filter(field => Object.values(aliases).includes(fieldKey(field.label))).length >= 2
+    && unit.fields.length >= 2 && (unit.fields.filter(field => Object.values(aliases).includes(fieldKey(field.label))).length >= 2
+      || unit.fields.some(field => /^(?:mission|quest|chapter|level)$/iu.test(field.label) && gamingObjectiveRowProcedure(unit, field.value)))
     && new Set(unit.fields.map(field => fieldKey(field.label))).size === unit.fields.length
     && unit.fields.every(field => field.value.trim().length > 0 && !/^(?:unknown|n\/?a|not specified|[-?—]+)$/iu.test(field.value.trim()));
 }
@@ -560,7 +574,7 @@ export function assessGamingStructuralUsability(input: {
     const sameScope = [...anchored].every(([key, values]) => values.size === 1 && values.has(normal(fields.get(key) ?? '')));
     const qualifierText = [sourceValues, ...unit.fields.map(field => field.label), ...(unit.context.qualifiers ?? []),
       unit.context.heading ?? '', unit.context.caption ?? '', unit.context.attribution ?? ''].join(' ');
-    const qualified = /\b(?:unconfirmed|example only|retracted|superseded)\b/iu.test(qualifierText)
+    const qualified = isGamingQualifiedRecord(qualifierText, unit.context)
       || claimShape === 'location' && /\b(?:not\s+\S+|depleted|old patch|no longer available|correction)\b/iu.test(qualifierText);
     const relevant = terms.length > 0 && hasValueAnchor && gamingTermCoverage(unit.text, terms) >= 0.25;
     return { unit, missing, relevant, sameScope, qualified };

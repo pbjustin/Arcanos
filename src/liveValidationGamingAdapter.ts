@@ -11,9 +11,10 @@ import { validateGamingPlayerContextInput } from './shared/gaming/gamingPlayerCo
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswer, type GamingPresentedAnswerCarrier } from './shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash, type GamingClearAssessment } from './shared/gaming/gamingClearPolicy.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './shared/gaming/gamingPromptCore.js';
-import { createLiveValidationObservation, emptyLiveValidationStages, liveValidationDuration,
+import { createLiveValidationObservation, emptyLiveValidationStages, GAMING_INTAKE_FAILURES, liveValidationDuration,
   type LiveValidationObservation, type LiveValidationStageEvent, type LiveValidationClarification } from './shared/gaming/liveValidationObservation.js';
 import type { LivePreviewPresentation, LivePreviewFailureCode } from '../scripts/live-pr-preview-verifier.mjs';
+import { createGamingFailureCapture, createGamingSemanticTrace, type GamingSemanticCaseId, type GamingSemanticTrace } from './liveValidationGamingSemantic.js';
 
 export interface LivePrPreviewModuleObserver {
   onSourceAcquisition(status: 'passed' | 'failed'): void;
@@ -29,12 +30,17 @@ export interface LivePrPreviewModuleResult {
   /** Authenticated operator artifact only; excluded from public evidence and observation. */
   privateAnswer?: { version: 2; policyVersion: LivePreviewPresentation['policyVersion']; response: string; subjectHash: string; contextFingerprint: string;
     sources: Array<{ index: number; url: string }> };
+  /** Operator evidence for a runtime-pinned semantic case only. Never a public observation. */
+  privateSemantic?: GamingSemanticTrace;
+  failureEvidence?: ReturnType<ReturnType<typeof createGamingFailureCapture>['finish']>;
 }
 export interface LivePrPreviewModuleAdapter {
   moduleId: string;
   validateInput(value: unknown): { ok: true; input: unknown } | { ok: false };
   /** Execution mode comes from the runtime's reviewed case, outside the request payload. */
-  execute(input: unknown, observer: LivePrPreviewModuleObserver, answerGrounding?: 'model_knowledge'): Promise<LivePrPreviewModuleResult>;
+  execute(input: unknown, observer: LivePrPreviewModuleObserver, answerGrounding?: 'model_knowledge',
+    semanticCaseId?: GamingSemanticCaseId,
+    diagnostics?: { captureGamingFailures: true; isSafeText: (text: string) => boolean }): Promise<LivePrPreviewModuleResult>;
 }
 
 const clarificationFields = ['platform', 'region', 'edition', 'currentArea', 'lastCompletedObjective', 'progressPoint',
@@ -46,7 +52,7 @@ export interface LiveValidationGamingInput {
   clarificationReplies?: LiveValidationGamingClarificationReply[];
 }
 export type LiveValidationGamingHooks = Pick<GamingPipelineRuntime,
-  'onEvidenceAssessment'> & { onStage: (event: LiveValidationStageEvent) => void };
+  'onEvidenceAssessment' | 'observeGamingFixtureAnswer'> & { onStage: (event: LiveValidationStageEvent) => void };
 export type LiveValidationGamingExecutor = (input: GamingPipelineInput, prepared: GamingPreparedEvidence | undefined,
   hooks: LiveValidationGamingHooks) => Promise<GamingSuccessEnvelope>;
 export interface LiveValidationGamingAdapter extends LivePrPreviewModuleAdapter {
@@ -97,15 +103,24 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       return { ok: true, input: { query: parsed.data, candidateUrls: [...record.candidateUrls],
         ...(record.clarificationReplies !== undefined ? { clarificationReplies: replies } : {}) } as LiveValidationGamingInput };
     },
-    async execute(value, observer, answerGrounding) {
+    async execute(value, observer, answerGrounding, semanticCaseId, diagnostics) {
       const input = value as LiveValidationGamingInput;
       lastObservation = undefined;
       const conversational = answerGrounding === 'model_knowledge';
+      const assistance = input.query.contractVersion === 'gaming-hybrid-v2' ? input.query.semanticAssistance : undefined;
+      if (semanticCaseId !== undefined && (assistance?.version !== 'gaming-semantic-v2'
+        || input.query.storagePolicy !== 'transient_only' || input.query.mode !== 'guide' || input.clarificationReplies?.length
+        || (conversational ? semanticCaseId !== 'gaming-guide-conversational' || !input.query.progressPoint || input.query.spoilerTolerance !== 'none'
+          : !['gaming-semantic-mission', 'gaming-semantic-quest', 'gaming-semantic-mechanic'].includes(semanticCaseId)
+            || assistance.evidenceNeed !== 'required' || !input.candidateUrls.length))) return { accepted: false };
       if (conversational) {
-        const assistance = input.query.contractVersion === 'gaming-hybrid-v2' ? input.query.semanticAssistance : undefined;
-        if (assistance?.version !== 'gaming-semantic-v1' || assistance.evidenceNeed || assistance.requiredSourceUrl
+        if (assistance?.version !== (semanticCaseId ? 'gaming-semantic-v2' : 'gaming-semantic-v1') || assistance.evidenceNeed || assistance.requiredSourceUrl
           || input.candidateUrls.length || input.clarificationReplies?.length) return { accepted: false };
       }
+      const semantic = semanticCaseId ? createGamingSemanticTrace(semanticCaseId, input.query) : undefined;
+      if (diagnostics && (!semantic || conversational || diagnostics.captureGamingFailures !== true
+        || typeof diagnostics.isSafeText !== 'function')) return { accepted: false };
+      const capture = diagnostics && createGamingFailureCapture(diagnostics.isSafeText);
       const stages = emptyLiveValidationStages();
       const started = new Map<string, number>();
       const onStage = (event: LiveValidationStageEvent) => {
@@ -115,6 +130,10 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
         } else {
           stages[event.stage] = { status: event.phase === 'completed' ? 'passed' : event.timedOut ? 'timed_out' : 'failed',
             elapsedMs: liveValidationDuration(event.elapsedMs) ?? (started.has(event.stage) ? Math.max(0, now() - started.get(event.stage)!) : null) };
+          if (event.stage === 'intake' && event.phase === 'failed' && event.intakeFailure
+            && GAMING_INTAKE_FAILURES.includes(event.intakeFailure) && (event.intakeFailure === 'timeout') === !!event.timedOut) {
+            stages.intake.failureKind = event.intakeFailure;
+          }
           if (event.phase === 'failed' && event.timedOut && ['intake', 'reasoning', 'final'].includes(event.stage)) {
             fail('MODEL_TIMEOUT');
             onStage({ stage: 'generation', phase: 'failed', timedOut: true });
@@ -138,6 +157,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       const context = { actorKey: 'live-validation:' + scope, requestId: 'live-validation:' + scope,
         signal: getRequestAbortSignal(), canStore: false, canAutoStore: false };
       const workflow = createGamingHybridWorkflow({ now,
+        ...(capture && { onCoverageRejected: capture.onCoverageRejected }),
         retrieve: async () => {
           if (conversational) throw new Error('LIVE_VALIDATION_CONVERSATIONAL_SOURCE_FORBIDDEN');
           return { context: '', sources: [], evidence: [], sourceKnown: false };
@@ -150,9 +170,15 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
           try {
             const evaluation = await evaluateGamingHybridCandidates(submission, actorContext, {
               resolveDocument: (url, maxChars, fetchOptions) => resolveGamingDocument(url, maxChars,
-                { ...fetchOptions, onRequestUrl: options.sourceGuard })
+                { ...fetchOptions, onRequestUrl: hop => {
+                  // The validation allowlist supplements the workflow's own
+                  // acquisition tracking on the initial URL and each redirect.
+                  options.sourceGuard?.(hop);
+                  fetchOptions?.onRequestUrl?.(hop);
+                } })
             });
             const codes = evaluation.decisions.flatMap(decision => decision.reasonCodes);
+            semantic?.acquire(evaluation);
             acquired = evaluation.accepted.length > 0 || evaluation.decisions.some(decision =>
               !decision.reasonCodes.every(code => sourceFailureCodes.has(code)));
             observer.onSourceAcquisition(acquired ? 'passed' : 'failed');
@@ -174,10 +200,12 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
           if (conversational) {
             if (prepared || !params.conversation) throw new Error('LIVE_VALIDATION_CONVERSATIONAL_REQUIRED');
           } else if (!prepared) throw new Error('LIVE_VALIDATION_PREPARED_EVIDENCE_REQUIRED');
+          semantic?.select(params, prepared);
           onStage({ stage: 'generation', phase: 'started' });
           try {
             result = await execute(params, prepared, {
               onStage,
+              ...(capture && { observeGamingFixtureAnswer: capture.observeGamingFixtureAnswer }),
               onEvidenceAssessment: assessment => {
                 if (conversational) throw new Error('LIVE_VALIDATION_CONVERSATIONAL_SOURCE_FORBIDDEN');
                 evidenceAssessment = structuredClone(assessment);
@@ -276,7 +304,17 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
         ? { policyVersion: binding.policyVersion, boundToFinalAnswer: true } : undefined;
       lastObservation = createLiveValidationObservation({ body, accepted, presentation, stages,
         ...(input.clarificationReplies?.length ? { clarification } : {}) });
+      let failureEvidence: LivePrPreviewModuleResult['failureEvidence'];
+      if (capture && semantic && !accepted && !failureCode && result && !result.data.fallbackReason
+        && final?.status === 503 && body?.reason === 'INVALID_GENERATED_ANSWER' && body.coverageSatisfied === false
+        && body.evidenceSelected && evidenceAssessment?.decision === 'accept'
+        && [stages.intake, stages.reasoning, stages.final, stages.generation].every(stage => stage.status === 'passed')) {
+        try { failureEvidence = capture.finish(result.data.response, semantic.assessCheckpoint); }
+        catch { /* Withhold malformed diagnostics without changing the rejection. */ }
+      }
       return { result, accepted, presentation, failureCode,
+        ...(failureEvidence && { failureEvidence }),
+        ...(semantic ? { privateSemantic: semantic.finish(final, accepted, evidenceAssessment) } : {}),
         ...(accepted && conversational ? { answerGrounding: 'model_knowledge' as const } : {}),
         ...(result && binding ? { privateAnswer: { version: 2 as const, policyVersion: binding.policyVersion,
           response: result.data.response, subjectHash: binding.subjectHash, contextFingerprint: binding.contextFingerprint,

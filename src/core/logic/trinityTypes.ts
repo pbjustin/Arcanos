@@ -41,13 +41,16 @@ export interface TrinityStructuredOutputContract {
   schema: Record<string, unknown>;
 }
 
-/** Backend-only selection over the current request's admitted publisher evidence. */
-export interface GamingPatchSelection {
+/** Backend-only selection over the current request's admitted evidence. */
+export interface GamingEvidenceSelection {
   instructions: string;
   sourceCatalog: string;
   format: { type: 'json_schema'; json_schema: TrinityStructuredOutputContract & { strict: true } };
   render(candidate: string): string;
 }
+
+/** Retain the existing publisher-side TypeScript name. */
+export type GamingPatchSelection = GamingEvidenceSelection;
 
 export interface TrinityReasoningConfig {
   effort: TrinityReasoningEffort;
@@ -267,7 +270,7 @@ export interface TrinityResult {
   bypassedSubsystems?: string[];
 }
 
-/** Timing-only server observation; contains no model input, output or reasoning. */
+/** Server observation of timing and failure category only. */
 export interface TrinityStageObservation {
   stage: string;
   phase: 'started' | 'completed' | 'failed';
@@ -275,6 +278,7 @@ export interface TrinityStageObservation {
   remainingBudgetMs: number;
   requestRemainingMs: number | null;
   timedOut?: boolean;
+  intakeFailure?: import('@shared/gaming/liveValidationObservation.js').GamingIntakeFailure;
 }
 
 export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' | 'raw-authority'
@@ -283,6 +287,8 @@ export type TrinityCoreFixtureStage = 'intake-framing' | 'structured-reasoning' 
 export interface TrinityRunOptions {
   /** In-process only. The isolated fixture adapter reduces these values before any evidence leaves runtime. */
   observeCoreFixtureStage?: (stage: TrinityCoreFixtureStage, text: string) => void;
+  /** Isolated Gaming diagnostic. Only final answer prose, never intake or reasoning. */
+  observeGamingFixtureAnswer?: (generated: string, honestyFiltered: string) => void;
   /** In-process first-pass review for isolated explained Core fixtures. */
   observeCoreFixtureHonesty?: (unit: TrinityCoreFixtureHonestyUnit) => void;
   /** Require validated provider CLEAR scores for isolated Core replacement fixtures. */
@@ -304,7 +310,9 @@ export interface TrinityRunOptions {
   reviewGamingClaim?: ((statement: string) => boolean | 'linked' | 'heading' | 'limitation' | undefined)
     & { bindCitations?(line: string): string };
   /** Selection is valid only alongside a server-owned publisher reviewer. */
-  gamingPatchSelection?: GamingPatchSelection;
+  gamingPatchSelection?: GamingEvidenceSelection;
+  /** Gameplay can select whole instructions, with no publisher claim privileges. */
+  gamingGameplaySelection?: GamingEvidenceSelection;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

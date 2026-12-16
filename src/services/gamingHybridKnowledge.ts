@@ -10,13 +10,13 @@ import { logger } from '@platform/logging/structuredLogging.js';
 import { redactString } from '@shared/redaction.js';
 import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMING_HYBRID_V2_LIMITS, gamingHybridLimitsForVersion, GAMING_HYBRID_LIMITS as LIMITS,
   gamingHybridQuerySchema, gamingHybridCandidatesSchema, gamingHybridIngestionSchema, gamingHybridRequestedContractVersion,
-  type GamingHybridQuery, type GamingHybridResponse } from '@shared/gaming/gamingHybridContract.js';
+  type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
   resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
-import { buildGamingRetrievalTerms, gamingLexicalTokens, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
-import { isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
 import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, evaluateGamingFreshness, getGamingCurrentnessDiscoverySources,
@@ -38,9 +38,12 @@ import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
+import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
+import { createGamingGameplaySelection, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
-import { checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, gamingAnswerCoversRequest, gamingQuestionRequestsCitations, gamingUnquotedText } from './gamingAnswerIntegrity.js';
+import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
+  gamingQuestionRequestsCitations, gamingUnquotedText, type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
@@ -77,6 +80,8 @@ type Workflow = {
   budgetKey: string;
   last?: GamingHybridResponse;
   knowledge?: GamingStoredKnowledgeContext;
+  /** Advisory terms used when the stored records were selected. */
+  storedSemanticTerms?: readonly string[];
   candidateOperationKey?: string;
   candidateSubmission?: CandidateSubmission;
   candidateDecisions?: NonNullable<GamingHybridResponse['candidates']>;
@@ -90,6 +95,19 @@ type Workflow = {
   evidenceExpiresAt?: number;
 };
 const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+/** Forward only the tentative reading. Source URLs and evidence policy are handled separately. */
+function gamingResearchInterpretation(hints?: GamingSemanticAssistance) {
+  if (hints?.version !== 'gaming-semantic-v2') return hints?.interpretation && redactString(hints.interpretation);
+  const clean = (value: string) => filterGamingDocumentInstructions(redactString(value));
+  const interpretation = hints.interpretation && clean(hints.interpretation);
+  const topic = hints.topic && clean(hints.topic);
+  const evidenceRequirements = hints.evidenceRequirements?.map(clean).filter(Boolean);
+  if (!interpretation && !topic && !evidenceRequirements?.length) return undefined;
+  return { ...(interpretation ? { interpretation } : {}), ...(topic ? { topic } : {}),
+    ...(evidenceRequirements?.length ? { evidenceRequirements } : {}) };
+}
+
 /** Admit optional acquisition only with a full intake allowance, an ordinary
  * stage window for reasoning, downstream reserves and existing outer headroom.
  * This is a conservative admission target, not a new reasoning cap or deadline. */
@@ -118,7 +136,7 @@ function gamingRequestRefersToSpecificSource(question: string): boolean {
 }
 
 function gamingRequestNeedsSources(question: string): boolean {
-  return gamingQuestionRequestsCitations(question)
+  return gamingRequestFraming(question).research || gamingQuestionRequestsCitations(question)
     || /\b(?:according\s+to|based\s+on|using|check|read|consult|summari[sz]e|look\s+up)\s+(?:(?:this|that|the|a|an|official|online)\s+){0,4}(?:guide|walkthrough|wiki|article|source|documentation|patch\s+notes)\b/iu.test(question)
     || /\b(?:find|locate|link(?:\s+(?:me\s+)?to)?|point\s+me\s+to|search\s+for|recommend|is\s+there)\s+(?:(?:me|us|a|an|the|actual|reputable|written|official|online|good|video|gaming)\s+){0,6}(?:guides?|walkthroughs?|wiki|sources?|articles?|patch\s+notes)\b(?!\s+(?:of|npc|character)\b)/iu.test(question)
     || /(?:^|[.!?,;\n])\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?find\s+(?:(?:me|us)\s+)?an?\s+(?:[\p{L}\p{N}'’-]+\s+){1,7}(?:guide|walkthrough)\b(?=\s*(?:[.!?,;]|$)|\s+(?:for|to|on|about|explaining)\b)/iu.test(question)
@@ -146,6 +164,8 @@ export interface GamingHybridDependencies {
   evaluateCandidates: typeof evaluateGamingHybridCandidates;
   ingest: typeof createApprovedGamingHybridIngestion;
   generate: typeof runGameplayPipeline;
+  /** In-process isolated validation only. This cannot approve or replace a rejected answer. */
+  onCoverageRejected?: (decisions: GamingAnswerRequirementDecision[]) => void;
   discover: typeof discoverGamingSources;
   now: () => number;
 }
@@ -216,6 +236,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || verification.evidence.currentnessMetadata.adapterVersion === GAMING_CURRENTNESS_ADAPTER_VERSION)
       && assessGamingSourcePolicy(verification.evidence.url, input.game).ruleId === verification.evidence.ruleId ? verification : undefined;
   }
+  async function loadStoredKnowledge(context: GamingHybridCallContext, workflow: Workflow) {
+    const pipeline = workflow.pipeline;
+    const knowledge = await deps.retrieve({ ...pipeline, game: workflow.input.game,
+      failOnUnavailable: true, hybridRetrieval: true, signal: context.signal });
+    workflow.storedSemanticTerms = pipeline.semanticTerms;
+    workflow.knowledge = knowledge;
+    return knowledge;
+  }
   async function validateAuthority(context: GamingHybridCallContext, workflow: Workflow, knowledge?: GamingStoredKnowledgeContext): Promise<void> {
     const deadline = AbortSignal.timeout(1_000);
     const signal = context.signal ? AbortSignal.any([context.signal, deadline]) : deadline;
@@ -229,7 +257,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       await assertGamingHybridAuthorityCurrent((workflow.authorityBindings ?? []).filter(binding => liveIds.has(binding.candidateId)), signal);
       const storedIds = new Set(knowledge?.sources.filter(source => source.origin !== 'live').map(source => source.sourceId));
       if (storedIds.size) {
-        const current = await deps.retrieve({ ...workflow.pipeline, game: workflow.input.game,
+        // A clarification may rerank near-duplicates. Recheck the original
+        // selection with fresh authority and the current applicability scope.
+        const current = await deps.retrieve({ ...workflow.pipeline, semanticTerms: workflow.storedSemanticTerms, game: workflow.input.game,
           failOnUnavailable: true, hybridRetrieval: true, signal });
         const references = (knowledge?.evidence ?? []).filter(chunk => storedIds.has(chunk.sourceId));
         if (!references.length) throw new Error('Stored evidence has no record identity.');
@@ -367,6 +397,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // Public gap labels cannot replace the requested location or mechanic.
     const gapFocus = gapAssessmentStatus === 'assessed' ? gaps.filter(gap => !/^requested topic\b/iu.test(gap)).join(' ') : '';
     const gameplayQueries = buildGamingDiscoveryQueries({ game: input.game, prompt: `${redactString(input.question)} ${gapFocus}`,
+      semanticTerms: workflow.pipeline.semanticTerms,
       mode: workflow.pipeline.mode, edition: input.edition, platform: input.platform, requestedVersion: input.requestedVersion,
       currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints });
     if (!gameplayQueries.length) return [];
@@ -688,7 +719,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     if (advisory && !advisory.conflict) for (const id of advisory.selectedEvidenceIds) selected.add(id);
     if (freshness.usable) {
-      const historical = Boolean(input.requestedVersion && /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu.test(input.question));
+      const historical = Boolean(input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(input.question));
       const selectedProof = evidence.filter(item => selected.has(item.id));
       const timeProof = historical ? [] : selectedProof.filter(item => freshness.classification === 'stable'
         || freshness.classification === 'live_status' || item.currentness === 'current_index');
@@ -909,10 +940,17 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         Math.min(workflow.evidenceExpiresAt, article.expiresAt, index.expiresAt), deps.now) : undefined;
     const gamingPatchSelection = reviewGamingClaim && releaseIndex && article && finalCoverage
       ? createGamingPatchSelection(workflow.pipeline, usable, finalCoverage, releaseIndex, article, reviewGamingClaim) : undefined;
+    const requireGameplay = v2 && input.semanticAssistance?.version === 'gaming-semantic-v2' && !patchReport
+      && freshness.usable && requiresGamingGameplaySelection(workflow.pipeline);
+    const gamingGameplaySelection = requireGameplay && finalCoverage
+      ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage) : undefined;
+    if (requireGameplay && !gamingGameplaySelection) return discovery(context, workflow, { ...body,
+      evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown },
+      ...(gamingGameplaySelection ? { gamingGameplaySelection } : {}),
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
-      ...(v2 && input.semanticAssistance?.interpretation ? { interpretation: redactString(input.semanticAssistance.interpretation) } : {}),
+      interpretation: v2 ? gamingResearchInterpretation(input.semanticAssistance) : undefined,
       current: freshness.usable, qualification, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(v2 ? { requireRequestCoverage: true, suppliedGuides: projectGamingHybridSuppliedGuides({ requiredUrls: workflow.pipeline.guideUrls ?? [],
         accepted: acceptedCandidates, knowledge: usable, actorScopeHash: createHash('sha256').update(context.actorKey, 'utf8').digest('hex'),
@@ -945,8 +983,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
-      if (!finalCoverage || !gamingAnswerCoversRequest(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article))
+      // A failed presentation binding must never get another chance under
+      // the looser paraphrase comparison used for unbound guide prose.
+      const decisions = !gamingGameplaySelection && finalCoverage
+        ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article) : undefined;
+      if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response) : !decisions?.every(row => row.accepted)) {
+        if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
+      }
       if (gamingHybridCitationTargets(response).some(url => !usable.sources.some(source => source.url === url))
         || generated.data.sources.some(source => !usable.sources.some(selectedSource => source.url === selectedSource.url
         && (source.sourceId === undefined || source.sourceId === selectedSource.sourceId))))
@@ -1084,10 +1128,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         try {
           discovered = await deps.discover({ game: workflow.input.game, prompt: redactString(workflow.input.question),
             mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
+            semanticTerms: workflow.pipeline.semanticTerms,
             currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
             requestedVersion: workflow.input.requestedVersion,
             patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
-              && !(workflow.input.requestedVersion && /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu.test(workflow.input.question)),
+              && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.input.question)),
             queryVariants: true, refreshSearch: workflow.round > 0, signal: searchAbort?.signal ?? context.signal,
             excludedUrls: [...new Set([...workflow.submittedUrls, ...workflow.attemptedAcquisitionUrls])] });
         } finally {
@@ -1173,6 +1218,19 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || gamingRequestNeedsSources(sourceRequest);
       const interpretation = assistance?.interpretation;
       const conversation = research ? undefined : interpretation ? { interpretation: redactString(interpretation) } : {};
+      // Never turn a hint into a claim, a source constraint, a scope change or a new acquisition allowance.
+      const hints = assistance?.version === 'gaming-semantic-v2'
+        ? [assistance.topic, ...(assistance.evidenceRequirements ?? []), interpretation] : [interpretation];
+      const semanticTerms = research && assistance
+        ? gamingSemanticTerms(hints.flatMap(value => value ? [redactString(value)] : [])) : undefined;
+      // Only the player's own completion request can establish a procedure.
+      // The goals may describe it in any language. Matching a topic alone is insufficient.
+      let procedureFocus: string | undefined;
+      if (research && assistance?.version === 'gaming-semantic-v2' && assistance.topic && assistance.evidenceRequirements?.length) {
+        const requirements = buildGamingRequestRequirements({ ...request, procedureFocus: assistance.topic });
+        const title = requirements.length === 1 && requirements[0].completionTitle;
+        if (title && gamingLexicalTokens(title).join(' ') === gamingLexicalTokens(assistance.topic).join(' ')) procedureFocus = title;
+      }
       const key = hash([context.actorKey, input.idempotencyKey]);
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && expiredQueries.has(key))
         return failure(context, 'WORKFLOW_EXPIRED', 409, undefined, input.contractVersion);
@@ -1212,7 +1270,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           || workflow.input.constraints?.some((constraint, index) => input.constraints?.[index] !== constraint && !(index === slot && suffix)))
           return failure(context, 'QUERY_CONTEXT_CONFLICT', 409, workflow);
         const playerContext = resolveGamingPlayerContext(input, input.question);
-        const pipeline = { ...workflow.pipeline, ...playerContext, edition: resolveGamingRequestEdition(input),
+        const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition(input),
           ...(conversation ? { conversation: { ...conversation, clarified: true } } : {}),
           region: input.region, requestedVersion: input.requestedVersion };
         const decision = (request: GamingPipelineInput) => conversation
@@ -1296,9 +1354,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         const operation = [...queries.values()].find(entry => entry.workflowId === retained.id)?.operation;
         if (operation) {
           const promise = retained.last?.ingestion ? protect(context, retained, async () => {
-            retained.knowledge = await deps.retrieve({ ...retained.pipeline, game: retained.input.game,
-              failOnUnavailable: true, hybridRetrieval: true, signal: context.signal });
-            return answer(context, retained, retained.knowledge);
+            return answer(context, retained, await loadStoredKnowledge(context, retained));
           }) : operation.promise.then(result => currentResponse(context, retained,
             { ...result, body: retained.last ?? result.body }));
           queries.set(key, { workflowId: retained.id, operation: { hash: hash(input), promise } });
@@ -1313,7 +1369,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const workflow: Workflow = { id: randomUUID(), actor, budgetKey, createdAt: deps.now(), input,
         revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(),
         round: 0, currentnessRound: 0, accepted: [], operations: new Map(),
-        pipeline: { ...playerContext, game: input.game, prompt: input.question,
+        pipeline: { ...playerContext, game: input.game, prompt: input.question, ...(semanticTerms?.length ? { semanticTerms } : {}),
+          ...(procedureFocus ? { procedureFocus } : {}),
           mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition(input),
           guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),
           ...(conversation ? { conversation } : {}) } };
@@ -1321,8 +1378,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       budgets.set(budgetKey, workflow.id);
       const promise = protect(context, workflow, async () => {
         if (conversation) return answerConversation(context, workflow);
-        workflow.knowledge = await deps.retrieve({ ...workflow.pipeline, game: input.game, failOnUnavailable: true, hybridRetrieval: true, signal: context.signal });
-        return answer(context, workflow, workflow.knowledge);
+        return answer(context, workflow, await loadStoredKnowledge(context, workflow));
       }).then(result => discoverForQuery(context, workflow, result)).then(result => {
         if (input.contractVersion !== GAMING_HYBRID_V2_CONTRACT_VERSION && (result.status >= 500 || result.status === 429)) {
           const entry = queries.get(key);

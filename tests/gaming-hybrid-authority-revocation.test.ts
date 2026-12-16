@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import type { GamingSourceAuthoritySnapshot, GamingSourceAuthoritySnapshotInput,
   QueryActiveGamingKnowledgeOptions } from '../src/core/db/repositories/gamingSourceRepository.js';
-import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
+import type { GamingHybridDependencies, GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 import type { runGameplayPipeline } from '../src/services/gamingPipeline.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
@@ -49,7 +49,7 @@ const versions = ['gaming-hybrid-v1', 'gaming-hybrid-v2'] as const;
 type Version = typeof versions[number];
 
 function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the copper key?', stored = empty) {
-  const retrieve = jest.fn(async () => stored);
+  const retrieve = jest.fn<GamingHybridDependencies['retrieve']>(async () => stored);
   const evaluate = jest.fn<typeof evaluateGamingHybridCandidates>((input, callContext) =>
     evaluateGamingHybridCandidates(input, callContext));
   const generate = jest.fn<typeof runGameplayPipeline>(async (input, prepared) => {
@@ -187,6 +187,36 @@ describe('hybrid accepted-artifact durable authority revocation', () => {
     expect(fixture.generate).toHaveBeenCalledTimes(1); expect(fixture.evaluate).not.toHaveBeenCalled();
     expect(http).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['gaming-semantic-v1', 'gaming-semantic-v2'] as const)(
+    'revalidates stored evidence against its original ranking after a %s clarification', async version => {
+      const question = "Where is the copper key? I'm undecided between scouting and stealth.";
+      const evaluated = await evaluateGamingHybridCandidates({ game, mode: 'guide', prompt: question,
+        protocolVersion: 'gaming-hybrid-v2', candidates: [{ url: keyUrl }] }, context);
+      const stored = evaluated.knowledge;
+      expect(stored.evidence).toHaveLength(1);
+      stored.sources[0].origin = 'stored';
+      const alternative = { ...stored, evidence: [{ ...stored.evidence![0], recordId: 'near-duplicate' }] };
+      const fixture = setup('gaming-hybrid-v2', question);
+      // The updated hint would promote a different record in the same active revision.
+      fixture.retrieve.mockImplementation(async input => input.semanticTerms?.includes('stealth') ? alternative : stored);
+      const semanticAssistance = { version, evidenceNeed: 'required' as const, interpretation: 'Find the chest.' };
+      const first = await fixture.workflow.query({ ...fixture.query, semanticAssistance }, context);
+      expect(first.body).toMatchObject({ nextAction: 'clarify', revision: 0 });
+      const reply = { ...fixture.query, workflowId: first.body.workflowId!, expectedRevision: 0, idempotencyKey: 'choose-stealth',
+        constraints: ['stealth'], semanticAssistance: { ...semanticAssistance, interpretation: 'The player chose stealth.' } };
+      const answered = await fixture.workflow.query(reply, context);
+      expect(answered).toMatchObject({ status: 200, body: { state: 'answer_ready', revision: 1,
+        selectedEvidenceIds: [stored.evidence![0].recordId] } });
+      expect(fixture.generate.mock.calls[0][0].semanticTerms).toContain('stealth');
+      expect(await fixture.workflow.query(reply, context)).toEqual(answered);
+      expect(fixture.retrieve.mock.calls.every(([input]) => input.semanticTerms?.includes('chest'))).toBe(true);
+      // An actual loss of membership still invalidates the cached answer.
+      fixture.retrieve.mockResolvedValue(alternative);
+      expectWithheld(await fixture.workflow.query(reply, context));
+      expect(fixture.generate).toHaveBeenCalledTimes(1);
+      expect(http).toHaveBeenCalledTimes(1);
+    });
 
   it('does not accept a source whose durable authority changes during candidate acquisition', async () => {
     const fixture = setup();

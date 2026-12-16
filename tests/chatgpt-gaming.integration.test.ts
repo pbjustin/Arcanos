@@ -315,7 +315,10 @@ describe('Gaming MCP HTTP boundary', () => {
     const application = app(); const authorization = 'Bearer ' + await token();
     const initialized = await post(application).set('Authorization', authorization).send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'fixture', version: '1' } } }).expect(200);
     expect(initialized.body.result.serverInfo).toEqual({ name: 'arcanos-gaming-private', version: '1.1.0' });
+    expect(initialized.body.result.instructions).toContain('semanticAssistance.version=gaming-semantic-v2');
     expect(initialized.body.result.instructions).toContain('semanticAssistance.version=gaming-semantic-v1');
+    expect(initialized.body.result.instructions).toContain('equivalent expressions');
+    expect(initialized.body.result.instructions).toContain('Never reconstruct withheld answers');
     expect(initialized.body.result.instructions).toContain('current expectedRevision');
     const listed = await post(application).set('Authorization', authorization).send({ jsonrpc: '2.0', id: 2, method: 'tools/list' }).expect(200);
     expect(listed.headers['cache-control']).toBe('no-store');

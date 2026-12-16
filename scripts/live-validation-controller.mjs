@@ -5,11 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractLivePreviewNumericCitations, livePreviewSourceReferencesAbsent, sanitizeLivePreviewEvidence, sanitizeLiveValidationAuditProviderDiagnostic,
   sanitizeLiveValidationAuditRejection, LIVE_PREVIEW_CONVERSATIONAL_PROFILE, LIVE_PREVIEW_PRESENTATION_PROFILE, LIVE_PREVIEW_PRESENTATION_POLICY,
-  sanitizeLivePreviewPresentation, verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
+  sanitizeLivePreviewPresentation, verifyDiscoveredGamingEvidence, verifyLivePreviewEvidence } from './live-pr-preview-verifier.mjs';
 import { validateLiveValidationTarget, assertLiveValidationInventory,
   LIVE_VALIDATION_HARD_LIMITS } from './live-validation-target.mjs';
 import { canonicalLiveValidationJson } from './live-validation-bootstrap.mjs';
-import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, LIVE_VALIDATION_CONVERSATIONAL_CASE_ID,
+import { isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, isSemanticLiveValidationSuite, LIVE_VALIDATION_CONVERSATIONAL_CASE_ID,
   LIVE_VALIDATION_PAIRED_PROFILE, LIVE_VALIDATION_ALL_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, liveValidationCoreCaseBounds, liveValidationCoreCaseIds,
   liveValidationCoreStageModels, projectLiveValidationCoreDiagnostic, projectLiveValidationCoreFailure, projectLiveValidationCoreObservation,
@@ -666,6 +666,11 @@ export async function resolveLiveValidationSelection(github, selection, { signal
   return { prNumber, commitSha: pr.head.sha };
 }
 
+// Verify the closed projection independently of the candidate and never
+// retain provider error strings, arbitrary keys or untrusted nested objects.
+const GAMING_INTAKE_FAILURES = new Set(['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal',
+  'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'unknown']);
+
 export function sanitizeLiveValidationObservation(value) {
   const presented = value?.schemaVersion === 2;
   const presentation = sanitizeLivePreviewPresentation(value?.presentation);
@@ -678,6 +683,11 @@ export function sanitizeLiveValidationObservation(value) {
   const stages = ['acquisition', 'selection', 'generation', 'intake', 'reasoning', 'final', ...(presented ? [] : ['answer_audit']), 'response'];
   requireController(record(value.stages) && stages.every(stage => ['not_run', 'started', 'passed', 'failed', 'timed_out'].includes(value.stages[stage]?.status)
     && (value.stages[stage].elapsedMs === null || integer(value.stages[stage].elapsedMs, 0, 3_600_000))), 'LIVE_VALIDATION_PROFILE_OBSERVATION_FAILED');
+  const intake = value.stages.intake;
+  const failureKind = intake.failureKind;
+  const includeIntakeFailure = presented && value.outcome === 'unavailable' && (
+    intake.status === 'timed_out' ? failureKind === 'timeout'
+      : intake.status === 'failed' && GAMING_INTAKE_FAILURES.has(failureKind));
   const budget = amount => integer(amount, 0, LIVE_VALIDATION_HARD_LIMITS.durationMs) ? amount : null;
   const count = amount => integer(amount, 0, 64) ? amount : null;
   const audit = value.audit;
@@ -722,7 +732,8 @@ export function sanitizeLiveValidationObservation(value) {
         requestRemainingMs: budget(value.auditStartBudget?.requestRemainingMs) }
     }),
     ...(clarification ? { clarification } : {}),
-    stages: Object.fromEntries(stages.map(stage => [stage, { status: value.stages[stage].status, elapsedMs: value.stages[stage].elapsedMs }])) };
+    stages: Object.fromEntries(stages.map(stage => [stage, { status: value.stages[stage].status, elapsedMs: value.stages[stage].elapsedMs,
+      ...(stage === 'intake' && includeIntakeFailure ? { failureKind } : {}) }])) };
 }
 export function assertProfileRequirements(expected) {
   requireController(record(expected), 'LIVE_VALIDATION_PROFILE_INVALID');
@@ -770,11 +781,12 @@ function assertProfileObservation(value, expected, conversational) {
   'LIVE_VALIDATION_FRESHNESS_QUALIFICATION_FAILED');
 }
 
-export function projectLiveValidationGamingEvidence(response, { sourceCommit, deploymentId }) {
+export function projectLiveValidationGamingEvidence(response, { sourceCommit, deploymentId }, discovered = false) {
   const projected = {};
   try { projected.evidence = sanitizeLivePreviewEvidence(response.evidence); } catch { projected.evidenceProjection = 'unavailable'; }
   try { projected.observation = sanitizeLiveValidationObservation(response.observation); } catch { projected.observationProjection = 'unavailable'; }
-  if (projected.evidence) projected.verification = verifyLivePreviewEvidence(projected.evidence, {
+  const verify = discovered ? verifyDiscoveredGamingEvidence : verifyLivePreviewEvidence;
+  if (projected.evidence) projected.verification = verify(projected.evidence, {
     sourceCommit, approvedSourceCommit: sourceCommit, deploymentId, moduleId: 'gaming', mode: 'live-backend-v1' });
   return projected;
 }
@@ -800,7 +812,7 @@ export function projectLiveValidationGamingUsage(usage, previous, entry, profile
   const generationCalls = usage.generationCalls - previous.generationCalls;
   const auditCalls = usage.auditCalls - previous.auditCalls;
   const validCallCount = entry.caseId === LIVE_VALIDATION_CONVERSATIONAL_CASE_ID ? generationCalls === 1
-    : isPairedLiveValidationSuite(profiles) ? generationCalls === MODEL_STAGES.length
+    : isPairedLiveValidationSuite(profiles) || isSemanticLiveValidationSuite(profiles) ? generationCalls === MODEL_STAGES.length
       : entry.expected.providerCalls === 0 ? generationCalls === 0 : generationCalls > 0;
   requireController(auditCalls === 0 && providerCalls === generationCalls && validCallCount,
     'LIVE_VALIDATION_ACTUAL_PROVIDER_USAGE_FAILED');
