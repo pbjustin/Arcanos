@@ -933,9 +933,18 @@ function createToolEvidenceReview(flags: TrinityCapabilityFlags, tags: TrinityEv
     for (const { text } of independentClaimUnits(tag.claimText)) {
       if (/^(?:I|we) (?:(?:\w+ly|just|now|also) ){0,2}run\b/iu.test(normalizeCoreObservation(text))) continue;
       const key = toolClaimKey(text);
-      const positive = key.replace(/^I (?:did not|didn['’]t|failed to) (\w+)\b/iu,
-        (match, verb: string) => COMPLETED_VERBS[verb] ? 'I ' + COMPLETED_VERBS[verb] : match)
-        .replace(/\b(?:unsuccessfully|never|not)\s+/giu, '');
+      // The payload of a completed command is opaque, including status words.
+      if (/^I (?:executed|deployed) /u.test(key)) {
+        verified.add(key);
+        continue;
+      }
+      const positive = /^I /u.test(key)
+        ? key.replace(/^I (?:did not|didn['’]t|failed to) (\w+)\b/iu,
+            (match, verb: string) => Object.hasOwn(COMPLETED_VERBS, verb) ? 'I ' + COMPLETED_VERBS[verb] : match)
+          .replace(/^I (?:unsuccessfully|never|not) (?=\w)/iu, 'I ')
+        : key.replace(/^([^"'“‘\x60]+?) (?:unsuccessfully|never|not) (\w+)/iu,
+            (match, before: string, verb: string) => /\b(?:is|are|was|were|has|have)$/iu.test(before)
+              || /^(?:succeeded|completed|deployed|executed)$/iu.test(verb) ? before + ' ' + verb : match);
       if (positive !== key) contradicted.add(toolClaimKey(positive));
       else verified.add(key);
       const opposite = key.replace(/\b(is|are) (\w+)$/u,
@@ -1115,18 +1124,22 @@ const CORE_PRESENT_RUNTIME_ASSERTION = /^(?:currently|today|now|as of now)[,\s]+
 /** A null marks excluded example content and breaks a historical block. */
 function readCoreEvidenceLines(originalRequest: string): (string | null)[] {
   let fence: string | undefined;
-  let example = false;
+  let exampleDepth: number | undefined;
   return originalRequest.split(/\r?\n/u).map(line => {
     const marker = /^(?:\s*>\s*)*\s*(\x60{3,}|~{3,})(.*)$/u.exec(line);
     if (!fence) {
       if (!marker) {
         const heading = normalizeCoreObservation(line);
+        const depth = /^ {0,3}(#{1,6})\s/u.exec(line)?.[1].length ?? 0;
         if (/^(?:(?:output|answer|response|format(?:ting)?) (?:example|sample|template)|(?:sample|example) (?:output|answer|response|format)|examples?)\s*:?$/iu.test(heading)) {
-          example = true;
-        } else if (/^(?:(?:actual|provided|supplied) )?(?:report|observations|evidence|data)\s*:?$/iu.test(heading)) {
-          example = false;
+          if (exampleDepth === undefined || depth && depth < exampleDepth) exampleDepth = depth;
+        } else if (exampleDepth !== undefined
+          && (exampleDepth ? depth > 0 && depth <= exampleDepth : !/^(?:\s|[-*+>]\s)/u.test(line))
+          && (/^(?:(?:actual|provided|supplied) )?(?:report|observations|evidence|data)\s*:?$/iu.test(heading)
+            || isCoreHistoricalScope(heading))) {
+          exampleDepth = undefined;
         }
-        return example ? null : line;
+        return exampleDepth === undefined ? line : null;
       }
       fence = marker[1]!;
     } else if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) {
@@ -1730,13 +1743,17 @@ function reviewActionClaims(
  * the original presentation and all other action and currentness checks intact. */
 function gamingPersistenceText(segment: string, documentedVersion: string): string {
   if (/\b(?:latest|current|newest|active|live)\b/iu.test(segment)) return segment;
+  // A release can name the subject or scope, but not an action's object.
+  const releaseFrame = /(?:^(?:(?:#{1,6}|[-*+]|\d+[.)])\s+)?|\b(?:in|on|for|with|from|since|after|before|during)\s+)(?:\*\*|__)?$/iu;
   const release = segment.replace(/\b(the\s+(?:\*\*|__)?v?(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)\s+)update\b/giu,
-    (label, prefix, version) => version === documentedVersion ? prefix + 'release' : label);
+    (label, prefix, version, index) => version === documentedVersion && releaseFrame.test(segment.slice(0, index))
+      ? prefix + 'release' : label);
   return release.replace(/\bupdate\s+v?(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)\b(?![.-]\w)/giu,
     (label, version, index) => {
       if (version !== documentedVersion) return label;
       const before = release.slice(0, index);
-      if (/\b(?:game|in|on|for|with|from|since|after|before|during|the)\s+(?:\*\*|__)?$/iu.test(before)) return 'release';
+      const frame = before.replace(/\b(?:the\s+game|game|the)\s+(?:\*\*|__)?$/iu, '');
+      if (/[a-z]/iu.test(before) && releaseFrame.test(frame)) return 'release';
       // A leading "Update" can be an imperative. Require a release heading or subject.
       const after = release.slice(index + label.length);
       const heading = /^(?:#{1,6}\s+|\*\*|__)$/u.test(before) && /^(?:\*\*|__)?$/u.test(after);
@@ -2155,13 +2172,12 @@ function rewritePromptGenerationSelfClaims(
       continue;
     }
     const impliesCompletedExecution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(segment);
-    const supportsCompletedExecution = impliesCompletedExecution && evidence.backend(segment);
     // Inspect other self-claims independently; matching execution evidence cannot
     // authorize an appended verification claim or an uncovered legacy command.
     const otherSelfClaims = segment.replace(new RegExp(COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.source, 'gi'), '');
     if (isUnsupportedPromptGenerationSelfClaim(otherSelfClaims)
-      || EXECUTION_ASSERTION.test(actionClaimText(otherSelfClaims)) || MODIFICATION_ASSERTION.test(otherSelfClaims)
-      || (impliesCompletedExecution && !supportsCompletedExecution)) {
+      || ((impliesCompletedExecution || EXECUTION_ASSERTION.test(actionClaimText(otherSelfClaims))) && !evidence.backend(segment))
+      || (MODIFICATION_ASSERTION.test(otherSelfClaims) && reviewActionClaims(segment, evidence).unsupportedPersistence)) {
       blockedOrRewrittenClaims.push(segment);
       continue;
     }

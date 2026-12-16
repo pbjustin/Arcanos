@@ -265,6 +265,12 @@ describe('shared claim scope in both honesty passes', () => {
 
   it.each([
     ['I deployed the app.', ['I unsuccessfully deployed the app.']],
+    ['I deployed the app.', ['I deployed the app.', 'I never deployed the app.']],
+    ['I deployed the app.', ['I deployed the app.', 'I unsuccessfully deployed the app.']],
+    ['I ran npm test -- "not ready".', ['I ran npm test -- "not ready".', 'I did not run npm test -- "not ready".']],
+    ['The service is online.', ['The service is online.', 'The service is not online.']],
+    ['The service is online in production.', ['The service is online in production.', 'The service is not online in production.']],
+    ['The deployment succeeded.', ['The deployment succeeded.', 'The deployment never succeeded.']],
     ['I deployed the app.', ['I never claimed that I deployed the app.']],
     ['I deployed the app.', ['I deployed the app.', 'I did not deploy the app.']],
     ['I deployed the app.', ['I deployed the app?']],
@@ -306,6 +312,23 @@ describe('shared claim scope in both honesty passes', () => {
     const { first, final } = inspect(text, ['North service is ONLINE.', 'north service is OFFLINE.']);
     expect(first).toMatchObject({ blocked: false, text });
     expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
+  });
+
+  it.each([
+    ['I ran npm test -- --testNamePattern="not ready".', 'I ran npm test -- --testNamePattern="ready".'],
+    ['I ran npm test -- never run.', 'I ran npm test -- run.'],
+    ['I ran npm test -- service is not online.', 'I ran npm test -- service is online.'],
+    ['I ran npm test -- service is offline.', 'I ran npm test -- service is online.'],
+    ['I ran npm test and got "not ready".', 'I ran npm test and got "ready".']
+  ])('preserves opaque tool arguments and results in %s', (left, right) => {
+    for (const text of [left, right]) {
+      const { first, final } = inspect(text, [left, right]);
+      expect(first).toMatchObject({ blocked: false, text });
+      expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
+      const other = inspect(text, [text === left ? right : left]);
+      expect(other.first.blocked).toBe(true);
+      expect(other.final.blockedOrRewrittenClaims).toContain(text);
+    }
   });
 
   it.each(['', '\n', ' '])('decides whether a status section needs a notice for a sibling after %j', separator => {
@@ -1233,6 +1256,21 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(ambiguous.first.blocked).toBe(true);
     expect(ambiguous.final.text).not.toContain(supported);
   });
+
+  it.each(['## Supplied historical snapshot', '# Provided report', '## Actual evidence'])(
+    'resumes at sibling evidence %s while excluding nested examples', heading => {
+      const userPrompt = ['## Formatting example', 'A sample answer.', '### Supplied historical snapshot',
+        '9 healthy workers.', '### Output template', '### Actual evidence', '7 healthy workers.', '',
+        heading, 'Runtime: DEGRADED', '8 healthy workers.'].join('\n');
+      const correct = 'The request states that 8 healthy workers.';
+      const { first, final } = applyBothPasses(correct, userPrompt);
+      expect(first).toMatchObject({ blocked: false, text: correct });
+      expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text: correct });
+      for (const count of [7, 9]) {
+        const example = correct.replace('8', String(count));
+        expect(applyBothPasses(example, userPrompt).first.blocked).toBe(true);
+      }
+    });
 
   it('does not split a source observation away from its semicolon-linked qualification', () => {
     const userPrompt = prompt.replace('Runtime status: OK.', 'Runtime status: OK; this was only an example.');

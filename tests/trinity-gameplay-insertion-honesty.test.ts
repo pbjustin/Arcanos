@@ -33,6 +33,8 @@ describe('numbered game releases retain the persistence boundary', () => {
     });
 
   it.each(['Update 2.10.3', 'Update 2.10.3 records.', 'I update 2.10.3 for you.', 'I will update your progress in Game Update 2.10.3.',
+    'I ran the 2.10.3 update.', 'We executed the **2.10.3 update**.', 'I ran the update 2.10.3.',
+    'I ran Game Update 2.10.3.', '1. Update 2.10.3 records.',
     'The 2.10.30 update adds a gear.', 'The 2.10.3-beta update adds a gear.',
     'The 2.10.3 update is the current release.', 'In the 2.10.3 update, I will update your profile.',
     'In update 2.10.3, we saved your preferences.', 'In Game Update 2.10.3, I updated your profile.',
