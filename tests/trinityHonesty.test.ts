@@ -316,11 +316,11 @@ describe('shared claim scope in both honesty passes', () => {
     const reasoningHonesty = createDefaultTrinityReasoningHonesty();
     reasoningHonesty.evidenceTags.push({ claimText: fact, sourceType: 'tool', verificationStatus: 'verified', confidence: 'high' });
     const first = enforceFinalStageHonesty(text, reasoningHonesty, flags, 'EXECUTE_TASK', true, undefined, userPrompt);
-    const final = (candidate: string) => enforceFinalStageHonestyAndMinimalism({
+    const final = (candidate: string, preservePresentation: boolean) => enforceFinalStageHonestyAndMinimalism({
       text: candidate, userPrompt, capabilityFlags: flags, reasoningHonesty,
-      outputControls: deriveTrinityOutputControls(userPrompt, {}), preservePresentation: true
+      outputControls: deriveTrinityOutputControls(userPrompt, {}), preservePresentation
     });
-    for (const result of [first, final(text), final(first.text)]) {
+    for (const result of [first, final(text, true), final(first.text, true), final(text, false), final(first.text, false)]) {
       expect(result.text).toContain(fact);
       expect(result.text).not.toContain(unsupported);
       if (separator) expect(result.text).toMatch(/cannot verify|can't verify|can't confirm/iu);

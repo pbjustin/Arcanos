@@ -3742,9 +3742,13 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
       : scopeTightenedText;
   // The requested, standalone caveat may use the same wording as a fallback.
   // Check the input to this pass so a rewrite cannot introduce it as evidence.
-  const retainedLiveAccessCaveat = params.coreOriginalRequest !== undefined && !params.capabilityFlags.canVerifyLiveData
-    && /\b(?:verification limits?|limits? on (?:independent )?verification)\b/iu.test(params.coreOriginalRequest)
-    && splitIntoSegments(withoutMetaSections.text).includes(ensureSingleSentence(LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK));
+  const retainedLiveAccessCaveat = params.coreOriginalRequest !== undefined
+    ? !params.capabilityFlags.canVerifyLiveData
+      && /\b(?:verification limits?|limits? on (?:independent )?verification)\b/iu.test(params.coreOriginalRequest)
+      && splitIntoSegments(withoutMetaSections.text).includes(ensureSingleSentence(LIVE_EXTERNAL_STATE_LIMITATION_FALLBACK))
+    // Preserve an actual status-section limitation through compression. A
+    // supported section produces no notice in either pass.
+    : requestTargetsCurrentExternalState(params.userPrompt) && withoutMetaSections.text.split(/\r?\n/u).some(isStatusLabel);
   const fallbackSpliceRemovedText = removeFallbackSplicesFromPartialAnswer(
     limitationCompressedText, params.reasoningHonesty, retainedLiveAccessCaveat
   );
