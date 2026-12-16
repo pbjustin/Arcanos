@@ -858,6 +858,7 @@ describe('explicit Gaming research with semantic assistance', () => {
   it.each([
     { question: 'According to that guide, how do I avoid heavy rolling?' },
     { question: 'Analyze this pasted guide. Keep your equipment load low to roll faster.' },
+    { question: 'Explain this pasted guide. Keep your equipment load low.', semanticAssistance: undefined },
     { question: 'What about rolling?', semanticAssistance: { version: semanticVersion, evidenceNeed: 'specific_source' } }
   ])('asks for a link for a specific missing source: $question', async fields => {
     const run = harness();

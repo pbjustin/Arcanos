@@ -130,8 +130,10 @@ function candidateSubmissionUrl(value: string): string {
 const normalizedBudgetValue = (value: unknown): unknown => typeof value === 'string'
   ? value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
   : Array.isArray(value) ? value.map(normalizedBudgetValue) : value;
-function gamingRequestRefersToSpecificSource(question: string): boolean {
-  return /\b(?:according\s+to|based\s+on)\s+(?:the|that|this)\s+(?:[\p{L}\d'-]+\s+){0,4}(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question)
+function gamingRequestRefersToSpecificSource(question: string, semantic: boolean): boolean {
+  // Without semantic context an attribution may just describe another
+  // player's setup. Keep ordinary platform and region clarifications intact.
+  return semantic && /\b(?:according\s+to|based\s+on)\s+(?:the|that|this)\s+(?:[\p{L}\d'-]+\s+){0,4}(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question)
     || /\b(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e)\s+(?:that|this)\s+(?:pasted\s+)?(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question);
 }
 
@@ -1208,7 +1210,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const sourceRequest = input.question.replace(
         /\b(?:do\s+not|don['’]t)\s+(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e|look\s+up|find|locate|link)\s+/giu, ' ');
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && !guideUrls.length
-        && (assistance?.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest))) {
+        && (assistance?.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest, Boolean(assistance)))) {
         const missing = failure(context, 'SOURCE_LINK_REQUIRED', 400, undefined, input.contractVersion);
         missing.body.clarification = 'Which guide should I use? Please provide the link.';
         return missing;
