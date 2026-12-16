@@ -556,6 +556,92 @@ test('an interrupted supplemental run keeps its claim even without usage and can
   assert.equal(aggregate.remainingMicroUsd, 1_200_000);
 });
 
+async function finalVersionFixture(t) {
+  const f = await supplementFixture(t);
+  const { report } = await f.plan();
+  const previous = await f.pay(report.planSha256);
+  assert.equal(previous.report.executions[0].receipt.checks[8].status, 'PASS');
+  const delivered = { ...previous.report, commitSha: '1'.repeat(40) };
+  f.files.delivered = JSON.stringify(delivered);
+  f.dependencies.versionDeliverySha256 = createHash('sha256').update(f.files.delivered).digest('hex');
+  const extra = [...f.extra, '--gaming-version-final', path.join(f.dir, 'delivered')];
+  const ledger = [...f.ledger, ...[path.join(f.dependencies.claimDirectory, report.planSha256 + '.claim'),
+    f.prefix + versionCase + '.claim', f.prefix + versionCase + '.usage'].map(file => [file, readFileSync(file, 'utf8')])];
+  return { ...f, ledger, delivered, finalSlot: f.prefix + versionCase + '-final', extra,
+    planFinal: () => f.run([...versionArgs, ...extra, '--plan-only']), payFinal: digest => runVersion(f, digest, extra) };
+}
+
+test('final PR 1628 check binds both prior allocations and only adds one $0.60 version workflow', async t => {
+  const f = await finalVersionFixture(t);
+  const { report } = await f.planFinal();
+  assert.equal(report.code, 'LIVE_VALIDATION_PLAN_READY');
+  assert.notEqual(report.planSha256, f.delivered.planSha256);
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.equal(report.executions[0].supplement.delivery.priorReportSha256, f.dependencies.versionDeliverySha256);
+  const rehearsal = await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse']);
+  assert.equal(rehearsal.report.planSha256, report.planSha256);
+  assert.equal(rehearsal.report.executions[0].status, 'REHEARSED');
+  assert.equal(existsSync(f.finalSlot + '.claim'), false);
+  const before = f.state.transports;
+  f.state.lookup = true;
+  const paid = await f.payFinal(report.planSha256);
+  const receipt = paid.report.executions[0].receipt;
+  assert.equal(receipt.aggregate.committedMicroUsd, 1_800_000);
+  assert.equal(receipt.aggregate.remainingMicroUsd, 1_400_000);
+  assert.equal(receipt.aggregate.observedMicroUsd,
+    f.delivered.executions[0].receipt.aggregate.observedMicroUsd + receipt.actualUsage.observedSpendMicroUsd);
+  assert.equal(readFileSync(f.finalSlot + '.claim', 'utf8'), report.planSha256);
+  assert.match(readFileSync(paid.markdownFile, 'utf8'), /One-time subject verification/u);
+  for (const [file, content] of f.ledger) assert.equal(readFileSync(file, 'utf8'), content);
+  for (const result of [await f.payFinal(report.planSha256), await f.pay(f.delivered.planSha256),
+    await runVersion(f, f.ordinary), await f.dispatch(selectCase(2)), await f.dispatch()])
+    assert.equal(result.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, before + 4);
+  const later = (await f.dispatch(selectCase(3))).report.executions[0].receipt.aggregate;
+  assert.equal(later.committedMicroUsd, 2_000_000);
+  assert.equal(later.remainingMicroUsd, 1_200_000);
+});
+
+test('final allocation denies a missing, substituted or consumed predecessor before reading a credential', async t => {
+  const f = await finalVersionFixture(t);
+  const { report } = await f.planFinal();
+  const before = [f.state.credentials, f.state.transports];
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra.slice(2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...selectCase(1), ...f.extra, '--plan-only']), invalid);
+  f.files.delivered += '\n';
+  await assert.rejects(f.payFinal(report.planSha256), invalid);
+  f.files.delivered = JSON.stringify(f.delivered);
+  for (const [file, content] of f.ledger) {
+    writeFileSync(file, content + 'x');
+    assert.equal((await f.payFinal(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  writeFileSync(f.finalSlot + '.usage', 'occupied');
+  assert.equal((await f.payFinal(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+});
+
+test('final check revalidates under lock and an interrupted dispatch is never refunded', async t => {
+  const f = await finalVersionFixture(t);
+  const { report } = await f.planFinal();
+  const [file, content] = f.ledger.at(-1);
+  const read = f.dependencies.readCredential;
+  f.dependencies.readCredential = () => { unlinkSync(file); return read(); };
+  assert.equal((await f.payFinal(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  assert.equal(existsSync(f.finalSlot + '.claim'), false);
+  writeFileSync(file, content);
+  f.dependencies.readCredential = read;
+  const local = f.dependencies.runLocal;
+  f.dependencies.runLocal = async () => { throw new Error('interrupted'); };
+  assert.equal((await f.payFinal(report.planSha256)).report.executions[0].status, 'BLOCKED');
+  f.dependencies.runLocal = local;
+  assert.equal((await f.payFinal(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  const { aggregate } = (await f.dispatch(selectCase(3))).report.executions[0].receipt;
+  assert.deepEqual(aggregate.unknown, [versionCase + '-final']);
+  assert.equal(aggregate.committedMicroUsd, 2_000_000);
+});
+
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
   const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
   const { report } = await f.run([...versionArgs, '--plan-only']);

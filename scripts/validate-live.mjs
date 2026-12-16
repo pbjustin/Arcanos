@@ -32,6 +32,12 @@ const SAFE_CODE = /^LIVE_VALIDATION_[A-Z0-9_]+$/u;
 const VERSION_SUPPLEMENT_PR = 1628;
 const VERSION_SUPPLEMENT_PR_CEILING = 2_600_000;
 const VERSION_FAILURE_SHA256 = '610953d21152fd9da647adedaf9165afde2ff68af6a7d9d9f642998d66fbc528';
+// This delivery passed check 9 but failed independent factual review. The
+// final allocation is a ledger entry only, never another selectable case.
+const VERSION_DELIVERY_SHA256 = '00159d2b9e987cb4ceb8f1a857d5fe2fbf366ec85aa0729906100a32d0836d76';
+const VERSION_FINAL_SLOT = VERSION_CASE + '-final';
+const allocationLimit = slot => semanticGamingCaseLimits(slot === VERSION_FINAL_SLOT ? VERSION_CASE : slot).maxSpendMicroUsd;
+const VERSION_FINAL_PR_CEILING = VERSION_SUPPLEMENT_PR_CEILING + allocationLimit(VERSION_FINAL_SLOT);
 
 function requireUniversal(condition, code) {
   if (!condition) throw Object.assign(new Error(code), { code });
@@ -49,7 +55,7 @@ export function parseUniversalLiveArguments(argv) {
   const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domains',
     '--profile': 'profiles', '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory',
     '--gaming-case': 'gamingCase', '--gaming-host-key': 'gamingHostKey', '--gaming-run-report': 'gamingRunReport', '--verify-gaming-delivery': 'gamingDelivery',
-    '--gaming-version-supplement': 'versionSupplement',
+    '--gaming-version-supplement': 'versionSupplement', '--gaming-version-final': 'versionFinal',
     '--target-file': 'targetFile', '--windows-python': 'windowsPython', '--authorize-plan': 'authorization',
     '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests' };
   const switches = { '--offline-only': 'offlineOnly', '--plan-only': 'planOnly', '--rehearse': 'rehearse',
@@ -85,6 +91,8 @@ export function parseUniversalLiveArguments(argv) {
   if (args.versionSupplement) requireUniversal(args.prNumber === VERSION_SUPPLEMENT_PR && args.commitSha
     && args.profiles.length === 1 && args.gamingCase === VERSION_CASE && args.targetFile && path.isAbsolute(args.versionSupplement),
   'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID');
+  if (args.versionFinal) requireUniversal(args.versionSupplement && path.isAbsolute(args.versionFinal),
+    'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID');
   if (args.captureGamingFailures || args.confirmEncryptedCleanup) {
     requireUniversal(args.captureGamingFailures && args.confirmEncryptedCleanup && args.targetFile && args.evidenceDirectory
       && args.gamingCase && args.gamingCase !== LIVE_VALIDATION_CONVERSATIONAL_CASE && args.gamingCase !== VERSION_CASE,
@@ -428,7 +436,7 @@ function claimPaidPlan(planSha256, directory = DEFAULT_CLAIM_DIRECTORY) {
   }
 }
 
-function versionSupplement(raw, expectedHash, pr, controllerRevision, job) {
+function versionSupplement(raw, expectedHash, pr, controllerRevision, job, predecessor) {
   const priorReportSha256 = createHash('sha256').update(raw).digest('hex');
   const invalid = 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID';
   requireUniversal(priorReportSha256 === expectedHash, invalid);
@@ -439,10 +447,18 @@ function versionSupplement(raw, expectedHash, pr, controllerRevision, job) {
     && controllerRevision === pr.commitSha && job.gamingCase === VERSION_CASE
     && original?.gamingCase === VERSION_CASE && original.profileHash === job.profileHash && original.targetHash === job.targetHash
     && validationHash(original.tokenLimits) === validationHash(job.tokenLimits)
-    && original.status === 'FAILED' && receipt?.scope === 'LOCAL_LIVE_OPENAI' && receipt.status === 'FAILED'
-    && receipt.checks[8]?.check === 9 && receipt.checks[8].status === 'FAIL' && receipt.cases[0]?.caseId === VERSION_CASE
-    && receipt.cases[0].observation?.reason === 'GENERATION_UNAVAILABLE' && receipt.cleanup.status === 'PASS', invalid);
+    && receipt?.scope === 'LOCAL_LIVE_OPENAI' && receipt.checks[8]?.check === 9 && receipt.cases[0]?.caseId === VERSION_CASE
+    && receipt.cleanup.status === 'PASS' && HASH.test(prior.planSha256), invalid);
   const { observedSpendMicroUsd: observed, reservedSpendMicroUsd: reserved } = receipt.actualUsage;
+  if (predecessor) {
+    requireUniversal(original.status === 'PASS' && receipt.status === 'PASS' && receipt.checks[8].status === 'PASS'
+      && prior.planSha256 !== predecessor.priorPlanSha256 && original.supplement
+      && validationHash(original.supplement) === validationHash(predecessor), invalid);
+    return { ...predecessor, delivery: { priorReportSha256, priorPlanSha256: prior.planSha256, observed, reserved },
+      prCeilingMicroUsd: VERSION_FINAL_PR_CEILING };
+  }
+  requireUniversal(original.status === 'FAILED' && receipt.status === 'FAILED' && receipt.checks[8].status === 'FAIL'
+    && receipt.cases[0].observation?.reason === 'GENERATION_UNAVAILABLE', invalid);
   return { priorReportSha256, priorPlanSha256: prior.planSha256, observed, reserved,
     prCeilingMicroUsd: VERSION_SUPPLEMENT_PR_CEILING };
 }
@@ -452,11 +468,11 @@ function versionSupplement(raw, expectedHash, pr, controllerRevision, job) {
 function checkGamingAllocation(directory, prNumber, gamingCase, supplement) {
   const prefix = path.join(directory, 'gaming-' + prNumber + '-');
   const marker = id => prefix + id + '.claim';
-  const slot = supplement ? VERSION_CASE : gamingClaimSlot(gamingCase);
+  const slot = supplement?.delivery ? VERSION_FINAL_SLOT : supplement ? VERSION_CASE : gamingClaimSlot(gamingCase);
   const ids = slot ? [slot] : LIVE_VALIDATION_SEMANTIC_CASES;
-  if (supplement) {
-    const { priorPlanSha256: planSha256, observed, reserved } = supplement;
-    const original = prefix + gamingClaimSlot(VERSION_CASE);
+  const present = file => Boolean(lstatSync(file, { throwIfNoEntry: false }));
+  const verifyPrior = (id, { priorPlanSha256: planSha256, observed, reserved }) => {
+    const original = prefix + id;
     const matches = (file, content) => {
       const stat = lstatSync(file, { throwIfNoEntry: false });
       return stat?.isFile() && stat.size === content.length && readFileSync(file, 'utf8') === content;
@@ -465,17 +481,23 @@ function checkGamingAllocation(directory, prNumber, gamingCase, supplement) {
       && matches(original + '.claim', planSha256)
       && matches(original + '.usage', JSON.stringify({ planSha256, observed, reserved })),
     'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
-    requireUniversal(!existsSync(prefix + slot + '.usage'), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  };
+  if (supplement) {
+    verifyPrior(gamingClaimSlot(VERSION_CASE), supplement);
+    if (supplement.delivery) verifyPrior(VERSION_CASE, supplement.delivery);
+    requireUniversal(!present(prefix + slot + '.usage'), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
   }
-  requireUniversal(ids.every(id => !existsSync(marker(id))), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
-  // The extra $0.60 belongs only to the reviewed supplement. Neither the
-  // ordinary suite nor any individual workflow gains spending authority.
-  const supplemental = prNumber === VERSION_SUPPLEMENT_PR && (supplement || existsSync(marker(VERSION_CASE)));
-  const slots = supplemental ? [...LIVE_VALIDATION_SEMANTIC_CASES, VERSION_CASE] : LIVE_VALIDATION_SEMANTIC_CASES;
-  const ceiling = supplemental ? VERSION_SUPPLEMENT_PR_CEILING : LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd;
-  if (supplemental) requireUniversal(existsSync(marker(gamingClaimSlot(VERSION_CASE))), 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
-  const claimed = slots.filter(id => ids.includes(id) || existsSync(marker(id)));
-  const committed = claimed.reduce((n, id) => n + semanticGamingCaseLimits(id).maxSpendMicroUsd, 0);
+  requireUniversal(ids.every(id => !present(marker(id))), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  // Each extra share increases the ceiling only alongside its own full
+  // commitment. No ordinary case can use it, even after an interruption.
+  const supplemental = prNumber === VERSION_SUPPLEMENT_PR && (supplement || present(marker(VERSION_CASE)));
+  const final = prNumber === VERSION_SUPPLEMENT_PR && (supplement?.delivery || present(marker(VERSION_FINAL_SLOT)));
+  if (final) requireUniversal(present(marker(VERSION_CASE)), 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  if (supplemental) requireUniversal(present(marker(gamingClaimSlot(VERSION_CASE))), 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  const slots = [...LIVE_VALIDATION_SEMANTIC_CASES, ...(supplemental ? [VERSION_CASE] : []), ...(final ? [VERSION_FINAL_SLOT] : [])];
+  const ceiling = final ? VERSION_FINAL_PR_CEILING : supplemental ? VERSION_SUPPLEMENT_PR_CEILING : LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd;
+  const claimed = slots.filter(id => ids.includes(id) || present(marker(id)));
+  const committed = claimed.reduce((n, id) => n + allocationLimit(id), 0);
   requireUniversal(committed <= ceiling, 'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID');
   return { prefix, marker, slot, ids, slots, claimed, committed, ceiling };
 }
@@ -524,7 +546,7 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
       requireUniversal(item.planSha256 === readFileSync(marker(id === 'suite' ? ids[0] : id), 'utf8')
         && Number.isSafeInteger(item.observed) && Number.isSafeInteger(item.reserved)
         && item.observed >= 0 && item.observed <= item.reserved
-        && item.reserved <= (id === 'suite' ? LIVE_VALIDATION_SEMANTIC_LIMITS : semanticGamingCaseLimits(id)).maxSpendMicroUsd,
+        && item.reserved <= (id === 'suite' ? LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd : allocationLimit(id)),
       'LIVE_VALIDATION_USAGE_LIMIT_FAILED');
       aggregate.observedMicroUsd += item.observed;
       aggregate.reservedMicroUsd += item.reserved;
@@ -581,7 +603,9 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
         ...(receipt?.accountingFailures ? ['  - Run receipt **' + receipt.status + '** (' + receipt.code
           + '). Accounting failures ' + receipt.accountingFailures.join(', ') + '.'] : []),
         ...(job.gamingCase ? ['  - Reviewed case ' + job.gamingCase + ', ceiling ' + job.caseLimits.maxSpendMicroUsd + ' microUSD.'] : []),
-        ...(job.supplement ? ['  - One-time supplement for failed plan ' + job.supplement.priorPlanSha256
+        ...(job.supplement ? [(job.supplement.delivery
+          ? '  - One-time subject verification after delivered plan ' + job.supplement.delivery.priorPlanSha256
+          : '  - One-time supplement for failed plan ' + job.supplement.priorPlanSha256)
           + '. Cumulative PR ceiling ' + job.supplement.prCeilingMicroUsd + ' microUSD.'] : []),
         ...(receipt?.aggregate ? ['  - Aggregate committed ' + receipt.aggregate.committedMicroUsd + ' microUSD, '
           + receipt.aggregate.remainingMicroUsd + ' microUSD unclaimed. Known observed usage '
@@ -736,6 +760,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     requireUniversal(semanticJob?.artifactSha256, artifactCode ?? 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
     semanticJob.supplement = versionSupplement(readConfiguration(args.versionSupplement, root),
       dependencies.versionFailureSha256 ?? VERSION_FAILURE_SHA256, pr, controllerRevision, semanticJob);
+    if (args.versionFinal) semanticJob.supplement = versionSupplement(readConfiguration(args.versionFinal, root),
+      dependencies.versionDeliverySha256 ?? VERSION_DELIVERY_SHA256, pr, controllerRevision, semanticJob, semanticJob.supplement);
   }
   const planSha256 = validationHash({ prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
     controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });
