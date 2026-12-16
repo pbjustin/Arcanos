@@ -1417,7 +1417,8 @@ describe('gaming source ingestion', () => {
 
   it.each([
     ['v5', 'completed'], ['v5', 'failed'], ['v6', 'completed'], ['v6', 'failed'],
-    ['v7', 'completed'], ['v7', 'failed'], ['v8', 'completed'], ['v8', 'failed']
+    ['v7', 'completed'], ['v7', 'failed'], ['v8', 'completed'], ['v8', 'failed'],
+    ['v9', 'completed'], ['v9', 'failed']
   ] as const)('reads a retained %s %s result without granting current execution authority', async (version, status) => {
     const job = retainedPolicyV5Job(status);
     job.input.body.sources[0].hybridApproval.gamingClear.policyProfile = `gaming-clear-policy/${version}:walkthrough:source`;

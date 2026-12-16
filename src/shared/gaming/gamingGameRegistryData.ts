@@ -10,12 +10,15 @@ const game = (id: string, name: string, aliases: string[] = []): GamingRegistryG
 
 /** Recognition data only. Publisher authority, acquired evidence and storage permissions live elsewhere. */
 export const GAMING_GAME_REGISTRY_DATA: GamingGameRegistry = {
-  version: 'gaming-game-registry/v1', revision: '2026-12-15.1',
+  version: 'gaming-game-registry/v1', revision: '2026-12-16.1',
   topicVocabulary: ['samurai', 'katana', 'katanas', 'blade', 'blades', 'bleed', 'blood', 'dexterity',
     'strength', 'intelligence', 'faith', 'arcane', 'vigor', 'endurance', 'weapon', 'weapons',
     'beginner', 'beginners', 'starting', 'equipment', 'skills', 'talents', 'heavy', 'gunner', 'power', 'armor', 'armour'],
   games: [
-    game('star-wars-the-old-republic', 'Star Wars: The Old Republic', ['The Old Republic', 'SWTOR']),
+    { ...game('star-wars-the-old-republic', 'Star Wars: The Old Republic', ['The Old Republic', 'SWTOR', 'SW:TOR']),
+      provenance: { reviewedAt: '2026-12-16', references: [
+        'https://help.ea.com/en/articles/star-wars/star-wars-the-old-republic/ventures-and-difficulty-modes-guide/'
+      ] } },
     { ...game('world-of-warcraft', 'World of Warcraft', ['WoW', 'WOW']), caseSensitiveAliases: ['WoW', 'WOW'] },
     { ...game('elden-ring', 'Elden Ring'), defaultEdition: 'base-game',
       guideTopics: [{ heading: 'Church of Elleh', entities: ['Church of Elleh', 'Smithing Table'],

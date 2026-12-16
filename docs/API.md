@@ -128,7 +128,11 @@ policy, logical key and `confirmStore` for conversational approval when required
 
 Queries using `gaming-hybrid-v2` can opt into server-selected routing with
 `semanticAssistance: { version: "gaming-semantic-v2" }` or the existing
-`gaming-semantic-v1`. Send the verbatim player question with either version.
+`gaming-semantic-v1`. Send the verbatim player question in `question` and
+the normalized intended title in `game`. A reviewed alias can identify the
+requested game. The backend independently checks the
+[source game's identity](GAMING_GUIDE_ASSISTANCE.md#gaming-identity-registry-and-decision-invalidation)
+against the acquired document before using its claims.
 Both support a one-line `interpretation` of up to 400 Unicode code points.
 Semantic v2 also accepts a `topic` and an `evidenceRequirements` list of one
 to six gameplay goals. Each topic or goal is a single line of up to 120 code

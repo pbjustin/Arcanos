@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { assessGamingClearSourceIdentity, gamingClearIntactSourceText } from '../src/shared/gaming/gamingClearSource.js';
-import { assessGamingSourcePolicy } from '../src/shared/gaming/gamingFreshnessCore.js';
+import { assessGamingSourcePolicy, extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
+import { gamingSourceAuthorityGameKeys } from '../src/shared/gaming/gamingSourceAuthority.js';
 import { detectGamingDocumentGame } from '../src/shared/gaming/gamingDocumentIngestionCore.js';
 import { extractGamingDocumentEvidence } from '../src/services/gamingDocumentEvidence.js';
 import { gamingDocumentFetchOptions } from '../src/services/gamingDocumentExtraction.js';
@@ -26,6 +27,85 @@ function assess(fixture: GamingSourceAcceptanceCase, options: Parameters<typeof 
   const input = { game: fixture.game, mode: 'build' as const, prompt: fixture.question };
   return { document, identity: assessGamingClearSourceIdentity(document, input, assessGamingSourcePolicy(url, input.game)) };
 }
+
+describe('acquired release scope (representative HTML, no publisher trust)', () => {
+  const game = 'Star Wars: The Old Republic';
+  const article = 'Game Update 8.0 Features: Difficulty Modes and Two New Ventures | ' + game;
+  const notes = 'Game Update 8.0 "Masters of the Force" | ' + game;
+  const lead = 'New features are coming to SWTOR in Game Update 8.0: Classic and Expert Ventures.';
+  const gameplay = 'Subscribers create a new character to start an Expert Venture. Leaving ends that character’s participation.';
+  function release(title: string, body: string, requested = game) {
+    const document = extract('<html><head><title>' + title + '</title></head><body><article><p>' + body
+      + '</p><p>' + gameplay + '</p></article></body></html>');
+    const input = { game: requested, mode: 'guide' as const, prompt: 'How does this mode work?', requestedVersion: '8.0' };
+    return { identity: assessGamingClearSourceIdentity(document, input, assessGamingSourcePolicy(url, requested)),
+      freshness: extractGamingFreshnessMetadata(document, input) };
+  }
+
+  it.each([
+    [article, lead, game],
+    [article, 'In this article, we’ll share the details of two new features coming to SWTOR in Game Update 8.0: new challenges.', game],
+    [notes, 'Patch Notes Game Update 8.0 "Masters of the Force". Begin celebrating SWTOR’s anniversary with the launch of 8.0!', game],
+    [article, lead.replace('SWTOR', 'SW:TOR'), 'SWTOR'],
+    [article, lead.replace('SWTOR', 'Star Wars The Old Republic'), 'SW:TOR'],
+    ['Patch 8.0 Changes | Diablo IV', 'New skills are coming to Diablo 4 in patch 8.0.', 'Diablo IV'],
+    ['Game Update 8.0 | Copperwind Loom', 'New maps are coming to Copperwind Loom in Game Update 8.0!', 'Copperwind Loom']
+  ])('requires agreement between %s and the acquired release statement', (title, prose, requested) => {
+    const { identity, freshness } = release(title, prose, requested);
+    expect(identity.status).toBe('verified');
+    expect(freshness).toMatchObject({ game: requested, patch: '8.0', autoStoreAllowed: false });
+    expect(freshness.currentPatch).toBeUndefined();
+  });
+
+  it('uses only a bound release heading with a generic notes title and keeps the current patch unknown', () => {
+    const document = extract('<html><title>Patch Notes | ' + game + '</title><body><main>Patch Notes '
+      + '<h1>Game Update 8.0 "New Beginnings"</h1><p>Changes to progression. Anniversary Event '
+      + 'Begin celebrating SWTOR’s anniversary with the launch of 8.0!</p><p>' + gameplay + '</p></main></body></html>');
+    const input = { game, mode: 'guide' as const, prompt: 'Explain Expert Venture', requestedVersion: '8.0' };
+    const policy = assessGamingSourcePolicy(url, game);
+    expect(assessGamingClearSourceIdentity(document, input, policy).status).toBe('verified');
+    const freshness = extractGamingFreshnessMetadata(document, input);
+    expect(freshness.patch).toBe('8.0');
+    expect(freshness.currentPatch).toBeUndefined();
+    expect(assessGamingClearSourceIdentity({ ...document, text: document.text.replace(/^Patch Notes /u, '') }, input, policy)
+      .status).toBe('verified');
+    expect(assessGamingClearSourceIdentity({ ...document, text: document.text.replace('8.0', '8.0.1') }, input, policy)
+      .reasonCodes).toEqual(['GAME_IDENTITY_UNVERIFIED']);
+    expect(assessGamingClearSourceIdentity({ ...document, text: 'Related articles. ' + document.text }, input, policy)
+      .reasonCodes).toEqual(['GAME_IDENTITY_UNVERIFIED']);
+  });
+
+  it('binds equivalent declarations and revocations without depending on a complete title', () => {
+    const { identity, freshness } = release('', 'Game: SW:TOR. Game: Star Wars: The Old Republic. In the game SWTOR, select a mode.');
+    expect(identity.status).toBe('verified');
+    expect(freshness.metadataConflict).toBeUndefined();
+    expect(new Set(gamingSourceAuthorityGameKeys('SW:TOR'))).toEqual(new Set(gamingSourceAuthorityGameKeys(game)));
+    expect(gamingSourceAuthorityGameKeys(game)).toContain('sw-tor');
+  });
+
+  it.each(['Game Update 8.0', 'New features are not coming to SWTOR in Game Update 8.0.',
+    'For comparison, ' + lead, '“' + lead + '”', 'Players asked if new features are coming to SWTOR in Game Update 8.0.',
+    'SWTOR. SWTOR. SWTOR.', 'New features are coming to SWTOR in Game Update 8.0.1-beta.',
+    'Celebrate SWTOR’s sequel with the launch of 8.0!', 'Celebrate SWTOR’s unreleased expansion with the launch of 8.0!'])
+  ('withholds uncorroborated release claims: %s', prose => {
+    const { identity, freshness } = release(article, prose);
+    expect(identity.reasonCodes).toEqual(['GAME_IDENTITY_UNVERIFIED']);
+    expect(freshness.patch).toBeUndefined();
+  });
+
+  it('rejects a different owner and retains late contradictions and patch restrictions', () => {
+    expect(release('Game Update 8.0 for Diablo IV | ' + game, lead).identity.reasonCodes).toEqual(['GAME_MISMATCH']);
+    expect(release(article, '“A rumor. ' + lead + 'filler '.repeat(5000) + '”').identity.status).toBe('unknown');
+    for (const text of [lead.replace('SWTOR', 'Diablo IV'), lead + ' In the game Diablo IV, open the menu.',
+      lead + ' Game: Diablo IV.']) expect(release(article, text).identity.reasonCodes).toEqual(['GAME_MISMATCH']);
+    expect(release(article, lead + ' Patch: 7.0.').freshness.metadataConflict).toBe(true);
+    expect(release(article, lead + ' ' + 'Other changes. '.repeat(2300) + lead.replace('SWTOR', 'Diablo IV')))
+      .toMatchObject({ identity: { reasonCodes: ['GAME_MISMATCH'] }, freshness: { metadataConflict: true } });
+    expect(release(article, '<h1>Game Update 8.1</h1> Details. ' + lead).freshness.metadataConflict).toBe(true);
+    expect(release(article, lead.replace('8.0', '8.1')).freshness.metadataConflict).toBe(true);
+    expect(release(article, lead + ' Edition: Deluxe.').identity.reasonCodes).toEqual(['EDITION_UNVERIFIED']);
+  });
+});
 
 describe('incident-shaped source identity and extraction (synthetic evidence)', () => {
   it.each(gamingSourceAcceptanceCases)('accepts independent $game body identity with a generic topic heading and unrelated furniture', fixture => {

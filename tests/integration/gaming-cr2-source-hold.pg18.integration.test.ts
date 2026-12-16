@@ -205,13 +205,13 @@ withDatabase('CR2 source-use authority holds on PostgreSQL18', () => {
     });
   }, 30000);
 
-  test.each(['legacy-v7', 'legacy-v8', 'current-stamp', 'missing-current-stamp', 'legacy-unapproved'] as const)('reassesses fresh live bytes instead of reusing %s authority history', async variant => {
+  test.each(['legacy-v7', 'legacy-v8', 'legacy-v9', 'current-stamp', 'missing-current-stamp', 'legacy-unapproved'] as const)('reassesses fresh live bytes instead of reusing %s authority history', async variant => {
     await withConfiguredLiveCache(async ({ buildGamingRagContext, isCitableGamingWebSource }) => {
       const source = await fixture(); const input = { ...request, guideUrl: source.url, guideUrls: [] };
       expect((await buildGamingRagContext(input)).sources.filter(isCitableGamingWebSource)).toHaveLength(1);
       const { gamingClear: current, contentHash: approvedContentHash } = (await source.approve()).sources[0].hybridApproval;
       const contentHash = hash(guidance);
-      const legacy = variant === 'legacy-v7' || variant === 'legacy-v8';
+      const legacy = variant === 'legacy-v7' || variant === 'legacy-v8' || variant === 'legacy-v9';
       const policy = legacy ? 'gaming-clear-policy/' + variant.slice('legacy-'.length) : GAMING_CLEAR_POLICY_VERSION;
       const assessment = gamingClearAssessmentRecordSchema.parse({ ...current,
         policyProfile: current.policyProfile.replace(GAMING_CLEAR_POLICY_VERSION, policy) });

@@ -364,7 +364,10 @@ function gamingTopicalRequest(prompt: string, preserveProcedure = false): string
 
 /** State supports a specific request; it becomes the anchor only for an ambiguous request. */
 export function buildGamingRetrievalTerms(input: GamingRetrievalPolicyInput): GamingRetrievalTerms {
-  const gameTerms = new Set(gamingLexicalTokens(input.game ?? ''));
+  // A reviewed abbreviation must not turn the canonical game's words into
+  // extra gameplay requirements. Keep the player's actual question intact.
+  const canonical = input.game && resolveGamingRegistryGame(input.game)?.name;
+  const gameTerms = new Set(gamingLexicalTokens([input.game, canonical].join(' ')));
   const meaningful = (text: string) => [...new Set(gamingLexicalTokens(text)
     .filter(term => !STOP_WORDS.has(term) && !gameTerms.has(term)))];
   // Share the progression filter so a polite task remains the topical anchor

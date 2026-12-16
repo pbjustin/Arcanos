@@ -992,6 +992,62 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(trinity).not.toHaveBeenCalled();
   });
 
+  it.each(['Star Wars: The Old Republic', 'SWTOR', 'SW:TOR'])(
+    'requires acquired Expert Venture evidence and independent currentness for %s', async requestedGame => {
+    const game = 'Star Wars: The Old Republic';
+    const question = 'Tell me more about these expert venture mode in Star Wars Zero Republic 8.0';
+    const feature = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
+    const notes = 'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/';
+    const help = 'https://help.ea.com/en/articles/star-wars/star-wars-the-old-republic/ventures-and-difficulty-modes-guide/';
+    const index = 'https://www.swtor.com/patchnotes';
+    // Representative title and lead forms. The gameplay claims and release index are synthetic.
+    const claim = 'In update 8.0, Expert Venture mode requires the player to activate the silver console before entering the training room.';
+    pages.set(new URL(feature).pathname, `<html><title>Game Update 8.0 Features: Difficulty Modes and Two New Ventures | ${game}</title>
+      <body><article><p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>
+      <p>${claim}</p></article></body></html>`);
+    pages.set(new URL(notes).pathname, `<html><title>Game Update 8.0 "Masters of the Force" | ${game}</title>
+      <body><article><h1>Game Update 8.0 "Masters of the Force"</h1><p>Celebrate SWTOR’s anniversary with the launch of 8.0!</p>
+      <p>Expert Venture mode includes a new training room. The silver console opens its entrance for the player.</p></article></body></html>`);
+    pages.set(new URL(index).pathname, `<html><title>${game} Patch Notes</title><body><main>
+      <p>Game: ${game}. Current patch: 8.0. Effective from: 2026-09-08.</p>
+      <p>This official release index identifies the active update and installed client version. The release is available for online play.</p>
+      </main></body></html>`);
+    const { ProtectedDocumentFetchError } = await import('../src/shared/webFetcher.js');
+    const serve = fetchDocument.getMockImplementation()!;
+    fetchDocument.mockImplementation((url, options) => {
+      if (new URL(url).pathname === new URL(help).pathname) throw new ProtectedDocumentFetchError('DEADLINE_EXCEEDED');
+      return serve(url, options);
+    });
+
+    const run = harness();
+    const initial = await run.query({ game: requestedGame, question, version: '8.0', semanticAssistance: {
+      version: 'gaming-semantic-v2', topic: 'Expert Venture', requiredSourceUrl: feature
+    } });
+    expect(initial.result.reason).toBe('REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE');
+    expect(run.retrieve).toHaveBeenCalledWith(expect.objectContaining({ game: requestedGame, prompt: question, requestedVersion: '8.0' }));
+    const { result } = await run.submit(initial.result, [feature, notes, help]);
+    expect(result.candidates).toMatchObject([
+      { url: feature, decision: 'accepted_transient', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] },
+      { url: notes, decision: 'eligible_for_ingestion', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] },
+      { url: help, decision: 'rejected', reasonCodes: ['SOURCE_TIMEOUT'] }
+    ]);
+    expect(result).toMatchObject({ nextAction: 'verify_currentness', evidenceSelected: false, coverageSatisfied: true,
+      freshnessStatus: 'unverified', discovery: { reviewedSources: [{ url: index }] } });
+    expect(result.selectedCandidateIds).toContain(result.candidates?.[0].candidateId);
+    expect(trinity).not.toHaveBeenCalled();
+
+    completeWith(claim + ' [1]');
+    const verified = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion, workflowId: result.workflowId,
+      expectedRevision: result.revision, idempotencyKey: 'venture-currentness', discoveryType: 'currentness_verification',
+      candidates: [{ url: index }] });
+    expect(verified.structuredContent.result).toMatchObject({ state: 'answer_ready', evidenceSelected: true,
+      coverageSatisfied: true, effectivePatch: '8.0', applicabilityStatus: 'verified_current',
+      answer: { sources: expect.arrayContaining([expect.objectContaining({ url: feature })]) } });
+    expect(trinity).toHaveBeenCalledTimes(1);
+    expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(question);
+    expect(trinity.mock.calls[0][0].input.prompt).toContain(claim);
+  });
+
   it('keeps wrong-game, incompatible-edition, and unsafe candidates out of generation', async () => {
     const run = harness();
     const initial = await run.query({ question: defaultQuestion + ' Cite your sources.', edition: 'Base Game' });

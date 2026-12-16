@@ -7,6 +7,19 @@ deployment.
 
 ## Request flow
 
+The frontend determines what the user is asking. The backend determines
+what the evidence supports. Trinity determines what can truthfully be answered.
+
+ChatGPT resolves transcription errors, abbreviations and conversational
+references. It sends the original question verbatim, supplies the intended
+game separately and proposes public URLs when the backend requests discovery.
+ARCANOS validates the request and acquires each document independently.
+It checks identity, relevance, applicability, conflicts and coverage before
+handing selected evidence to Trinity. The backend checks the resulting answer
+and ChatGPT presents it with the approved citations and qualifications.
+When a required check fails, the workflow can request clarification or more
+evidence, or stop. It cannot switch to an ungrounded answer.
+
 A `gaming-hybrid-v2` query that sends
 `semanticAssistance: { version: "gaming-semantic-v2" }` or an existing
 `gaming-semantic-v1` object lets ARCANOS choose the path before retrieval. Ordinary gameplay questions reach Trinity with the
@@ -1152,7 +1165,7 @@ automatically false; fetching an old document does not make its facts current.
 ### Server-owned policy and decisions
 
 The server-owned CLEAR policy separates audit profile, question profile and
-source role. The current internal version is `gaming-clear-policy/v9`.
+source role. The current internal version is `gaming-clear-policy/v10`.
 Requests and source text cannot supply policy weights, floors or approval.
 These initial hypotheses are conservative rubric judgments, not calibrated
 probabilities or accuracy percentages.
@@ -1488,6 +1501,23 @@ identity or edition applicability. Unknown games can satisfy the same acquired
 title/body evidence rules; request names, URLs and registry aliases alone are
 insufficient proof. Missing anchors remain unverified.
 
+The **requested game** comes from the structured `game` field. ARCANOS
+compares whole reviewed aliases without replacing the question or inferring
+a different title from a transcription error. Explicit
+version, edition and player constraints still apply. The **source game**
+must be established from the acquired document. A conflicting owner produces
+`GAME_MISMATCH`. Insufficient corroboration produces
+`GAME_IDENTITY_UNVERIFIED`. A fetch timeout is a separate acquisition failure.
+
+A versioned release title naming the game can be corroborated by independent
+prose attributing that release to the same title or a reviewed alias. A
+generic notes title needs a matching versioned heading at the start of the
+article as well. Quoted or incidental mentions and candidate labels cannot
+provide that proof. The corroborated version describes which patch the
+document covers. Only the separate reviewed currentness check can establish
+which patch is active. Required guide selection and storage permissions remain
+independent of both checks.
+
 An acquired statement that a named mission, character, ability or location
 belongs to a game can disambiguate an article heading. A repeated ambiguous
 heading supplies no independent proof. A contradictory game label or incompatible
@@ -1505,7 +1535,7 @@ currentness adapters and durable storage eligibility require their separate
 existing source-policy review. Runtime submissions cannot mutate the registry.
 
 CLEAR policy v3 introduced rejection of persisted v1/v2 assessments. The
-current v9 policy also rejects v3/v4/v5/v6/v7/v8 assessments until sources are reassessed.
+current v10 policy also rejects v3 through v9 assessments until sources are reassessed.
 Both preserve the public `gaming-clear/v1` rubric and wire shape.
 Context fingerprints bind the registry schema, revision and a hash of its exact
 reviewed data. Existing bounded extraction caches can reuse acquired bytes, but

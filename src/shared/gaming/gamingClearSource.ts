@@ -15,7 +15,7 @@ import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearCo
 import { detectGamingLeadingGameAlias, isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
 import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern, withoutGamingAcquiredGameDeclarations } from './gamingGameDeclaration.js';
-import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations,
+import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations, readGamingAcquiredRelease,
   resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingPrimaryGameDefinition, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
 import { gamingArticleContinuationIsRetained } from './gamingDocumentTextNormalization.js';
@@ -692,6 +692,9 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   // repeats it in prose. It cannot corroborate itself or become a second anchor
   // through an inherited structural record heading.
   let identityProse = gamingClearIntactProseText({ ...document, metrics: { truncated: false } });
+  const release = readGamingAcquiredRelease(document.metadata, identityProse, PRIMARY_IDENTITY_SCOPE_CHARS);
+  if (release && (release.gameConflict || !sourceGameMatches(release.game)))
+    return result('conflict', 'GAME_MISMATCH', 'gaming.identity.release_owner_conflict', 'body_scope');
   if (leadingHeading) {
     const headingOffset = identityProse.indexOf(leadingHeading);
     const remainder = headingOffset >= 0 ? identityProse.slice(headingOffset + leadingHeading.length) : '';
@@ -733,7 +736,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   const supportingCaptionAnchor = units.some(unit => unit.integrity.status === 'complete' && unit.context.caption
     && unit.text.includes(unit.context.caption) && unit.fields.some(field => /^(?:patch|build)$/iu.test(field.label))
     && sourceGameMatches(unit.context.caption.replace(/\s+(?:update|patch notes|release notes)$/iu, '')));
-  const proseAnchor = localRecordAnchor || independentBodyScope || supportingCaptionAnchor
+  const proseAnchor = localRecordAnchor || independentBodyScope || supportingCaptionAnchor || Boolean(release?.patch)
     || [input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : [])]
       .some(game => hasGamingAffirmativeIdentityProse(withoutGamingAcquiredGameDeclarations(intactAssertionProse), game, acquiredGlobalGame))
     || [...acquiredTopicScopes.values()].some(scopes => scopes.some(scope => scope.index < PRIMARY_IDENTITY_SCOPE_CHARS)
