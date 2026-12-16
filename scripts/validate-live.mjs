@@ -28,6 +28,10 @@ const REPO_API = '/repos/pbjustin/Arcanos';
 const SHA = /^(?!0{40}$)[a-f0-9]{40}$/u;
 const HASH = /^[a-f0-9]{64}$/u;
 const SAFE_CODE = /^LIVE_VALIDATION_[A-Z0-9_]+$/u;
+// Only the reviewed failed check 9 receipt qualifies, never an arbitrary failed run.
+const VERSION_SUPPLEMENT_PR = 1628;
+const VERSION_SUPPLEMENT_PR_CEILING = 2_600_000;
+const VERSION_FAILURE_SHA256 = '610953d21152fd9da647adedaf9165afde2ff68af6a7d9d9f642998d66fbc528';
 
 function requireUniversal(condition, code) {
   if (!condition) throw Object.assign(new Error(code), { code });
@@ -45,6 +49,7 @@ export function parseUniversalLiveArguments(argv) {
   const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domains',
     '--profile': 'profiles', '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory',
     '--gaming-case': 'gamingCase', '--gaming-host-key': 'gamingHostKey', '--gaming-run-report': 'gamingRunReport', '--verify-gaming-delivery': 'gamingDelivery',
+    '--gaming-version-supplement': 'versionSupplement',
     '--target-file': 'targetFile', '--windows-python': 'windowsPython', '--authorize-plan': 'authorization',
     '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests' };
   const switches = { '--offline-only': 'offlineOnly', '--plan-only': 'planOnly', '--rehearse': 'rehearse',
@@ -77,6 +82,9 @@ export function parseUniversalLiveArguments(argv) {
   const semantic = args.profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE);
   if (args.gamingCase !== undefined) requireUniversal(semantic && SELECTABLE_GAMING_CASES.includes(args.gamingCase)
     && !args.gamingHostKey && !args.gamingRunReport && !args.gamingDelivery, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  if (args.versionSupplement) requireUniversal(args.prNumber === VERSION_SUPPLEMENT_PR && args.commitSha
+    && args.profiles.length === 1 && args.gamingCase === VERSION_CASE && args.targetFile && path.isAbsolute(args.versionSupplement),
+  'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID');
   if (args.captureGamingFailures || args.confirmEncryptedCleanup) {
     requireUniversal(args.captureGamingFailures && args.confirmEncryptedCleanup && args.targetFile && args.evidenceDirectory
       && args.gamingCase && args.gamingCase !== LIVE_VALIDATION_CONVERSATIONAL_CASE && args.gamingCase !== VERSION_CASE,
@@ -398,12 +406,16 @@ async function prepareCandidate({ pr, directory, environment, signal, documentat
 }
 
 const DEFAULT_CLAIM_DIRECTORY = path.join(homedir(), '.arcanos-live-validation-claims');
-function ensureClaimDirectory(directory) {
-  try { mkdirSync(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+function assertClaimDirectory(directory) {
   const stat = lstatSync(directory);
   requireUniversal(stat.isDirectory() && !stat.isSymbolicLink()
     && (process.platform === 'win32' || (stat.mode & 0o077) === 0 && stat.uid === process.getuid()),
   'LIVE_VALIDATION_CLAIM_DIRECTORY_UNSAFE');
+}
+
+function ensureClaimDirectory(directory) {
+  try { mkdirSync(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  assertClaimDirectory(directory);
 }
 
 function claimPaidPlan(planSha256, directory = DEFAULT_CLAIM_DIRECTORY) {
@@ -416,16 +428,64 @@ function claimPaidPlan(planSha256, directory = DEFAULT_CLAIM_DIRECTORY) {
   }
 }
 
+function versionSupplement(raw, expectedHash, pr, controllerRevision, job) {
+  const priorReportSha256 = createHash('sha256').update(raw).digest('hex');
+  const invalid = 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID';
+  requireUniversal(priorReportSha256 === expectedHash, invalid);
+  const prior = JSON.parse(raw);
+  const original = prior.executions.find(entry => entry.profile === LIVE_VALIDATION_SEMANTIC_PROFILE);
+  const receipt = original?.receipt;
+  requireUniversal(prior.prNumber === pr.prNumber && prior.baseSha === pr.baseSha && prior.commitSha !== pr.commitSha
+    && controllerRevision === pr.commitSha && job.gamingCase === VERSION_CASE
+    && original?.gamingCase === VERSION_CASE && original.profileHash === job.profileHash && original.targetHash === job.targetHash
+    && validationHash(original.tokenLimits) === validationHash(job.tokenLimits)
+    && original.status === 'FAILED' && receipt?.scope === 'LOCAL_LIVE_OPENAI' && receipt.status === 'FAILED'
+    && receipt.checks[8]?.check === 9 && receipt.checks[8].status === 'FAIL' && receipt.cases[0]?.caseId === VERSION_CASE
+    && receipt.cases[0].observation?.reason === 'GENERATION_UNAVAILABLE' && receipt.cleanup.status === 'PASS', invalid);
+  const { observedSpendMicroUsd: observed, reservedSpendMicroUsd: reserved } = receipt.actualUsage;
+  return { priorReportSha256, priorPlanSha256: prior.planSha256, observed, reserved,
+    prCeilingMicroUsd: VERSION_SUPPLEMENT_PR_CEILING };
+}
+
+// Check the original ledger without creating or repairing anything, including
+// during rehearsal. The same check runs under the PR lock before dispatch.
+function checkGamingAllocation(directory, prNumber, gamingCase, supplement) {
+  const prefix = path.join(directory, 'gaming-' + prNumber + '-');
+  const marker = id => prefix + id + '.claim';
+  const slot = supplement ? VERSION_CASE : gamingClaimSlot(gamingCase);
+  const ids = slot ? [slot] : LIVE_VALIDATION_SEMANTIC_CASES;
+  if (supplement) {
+    const { priorPlanSha256: planSha256, observed, reserved } = supplement;
+    const original = prefix + gamingClaimSlot(VERSION_CASE);
+    const matches = (file, content) => {
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      return stat?.isFile() && stat.size === content.length && readFileSync(file, 'utf8') === content;
+    };
+    requireUniversal(matches(path.join(directory, planSha256 + '.claim'), '')
+      && matches(original + '.claim', planSha256)
+      && matches(original + '.usage', JSON.stringify({ planSha256, observed, reserved })),
+    'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    requireUniversal(!existsSync(prefix + slot + '.usage'), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  }
+  requireUniversal(ids.every(id => !existsSync(marker(id))), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  // The extra $0.60 belongs only to the reviewed supplement. Neither the
+  // ordinary suite nor any individual workflow gains spending authority.
+  const supplemental = prNumber === VERSION_SUPPLEMENT_PR && (supplement || existsSync(marker(VERSION_CASE)));
+  const slots = supplemental ? [...LIVE_VALIDATION_SEMANTIC_CASES, VERSION_CASE] : LIVE_VALIDATION_SEMANTIC_CASES;
+  const ceiling = supplemental ? VERSION_SUPPLEMENT_PR_CEILING : LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd;
+  if (supplemental) requireUniversal(existsSync(marker(gamingClaimSlot(VERSION_CASE))), 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  const claimed = slots.filter(id => ids.includes(id) || existsSync(marker(id)));
+  const committed = claimed.reduce((n, id) => n + semanticGamingCaseLimits(id).maxSpendMicroUsd, 0);
+  requireUniversal(committed <= ceiling, 'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID');
+  return { prefix, marker, slot, ids, slots, claimed, committed, ceiling };
+}
+
 // Each reviewed slot is exclusive across revisions, prices, controllers
 // and output directories. A full run occupies every slot. Never reconstruct
 // remaining authority from a possibly missing or incomplete usage receipt.
-async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run) {
+async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run, supplement) {
   ensureClaimDirectory(directory);
-  const prefix = path.join(directory, 'gaming-' + prNumber + '-');
-  const marker = id => prefix + id + '.claim';
-  const slot = gamingClaimSlot(gamingCase);
-  const ids = slot ? [slot] : LIVE_VALIDATION_SEMANTIC_CASES;
-  const lock = prefix + 'active';
+  const lock = path.join(directory, 'gaming-' + prNumber + '-active');
   try { writeFileSync(lock, planSha256, { flag: 'wx', mode: 0o600, flush: true }); }
   catch (error) {
     requireUniversal(error.code !== 'EEXIST', 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
@@ -435,12 +495,11 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
   let accountingCode = 'LIVE_VALIDATION_GAMING_USAGE_WRITE_FAILED';
   const accountingFailures = [];
   try {
-    requireUniversal(ids.every(id => !existsSync(marker(id))), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+    const { prefix, marker, slot, ids, slots, claimed, committed, ceiling } =
+      checkGamingAllocation(directory, prNumber, gamingCase, supplement);
     claimPaidPlan(planSha256, directory);
     for (const id of ids) writeFileSync(marker(id), planSha256, { flag: 'wx', mode: 0o600, flush: true });
     receipt = await run();
-    const claimed = LIVE_VALIDATION_SEMANTIC_CASES.filter(id => existsSync(marker(id)));
-    const committed = claimed.reduce((n, id) => n + semanticGamingCaseLimits(id).maxSpendMicroUsd, 0);
     const usage = receipt.actualUsage;
     const known = usage && !receipt.usageReadback && Number.isSafeInteger(usage.observedSpendMicroUsd)
       && Number.isSafeInteger(usage.reservedSpendMicroUsd) && usage.observedSpendMicroUsd >= 0
@@ -452,8 +511,9 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
       planSha256, observed: usage.observedSpendMicroUsd, reserved: usage.reservedSpendMicroUsd
     }), { flag: 'wx', mode: 0o600, flush: true });
     accountingCode = 'LIVE_VALIDATION_GAMING_USAGE_READBACK_FAILED';
+    requireUniversal(slots.every(id => existsSync(marker(id)) === claimed.includes(id)), accountingCode);
     const aggregate = { claimed, committedMicroUsd: committed,
-      remainingMicroUsd: LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd - committed,
+      remainingMicroUsd: ceiling - committed,
       observedMicroUsd: 0, reservedMicroUsd: 0, unknown: [] };
     for (const id of gamingCase ? claimed : ['suite']) {
       const file = prefix + id + '.usage';
@@ -521,6 +581,8 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
         ...(receipt?.accountingFailures ? ['  - Run receipt **' + receipt.status + '** (' + receipt.code
           + '). Accounting failures ' + receipt.accountingFailures.join(', ') + '.'] : []),
         ...(job.gamingCase ? ['  - Reviewed case ' + job.gamingCase + ', ceiling ' + job.caseLimits.maxSpendMicroUsd + ' microUSD.'] : []),
+        ...(job.supplement ? ['  - One-time supplement for failed plan ' + job.supplement.priorPlanSha256
+          + '. Cumulative PR ceiling ' + job.supplement.prCeilingMicroUsd + ' microUSD.'] : []),
         ...(receipt?.aggregate ? ['  - Aggregate committed ' + receipt.aggregate.committedMicroUsd + ' microUSD, '
           + receipt.aggregate.remainingMicroUsd + ' microUSD unclaimed. Known observed usage '
           + receipt.aggregate.observedMicroUsd + ' microUSD. Unknown receipts ' + receipt.aggregate.unknown.length + '.'] : []),
@@ -669,6 +731,12 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const envelope = aggregateLiveLimits(planned);
   if (semantic) requireUniversal(validationHash(envelope) === validationHash(semanticEnvelope(args.gamingCase))
     && planned.filter(job => job.status === 'PLANNED').length === 1, 'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID');
+  const semanticJob = planned.find(job => job.profile === LIVE_VALIDATION_SEMANTIC_PROFILE && job.status === 'PLANNED');
+  if (args.versionSupplement && !preparationCode) {
+    requireUniversal(semanticJob?.artifactSha256, artifactCode ?? 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
+    semanticJob.supplement = versionSupplement(readConfiguration(args.versionSupplement, root),
+      dependencies.versionFailureSha256 ?? VERSION_FAILURE_SHA256, pr, controllerRevision, semanticJob);
+  }
   const planSha256 = validationHash({ prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
     controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });
   const claimRoot = dependencies.claimDirectory ?? DEFAULT_CLAIM_DIRECTORY;
@@ -705,6 +773,11 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   try {
     await assertCurrentHead();
     requireUniversal(!preparationCode, preparationCode);
+    if (semanticJob?.supplement) {
+      assertClaimDirectory(claimRoot);
+      requireUniversal(!existsSync(path.join(claimRoot, 'gaming-' + pr.prNumber + '-active')), 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
+      checkGamingAllocation(claimRoot, pr.prNumber, args.gamingCase, semanticJob.supplement);
+    }
     if (offlineRequested) code = offline.length > 0 && offline.some(gate => gate.status === 'PASS')
       ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_GATE_FAILED';
     if (args.rehearse) {
@@ -772,7 +845,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         if (!semantic && dispatchIndex === 0) (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256, dependencies.claimDirectory);
         let receipt;
         try {
-          receipt = semantic ? await runGamingClaimed(claimRoot, pr.prNumber, planSha256, args.gamingCase, run) : await run();
+          receipt = semantic ? await runGamingClaimed(claimRoot, pr.prNumber, planSha256, args.gamingCase, run, semanticJob.supplement) : await run();
         } catch (error) {
           receipt = { status: 'BLOCKED', code: errorCode(error) };
         }

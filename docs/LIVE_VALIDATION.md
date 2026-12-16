@@ -1337,6 +1337,25 @@ lookup and three generation stages, zero retries). Use
 `--max-spend-micro-usd 600000 --max-provider-requests 4` for an approved
 execution. The larger suite authorization is rejected.
 
+PR #1628 has one supplemental allocation for the failed Expert Venture
+check at `8a54d39e`. Use `--gaming-version-supplement` with the absolute
+path to the original `universal-live-validation.json` on the same computer
+and account. Keep the original report, plan claim, mechanic claim and usage
+record intact. The controller verifies the report digest and ledger, the PR
+base, the unchanged fixture, target and token limits, and a clean controller
+at the exact new PR head. The original mechanic allocation stays closed.
+
+Include the flag in the offline rehearsal, plan and any separately approved
+execution. The supplemental plan binds the prior failure and the new build.
+Obtain explicit approval for that digest and the check 9 limits above before
+providing a key. The shared PR lock protects the budget check and separate
+permanent claim. A failed or interrupted dispatch consumes the supplement.
+The four ordinary shares retain their USD 2.00 total. Only this one
+USD 0.60 supplement raises the cumulative PR ceiling to USD 2.60.
+Together the two version attempts commit USD 1.20, leaving USD 1.40
+reserved for the other three cases. This allocation grants no permission
+to run other cases or collect hosted or diagnostic evidence.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).

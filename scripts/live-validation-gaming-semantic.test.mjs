@@ -164,7 +164,7 @@ function loopback(config, state) {
   };
 }
 
-function fixture(t, mutate, { hosted = true, probeIsolation = false, signal } = {}) {
+function fixture(t, mutate, { hosted = true, probeIsolation = false, signal, prNumber = 1627 } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'semantic-offline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const candidate = mkdtempSync(path.join(dir, 'candidate-'));
@@ -207,7 +207,7 @@ function fixture(t, mutate, { hosted = true, probeIsolation = false, signal } = 
       ...(probeIsolation || state.intercept ? { fetchImplementation: state.intercept ?? probe } : {}),
       startChild: config => loopback(config, state) })
   };
-  const run = (extra, name = profile) => runUniversalLiveValidation(['--target', 'local', '--pr', '1627', '--commit-sha', head,
+  const run = (extra, name = profile) => runUniversalLiveValidation(['--target', 'local', '--pr', String(prNumber), '--commit-sha', head,
     '--candidate-dir', candidate, '--profile', name, '--target-file', path.join(dir, 'target'),
     ...(hosted ? ['--gaming-host-key', path.join(dir, 'key')] : []),
     '--evidence-dir', mkdtempSync(path.join(dir, 'results-')), ...extra], dependencies);
@@ -220,7 +220,7 @@ function fixture(t, mutate, { hosted = true, probeIsolation = false, signal } = 
     assert.equal(state.credentials, before);
     return authorize(report.planSha256, extra);
   };
-  return { dir, keys, files, state, run, authorize, dispatch };
+  return { dir, keys, files, state, run, authorize, dispatch, dependencies };
 }
 
 const selectCase = index => ['--gaming-case', suite.profiles[index].id];
@@ -409,8 +409,152 @@ test('malformed, premature or substituted failure evidence is withheld in the ru
 
 const versionArgs = ['--gaming-case', versionCase];
 const versionLimits = { maxSpendMicroUsd: 600_000, maxRequests: 4, maxWorkflows: 1, durationMs: 180_000 };
-const runVersion = (f, digest) => f.run([...versionArgs, '--authorize-plan', digest,
+const runVersion = (f, digest, extra = []) => f.run([...versionArgs, ...extra, '--authorize-plan', digest,
   '--max-spend-micro-usd', '600000', '--max-provider-requests', '4', '--local-key-stdin']);
+
+async function supplementFixture(t) {
+  const f = fixture(t, undefined, { hosted: false, prNumber: 1628 });
+  const { report } = await f.run([...versionArgs, '--plan-only']);
+  const planSha256 = 'e'.repeat(64);
+  const original = { ...report.executions[0], status: 'FAILED', receipt: {
+    scope: 'LOCAL_LIVE_OPENAI', status: 'FAILED',
+    checks: Array.from({ length: 9 }, (_, i) => ({ check: i + 1, status: i === 8 ? 'FAIL' : 'NOT_RUN' })),
+    cases: [{ caseId: versionCase, observation: { reason: 'GENERATION_UNAVAILABLE' } }], cleanup: { status: 'PASS' },
+    actualUsage: { observedSpendMicroUsd: 100, reservedSpendMicroUsd: 200 }
+  } };
+  f.files.failure = JSON.stringify({ prNumber: 1628, planSha256, baseSha: report.baseSha,
+    commitSha: 'd'.repeat(40), executions: [original] });
+  f.dependencies.versionFailureSha256 = createHash('sha256').update(f.files.failure).digest('hex');
+  const directory = mkdtempSync(path.join(f.dir, 'ledger-'));
+  f.dependencies.claimDirectory = directory;
+  const prefix = path.join(directory, 'gaming-1628-');
+  const mechanic = prefix + suite.profiles[2].id;
+  const ledger = [
+    [path.join(directory, planSha256 + '.claim'), ''], [mechanic + '.claim', planSha256],
+    [mechanic + '.usage', JSON.stringify({ planSha256, observed: 100, reserved: 200 })]
+  ];
+  for (const [file, content] of ledger) writeFileSync(file, content, { flag: 'wx' });
+  const extra = ['--gaming-version-supplement', path.join(f.dir, 'failure')];
+  return { ...f, prefix, ledger, extra, ordinary: report.planSha256,
+    plan: () => f.run([...versionArgs, ...extra, '--plan-only']), pay: digest => runVersion(f, digest, extra) };
+}
+
+test('one supplemental check 9 keeps the original failure, binds a new plan and counts both ceilings across later cases', async t => {
+  const f = await supplementFixture(t);
+  const { report } = await f.plan();
+  assert.equal(report.code, 'LIVE_VALIDATION_PLAN_READY');
+  assert.notEqual(report.planSha256, f.ordinary);
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.equal(report.executions[0].supplement.priorReportSha256, f.dependencies.versionFailureSha256);
+  assert.equal(report.executions[0].supplement.prCeilingMicroUsd, 2_600_000);
+  const rehearsal = await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse']);
+  assert.equal(rehearsal.report.planSha256, report.planSha256);
+  assert.equal(rehearsal.report.executions[0].status, 'REHEARSED');
+  assert.equal((await f.pay(f.ordinary)).report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.deepEqual([f.state.credentials, f.state.transports], [0, 0]);
+  f.state.lookup = true;
+  const result = await f.pay(report.planSha256);
+  const { receipt } = result.report.executions[0];
+  assert.equal(receipt.checks[8].status, 'PASS');
+  assert.deepEqual(receipt.aggregate, { claimed: [suite.profiles[2].id, versionCase], committedMicroUsd: 1_200_000,
+    remainingMicroUsd: 1_400_000, observedMicroUsd: 100 + receipt.actualUsage.observedSpendMicroUsd,
+    reservedMicroUsd: 200 + receipt.actualUsage.reservedSpendMicroUsd, unknown: [] });
+  assert.equal(readFileSync(f.prefix + versionCase + '.claim', 'utf8'), report.planSha256);
+  assert.match(readFileSync(result.markdownFile, 'utf8'), /One-time supplement for failed plan/u);
+  for (const [file, content] of f.ledger) assert.equal(readFileSync(file, 'utf8'), content);
+  const replay = 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN';
+  assert.equal((await f.pay(report.planSha256)).report.code, replay);
+  assert.deepEqual([f.state.credentials, f.state.transports], [1, 4]);
+  assert.equal((await runVersion(f, f.ordinary)).report.code, replay);
+  assert.equal((await f.dispatch(selectCase(2))).report.code, replay);
+  assert.equal((await f.dispatch()).report.code, replay);
+  assert.equal(f.state.transports, 4);
+  assert.equal((await f.dispatch(selectCase(0))).report.executions[0].receipt.aggregate.committedMicroUsd, 1_800_000);
+  assert.equal((await f.dispatch(selectCase(1))).report.executions[0].receipt.aggregate.committedMicroUsd, 2_400_000);
+  const last = (await f.dispatch(selectCase(3))).report.executions[0].receipt.aggregate;
+  assert.equal(last.committedMicroUsd, 2_600_000);
+  assert.equal(last.remainingMicroUsd, 0);
+  assert.equal((await f.dispatch(selectCase(0))).report.code, replay);
+  assert.equal(f.state.transports, 14);
+});
+
+test('a supplement rejects other PRs, different cases, changed inputs and stale controllers before credential access', async t => {
+  const f = await supplementFixture(t);
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(fixture(t, undefined, { hosted: false }).run([...versionArgs, ...f.extra, '--plan-only']), invalid);
+  for (const other of [[], selectCase(2)]) await assert.rejects(f.run([...other, ...f.extra, '--plan-only']), invalid);
+  const { report } = await f.plan();
+  const original = { ...f.files };
+  const caps = { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra, '--authorize-plan', report.planSha256,
+    '--max-spend-micro-usd', '2600000', '--max-provider-requests', '4', '--local-key-stdin']), caps);
+  f.dependencies.createManifest = () => ({ ...manifest, compiledSha256: 'f'.repeat(64) });
+  assert.equal((await f.pay(report.planSha256)).report.code, caps.code);
+  f.dependencies.createManifest = () => manifest;
+  f.files.failure += '\n';
+  await assert.rejects(f.pay(report.planSha256), invalid);
+  f.files.failure = original.failure;
+  const repriced = structuredClone(target);
+  repriced.models[0].inputMicroUsdPerToken++;
+  f.files.target = JSON.stringify(repriced);
+  await assert.rejects(f.pay(report.planSha256), invalid);
+  f.files.target = original.target;
+  f.state.controller = 'c'.repeat(40);
+  await assert.rejects(f.pay(report.planSha256), invalid);
+  assert.deepEqual([f.state.credentials, f.state.transports], [0, 0]);
+});
+
+test('supplement requires the original permanent claims, matching usage and an idle lock', async t => {
+  const f = await supplementFixture(t);
+  const { report } = await f.plan();
+  const attempt = async () => (await f.pay(report.planSha256)).report.code;
+  for (const [file, content] of f.ledger) {
+    unlinkSync(file);
+    assert.equal(await attempt(), 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content + 'x');
+    assert.equal(await attempt(), 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  writeFileSync(f.prefix + 'active', 'concurrent');
+  assert.equal(await attempt(), 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
+  unlinkSync(f.prefix + 'active');
+  writeFileSync(f.prefix + versionCase + '.usage', 'occupied');
+  assert.equal(await attempt(), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.deepEqual([f.state.credentials, f.state.transports], [0, 0]);
+  assert.equal(existsSync(f.prefix + versionCase + '.claim'), false);
+});
+
+test('the locked supplement rechecks the ledger and a failed dispatch permanently consumes the new slot', async t => {
+  const f = await supplementFixture(t);
+  const { report } = await f.plan();
+  const read = f.dependencies.readCredential;
+  const [file, content] = f.ledger[2];
+  f.dependencies.readCredential = () => { unlinkSync(file); return read(); };
+  assert.equal((await f.pay(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  assert.equal(f.state.transports, 0);
+  writeFileSync(file, content);
+  f.dependencies.readCredential = read;
+  f.state.mutate = trace => { trace.effectivePatch = '7.0'; };
+  assert.equal((await f.pay(report.planSha256)).report.executions[0].receipt.checks[8].status, 'FAIL');
+  assert.equal((await f.pay(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, 3);
+});
+
+test('an interrupted supplemental run keeps its claim even without usage and cannot use an ordinary allocation', async t => {
+  const f = await supplementFixture(t);
+  const { report } = await f.plan();
+  const local = f.dependencies.runLocal;
+  f.dependencies.runLocal = async () => { throw new Error('interrupted'); };
+  assert.equal((await f.pay(report.planSha256)).report.executions[0].status, 'BLOCKED');
+  f.dependencies.runLocal = local;
+  assert.equal((await f.pay(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal((await runVersion(f, f.ordinary)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, 0);
+  const { aggregate } = (await f.dispatch(selectCase(3))).report.executions[0].receipt;
+  assert.deepEqual(aggregate.unknown, [versionCase]);
+  assert.equal(aggregate.committedMicroUsd, 1_400_000);
+  assert.equal(aggregate.remainingMicroUsd, 1_200_000);
+});
 
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
   const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
