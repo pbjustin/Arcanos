@@ -1664,6 +1664,30 @@ fixtures record their committed producer and blob identities in
 `tests/fixtures/gaming-historical-status/README.md`; they are synthetic records,
 not exported production rows or PostgreSQL acceptance evidence.
 
+#### Drain Gaming writes before CLEAR v10 promotion
+
+A CLEAR v10 worker rejects queued v9 source approvals before processing
+sources. The job fails without a retry. A compatible status reader preserves
+the receipt but cannot recover the operation. Treat this as an incompatible
+writer transition under the [Railway rollout hold](RAILWAY_DEPLOYMENT.md#deploy-railway).
+
+1. Before starting **any** v10 worker, pause Gaming write admission on every
+   producer. Cover the ingestion, refresh and hybrid ingestion POST routes
+   under `/gpt-access/gaming/sources/` and all three Gaming MCP write tools.
+   Disabling auto-store alone still allows explicit writes. Suspend requeues
+   and let in-flight submissions finish. Preserve readiness and status reads.
+2. Keep the compatible v9 workers running until an authorized read-only
+   inventory of the target queue shows zero pending or running Gaming
+   ingestions. Count GPT jobs with `executionModeReason` equal to
+   `gaming_source_ingestion`, including delayed retries and recoverable leases.
+   Hybrid writes use the ordinary ingestion job path. Filtering only for the
+   hybrid HTTP path would miss them. If the pause or drain cannot be verified,
+   stop promotion.
+3. Maintain the pause through the approved worker-first, web-second promotion.
+   Reopen writes only after verifying the matching revision on all serving
+   replicas and retirement of the old producers and consumers. Never replay
+   or relabel a v9 approval as a v10 approval.
+
 #### Ingestion status during rollback
 
 Once a web replica can queue a CLEAR v10 approval, keep a v10-compatible status

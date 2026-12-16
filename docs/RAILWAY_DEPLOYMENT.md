@@ -1882,6 +1882,13 @@ the same exact SHA to the web service. Worker-first ordering avoids a new web
   web upload, while protected booking remains unavailable until the bounded
   authority status is `current_complete`.
 
+For the Gaming CLEAR v9 to v10 transition, follow the
+[Gaming write pause and queue drain](GAMING_GUIDE_ASSISTANCE.md#drain-gaming-writes-before-clear-v10-promotion)
+before deploying the worker. A v10 worker would fail an accepted v9 hybrid
+ingestion with an obsolete execution approval. The deployment workflow's
+hold confirmation does not inspect the Gaming queue. Keep writes paused
+until every old producer has left service and the new pair is verified.
+
 Backstage Booker Phase 2A is an additive-schema rollout, not a second
 universe-scope cutover. The release adds canon head/revision, typed storyline,
 participant, and immutable beat tables that older replicas do not access.
