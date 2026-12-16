@@ -1075,6 +1075,9 @@ the backend has made no claim that the patch is active. Applicability is
 `partially_verified` for that version. An explicitly
 historical request may use an expired guide for its verified historical
 patch. An expired guide carries a historical warning and `stale` status.
+If the effective period ends during generation or before a cached answer
+is returned, the earlier presentation requires revalidation. The backend
+withholds it with `EVIDENCE_REVALIDATION_REQUIRED` and does not rerun generation.
 A date alone or an incompatible version cannot authorize that use.
 
 In a version-scoped guide, the phrase “in Game Update 8.0” can identify

@@ -180,6 +180,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
   // Transient request context only. Jobs/revisions remain in the existing durable pipeline.
   // A restart or another replica misses safely; it never grants additional artifact access.
   const workflows = new Map<string, Workflow>();
+  // A later stored read can refresh the workflow's proof, but cannot renew
+  // an older candidate response that lacks the ended-period qualification.
+  const historicalNoticeDeadlines = new WeakMap<NonNullable<GamingHybridResponse['answer']>, number>();
   const queries = new Map<string, { workflowId: string; operation: Operation }>();
   const budgets = new Map<string, string>();
   const rates = new Map<string, { start: number; count: number }>();
@@ -301,8 +304,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         return invalid;
       }
     }
-    if (result.body.answer && workflow.evidenceExpiresAt !== undefined && deps.now() >= workflow.evidenceExpiresAt) {
-      workflow.answer = undefined;
+    const noticeDeadline = result.body.answer && historicalNoticeDeadlines.get(result.body.answer);
+    if (result.body.answer && deps.now() >= Math.min(workflow.evidenceExpiresAt ?? Infinity, noticeDeadline ?? Infinity)) {
+      if (workflow.answer === result.body.answer) workflow.answer = undefined;
       const expired = failure(context, 'EVIDENCE_REVALIDATION_REQUIRED', 409, workflow);
       expired.body.sourceKnown = result.body.sourceKnown;
       return expired;
@@ -791,8 +795,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ? evidence.filter(item => selected.has(item.id)).map(item => gamingReviewedPatchPlatforms(item, input.question)).find(Boolean) : undefined;
     const versionScoped = historical || freshness.reasons.includes('DOCUMENTED_PATCH_APPLICABILITY_VERIFIED');
     const supplied = requiredSourceIds.length > 0;
-    const expired = v2 && historical && evidence.some(item => selected.has(item.id) && item.effectiveUntil
-      && Date.parse(item.effectiveUntil) <= deps.now());
+    const periodEnd = v2 && historical ? Math.min(...evidence.flatMap(item =>
+      selected.has(item.id) && item.effectiveUntil ? [Date.parse(item.effectiveUntil)] : []).filter(Number.isFinite)) : Infinity;
+    const expired = periodEnd <= deps.now();
     const scopedNotice = v2 && freshness.usable && (versionScoped || supplied && freshness.classification === 'stable')
       ? gamingGuideScopeNotice({ supplied, historical, expired, version: versionScoped ? freshness.effectivePatch : undefined }) : undefined;
     const qualification = [v2 && supplied && advisoryAllowed ? 'This answer uses your supplied guide.' : '',
@@ -1013,10 +1018,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'REQUIRED_QUALIFICATION_MISSING' } };
     }
     workflow.pendingDiscovery = undefined;
-    return { status: 200, body: { ...body, state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE',
-      answer: { response, sources: generated.data.sources.slice(0, 8).map(source => ({
-        url: source.url, title: source.title, sourceId: source.sourceId, patchVersion: source.patchVersion, fetchedAt: source.fetchedAt })),
-      provenance: 'arcanos-trinity', requestId: body.requestId } } };
+    const presentation: NonNullable<GamingHybridResponse['answer']> = { response, sources: generated.data.sources.slice(0, 8).map(source => ({
+      url: source.url, title: source.title, sourceId: source.sourceId, patchVersion: source.patchVersion, fetchedAt: source.fetchedAt })),
+      provenance: 'arcanos-trinity', requestId: body.requestId };
+    if (!expired && Number.isFinite(periodEnd)) historicalNoticeDeadlines.set(presentation, periodEnd);
+    return { status: 200, body: { ...body, state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', answer: presentation } };
   }
   function conversationDecision(input: GamingPipelineInput, prompt = gamingUnquotedText(input.prompt)): string | undefined {
     return resolveGamingUserDecisionGap({ ...input, prompt,
