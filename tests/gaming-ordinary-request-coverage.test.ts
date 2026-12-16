@@ -100,6 +100,23 @@ describe('subject ownership in a single verified guide', () => {
     expect(retainGamingSubjectClaims(good + ' It requires a golden seal [1].', request, data, [])).toBe(good);
   });
 
+  it('keeps the next list out of the preceding list under the same subject', () => {
+    const text = owner + list + ' Its rewards include the following: Badges - Mark progress. Titles - Show milestones.';
+    const data = knowledge([text], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(gamingAnswerCoversRequest(good, input, data, coverage)).toBe(true);
+    expect(gamingAnswerCoversRequest(good.replace('Heroic Missions', 'Badges'), input, data, coverage)).toBe(false);
+    expect(gamingAnswerCoversRequest(good.replace('Targets', 'Targets, Badges and Titles'), input, data, coverage)).toBe(false);
+  });
+
+  it.each([['', true], ['## Overview', true], ['## Gold Class', false], ['## Overview of Gold Class', false],
+    ['## Overview — requires 3 keys', false]])('checks neutral versus substantive heading %s', (heading, accepted) => {
+    const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Silver Class.' };
+    const data = knowledge(['Silver Class has eight stages.'], request.game);
+    const answer = [heading, 'Silver Class has eight stages [1].'].filter(Boolean).join('\n\n');
+    expect(retainGamingSubjectClaims(answer, request, data, [])).toBe(accepted ? answer : undefined);
+  });
+
   it.each(['no longer requires a ticket', 'doesn’t require a ticket', 'may require a ticket',
     'requires a ticket or a pass', 'has up to eight stages', 'has 3 stages, while Gold Mode has 8 stages',
     'unlocks Gold Mode, which has 8 stages', '\n## Gold Mode\nIt has eight stages'])(

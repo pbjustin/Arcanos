@@ -377,6 +377,15 @@ function intact(unit: GamingEvidenceUnit): boolean {
     && unit.fields.every(field => field.value.trim().length > 0 && !/^(?:unknown|n\/?a|not specified|[-?—]+)$/iu.test(field.value.trim()));
 }
 
+/** Keep a simple mechanic/value pair together through selection and answer
+ * review. Never detach another column or a qualification from the value. */
+export function gamingSubjectRowValue(unit: GamingEvidenceUnit, terms: string[]): string | undefined {
+  if (!intact(unit) || unit.fields.length !== 2 || unit.context.qualifiers?.length
+    || isGamingQualifiedRecord(unit.text, unit.context)) return;
+  const fields = new Map(unit.fields.map(field => [fieldKey(field.label), field.value]));
+  if (normal(fields.get('mechanic') ?? '') === terms.join(' ')) return fields.get('value');
+}
+
 function shape(input: { prompt?: string; mode?: string }, units: readonly GamingEvidenceUnit[]): GamingStructuralClaimShape {
   if (!input.prompt) return 'none';
   const prompt = input.prompt;

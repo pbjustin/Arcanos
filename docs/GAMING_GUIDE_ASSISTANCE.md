@@ -204,6 +204,9 @@ requested detail. For an overview, a complete passage with labeled entries
 takes precedence over a cheaper passing mention. At delivery, the backend
 checks claims against those records at the cited source. It checks list
 labels separately from their descriptions and keeps counts with their units.
+Each list ends at the next section. An intact two-column mechanic and value
+row supports its own subject only. The verifier ignores neutral Markdown
+headings such as `## Overview` and checks headings naming a different subject.
 An unsupported sentence can be omitted when the remainder independently
 answers the question with its citations. Otherwise delivery stops. The same
 check applies to private acceptance replay. Backend qualifications remain

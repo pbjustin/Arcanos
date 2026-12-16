@@ -11,6 +11,7 @@ import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
 import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
 import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
+import { gamingSubjectRowValue } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 
 export const GAMING_COVERAGE_DISCLAIMER = /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu;
@@ -424,8 +425,10 @@ export function gamingRequirementPassages(input: GamingRetrievalPolicyInput, kno
   const unitIds = coverage.requirementUnitSupport?.find(row => row.requirement === requirement.requirement)?.evidenceUnitIds ?? [];
   return (knowledge.evidence ?? []).filter(chunk => ids.includes(chunk.recordId)).flatMap(chunk => {
     const fields = chunk.evidenceUnits?.length ? chunk.evidenceUnits.filter(unit => unitIds.includes(unit.id))
-      .flatMap<{ text: string; unitId: string; procedure: ReturnType<typeof gamingObjectiveRowProcedure> }>(unit => {
+      .flatMap<{ text: string; unitId: string; procedure: ReturnType<typeof gamingObjectiveRowProcedure>; subjectValue?: string }>(unit => {
         const procedure = requirement.completionTitle ? gamingObjectiveRowProcedure(unit, requirement.completionTitle) : undefined;
+        const subjectValue = requirement.relation === 'subject' && gamingSubjectRowValue(unit, requirement.terms);
+        if (subjectValue) return [{ text: unit.text, unitId: unit.id, procedure, subjectValue }];
         return procedure ? [{ text: unit.text, unitId: unit.id, procedure }]
           : unit.fields.map(field => ({ text: field.value, unitId: unit.id, procedure }));
       })
@@ -467,8 +470,12 @@ function supportsSubjectDetail(detail: string, passage: string): boolean {
     if (/\b(?:not|no|except|without|only|unless|if)\b/u.test(prefix)) return false;
     const count = /\b(\d+)$/u.exec(prefix)?.[1];
     const entries = passage.slice(head.index + head[0].length);
-    const labels = [...entries.matchAll(/(?:^|[.!?]\s+)((?:[\p{L}\p{N}'’-]+\s+){1,6})[-–—]\s+/gu)]
-      .map(match => gamingClaimWords(match[1]));
+    const labels: string[] = [];
+    for (const entry of entries.split(/(?<=[.!?])\s+/u)) {
+      const label = /^((?:[\p{L}\p{N}'’-]+\s+){1,6})[-–—]\s+/u.exec(entry);
+      if (!label) break;
+      labels.push(gamingClaimWords(label[1]));
+    }
     const names = (text: string) => text.split(/,\s*(?:and\s+)?|\s+and\s+/iu).map(gamingClaimWords);
     const claimed = names(list[4]);
     const available = labels.length ? labels : names(entries.split(/[.!?]\s/u, 1)[0]);
@@ -493,8 +500,9 @@ function supportsSubjectDetail(detail: string, passage: string): boolean {
 function subjectAnswerSupported(answer: string, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   requirement: ReturnType<typeof buildGamingRequestRequirements>[number], passages: ReturnType<typeof gamingRequirementPassages>): boolean {
   const { terms, facet } = requirement;
-  const support = passages.flatMap(passage => gamingSubjectPassages(passage.text, terms, input.game)
-    .map(item => ({ text: item.detail, url: passage.publicUrl })));
+  const support = passages.flatMap(passage => 'subjectValue' in passage && passage.subjectValue
+    ? [{ text: passage.subjectValue, url: passage.publicUrl }]
+    : gamingSubjectPassages(passage.text, terms, input.game).map(item => ({ text: item.detail, url: passage.publicUrl })));
   const name = new RegExp('^(?:the )?' + terms.join('[\\s-]+') + '\\b(?: mode)?(?:[’\\x27]s)?[: ,]*', 'iu');
   const version = input.requestedVersion && gamingRegistryLiteralPattern(input.requestedVersion);
   const release = version && new RegExp('^in (?:the )?(?:(?:game update|patch|update|version) ' + version
@@ -507,6 +515,7 @@ function subjectAnswerSupported(answer: string, input: GamingRetrievalPolicyInpu
     (_, label: string, items: string) => label + ' ' + items.trim().replace(/^[-*+•] /u, '')
       .replace(/\r?\n[ \t]*[-*+•] /gu, ', '));
   for (const { prose, cited } of citedStatements(lists, knowledge, true)) {
+    if (/^#{1,6}\s+(?:overview|summary|key points|details)$/iu.test(prose)) continue;
     let statement = prose.normalize('NFKC').replace(/^#{1,6}\s+/u, '');
     if (release) statement = statement.replace(release, '');
     if (/^I cannot (?:confirm|verify) whether (?:patch|version) \d+(?:\.\d+)+ is (?:still )?current\.?$/iu.test(statement)) continue;

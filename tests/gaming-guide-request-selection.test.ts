@@ -5,6 +5,7 @@ import { buildGamingRequestRequirements, buildGamingRetrievalTerms, selectGaming
 import { formatStoredGamingEvidence, projectStoredGamingEvidenceCandidates } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeInput } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import { extractGamingHtmlEvidence } from '../src/services/gamingHtmlEvidence.js';
+import { gamingAnswerCoversRequest, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
 
 // Authored fixtures mirror the grammatical relationships in the retained Frontier
 // capture. These are not publisher quotations or proof of live gameplay/provider use.
@@ -310,6 +311,24 @@ describe('guide request interpretation and accepted passage delivery', () => {
   it('retains existing non-procedural support for an optional mechanic value', () => {
     expect(assessGamingRequestCoverage({ ...input, prompt: 'Explain system colonisation.' },
       extractedRow([['Mechanic', 'system colonisation'], ['Value', 'optional']])).coverageSatisfied).toBe(true);
+  });
+
+  it('carries the selected mechanic and value together from one complete row through delivery', () => {
+    const request = { ...input, prompt: 'Explain Silver Class.' };
+    const data = extractedRow([['Mechanic', 'Silver Class'], ['Value', 'has 8 stages']]);
+    const other = extractedRow([['Mechanic', 'Gold Class'], ['Value', 'has 5 stages']]);
+    data.evidence!.push({ ...other.evidence![0], recordId: 'other-row' });
+    const selection = selectGamingHybridEvidence(request, data);
+    expect(selection.coverageSatisfied).toBe(true);
+    expect(selection.selectedEvidenceIds).toEqual(['passage-0']);
+    const answer = 'Silver Class has eight stages [1].';
+    const coverage = assessGamingRequestCoverage(request, selection.knowledge);
+    expect(gamingAnswerCoversRequest(answer, request, selection.knowledge, coverage)).toBe(true);
+    expect(retainGamingSubjectClaims(answer, request, selection.knowledge, [])).toBe(answer);
+    expect(retainGamingSubjectClaims(answer.replace('eight', 'five'), request, selection.knowledge, [])).toBeUndefined();
+    expect(retainGamingSubjectClaims(answer.replace('Silver', 'Gold'), request, selection.knowledge, [])).toBeUndefined();
+    const conditional = extractedRow([['Mechanic', 'Silver Class'], ['Value', 'has 8 stages'], ['Restriction', 'Only at night']]);
+    expect(assessGamingRequestCoverage(request, conditional).coverageSatisfied).toBe(false);
   });
 
   it('keeps a malformed structural unit without fields fail-closed without throwing', () => {

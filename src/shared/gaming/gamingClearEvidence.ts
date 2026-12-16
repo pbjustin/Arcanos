@@ -9,7 +9,7 @@ import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRe
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
 import type { GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
-import { assessGamingStructuralUsability, gamingCrossSourceStructuralConflict, gamingStructuralCoverageTerms, normalizeGamingStructuralFieldLabel } from './gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, gamingCrossSourceStructuralConflict, gamingStructuralCoverageTerms, gamingSubjectRowValue, normalizeGamingStructuralFieldLabel } from './gamingStructuralEvidence.js';
 import { gamingClearGuideTopicCoverageText, gamingClearIntactProseText } from './gamingClearSource.js';
 import { isGamingDocumentOverviewOnly } from './gamingDocumentIngestionCore.js';
 import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
@@ -334,7 +334,10 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
         const fields = new Map(unit.fields.map(field => [normalizeGamingStructuralFieldLabel(field.label), field.value]));
         const mechanic = fields.get('mechanic');
         const value = fields.get('value');
-        if (requirement.relation === 'subject' && !requirement.facet && value && mechanic?.toLowerCase() === requirement.terms.join(' ')) return true;
+        if (requirement.relation === 'subject' && mechanic) {
+          const detail = gamingSubjectRowValue(unit, requirement.terms);
+          return !!detail && (!requirement.facet || gamingTermCoverage(detail, [requirement.facet]) === 1);
+        }
         // A field label or source heading cannot manufacture a procedure. Keep
         // explicit value claims and a same-row mechanic/predicate relationship;
         // do not attach an independently named subject to the mechanic.
