@@ -247,6 +247,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     if (!validated.ok) throw new Error('Invalid version fixture.');
     const result = await adapter.execute(validated.input, observer, undefined, id);
     expect(result.privateSemantic).toMatchObject({ accepted: true, requestedVersion: '8.0', effectivePatch: '8.0',
+      freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified',
       game: 'Star Wars: The Old Republic', question: input.query.question, scopedNotice: expect.stringContaining('version 8.0') });
     expect(result.privateSemantic?.acquisition).toHaveLength(2);
     for (const source of result.privateSemantic!.acquisition)

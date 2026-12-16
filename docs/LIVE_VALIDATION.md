@@ -1323,8 +1323,10 @@ Select `--gaming-case gaming-semantic-version` for the
 Check 9 preserves the original transcription alongside the normalized game,
 version 8.0 and semantic topic. Only the two listed official pages may be
 acquired. Both must independently verify identity and version. Selected
-evidence must support the cited answer, with the backend's version notice
-visible and live currentness unverified. The profile is transient and local.
+evidence must support the cited answer. The backend's version notice must
+remain visible, and the final response must declare `freshnessStatus` as
+`unverified` and `applicabilityStatus` as `partially_verified`. The Markdown
+report reads the result from check 9. The profile is transient and local.
 
 This case and `gaming-semantic-mechanic` share one exclusive claim.
 Running either prevents the other and the full suite on that PR. The default

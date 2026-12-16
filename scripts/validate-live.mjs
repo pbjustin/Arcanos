@@ -527,8 +527,10 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
         ...(receipt?.scope ? [`  - Evidence scope ${receipt.scope}.`] : []),
         ...(Number.isFinite(receipt?.elapsedMs) ? [`  - Elapsed ${receipt.elapsedMs} ms.`] : []),
         ...(usage ? [`  - Usage ${usage.requests ?? 'unavailable'} requests, ${usage.observedSpendMicroUsd ?? 'unavailable'} microUSD estimated.`] : []),
-        ...(job.semanticChecks ?? []).map((name, index) =>
-          `  - ${index + 1}. ${name} **${receipt?.checks?.[index]?.status ?? 'NOT_RUN'}**`),
+        ...(job.semanticChecks ?? []).map((name, index) => {
+          const number = job.gamingCase === VERSION_CASE ? 9 : index + 1;
+          return `  - ${number}. ${name} **${receipt?.checks?.[number - 1]?.status ?? 'NOT_RUN'}**`;
+        }),
         ...metadataFailures.map(({ code }) => `  - Model metadata lookup failed (${code}).`),
         ...(receipt?.driverFailureCode ? [`  - Native daemon driver failed (${receipt.driverFailureCode}).`] : []),
         ...(receipt?.daemonCaseRevisionFailureCode ? [`  - Daemon case revision check failed (${receipt.daemonCaseRevisionFailureCode}).`] : []),

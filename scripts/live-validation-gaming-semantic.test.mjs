@@ -117,7 +117,8 @@ function loopback(config, state) {
           : i === 1 ? [{ check: 4, status: 'PASS', recordId, command: 'restricted',
             replays: { control: true, original: true, omitted: false, reversed: false } }] : [];
         const privateSemantic = { ...query, version: 1, caseId, accepted: true, checks,
-          ...(versioned && { requestedVersion: query.version, effectivePatch: query.version, scopedNotice: versionNotice }),
+          ...(versioned && { requestedVersion: query.version, effectivePatch: query.version, scopedNotice: versionNotice,
+            freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified' }),
           outcome: { status: 200, state: 'answer_ready', nextAction: 'answer', accepted: true,
             coverageSatisfied: !!count, evidenceSelected: !!count, answerCovered: !!count, clearDecision: count ? 'accept' : undefined,
             functionSupported: i === 2 },
@@ -425,6 +426,7 @@ test('version case binds only the exact original question, both official leads a
   const [job] = result.report.executions;
   assert.equal(job.status, 'PASS', job.code);
   assert.equal(job.receipt.checks[8].status, 'PASS');
+  assert.match(readFileSync(result.markdownFile, 'utf8'), /9\. Version applicability and visible currentness warning \*\*PASS\*\*/u);
   assert.deepEqual(job.receipt.caseLimits, versionLimits);
   assert.equal(job.receipt.aggregate.committedMicroUsd, 600_000);
   assert.equal(f.state.budgets[0].maxRetries, 0);
@@ -449,13 +451,16 @@ test('version case binds only the exact original question, both official leads a
   }
 });
 
-test('standalone version evidence fails closed on a lost warning, wrong patch or unverified second source', async t => {
-  for (const mutate of [trace => { trace.scopedNotice = 'Missing notice for 8.0'; },
+test('standalone version evidence requires a visible warning, scoped decision and two verified sources', async t => {
+  for (const mutate of [trace => { trace.freshnessStatus = 'current'; }, trace => { trace.applicabilityStatus = 'verified_current'; },
+    trace => { delete trace.freshnessStatus; }, trace => { delete trace.applicabilityStatus; },
+    trace => { trace.scopedNotice = 'Missing notice for 8.0'; },
     trace => { trace.effectivePatch = '7.0'; }, trace => { trace.acquisition[1].identity = 'unverified'; }]) {
     const f = fixture(t, mutate, { hosted: false });
     const { report } = await f.run([...versionArgs, '--plan-only']);
     const result = await runVersion(f, report.planSha256);
     assert.equal(result.report.executions[0].code, 'LIVE_VALIDATION_SEMANTIC_EVIDENCE_INVALID');
+    assert.match(readFileSync(result.markdownFile, 'utf8'), /9\. Version applicability and visible currentness warning \*\*FAIL\*\*/u);
   }
 });
 
@@ -710,6 +715,7 @@ test('a single synthetic run covers seven checks, then only signed delivery evid
   const final = await verify();
   assert.equal(final.report.code, 'LIVE_VALIDATION_DELIVERY_VERIFIED');
   assert.equal(final.report.executions[0].receipt.checks[7].status, 'PASS');
+  assert.match(readFileSync(final.markdownFile, 'utf8'), /8\. Hosted MCP delivery \*\*PASS\*\*/u);
   assert.doesNotMatch(readFileSync(final.jsonFile, 'utf8'), /Operator-only|Private synthetic passage|sk-offline/u);
   files.proof = files.proof.replace('Operator-only', 'altered');
   await assert.rejects(verify, { code: 'LIVE_VALIDATION_GAMING_DELIVERY_INVALID' });

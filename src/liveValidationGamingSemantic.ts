@@ -202,7 +202,8 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
               && record.identity === 'verified' && record.compatibility === 'verified'
               && answerUrls[record.citation - 1] === record.publicUrl));
       return { version: 1 as const, caseId, contractVersion: query.contractVersion, storagePolicy: query.storagePolicy, game: query.game,
-        ...(caseId === 'gaming-semantic-version' && { requestedVersion, effectivePatch: body?.effectivePatch, scopedNotice }),
+        ...(caseId === 'gaming-semantic-version' && { requestedVersion, effectivePatch: body?.effectivePatch, scopedNotice,
+          freshnessStatus: body?.freshnessStatus, applicabilityStatus: body?.applicabilityStatus }),
         question: query.question, semanticAssistance: query.contractVersion === 'gaming-hybrid-v2' ? query.semanticAssistance : undefined,
         spoilerTolerance: query.spoilerTolerance, progressPoint: query.progressPoint,
         outcome: { status: final?.status, state: body?.state, nextAction: body?.nextAction, reason: body?.reason,

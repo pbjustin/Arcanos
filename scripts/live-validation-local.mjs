@@ -340,6 +340,7 @@ function validateSemanticEvidence(trace, entry, observed, answer, secrets) {
     && Array.isArray(trace.checks) && trace.checks.length === expected.length);
   if (entry.id === VERSION_CASE) {
     check(trace.requestedVersion === query.version && trace.effectivePatch === query.version
+      && trace.freshnessStatus === 'unverified' && trace.applicabilityStatus === 'partially_verified'
       && typeof trace.scopedNotice === 'string' && trace.scopedNotice.includes(query.version) && answer.response.split(/\r?\n\r?\n/u).includes(trace.scopedNotice)
       && candidateUrls.every(url => trace.acquisition.some(item => item.url === url && item.patch === query.version
         && item.identity === 'verified' && item.compatibility === 'verified' && HASH.test(item.contentHash) && HASH.test(item.acquiredTextHash)
