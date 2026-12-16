@@ -1640,10 +1640,29 @@ fixtures record their committed producer and blob identities in
 `tests/fixtures/gaming-historical-status/README.md`; they are synthetic records,
 not exported production rows or PostgreSQL acceptance evidence.
 
-Rollback must use a reviewed private release and invalidate reusable decision
-artifacts or force reassessment. An old binary may recognize historical v1
-assessments; restoring it is not evidence that those assessments satisfy the
-current identity rules. Existing workflow IDs, TTLs, idempotency, authentication,
+#### Ingestion status during rollback
+
+Once a web replica can queue a CLEAR v10 approval, keep a v10-compatible status
+reader on **every** serving web replica for the lifetime of those jobs, including
+retained terminal results. The original v9 reader returns
+`GAMING_SOURCE_INGESTION_NOT_FOUND` even to the owner of a completed v10 job.
+Reassessment cannot restore that receipt. Never resubmit the write or infer that
+the source was saved or lost from that response.
+
+Use a reviewed private release that preserves the compatible reader. Before
+switching traffic, run the [v10 receipt tests](../tests/gaming-source-ingestion.test.ts)
+against the recovery build. The owner must see the original per-source outcome,
+another actor must receive 404, and polling must neither expose the approval nor
+enqueue or execute a write. Keep compatible workers until all outstanding v10
+jobs drain. A worker drain alone leaves terminal receipts in storage. Only
+restore an incompatible reader after confirming that no producer can enqueue
+v10 approvals and no v10 jobs or results remain under normal retention. If
+that cannot be established, retain the compatible release and fix forward.
+
+Invalidate reusable decision artifacts or force reassessment under the approved
+policy. Older binaries can recognize historical v1 assessments. A readable
+receipt grants no authority to execute an obsolete approval or to use its
+evidence for generation. Existing workflow IDs, TTLs, idempotency, authentication,
 source authority and release gates remain in force.
 
 The [universal identity architecture](GAMING_UNIVERSAL_IDENTITY.md) explains the

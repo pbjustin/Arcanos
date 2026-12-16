@@ -2793,9 +2793,15 @@ Rollback:
    checks. Do not use the normal worker-first workflow for that old-code revert.
    If the gate cannot be proved, forward-complete or retain the sealed-capable
    revision.
-4. In each confirmed target's deployment history, identify the exact approved
+4. If Gaming could have queued CLEAR v10 approvals, apply the
+   [ingestion status rollback gate](GAMING_GUIDE_ASSISTANCE.md#ingestion-status-during-rollback)
+   before changing either role. Keep compatible workers through the drain and a
+   compatible reader on every web replica while any v10 job or result is retained.
+   The original v9 web release cannot read those receipts. If the inventory is
+   unknown, keep the compatible release and fix forward.
+5. In each confirmed target's deployment history, identify the exact approved
    deployment for that recovery decision.
-5. Redeploy only those approved versions, then repeat exact web/worker role,
+6. Redeploy only those approved versions, then repeat exact web/worker role,
    readiness, active-deployment, and shared-revision verification.
 
 ## Troubleshooting
