@@ -280,6 +280,65 @@ describe('shared claim scope in both honesty passes', () => {
     expect(final.blockedOrRewrittenClaims).toContain(text);
   });
 
+  it.each(['The service is online. [1]', 'The service is online [Source 2].', 'The service is online.[1][2]',
+    'The service is online. [1, 2] [3]'])('compares the cited claim without moving its citations: %s', text => {
+    const { first, final } = inspect(text, ['The service is online.']);
+    expect(first).toMatchObject({ blocked: false, text });
+    expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
+  });
+
+  it.each([
+    ['The service is online.', ['The service is online.', 'The service is OFFLINE.']],
+    ['The service is online. [1]', ['The service is online.', 'The service is OFFLINE.']],
+    ['The service is OFFLINE.', ['The service is OFFLINE.', 'The service is online. [1]']],
+    ['The service is online in production. [1]', ['The service is online.']],
+    ['The service is online. [1] in production.', ['The service is online.']],
+    ['I ran npm run build[1].', ['I ran npm run build.']],
+    ['I ran npm run Build. [1]', ['I ran npm run build.']]
+  ] as const)('keeps contradictions, qualifiers and case-sensitive arguments in scope: %s', (text, tags) => {
+    const { first, final } = inspect(text, [...tags]);
+    expect(first.blocked).toBe(true);
+    expect(final.blockedOrRewrittenClaims.length).toBeGreaterThan(0);
+  });
+
+  it('keeps status normalization local to the value and the matching service', () => {
+    const text = 'North service is online.';
+    const { first, final } = inspect(text, ['North service is ONLINE.', 'north service is OFFLINE.']);
+    expect(first).toMatchObject({ blocked: false, text });
+    expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
+  });
+
+  it.each(['', '\n', ' '])('decides whether a status section needs a notice for a sibling after %j', separator => {
+    const userPrompt = 'Check current service status.';
+    const fact = 'The service is online.';
+    const unsupported = 'The other service is down.';
+    const text = 'Current service status:\n' + fact + (separator ? separator + unsupported : '');
+    const reasoningHonesty = createDefaultTrinityReasoningHonesty();
+    reasoningHonesty.evidenceTags.push({ claimText: fact, sourceType: 'tool', verificationStatus: 'verified', confidence: 'high' });
+    const first = enforceFinalStageHonesty(text, reasoningHonesty, flags, 'EXECUTE_TASK', true, undefined, userPrompt);
+    const final = (candidate: string) => enforceFinalStageHonestyAndMinimalism({
+      text: candidate, userPrompt, capabilityFlags: flags, reasoningHonesty,
+      outputControls: deriveTrinityOutputControls(userPrompt, {}), preservePresentation: true
+    });
+    for (const result of [first, final(text), final(first.text)]) {
+      expect(result.text).toContain(fact);
+      expect(result.text).not.toContain(unsupported);
+      if (separator) expect(result.text).toMatch(/cannot verify|can't verify|can't confirm/iu);
+      else expect(result.text).toBe(text);
+    }
+  });
+
+  it('rejects save promises in reinserted metadata while retaining user advice', () => {
+    const body = 'Return to the checkpoint.';
+    const advice = 'Save your progress before leaving.';
+    for (const caveat of ['I will save your progress.', "I'll save your progress.", 'We plan to save a copy.']) {
+      const { final } = inspect(body, [], deriveTrinityCapabilityFlags(), [advice, caveat]);
+      expect(final.text).toContain(body);
+      expect(final.text).toContain(advice);
+      expect(final.text).not.toContain(caveat);
+    }
+  });
+
   it('does not grant execution authority from storage permission', () => {
     const text = 'I ran npm test.';
     const { first, final } = inspect(text, [text], deriveTrinityCapabilityFlags({ persistData: true }));
@@ -1143,6 +1202,24 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(first.text).not.toContain(unsafe);
     expect(final.text).not.toContain(unsafe);
   });
+
+  it.each(['Formatting example:', '## Formatting example', '**Output template:**', 'Example output:'])(
+    'excludes non-evidence under %s from both runtime fact reviews', heading => {
+      const userPrompt = [prompt, heading, '', '9 healthy workers.', '100 completed jobs.'].join('\n');
+      const correct = 'The request states that 8 healthy workers.';
+      const example = 'The request states that 9 healthy workers.';
+      const text = [correct, example].join('\n');
+      const capabilityFlags = deriveTrinityCapabilityFlags();
+      const reasoningHonesty = createDefaultTrinityReasoningHonesty();
+      const first = enforceFinalStageHonesty(text, reasoningHonesty, capabilityFlags,
+        'EXECUTE_TASK', false, undefined, userPrompt, false, userPrompt);
+      const final = enforceFinalStageHonestyAndMinimalism({ text, userPrompt, capabilityFlags, reasoningHonesty,
+        outputControls: deriveTrinityOutputControls(userPrompt, {}), coreOriginalRequest: userPrompt });
+      for (const output of [first.text, final.text]) {
+        expect(output).toContain(correct);
+        expect(output).not.toContain(example);
+      }
+    });
 
   it('binds rephrased counts to a single supplied value for that metric', () => {
     const supported = 'The request states that there were eight healthy workers.';

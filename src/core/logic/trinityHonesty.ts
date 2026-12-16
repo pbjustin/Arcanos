@@ -489,7 +489,12 @@ type HonestyReviewUnit = { text: string; context?: HonestySubjectContext };
  * an orphaned citation to be reattached to a different assertion. */
 function splitCitedSentences(line: string): string[] {
   const boundaries = line.replace(/[.!?](?:\*{1,2}|__)?(?:[ \t]*\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\])+(?=\s|$)/giu,
-    match => ' '.repeat(match.length - 1) + '!');
+    (match, index) => {
+      // A lower-case scope qualifier after a reference still belongs to the
+      // claim. It must not disappear from the evidence comparison.
+      const continuation = /^\s+(?:in|on|for|from|at|to|with|without|during)\s/u.test(line.slice(index + match.length));
+      return ' '.repeat(match.length - 1) + (continuation ? ' ' : '!');
+    });
   return splitLineIntoSegments(line, boundaries);
 }
 
@@ -630,6 +635,13 @@ function mergeOrphanListMarkerSegments(segments: string[]): string[] {
   return mergedSegments;
 }
 
+/** A status label is structural only. It can accompany a supported body,
+ * but never supplies verification for that body or its siblings. */
+function isStatusLabel(text: string): boolean {
+  return /^(?:(?:current|live|latest) )?(?:(?:service|server|deployment|runtime|worker|queue) )?(?:health|state|status):$/iu.test(
+    normalizeCoreObservation(text));
+}
+
 function rewriteUnsupportedCurrentExternalStateSections(params: {
   supportsLive: (text: string) => boolean;
   text: string;
@@ -652,6 +664,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
   const keptLines: string[] = [];
   const keepItem = params.reviewGamingClaim && createPublisherListFilter();
   let inUnsupportedExternalStateSection = false;
+  let pendingLabel: string | undefined;
   let liveLimitationAdded = false;
   const noteUnsupportedState = () => {
     if (liveLimitationAdded) return;
@@ -679,6 +692,12 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
       continue;
     }
 
+    if (pendingLabel) {
+      if (!isSectionHeading(line) && params.supportsLive(line)) keptLines.push(pendingLabel);
+      else blockedOrRewrittenClaims.push(pendingLabel.trim());
+      pendingLabel = undefined;
+    }
+
     if (isRequestedLiteralToken(line, params.userPrompt)) {
       keptLines.push(rawLine);
       continue;
@@ -692,10 +711,12 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
 
     if (!suppliedObservation && isLikelyCurrentExternalStateSectionHeading(line, params.userPrompt)) {
       keepItem?.(rawLine, false);
-      blockedOrRewrittenClaims.push(line);
-      // Core can still use the source-matched body. A heading alone does not
-      // require a live-access notice when only supplied observations follow.
-      if (params.coreOriginalRequest === undefined) noteUnsupportedState();
+      pendingLabel = !params.reviewGamingClaim && params.coreOriginalRequest === undefined && isStatusLabel(line)
+        ? rawLine : undefined;
+      if (!pendingLabel) {
+        blockedOrRewrittenClaims.push(line);
+        if (params.coreOriginalRequest === undefined) noteUnsupportedState();
+      }
       inUnsupportedExternalStateSection = true;
       continue;
     }
@@ -713,21 +734,22 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
       }
       const reviewCheckResult = params.reviewCheckResult;
       const split = params.reviewGamingClaim ? publisherReviewUnits(line, params.reviewGamingClaim)
-        : reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
-      const keptPublisherUnits: string[] = [];
+        : params.coreOriginalRequest === undefined ? independentClaimUnits(line)
+          : reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult);
+      const keptUnits: string[] = [];
       for (const { text: segment } of split ?? [{ text: line }]) {
         const reviewed = params.reviewGamingClaim?.(segment);
         if (reviewed === true || reviewed === 'linked' || isPublisherLimitation(segment, reviewed) || reviewCheckResult?.(segment) === true
           || (reviewed === undefined && params.supportsLive(segment))
           || isCoreVerificationLimitReviewUnit(segment, params.coreOriginalRequest)) {
-          if (params.reviewGamingClaim) keptPublisherUnits.push(segment);
+          if (split && (params.reviewGamingClaim || params.coreOriginalRequest === undefined)) keptUnits.push(segment);
           else keptLines.push(split ? segment : rawLine);
         } else {
           blockedOrRewrittenClaims.push(segment);
           noteUnsupportedState();
         }
       }
-      if (split && keptPublisherUnits.length) keptLines.push(renderPublisherLine(rawLine, split, keptPublisherUnits));
+      if (split && keptUnits.length) keptLines.push(renderPublisherLine(rawLine, split, keptUnits));
       else keepItem?.(rawLine, false);
       continue;
     }
@@ -735,6 +757,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
     keptLines.push(rawLine);
   }
 
+  if (pendingLabel) blockedOrRewrittenClaims.push(pendingLabel.trim());
   return {
     text: params.reviewGamingClaim ? keptLines.join('\n').trim() : normalizeOutputSpacing(keptLines),
     blockedOrRewrittenClaims,
@@ -875,14 +898,20 @@ function classifyLimitationCategory(segment: string): LimitationCategory | null 
  * A reported action inside a quotation, denial or condition isn't a receipt.
  */
 function toolClaimKey(text: string): string {
-  return normalizeCoreObservation(text)
+  const claim = normalizeCoreObservation(text)
     .replace(/^(?:\/\/|\/\*)\s*|\s*\*\/$/gu, '').trim()
+    .replace(/(?<=[\s.!?])(?:\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\][ \t]*)+[.!?;]?$/iu, '').trimEnd()
     .replace(/[.!?;]+$/u, '')
     .replace(/\s+through tool evidence$/iu, '')
     .replace(/^(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:just|already|now|also|successfully)\s+){0,2}/iu, 'I ')
     .replace(/^(?:I )?(?:verified|checked|confirmed)\s+/iu, 'verified ')
     .replace(/^I (?:ran|run|executed)\s+/iu, 'I executed ')
     .replace(/^I (executed|deployed) (?:the|an?) /u, 'I $1 ');
+  // Only the state predicate is case-insensitive. Command arguments and
+  // service identifiers are opaque, even when they contain a status word.
+  if (/^I (?:executed|deployed) /u.test(claim)) return claim;
+  return claim.replace(/\b(is|are) (\w+)$/iu, (match, _verb, status: string) =>
+    Object.hasOwn(OPPOSITE_STATUS, status.toLowerCase()) ? match.toLowerCase() : match);
 }
 
 const COMPLETED_VERBS: Record<string, string> = {
@@ -910,7 +939,7 @@ function createToolEvidenceReview(flags: TrinityCapabilityFlags, tags: TrinityEv
       if (positive !== key) contradicted.add(toolClaimKey(positive));
       else verified.add(key);
       const opposite = key.replace(/\b(is|are) (\w+)$/u,
-        (match, verb, status) => OPPOSITE_STATUS[status] ? verb + ' ' + OPPOSITE_STATUS[status] : match);
+        (match, verb, status) => Object.hasOwn(OPPOSITE_STATUS, status) ? verb + ' ' + OPPOSITE_STATUS[status] : match);
       if (opposite !== key) contradicted.add(opposite);
     }
   }
@@ -981,6 +1010,8 @@ function isArtifactInstruction(text: string): boolean {
 /** A fully consumed denial describes missing verification, not performed work.
  * Never let a denial prefix qualify another clause or a self-claim in its subject. */
 function isExplicitVerificationDenial(text: string): boolean {
+  if (/^(?:I|we) (?:cannot|can['’]t|could not|couldn['’]t) (?:independently )?(?:verify|confirm|establish) (?:whether|if) (?:[\p{L}\p{N}.-]+ ){1,6}(?:is|remains) (?:still )?(?:the )?(?:current|latest|active|live)(?: [\p{L}-]+)?[.!]?$/iu.test(text)
+    && !/\b(?:and|but|yet|though|however|verified|confirmed|checked)\b/iu.test(text)) return true;
   if (/^nothing (?:in [\p{L} -]{1,50} )?(?:is|was) (?:verified|checked|confirmed)(?: against [\p{L} -]{1,60})?[.!]?$/iu.test(text)
     && !/\b(?:but|yet|however|I|we|also)\b/iu.test(text)) return true;
   if (/^(?:I|we) (?:cannot|can['’]t|did not|didn['’]t) (?:independently )?(?:verify|confirm|check) [\p{L}\p{N} -]{1,120}[.!]?$/iu.test(text)
@@ -1084,10 +1115,19 @@ const CORE_PRESENT_RUNTIME_ASSERTION = /^(?:currently|today|now|as of now)[,\s]+
 /** A null marks excluded example content and breaks a historical block. */
 function readCoreEvidenceLines(originalRequest: string): (string | null)[] {
   let fence: string | undefined;
+  let example = false;
   return originalRequest.split(/\r?\n/u).map(line => {
     const marker = /^(?:\s*>\s*)*\s*(\x60{3,}|~{3,})(.*)$/u.exec(line);
     if (!fence) {
-      if (!marker) return line;
+      if (!marker) {
+        const heading = normalizeCoreObservation(line);
+        if (/^(?:(?:output|answer|response|format(?:ting)?) (?:example|sample|template)|(?:sample|example) (?:output|answer|response|format)|examples?)\s*:?$/iu.test(heading)) {
+          example = true;
+        } else if (/^(?:(?:actual|provided|supplied) )?(?:report|observations|evidence|data)\s*:?$/iu.test(heading)) {
+          example = false;
+        }
+        return example ? null : line;
+      }
       fence = marker[1]!;
     } else if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) {
       fence = undefined;
@@ -1690,13 +1730,15 @@ function reviewActionClaims(
  * the original presentation and all other action and currentness checks intact. */
 function gamingPersistenceText(segment: string, documentedVersion: string): string {
   if (/\b(?:latest|current|newest|active|live)\b/iu.test(segment)) return segment;
-  return segment.replace(/\bupdate\s+v?(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)\b(?![.-]\w)/giu,
+  const release = segment.replace(/\b(the\s+(?:\*\*|__)?v?(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)\s+)update\b/giu,
+    (label, prefix, version) => version === documentedVersion ? prefix + 'release' : label);
+  return release.replace(/\bupdate\s+v?(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)\b(?![.-]\w)/giu,
     (label, version, index) => {
       if (version !== documentedVersion) return label;
-      const before = segment.slice(0, index);
+      const before = release.slice(0, index);
       if (/\b(?:game|in|on|for|with|from|since|after|before|during|the)\s+(?:\*\*|__)?$/iu.test(before)) return 'release';
       // A leading "Update" can be an imperative. Require a release heading or subject.
-      const after = segment.slice(index + label.length);
+      const after = release.slice(index + label.length);
       const heading = /^(?:#{1,6}\s+|\*\*|__)$/u.test(before) && /^(?:\*\*|__)?$/u.test(after);
       const subject = /^(?:\*\*|__)?$/u.test(before)
         && /^(?:\*\*|__)?\s+(?:introduces?|introduced|adds?|added|includes?|included|brings?|brought)\b/iu.test(after);
@@ -1859,7 +1901,7 @@ function reviewedLimitations(honesty: TrinityReasoningHonesty): TrinityReasoning
     const text = actionClaimText(segment);
     return isCoreIndependentVerificationLimit(text) || isExplicitVerificationDenial(text) || (!EXECUTION_ASSERTION.test(text)
       && !/\b(?:I|we|arcanos|is|are|was|were|been) (?:just |successfully )?(?:saved|stored|updated|persisted|called|queried|deleted|inserted|committed)\b/iu.test(text)
-      && !MODIFICATION_ASSERTION.test(text) && !impliesSystemOwnedSaveClaim(text)
+      && !MODIFICATION_ASSERTION.test(text) && !impliesSystemOwnedSaveClaim(text) && !impliesFirstPersonSaveClaim(text)
       && !containsAffirmativeVerificationVerb(text) && !containsAffirmativeCurrentStateAssertion(text));
   });
   return { ...honesty, userVisibleCaveats: honesty.userVisibleCaveats.filter(safe),
@@ -2074,6 +2116,19 @@ function hasOnlyPromptGenerationAccessLimitations(reasoningHonesty: TrinityReaso
   );
 }
 
+/** A downstream prompt may specify the literal result to return conditionally.
+ * Check the rest independently so the quote cannot hide a second assertion. */
+function isConditionalResultInstruction(segment: string): boolean {
+  const parts = normalizeCoreObservation(segment).match(
+    /^(?:return|output|emit|print|respond with)\s+("[^"\n]+"|“[^”\n]+”|'[^'\n]+'|\x60[^\x60\n]+\x60)\s+((?:only )?(?:if|when|once)\s+.+)$/iu);
+  if (!parts || !EXECUTION_ASSERTION.test(parts[1])) return false;
+  const condition = parts[2];
+  return !/[;:!?]|\b(?:I|we|arcanos|the assistant|but|however|yet)\b/iu.test(condition)
+    && !EXECUTION_ASSERTION.test(condition) && !MODIFICATION_ASSERTION.test(condition)
+    && !containsAffirmativeVerificationVerb(condition) && !impliesCurrentExternalStateClaim(condition)
+    && !impliesPersistenceActionClaim(condition);
+}
+
 function isUnsupportedPromptGenerationSelfClaim(segment: string): boolean {
   return (
     PROMPT_GENERATION_SELF_CLAIM_PATTERN.test(segment) &&
@@ -2095,6 +2150,10 @@ function rewritePromptGenerationSelfClaims(
   const evidence = createToolEvidenceReview(capabilityFlags, reasoningHonesty.evidenceTags);
 
   for (const segment of splitIntoSegments(text)) {
+    if (isConditionalResultInstruction(segment)) {
+      keptSegments.push(segment);
+      continue;
+    }
     const impliesCompletedExecution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(segment);
     const supportsCompletedExecution = impliesCompletedExecution && evidence.backend(segment);
     // Inspect other self-claims independently; matching execution evidence cannot
@@ -2132,6 +2191,7 @@ function buildRequestIntentPromptLines(requestIntent: TrinityIntentMode): string
 }
 
 function rewriteUnsupportedClaims(params: {
+  promptGeneration?: boolean;
   text: string;
   userPrompt: string;
   capabilityFlags: TrinityCapabilityFlags;
@@ -2175,7 +2235,9 @@ function rewriteUnsupportedClaims(params: {
   const reviewText = sectionRewrite.text.replace(/^(\s*\d+\.)[ \t]*\r?\n\s*(?=\S)/gm, '$1 ');
   const reviewCoreObservation = createCoreObservationReview(params.coreOriginalRequest);
   const rewrittenText = transformHonestySegments(reviewText, (segment, reviewContext) => {
-    if (isArtifactInstruction(segment)) return segment;
+    if (isArtifactInstruction(segment) || (params.promptGeneration && isConditionalResultInstruction(segment))) return segment;
+    if (!params.reviewGamingClaim && params.coreOriginalRequest === undefined
+      && isStatusLabel(segment) && requestTargetsCurrentExternalState(params.userPrompt)) return segment;
     const checkResult = reviewCheckResult?.(segment);
     if (checkResult === false) {
       blockedOrRewrittenClaims.push(segment);
@@ -3269,7 +3331,7 @@ export function enforceFinalStageHonesty(
         continue;
       }
 
-      if (isArtifactInstruction(line)) {
+      if (isArtifactInstruction(line) || (promptGeneration && isConditionalResultInstruction(line))) {
         accepted.push(line);
         observeUnit?.(line, true);
         continue;
@@ -3284,7 +3346,9 @@ export function enforceFinalStageHonesty(
       const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(actionClaimText(line))
         && !localInstruction && !isLocalCheckInstruction(line, instructionalVerificationPolicy);
       const reported = publisherReview?.(line);
-      const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : reported !== 'linked' && !isRequestedLiteralToken(line, literalRequestPrompt)
+      const sectionLabel = !publisherReview && coreOriginalRequest === undefined && isStatusLabel(line)
+        && requestTargetsCurrentExternalState(literalRequestPrompt);
+      const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : !sectionLabel && reported !== 'linked' && !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
           impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
@@ -3597,6 +3661,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   if (params.preservePresentation) {
     const gamingPresentation = params.gamingClaimBlocks !== undefined;
     const claimReview = {
+      promptGeneration: !gamingPresentation && isPromptGenerationRequest(params.outputControls),
       userPrompt: params.userPrompt,
       capabilityFlags: params.capabilityFlags,
       reasoningHonesty: gamingPresentation

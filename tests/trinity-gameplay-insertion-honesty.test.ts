@@ -22,6 +22,7 @@ describe('numbered game releases retain the persistence boundary', () => {
   }
 
   it.each(['In update 2.10.3, the rainwheel has two gears. [1]',
+    'The 2.10.3 update adds a second gear. [1]', 'In the **2.10.3 update**, the wheel has two gears. [1]',
     'In **Update 2.10.3**, the wheel has two gears. [1]', 'Update 2.10.3 introduces a second gear. [1]',
     '**Update 2.10.3**\n\nThe wheel has two gears. [1]', '## Update 2.10.3\n\nThe wheel has two gears. [1]',
     'Game Update 2.10.3 introduces a second gear. [1]', '**Game Update 2.10.3**\n\nThe wheel has two gears. [1]'])(
@@ -32,6 +33,8 @@ describe('numbered game releases retain the persistence boundary', () => {
     });
 
   it.each(['Update 2.10.3', 'Update 2.10.3 records.', 'I update 2.10.3 for you.', 'I will update your progress in Game Update 2.10.3.',
+    'The 2.10.30 update adds a gear.', 'The 2.10.3-beta update adds a gear.',
+    'The 2.10.3 update is the current release.', 'In the 2.10.3 update, I will update your profile.',
     'In update 2.10.3, we saved your preferences.', 'In Game Update 2.10.3, I updated your profile.',
     'Game Update 2.10.3 is the latest release.', 'Game Update 2.10.3-beta introduced new gears.',
     'In update 2.10.3, I can update your character.'])('withholds unsupported claims: %s', text => {
