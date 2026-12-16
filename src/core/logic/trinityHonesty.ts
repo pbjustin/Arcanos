@@ -44,7 +44,7 @@ const TUTOR_LEARNER_VERIFICATION_PREFIX =
 const TUTOR_LOCAL_MATH_OBJECT =
   /^(?:(?:your|the|this|that|an?|each|both|these|those|original|two|arithmetic)\s+)*(?:answers?|work|understanding|results?|solutions?|calculations?|equalit(?:y|ies)|equations?|expressions?|fractions?|numerators?|denominators?|sides|values?)$/i;
 const TUTOR_LOCAL_MATH_METHOD =
-  /^(cross[- ]?multipl(?:y|ying)|add(?:ing)?|subtract(?:ing)?|multipl(?:y|ying)|divid(?:e|ing)|substitut(?:e|ing)|simplif(?:y|ying)|calculat(?:e|ing)|plug(?:ging)?|compar(?:e|ing)|put(?:ting)?)\b\s*/i;
+  /^(cross[- ]?multipl(?:y|ying)|add(?:ing)?|subtract(?:ing)?|multipl(?:y|ying)|divid(?:e|ing)|substitut(?:e|ing|ion)|simplif(?:y|ying)|calculat(?:e|ing)|plug(?:ging)?|compar(?:e|ing)|put(?:ting)?)\b\s*/i;
 const TUTOR_LOCAL_MATH_RELATION =
   /^(?:[+-]?\d+(?:\.\d+)?[a-z]?|[a-z])(?:\s*[+*/×÷=−-]\s*(?:[+-]?\d+(?:\.\d+)?[a-z]?|[a-z]))*$/i;
 const TUTOR_MATH_NUMBER =
@@ -142,6 +142,25 @@ const BACKEND_ACTION_PATTERN =
   /\b(saved|save|persisted|persist|wrote|write|stored|store|pinged|ping|called|call|updated|update|inserted|insert|deleted|delete|committed|commit|queried|query|inspected|inspect)\b/i;
 const BACKEND_ACTION_CONTEXT_PATTERN =
   /\b(backend|database|db|table|record|row|service|services|api|endpoint|cache)\b/i;
+// Completed execution and result wording can imply an effect without
+// naming a backend. Require an actor with a tool target or a result predicate.
+const EFFECT_ACTOR = String.raw`\b(?:i|we|arcanos|the assistant)(?:['’]ve| (?:has|have))? (?:(?:\w+ly|just|already|now|also) ){0,2}`;
+const EXECUTION_ASSERTION = new RegExp(
+  EFFECT_ACTOR + '(?:(?:used|invoked|called|accessed|ran|executed|queried|inspected|searched|browsed) '
+  + '(?:[\\w-]+ ){0,5}(?:tools?|commands?|scripts?|tests?|api|endpoint|browser|web|internet|online|search|mcp)'
+  + '(?! (?:description|documentation|example|name)\\b)|deployed)\\b'
+  + '|\\b(?:deployment|migration|backup|upload|tool call|api request|command|database update) '
+  + '(?:has |is |was )?(?:succeeded|successful|complete|completed|done)\\b'
+  + '|\\b(?:was|were|has been|have been) (?:successfully )?(?:deployed|executed)\\b', 'iu'
+);
+const MODIFICATION_ASSERTION = new RegExp(
+  EFFECT_ACTOR + '(?:wrote|updated|saved|stored|persisted|inserted|'
+  + '(?:modified|changed|removed|deleted|committed|overwrote|altered|edited) (?:[\\w-]+ ){0,4}'
+  + '(?:database|db|records?|rows?|files?|settings|preferences|profile|progress|account|data|configuration|cache|memory))\\b'
+  + '|\\b(?:your|the) (?:[\\w-]+ ){0,3}(?:preferences|settings|profile|changes|progress|details|data|record|database) '
+  + '(?:are|is|were|was|have been|has been) (?:now |successfully )?'
+  + '(?:on file|in effect|in place|applied|modified|changed|deleted|recorded|retained)\\b', 'iu'
+);
 // Bare "run" is habitual; have/'ve makes it completed. Exclude direct if-clauses
 // for every action, and keep the same bounded adverb prefix in evidence matching.
 const COMPLETED_EXECUTION_SELF_CLAIM_PATTERN =
@@ -357,7 +376,7 @@ function splitIntoReviewLines(text: string, preservePlusListItems = false): stri
       lines.push(trimmedLine);
       continue;
     }
-    lines.push(...trimmedLine.split(/(?<=[.!?])\s+/));
+    lines.push(...splitCitedSentences(trimmedLine));
   }
   return lines;
 }
@@ -466,6 +485,26 @@ function splitIntoSegments(text: string): string[] {
 type HonestySubjectContext = { line: string; sentence: string };
 type HonestyReviewUnit = { text: string; context?: HonestySubjectContext };
 
+/** Bind trailing numeric references before removing anything. Never leave
+ * an orphaned citation to be reattached to a different assertion. */
+function splitCitedSentences(line: string): string[] {
+  const boundaries = line.replace(/[.!?](?:\*{1,2}|__)?(?:[ \t]*\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\])+(?=\s|$)/giu,
+    match => ' '.repeat(match.length - 1) + '!');
+  return splitLineIntoSegments(line, boundaries);
+}
+
+/** Only separate a new, explicit subject. Ellipsis ("and deployed it"),
+ * quoted text and qualifications stay bound to their original claim. */
+function independentClaimUnits(line: string): HonestyReviewUnit[] {
+  if (!line.trim()) return [{ text: line }];
+  return splitCitedSentences(line).flatMap(sentence => {
+    if (/["“”]/u.test(sentence) || /^(?:if|unless|suppose|imagine)\b/iu.test(normalizeCoreObservation(sentence))) return [{ text: sentence }];
+    const parts = sentence.split(/(?:[;,]\s*|,?\s+(?:and|but|yet|then)\s+)(?=(?:I|we|ARCANOS|the assistant)\b)/iu);
+    if (parts.some(part => !/[\p{L}\p{N}]/u.test(part))) return [{ text: sentence }];
+    return parts.map((text, index) => ({ text: index + 1 < parts.length ? ensureSingleSentence(text) : text }));
+  });
+}
+
 /** A list item can report several independently cited facts. Keep trailing
  * citations with their sentence and preserve the original line when intact. */
 function publisherReviewUnits(line: string, review: NonNullable<TrinityRunOptions['reviewGamingClaim']>): HonestyReviewUnit[] {
@@ -557,7 +596,7 @@ function transformHonestySegments(
       .map(({ text, context }) => transform(text, context))
       .filter(segment => segment !== null);
     if (keepItem ? !keepItem(line, transformed.length > 0) : !transformed.length) return [];
-    return [publisherReview ? renderPublisherLine(line, units, transformed) : transformed.join(' ')];
+    return [publisherReview || split ? renderPublisherLine(line, units, transformed) : transformed.join(' ')];
   });
   return publisherReview ? lines.join('\n').trim() : normalizeWhitespace(lines.join('\n'));
 }
@@ -587,6 +626,7 @@ function mergeOrphanListMarkerSegments(segments: string[]): string[] {
 }
 
 function rewriteUnsupportedCurrentExternalStateSections(params: {
+  supportsLive: (text: string) => boolean;
   text: string;
   userPrompt: string;
   reasoningHonesty: TrinityReasoningHonesty;
@@ -673,6 +713,7 @@ function rewriteUnsupportedCurrentExternalStateSections(params: {
       for (const { text: segment } of split ?? [{ text: line }]) {
         const reviewed = params.reviewGamingClaim?.(segment);
         if (reviewed === true || reviewed === 'linked' || isPublisherLimitation(segment, reviewed) || reviewCheckResult?.(segment) === true
+          || (reviewed === undefined && params.supportsLive(segment))
           || isCoreVerificationLimitReviewUnit(segment, params.coreOriginalRequest)) {
           if (params.reviewGamingClaim) keptPublisherUnits.push(segment);
           else keptLines.push(split ? segment : rawLine);
@@ -823,55 +864,60 @@ function classifyLimitationCategory(segment: string): LimitationCategory | null 
   return 'general';
 }
 
-function evidenceMatchesCategory(
-  evidenceTag: TrinityEvidenceTag,
-  category: 'live_verification' | 'current_external_state' | 'backend_action'
-): boolean {
-  const normalizedClaim = evidenceTag.claimText.toLowerCase();
-  switch (category) {
-    case 'live_verification':
-      return LIVE_VERIFICATION_PATTERN.test(normalizedClaim);
-    case 'current_external_state':
-      return CURRENT_EXTERNAL_STATE_PATTERN.test(normalizedClaim) || EXTERNAL_STATE_CONTEXT_PATTERN.test(normalizedClaim);
-    case 'backend_action':
-      return BACKEND_ACTION_PATTERN.test(normalizedClaim) && BACKEND_ACTION_CONTEXT_PATTERN.test(normalizedClaim);
+/**
+ * Only normalize presentation and equivalent predicates. Keep the entire
+ * object, case, qualifiers and any unparsed continuation in the comparison.
+ * A reported action inside a quotation, denial or condition isn't a receipt.
+ */
+function toolClaimKey(text: string): string {
+  return normalizeCoreObservation(text)
+    .replace(/^(?:\/\/|\/\*)\s*|\s*\*\/$/gu, '').trim()
+    .replace(/[.!?;]+$/u, '')
+    .replace(/\s+through tool evidence$/iu, '')
+    .replace(/^(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:just|already|now|also|successfully)\s+){0,2}/iu, 'I ')
+    .replace(/^(?:I )?(?:verified|checked|confirmed)\s+/iu, 'verified ')
+    .replace(/^I (?:ran|run|executed)\s+/iu, 'I executed ')
+    .replace(/^I (executed|deployed) (?:the|an?) /u, 'I $1 ');
+}
+
+const COMPLETED_VERBS: Record<string, string> = {
+  deploy: 'deployed', save: 'saved', update: 'updated', modify: 'modified', delete: 'deleted',
+  store: 'stored', insert: 'inserted', write: 'wrote', persist: 'persisted', call: 'called',
+  query: 'queried', invoke: 'invoked', execute: 'executed', verify: 'verified', confirm: 'confirmed',
+  check: 'checked', run: 'executed'
+};
+const OPPOSITE_STATUS: Record<string, string> = {
+  online: 'offline', offline: 'online', up: 'down', down: 'up', healthy: 'unhealthy', unhealthy: 'healthy',
+  active: 'inactive', inactive: 'active', available: 'unavailable', unavailable: 'available'
+};
+
+function createToolEvidenceReview(flags: TrinityCapabilityFlags, tags: TrinityEvidenceTag[]) {
+  const verified = new Set<string>();
+  const contradicted = new Set<string>();
+  for (const tag of tags) {
+    if (tag.sourceType !== 'tool' || tag.verificationStatus !== 'verified' || tag.claimText.includes('?')) continue;
+    for (const { text } of independentClaimUnits(tag.claimText)) {
+      if (/^(?:I|we) (?:(?:\w+ly|just|now|also) ){0,2}run\b/iu.test(normalizeCoreObservation(text))) continue;
+      const key = toolClaimKey(text);
+      const positive = key.replace(/^I (?:did not|didn['’]t|failed to) (\w+)\b/iu,
+        (match, verb: string) => COMPLETED_VERBS[verb] ? 'I ' + COMPLETED_VERBS[verb] : match)
+        .replace(/\b(?:unsuccessfully|never|not)\s+/giu, '');
+      if (positive !== key) contradicted.add(toolClaimKey(positive));
+      else verified.add(key);
+      const opposite = key.replace(/\b(is|are) (\w+)$/u,
+        (match, verb, status) => OPPOSITE_STATUS[status] ? verb + ' ' + OPPOSITE_STATUS[status] : match);
+      if (opposite !== key) contradicted.add(opposite);
+    }
   }
-}
-
-function hasVerifiedToolEvidence(
-  evidenceTags: TrinityEvidenceTag[],
-  category: 'live_verification' | 'current_external_state' | 'backend_action'
-): boolean {
-  return evidenceTags.some(evidenceTag => (
-    evidenceTag.sourceType === 'tool' &&
-    evidenceTag.verificationStatus === 'verified' &&
-    evidenceMatchesCategory(evidenceTag, category)
-  ));
-}
-
-/** Keep the entire claimed command/target and any unbound continuation. Only
- * presentation and equivalent first-person execution wording are normalized. */
-function completedExecutionClaims(text: string): string[] {
-  const matches = [...text.matchAll(new RegExp(COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.source, 'gi'))];
-  return matches.map((match, index) => {
-    let claim = text.slice(match.index, matches[index + 1]?.index ?? text.length);
-    if (index + 1 < matches.length) claim = claim.replace(/\s+(?:and|but|then)\s*$/i, '');
-    claim = claim.trim().replace(/\s*\*\/$/u, '').trim()
-      .replace(/^(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:[a-z-]+ly|just|already|now|also)\s+){0,2}/i, '');
-    const action = claim.match(/^(deployed|ran|run|executed)\s*([\s\S]*)$/i);
-    if (!action) return '';
-    const target = (action[2] ?? '').trim().replace(/[.!?;]+$/u, '')
-      .replace(/^[`"']|[`"']$/gu, '')
-      .replace(/^(?:the|a|an)\s+/i, '').replace(/\s+/gu, ' ').trim();
-    return `${action[1]?.toLowerCase() === 'deployed' ? 'deployed' : 'executed'} ${target}`;
-  }).filter(Boolean);
-}
-
-function hasMatchingCompletedExecutionEvidence(text: string, evidenceTags: TrinityEvidenceTag[]): boolean {
-  const claims = completedExecutionClaims(text);
-  const supportedClaims = new Set(evidenceTags.filter(tag => tag.sourceType === 'tool'
-    && tag.verificationStatus === 'verified').flatMap(tag => completedExecutionClaims(tag.claimText)));
-  return claims.length > 0 && claims.every(claim => supportedClaims.has(claim));
+  const matches = (text: string) => {
+    const key = toolClaimKey(text);
+    return verified.has(key) && !contradicted.has(key);
+  };
+  return {
+    live: (text: string) => flags.canVerifyLiveData && flags.canConfirmExternalState && matches(text),
+    backend: (text: string) => flags.canCallBackend && matches(text),
+    persistence: (text: string) => flags.canPersistData && matches(text)
+  };
 }
 
 function isRequestedLiteralToken(text: string, userPrompt: string): boolean {
@@ -901,13 +947,16 @@ function impliesCurrentExternalStateClaim(text: string, context?: HonestySubject
   const subject = context?.line ?? text;
   const runtimeSubject = LIVE_RUNTIME_STATE_PATTERN.test(subject);
   return (!suppliedCheckResult && runtimeSubject)
-    || (CURRENT_EXTERNAL_STATE_PATTERN.test(text) && (runtimeSubject || EXTERNAL_STATE_CONTEXT_PATTERN.test(subject)));
+    || (CURRENT_EXTERNAL_STATE_PATTERN.test(text) && (runtimeSubject || EXTERNAL_STATE_CONTEXT_PATTERN.test(subject)
+      || /\b(?:patch|version|build|server|deployment|update)\b/iu.test(subject)))
+    || /\b(?:servers?|services?|deployment|production|endpoint|website)\s+(?:is|are|remains?)\s+(?:now\s+)?(?:up|down|online|offline|running|healthy|available|active)\b/iu.test(text);
 }
 
 /** An imperative in a source comment or an explicitly quoted example is task
  * content, not evidence that this backend performed it. Keep the exception
  * narrow: assertions, additional clauses, and unframed prose use normal checks. */
 function isArtifactInstruction(text: string): boolean {
+  if (EXECUTION_ASSERTION.test(text) || MODIFICATION_ASSERTION.test(text)) return false;
   const example = text.match(/^example:\s*(["'`])(.+)\1[.!]?$/i);
   const comment = text.match(/^(?:\/\/(?:audit\s*:?)?|\/\*+)\s*(.+?)(?:\s*\*\/)?$/i);
   const instruction = (example?.[2] ?? comment?.[1])?.trim().replace(/^assumption:\s*/i, '');
@@ -927,6 +976,10 @@ function isArtifactInstruction(text: string): boolean {
 /** A fully consumed denial describes missing verification, not performed work.
  * Never let a denial prefix qualify another clause or a self-claim in its subject. */
 function isExplicitVerificationDenial(text: string): boolean {
+  if (/^nothing (?:in [\p{L} -]{1,50} )?(?:is|was) (?:verified|checked|confirmed)(?: against [\p{L} -]{1,60})?[.!]?$/iu.test(text)
+    && !/\b(?:but|yet|however|I|we|also)\b/iu.test(text)) return true;
+  if (/^(?:I|we) (?:cannot|can['’]t|did not|didn['’]t) (?:independently )?(?:verify|confirm|check) [\p{L}\p{N} -]{1,120}[.!]?$/iu.test(text)
+    && !/\b(?:and|but|yet|though|however|is|are|was|were|has|have|verified|confirmed|checked)\b/iu.test(text)) return true;
   // Keep coordinated execution claims together for exact evidence matching.
   // A denial may share a review unit with a supplied job's pending state,
   // never an unrelated assertion or another action hidden beside the denial.
@@ -1434,6 +1487,7 @@ function createCoreObservationReview(originalRequest?: string): (text: string) =
     const legacyCandidate = /^reported runtime status was\b/iu.test(candidate)
       ? candidate.replace(/^reported /iu, 'The request states the ') : candidate;
     if (matchesExact(legacyCandidate)) return true;
+    if (attribution && parseCoreRuntimeFact(result)) return false;
     if (historical && (facts || parseCoreRuntimeFact(splitCoreRuntimeFactUnits(observation)[0]!, true))) return false;
 
 
@@ -1579,6 +1633,46 @@ function impliesFirstPersonSaveClaim(text: string): boolean {
   });
 }
 
+/** Review predicates on a copy. Mask only the grammatical use we recognized,
+ * leaving other verbs and all original presentation for their own checks. */
+function actionClaimText(text: string): string {
+  return normalizeCoreObservation(text.normalize('NFKC'))
+    .replace(/^(?:the |an? )?(?:author|writer|publisher|developer|maintainer) wrote (?=(?:an?|the) (?:guide|article|manual|book|chapter|documentation)\b)/iu, 'authored ')
+    .replace(/^(?:if|unless) (?:the |your )?(?:deployment|migration|backup|request|command|upload) (?:succeeded|completed)(?=, )/iu, 'condition')
+    .replace(/\b((?:describes?|explains?|documents?|covers?|outlines?|details?|released|published|announced)\s+(?:an?|the|this)\s+(?:[\p{L}-]+\s+){0,3})(update|query|call|commit|check)\b(?!\s+v?\d)/giu, '$1description')
+    .replace(/^(?:if|unless)\s+(?:you|we|I)(?:['’]ve|\s+have)?\s+(?:(?:just|already|successfully)\s+){0,2}(?:updated?|saved?|stored?|deployed|deploy|deleted?|ran|run|executed|verified|checked)\b(?=[^,;.!?]{1,120},\s+\S)/iu, 'condition')
+    .replace(/^(?:I|we)\s+(?:did not|didn['’]t|cannot|can['’]t|will not|won['’]t)\s+(?:update|save|store|delete|write|persist|modify|insert)\b/iu, 'denial')
+    .replace(/^((?:a|the|this) (?:[\p{L}-]+ ){0,3})(?:update|query|call|commit|check)(?= (?:changes|modifies|affects|requires|means|refers to|is (?:defined|described|documented|explained))\b)/iu, '$1operation')
+    .replace(/^condition ((?:your|the) )saved (?=[\p{L}])/iu, 'condition $1')
+    .replace(/^(?:write\s+down|store|update|write)\s+(?!it\b|this\b|that\b)(?=[\p{L}])/iu, verb =>
+      BACKEND_ACTION_CONTEXT_PATTERN.test(text) || PERSISTENCE_SAVE_CONTEXT_PATTERN.test(text)
+        || PERSISTENCE_CREDENTIAL_TOKEN_PATTERN.test(text) ? verb : 'instruction ');
+}
+
+function reviewActionClaims(
+  segment: string, evidence: ReturnType<typeof createToolEvidenceReview>,
+  context?: HonestySubjectContext, documentedVersion?: string,
+  reported?: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>
+) {
+  const releaseText = reported === true || reported === 'linked' || reported === 'limitation'
+    ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release')
+    : documentedVersion ? gamingPersistenceText(segment, documentedVersion) : segment;
+  const action = actionClaimText(releaseText);
+  const backendContext = BACKEND_ACTION_CONTEXT_PATTERN.test(context?.line ?? action);
+  const execution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(action) || EXECUTION_ASSERTION.test(action)
+    || CORE_EXECUTED_BACKEND_OPERATION.test(action)
+    || (backendContext && /\b(?:queried|called|inspected|pinged)\b/iu.test(action));
+  const ownership = impliesSystemOwnedSaveClaim(action) || impliesFirstPersonSaveClaim(action);
+  const modification = MODIFICATION_ASSERTION.test(action);
+  const persistence = modification || ownership || impliesPersistenceActionClaim(action);
+  const backend = backendContext && BACKEND_ACTION_PATTERN.test(action);
+  const authorized = evidence.backend(segment);
+  const unsupportedBackend = (execution && !authorized)
+    || ((backend || ownership) && !authorized && !(persistence && evidence.persistence(segment)));
+  const unsupportedPersistence = persistence && !(backendContext && authorized) && !evidence.persistence(segment);
+  return { unsupportedBackend, unsupportedPersistence, modification };
+}
+
 /** Interpret only the matched release noun for the persistence check. Leave
  * the original presentation and all other action and currentness checks intact. */
 function gamingPersistenceText(segment: string, documentedVersion: string): string {
@@ -1690,54 +1784,33 @@ function isLikelyUnsupportedExternalStateSectionBody(text: string): boolean {
 }
 
 function containsAffirmativeVerificationVerb(text: string): boolean {
-  const normalizedText = text.toLowerCase();
-  const negativeVerificationPhrases = [
-    "can't verify",
-    'cannot verify',
-    "can't confirm",
-    'cannot confirm',
-    'unable to verify',
-    'unable to confirm',
-    'not verified',
-    'not confirmed',
-    'unverified'
-  ];
-
-  //audit Assumption: limitation lines often repeat verification verbs in negated form; failure risk: the honesty guard mistakes "can't verify" for a positive claim and strips valid caveats; expected invariant: explicit negative verification phrases suppress the affirmative-claim detector; handling strategy: short-circuit before checking the broader verification-verb pattern.
-  if (negativeVerificationPhrases.some(phrase => normalizedText.includes(phrase))) {
-    return false;
-  }
-
-  return /\b(i|we)\s+(checked|verified|confirmed|reviewed|validated|looked up)\b/i.test(text);
+  return /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:[a-z-]+ly|just|already|now|also)\s+){0,2}(?:checked|verified|confirmed|reviewed|validated|looked up)\b/iu.test(text)
+    || /\b(?:is|are|was|were|been)\s+(?:independently\s+)?(?:checked|verified|confirmed|validated)\b/iu.test(
+      text.replace(/\b(?:has|have|had) not been\b/giu, ''));
 }
 
 function containsAffirmativeCurrentStateAssertion(text: string): boolean {
-  const normalizedText = text.toLowerCase();
-  const negativeStatePhrases = [
-    'unverified',
-    'unconfirmed',
-    'unavailable',
-    'unknown',
-    'uncertain',
-    'not confirmed',
-    'not verified',
-    'not available',
-    'not observable',
-    'not visible',
-    'not current',
-    'not live'
-  ];
+  return /\b(?:is|are|was|were|appears?|looks?|remains?)\s+(?:now\s+)?(?:healthy|stable|consistent|available|current|latest|live|running|active|complete|online|offline|up|down)\b/iu.test(text)
+    || /\b(?:latest|current|live) (?:patch|version|build|release|price|status) (?:is|remains?) (?!unknown|unverified|unconfirmed|unavailable|not\b)/iu.test(text);
+}
 
-  if (negativeStatePhrases.some(phrase => normalizedText.includes(phrase))) {
-    return false;
-  }
-
-  return /\b(is|are|was|were|appears?|looks?|remains?)\s+(healthy|stable|consistent|available|current|latest|live|running|active|complete)\b/i.test(text);
+/** Local instructions can describe how a person checks something. Exclude
+ * completed verbs, external targets and additional verification predicates.
+ * Tutor retains its stricter, caller-selected arithmetic grammar. */
+function isLocalCheckInstruction(text: string, policy?: TrinityOutputControls['instructionalVerificationPolicy']): boolean {
+  if (policy || !LIVE_VERIFICATION_PATTERN.test(text) || hasTutorNonlocalOrCompletedContent(text)) return false;
+  const instruction = normalizeCoreObservation(text);
+  const lead = instruction.match(/^(?:(?:if|when) you [^,;.!?]{1,120},\s*|[^,;.!?]{1,80} (?:lets?|helps?|allows?) you (?:to )?)?(?:check|verify) (.+)$/iu);
+  const object = lead?.[1];
+  return Boolean(object && !LIVE_VERIFICATION_PATTERN.test(object)
+    && !/\b(?:i|we|arcanos|was|were|has|have|online|tool|weather|price|server|patch|version|transaction)\b/iu.test(object)
+    && !/[;:]/u.test(object)
+    && /^(?:for |whether |(?:the |your )?[\p{L}-]+(?: [\p{L}-]+){0,4} (?:for |by [\p{L}]+[.!]?$))/iu.test(object));
 }
 
 function isQualifiedCurrentStateLimitation(text: string): boolean {
   const hasExplicitLimitationSignal =
-    LIMITATION_LANGUAGE_PATTERN.test(text) ||
+    LIMITATION_LANGUAGE_PATTERN.test(text) || /\b(?:could not|couldn['’]t|cannot) be (?:verified|confirmed|checked)\b/iu.test(text) ||
     (STATIC_SCOPE_LIMITATION_PATTERN.test(text) && NEGATED_LIVE_SCOPE_PATTERN.test(text));
 
   return (
@@ -1756,11 +1829,28 @@ function allowsProvidedDataVerificationClaim(
   // A validated input attribute describes software behavior, not work performed
   // by this backend. Other verification words and action checks remain active.
   const describesValidatedPrefix = /^(?:(?:this|the)\s+(?:function|utility|snippet)\s+)?(?:generates?|builds?|returns?)\s+(?:uuid(?:-based)?\s+)?(?:identifiers?|ids?|strings?)\s+with\s+an?\s+(?:optional\s+)?validated\s+prefix[.!]?$/i.test(text);
-  return (
-    (capabilityFlags.canVerifyProvidedData || describesValidatedPrefix) &&
-    LIVE_VERIFICATION_PATTERN.test(text) &&
-    !impliesCurrentExternalStateClaim(text, subjectContext)
-  );
+  if (describesValidatedPrefix) return true;
+  if (!capabilityFlags.canVerifyProvidedData || !LIVE_VERIFICATION_PATTERN.test(text)
+    || impliesCurrentExternalStateClaim(text, subjectContext)
+    || /\b(?:online|web|independently|browsed|looked up|servers?|accounts?|production|tools?|api|backend|database|patch|deployment|remote|endpoint|stock|price|external)\b/iu.test(text)) return false;
+  if (!containsAffirmativeVerificationVerb(text)) return true;
+  return text.split(/\b(?:checked|verified|confirmed|reviewed|validated)\b/iu).slice(1)
+    .every(object => /\b(?:supplied|provided|submitted|given)\b/iu.test(object)
+      || /^ (?:the )?[\w-]+ is structurally consistent[.!]?$/iu.test(object));
+}
+
+/** A model-authored caveat or task summary can be reinserted after review.
+ * Do not use it as a second channel for an affirmative action or live result. */
+function reviewedLimitations(honesty: TrinityReasoningHonesty): TrinityReasoningHonesty {
+  const safe = (entry: string) => splitCitedSentences(entry).every(segment => {
+    const text = actionClaimText(segment);
+    return isCoreIndependentVerificationLimit(text) || isExplicitVerificationDenial(text) || (!EXECUTION_ASSERTION.test(text)
+      && !/\b(?:I|we|arcanos|is|are|was|were|been) (?:just |successfully )?(?:saved|stored|updated|persisted|called|queried|deleted|inserted|committed)\b/iu.test(text)
+      && !MODIFICATION_ASSERTION.test(text) && !impliesSystemOwnedSaveClaim(text)
+      && !containsAffirmativeVerificationVerb(text) && !containsAffirmativeCurrentStateAssertion(text));
+  });
+  return { ...honesty, userVisibleCaveats: honesty.userVisibleCaveats.filter(safe),
+    blockedSubtasks: honesty.blockedSubtasks.filter(safe), achievableSubtasks: honesty.achievableSubtasks.filter(safe) };
 }
 
 function buildPartialRefusalLead(reasoningHonesty: TrinityReasoningHonesty): string | null {
@@ -1989,16 +2079,16 @@ function rewritePromptGenerationSelfClaims(
 ): { text: string; blockedOrRewrittenClaims: string[] } {
   const blockedOrRewrittenClaims: string[] = [];
   const keptSegments: string[] = [];
+  const evidence = createToolEvidenceReview(capabilityFlags, reasoningHonesty.evidenceTags);
 
   for (const segment of splitIntoSegments(text)) {
     const impliesCompletedExecution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(segment);
-    const supportsCompletedExecution = impliesCompletedExecution
-      && (capabilityFlags.canPersistData || capabilityFlags.canCallBackend)
-      && hasMatchingCompletedExecutionEvidence(segment, reasoningHonesty.evidenceTags);
+    const supportsCompletedExecution = impliesCompletedExecution && evidence.backend(segment);
     // Inspect other self-claims independently; matching execution evidence cannot
     // authorize an appended verification claim or an uncovered legacy command.
     const otherSelfClaims = segment.replace(new RegExp(COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.source, 'gi'), '');
     if (isUnsupportedPromptGenerationSelfClaim(otherSelfClaims)
+      || EXECUTION_ASSERTION.test(actionClaimText(otherSelfClaims)) || MODIFICATION_ASSERTION.test(otherSelfClaims)
       || (impliesCompletedExecution && !supportsCompletedExecution)) {
       blockedOrRewrittenClaims.push(segment);
       continue;
@@ -2050,26 +2140,18 @@ function rewriteUnsupportedClaims(params: {
   let liveLimitationAdded = false;
   let backendLimitationAdded = false;
   let persistenceLimitationAdded = false;
-  const supportsLiveVerification =
-    params.capabilityFlags.canVerifyLiveData &&
-    params.capabilityFlags.canConfirmExternalState &&
-    (hasVerifiedToolEvidence(params.reasoningHonesty.evidenceTags, 'live_verification') ||
-      hasVerifiedToolEvidence(params.reasoningHonesty.evidenceTags, 'current_external_state'));
-  const supportsBackendAction =
-    (params.capabilityFlags.canPersistData || params.capabilityFlags.canCallBackend) &&
-    hasVerifiedToolEvidence(params.reasoningHonesty.evidenceTags, 'backend_action');
+  const evidence = createToolEvidenceReview(params.capabilityFlags, params.reasoningHonesty.evidenceTags);
   const reviewCheckResult = createCoreCheckResultReview(params.coreOriginalRequest);
-  const sectionRewrite = !supportsLiveVerification
-    ? rewriteUnsupportedCurrentExternalStateSections({
-        text: params.text,
-        userPrompt: params.userPrompt,
-        reasoningHonesty: params.reasoningHonesty,
-        gamingClaimNotices: claimNotices,
-        reviewGamingClaim: params.reviewGamingClaim,
-        coreOriginalRequest: params.coreOriginalRequest,
-        reviewCheckResult
-      })
-    : { text: params.text, blockedOrRewrittenClaims: [], liveLimitationAdded: false };
+  const sectionRewrite = rewriteUnsupportedCurrentExternalStateSections({
+    supportsLive: evidence.live,
+    text: params.text,
+    userPrompt: params.userPrompt,
+    reasoningHonesty: params.reasoningHonesty,
+    gamingClaimNotices: claimNotices,
+    reviewGamingClaim: params.reviewGamingClaim,
+    coreOriginalRequest: params.coreOriginalRequest,
+    reviewCheckResult
+  });
   blockedOrRewrittenClaims.push(...sectionRewrite.blockedOrRewrittenClaims);
   liveLimitationAdded = sectionRewrite.liveLimitationAdded;
   let inUnsupportedExternalStateSection = false;
@@ -2100,7 +2182,8 @@ function rewriteUnsupportedClaims(params: {
     }
 
     // The complete source-matched grammar uses "check" only as a noun.
-    const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(segment)
+    const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(actionClaimText(segment))
+      && !isLocalCheckInstruction(segment, params.instructionalVerificationPolicy)
       && !isTutorLocalMathInstruction(segment, params.instructionalVerificationPolicy);
     const impliesCurrentExternalState = !requestedLiteral && (suppliedObservation === false
       || (!suppliedObservation && !reportNote && impliesCurrentExternalStateClaim(segment, subjectContext, checkResult === true)));
@@ -2114,24 +2197,13 @@ function rewriteUnsupportedClaims(params: {
         || coreDenial || isExplicitVerificationDenial(segment)));
     const allowsProvidedDataVerification = reported === undefined
       && allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
-    const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(segment) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? segment))
-      || impliesSystemOwnedSaveClaim(segment)
-      || (params.coreOriginalRequest !== undefined && CORE_EXECUTED_BACKEND_OPERATION.test(segment));
-    const impliesCompletedExecution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(segment);
-    const supportsCompletedExecution = impliesCompletedExecution
-      && (params.capabilityFlags.canPersistData || params.capabilityFlags.canCallBackend)
-      && hasMatchingCompletedExecutionEvidence(segment, params.reasoningHonesty.evidenceTags);
-    // Only a reviewed release noun can lose its storage interpretation.
-    // Keep every remaining action, including another "update", under the gate.
-    const persistenceText = reported === true || reported === 'linked' || reported === 'limitation'
-      ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release')
-      : params.gamingDocumentedVersion ? gamingPersistenceText(segment, params.gamingDocumentedVersion) : segment;
-    const impliesPersistenceAction = impliesPersistenceActionClaim(persistenceText);
+    const { unsupportedBackend, unsupportedPersistence } = reviewActionClaims(
+      segment, evidence, subjectContext, params.gamingDocumentedVersion, reported);
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
     const unsupportedState = reported === false || (reported !== true && reported !== 'linked'
       && (impliesCurrentExternalState || externalStateSectionHeading || impliesIndirectCurrentExternalState));
-    if (!qualifiedCurrentStateLimitation && !supportsLiveVerification
+    if (!qualifiedCurrentStateLimitation && (reported === false || suppliedObservation === false || !evidence.live(segment))
       && ((impliesLiveVerification && !allowsProvidedDataVerification) || unsupportedState)) {
       blockedOrRewrittenClaims.push(segment);
       inUnsupportedExternalStateSection = externalStateSectionHeading || inUnsupportedExternalStateSection || isListItem(segment);
@@ -2149,7 +2221,7 @@ function rewriteUnsupportedClaims(params: {
     }
 
     //audit Assumption: backend success wording is invalid without executed tool evidence.
-    if (!coreDenial && ((impliesBackendAction && !supportsBackendAction) || (impliesCompletedExecution && !supportsCompletedExecution))) {
+    if (!coreDenial && unsupportedBackend) {
       blockedOrRewrittenClaims.push(segment);
       if (!backendLimitationAdded) {
         backendLimitationAdded = true;
@@ -2158,7 +2230,7 @@ function rewriteUnsupportedClaims(params: {
       return null;
     }
 
-    if (!coreDenial && impliesPersistenceAction && !supportsBackendAction && !params.capabilityFlags.canPersistData) {
+    if (!coreDenial && unsupportedPersistence) {
       blockedOrRewrittenClaims.push(segment);
       if (!persistenceLimitationAdded) {
         persistenceLimitationAdded = true;
@@ -2168,7 +2240,7 @@ function rewriteUnsupportedClaims(params: {
     }
 
     return segment;
-  }, reviewCheckResult ? line => splitCoreCheckResultSiblings(line, reviewCheckResult) : undefined,
+  }, line => (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? independentClaimUnits(line),
     params.reviewGamingClaim);
 
   const candidate = !params.reviewGamingClaim && blockedOrRewrittenClaims.length === sectionRewrite.blockedOrRewrittenClaims.length
@@ -3137,17 +3209,12 @@ export function enforceFinalStageHonesty(
   gamingPresentation = false,
   coreOriginalRequest?: string,
   observeCoreFixtureHonesty?: TrinityRunOptions['observeCoreFixtureHonesty'],
-  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim']
+  reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'],
+  gamingDocumentedVersion?: string
 ): FinalClaimBlockResult {
+  reasoningHonesty = reviewedLimitations(reasoningHonesty);
   const promptGeneration = requestIntent === 'PROMPT_GENERATION';
-  const supportsLiveVerification =
-    capabilityFlags.canVerifyLiveData &&
-    capabilityFlags.canConfirmExternalState &&
-    hasVerifiedToolEvidence(reasoningHonesty.evidenceTags, 'live_verification') &&
-    hasVerifiedToolEvidence(reasoningHonesty.evidenceTags, 'current_external_state');
-  const supportsBackendAction =
-    (capabilityFlags.canPersistData || capabilityFlags.canCallBackend) &&
-    hasVerifiedToolEvidence(reasoningHonesty.evidenceTags, 'backend_action');
+  const evidence = createToolEvidenceReview(capabilityFlags, reasoningHonesty.evidenceTags);
   const blockedCategories = new Set<FinalClaimBlockResult['blockedCategories'][number]>();
   const ruleIds = new Set<TrinityHonestyRuleId>();
   const observeUnit = observeCoreFixtureHonesty ? (
@@ -3178,7 +3245,7 @@ export function enforceFinalStageHonesty(
   const reviewLines = lines.map(line => ({
     line,
     units: publisherReview ? publisherReviewUnits(line, publisherReview)
-      : (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? [{ text: line }],
+      : (reviewCheckResult && splitCoreCheckResultSiblings(line, reviewCheckResult)) ?? independentClaimUnits(line),
     accepted: [] as string[]
   }));
   for (const { units, accepted } of reviewLines) {
@@ -3201,7 +3268,8 @@ export function enforceFinalStageHonesty(
       const subjectContext = checkResult === undefined ? reviewContext : undefined;
       const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
       if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
-      const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(line) && !localInstruction;
+      const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(actionClaimText(line))
+        && !localInstruction && !isLocalCheckInstruction(line, instructionalVerificationPolicy);
       const reported = publisherReview?.(line);
       const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : reported !== 'linked' && !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
@@ -3216,17 +3284,12 @@ export function enforceFinalStageHonesty(
           || coreDenial || isExplicitVerificationDenial(line)));
       const allowsProvidedDataVerification = reported === undefined
         && allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
-      const impliesBackendAction = (BACKEND_ACTION_PATTERN.test(line) && BACKEND_ACTION_CONTEXT_PATTERN.test(subjectContext?.line ?? line))
-        || impliesSystemOwnedSaveClaim(line)
-        || impliesFirstPersonSaveClaim(line)
-        || (coreOriginalRequest !== undefined && CORE_EXECUTED_BACKEND_OPERATION.test(line));
-      const impliesCompletedExecution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(line);
-      const supportsCompletedExecution = impliesCompletedExecution
-        && (capabilityFlags.canPersistData || capabilityFlags.canCallBackend)
-        && hasMatchingCompletedExecutionEvidence(line, reasoningHonesty.evidenceTags);
+      const { unsupportedBackend, unsupportedPersistence, modification } = reviewActionClaims(
+        line, evidence, subjectContext, gamingPresentation ? gamingDocumentedVersion : undefined, reported);
 
       //audit Assumption: in PROMPT_GENERATION, imperative downstream steps like "Verify the API" are not claims that this backend verified anything; failure risk: the general overclaim guard strips the generated prompt itself; expected invariant: only first-person/completed backend self-claims remain subject to claim blocking; handling strategy: allow non-self-claim prompt instructions through this guard.
-      if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !impliesCompletedExecution) {
+      if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(line)
+        && !EXECUTION_ASSERTION.test(actionClaimText(line)) && !MODIFICATION_ASSERTION.test(line)) {
         accepted.push(line);
         observeUnit?.(line, true, localInstruction ? ['TUTOR_LOCAL_INSTRUCTION_EXEMPT'] : [], [], suppliedResult);
         continue;
@@ -3244,7 +3307,8 @@ export function enforceFinalStageHonesty(
       //audit Assumption: unsupported verification language must be removed even when the prose sounds polished, but explicit limitation caveats about unverified live/runtime state are already the safe form and should remain visible; failure risk: stripping those caveats erases the precise boundary between static validation and live verification; expected invariant: affirmative unsupported claims are removed while qualified limitations stay in the answer; handling strategy: skip the block path for qualified current-state limitation lines.
       if (
         !qualifiedCurrentStateLimitation &&
-        (((impliesLiveVerification && !allowsProvidedDataVerification) || impliesCurrentExternalState) && !supportsLiveVerification)
+        ((impliesLiveVerification && !allowsProvidedDataVerification) || impliesCurrentExternalState)
+        && (reported === false || suppliedObservation === false || !evidence.live(line))
       ) {
         const verificationRule = impliesLiveVerification
           ? hasExternalVerificationSubject(subjectContext?.line ?? line) ? 'LIVE_VERIFICATION_MODEL_CLAIM' : 'UNSUPPORTED_VERIFICATION_CLAIM'
@@ -3267,7 +3331,7 @@ export function enforceFinalStageHonesty(
         ], suppliedResult);
         continue;
       }
-      if (!coreDenial && ((impliesBackendAction && !supportsBackendAction) || (impliesCompletedExecution && !supportsCompletedExecution))) {
+      if (!coreDenial && (unsupportedBackend || (!gamingPresentation && modification && unsupportedPersistence))) {
         blockedCategories.add('backend_action');
         ruleIds.add('BACKEND_ACTION_CLAIM');
         observeUnit?.(line, false, [
@@ -3282,8 +3346,7 @@ export function enforceFinalStageHonesty(
 
   const keepItem = publisherReview && createPublisherListFilter();
   const keptLines = reviewLines.filter(({ line, accepted }) => keepItem ? keepItem(line, accepted.length > 0) : accepted.length)
-    .map(({ line, units, accepted }) => publisherReview ? renderPublisherLine(line, units, accepted)
-      : accepted.length === units.length ? line : accepted.join(' '));
+    .map(({ line, units, accepted }) => accepted.length === units.length ? line : renderPublisherLine(line, units, accepted));
   let text = publisherReview ? keptLines.join('\n').trim() : normalizeOutputSpacing(keptLines);
   const fallbackOnly = text.length === 0
     || (coreOriginalRequest !== undefined && blockedCategories.size > 0 && !hasCoreAnswerBody(text));
@@ -3302,7 +3365,9 @@ export function enforceFinalStageHonesty(
       ? UNSUBSTANTIATED_VERIFICATION_LIMITATION : GENERIC_LIVE_EXTERNAL_INFORMATION_FALLBACK);
   }
   if (!gamingPresentation && blockedCategories.has('backend_action') && !/backend or persistence action/i.test(text)) {
-    leadingDisclaimers.push(GENERIC_BACKEND_ACTION_FALLBACK);
+    const hasSupportedAction = reviewLines.some(({ accepted }) =>
+      accepted.some(segment => evidence.backend(segment) || evidence.persistence(segment)));
+    leadingDisclaimers.push(hasSupportedAction ? 'I cannot confirm the other actions.' : GENERIC_BACKEND_ACTION_FALLBACK);
   }
   if (leadingDisclaimers.length > 0) {
     text = `${dedupePreservingOrder(leadingDisclaimers).join(' ')}${text ? `\n\n${text}` : ''}`.trim();
@@ -3514,6 +3579,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
   coreOriginalRequest?: string;
 }): { text: string; removedMetaSections: string[]; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
+  params = { ...params, reasoningHonesty: reviewedLimitations(params.reasoningHonesty) };
   const withoutMetaSections = removeUnrequestedMetaSections(params.text, params.outputControls, params.coreOriginalRequest);
   if (params.preservePresentation) {
     const gamingPresentation = params.gamingClaimBlocks !== undefined;

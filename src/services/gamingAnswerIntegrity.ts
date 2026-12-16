@@ -27,7 +27,9 @@ const HTML_MARKUP = /<!--[\s\S]*?(?:-->|(?![\s\S]))|<\/?[a-z][a-z\d-]*(?:\s[^<>]
 const EXPLICIT_CITATION_REQUEST = /\b(?:cite\s+(?:(?:your|a|an|the|these|actual|official|guide)\s+){0,3}(?:sources?|references?|guides?)|(?:include|provide|give\s+me|show\s+me|with)\s+(?:(?:a|an|the|your|some|verified|actual|official|source)\s+){0,3}(?:citations?|sources?|references?)\b(?!\s+of\b))|(?:^|[.!?,;\n])\s*(?:sources?|citations?)\s*\?/iu;
 const CLAUSE_ANSWER_ATTRIBUTION = /(?:^|[.!?,;:]\s+)[ \t>*_#-]*according\s+to\s+["“'‘_*`]*([\p{L}\p{N}][^,;:!?\r\n.]{0,119})/gimu;
 const PLAYER_ANSWER_ATTRIBUTION = /^(?:you\b|your\b|what\s+you\b|(?:the|those)\s+(?:details?|context|information)\s+you\b)/iu;
-const ANSWER_PATCH_REFERENCE = /\b(?:for|on|in)\s+(?:current\s+)?(?:patch|version|update)\s+(\d+(?:\.\d+){1,2})\b/giu;
+// Bind explicit release labels, including headings, to the entire version.
+// Bare decimals and other objects' versions (e.g. a driver version) have no game scope.
+const ANSWER_PATCH_REFERENCE = /(?:\b(?:patch|update)|(?:^[ \t]*|[.!?;:\]#>•+-]\s+|\b(?:for|on|in|to|since|from|with|game|current|latest)\s+)(?:version|release))(?:\s+|:\s*)v?(\d+\.\d+\w*(?:[.+-]\w+)*)/gimu;
 const GUIDE_PATCH_UNCERTAINTY = /(?:^|[.!?](?:\s*\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\])?\s+|\r?\n)\s*(?:the|this)\s+guide\s+does\s+not\s+(?:establish|confirm)\s+(?:whether\s+(?:these\s+steps\s+work|(?:the|this)\s+(?:route|strategy|build)\s+works)\s+on|compatibility\s+(?:for|with|on))\s+patch\s+\d+(?:\.\d+){1,2}\.(?=\s|$)/giu;
 
 type GamingSource = GamingStoredKnowledgeContext['sources'][number];
@@ -641,6 +643,7 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
 /** Structural citation and applicability checks for the exact candidate. */
 export function checkGamingAnswerIntegrity(input: {
   answer: string; prompt: string; knowledge: GamingStoredKnowledgeContext; advisory: boolean;
+  leadingQualifications?: readonly string[];
 }): string | undefined {
   const { answer, prompt, knowledge, advisory } = input;
   if (!answer.trim() || answer.length > MAX_GAMING_ANSWER_CHARS) return 'INVALID_ANSWER_LENGTH';
@@ -675,6 +678,15 @@ export function checkGamingAnswerIntegrity(input: {
   const patches = new Set(knowledge.sources.flatMap(source => [
     source.verifiedPatchVersion, source.freshnessMetadata?.patch, source.freshnessMetadata?.currentPatch
   ]).filter((value): value is string => typeof value === 'string'));
-  if (patches.size && [...answer.replace(GUIDE_PATCH_UNCERTAINTY, '.').matchAll(ANSWER_PATCH_REFERENCE)]
-    .some(match => !patches.has(match[1]))) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+  if (patches.size) {
+    // A backend warning can compare different releases. Only its exact leading
+    // paragraphs describe the evidence gap. Check every subsequent claim.
+    const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
+    const start = paragraphs.findIndex(paragraph => !input.leadingQualifications?.includes(paragraph));
+    if (start < 0) return 'INVALID_ANSWER_LENGTH';
+    const prose = paragraphs.slice(start).join('\n').normalize('NFKC').replace(/[*_`]/gu, '').replace(GUIDE_PATCH_UNCERTAINTY, '.');
+    for (const [, version] of prose.matchAll(ANSWER_PATCH_REFERENCE)) {
+      if (!patches.has(version)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+    }
+  }
 }

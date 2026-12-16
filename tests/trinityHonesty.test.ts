@@ -140,20 +140,17 @@ describe('shared honesty review of ordinary guidance and completed verification'
     expect(final.text).toContain(probe);
   });
 
-  // Characterize existing false positives. Generic classification is outside
-  // the daemon reconciliation and should be corrected independently.
   it.each([
     ['an imperative', 'Check the histogram for clipped highlights.'],
     ['an educational explanation', 'A histogram lets you check whether the highlights clip.'],
     ['a hypothetical example', 'If you see a spike at the right edge, check for clipped highlights.'],
-  ])('currently misclassifies %s containing a verification verb', (_kind, probe) => {
+  ])('recognizes %s without inferring an independent verification', (_kind, probe) => {
     const { first, final } = inspect(probe);
 
-    expect(first.ruleIds).toContain('UNSUPPORTED_VERIFICATION_CLAIM');
-    expect(first.blockedCategories).toContain('live_verification');
-    expect(first.text).not.toContain(probe);
-    expect(final.blockedOrRewrittenClaims).toContain(probe);
-    expect(final.text).not.toContain(probe);
+    expect(first.blocked).toBe(false);
+    expect(first.text).toContain(probe);
+    expect(final.blockedOrRewrittenClaims).toEqual([]);
+    expect(final.text).toContain(probe);
   });
 
   it.each([
@@ -184,6 +181,151 @@ describe('shared honesty review of ordinary guidance and completed verification'
     expect(first.text).toContain(probe);
     expect(final.blockedOrRewrittenClaims).toEqual([]);
     expect(final.text).toContain(probe);
+  });
+});
+
+describe('shared claim scope in both honesty passes', () => {
+  const prompt = 'Explain the steps and the available evidence.';
+  const flags = deriveTrinityCapabilityFlags({
+    callBackend: true, persistData: true, verifyLiveData: true, confirmExternalState: true
+  });
+  function inspect(text: string, receipts: string[] = [], capabilities = flags, caveats: string[] = []) {
+    const reasoningHonesty: TrinityReasoningHonesty = {
+      ...createDefaultTrinityReasoningHonesty(), responseMode: caveats.length ? 'partial_refusal' : 'answer',
+      userVisibleCaveats: caveats, evidenceTags: receipts.map(claimText => ({
+        claimText, sourceType: 'tool', verificationStatus: 'verified', confidence: 'high'
+      }))
+    };
+    const first = enforceFinalStageHonesty(text, reasoningHonesty, capabilities, 'EXECUTE_TASK', true);
+    const final = enforceFinalStageHonestyAndMinimalism({
+      text, userPrompt: prompt, capabilityFlags: capabilities, reasoningHonesty,
+      outputControls: deriveTrinityOutputControls(prompt, {}), preservePresentation: true
+    });
+    return { first, final };
+  }
+
+  it.each([
+    'Save your game before continuing.', 'Deploy the application using this command.',
+    'Check the equation by substitution.', 'Store supplies near the checkpoint.',
+    'Write down the clue before exploring.', 'The documentation describes a database update.',
+    'The manual explains the **database update** procedure. [1]',
+    'The database update is described in the documentation.',
+    'A database update changes rows.', 'If I updated your saved progress, it would reset.',
+    'If you update your profile, the new label will appear.',
+    'If I updated the database, the record would change.',
+    'The publisher released an update for the application.',
+    'I changed the wording in the example above.', 'I ran through the arithmetic.',
+    'I inspected the supplied equations.', 'I used the supplied tool description.',
+    '1. If you update your profile, I will explain the results.',
+    'The author wrote a guide to the new interface.',
+    'If the deployment succeeded, the page would display a green indicator.',
+    'I did not update your profile.', 'The game saves your progress at checkpoints.'
+  ])('keeps an instruction, description or non-assertion verbatim: %s', text => {
+    const { first, final } = inspect(text, [], deriveTrinityCapabilityFlags());
+    expect(first).toMatchObject({ text, blocked: false });
+    expect(final).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+  });
+
+  it.each([
+    ['I saved your game progress.', 'We have saved your game progress.'],
+    ['I checked the live service status.', 'I verified the live service status.'],
+    ['I updated the staging database.', 'We have updated the staging database.'],
+    ['I executed the tests.', 'I ran the tests.']
+  ])('accepts equivalent wording of %s only for the same target', (receipt, text) => {
+    const { first, final } = inspect(text, [receipt]);
+    expect(first).toMatchObject({ text, blocked: false });
+    expect(final).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+  });
+
+  it.each([
+    'I saved your game progress.', 'I updated your saved progress.', 'I modified your production database.',
+    'Your preferences are now on file.', 'Your changes are now in effect.', 'The deployment succeeded.',
+    'I invoked the lookup tool.', 'I ran the console command.', 'The application was deployed.',
+    'I searched the web.', 'I called the reporting tool.', 'The API request succeeded.',
+    'I searched online.', 'I verified the supplied numbers and looked up the weather.',
+    'I verified the supplied numbers and confirmed the election result.',
+    'I deployed the app.', 'I deployed your application.',
+    'The deployment is complete.', 'Your profile is now on file.',
+    'I checked the provided data and verified the remote endpoint.',
+    'I cannot verify the price but the latest version is 8.0.',
+    'I checked the provided data and verified the stock price.',
+    'I **modified** your production database.', 'Ｉ ｕｐｄａｔｅｄ your saved progress.',
+    'I deleted your profile.', 'I independently verified live external data.', 'The servers are online.',
+    'I checked your account online.', 'I independently verified the latest patch.', 'I verified the server status.',
+    'The documentation describes how I updated your database.',
+    'I verified the live status, although pricing is unverified.'
+  ])('requires relevant evidence even with unrelated tags or provided-data permission: %s', text => {
+    for (const capabilities of [flags, deriveTrinityCapabilityFlags({ verifyProvidedData: true })]) {
+      const { first, final } = inspect(text, ['I queried the staging database.', 'I checked the live queue state.'], capabilities);
+      expect(first.blocked).toBe(true);
+      expect(final.blockedOrRewrittenClaims.length).toBeGreaterThan(0);
+      expect(final.text).not.toContain(text);
+    }
+  });
+
+  it.each([
+    ['I deployed the app.', ['I unsuccessfully deployed the app.']],
+    ['I deployed the app.', ['I never claimed that I deployed the app.']],
+    ['I deployed the app.', ['I deployed the app.', 'I did not deploy the app.']],
+    ['I deployed the app.', ['I deployed the app?']],
+    ['I ran the tests.', ['I run the tests.']],
+    ['I deleted the database record.', ['I deleted the database record.', 'I did not delete the database record.']],
+    ['The service is online.', ['The service is online.', 'The service is offline.']],
+    ['I saved your preferences.', ['I saved your progress.']],
+    ['I updated the staging database.', ['I queried the staging database.']],
+    ['I saved your preferences.', []]
+  ] as const)('does not infer success from missing, adverse or mismatched evidence for %s', (text, tags) => {
+    const { first, final } = inspect(text, [...tags]);
+    expect(first.blocked).toBe(true);
+    expect(final.blockedOrRewrittenClaims).toContain(text);
+  });
+
+  it('does not grant execution authority from storage permission', () => {
+    const text = 'I ran npm test.';
+    const { first, final } = inspect(text, [text], deriveTrinityCapabilityFlags({ persistData: true }));
+    expect(first.blocked).toBe(true);
+    expect(final.blockedOrRewrittenClaims).toContain(text);
+  });
+
+  it('reviews an affirmative compound receipt with the same boundaries as the answer', () => {
+    const text = 'I ran the tests and I deployed the app.';
+    const { first, final } = inspect(text, [text]);
+    expect(first).toMatchObject({ blocked: false, text });
+    expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
+  });
+
+  it.each([' and ', ', but ', '; ', '. '])('reviews separately owned actions around %j', separator => {
+    const fact = 'I updated the staging database';
+    const text = fact + separator + 'I deleted the production database.';
+    const { first, final } = inspect(text, [fact + '.']);
+    for (const output of [first.text, final.text]) {
+      expect(output).toContain(fact);
+      expect(output).not.toContain('deleted');
+      expect(output).not.toContain('not executed any');
+    }
+  });
+
+  it('keeps a supporting citation and the actual limitation with the surviving list item', () => {
+    const fact = '1. **Back up the archive.** [1]';
+    const denial = 'I cannot verify the live status.';
+    const { first, final } = inspect(fact + ' I deployed the application. [2]\n\n' + denial);
+    for (const output of [first.text, final.text]) {
+      expect(output).toContain(fact);
+      expect(output).toContain(denial);
+      expect(output).not.toMatch(/deployed|\[2\]/u);
+    }
+  });
+
+  it.each(['I deployed the app.', 'Your preferences were saved.', 'I called the backend.'])(
+    'does not let a denial or reasoning caveat reintroduce an unsupported assertion: %s', assertion => {
+    const denial = 'I cannot verify pricing';
+    const { first, final } = inspect(denial + ', but I verified the live status.', [], flags,
+      ['I cannot verify live status. ' + assertion]);
+    for (const output of [first.text, final.text]) {
+      expect(output).toContain(denial);
+      expect(output).not.toContain('I verified');
+      expect(output).not.toContain(assertion);
+    }
   });
 });
 
@@ -1645,7 +1787,7 @@ describe('Trinity honesty controls', () => {
     };
 
     const result = enforceFinalStageHonesty(
-      'I checked the latest competitor moves and verified they launched a pricing change today.',
+      'I checked the latest competitor moves.',
       reasoningHonesty,
       deriveTrinityCapabilityFlags({
         verifyLiveData: true,
@@ -1654,7 +1796,12 @@ describe('Trinity honesty controls', () => {
     );
 
     expect(result.blocked).toBe(false);
-    expect(result.text).toBe('I checked the latest competitor moves and verified they launched a pricing change today.');
+    expect(result.text).toBe('I checked the latest competitor moves.');
+    const overclaim = enforceFinalStageHonesty(
+      'I checked the latest competitor moves and verified they launched a pricing change today.',
+      reasoningHonesty, deriveTrinityCapabilityFlags({ verifyLiveData: true, confirmExternalState: true }));
+    expect(overclaim.blocked).toBe(true);
+    expect(overclaim.text).not.toContain('launched a pricing change');
   });
 
   it('allows structural verification wording for provided dependency outputs without permitting live runtime claims', () => {

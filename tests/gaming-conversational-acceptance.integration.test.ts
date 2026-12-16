@@ -936,7 +936,21 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(trinity).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['Patch 1.12 is still current.', 'This works in version 1.13.'])(
+  it('keeps an equipment calculator version and decimal threshold separate from game applicability', async () => {
+    const run = harness();
+    const url = fixture('equipment-load');
+    const path = new URL(url).pathname;
+    const advice = 'The equipment calculator version 3.2 shows a heavy rolling threshold of 70.0 percent.';
+    pages.set(path, pages.get(path)!.replace('Game: Elden Ring.', 'Game: Elden Ring. Patch: 1.12.')
+      .replace('Check the equipment screen', advice + ' Check the equipment screen'));
+    completeWith('Keep your equipped weight below 70 percent to avoid heavy rolling. ' + advice + ' [Source 1]');
+    const initial = await run.query({ requestedVersion: '1.12', semanticAssistance: { version: semanticVersion, requiredSourceUrl: url } });
+    const { result } = await run.submit(initial.result, [url]);
+    expect(result).toMatchObject({ state: 'answer_ready', effectivePatch: '1.12' });
+    expect(result.answer?.response).toContain(advice);
+  });
+
+  it.each(['Patch 1.12 is still current.', 'This works in version 1.13.', 'Patch 1.13 adds this feature.'])(
     'withholds an unsupported compatibility claim despite sufficient guide evidence: %s', async claim => {
     const run = harness();
     const url = fixture('equipment-load');
@@ -1104,6 +1118,7 @@ describe('explicit Gaming research with semantic assistance', () => {
       expect(result.answer?.response).toMatch(/^.*version 8\.0.*hotfixes.*not.*verified/iu);
       expect(result.qualification).toContain('version 8.0');
       expect(trinity).toHaveBeenCalledTimes(1);
+      expect(trinity.mock.calls[0][0].context.runOptions?.gamingDocumentedVersion).toBe('8.0');
       expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(question);
       return;
     }
@@ -1120,6 +1135,7 @@ describe('explicit Gaming research with semantic assistance', () => {
       coverageSatisfied: true, effectivePatch: '8.0', applicabilityStatus: 'verified_current',
       answer: { sources: expect.arrayContaining([expect.objectContaining({ url: feature })]) } });
     expect(trinity).toHaveBeenCalledTimes(1);
+    expect(trinity.mock.calls[0][0].context.runOptions?.gamingDocumentedVersion).toBe('8.0');
     expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(question);
     expect(trinity.mock.calls[0][0].input.prompt).toContain(claim);
   });

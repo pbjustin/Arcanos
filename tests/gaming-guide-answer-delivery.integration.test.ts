@@ -467,7 +467,7 @@ describe('documented version through both Trinity reviews', () => {
     return submitted.result;
   }
 
-  it.each(['version 8.0', 'Game Update 8.0', 'update 8.0'])('preserves a cited %s release noun', async release => {
+  it.each(['version 8.0', 'Game Update 8.0', 'update 8.0', '**Update 8.0**', 'patch 8.0', 'patch ８.０'])('preserves a cited %s release noun', async release => {
     const answer = 'In ' + release + ', ' + fact + ' [1]';
     const result = await explain(answer);
     expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
@@ -477,7 +477,19 @@ describe('documented version through both Trinity reviews', () => {
     expect(result.answer?.sources[0].url).toBe(candidateUrls[0]);
   });
 
+  it('keeps the documented scope and the original citation when a separate action is withheld', async () => {
+    const body = 'In Game Update 8.0, ' + fact + ' [1]';
+    const result = await explain(body + ' I updated your profile. [2]');
+    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
+    expect(result.answer?.response).toMatch(/^This answer uses the cited documentation for version 8\.0 only\. Later patches/u);
+    expect(result.answer?.response).toContain(body);
+    expect(result.answer?.response).not.toMatch(/your profile|\[2\]/iu);
+    expect(result.answer?.sources[0].url).toBe(candidateUrls[0]);
+  });
+
   it.each(['In Game Update 8.0, ' + fact, 'In Game Update 8.0, ' + fact + ' [99]',
+    'Patch 8.1: ' + fact + ' [1]', '**Version 8.1**: ' + fact + ' [1]', 'On patch 8.0-beta, ' + fact + ' [1]',
+    'Patch ８.１: ' + fact + ' [1]',
     'In Game Update 8.0.1, ' + fact + ' [1]', 'In Game Update 8.0, I updated your stored profile. [1]',
     'In Game Update 8.0, this guide is current. [1]'])('withholds unsupported or uncited output: %s', async answer => {
     const result = await explain(answer);

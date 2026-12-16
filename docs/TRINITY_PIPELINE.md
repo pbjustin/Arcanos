@@ -70,6 +70,29 @@ timeout, dry-run, fallback, blank, and oversized results before sealing the
 terminal answer. Clients continue the
 accepted job only through `getCoreJobResult`. [Private Core resource](ARCANOS_MCP_SERVER.md#private-core-resource)
 
+### Claim scope in final review
+
+Both honesty passes check the proposed answer against the same capability
+flags and evidence for the request. The final authority still writes the
+answer. The checks distinguish instructions, descriptions and conditional
+examples from assertions of completed work. They inspect a normalized copy
+and keep the original presentation when it passes.
+
+A verified tool tag can support a matching action or observation only with
+the corresponding capability. The comparison retains the target, version,
+environment and command arguments. It recognizes bounded equivalent wording
+such as “ran” and “executed” and checks for conflicting results. A category
+match alone supplies no authority. Permission to analyze provided data
+cannot establish an independent live check. A rejected domain claim stays
+rejected even if a tag repeats it.
+
+Separately attributable claims can survive the removal of a sibling, with
+their own citations and limitations. Ambiguous continuations stay together.
+The existing coverage, structured output and complete selection requirements
+still apply. These deterministic rules cover bounded English constructions
+and normalize Unicode presentation for comparison. They cannot establish
+arbitrary paraphrase equivalence or verify the underlying tool invocation.
+
 ### Core authority output policy
 
 Private Core jobs with GPT-6.2 Sol primary reasoning and GPT-6.1 Sol final

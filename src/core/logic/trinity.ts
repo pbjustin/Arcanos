@@ -2387,7 +2387,8 @@ export async function runThroughBrain(
       Boolean(gamingPresentationPolicy),
       coreOriginalRequest,
       observeCoreFixtureHonesty,
-      reviewGamingClaim
+      reviewGamingClaim,
+      gamingGuideIntakePolicy ? options.gamingDocumentedVersion : undefined
     );
     observeCoreFixtureStage?.('honesty-filtered', honestyFilteredFinal.text);
     if (gamingPresentationPolicy && gamingGuideIntakePolicy && !gamingSelection && !finalOutputContract

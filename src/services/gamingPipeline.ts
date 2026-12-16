@@ -1324,11 +1324,12 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
 
   // Only selected, accepted documentation can identify a release noun. A
   // requested version or the model's wording alone confers no authority.
-  const requestedVersion = scopedNotice && resolvedParams.requestedVersion
+  const requestedVersion = prepared?.requireRequestCoverage && (scopedNotice || prepared.current) && resolvedParams.requestedVersion
     ? normalizeGamingVersionContext(resolvedParams.requestedVersion) : undefined;
   const gamingDocumentedVersion = requestedVersion && evidenceAssessment?.decision === 'accept'
-    && clearKnowledge.sources.some(source => source.freshnessMetadata?.patch === requestedVersion
-      || source.verifiedPatchVersion === requestedVersion) ? requestedVersion : undefined;
+    && clearKnowledge.sources.some(source => (source.freshnessMetadata?.patch === requestedVersion
+      || source.verifiedPatchVersion === requestedVersion) && clearKnowledge.evidence?.some(chunk =>
+      chunk.sourceId === source.sourceId && chunk.publicUrl === source.url && chunk.text.trim())) ? requestedVersion : undefined;
   let trinityResult: Awaited<ReturnType<typeof runTrinityWritingPipeline>>;
   try {
     // A zero budget must stop before runtime constructors normalize it upward.
@@ -1455,7 +1456,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       trinityResult.result = prepared.gamingGameplaySelection.present(trinityResult.result, trinityResult.reasoningHonesty);
     }
     trinityResult.result = qualifyAnswer(trinityResult.result);
-    const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness };
+    const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness,
+      leadingQualifications: answerQualifications };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity });
     if (scopedNotice && gamingAnswerClaimsVerifiedCurrentness(trinityResult.result)) integrityFailure = 'UNSUPPORTED_CURRENTNESS_CLAIM';

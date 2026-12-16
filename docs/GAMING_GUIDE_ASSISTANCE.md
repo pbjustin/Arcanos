@@ -1059,9 +1059,13 @@ A date alone or an incompatible version cannot authorize that use.
 In a version-scoped guide, the phrase “in Game Update 8.0” can identify
 a release. Trinity distinguishes this use of “update” from a claim to
 modify stored data only when the requested version matches the selected,
-accepted source metadata. It checks the remaining text for unsupported
-actions and live claims. The release wording, citation and backend warning
-must survive delivery.
+accepted source metadata and a passage from that source contributes to
+the answer. This check also applies after separate currentness verification.
+An explicit release label in a heading or sentence must match the whole
+version, including any suffix. An unrelated calculator version or decimal
+threshold does not establish game applicability. Trinity checks the remaining
+text for unsupported actions and live claims. The release wording, citation
+and required backend warning must survive delivery.
 
 For a supplied guide, keep the player's URL in the original question or
 use `requiredSourceUrl` for a link supplied earlier. ARCANOS must acquire

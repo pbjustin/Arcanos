@@ -1053,6 +1053,10 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(verified.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true });
     expect(verified.body.freshnessStatus).not.toBe('current');
     expect(verified.body.answer?.response).toContain('may be outdated');
+    if (labels) {
+      expect(verified.body.answer?.response).toContain('Official index reports update: 1.10.');
+      expect(verified.body.answer?.response).toContain('Guide-reported patch: 1.9.');
+    }
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     const replay = await workflow.query({ ...query, idempotencyKey: 'mage-reset-attempt' }, context);
     expect(replay.body.workflowId).toBe(missing.body.workflowId);
