@@ -299,7 +299,7 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       const preferRoute = requirements.length === 1 && input.procedureFocus === completionTitle;
       const excerpt = selectGamingCompletionExcerpt(body, completionTitle, excerptLimit, preferRoute, prose);
       // A shortened route must not turn the last retained step into an
-      // endpoint. Recheck against the original, unabridged record.
+      // endpoint. Require a match with intact context from the original record.
       if (!excerpt && gamingRequirementSupported(prose, requirement)) return null;
       if (excerpt) prose = excerpt;
     }

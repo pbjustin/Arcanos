@@ -1598,12 +1598,25 @@ export function gamingObjectiveRowProcedure(unit: GamingEvidenceUnit, title: str
   return { passage: unit.text, command: actions[0], steps: [command], implicitRoute: false, outcome: completionEnding(outcome) };
 }
 
+const COMPLETION_SOURCE_LIMIT = 8_000;
+
+function completionUnits(text: string): string[] {
+  return splitGamingProse(text.normalize('NFKC'), /\n+|(?<=[.!?;])(?<!\b[1-8]\.)\s+/u)
+    .map(unit => unit.trim().replace(/\s+/gu, ' ')).filter(Boolean);
+}
+
 /** The selected body flattens headings into their following paragraph.
  * Preserve an uninterrupted, re-parsable source span, including its owner.
  * Setup is bounded separately from commands and never counts as an action. */
 export function gamingCompletionProcedures(intact: string, title: string) {
+  if (!title || title.length > 120 || intact.length > COMPLETION_SOURCE_LIMIT) return [];
+  return completionProceduresInUnits(completionUnits(intact), title);
+}
+
+// Only units in the candidate span may supply actions. The adjacent units
+// remain visible for qualifications, continuation and outcome checks.
+function completionProceduresInUnits(units: string[], title: string, from = 0, endExclusive = units.length) {
   const matches: Array<{ passage: string; command: string; steps: string[]; implicitRoute: boolean; outcome: string }> = [];
-  if (!title || title.length > 120 || intact.length > 8_000) return matches;
   const target = completionTarget(title);
   const goal = COMPLETION_GOAL + target;
   const lead = new RegExp('^(?:' + goal + '[,:] *|(' + target + COMPLETION_RESULT + '))(.+)$', 'iu');
@@ -1614,9 +1627,8 @@ export function gamingCompletionProcedures(intact: string, title: string) {
   const anotherGoal = new RegExp('^' + COMPLETION_GOAL + '(?!(?:' + target + '|' + COMPLETION_REFERENCE + ')[,:])[^,:]{1,120}[,:]', 'iu');
   const named = new RegExp('\\bwalkthrough for (?:the )?(?:mission|quest|level|chapter) ["“]?'
     + gamingRegistryLiteralPattern(title) + '["”]?(?= (?:in|of) |[.!]|$)', 'iu');
-  const units = splitGamingProse(intact.normalize('NFKC'), /\n+|(?<=[.!?;])(?<!\b[1-8]\.)\s+/u)
-    .map(unit => unit.trim().replace(/\s+/gu, ' ')).filter(Boolean);
-  for (const [index, unit] of units.entries()) {
+  for (let index = from; index < endExclusive; index++) {
+    const unit = units[index];
     const start = lead.exec(unit);
     const direct = start?.[2] ?? tail.exec(unit)?.[1];
     const heading = anchor.exec(unit);
@@ -1631,7 +1643,7 @@ export function gamingCompletionProcedures(intact: string, title: string) {
     let overview = false;
     let section = false;
     let ordinal = 0;
-    for (let i = index; i < Math.min(units.length, index + 2 * COMPLETION_LIMIT); i++) {
+    for (let i = index; i < Math.min(endExclusive, index + 2 * COMPLETION_LIMIT); i++) {
       let line = units[i];
       const first = !passage;
       let step = first ? direct ?? line.slice(heading![0].length) : line;
@@ -1712,10 +1724,43 @@ export function gamingCompletionActions(text: string, title: string, intactText 
   return gamingEligibleCompletionProcedures(text, title, intactText).map(match => match.command);
 }
 
+/** Locate a unique, contiguous sequence of whole source units. Only the
+ * already bounded excerpt is parsed as a procedure, even in a long record. */
+function retainedCompletionProcedures(units: string[], title: string, start: number, length: number) {
+  let offset = 0;
+  let first = -1;
+  for (const [index, unit] of units.entries()) {
+    if (offset === start) first = index;
+    offset += unit.length;
+    if (offset === start + length && first >= 0) return completionProceduresInUnits(units, title, first, index + 1);
+    if (offset > start + length) break;
+    offset++;
+  }
+  return [];
+}
+
 /** Preserve the exact source window when ordinary topical scoping would
  * remove a step or concatenate fragments from unrelated objectives. */
 export function selectGamingCompletionExcerpt(source: string, title: string, maxChars: number, preferRoute = false, prose = ''): string {
-  const procedures = gamingCompletionProcedures(source, title);
+  const projected = gamingCompletionProcedures(prose, title);
+  let procedures;
+  if (source.length > COMPLETION_SOURCE_LIMIT) {
+    const retained = projected[0];
+    if (!retained || retained.passage.length > maxChars) return '';
+    const units = completionUnits(source);
+    const flat = units.join(' ');
+    const start = flat.indexOf(retained.passage);
+    if (start < 0 || start !== flat.lastIndexOf(retained.passage)) return '';
+    // Adjacent requested facts can share a contiguous excerpt. If topical
+    // scoping spliced separate sections, return only the verified procedure.
+    const context = prose.length <= maxChars && prose.includes(retained.passage) ? flat.indexOf(prose) : -1;
+    if (context < 0) {
+      const matches = retainedCompletionProcedures(units, title, start, retained.passage.length);
+      return matches.some(match => match.passage === retained.passage && match.command === retained.command)
+        ? retained.passage : '';
+    }
+    procedures = retainedCompletionProcedures(units, title, context, prose.length);
+  } else procedures = gamingCompletionProcedures(source, title);
   const fits = procedures.filter(match => match.passage.length <= maxChars);
   // Prefer an ordered section to a summary only for the identical endpoint
   // and restrictions. Hints cannot decide between conflicting instructions.
@@ -1725,8 +1770,8 @@ export function selectGamingCompletionExcerpt(source: string, title: string, max
   if (focused) return focused.passage;
   // Topical filtering can remove a change of subject. Keep surrounding
   // context only if every credited procedure survives on the original.
-  if (first && prose.includes(first.passage) && gamingCompletionProcedures(prose, title)
-    .every(projected => fits.some(item => item.passage === projected.passage && item.command === projected.command))) return prose;
+  if (first && prose.includes(first.passage) && projected
+    .every(match => fits.some(item => item.passage === match.passage && item.command === match.command))) return prose;
   return first?.passage ?? '';
 }
 
