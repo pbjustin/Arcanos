@@ -10,6 +10,9 @@ export type LiveValidationStage = typeof LIVE_VALIDATION_STAGES[number];
 export const GAMING_INTAKE_FAILURES = Object.freeze(['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal',
   'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'timeout', 'unknown'] as const);
 export type GamingIntakeFailure = typeof GAMING_INTAKE_FAILURES[number];
+export const GAMING_GENERATION_FAILURES = Object.freeze(['honesty_filtered', 'trinity_fallback', 'unusable_response',
+  'citation_rejected', 'integrity_rejected'] as const);
+export type GamingGenerationFailure = typeof GAMING_GENERATION_FAILURES[number];
 
 /** Server-owned events contain timing and failure metadata, never model content. */
 export interface LiveValidationStageEvent {
@@ -20,11 +23,12 @@ export interface LiveValidationStageEvent {
   requestRemainingMs?: number | null;
   timedOut?: boolean;
   intakeFailure?: GamingIntakeFailure;
+  generationFailure?: GamingGenerationFailure;
 }
 export interface LiveValidationStageTiming {
   status: 'not_run' | 'started' | 'passed' | 'failed' | 'timed_out';
   elapsedMs: number | null;
-  failureKind?: GamingIntakeFailure;
+  failureKind?: GamingIntakeFailure | GamingGenerationFailure;
 }
 export interface LiveValidationAuditProviderDiagnostic {
   resultClass: 'complete' | 'provider_incomplete' | 'unexpected_finish' | 'commentary_only' | 'unsupported_output'

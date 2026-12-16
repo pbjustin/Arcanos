@@ -670,6 +670,8 @@ export async function resolveLiveValidationSelection(github, selection, { signal
 // retain provider error strings, arbitrary keys or untrusted nested objects.
 const GAMING_INTAKE_FAILURES = new Set(['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal',
   'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'unknown']);
+const GAMING_GENERATION_FAILURES = new Set(['honesty_filtered', 'trinity_fallback', 'unusable_response',
+  'citation_rejected', 'integrity_rejected']);
 
 export function sanitizeLiveValidationObservation(value) {
   const presented = value?.schemaVersion === 2;
@@ -685,6 +687,9 @@ export function sanitizeLiveValidationObservation(value) {
     && (value.stages[stage].elapsedMs === null || integer(value.stages[stage].elapsedMs, 0, 3_600_000))), 'LIVE_VALIDATION_PROFILE_OBSERVATION_FAILED');
   const intake = value.stages.intake;
   const failureKind = intake.failureKind;
+  const generationFailure = value.stages.generation.failureKind;
+  const includeGenerationFailure = presented && value.outcome === 'unavailable' && value.stages.generation.status === 'failed'
+    && GAMING_GENERATION_FAILURES.has(generationFailure);
   const includeIntakeFailure = presented && value.outcome === 'unavailable' && (
     intake.status === 'timed_out' ? failureKind === 'timeout'
       : intake.status === 'failed' && GAMING_INTAKE_FAILURES.has(failureKind));
@@ -733,7 +738,8 @@ export function sanitizeLiveValidationObservation(value) {
     }),
     ...(clarification ? { clarification } : {}),
     stages: Object.fromEntries(stages.map(stage => [stage, { status: value.stages[stage].status, elapsedMs: value.stages[stage].elapsedMs,
-      ...(stage === 'intake' && includeIntakeFailure ? { failureKind } : {}) }])) };
+      ...(stage === 'intake' && includeIntakeFailure ? { failureKind } : {}),
+      ...(stage === 'generation' && includeGenerationFailure ? { failureKind: generationFailure } : {}) }])) };
 }
 export function assertProfileRequirements(expected) {
   requireController(record(expected), 'LIVE_VALIDATION_PROFILE_INVALID');

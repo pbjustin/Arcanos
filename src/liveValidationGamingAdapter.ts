@@ -11,7 +11,7 @@ import { validateGamingPlayerContextInput } from './shared/gaming/gamingPlayerCo
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswer, type GamingPresentedAnswerCarrier } from './shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash, type GamingClearAssessment } from './shared/gaming/gamingClearPolicy.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './shared/gaming/gamingPromptCore.js';
-import { createLiveValidationObservation, emptyLiveValidationStages, GAMING_INTAKE_FAILURES, liveValidationDuration,
+import { createLiveValidationObservation, emptyLiveValidationStages, GAMING_GENERATION_FAILURES, GAMING_INTAKE_FAILURES, liveValidationDuration,
   type LiveValidationObservation, type LiveValidationStageEvent, type LiveValidationClarification } from './shared/gaming/liveValidationObservation.js';
 import type { LivePreviewPresentation, LivePreviewFailureCode } from '../scripts/live-pr-preview-verifier.mjs';
 import { createGamingFailureCapture, createGamingSemanticTrace, type GamingSemanticCaseId, type GamingSemanticTrace } from './liveValidationGamingSemantic.js';
@@ -125,6 +125,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       const started = new Map<string, number>();
       const onStage = (event: LiveValidationStageEvent) => {
         if (!Object.hasOwn(stages, event.stage)) return;
+        if (event.stage === 'generation' && stages.generation.status === 'timed_out') return;
         if (event.phase === 'started') {
           started.set(event.stage, now()); stages[event.stage] = { status: 'started', elapsedMs: null };
         } else {
@@ -133,6 +134,10 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
           if (event.stage === 'intake' && event.phase === 'failed' && event.intakeFailure
             && GAMING_INTAKE_FAILURES.includes(event.intakeFailure) && (event.intakeFailure === 'timeout') === !!event.timedOut) {
             stages.intake.failureKind = event.intakeFailure;
+          }
+          if (event.stage === 'generation' && event.phase === 'failed' && !event.timedOut && event.generationFailure
+            && GAMING_GENERATION_FAILURES.includes(event.generationFailure)) {
+            stages.generation.failureKind = event.generationFailure;
           }
           if (event.phase === 'failed' && event.timedOut && ['intake', 'reasoning', 'final'].includes(event.stage)) {
             fail('MODEL_TIMEOUT');

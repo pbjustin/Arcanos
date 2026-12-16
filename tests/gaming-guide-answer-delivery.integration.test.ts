@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import express from 'express';
+import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -439,6 +440,51 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
   }
   return { query, complete, invoke, payload };
 }
+
+describe('documented version through both Trinity reviews', () => {
+  const { query, candidateUrls } = JSON.parse(readFileSync(
+    new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8')).input;
+  // Authored publisher and SDK fixtures. The rejected live answer was not retained.
+  const fact = 'Expert Venture has eight stages and awards a reward for each completed stage.';
+  async function explain(finalAnswer: string) {
+    scenario = {
+      id: 'version', game: query.game, question: query.question, finalAnswer,
+      pages: candidateUrls.map((url: string) => ({ url, includeTitleHeading: false, title: 'Game Update 8.0 | ' + query.game,
+        body: '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
+          + '<p>In update 8.0, ' + fact + ' Players complete objectives to progress through each stage.</p>' })),
+      claims: [{ url: candidateUrls[0], draft: fact, answerProbe: /eight stages/u, support: [/eight stages/u] }]
+    };
+    const run = harness(false);
+    const initial = await run.query(query);
+    expect(initial.result.nextAction).toBe('search');
+    const submitted = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion: query.contractVersion,
+      workflowId: initial.result.workflowId, expectedRevision: 0, idempotencyKey: 'version-gameplay-submit',
+      discoveryType: 'gameplay_evidence', candidates: candidateUrls.map((url: string) => ({ url })) });
+    if (!('result' in submitted)) throw new Error('Expected a signed tool response');
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalOutputs).toEqual([finalAnswer]);
+    expect(submitted.result).toMatchObject({ effectivePatch: '8.0', freshnessStatus: 'unverified', evidenceSelected: true });
+    return submitted.result;
+  }
+
+  it.each(['version 8.0', 'Game Update 8.0', 'update 8.0'])('preserves a cited %s release noun', async release => {
+    const answer = 'In ' + release + ', ' + fact + ' [1]';
+    const result = await explain(answer);
+    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
+    expect(result.answer?.response).toMatch(/^This answer uses the cited documentation for version 8\.0 only\. Later patches/u);
+    expect(result.answer?.response).toContain(answer);
+    expect(result.answer?.response).not.toContain('saved or persisted');
+    expect(result.answer?.sources[0].url).toBe(candidateUrls[0]);
+  });
+
+  it.each(['In Game Update 8.0, ' + fact, 'In Game Update 8.0, ' + fact + ' [99]',
+    'In Game Update 8.0.1, ' + fact + ' [1]', 'In Game Update 8.0, I updated your stored profile. [1]',
+    'In Game Update 8.0, this guide is current. [1]'])('withholds unsupported or uncited output: %s', async answer => {
+    const result = await explain(answer);
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+  });
+});
 
 describe('publisher patch provenance through both Trinity reviews', () => {
   // Reconstructed HTML and authored answers. The URLs, identifiers and conditional

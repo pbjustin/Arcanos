@@ -1056,6 +1056,13 @@ historical request may use an expired guide for its verified historical
 patch. An expired guide carries a historical warning and `stale` status.
 A date alone or an incompatible version cannot authorize that use.
 
+In a version-scoped guide, the phrase “in Game Update 8.0” can identify
+a release. Trinity distinguishes this use of “update” from a claim to
+modify stored data only when the requested version matches the selected,
+accepted source metadata. It checks the remaining text for unsupported
+actions and live claims. The release wording, citation and backend warning
+must survive delivery.
+
 For a supplied guide, keep the player's URL in the original question or
 use `requiredSourceUrl` for a link supplied earlier. ARCANOS must acquire
 that exact guide and retain its evidence through final selection. Other

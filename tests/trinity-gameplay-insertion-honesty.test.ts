@@ -13,6 +13,32 @@ function review(text: string) {
     outputControls: deriveTrinityOutputControls(userPrompt, {}), preservePresentation: true });
 }
 
+describe('numbered game releases retain the persistence boundary', () => {
+  function check(text: string, version?: string, gaming = true) {
+    return enforceFinalStageHonestyAndMinimalism({ text, userPrompt,
+      capabilityFlags: deriveTrinityCapabilityFlags(), reasoningHonesty: createDefaultTrinityReasoningHonesty(),
+      outputControls: deriveTrinityOutputControls(userPrompt, {}), preservePresentation: true,
+      ...(gaming ? { gamingClaimBlocks: [] } : {}), gamingDocumentedVersion: version });
+  }
+
+  it.each(['In update 2.10.3, the rainwheel has two gears. [1]',
+    'In **Update 2.10.3**, the wheel has two gears. [1]', 'Update 2.10.3 introduces a second gear. [1]',
+    '**Update 2.10.3**\n\nThe wheel has two gears. [1]', '## Update 2.10.3\n\nThe wheel has two gears. [1]',
+    'Game Update 2.10.3 introduces a second gear. [1]', '**Game Update 2.10.3**\n\nThe wheel has two gears. [1]'])(
+    'keeps the exact presentation only for a documented Gaming version: %s', text => {
+      expect(check(text, '2.10.3')).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+      for (const result of [check(text), check(text, '2.10'), check(text, '2.10.3', false)])
+        expect(result.blockedOrRewrittenClaims.length).toBeGreaterThan(0);
+    });
+
+  it.each(['Update 2.10.3', 'Update 2.10.3 records.', 'I update 2.10.3 for you.', 'I will update your progress in Game Update 2.10.3.',
+    'In update 2.10.3, we saved your preferences.', 'In Game Update 2.10.3, I updated your profile.',
+    'Game Update 2.10.3 is the latest release.', 'Game Update 2.10.3-beta introduced new gears.',
+    'In update 2.10.3, I can update your character.'])('withholds unsupported claims: %s', text => {
+    expect(check(text, '2.10.3').blockedOrRewrittenClaims.length).toBeGreaterThan(0);
+  });
+});
+
 describe('gameplay insertion instructions retain the backend action boundary', () => {
   it.each([
     'Insert the copper spindle into the rainwheel. [1]',

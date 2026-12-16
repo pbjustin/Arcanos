@@ -1554,6 +1554,15 @@ only for a timed-out stage. It excludes raw errors and card text. This optional
 diagnostic changes neither the verdict nor the spending ledger. Older receipts
 without it cannot distinguish the rejection reasons from token counts alone.
 
+The three model stages can complete before Gaming rejects delivery. For
+unavailable v2 answers, `stages.generation.failureKind` can distinguish
+`honesty_filtered` (no substantive gameplay survived), `trinity_fallback`,
+`unusable_response`, `citation_rejected` and `integrity_rejected`. The
+adapter and controller allow only these categories on failed generation.
+This diagnostic retains no rejected text and cannot authorize a retry.
+An older `GENERATION_UNAVAILABLE` receipt alone does not establish which
+check failed.
+
 The v2 profile records `grounded-presented-answer-v2` and `auditCalls: 0`.
 Historical `grounded-audited-answer-v1` receipts still retain their original
 audit results and stage diagnostics. Negative evidence retains the source

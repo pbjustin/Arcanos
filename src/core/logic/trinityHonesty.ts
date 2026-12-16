@@ -1579,6 +1579,24 @@ function impliesFirstPersonSaveClaim(text: string): boolean {
   });
 }
 
+/** Interpret only the matched release noun for the persistence check. Leave
+ * the original presentation and all other action and currentness checks intact. */
+function gamingPersistenceText(segment: string, documentedVersion: string): string {
+  if (/\b(?:latest|current|newest|active|live)\b/iu.test(segment)) return segment;
+  return segment.replace(/\bupdate\s+v?(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)\b(?![.-]\w)/giu,
+    (label, version, index) => {
+      if (version !== documentedVersion) return label;
+      const before = segment.slice(0, index);
+      if (/\b(?:game|in|on|for|with|from|since|after|before|during|the)\s+(?:\*\*|__)?$/iu.test(before)) return 'release';
+      // A leading "Update" can be an imperative. Require a release heading or subject.
+      const after = segment.slice(index + label.length);
+      const heading = /^(?:#{1,6}\s+|\*\*|__)$/u.test(before) && /^(?:\*\*|__)?$/u.test(after);
+      const subject = /^(?:\*\*|__)?$/u.test(before)
+        && /^(?:\*\*|__)?\s+(?:introduces?|introduced|adds?|added|includes?|included|brings?|brought)\b/iu.test(after);
+      return heading || subject ? 'release' : label;
+    });
+}
+
 /** Bare "save" can mean conserve a resource. Completed actions, assistant-owned
  * promises, storage objects and ambiguous references retain the persistence gate. */
 function impliesPersistenceActionClaim(text: string): boolean {
@@ -2017,6 +2035,7 @@ function rewriteUnsupportedClaims(params: {
   reasoningHonesty: TrinityReasoningHonesty;
   instructionalVerificationPolicy?: TrinityOutputControls['instructionalVerificationPolicy'];
   gamingClaimNotices?: Set<string>;
+  gamingDocumentedVersion?: string;
   reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
   coreOriginalRequest?: string;
 }): { text: string; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
@@ -2104,9 +2123,10 @@ function rewriteUnsupportedClaims(params: {
       && hasMatchingCompletedExecutionEvidence(segment, params.reasoningHonesty.evidenceTags);
     // Only a reviewed release noun can lose its storage interpretation.
     // Keep every remaining action, including another "update", under the gate.
-    const impliesPersistenceAction = impliesPersistenceActionClaim(
-      reported === true || reported === 'linked' || reported === 'limitation'
-        ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release') : segment);
+    const persistenceText = reported === true || reported === 'linked' || reported === 'limitation'
+      ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release')
+      : params.gamingDocumentedVersion ? gamingPersistenceText(segment, params.gamingDocumentedVersion) : segment;
+    const impliesPersistenceAction = impliesPersistenceActionClaim(persistenceText);
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
     const unsupportedState = reported === false || (reported !== true && reported !== 'linked'
@@ -3490,6 +3510,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
   preservePresentation?: boolean;
   /** Categories from the first claim pass, present only for resolved Gaming policy. */
   gamingClaimBlocks?: FinalClaimBlockResult['blockedCategories'];
+  gamingDocumentedVersion?: string;
   reviewGamingClaim?: TrinityRunOptions['reviewGamingClaim'];
   coreOriginalRequest?: string;
 }): { text: string; removedMetaSections: string[]; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
@@ -3506,6 +3527,7 @@ export function enforceFinalStageHonestyAndMinimalism(params: {
     };
     const gamingClaimNotices = gamingPresentation ? new Set<string>() : undefined;
     const rewrittenClaims = rewriteUnsupportedClaims({ ...claimReview, text: withoutMetaSections.text, gamingClaimNotices,
+      gamingDocumentedVersion: gamingPresentation ? params.gamingDocumentedVersion : undefined,
       reviewGamingClaim: gamingPresentation ? params.reviewGamingClaim : undefined });
     const safeText = rewrittenClaims.blockedOrRewrittenClaims.length > 0
       ? rewrittenClaims.text : withoutMetaSections.text;

@@ -41,7 +41,7 @@ import { getMemoryContext, storePattern } from "@services/memoryAware.js";
 import { getTrinityIntakeModel, getTrinityFinalModel, getTrinityFinalEscalationModel, getTrinityReasoningModel, resolveGenerativeModel } from "@services/openai/credentialProvider.js";
 import { logger } from "@platform/logging/structuredLogging.js";
 import { getAiExecutionContext } from '@services/openai/aiExecutionContext.js';
-import { GAMING_PRE_LIMITATION_CANDIDATE } from '@shared/gaming/gamingPresentedAnswerBinding.js';
+import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import type {
   TrinityResult,
   TrinityRunOptions,
@@ -1793,7 +1793,7 @@ export async function runThroughBrain(
         fallbackReasons: [
           ...(directAnswerOptions.recovery ? [`Recovered after reasoning failure: ${selectionReason}`] : []),
           ...(directAnswerOutput.fallbackUsed ? ['Direct-answer fallback used'] : []),
-          ...(gamingDirectFallbackOnly ? ['No substantive Gaming candidate survived honesty filtering'] : [])
+          ...(gamingDirectFallbackOnly ? [GAMING_FILTERED_ANSWER_REASON] : [])
         ]
       };
 
@@ -2409,7 +2409,8 @@ export async function runThroughBrain(
         : finalOutputHonesty,
       preservePresentation: preserveFinalPresentation,
       coreOriginalRequest,
-      ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories, reviewGamingClaim } : {})
+      ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories, reviewGamingClaim,
+        gamingDocumentedVersion: gamingGuideIntakePolicy ? options.gamingDocumentedVersion : undefined } : {})
     };
     let enforcedFinalOutput = validateStructuredOutput
       ? { text: honestyFilteredFinal.text, removedMetaSections: [], blockedOrRewrittenClaims: [], preLimitationCandidate: undefined }
@@ -2562,7 +2563,7 @@ export async function runThroughBrain(
         ...(intakeOutput.fallbackUsed ? ['Intake fallback used'] : []),
         ...(reasoningOutput.fallbackUsed ? ['GPT-5 reasoning fallback used'] : []),
         ...(finalOutput.fallbackUsed ? ['Final fallback used'] : []),
-        ...(gamingFinalFallbackOnly ? ['No substantive Gaming candidate survived honesty filtering'] : [])
+        ...(gamingFinalFallbackOnly ? [GAMING_FILTERED_ANSWER_REASON] : [])
       ]
     };
 

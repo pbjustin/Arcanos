@@ -13,7 +13,7 @@ import type { GamingSemanticCaseId } from '../src/liveValidationGamingSemantic.j
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
-import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
+import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_SUPPLIED_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import { createLivePreviewEvidence, extractLivePreviewNumericCitations, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_POLICY,
   LIVE_PREVIEW_PRESENTATION_PROFILE, verifyDiscoveredGamingEvidence, verifyLivePreviewEvidence,
@@ -1134,6 +1134,24 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output.privateAnswer).toBeUndefined();
     expect(run.adapter.getLastObservation()?.presentation).toBeNull();
     expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['honesty_filtered', true, GAMING_FILTERED_ANSWER_REASON],
+    ['trinity_fallback', true, 'PRIVATE_PROVIDER_DETAIL'],
+    ['citation_rejected', false, 'PRIVATE_PROVIDER_DETAIL']
+  ] as const)('distinguishes %s without retaining rejected prose', async (kind, fallbackFlag, reason) => {
+    mockTrinity.mockResolvedValueOnce({ result: groundedAnswer + ' [99]', fallbackFlag, dryRun: false,
+      fallbackSummary: { fallbackReasons: [reason] }, gamingPresentationPolicy: LIVE_PREVIEW_PRESENTATION_POLICY,
+      meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } });
+    const run = harness();
+    const output = await run.run();
+    expect(output.accepted).toBe(false);
+    expect(output.privateAnswer).toBeUndefined();
+    const observation = run.adapter.getLastObservation();
+    expect(observation?.stages.generation).toMatchObject({ status: 'failed', failureKind: kind });
+    expect(JSON.stringify(observation)).not.toContain(groundedAnswer);
+    expect(JSON.stringify(observation)).not.toContain(reason);
   });
 
   it.each(['invalid_card', 'unknown', 'PRIVATE_PROVIDER_DETAIL'])('keeps only the bounded intake failure category (%s)', async kind => {
