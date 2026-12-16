@@ -1348,13 +1348,15 @@ function focusedCompletionTitle(request: string, focus?: string): string | undef
   const words = gamingLexicalTokens(frame);
   const kind = words.find(word => OBJECTIVE_NOUN.test(word));
   const substantive = words.filter(word => word !== kind && !QUESTION_FRAME.has(word));
+  // A quote or proposed name can identify an opponent just as easily as
+  // an objective. Ambiguous cues need an objective noun in the question.
   if (substantive.length === 1 && (COMPLETION_INTENT.test(substantive[0])
-    || kind && substantive[0] === 'stuck')) return matches[0][0];
+    || kind && (substantive[0] === 'stuck' || substantive[0] === 'beat'))) return matches[0][0];
 }
 
 const QUESTION_FRAME = new Set('a an the i m im am me my we it this how can do should to for on please help'.split(' '));
 const OBJECTIVE_NOUN = /^(?:mission|quest|level|chapter)$/u;
-const COMPLETION_INTENT = /^(?:complete|finish|beat|clear|walkthrough)$/u;
+const COMPLETION_INTENT = /^(?:complete|finish|clear|walkthrough)$/u;
 const COMPLETION_ACTIONS = new Set([...GAMEPLAY_ACTIONS, ...'drive park talk speak meet deliver hand interact escort bring destroy rescue walk run climb ride get pull pick retrieve stop head give watch'.split(' ')]);
 const COMPLETION_GOAL = 'to (?:complete|finish|beat|clear|end) ';
 const COMPLETION_REFERENCE = '(?:this|the) (?:mission|quest|level|chapter)';

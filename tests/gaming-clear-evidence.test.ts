@@ -822,6 +822,29 @@ describe('subject and relation coverage', () => {
     expect(coverage('How do Sites of Grace work?', mechanic).coverageSatisfied).toBe(true);
   });
 
+  test.each([
+    ['Elden Ring', 'Malenia', 'How do I beat "Malenia"?'],
+    ['Ivory Ridge', 'Ash Warden', 'How can I beat “Ash Warden”?']
+  ])('keeps quoted opponents on the same topical path as unquoted names in %s', (title, name, question) => {
+    const tactic = knowledge(title, ['Against ' + name + ', dodge the opening slash.']);
+    const unquoted = { game: title, mode: 'guide' as const, prompt: question.replace(/["“”]/gu, '') };
+    const expected = assessGamingRequestCoverage(unquoted, tactic);
+    expect(expected.coverageSatisfied).toBe(true);
+    for (const input of [{ ...unquoted, prompt: question }, { ...unquoted, prompt: question, procedureFocus: name },
+      { ...unquoted, procedureFocus: name }]) {
+      expect(assessGamingRequestCoverage(input, tactic)).toEqual(expected);
+      expect(assessGamingRequestCoverage(input, knowledge(title, ['Against the Sentinel, dodge the opening slash.']))
+        .coverageSatisfied).toBe(false);
+    }
+  });
+
+  test.each(['How do I beat the quest "Night Shift"?', 'The mission “Night Shift” — how can I beat it?',
+    'How do I complete "Night Shift"?'])('keeps procedure coverage mandatory for %s', question => {
+    expect(coverage(question, 'Against Night Shift, dodge the opening slash.').missingCoverage)
+      .toEqual(['mission or quest completion']);
+    expect(coverage(question, 'To finish Night Shift, park in the destination marker.').coverageSatisfied).toBe(true);
+  });
+
   test('requires an effect or tactic for other named entities', () => {
     const beacon = 'What does the silver beacon do?';
     expect(coverage(beacon, 'The silver beacon is beside the tower.').coverageSatisfied).toBe(false);
