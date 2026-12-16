@@ -2,6 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { buildGptModuleMapCandidate } from '../src/platform/runtime/gptRouterCandidate.js';
 import {
   PURPOSE_BOUND_CREDENTIAL_ENV_NAMES,
 } from '../src/shared/security/purposeBoundCredential.js';
@@ -18,6 +19,12 @@ const originalScopes = process.env.ARCANOS_CONTROL_PLANE_SCOPES;
 const mockRouteGptRequest = jest.fn();
 const mockCreateDagRun = jest.fn();
 const requestErrorLoggerMock = jest.fn();
+
+// Let the real mutation boundary classify the request from catalog metadata
+// without importing every service before the mocked dispatcher can reject.
+jest.unstable_mockModule('@platform/runtime/gptRouterConfig.js', () => ({
+  getGptModuleMap: () => buildGptModuleMapCandidate({ readEnvironment: () => undefined })
+}));
 
 jest.unstable_mockModule('../src/routes/_core/gptDispatch.js', () => ({
   routeGptRequest: mockRouteGptRequest
@@ -96,6 +103,8 @@ describe('/dispatch error boundary', () => {
     });
     expect(JSON.stringify(response.body)).not.toContain(rawMessage);
     expect(JSON.stringify(response.body)).not.toContain(privateErrorSentinel);
+    expect(mockRouteGptRequest).toHaveBeenCalledTimes(1);
+    expect(mockCreateDagRun).not.toHaveBeenCalled();
     expect(requestErrorLoggerMock).toHaveBeenCalledWith(
       'dispatch.universal.failed',
       expect.objectContaining({
