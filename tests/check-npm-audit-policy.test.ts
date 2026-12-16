@@ -336,6 +336,18 @@ describe('npm audit policy', () => {
       ),
     );
 
+    const semverArtifact = {
+      version: '7.8.6',
+      resolved: 'https://registry.npmjs.org/semver/-/semver-7.8.6.tgz',
+      integrity:
+        'sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==',
+    };
+    // A nested copy takes precedence over the hoisted dependency.
+    for (const [manifest, lock] of [[rootPackage, packageLock], [runtimePackage, runtimePackageLock]]) {
+      expect(manifest.overrides.bullmq).toEqual({ semver: semverArtifact.resolved });
+      expect(lock.packages['node_modules/bullmq/node_modules/semver'] ?? lock.packages['node_modules/semver'])
+        .toMatchObject(semverArtifact);
+    }
     const fastUriArtifact = {
       version: '3.1.9',
       resolved:
