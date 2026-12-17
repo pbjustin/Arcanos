@@ -1370,6 +1370,22 @@ Failure or interruption consumes the final claim. Neither supplement
 authorizes other scenarios, hosted checks, or rejected-answer capture.
 Review the delivered claims independently of the transport verdict.
 
+The attempt at `4166be78` stopped at a single unauthorized metadata
+lookup with zero generation requests and zero spend. Its claim remains
+consumed. For the one separately authorized PR #1628 execution after that
+401, keep both previous report arguments and add
+`--gaming-version-after-401` with the absolute path to that attempt's
+`universal-live-validation.json` throughout planning, rehearsal and execution.
+All three pinned receipts, plan claims, case claims and usage records must
+match. Use the same dedicated PR credential as the successful delivery at
+`775e0919` through protected stdin. Do not substitute a default key.
+
+The separate permanent claim commits USD 0.60 alongside the increase
+in the PR ceiling to USD 3.80. The four version attempts commit USD 2.40,
+leaving the other three cases' USD 1.40 unchanged. Only one version workflow
+is authorized, with the same token limits, four requests, 180 seconds and
+zero retries. An interruption or failure consumes this allocation too.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).

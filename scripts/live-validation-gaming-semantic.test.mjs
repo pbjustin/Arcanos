@@ -642,6 +642,100 @@ test('final check revalidates under lock and an interrupted dispatch is never re
   assert.equal(aggregate.committedMicroUsd, 2_000_000);
 });
 
+async function after401Fixture(t) {
+  const f = await finalVersionFixture(t);
+  const { report } = await f.planFinal();
+  const run = f.dependencies.runLocal;
+  f.dependencies.runLocal = async () => ({
+    scope: 'LOCAL_LIVE_OPENAI', status: 'FAILED', code: 'LIVE_VALIDATION_PROFILE_FAILED',
+    checks: Array.from({ length: 9 }, (_, i) => ({ check: i + 1, status: i === 8 ? 'FAIL' : 'NOT_RUN' })),
+    cases: [{ caseId: versionCase, observation: { reason: 'GENERATION_UNAVAILABLE' } }], cleanup: { status: 'PASS' },
+    actualUsage: { requests: 1, metadataRequests: 1, providerCalls: 0, generationCalls: 0, auditCalls: 0,
+      observedSpendMicroUsd: 0, reservedSpendMicroUsd: 0,
+      modelValidation: [{ stage: 'metadata', outcome: 'failed', code: 'LIVE_VALIDATION_METADATA_UNAUTHORIZED' }] }
+  });
+  const failure = { ...(await f.payFinal(report.planSha256)).report, commitSha: '2'.repeat(40) };
+  f.dependencies.runLocal = run;
+  const pin = () => {
+    f.files.unauthorized = JSON.stringify(failure);
+    f.dependencies.versionUnauthorizedSha256 = createHash('sha256').update(f.files.unauthorized).digest('hex');
+  };
+  pin();
+  const extra = [...f.extra, '--gaming-version-after-401', path.join(f.dir, 'unauthorized')];
+  const ledger = [...f.ledger, ...[path.join(f.dependencies.claimDirectory, report.planSha256 + '.claim'),
+    f.finalSlot + '.claim', f.finalSlot + '.usage'].map(file => [file, readFileSync(file, 'utf8')])];
+  return { ...f, ledger, failure, pin, extra, slot: f.prefix + versionCase + '-after-401',
+    planOnce: () => f.run([...versionArgs, ...extra, '--plan-only']), payOnce: digest => runVersion(f, digest, extra) };
+}
+
+test('PR 1628 grants exactly one additional version workflow after the pinned metadata 401', async t => {
+  const f = await after401Fixture(t);
+  const { report } = await f.planOnce();
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.equal(report.executions[0].supplement.unauthorized.priorReportSha256, f.dependencies.versionUnauthorizedSha256);
+  assert.equal(report.executions[0].supplement.prCeilingMicroUsd, 3_800_000);
+  assert.notEqual(report.planSha256, f.failure.planSha256);
+  assert.equal((await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse'])).report.planSha256, report.planSha256);
+  assert.equal(existsSync(f.slot + '.claim'), false);
+  f.state.lookup = true;
+  const before = f.state.transports;
+  const paid = await f.payOnce(report.planSha256);
+  const { aggregate } = paid.report.executions[0].receipt;
+  assert.equal(aggregate.committedMicroUsd, 2_400_000);
+  assert.equal(aggregate.remainingMicroUsd, 1_400_000);
+  assert.match(readFileSync(paid.markdownFile, 'utf8'), /metadata 401/u);
+  for (const [file, content] of f.ledger) assert.equal(readFileSync(file, 'utf8'), content);
+  assert.equal(readFileSync(f.slot + '.claim', 'utf8'), report.planSha256);
+  for (const result of [await f.payOnce(report.planSha256), await f.payFinal(f.failure.planSha256),
+    await f.dispatch(selectCase(2)), await f.dispatch()])
+    assert.equal(result.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, before + 4);
+  assert.equal((await f.dispatch(selectCase(3))).report.executions[0].receipt.aggregate.remainingMicroUsd, 1_200_000);
+});
+
+test('after-401 admission requires all three claims and a matching zero-spend unauthorized lookup', async t => {
+  const f = await after401Fixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra.slice(-2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...selectCase(1), ...f.extra, '--plan-only']), invalid);
+  f.files.unauthorized += '\n';
+  await assert.rejects(f.planOnce(), invalid);
+  const usage = f.failure.executions[0].receipt.actualUsage;
+  for (const [obj, key, value] of [[usage, 'observedSpendMicroUsd', 1], [usage, 'generationCalls', 1],
+    [usage.modelValidation[0], 'code', 'LIVE_VALIDATION_METADATA_FORBIDDEN'],
+    [f.failure.executions[0].supplement, 'priorPlanSha256', '0'.repeat(64)]]) {
+    const previous = obj[key];
+    obj[key] = value;
+    f.pin();
+    await assert.rejects(f.planOnce(), invalid);
+    obj[key] = previous;
+  }
+  f.pin();
+  const { report } = await f.planOnce();
+  for (const [file, content] of f.ledger) {
+    writeFileSync(file, content + 'x');
+    assert.equal((await f.payOnce(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+});
+
+test('after-401 dispatch rechecks under lock and consumes the claim even on interruption', async t => {
+  const f = await after401Fixture(t);
+  const { report } = await f.planOnce();
+  const [file, content] = f.ledger.at(-1);
+  const read = f.dependencies.readCredential;
+  f.dependencies.readCredential = () => { unlinkSync(file); return read(); };
+  assert.equal((await f.payOnce(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  assert.equal(existsSync(f.slot + '.claim'), false);
+  writeFileSync(file, content);
+  f.dependencies.readCredential = read;
+  f.dependencies.runLocal = async () => { throw new Error('interrupted'); };
+  assert.equal((await f.payOnce(report.planSha256)).report.executions[0].status, 'BLOCKED');
+  assert.equal((await f.payOnce(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+});
+
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
   const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
   const { report } = await f.run([...versionArgs, '--plan-only']);
