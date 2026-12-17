@@ -1456,6 +1456,14 @@ Failure or interruption consumes the claim. The eight version commitments
 total USD 4.80. The original USD 1.40 for the other three cases brings the
 cumulative PR ceiling to USD 6.20.
 
+The eighth execution at `0b44dbe3` passed source selection and all three
+Trinity stages. It resolved the citation association and then stopped at
+`UNSUPPORTED_CLAIM`. Twelve rows failed subject binding before factual
+comparison. The receipt omits the rejected prose. With authored claims and
+the retained publisher passage from an earlier run, provider-free replay
+reproduced failures on exact topic headings and matching game/version prefixes.
+The live verdict remains failed and the eighth allocation remains consumed.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).

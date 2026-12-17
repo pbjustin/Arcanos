@@ -533,6 +533,40 @@ describe('documented version through both Trinity reviews', () => {
     expect(result.answer?.response).not.toContain(JSON.parse(finalOutputs[0]).blocks[0].sourceIds[0]);
   });
 
+  it.each([
+    ['a heading that names the topic', '## How Expert Venture works\nIt has eight stages.'],
+    ['the game alias before the topic', 'In SWTOR, ' + fact],
+    ['the game alias and documented release before the topic', 'In SWTOR 8.0, ' + fact]
+  ])('retains the factual answer with %s', async (_label, text) => {
+    selectCitationBlocks = ([source]) => [text, categories].map(block => ({ text: block, sourceIds: [source.id] }));
+    const result = await explain(text, true);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, effectivePatch: '8.0',
+      answer: { sources: [{ url: article }] } });
+    expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
+    expect(result.answer?.response).toContain(text + ' [1]');
+    expect(result.answer?.response).toContain(categories + ' [1]');
+  });
+
+  it.each([
+    ['a competing heading', '## How Classic Venture works\nIt has eight stages.'],
+    ['an incompatible release', 'In SWTOR 8.1, Expert Venture has eight stages.'],
+    ['a competing game', 'In Diablo IV, Expert Venture has eight stages.']
+  ])('withholds the apparently supported count scoped to %s', async (_label, text) => {
+    selectCitationBlocks = ([source]) => [{ text, sourceIds: [source.id] }];
+    const result = await explain(text, true);
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+  });
+
+  it('keeps the earlier fact without lending its subject to a competing section', async () => {
+    const first = 'Expert Venture has eight stages.';
+    const competing = '## How Classic Venture works\nIt has eight stages.';
+    selectCitationBlocks = ([source]) => [first, competing].map(text => ({ text, sourceIds: [source.id] }));
+    const result = await explain(first, true);
+    expect(result.answer?.response).toContain(first + ' [1]');
+    expect(result.answer?.response).not.toMatch(/Classic Venture|It has eight stages/u);
+  });
+
   it.each(['unknown ID', 'missing association', 'fabricated destination', 'contradicted fact'] as const)(
     'withholds authoritative release output with %s', async failure => {
       const text = failure === 'contradicted fact' ? 'Expert Venture has five stages.'
@@ -693,7 +727,8 @@ describe('claim evidence through final MCP delivery', () => {
     });
     if (!('result' in submitted)) throw new Error('Expected a signed tool response');
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(finalOutputs).toEqual([answer]);
+    if (selectCitationBlocks) expect(finalOutputs).toHaveLength(1);
+    else expect(finalOutputs).toEqual([answer]);
     expect(finalEvidence).toContainEqual(expect.objectContaining({ sourceIndex: 1, url, text: expect.stringContaining(fact) }));
     return submitted.result;
   }
@@ -717,6 +752,14 @@ describe('claim evidence through final MCP delivery', () => {
     const result = await explain(answer, categoryQuestion);
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
     expect(result.answer?.response).toContain(answer);
+  });
+
+  it('uses an exact heading to bind a dependent fact for an unrelated game', async () => {
+    const text = '## How Night Circuit works\nIt has eight stages.';
+    selectCitationBlocks = ([source]) => [{ text, sourceIds: [source.id] }];
+    const result = await explain(text);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain(text + ' [1]');
   });
 
   it('delivers the same secondary classification when it is the requested relationship', async () => {

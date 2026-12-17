@@ -218,6 +218,10 @@ a label stays part of the label. An inline enumeration with ambiguous member
 boundaries supports its intact wording. An intact two-column mechanic and
 value row supports its own subject. Neutral Markdown headings can frame the
 answer, and headings containing assertions remain subject to integrity checks.
+An exact topic heading such as “How Night Circuit works” can establish the
+subject for the claims that follow. A conflicting topic heading ends that
+scope. A matching game prefix can frame a claim, and a version in the prefix
+must match the request and the documented release of every cited source.
 
 A supported claim can survive in Trinity's wording. A contradiction blocks
 that claim, and indeterminate claims are withheld when their support cannot

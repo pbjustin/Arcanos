@@ -11,7 +11,7 @@ import { assessGamingRequestCoverage, type GamingRequestCoverageAssessment } fro
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
 import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
-import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
+import { gamingRegistryLiteralPattern, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { gamingSubjectRowValue } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
@@ -807,6 +807,28 @@ function subjectCitationRows(answer: string, knowledge: GamingStoredKnowledgeCon
   });
 }
 
+/** Separate a matching game context from the claim. An explicit version
+ * must match the request and every cited source's documented release.
+ * Undefined means the claim's explicit release could not be verified. */
+function subjectStatementInGame(statement: string, input: GamingRetrievalPolicyInput, sources: readonly GamingSource[],
+  cited?: ReadonlySet<number>): string | undefined {
+  const scope = /^in (?:the game )?([^,\r\n]{1,160}),\s+/iu.exec(statement);
+  if (!scope || !input.game) return statement;
+  const identity = (title: string) => resolveGamingRegistryGame(title)?.id ?? normalizeGamingRegistryIdentity(title);
+  const game = identity(input.game);
+  if (!game) return statement;
+  const label = scope[1].trim();
+  if (identity(label) === game) return statement.slice(scope[0].length);
+  const release = /^(.+?)\s+v?(\d+\.\d+\w*(?:[.+-]\w+)*)$/iu.exec(label);
+  if (!release || identity(release[1]) !== game) return statement;
+  const version = release[2];
+  if (version !== input.requestedVersion || !cited?.size) return;
+  return [...cited].every(number => {
+    const source = sources[number - 1];
+    return source?.verifiedPatchVersion === version || source?.freshnessMetadata?.patch === version;
+  }) ? statement.slice(scope[0].length) : undefined;
+}
+
 function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   requirement: ReturnType<typeof buildGamingRequestRequirements>[number], passages: ReturnType<typeof gamingRequirementPassages>,
   counts?: GamingClaimCounts): boolean {
@@ -833,7 +855,26 @@ function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, in
   };
   for (const { prose, cited } of rows) {
     if (/^#{1,6}\s+(?:overview|summary|key points|details)$/iu.test(prose)) continue;
-    let statement = prose.normalize('NFKC').replace(/^#{1,6}\s+/u, '');
+    const normalized = prose.normalize('NFKC');
+    const heading = /^#{1,6}\s+(.+)$/u.exec(normalized);
+    let statement = heading?.[1] ?? normalized;
+    if (heading) {
+      const topic = /^how (.+) works\??$/iu.exec(statement)?.[1];
+      if (topic) {
+        // A topic heading binds only the whole requested owner.
+        active = name.test(topic) && !topic.replace(name, '').trim();
+        if (active) continue;
+      }
+    }
+    const scoped = subjectStatementInGame(statement, input, knowledge.sources, cited);
+    if (scoped === undefined) {
+      if (++total > MAX_SUBJECT_CLAIMS) break;
+      active = false;
+      valid = false;
+      observe('indeterminate', 'INDETERMINATE');
+      continue;
+    }
+    statement = scoped;
     if (release) statement = statement.replace(release, '');
     statement = statement.replace(FRONTED_CONDITION, '$2 $1');
     if (/^I cannot (?:confirm|verify) whether (?:patch|version) \d+(?:\.\d+)+ is (?:still )?current\.?$/iu.test(statement)) continue;

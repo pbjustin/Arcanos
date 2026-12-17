@@ -1,9 +1,10 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
   permitsGamingAnswerDelivery, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
+import type { GamingClaimCounts } from '../src/shared/gaming/liveValidationObservation.js';
 
 const game = 'Elden Ring';
 const preparation = 'At Church of Elleh in early Elden Ring, what is one safe preparation step before continuing? Avoid spoilers.';
@@ -186,6 +187,50 @@ describe('subject ownership in a single verified guide', () => {
       'Night Circuit primary categories are Sprints and Drifts [1].']) {
       expect(retainGamingSubjectClaims(invalid, request, data, [])).toBeUndefined();
     }
+  });
+
+  it('evaluates every factual row under a named heading or a matching cited release frame', () => {
+    const request = { game: 'Forza Horizon 5', mode: 'guide' as const, requestedVersion: '2.0', prompt: 'Explain Night Circuit.' };
+    const details = ['has six stages', 'has four laps', 'has two checkpoints', 'has three routes', 'requires a ticket',
+      'requires a route token', 'grants a badge', 'grants a banner', 'has a practice lane', 'includes a warmup', 'uses a scoring meter'];
+    const canonical = details.map(detail => 'Night Circuit ' + detail + '.').join(' ');
+    const data = knowledge([canonical], request.game);
+    data.sources[0].verifiedPatchVersion = request.requestedVersion;
+    const control = canonical + ' [1]';
+    expect(retainGamingSubjectClaims(control, request, data, [])).toBe(control);
+    const resolutions: string[] = [];
+    const binding = createGamingProseCitations(request, data, resolution => { resolutions.push(resolution); });
+    if (!binding) throw new Error('Expected an authoritative citation binding');
+    const [{ id }] = JSON.parse(binding.sourceCatalog.split('\n')[1]) as { id: string }[];
+    const text = ['## How Night Circuit works', 'In Forza Horizon 5 2.0, Night Circuit ' + details[0] + '.',
+      ...details.slice(1).map(detail => 'It ' + detail + '.')].join('\n');
+    const answer = binding.render(JSON.stringify({ blocks: [{ text, sourceIds: [id] }] }));
+    expect(resolutions).toEqual(['RESOLVED_ASSOCIATION_WITHOUT_MARKER']);
+    expect(checkGamingAnswerIntegrity({ answer, prompt: request.prompt, knowledge: data, advisory: false, requireCitation: true })).toBeUndefined();
+    const traces: GamingClaimCounts[] = [];
+    const retained = retainGamingSubjectClaims(answer, request, data, [], counts => { traces.push(counts); }, true);
+    expect(traces).toEqual([expect.objectContaining({ supported: details.length, unsupported: 0, subjectBindingFailures: 0,
+      citationBindingFailures: 0, substantiveContentSurvived: true })]);
+    expect(retained).toBe(answer);
+  });
+
+  it('keeps a version stated beside the game bound to the documentation actually cited', () => {
+    const request = { game: 'Forza Horizon 5', mode: 'guide' as const, requestedVersion: '2.0', prompt: 'Explain Night Circuit.' };
+    const passage = 'Night Circuit has six stages.';
+    const data = knowledge([passage, passage], request.game);
+    data.sources[0].verifiedPatchVersion = '2.0';
+    const fact = 'In Forza Horizon 5 2.0, ' + passage;
+    expect(retainGamingSubjectClaims(fact + ' [1]', request, data, [])).toBe(fact + ' [1]');
+    expect(retainGamingSubjectClaims(fact + ' [2]', request, data, [])).toBeUndefined();
+    expect(retainGamingSubjectClaims(fact + ' [1, 2]', request, data, [])).toBeUndefined();
+  });
+
+  it('does not let an unverified release inherit an already established subject', () => {
+    const data = knowledge(['Expert Venture has eight stages. Note that In SWTOR 8.1, Expert Venture has five stages.'], input.game);
+    data.sources[0].verifiedPatchVersion = '8.0';
+    const supported = 'Expert Venture has eight stages [1].';
+    const wrongRelease = 'In SWTOR 8.1, Expert Venture has five stages [1].';
+    expect(retainGamingSubjectClaims(supported + ' ' + wrongRelease, input, data, [])).toBe(supported);
   });
 
   it('never turns a possibility into a guarantee or changes a stated condition', () => {
