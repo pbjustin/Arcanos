@@ -1537,8 +1537,31 @@ Omit the interpreter argument when unnecessary.
 
 ```powershell
 $Bound = $PlanArgs + @('--target-file', $Target)
-# Only when including check 8, add this before the rehearsal.
+# Only when including check 8, add this before planning and rehearsal.
 # $Bound += @('--gaming-host-key', $HostKey)
+```
+
+For a PR #1628 supplemental plan, use the bound arguments with the required
+predecessor receipts for that allocation. For example, the eighth allocation
+requires all seven flags below. Set each `$Report…` variable to the absolute
+path to the corresponding retained `universal-live-validation.json`.
+
+```powershell
+$Bound += @(
+  '--gaming-version-supplement', $Report8a54d39e,
+  '--gaming-version-final', $Report775e0919,
+  '--gaming-version-after-401', $Report4166be78,
+  '--gaming-version-after-citation', $Report9d2fade1,
+  '--gaming-version-after-integrity', $Report5fee7fde,
+  '--gaming-version-after-refactor', $Report8a75de45,
+  '--gaming-version-after-citation-binding', $Report0cf8a088
+)
+npm.cmd run validate:live -- @Bound --plan-only
+```
+
+Use the same bound arguments for the matching offline rehearsal.
+
+```powershell
 npm.cmd run validate:live -- @Bound --offline-only --rehearse --windows-python $WindowsPython
 ```
 

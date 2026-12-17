@@ -310,7 +310,7 @@ export function gamingUnquotedText(text: string): string {
 
 /** Keep links beside their claims, including a citation just after a full stop.
  * A sole citation may cover a paragraph or list. Never pool distinct citations. */
-function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext, keepLabels = false) {
+function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext, keepLabels = false, inheritTrailingGroup = false) {
   let text = keepLabels ? answer : gamingUnquotedText(answer);
   const view = citationView(text);
   for (const link of activeCitationLinks(view).reverse()) {
@@ -330,6 +330,12 @@ function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext
       text = text.slice(0, match.index) + text.slice(match.index + match[0].length);
     }
   }
+  // The structured renderer appends one association to the end of each
+  // paragraph. Count markers, not the number of sources inside that marker.
+  const groups = inheritTrailingGroup ? activeCitationReferences(citationView(text)) : [];
+  const [group] = groups;
+  const paragraphNumbers = groups.length === 1 && !text.slice(group.index + group[0].length).trim()
+    ? new Set((group[1] ?? group[2]).split(',').map(Number)) : undefined;
   text = text.replace(NUMERIC_CITATION, (_, first, second) => '[' + (first ?? second ?? '') + ']')
     .replace(/\bver\.(?=\s+\d)/giu, 'ver')
     .replace(/([.!?])((?:[ \t]*\[\d+(?:\s*,\s*\d+)*\])+)\.?/gu, ' $2$1')
@@ -343,7 +349,7 @@ function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext
     const directNumbers = numbers(line);
     const cited = urls(directNumbers);
     const prose = line.replace(NUMERIC_CITATION, ' ').replace(/[*_]/gu, '').replace(/[ \t]+/gu, ' ').replace(/ +([.!?])/gu, '$1').trim();
-    const citedNumbers = directNumbers.size || allNumbers.size !== 1 ? directNumbers : allNumbers;
+    const citedNumbers = paragraphNumbers ?? (directNumbers.size || allNumbers.size !== 1 ? directNumbers : allNumbers);
     return { prose, cited: cited.size || all.size !== 1 ? cited : all, direct: cited, directNumbers, citedNumbers };
   }).filter(row => row.prose);
 }
@@ -725,12 +731,14 @@ function subjectListTerms(values: string): string {
   return (values.match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word !== 'and').sort().join(' ');
 }
 
+function negatesSubjectCount(statement: SubjectFact, count: SubjectFact): boolean {
+  return count.relation === 'count' && statement.relation === 'statement' && statement.negative
+    && statement.condition === count.condition && statement.predicate === 'has ' + count.value + ' ' + count.unit;
+}
+
 function compareSubjectFact(claim: SubjectFact, evidence: SubjectEvidence): ClaimDisposition {
   const fact = evidence.fact;
-  if (claim.relation === 'count' && fact.relation === 'statement'
-    && fact.negative && fact.condition === claim.condition && fact.predicate === 'has ' + claim.value + ' ' + claim.unit) return 'contradicted';
-  if (claim.relation === 'statement' && fact.relation === 'count'
-    && claim.negative && claim.condition === fact.condition && claim.predicate === 'has ' + fact.value + ' ' + fact.unit) return 'contradicted';
+  if (negatesSubjectCount(claim, fact) || negatesSubjectCount(fact, claim)) return 'contradicted';
   if (claim.relation === 'count' && fact.relation === 'count' && claim.unit === fact.unit && claim.condition === fact.condition) {
     return claim.value === fact.value ? 'supported' : 'contradicted';
   }
@@ -1163,16 +1171,22 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         return finish();
       }
       let parsed: unknown;
-      try { parsed = JSON.parse(candidate); } catch { /* Count unassessed output below. */ }
+      let parsedKeyCount = 0;
+      try {
+        parsed = JSON.parse(candidate, (_key, value: unknown) => {
+          if (value && typeof value === 'object' && !Array.isArray(value)) parsedKeyCount += Object.keys(value).length;
+          return value;
+        });
+      } catch { /* Count unassessed output below. */ }
       const claims = parsed && typeof parsed === 'object' && Object.keys(parsed).length === 1 && 'claims' in parsed ? parsed.claims : undefined;
       if (!Array.isArray(claims) || !claims.length || claims.length > MAX_SUBJECT_CLAIMS) {
         bindingFailure('MISSING_EVIDENCE_ASSOCIATION');
         return finish();
       }
-      // Reject ambiguous JSON keys before JSON.parse's last-value behavior can
-      // hide an asserted relationship or a fabricated binding.
-      const keyCount = [...candidate.matchAll(/"(?:\\.|[^"\\])*"\s*:/gu)].length;
-      if (claims.every(isBoundClaim) && keyCount !== 1 + CLAIM_KEYS.length * claims.length) {
+      // Consume complete JSON string tokens, including values, before checking
+      // for member separators. Any extra key was collapsed by JSON.parse.
+      const keyCount = [...candidate.matchAll(/"(?:\\.|[^"\\])*"(\s*:)?/gu)].filter(match => match[1]).length;
+      if (keyCount !== parsedKeyCount) {
         counts.notAssessed++;
         reasons.add('NOT_ASSESSED');
         return finish();
@@ -1201,13 +1215,16 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
           : typed.map(fact => compareBoundClaim(claim, fact));
         // Delivery always selects the intact passage, including its accompanying
         // facts and limits. Check known conflicts for that entire selection.
-        const selectedFacts = comparisons.includes('supported') ? typed.flatMap(fact => claimFields(fact) ?? []) : [];
-        const conflicts = selectedFacts.length > 0 && evidence.some(other => other.subjectId === entry.subjectId
-          && other.version === entry.version && other.facts.some(fact => selectedFacts.some(selected => compareBoundClaim(selected, fact) === 'contradicted')));
+        const supported = comparisons.includes('supported');
+        const selectedFacts = supported ? typed.flatMap(fact => claimFields(fact) ?? []) : [];
+        const conflicts = supported && evidence.some(other => other.subjectId === entry.subjectId
+          && other.version === entry.version && other.facts.some(otherFact =>
+            selectedFacts.some(selected => compareBoundClaim(selected, otherFact) === 'contradicted')
+            || entry.facts.some(({ fact }) => negatesSubjectCount(fact, otherFact.fact) || negatesSubjectCount(otherFact.fact, fact))));
         if (comparisons.includes('contradicted') || conflicts) {
           counts.contradicted++;
           reasons.add('CONTRADICTED');
-        } else if (comparisons.includes('supported')) {
+        } else if (supported) {
           counts.supported++;
           chosen.add(entry);
         } else if (comparisons.includes('indeterminate') || !comparisons.length) {
@@ -1220,9 +1237,12 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       }
       // Fabricated bindings invalidate attribution, including for partial answers.
       if (counts.citationBindingFailures) return finish();
-      const covered = new Set([...chosen].map(item => item.requirement));
-      const cited = new Set([...chosen].map(item => knowledge.sources[item.sourceNumber - 1].sourceId));
-      counts.coverageGaps = obligations.filter(item => !covered.has(item.requirement)).length
+      const countQuestion = /^how many\b/iu.test(input.prompt.trim());
+      const selected = [...chosen];
+      const cited = new Set(selected.map(item => knowledge.sources[item.sourceNumber - 1].sourceId));
+      counts.coverageGaps = obligations.filter(item => !selected.some(entry => entry.requirement === item.requirement
+        && (!countQuestion || item.relation !== 'subject' || entry.facts.some(({ fact }) =>
+          fact.relation === 'count' && gamingSubjectFacetMatches(fact.unit, item.facet))))).length
         + requiredSourceIds.filter(id => !cited.has(id)).length;
       if (!chosen.size || counts.coverageGaps) {
         reasons.add('COVERAGE_GAP');
@@ -1330,7 +1350,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     // removed. Deleting “Do not” could otherwise reverse the command.
     .replace(QUOTED_EXCERPT, ' ? ') : answer;
   const rows = requireExactCitationBinding
-    ? attributed.split(/\r?\n(?:[ \t]*\r?\n)+/u).flatMap(paragraph => citedStatements(paragraph, knowledge))
+    ? attributed.split(/\r?\n(?:[ \t]*\r?\n)+/u).flatMap(paragraph => citedStatements(paragraph, knowledge, false, true))
     : citedStatements(attributed, knowledge);
   const disclaimer = rows.some(({ prose }) => GAMING_COVERAGE_DISCLAIMER.test(prose));
   const topics = requirements.filter(item => item.relation === 'patch');

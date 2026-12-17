@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION } from './gamingEvidenceUnits.js';
 import { resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
-import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingTermCoverage, isGamingQualifiedRecord } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingSubjectNamePattern, gamingTermCoverage, isGamingQualifiedRecord } from './gamingRetrievalPolicy.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
 import { isGamingAcquiredGameSurface, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
@@ -383,7 +383,8 @@ export function gamingSubjectRowValue(unit: GamingEvidenceUnit, terms: string[])
   if (!intact(unit) || unit.fields.length !== 2 || unit.context.qualifiers?.length
     || isGamingQualifiedRecord(unit.text, unit.context)) return;
   const fields = new Map(unit.fields.map(field => [fieldKey(field.label), field.value]));
-  if (normal(fields.get('mechanic') ?? '') === terms.join(' ')) return fields.get('value');
+  const mechanic = fields.get('mechanic');
+  if (mechanic && new RegExp('^' + gamingSubjectNamePattern(terms) + '$', 'iu').test(normal(mechanic))) return fields.get('value');
 }
 
 function shape(input: { prompt?: string; mode?: string }, units: readonly GamingEvidenceUnit[]): GamingStructuralClaimShape {

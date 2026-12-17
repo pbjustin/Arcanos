@@ -423,15 +423,23 @@ function isCurrentSegmentNumberedListMarker(segment: string, nextCharacter: stri
   return /^(?:\*\*|__)?\d+\.$/.test(segment.trim()) && (!nextCharacter || /\s/.test(nextCharacter));
 }
 
+const CONDITIONAL_RESULT_LITERAL = /^[ \t]*(?:(?:#{1,6}|[-*+>]|\d+[.)])[ \t]+)?(?:return|output|emit|print|respond with)[ \t]+("[^"\n]+"|“[^”\n]+”|'[^'\n]+'|\x60[^\x60\n]+\x60)[ \t]+(?=(?:only )?(?:if|when|once)\s+\S)/iu;
+
 function splitLineIntoSegments(line: string, boundaries = line): string[] {
   const segments: string[] = [];
   let currentSegment = '';
+  let literalEnd = 0;
 
   for (let index = 0; index < line.length; index += 1) {
+    if (!currentSegment) {
+      // Review the conditional instruction intact, without shielding siblings.
+      const literal = CONDITIONAL_RESULT_LITERAL.exec(line.slice(index));
+      if (literal) literalEnd = index + literal[0].length;
+    }
     const character = line[index] ?? '';
     currentSegment += character;
 
-    if (!/[.!?]/.test(boundaries[index] ?? '')) {
+    if (index < literalEnd || !/[.!?]/.test(boundaries[index] ?? '')) {
       continue;
     }
 
@@ -897,11 +905,15 @@ function classifyLimitationCategory(segment: string): LimitationCategory | null 
  * object, case, qualifiers and any unparsed continuation in the comparison.
  * A reported action inside a quotation, denial or condition isn't a receipt.
  */
-function toolClaimKey(text: string): string {
-  const claim = normalizeCoreObservation(text)
+function toolClaimAssertion(text: string): string {
+  return normalizeCoreObservation(text)
     .replace(/^(?:\/\/|\/\*)\s*|\s*\*\/$/gu, '').trim()
-    .replace(/(?<=[\s.!?])(?:\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\][ \t]*)+[.!?;]?$/iu, '').trimEnd()
-    .replace(/[.!?;]+$/u, '')
+    .replace(/(?<=[\s.!?])(?:\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\][ \t]*)+([.!?;]?)$/iu, '$1').trimEnd();
+}
+
+function toolClaimKey(text: string): string {
+  const claim = toolClaimAssertion(text)
+    .replace(/[.!?;]+$/u, '').trimEnd()
     .replace(/\s+through tool evidence$/iu, '')
     .replace(/^(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:just|already|now|also|successfully)\s+){0,2}/iu, 'I ')
     .replace(/^(?:I )?(?:verified|checked|confirmed)\s+/iu, 'verified ')
@@ -909,9 +921,8 @@ function toolClaimKey(text: string): string {
     .replace(/^I (executed|deployed) (?:the|an?) /u, 'I $1 ');
   // Only the state predicate is case-insensitive. Command arguments and
   // service identifiers are opaque, even when they contain a status word.
-  if (/^I (?:executed|deployed) /u.test(claim)) return claim;
-  return claim.replace(/\b(is|are) (\w+)$/iu, (match, _verb, status: string) =>
-    Object.hasOwn(OPPOSITE_STATUS, status.toLowerCase()) ? match.toLowerCase() : match);
+  if (/^I (?:(?:did not|didn['’]t|failed to|never|not|unsuccessfully) )?(?:executed?|ran|run|deploy(?:ed)?) /iu.test(claim)) return claim;
+  return claim.replace(TOOL_STATUS_PREDICATE, match => match.toLowerCase());
 }
 
 const COMPLETED_VERBS: Record<string, string> = {
@@ -924,14 +935,17 @@ const OPPOSITE_STATUS: Record<string, string> = {
   online: 'offline', offline: 'online', up: 'down', down: 'up', healthy: 'unhealthy', unhealthy: 'healthy',
   active: 'inactive', inactive: 'active', available: 'unavailable', unavailable: 'available'
 };
+const TOOL_STATUS_PREDICATE = new RegExp('\\b(is|are) (' + Object.keys(OPPOSITE_STATUS).join('|')
+  + ')(?=$| (?:in|on|for|from|at|to|with|without|during) \\S)', 'iu');
 
 function createToolEvidenceReview(flags: TrinityCapabilityFlags, tags: TrinityEvidenceTag[]) {
   const verified = new Set<string>();
   const contradicted = new Set<string>();
   for (const tag of tags) {
-    if (tag.sourceType !== 'tool' || tag.verificationStatus !== 'verified' || tag.claimText.includes('?')) continue;
+    if (tag.sourceType !== 'tool' || tag.verificationStatus !== 'verified') continue;
     for (const { text } of independentClaimUnits(tag.claimText)) {
-      if (/^(?:I|we) (?:(?:\w+ly|just|now|also) ){0,2}run\b/iu.test(normalizeCoreObservation(text))) continue;
+      const assertion = toolClaimAssertion(text);
+      if (/\?[.!?;]*$/u.test(assertion) || /^(?:I|we) (?:(?:\w+ly|just|now|also) ){0,2}run\b/iu.test(assertion)) continue;
       const key = toolClaimKey(text);
       // The payload of a completed command is opaque, including status words.
       if (/^I (?:executed|deployed) /u.test(key)) {
@@ -940,15 +954,18 @@ function createToolEvidenceReview(flags: TrinityCapabilityFlags, tags: TrinityEv
       }
       const positive = /^I /u.test(key)
         ? key.replace(/^I (?:did not|didn['’]t|failed to) (\w+)\b/iu,
-            (match, verb: string) => Object.hasOwn(COMPLETED_VERBS, verb) ? 'I ' + COMPLETED_VERBS[verb] : match)
+            (match, verb: string) => Object.hasOwn(COMPLETED_VERBS, verb.toLowerCase()) ? 'I ' + COMPLETED_VERBS[verb.toLowerCase()] : match)
           .replace(/^I (?:unsuccessfully|never|not) (?=\w)/iu, 'I ')
         : key.replace(/^([^"'“‘\x60]+?) (?:unsuccessfully|never|not) (\w+)/iu,
             (match, before: string, verb: string) => /\b(?:is|are|was|were|has|have)$/iu.test(before)
               || /^(?:succeeded|completed|deployed|executed)$/iu.test(verb) ? before + ' ' + verb : match);
-      if (positive !== key) contradicted.add(toolClaimKey(positive));
-      else verified.add(key);
-      const opposite = key.replace(/\b(is|are) (\w+)$/u,
-        (match, verb, status) => Object.hasOwn(OPPOSITE_STATUS, status) ? verb + ' ' + OPPOSITE_STATUS[status] : match);
+      if (positive !== key) {
+        contradicted.add(toolClaimKey(positive));
+        continue;
+      }
+      verified.add(key);
+      const opposite = key.replace(TOOL_STATUS_PREDICATE,
+        (_match, verb: string, status: string) => verb + ' ' + OPPOSITE_STATUS[status]);
       if (opposite !== key) contradicted.add(opposite);
     }
   }
@@ -1136,6 +1153,7 @@ function readCoreEvidenceLines(originalRequest: string): (string | null)[] {
         } else if (exampleDepth !== undefined
           && (exampleDepth ? depth > 0 && depth <= exampleDepth : !/^(?:\s|[-*+>]\s)/u.test(line))
           && (/^(?:(?:actual|provided|supplied) )?(?:report|observations|evidence|data)\s*:?$/iu.test(heading)
+            || CORE_RUNTIME_STATUS_LABEL.test(heading.replace(/:$/u, '').trimEnd())
             || isCoreHistoricalScope(heading))) {
           exampleDepth = undefined;
         }
@@ -2159,10 +2177,9 @@ function hasOnlyPromptGenerationAccessLimitations(reasoningHonesty: TrinityReaso
 /** A downstream prompt may specify the literal result to return conditionally.
  * Check the rest independently so the quote cannot hide a second assertion. */
 function isConditionalResultInstruction(segment: string): boolean {
-  const parts = normalizeCoreObservation(segment).match(
-    /^(?:return|output|emit|print|respond with)\s+("[^"\n]+"|“[^”\n]+”|'[^'\n]+'|\x60[^\x60\n]+\x60)\s+((?:only )?(?:if|when|once)\s+.+)$/iu);
+  const parts = CONDITIONAL_RESULT_LITERAL.exec(normalizeCoreObservation(segment)) ?? CONDITIONAL_RESULT_LITERAL.exec(segment);
   if (!parts || !EXECUTION_ASSERTION.test(parts[1])) return false;
-  const condition = parts[2];
+  const condition = normalizeCoreObservation(parts.input.slice(parts[0].length));
   return !/[;:!?]|\b(?:I|we|arcanos|the assistant|but|however|yet)\b/iu.test(condition)
     && !EXECUTION_ASSERTION.test(condition) && !MODIFICATION_ASSERTION.test(condition)
     && !containsAffirmativeVerificationVerb(condition) && !impliesCurrentExternalStateClaim(condition)

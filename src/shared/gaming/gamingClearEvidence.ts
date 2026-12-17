@@ -289,9 +289,9 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   let ambiguousDisembarkation = false;
   const support = requirements.map(requirement => {
     const handoffs = new Set<string>();
-    const supportsRequirement = (claims: string, intactProse = '') => {
+    const supportsRequirement = (claims: string, intactProse = '', headingPath?: readonly string[]) => {
       if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims,
-        input.game, input.requestedVersion);
+        input.game, input.requestedVersion, headingPath);
       const matching = gamingDisembarkationHandoffs(claims, requirement.disembarkation, intactProse);
       for (const handoff of matching) {
         if (handoffs.size >= 2) break;
@@ -311,7 +311,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
       const claims = chunkClaimText(chunk, source, input.game, Boolean(requirement.completionTitle));
       const eligibleClaims = filterProgressionTopicClaims
         ? gamingClearGuideTopicCoverageText(claims, input.game) : claims;
-      if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text) ? [chunk] : [];
+      if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text, chunk.headingPath) ? [chunk] : [];
       const supportingUnits = chunk.evidenceUnits.filter(unit => {
         // Do not let requirement-level lexical checks re-credit the original
         // row after checkpoint claim filtering removed its registered action.

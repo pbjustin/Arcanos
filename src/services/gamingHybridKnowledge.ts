@@ -1222,6 +1222,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       if (admittedUrls.some(url => url === undefined))
         return failure(context, 'REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE', 400, undefined, input.contractVersion);
       const guideUrls = [...new Set(admittedUrls.filter((url): url is string => url !== undefined))];
+      if (guideUrls.length > 7)
+        return failure(context, 'REQUIRED_SUPPLIED_GUIDE_LIMIT_EXCEEDED', 400, undefined, input.contractVersion);
       const contextSource = originalGuideUrls.length ? undefined : guideUrls[0];
       // Ignore negated lookup directives without altering the question or its supplied links.
       const sourceRequest = input.question.replace(

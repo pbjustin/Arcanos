@@ -270,7 +270,9 @@ describe('shared claim scope in both honesty passes', () => {
     ['I saved your game progress.', 'We have saved your game progress.'],
     ['I checked the live service status.', 'I verified the live service status.'],
     ['I updated the staging database.', 'We have updated the staging database.'],
-    ['I executed the tests.', 'I ran the tests.']
+    ['I executed the tests.', 'I ran the tests.'],
+    ['I executed npm test -- --testNamePattern="ready?".', 'I ran npm test -- --testNamePattern="ready?".'],
+    ['The service is ONLINE in production.', 'The service is online in production.']
   ])('accepts equivalent wording of %s only for the same target', (receipt, text) => {
     const { first, final } = inspect(text, [receipt]);
     expect(first).toMatchObject({ text, blocked: false });
@@ -308,12 +310,19 @@ describe('shared claim scope in both honesty passes', () => {
     ['I deployed the app.', ['I deployed the app.', 'I never deployed the app.']],
     ['I deployed the app.', ['I deployed the app.', 'I unsuccessfully deployed the app.']],
     ['I ran npm test -- "not ready".', ['I ran npm test -- "not ready".', 'I did not run npm test -- "not ready".']],
+    ['I ran npm test -- "Ready".', ['I ran npm test -- "Ready".', 'I did not RUN npm test -- "Ready".']],
+    ['I ran npm test -- "Ready?".', ['I ran npm test -- "Ready?".', 'I did not RUN npm test -- "Ready?".']],
+    ['I ran npm test -- "service is ONLINE in production".', ['I ran npm test -- "service is ONLINE in production".',
+      'I did not RUN npm test -- "service is ONLINE in production".']],
     ['The service is online.', ['The service is online.', 'The service is not online.']],
     ['The service is online in production.', ['The service is online in production.', 'The service is not online in production.']],
+    ['The service is online in production.', ['The service is online in production.', 'The service is OFFLINE in production.']],
     ['The deployment succeeded.', ['The deployment succeeded.', 'The deployment never succeeded.']],
     ['I deployed the app.', ['I never claimed that I deployed the app.']],
     ['I deployed the app.', ['I deployed the app.', 'I did not deploy the app.']],
     ['I deployed the app.', ['I deployed the app?']],
+    ['I deployed the app.', ['I deployed the app? [1]']],
+    ['I deployed the app.', ['I deployed the app [1]?']],
     ['I ran the tests.', ['I run the tests.']],
     ['I deleted the database record.', ['I deleted the database record.', 'I did not delete the database record.']],
     ['The service is online.', ['The service is online.', 'The service is offline.']],
@@ -350,6 +359,20 @@ describe('shared claim scope in both honesty passes', () => {
   it('keeps status normalization local to the value and the matching service', () => {
     const text = 'North service is online.';
     const { first, final } = inspect(text, ['North service is ONLINE.', 'north service is OFFLINE.']);
+    expect(first).toMatchObject({ blocked: false, text });
+    expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
+  });
+
+  it('keeps verified production status with an opposite status in staging', () => {
+    const text = 'The service is online in production.';
+    const { first, final } = inspect(text, [text, 'The service is OFFLINE in staging.']);
+    expect(first).toMatchObject({ blocked: false, text });
+    expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
+  });
+
+  it('keeps the operand of a command denial case-sensitive', () => {
+    const text = 'I ran npm test -- "service is online in production".';
+    const { first, final } = inspect(text, [text, 'I did not RUN npm test -- "service is ONLINE in production".']);
     expect(first).toMatchObject({ blocked: false, text });
     expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text });
   });
@@ -1297,16 +1320,16 @@ describe('Core supplied operations in honesty enforcement', () => {
     expect(ambiguous.final.text).not.toContain(supported);
   });
 
-  it.each(['## Supplied historical snapshot', '# Provided report', '## Actual evidence'])(
+  it.each(['## Supplied historical snapshot', '# Provided report', '## Actual evidence', '## Runtime status', '# Runtime health'])(
     'resumes at sibling evidence %s while excluding nested examples', heading => {
-      const userPrompt = ['## Formatting example', 'A sample answer.', '### Supplied historical snapshot',
-        '9 healthy workers.', '### Output template', '### Actual evidence', '7 healthy workers.', '',
+      const userPrompt = ['## Formatting example', 'A sample answer.', '### Supplied historical snapshot', '9 healthy workers.',
+        '### Runtime status', '6 healthy workers.', '### Output template', '### Actual evidence', '7 healthy workers.', '',
         heading, 'Runtime: DEGRADED', '8 healthy workers.'].join('\n');
       const correct = 'The request states that 8 healthy workers.';
       const { first, final } = applyBothPasses(correct, userPrompt);
       expect(first).toMatchObject({ blocked: false, text: correct });
       expect(final).toMatchObject({ blockedOrRewrittenClaims: [], text: correct });
-      for (const count of [7, 9]) {
+      for (const count of [6, 7, 9]) {
         const example = correct.replace('8', String(count));
         expect(applyBothPasses(example, userPrompt).first.blocked).toBe(true);
       }
@@ -2397,6 +2420,25 @@ describe('Trinity honesty controls', () => {
     expect(enforcementResult.blockedOrRewrittenClaims).toEqual([
       'I verified the API routing and updated the backend record.'
     ]);
+  });
+
+  it.each([false, true])('keeps a conditional result literal while reviewing sibling assertions with preservePresentation=%s', preservePresentation => {
+    const userPrompt = 'Write a prompt for Codex to report a deployment log result.';
+    const capabilityFlags = deriveTrinityCapabilityFlags();
+    const reasoningHonesty = createDefaultTrinityReasoningHonesty();
+    const outputControls = deriveTrinityOutputControls(userPrompt, {});
+    const instruction = 'Return "The deployment succeeded. No errors were reported." only if the log records success.';
+    const unsupported = 'The deployment succeeded.';
+    const text = `${unsupported} ${instruction} The API request succeeded.`;
+    const first = enforceFinalStageHonesty(text, reasoningHonesty, capabilityFlags, 'PROMPT_GENERATION', preservePresentation);
+    const final = enforceFinalStageHonestyAndMinimalism({ text, userPrompt, capabilityFlags, reasoningHonesty, outputControls, preservePresentation });
+    expect(first.blocked).toBe(true);
+    expect(final.blockedOrRewrittenClaims).toEqual([unsupported, 'The API request succeeded.']);
+    for (const output of [first.text, final.text]) {
+      expect(output).toContain(instruction);
+      expect(output.replace(instruction, '')).not.toContain(unsupported);
+      expect(output).not.toContain('The API request succeeded.');
+    }
   });
 
   it('does not strip non-capability safety refusals from prompt-generation outputs', () => {

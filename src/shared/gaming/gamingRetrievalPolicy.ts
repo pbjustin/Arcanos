@@ -646,18 +646,33 @@ export function gamingSubjectFacetMatches(detail: string, facet?: string): boole
 }
 
 export const GAMING_SUBJECT_LIMIT = /^(?:only|unless|except|provided|if|when|until|without|but|however)\b/iu;
+const SUBJECT_RELEASE = /^(?:in )?((?:game )?(?:update|patch|version) v?(\d+(?:\.\d+)+(?:[a-z]\d*|[-+][\w.-]+)?))(?:(,|:)\s*|$)/iu;
+
+export function gamingSubjectNamePattern(terms: readonly string[]): string {
+  return terms.map(gamingRegistryLiteralPattern).join('[\\s-]+');
+}
 
 /** Start inside the record, never at an orphan list carried over by chunk
  * overlap. Retain the owner's dependent sentences, list and adjacent limits.
  * A heading or a passing reference alone cannot establish a fact. */
-export function gamingSubjectPassages(text: string, terms: string[], game?: string, requestedVersion?: string) {
-  const name = terms.map(gamingRegistryLiteralPattern).join('[\\s-]+');
+export function gamingSubjectPassages(text: string, terms: string[], game?: string, requestedVersion?: string,
+  headingPath?: readonly string[]) {
+  const name = gamingSubjectNamePattern(terms);
   const gamePrefix = game && new RegExp('^(?:[^.!?;,]{0,100} )?in (?:the game )?' + gamingRegistryLiteralPattern(game) + ',\\s+', 'iu');
   const owner = new RegExp('^(?:the )?' + name + '\\b(?: mode)?(?:[’\\x27]s)?[: ,]*', 'iu');
   const sibling = new RegExp('\\b(\\p{L}[\\p{L}\\p{N}-]*)\\s+' + gamingRegistryLiteralPattern(terms.at(-1)!) + 's?\\b', 'giu');
   const passages: Array<{ text: string; detail: string }> = [];
   let current: string[] = [];
   let predicate = '';
+  // A stored heading path can recover a section opener outside this record.
+  // Its position only gives a lower bound on heading level, so a deeper
+  // boundary with unknown ownership cannot erase a conflicting release.
+  let sectionRelease = headingPath?.flatMap((text, index) => {
+    const heading = text.trim();
+    const release = SUBJECT_RELEASE.exec(heading);
+    return release && release[0] === heading && release[3] !== ','
+      ? [{ label: release[1], version: release[2], level: index + 1 }] : [];
+  }).at(-1);
   const finish = () => {
     const detail = [predicate, ...current.slice(1)].join(' ').trim();
     if (detail) passages.push({ text: current.join(' '), detail });
@@ -669,13 +684,25 @@ export function gamingSubjectPassages(text: string, terms: string[], game?: stri
     if (!line) continue;
     // Captions and repeated flattened headings may precede an independently
     // named statement. Never treat the caption itself as the assertion.
-    const body = (gamePrefix ? line.replace(gamePrefix, '') : line).replace(/^#+\s*/u, '').replace(/^\([^()]{1,120}\)\s*/u, '');
-    const release = /^in (?:game )?(?:update|patch|version) (\d+(?:\.\d+)+),\s*/iu.exec(body);
-    if (release && requestedVersion && release[1] !== requestedVersion) {
+    const heading = /^(#{1,6})\s+/u.exec(line);
+    const level = heading?.[1].length ?? 6;
+    const content = line.slice(heading?.[0].length ?? 0);
+    const body = (gamePrefix ? content.replace(gamePrefix, '') : content).replace(/^\([^()]{1,120}\)\s*/u, '');
+    const release = SUBJECT_RELEASE.exec(body);
+    const inline = release?.[3] === ',';
+    if (heading || release && !inline) {
+      finish();
+      if (release && !inline) sectionRelease = { label: release[1], version: release[2], level };
+      else if (sectionRelease && level <= sectionRelease.level) sectionRelease = undefined;
+    }
+    const version = (inline ? release?.[2] : sectionRelease?.version)?.toLowerCase();
+    if (version && requestedVersion && version !== requestedVersion.toLowerCase()) {
       finish();
       continue;
     }
-    const clause = body.slice(release?.[0].length ?? 0).replace(/^players (?:will )?progress (?:through )?/iu, '');
+    const unscoped = body.slice(release?.[0].length ?? 0);
+    if (!unscoped) continue;
+    const clause = unscoped.replace(/^players (?:will )?progress (?:through )?/iu, '');
     const group = /^(?:both )?((?:[\p{L}\p{N}-]+ ){1,5})(?:and|&) ((?:[\p{L}\p{N}-]+ ){1,5})(?=(?:require|share|have|use|include|grant|earn|allow|are|can|must)\b)/iu.exec(clause);
     const shared = group && [group[1], group[2]].some(label => !label.replace(owner, '').trim());
     const other = [...line.matchAll(sibling)].some(hit => hit[1].toLowerCase() !== terms.at(-2)
@@ -692,10 +719,12 @@ export function gamingSubjectPassages(text: string, terms: string[], game?: stri
       if (!shared && owner.test(repeated)) fact = repeated.replace(owner, '');
       if (!fact || SOURCE_RELATION.test(fact) || FINITE_RELATION.test(fact)
         || /\b(?:across|must|can|will|earn|share|require|include)\b|:\s+\S/iu.test(fact)) {
-        current.push(line);
+        // Keep inherited scope attached when selection flattens or excerpts
+        // the record and the chosen claim no longer follows its heading.
+        current.push(!inline && sectionRelease ? `In ${sectionRelease.label}, ${unscoped}` : line);
         predicate = fact;
       }
-    } else if (current.length && !/^#{1,6}\s/u.test(line) && (
+    } else if (current.length && !heading && (
       GAMING_SUBJECT_LIMIT.test(line)
       || /^(?:it|its|this|these|they|their|there|within|each|both|note|players?|requires?|has|grants?|includes?)\b/iu.test(line)
       || /^(?:(?:primary|main|secondary|optional|later) )?(?:objective )?categories (?:are|include|change|can|may|will)\b/iu.test(line)
@@ -708,11 +737,11 @@ export function gamingSubjectPassages(text: string, terms: string[], game?: stri
 }
 
 /** Prefer explicit paragraphs; flattened documents reuse the existing sentence boundary convention. */
-export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput): string {
+export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput, headingPath?: readonly string[]): string {
   if (input.mode !== 'guide') return text;
   const paragraphs = text.split(/\n\s*\n/u).map(part => part.trim()).filter(Boolean);
   const requirements = buildGamingRequestRequirements(input);
-  if (requirements[0]?.relation === 'subject') return gamingSubjectPassages(text, requirements[0].terms, input.game, input.requestedVersion)
+  if (requirements[0]?.relation === 'subject') return gamingSubjectPassages(text, requirements[0].terms, input.game, input.requestedVersion, headingPath)
     .map(item => item.text).join('\n\n');
   // Inspect the original record before topical filtering can erase a
   // dependent condition. A neighboring assertion about another requested
@@ -2033,7 +2062,7 @@ export function gamingAnswerIncludesCompletion(prose: CompletionProse, actions: 
 }
 
 export function gamingRequirementSupported(text: string, requirement: GamingRequestRequirement, intactText = text,
-  game?: string, requestedVersion?: string): boolean {
+  game?: string, requestedVersion?: string, headingPath?: readonly string[]): boolean {
   if (text.length > 8_000) return false;
   if (requirement.completionTitle) return gamingCompletionActions(text, requirement.completionTitle, intactText).length > 0;
   if (requirement.minimumActions !== undefined && (!Number.isInteger(requirement.minimumActions)
@@ -2041,7 +2070,7 @@ export function gamingRequirementSupported(text: string, requirement: GamingRequ
   if (requirement.relation === 'materials') return gamingRequiredMaterials(text, requirement.terms).length > 0;
   if (requirement.relation === 'acquisition') return gamingMaterialAcquisitionSupported(text, requirement.terms);
   if (requirement.relation === 'patch') return gamingPatchClaims(text, requirement).length > 0;
-  if (requirement.relation === 'subject') return Boolean(text) && gamingSubjectPassages(intactText, requirement.terms, game, requestedVersion)
+  if (requirement.relation === 'subject') return Boolean(text) && gamingSubjectPassages(intactText, requirement.terms, game, requestedVersion, headingPath)
     .some(passage => gamingSubjectFacetMatches(passage.detail, requirement.facet)
       && gamingTermCoverage(gamingAttributableClaimText(passage.text, game), requirement.terms) === 1);
   if (requirement.relation) return gamingMechanicClaims(text, requirement).length > 0;

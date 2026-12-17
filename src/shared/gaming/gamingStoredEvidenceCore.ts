@@ -286,7 +286,7 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       ? normalized.structuredEvidence.slice(0, limits.structuredEvidenceChars) : ''].filter(Boolean).join('\n\n');
   const structuralText = evidenceUnits.map(unit => unit.text).join('\n\n');
   if (structuralText && filterGamingDocumentInstructions(structuralText) !== structuralText.normalize('NFKC').replace(/\s+/gu, ' ').trim()) return null;
-  const safeText = structuralText || filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(body, input));
+  const safeText = structuralText || filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath));
   const query = terms.join(' ');
   const excerptLimit = Math.min(1_200, limits.chunkChars);
   let prose = structuralText ? '' : selectGamingDocumentExcerpt(safeText, query, excerptLimit);

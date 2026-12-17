@@ -23,9 +23,9 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 describe('evidence-bound delivery safeguards', () => {
   const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Night Circuit.' };
   const text = 'Night Circuit has eight stages. It uses a separate timer for each stage.';
-  const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = []) => {
+  const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = [], input = request) => {
     const traces: GamingClaimCounts[] = [];
-    const selector = createGamingEvidenceClaims(request, data, assessGamingRequestCoverage(request, data), requiredSourceIds,
+    const selector = createGamingEvidenceClaims(input, data, assessGamingRequestCoverage(input, data), requiredSourceIds,
       () => undefined, counts => traces.push(counts), false);
     expect(selector).toBeDefined();
     const rows = JSON.parse(selector!.sourceCatalog.split('\n')[1]) as Array<{ id: string; subjectId: string }>;
@@ -34,19 +34,55 @@ describe('evidence-bound delivery safeguards', () => {
     return { selector: selector!, traces, claims };
   };
 
-  it('rejects known conflicting counts even when both are in one selected passage', () => {
-    const data = knowledge(['Night Circuit has eight stages. It has five stages.'], request.game);
+  it.each(['It has five stages.', 'It does not have eight stages.'])('rejects a conflicting count in the same passage: %s', conflict => {
+    const data = knowledge(['Night Circuit has eight stages. ' + conflict], request.game);
     const { selector, traces, claims } = plan(data);
     expect(claims).toHaveLength(1);
     expect(() => selector.render(JSON.stringify({ claims }))).toThrow('Gaming evidence claims rejected');
     expect(traces[0]).toMatchObject({ supported: 0, contradicted: 1, substantiveContentSurvived: false });
   });
 
-  it('does not let a valid row hide a fabricated binding under a duplicate JSON key', () => {
+  it.each([false, true])('rejects duplicate binding keys with a malformed sibling: %s', malformedSibling => {
     const { selector, traces, claims } = plan(knowledge([text], request.game));
-    const invalid = JSON.stringify({ claims }).replace('"evidenceId":', '"evidenceId":"fabricated","evidenceId":');
+    const invalid = JSON.stringify({ claims: malformedSibling ? [...claims, {}] : claims })
+      .replace('"evidenceId":', '"evidenceId":"fabricated","evidenceId":');
     expect(() => selector.render(invalid)).toThrow('Gaming evidence claims rejected');
     expect(traces[0]).toMatchObject({ supported: 0, notAssessed: 1, substantiveContentSurvived: false });
+  });
+
+  it('continues to retain an independent binding beside an unambiguous malformed row', () => {
+    const { selector, traces, claims } = plan(knowledge([text], request.game));
+    expect(selector.render(JSON.stringify({ claims: [...claims, {}] }))).toContain(text + ' [1]');
+    expect(traces[0]).toMatchObject({ supported: 1, notAssessed: 1, substantiveContentSurvived: true });
+  });
+
+  it('requires a count of the requested unit in the delivered passage', () => {
+    const input = { ...request, prompt: 'How many stages does Night Circuit have?' };
+    const data = knowledge(['Night Circuit has a stage timer. It has two routes.', 'Night Circuit has six stages.'], input.game);
+    const { selector, traces, claims } = plan(data, [], input);
+    expect(claims).toHaveLength(2);
+    expect(() => selector.render(JSON.stringify({ claims: [claims[0]] }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ coverageGaps: 1, substantiveContentSurvived: false });
+    expect(selector.render(JSON.stringify({ claims: [claims[1]] }))).toBe('Night Circuit has six stages. [2]');
+  });
+
+  it('uses the complete structured citation group for its own paragraph only', () => {
+    const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'What are Sites of Grace used for?' };
+    const text = 'Sites of Grace can restore health. Sites of Grace can refill flasks.';
+    const data = knowledge([text, text], input.game);
+    const binding = createGamingProseCitations(input, data, () => undefined);
+    expect(binding).toBeDefined();
+    const catalog = JSON.parse(binding!.sourceCatalog.split('\n')[1]) as { id: string }[];
+    const render = (block: string) => binding!.render(JSON.stringify({ blocks: [{ text: block, sourceIds: catalog.map(row => row.id) }] }));
+    const answer = render(text);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(assessGamingAnswerCoverage(answer, input, data, coverage, undefined, undefined, [], undefined, true))
+      .toEqual([expect.objectContaining({ accepted: true })]);
+    expect(retainGamingSubjectClaims(answer, input, data, [], undefined, true)).toBe(text + ' [1, 2]');
+    expect(retainGamingSubjectClaims('Sites of Grace can restore health.\n\nSites of Grace can refill flasks. [1, 2]',
+      input, data, [], undefined, true)).toBeUndefined();
+    expect(assessGamingAnswerCoverage(text + ' [1, 2]', input, data, coverage))
+      .toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
   });
 
   it('requires explicitly selected sources in delivery and invalidates approval on revision drift', () => {

@@ -1125,6 +1125,9 @@ describe('Gaming hybrid durable lifecycle', () => {
         expect(first.body.answer?.response).not.toContain(warning);
         expect((await workflow.query(query, context)).body.answer).toEqual(first.body.answer);
         jest.setSystemTime(new Date(until));
+        const queryReplay = await workflow.query(query, context);
+        expect(queryReplay).toMatchObject(withheld);
+        expect(queryReplay.body.answer).toBeUndefined();
       } else {
         expect(first).toMatchObject(withheld);
         expect(first.body.answer).toBeUndefined();
@@ -1132,7 +1135,11 @@ describe('Gaming hybrid durable lifecycle', () => {
       const replay = await workflow.candidates(submission, context);
       expect(replay).toMatchObject(withheld);
       expect(replay.body.answer).toBeUndefined();
-      expect((await workflow.query(query, context)).body.answer).toBeUndefined();
+      if (stage === 'generation') {
+        const queryReplay = await workflow.query(query, context);
+        expect(queryReplay.body).toMatchObject(withheld.body);
+        expect(queryReplay.body.answer).toBeUndefined();
+      }
     }
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockHttp).toHaveBeenCalledTimes(1);

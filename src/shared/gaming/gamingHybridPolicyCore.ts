@@ -102,7 +102,7 @@ export function normalizeGamingHybridCandidateUrl(value: string): string {
 /** Preserve the player's link for admission, including any fragment policy must inspect. */
 export function gamingHybridRequiredGuideUrls(question: string): string[] {
   return [...new Set((question.match(/https?:\/\/[^\s<>\[\]{}]+/giu) ?? [])
-    .map(value => value.replace(/[),.;!?]+$/gu, '')))].slice(0, 7);
+    .map(value => value.replace(/[),.;!?]+$/gu, '')))];
 }
 
 const MARKDOWN_HTTP_START = /^\s*(<)?(https?:\/\/)/iu;

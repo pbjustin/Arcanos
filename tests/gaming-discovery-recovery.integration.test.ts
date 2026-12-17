@@ -777,6 +777,29 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockTrinity).not.toHaveBeenCalled();
   });
 
+  it('retains a distinct required guide after seven links to sections of another guide', async () => {
+    sources(); const run = harness();
+    const sections = Array.from({ length: 7 }, (_, index) => `${completeUrl}#section-${index + 1}`);
+    const initial = await run.query({ question: `Use ${[...sections, gateUrl].join(' ')}. ${question}` });
+    const { result } = await run.submit(initial.result, [completeUrl]);
+    expect(result).toMatchObject({ reason: 'REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE', evidenceSelected: false,
+      candidates: [{ url: completeUrl, decision: 'eligible_for_ingestion' }] });
+    expect(result.answer).toBeUndefined();
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+
+  it('rejects more than seven distinct admitted required guides at intake', async () => {
+    const run = harness();
+    const links = Array.from({ length: 8 }, (_, index) => `${completeUrl}?chapter=${index + 1}`);
+    const result = await run.query({ question: `Use ${links.join(' ')}. ${question}` });
+    expect(result).toMatchObject({ statusCode: 400,
+      result: { reason: 'REQUIRED_SUPPLIED_GUIDE_LIMIT_EXCEEDED', nextAction: 'stop', evidenceSelected: false } });
+    expect(result.result.answer).toBeUndefined();
+    expect(run.retrieve).not.toHaveBeenCalled();
+    expect(mockHttp).not.toHaveBeenCalled();
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+
   it('applies source admission to the exact supplied link before dropping its fragment', async () => {
     const run = harness();
     const result = await run.query({ question: `Using ${completeUrl}#token=synthetic-value, ${question}` });
