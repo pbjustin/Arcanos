@@ -5,6 +5,7 @@ import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEv
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingMechanicSentences, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
+  gamingSubjectFacetMatches, GAMING_SUBJECT_LIMIT,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingRequestCoverage, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -13,6 +14,7 @@ import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatf
 import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
 import { gamingSubjectRowValue } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
+import type { GamingClaimCounts } from '@shared/gaming/liveValidationObservation.js';
 
 export const GAMING_COVERAGE_DISCLAIMER = /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu;
 const MAX_GAMING_ANSWER_CHARS = 12_000;
@@ -459,58 +461,136 @@ export function renderGamingEffect(effect: string, source: number): string {
   return effect + (/[.!]$/u.test(effect) ? '' : '.') + ' [' + source + ']';
 }
 
-/** Compare a list to its labels, never to incidental words inside their
- * descriptions. Inline lists must appear together in the source. */
-function supportsSubjectDetail(detail: string, passage: string): boolean {
-  const list = /^(?:has )?(?:(?!primary\b)(\w+)\s+)?(primary )?(categories|objectives|requirements|rewards|items|steps|types|classes|skills)\s*(?:are|include|:)\s*(.+)/iu.exec(detail);
-  if (list) {
-    const head = new RegExp('\\b(?:primary )?' + list[3] + '\\s*(?:are|include|:)\\s*', 'iu').exec(passage);
-    if (!head) return false;
-    const prefix = gamingClaimWords(passage.slice(0, head.index));
-    if (/\b(?:not|no|except|without|only|unless|if)\b/u.test(prefix)) return false;
-    const count = /\b(\d+)$/u.exec(prefix)?.[1];
-    const entries = passage.slice(head.index + head[0].length);
-    const labels: string[] = [];
-    for (const entry of entries.split(/(?<=[.!?])\s+/u)) {
-      const label = /^((?:[\p{L}\p{N}'’-]+\s+){1,6})[-–—]\s+/u.exec(entry);
-      if (!label) break;
-      labels.push(gamingClaimWords(label[1]));
+/** Compare the same attribute on both sides. Keep all modifiers and
+ * conditions unless the whole construction has a bounded equivalent. */
+function subjectWords(detail: string): string {
+  return gamingClaimWords(detail.replace(/^(?:note that |it |its )/iu, ''))
+    .replace(/(\d+) progression (stage|level|tier|phase|rank)s?\b/gu, '$1 $2')
+    .replace(/(\d+) sec\b/gu, '$1 second').replace(/(\d+) min\b/gu, '$1 minute')
+    .replace(/^(?:needs?|must have) /u, 'require ')
+    .replace(/^(categories|objectives|requirements|rewards) (can |may )?(?:change|vary) (?:during|in) later (stages|levels|phases|rounds)$/u,
+      (_, attribute, modal, unit) => attribute + (modal ? ' can' : '') + ' change in later ' + unit);
+}
+
+const SUBJECT_LIMIT = /\b(?:if|unless|except|only|without|when|until|provided|while|before|after|or|nor|not|never|can|could|may|might)\b/iu;
+const ENTRY_LABEL = /^((?:[\p{L}\p{N}'’-]+\s+){1,6})[-–—]\s+/u;
+
+function subjectClauses(statement: string): string[] {
+  // A restriction or list may govern the entire coordination.
+  if (SUBJECT_LIMIT.test(statement) || ENTRY_LABEL.test(statement) || subjectList(statement)) return [statement];
+  return statement.split(/,?\s+and\s+(?=(?:it |its )?(?:has |requires? |needs? |grants? |(?:(?:primary|secondary|optional|later) )?(?:objective )?categories (?:are|include)\b))/iu);
+}
+
+/** Only project an affirmative quantity governed by this subject. A range,
+ * requirement, per-player amount or conditional is not an unconditional count. */
+function subjectQuantity(words: string, evidence: boolean) {
+  const value = evidence && !SUBJECT_LIMIT.test(words) ? words.replace(/ and (?:upon|awards?|earns?|grants?)\b.*$/u, '') : words;
+  const count = /^(?:has|have|contains?|consists of|spans?) (\d+) (\p{L}+)(?: in total)?$/u.exec(value)
+    ?? /^(?:across|progress(?:es)? (?:across|through)) (\d+) (stage|level|phase|tier|rank|round|wave|chapter|step)(?: in total)?$/u.exec(value)
+    ?? /^is (\d+) (stage|level|phase|tier|rank|round|wave|chapter|step) progression (?:system|track)$/u.exec(value);
+  return count && { number: count[1], unit: count[2] };
+}
+
+/** Match whole list heads. An earlier secondary list cannot establish or
+ * override a primary list, even within the same selected passage. */
+function subjectList(text: string) {
+  const header = /^(?:it |its |the )?(?:has |there are )?(?:(\d+|one|two|three|four|five|six|seven|eight|nine|ten) )?(?:(primary|main|secondary|optional|later|bonus|additional) )?((?:objective )?categories|objectives|requirements|rewards|items|steps|types|classes|skills)\s*(?:are\b|include\b|:)\s*(.+)$/iu.exec(text);
+  if (!header) return;
+  return { count: header[1] ? Number(gamingClaimWords(header[1])) : undefined,
+    classification: (header[2] ?? '').toLowerCase().replace(/^main$/u, 'primary'),
+    kind: header[3].toLowerCase().replace(/^objective /u, ''), entries: header[4] };
+}
+
+function subjectListLabel(label: string): string {
+  return label.normalize('NFKC').toLowerCase().replace(/[.!;]$/u, '').replace(/(?<=\p{L})-(?=\p{L})/gu, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+function subjectListNames(entries: string): string[] {
+  return entries.split(/,\s*(?:and\s+)?|\s+and\s+/iu).map(subjectListLabel);
+}
+
+function positivePredicate(value: string): string {
+  return value.replace(/^(?:does not|do not|doesn t|never) have /u, 'has ')
+    .replace(/^(?:does not|do not|doesn t|never) require /u, 'require ');
+}
+
+/** A mismatch on a known relationship is unsupported. Unrecognized
+ * paraphrases remain indeterminate and cannot authorize delivery. */
+type SubjectMatch = 'supported' | 'unsupported' | 'indeterminate' | 'conflict';
+function supportsSubjectDetail(detail: string, passage: string): SubjectMatch {
+  const list = subjectList(detail);
+  const words = subjectWords(detail);
+  const quantity = subjectQuantity(words, false);
+  const sentences = passage.split(/(?<=[.!?;]\)?)\s+/u).flatMap(subjectClauses);
+  let result: SubjectMatch = 'indeterminate';
+  for (const [index, sentence] of sentences.entries()) {
+    if (GAMING_SUBJECT_LIMIT.test(sentences[index + 1] ?? '')) continue;
+    if (list) {
+      // A publisher can introduce labeled entries with a distribution
+      // sentence. A conditional or negative frame cannot be dropped.
+      const introduction = sentence.replace(/^(?:within|in) each \p{L}+ (?:players? (?:will )?(?:need to |must )?complete )?objectives (?:which |that )?are (?:split|divided) into /iu, '');
+      const head = subjectList(introduction);
+      if (!head || head.kind !== list.kind) continue;
+      if (head.classification !== list.classification) {
+        if (result === 'indeterminate') result = 'unsupported';
+        continue;
+      }
+      const labels: string[] = [];
+      for (const entry of [head.entries, ...sentences.slice(index + 1)]) {
+        const label = ENTRY_LABEL.exec(entry);
+        if (!label) break;
+        labels.push(subjectListLabel(label[1]));
+      }
+      if (labels.length && GAMING_SUBJECT_LIMIT.test(sentences[index + labels.length] ?? '')) continue;
+      const available = labels.length ? labels : subjectListNames(head.entries);
+      const claimed = subjectListNames(list.entries);
+      if ((head.count !== undefined && head.count !== available.length) || (list.count !== undefined && list.count !== available.length)
+        || claimed.length !== available.length || new Set(claimed).size !== claimed.length
+        || !claimed.every(name => name && available.includes(name))) return 'conflict';
+      result = 'supported';
+      continue;
     }
-    const names = (text: string) => text.split(/,\s*(?:and\s+)?|\s+and\s+/iu).map(gamingClaimWords);
-    const claimed = names(list[4]);
-    const available = labels.length ? labels : names(entries.split(/[.!?]\s/u, 1)[0]);
-    return (!count || Number(count) === available.length)
-      && (!list[1] || Number(gamingClaimWords(list[1])) === available.length)
-      && claimed.length === available.length && new Set(claimed).size === claimed.length
-      && claimed.every(name => name && available.includes(name));
+    if (index && !/^(?:it|its|this|these|they|their|each|players?|note|categories|objectives|requirements|rewards|requires?|needs?|has|grants?)\b/iu.test(sentence)) continue;
+    const source = subjectWords(sentence);
+    if (words !== source && positivePredicate(words) === positivePredicate(source)) return 'conflict';
+    const amount = quantity && subjectQuantity(source, true);
+    if (quantity && amount && amount.unit === quantity.unit) {
+      if (amount.number !== quantity.number) return 'conflict';
+      result = 'supported';
+    } else if (words && words === source) result = 'supported';
+    // A documented change supports a possibility, never the converse.
+    else if (/^(?:categories|objectives|requirements|rewards) can change in later (?:stages|levels|phases|rounds)$/u.test(words)
+      && (words.replace(' can ', ' ') === source || laterChange(source) === words)) result = 'supported';
+    else if (result === 'indeterminate' && (quantity || /^(?:require|must|cannot|needs?|grants?)\b/u.test(words))) result = 'unsupported';
   }
-  const words = gamingClaimWords(detail);
-  if (!words) return false;
-  return passage.split(/(?<=[.!?;])\s+/u).some((sentence, index) => {
-    // Compare whole predicates, retaining limits, alternatives and polarity.
-    // Only a count directly governed by the owner can be projected separately.
-    if (index && !/^(?:it|its|this|these|they|their|each|players?|note)\b/iu.test(sentence)) return false;
-    const source = gamingClaimWords(sentence.replace(/^(?:it|its) /iu, ''));
-    if (source === words) return true;
-    const quantity = /^(?:has|have|across) (\d+ \p{L}+)(?: in total)?(?:$| and (?:upon|awards?|earns?|grants?)\b)/u.exec(source);
-    return !!quantity && words === 'has ' + quantity[1];
-  });
+  return result;
+}
+
+function laterChange(source: string): string | undefined {
+  const scope = /^in some (stages|levels|phases|rounds),? (?:these )?(categories|objectives|requirements|rewards) (?:will |can |may )?change (?:as|when) [^.!?;]{1,100}\blater (?:eras|stages|levels|phases|rounds)\b/u.exec(source);
+  if (scope && !/\b(?:never|not|unless|except|only|without|if|until|before|after|provided)\b/u.test(source)) {
+    return scope[2] + ' can change in later ' + scope[1];
+  }
 }
 
 function subjectAnswerSupported(answer: string, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  requirement: ReturnType<typeof buildGamingRequestRequirements>[number], passages: ReturnType<typeof gamingRequirementPassages>): boolean {
+  requirement: ReturnType<typeof buildGamingRequestRequirements>[number], passages: ReturnType<typeof gamingRequirementPassages>,
+  counts?: GamingClaimCounts): boolean {
   const { terms, facet } = requirement;
   const support = passages.flatMap(passage => 'subjectValue' in passage && passage.subjectValue
     ? [{ text: passage.subjectValue, url: passage.publicUrl }]
-    : gamingSubjectPassages(passage.text, terms, input.game).map(item => ({ text: item.detail, url: passage.publicUrl })));
-  const name = new RegExp('^(?:the )?' + terms.join('[\\s-]+') + '\\b(?: mode)?(?:[’\\x27]s)?[: ,]*', 'iu');
+    : gamingSubjectPassages(passage.text, terms, input.game, input.requestedVersion)
+      .map(item => ({ text: item.detail, url: passage.publicUrl })));
+  const name = new RegExp('^(?:the )?' + terms.map(gamingRegistryLiteralPattern).join('[\\s-]+') + '\\b(?: mode)?(?:[’\\x27]s)?[: ,]*', 'iu');
   const version = input.requestedVersion && gamingRegistryLiteralPattern(input.requestedVersion);
   const release = version && new RegExp('^in (?:the )?(?:(?:game update|patch|update|version) ' + version
     + '|' + version + ' (?:update|patch|version))[,:] +', 'iu');
   let active = false;
   let covered = false;
-  // Keep a Markdown enumeration attached to its owning label. A bullet
-  // echoed in another entry's description is not a member of the list.
+  let valid = true;
+  let total = 0;
+  // Keep an enumeration attached to the owning label. A bullet echoed
+  // in another entry's description is not a member of the list.
   const lists = answer.replace(/(:[*_]*)[ \t]*((?:\r?\n[ \t]*[-*+•] [^\r\n]+)+)/gu,
     (_, label: string, items: string) => label + ' ' + items.trim().replace(/^[-*+•] /u, '')
       .replace(/\r?\n[ \t]*[-*+•] /gu, ', '));
@@ -518,45 +598,79 @@ function subjectAnswerSupported(answer: string, input: GamingRetrievalPolicyInpu
     if (/^#{1,6}\s+(?:overview|summary|key points|details)$/iu.test(prose)) continue;
     let statement = prose.normalize('NFKC').replace(/^#{1,6}\s+/u, '');
     if (release) statement = statement.replace(release, '');
+    statement = statement.replace(/^((?:only if|if|when|unless) [^,;.!?]{1,100}),\s+([^,;.!?]+)[.!]?$/iu, '$2 $1');
     if (/^I cannot (?:confirm|verify) whether (?:patch|version) \d+(?:\.\d+)+ is (?:still )?current\.?$/iu.test(statement)) continue;
     if (name.test(statement)) {
       active = true;
       statement = statement.replace(name, '');
       if (!statement) continue;
     } else if (active) statement = statement.replace(/^(?:it|its|this mode) (?:also )?/iu, '');
-    else return false;
-    if (!support.some(item => cited.has(item.url) && supportsSubjectDetail(statement, item.text))) return false;
-    if (!facet || statement.toLowerCase().includes(facet)) covered = true;
+    else {
+      if (counts) { counts.subjectBindingFailures++; counts.unsupported++; }
+      return false;
+    }
+    for (const part of subjectClauses(statement)) {
+      if (++total > 64) return false;
+      const detail = part.replace(/^(?:it|its) (?:also )?/iu, '');
+      const matches = support.map(item => ({ url: item.url, verdict: supportsSubjectDetail(detail, item.text) }));
+      const supporting = matches.filter(item => item.verdict === 'supported');
+      const wrongCitation = !cited.size || (supporting.length > 0 && [...cited].some(url => !supporting.some(item => item.url === url)));
+      const rejected = wrongCitation || matches.some(item => item.verdict === 'conflict');
+      if (rejected || !supporting.length) {
+        valid = false;
+        if (counts) {
+          if (wrongCitation) counts.citationBindingFailures++;
+          if (rejected || matches.some(item => item.verdict === 'unsupported')) counts.unsupported++;
+          else counts.indeterminate++;
+        }
+      } else {
+        if (counts) counts.supported++;
+        if (!facet || (gamingSubjectFacetMatches(detail, facet)
+          && (!facet.endsWith('categories') || subjectList(detail))
+          && (!/^how many\b/iu.test(input.prompt.trim()) || subjectQuantity(subjectWords(detail), false)))) covered = true;
+      }
+    }
   }
-  return covered;
+  return valid && covered;
 }
 
-/** Withhold a failed statement only when the remaining sentences stand on
- * their own with their own citations. Never rewrite a claim or add a citation. */
+/** Keep original, independently attributable clauses. Never move a citation
+ * off a rejected clause or manufacture a new assertion from its words. */
 export function retainGamingSubjectClaims(answer: string, input: GamingRetrievalPolicyInput,
-  knowledge: GamingStoredKnowledgeContext, qualifications: string[]): string | undefined {
+  knowledge: GamingStoredKnowledgeContext, qualifications: string[], observe?: (counts: GamingClaimCounts) => void): string | undefined {
   if (buildGamingRequestRequirements(input)[0]?.relation !== 'subject') return answer;
   const coverage = assessGamingRequestCoverage(input, knowledge);
-  const supported = (text: string) => assessGamingAnswerCoverage(text, input, knowledge, coverage, undefined, undefined, qualifications)
-    .every(row => row.accepted);
-  if (supported(answer)) return answer;
+  const counts: GamingClaimCounts = { supported: 0, unsupported: 0, indeterminate: 0,
+    subjectBindingFailures: 0, citationBindingFailures: 0, qualifications: 'none' };
+  const supported = (text: string, trace?: GamingClaimCounts) => assessGamingAnswerCoverage(text, input, knowledge,
+    coverage, undefined, undefined, qualifications, trace).every(row => row.accepted);
+  const finish = (text?: string) => {
+    counts.qualifications = !qualifications.length ? 'none' : text ? 'preserved' : 'withheld';
+    observe?.(counts);
+    return text;
+  };
+  if (supported(answer, counts)) return finish(answer);
   const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
   while (qualifications.includes(paragraphs[0])) paragraphs.shift();
-  const parts = paragraphs.join('\n\n').split(/(?<=[.!?](?: \[\d+\])?)\s+(?!\[)/u);
-  if (parts.length > 32 || parts.length < 2) return;
+  const parts = paragraphs.join('\n\n').split(/(?<=[.!?;](?: \[\d+\])?)\s+(?!\[)|(?<=\])\s+(?:and|but|then)\s+/iu);
+  const visible = parts.map(part => part.replace(/^[\s>*_#-]+/u, '').replace(/[*_]/gu, ''));
+  if (parts.length > 32 || parts.length < 2 || visible.some(part => GAMING_SUBJECT_LIMIT.test(part))) return finish();
   for (let index = parts.length - 1; index >= 0; index--) {
+    // Do not rebind a pronoun across a removed owner.
+    if (/^(?:it|its|this|these|they|their)\b/iu.test(visible[index + 1] ?? '')) continue;
     const candidate = parts.filter((_, i) => i !== index).join(' ');
-    if (supported(candidate)) return candidate;
+    if (supported(candidate)) return finish(candidate);
   }
   const retained = parts.filter(part => supported(part)).join(' ');
-  if (retained && supported(retained)) return retained;
+  return finish(retained && supported(retained) ? retained : undefined);
 }
 
 /** The serving gate and private checkpoint replays use the same comparison.
  * Evidence IDs refer to selected support, never to model-supplied identifiers. */
 export function assessGamingAnswerCoverage(answer: string, input: GamingRetrievalPolicyInput,
   knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
-  index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate, qualifications?: string[]): GamingAnswerRequirementDecision[] {
+  index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate, qualifications?: string[],
+  claimCounts?: GamingClaimCounts): GamingAnswerRequirementDecision[] {
   const requirements = buildGamingRequestRequirements(input).filter(item => item.completionTitle
     || item.relation && !['materials', 'acquisition'].includes(item.relation));
   if (!requirements.length && /^where (?:is|are) [^,;?!.\n]{1,120}\??$/iu.test(input.prompt.trim())
@@ -616,7 +730,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     if (requirement.relation === 'patch') return decision(patchCovered ? 'COVERED' : 'UNSUPPORTED_PATCH');
     const passages = gamingRequirementPassages(input, knowledge, coverage, requirement);
     if (!passages.length) return decision('NO_SUPPORT');
-    if (requirement.relation === 'subject') return decision(subjectAnswerSupported(answer, input, knowledge, requirement, passages)
+    if (requirement.relation === 'subject') return decision(subjectAnswerSupported(answer, input, knowledge, requirement, passages, claimCounts)
       ? 'COVERED' : 'UNSUPPORTED_CLAIM');
     if (requirement.completionTitle) {
       const title = requirement.completionTitle;

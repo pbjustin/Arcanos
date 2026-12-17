@@ -450,7 +450,7 @@ describe('documented version through both Trinity reviews', () => {
   const fact = 'Expert Venture has eight stages and awards a reward for each completed stage.';
   const categories = 'Its primary categories are Exploration, Heroic Missions and High Value Targets.';
   const adjacent = '<h2>Classic Venture</h2><p>Classic Venture has five stages. Its categories are Story, Exploration, Combat and General.</p>'
-    + '<h2>Expert Venture</h2><p>' + fact + ' Its primary categories are Exploration, Heroic Missions and High Value Targets.</p>';
+    + '<h2>Expert Venture</h2><p>' + fact + ' ' + categories + ' Note that categories change in later stages.</p>';
   async function explain(finalAnswer: string, supplied = false) {
     scenario = {
       id: 'version', game: query.game, question: query.question, finalAnswer,
@@ -525,6 +525,26 @@ describe('documented version through both Trinity reviews', () => {
     const result = await explain('Expert Venture has eight stages with Exploration, Combat and General [1].', true);
     expect(result.answer).toBeUndefined();
     expect(result.nextAction).toBe('stop');
+  });
+
+  it('preserves progression details and later-stage scope from the required guide through delivery', async () => {
+    const answer = 'Expert Venture is an eight-stage progression system [1]. ' + categories + ' [1] Categories can change in later stages [1].';
+    const result = await explain(answer, true);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, applicabilityStatus: 'partially_verified' });
+    expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
+    expect(result.answer?.response).toContain(answer);
+    expect(result.answer?.sources[0].url).toBe(article);
+    expect(finalEvidence.some(row => row.url === article && row.text.includes('categories change in later stages'))).toBe(true);
+  });
+
+  it('keeps separately cited progression clauses around an invented requirement in a required guide', async () => {
+    const count = 'Expert Venture has eight progression stages [1].';
+    const list = 'Expert Venture primary categories are Exploration, Heroic Missions and High Value Targets [1].';
+    const result = await explain(count + ' Expert Venture requires a golden key [1]. ' + list, true);
+    expect(result.answer?.response).toContain(count);
+    expect(result.answer?.response).toContain(list);
+    expect(result.answer?.response).not.toContain('golden key');
+    expect(result.answer?.sources[0].url).toBe(article);
   });
 
   it.each(['version 8.0', 'Game Update 8.0', 'update 8.0', '**Update 8.0**', 'patch 8.0', 'patch ８.０'])('preserves a cited %s release noun', async release => {

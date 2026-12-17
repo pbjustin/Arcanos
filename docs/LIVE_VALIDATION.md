@@ -1645,6 +1645,17 @@ This diagnostic retains no rejected text and cannot authorize a retry.
 An older `GENERATION_UNAVAILABLE` receipt alone does not establish which
 check failed.
 
+When available, `stages.generation.integrityFailure` records the allowlisted
+validator code for a citation or integrity rejection. Optional `claimCounts`
+describe the initial named-subject assessment before any partial retention.
+They count supported, unsupported and indeterminate claims, subject binding
+failures and citation binding failures. Each counter is bounded to 0–64.
+An early citation rejection can record one binding failure with zero claims
+assessed. The `qualifications` field records whether backend notices were
+unneeded (`none`), preserved or withheld. The receipt excludes claim text.
+Missing diagnostics on an older receipt cannot identify which claims failed
+or establish whether a rejection was correct.
+
 The v2 profile records `grounded-presented-answer-v2` and `auditCalls: 0`.
 Historical `grounded-audited-answer-v1` receipts still retain their original
 audit results and stage diagnostics. Negative evidence retains the source

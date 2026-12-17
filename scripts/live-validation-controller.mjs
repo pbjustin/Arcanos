@@ -672,6 +672,17 @@ const GAMING_INTAKE_FAILURES = new Set(['invalid_card', 'empty', 'incomplete', '
   'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'unknown']);
 const GAMING_GENERATION_FAILURES = new Set(['honesty_filtered', 'trinity_fallback', 'unusable_response',
   'no_gameplay', 'citation_rejected', 'integrity_rejected']);
+const GAMING_INTEGRITY_FAILURES = new Set(['INVALID_ANSWER_LENGTH', 'CONTRADICTORY_ACTION', 'UNSUPPORTED_CURRENTNESS_CLAIM',
+  'FRESHNESS_WARNING_REQUIRED', 'UNSUPPORTED_VERIFICATION_CLAIM', 'UNSUPPORTED_CLAIM',
+  'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING']);
+
+function sanitizeGamingClaimCounts(value) {
+  if (!record(value)) return;
+  const { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications } = value;
+  if (![supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures].every(count => integer(count, 0, 64))
+    || !['none', 'preserved', 'withheld'].includes(qualifications)) return;
+  return { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications };
+}
 
 export function sanitizeLiveValidationObservation(value) {
   const presented = value?.schemaVersion === 2;
@@ -690,6 +701,11 @@ export function sanitizeLiveValidationObservation(value) {
   const generationFailure = value.stages.generation.failureKind;
   const includeGenerationFailure = presented && value.outcome === 'unavailable' && value.stages.generation.status === 'failed'
     && GAMING_GENERATION_FAILURES.has(generationFailure);
+  const { integrityFailure, claimCounts } = value.stages.generation;
+  const includeIntegrityFailure = includeGenerationFailure && GAMING_INTEGRITY_FAILURES.has(integrityFailure)
+    && generationFailure === (integrityFailure.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected');
+  const counts = (includeIntegrityFailure || presented && value.outcome === 'accepted' && value.stages.generation.status === 'passed')
+    && sanitizeGamingClaimCounts(claimCounts);
   const includeIntakeFailure = presented && value.outcome === 'unavailable' && (
     intake.status === 'timed_out' ? failureKind === 'timeout'
       : intake.status === 'failed' && GAMING_INTAKE_FAILURES.has(failureKind));
@@ -739,7 +755,9 @@ export function sanitizeLiveValidationObservation(value) {
     ...(clarification ? { clarification } : {}),
     stages: Object.fromEntries(stages.map(stage => [stage, { status: value.stages[stage].status, elapsedMs: value.stages[stage].elapsedMs,
       ...(stage === 'intake' && includeIntakeFailure ? { failureKind } : {}),
-      ...(stage === 'generation' && includeGenerationFailure ? { failureKind: generationFailure } : {}) }])) };
+      ...(stage === 'generation' && includeGenerationFailure ? { failureKind: generationFailure } : {}),
+      ...(stage === 'generation' && includeIntegrityFailure ? { integrityFailure } : {}),
+      ...(stage === 'generation' && counts ? { claimCounts: counts } : {}) }])) };
 }
 export function assertProfileRequirements(expected) {
   requireController(record(expected), 'LIVE_VALIDATION_PROFILE_INVALID');

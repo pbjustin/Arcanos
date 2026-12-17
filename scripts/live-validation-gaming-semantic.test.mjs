@@ -53,6 +53,44 @@ test('private receipts retain only allowlisted failure kinds for a failed Gaming
   assert.equal(project('PRIVATE_PROVIDER_DETAIL').generation.failureKind, undefined);
   assert.equal(project('honesty_filtered', 'timed_out').generation.failureKind, undefined);
 });
+
+test('claim diagnostics retain only bounded generation counts and the matching rejection reason', () => {
+  const counts = { supported: 1, unsupported: 2, indeterminate: 3, subjectBindingFailures: 1,
+    citationBindingFailures: 0, qualifications: 'preserved' };
+  const project = (failureKind, integrityFailure, claimCounts, status = 'failed', outcome = 'unavailable') =>
+    sanitizeLiveValidationObservation({
+      schemaVersion: 2, contractVersion: 'gaming-hybrid-v2', outcome, semanticGap: 'UNOBSERVED', presentation: null,
+      stages: Object.fromEntries(['generation', 'intake', 'reasoning', 'final', 'acquisition', 'selection', 'response']
+        .map(stage => [stage, { status, elapsedMs: 1, failureKind, integrityFailure, claimCounts }]))
+    }).stages;
+  const accepted = project(undefined, 'UNSUPPORTED_CLAIM', { ...counts, claim: 'PRIVATE_DETAIL' }, 'passed', 'accepted');
+  assert.deepEqual(accepted.generation, { status: 'passed', elapsedMs: 1, claimCounts: counts });
+  assert.deepEqual(accepted.final, { status: 'passed', elapsedMs: 1 });
+  const withheld = { ...counts, qualifications: 'withheld' };
+  for (const reason of ['UNSUPPORTED_CLAIM', 'UNSUPPORTED_CURRENTNESS_CLAIM', 'CONTRADICTORY_ACTION',
+    'INVALID_ANSWER_LENGTH', 'UNSUPPORTED_VERIFICATION_CLAIM', 'FRESHNESS_WARNING_REQUIRED',
+    'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING']) {
+    const kind = reason.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected';
+    const filtered = project(kind, reason, { ...withheld, raw: 'PRIVATE_DETAIL' });
+    assert.deepEqual(filtered.generation, { status: 'failed', elapsedMs: 1, failureKind: kind,
+      integrityFailure: reason, claimCounts: withheld });
+    assert.deepEqual(filtered.reasoning, { status: 'failed', elapsedMs: 1 });
+    assert.equal(JSON.stringify(filtered).includes('PRIVATE_DETAIL'), false);
+  }
+  for (const invalid of [undefined, null, [], 1, {}, { ...counts, supported: -1 }, { ...counts, unsupported: 65 },
+    { ...counts, indeterminate: 1.5 }, { ...counts, subjectBindingFailures: '1' }, { ...counts, citationBindingFailures: Infinity },
+    { ...counts, qualifications: 'PRIVATE_DETAIL' }]) {
+    assert.equal(project('integrity_rejected', 'UNSUPPORTED_CLAIM', invalid).generation.claimCounts, undefined);
+  }
+  for (const filtered of [project('citation_rejected', 'UNSUPPORTED_CLAIM', counts),
+    project('integrity_rejected', 'CITATION_NOT_FOUND', counts), project('integrity_rejected', 'PRIVATE_DETAIL', counts),
+    project('honesty_filtered', 'UNSUPPORTED_CLAIM', counts), project('integrity_rejected', ['UNSUPPORTED_CLAIM'], counts),
+    project('integrity_rejected', 'UNSUPPORTED_CLAIM', counts, 'timed_out'),
+    project('integrity_rejected', 'UNSUPPORTED_CLAIM', counts, 'failed', 'accepted')]) {
+    assert.equal(filtered.generation.integrityFailure, undefined);
+    assert.equal(filtered.generation.claimCounts, undefined);
+  }
+});
 const head = 'a'.repeat(40);
 const repo = { full_name: 'pbjustin/Arcanos' };
 const manifest = { version: 1, role: 'runtime', repository: repo.full_name, sourceCommit: head, treeSha: 'b'.repeat(40),

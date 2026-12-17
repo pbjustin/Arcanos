@@ -27,6 +27,173 @@ describe('subject ownership in a single verified guide', () => {
     + 'High Value Targets - Find rare opponents. Note that categories change in later stages.';
   const bad = 'Expert Venture has eight stages. Its primary categories are Exploration, Combat and General [1].';
   const good = 'Expert Venture has eight stages [1]. Its primary categories are Exploration, Heroic Missions and High Value Targets [1].';
+  const entries = 'Exploration, Heroic Missions and High Value Targets';
+
+  it.each([
+    'Expert Venture has eight progression stages [1].',
+    'Expert Venture progresses across eight stages [1].',
+    'Expert Venture is an eight-stage progression system [1].',
+    `Expert Venture has eight stages and its primary categories are ${entries} [1].`,
+    good + ' Categories can change in later stages [1].'
+  ])('retains each supported progression detail verbatim: %s', answer => {
+    const data = knowledge([owner + list], input.game);
+    expect(retainGamingSubjectClaims(answer, input, data, [])).toBe(answer);
+  });
+
+  it('binds each progression claim to the cited passage, including later-stage changes', () => {
+    const data = knowledge([owner, 'Expert Venture has three primary categories: ' + entries + '. Note that categories change in later stages.'], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    const count = 'Expert Venture has eight stages [1].';
+    const categories = `Expert Venture primary categories are ${entries} [2].`;
+    const later = 'Categories can change in later stages [2].';
+    const answer = [count, categories, later].join(' ');
+    expect(retainGamingSubjectClaims(answer, input, data, [])).toBe(answer);
+    for (const wrong of [count.replace('[1]', '[2]'), categories.replace('[2]', '[1]'),
+      count + ' ' + later.replace('[2]', '[1]'), count + ' ' + later.replace('can change', 'never change'),
+      count + ' ' + later.replace('later stages', 'every stage')]) {
+      expect(gamingAnswerCoversRequest(wrong, input, data, coverage)).toBe(false);
+    }
+    const mixed = [count, 'Expert Venture requires a pass [1].', categories, 'It grants a bonus [2].'].join(' ');
+    expect(retainGamingSubjectClaims(mixed, input, data, [])).toBe(count + ' ' + categories);
+  });
+
+  it.each(['optional', 'later', 'secondary'])('does not promote %s categories to primary', modifier => {
+    const data = knowledge([`Expert Venture has eight stages. Its ${modifier} categories are ${entries}.`], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(gamingAnswerCoversRequest(good, input, data, coverage)).toBe(false);
+  });
+
+  it('does not extend progression matching to altered counts, conditions, units or releases', () => {
+    const data = knowledge([owner + list], input.game);
+    for (const detail of ['has five progression stages', 'has eight missions', 'has eight stages only for subscribers',
+      'might have eight stages', 'has up to eight stages', 'has eight stages in update 8.1',
+      `has eight stages and its primary categories are ${entries.replace('Heroic Missions', 'Combat')}`]) {
+      expect(retainGamingSubjectClaims('Expert Venture ' + detail + ' [1].', input, data, [])).toBeUndefined();
+    }
+  });
+
+  it('preserves subject ownership after flattening an adjacent heading pair in a synthetic racing guide', () => {
+    const request = { game: 'Forza Horizon 5', mode: 'guide' as const, prompt: 'Explain Night Circuit.' };
+    const text = '## Night Circuit\nIt has six stages. Its primary categories are Sprints and Drifts.\n'
+      + '## Day Circuit\nIt has nine stages. Its primary categories are Sprints and Jumps.';
+    const scoped = scopeGamingEvidenceParagraphs(text, request);
+    expect(scoped).not.toMatch(/Day Circuit|nine|Jumps/u);
+    const data = knowledge([scoped], request.game);
+    const answer = 'Night Circuit has 6 stages and its primary categories are Sprints and Drifts [1].';
+    expect(retainGamingSubjectClaims(answer, request, data, [])).toBe(answer);
+    for (const wrong of [answer.replace('6', '9'), answer.replace('Drifts', 'Jumps')]) {
+      expect(retainGamingSubjectClaims(wrong, request, data, [])).toBeUndefined();
+    }
+  });
+
+  it('keeps the source limit on changes when the list follows a parenthetical sentence ending', () => {
+    const text = 'Players will progress the Expert Venture across 8 stages in total and upon completion receive rewards (see below!) '
+      + 'Within each stage players will need to complete objectives which are split into 3 primary categories: '
+      + 'Exploration - Discover landmarks. Heroic Missions - Finish missions. High Value Targets - Find enemies. '
+      + 'Note that in some stages, these categories will change as players pursue objectives tied to later eras.';
+    const data = knowledge([text], input.game);
+    const answer = good + ' Categories can change during later stages [1].';
+    expect(retainGamingSubjectClaims(answer, input, data, [])).toBe(answer);
+    expect(gamingAnswerCoversRequest(answer.replace('can change during later', 'always change in every'),
+      input, data, assessGamingRequestCoverage(input, data))).toBe(false);
+  });
+
+  it('preserves condition direction and unit identity across grammatical variants', () => {
+    const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Lantern Mode.' };
+    const data = knowledge(['Lantern Mode requires two keys if the bridge is raised. It lasts 8 seconds.'], request.game);
+    const coverage = assessGamingRequestCoverage(request, data);
+    const accepts = (detail: string) => gamingAnswerCoversRequest(detail + ' [1].', request, data, coverage);
+    expect(accepts('If the bridge is raised, Lantern Mode needs 2 keys')).toBe(true);
+    expect(accepts('Lantern Mode lasts eight secs')).toBe(true);
+    for (const claim of ['Lantern Mode requires two keys', 'Lantern Mode lasts eight minutes',
+      'Lantern Mode requires two keys unless the bridge is raised', 'Lantern Mode needs two keys if the bridge is lowered',
+      'Lantern Mode does not require two keys if the bridge is raised']) expect(accepts(claim)).toBe(false);
+  });
+
+  it('does not discard a restriction or transfer a dependent claim to a different subject during retention', () => {
+    const data = knowledge([owner + list], input.game);
+    const count = 'Expert Venture has eight stages [1].';
+    expect(retainGamingSubjectClaims(count + ' Only if you subscribe [1].', input, data, [])).toBeUndefined();
+    const mixed = count + ' Classic Venture has five stages [1]. Its primary categories are ' + entries + ' [1].';
+    expect(retainGamingSubjectClaims(mixed, input, data, [])).toBe(count);
+    expect(retainGamingSubjectClaims('Expert Venture has eight stages [1] and Expert Venture requires a pass [1].',
+      input, data, [])).toBe('Expert Venture has eight stages [1]');
+  });
+
+  it('does not authorize a count from conditional or contradictory passages, even with a matching source', () => {
+    const answer = 'Expert Venture has 8 stages [1].';
+    for (const passages of [[owner, 'Expert Venture has five stages.'], ['Expert Venture has eight stages. Only if you subscribe.'],
+      [owner, 'Expert Venture does not have eight stages.'], ['Expert Venture has eight stages. But only for subscribers.'],
+      ['Expert Venture has eight stages and earns rewards only when a key is equipped.']]) {
+      const data = knowledge(passages, input.game);
+      expect(gamingAnswerCoversRequest(answer, input, data, assessGamingRequestCoverage(input, data))).toBe(false);
+    }
+  });
+
+  it('keeps the explicit release of each passage in a multi-version guide', () => {
+    const count = 'Expert Venture has eight stages [1].';
+    const older = 'In patch 7.0, Expert Venture has five stages.';
+    const applicable = 'In update 8.0, Expert Venture has eight stages.';
+    expect(assessGamingRequestCoverage(input, knowledge([older], input.game)).coverageSatisfied).toBe(false);
+    const text = older + ' ' + applicable;
+    expect(scopeGamingEvidenceParagraphs(text, input)).toBe(applicable);
+    const data = knowledge([text], input.game);
+    expect(retainGamingSubjectClaims(count, input, data, [])).toBe(count);
+    expect(retainGamingSubjectClaims(count.replace('eight', 'five'), input, data, [])).toBeUndefined();
+  });
+
+  it('does not turn a negated or alternative clause into an unconditional requirement', () => {
+    for (const statement of ['has either two stages or four stages and requires a ticket',
+      'never has rewards and requires a ticket', 'can have stages and require a ticket']) {
+      const data = knowledge(['Expert Venture ' + statement + '.'], input.game);
+      expect(retainGamingSubjectClaims('Expert Venture requires a ticket [1].', input, data, [])).toBeUndefined();
+    }
+  });
+
+  it('keeps limits after the last label and rejects unsupported mechanisms even with a second valid citation', () => {
+    const conditional = knowledge([owner + list.split(' Note')[0] + ' Only for subscribers.'], input.game);
+    expect(gamingAnswerCoversRequest(good, input, conditional, assessGamingRequestCoverage(input, conditional))).toBe(false);
+    const data = knowledge([owner, 'Expert Venture requires a pass.'], input.game);
+    expect(gamingAnswerCoversRequest('Expert Venture has eight stages [1, 2].', input, data,
+      assessGamingRequestCoverage(input, data))).toBe(false);
+    const conflict = knowledge(['Expert Venture requires a pass.', 'Expert Venture does not require a pass.'], input.game);
+    expect(gamingAnswerCoversRequest('Expert Venture requires a pass [1].', input, conflict,
+      assessGamingRequestCoverage(input, conflict))).toBe(false);
+  });
+
+  it('keeps quantity, predicate, unit and scope together for another game', () => {
+    const request = { game: 'Forza Horizon 5', mode: 'guide' as const, prompt: 'How many stages does Night Circuit have?' };
+    const data = knowledge(['Night Circuit has six stages. Its primary categories are Sprints and Drifts.'], request.game);
+    expect(buildGamingRequestRequirements(request)[0]).toMatchObject({ terms: ['night', 'circuit'], facet: 'stages' });
+    const answer = 'Night Circuit progresses through six stages [1].';
+    expect(retainGamingSubjectClaims(answer, request, data, [])).toBe(answer);
+    for (const invalid of ['Night Circuit has eight stages [1].', 'Night Circuit has six levels [1].',
+      'Night Circuit primary categories are Sprints and Drifts [1].']) {
+      expect(retainGamingSubjectClaims(invalid, request, data, [])).toBeUndefined();
+    }
+  });
+
+  it('never turns a possibility into a guarantee or changes a stated condition', () => {
+    const data = knowledge([owner + list.replace('categories change', 'categories may change')], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(gamingAnswerCoversRequest(good + ' Categories can change in later stages [1].', input, data, coverage)).toBe(true);
+    for (const invalid of ['Categories change in later stages', 'Categories always change in later stages',
+      'Categories can change in earlier stages', 'Categories never change in later stages']) {
+      expect(gamingAnswerCoversRequest(good + ' ' + invalid + ' [1].', input, data, coverage)).toBe(false);
+    }
+  });
+
+  it('requires the requested classification after partial retention', () => {
+    const request = { ...input, prompt: 'What are the primary objective categories of Expert Venture?' };
+    const other = 'Its secondary categories are Combat and General.';
+    const data = knowledge([owner + other + ' ' + list], input.game);
+    expect(assessGamingRequestCoverage(request, knowledge([owner + other], input.game)).coverageSatisfied).toBe(false);
+    expect(retainGamingSubjectClaims('Expert Venture secondary categories are Combat and General [1].', request, data, [])).toBeUndefined();
+    expect(retainGamingSubjectClaims(good, request, data, [])).toBe(good);
+    expect(retainGamingSubjectClaims('Expert Venture has eight stages [1]. Its primary categories are Combat and General [1].',
+      request, data, [])).toBeUndefined();
+  });
 
   it('binds numbers inside a descriptive link to its actual destination', () => {
     const data = knowledge([owner + list, tail], input.game);

@@ -202,15 +202,23 @@ mode too. An explicit joint statement can support both subjects.
 CLEAR credits only records supporting that subject and any recognized
 requested detail. For an overview, a complete passage with labeled entries
 takes precedence over a cheaper passing mention. At delivery, the backend
-checks claims against those records at the cited source. It checks list
-labels separately from their descriptions and keeps counts with their units.
-Each list ends at the next section. An intact two-column mechanic and value
-row supports its own subject only. The verifier ignores neutral Markdown
-headings such as `## Overview` and checks headings naming a different subject.
-An unsupported sentence can be omitted when the remainder independently
-answers the question with its citations. Otherwise delivery stops. The same
+checks individual claims against the selected records at their cited sources.
+It compares quantities together with the relationship and unit. For example,
+“has six stages” and “progresses through 6 stages” can describe the same
+progression. A requirement to complete six stages does not establish its
+total length. List labels are distinct from descriptions, and a secondary
+list cannot establish a primary classification. Each list ends at the next
+section. An intact two-column mechanic and value row supports its own subject
+only. The verifier ignores neutral Markdown headings such as `## Overview`
+and checks headings naming a different subject.
+
+Trinity can paraphrase and combine claims. The verifier separates independent
+clauses where their subject, citations and conditions remain clear. A possible
+later change cannot become a guarantee. An unsupported or indeterminate
+clause can be omitted only when the remaining prose independently answers
+the requested detail with its citations. Otherwise delivery stops. The same
 check applies to private acceptance replay. Backend qualifications remain
-mandatory. The bounded English checks can withhold unfamiliar phrasing or
+mandatory. These bounded English checks can withhold unfamiliar phrasing or
 an incomplete list and do not establish general semantic entailment.
 
 At delivery the action must belong to the requested objective and its

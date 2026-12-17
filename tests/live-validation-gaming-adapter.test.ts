@@ -248,12 +248,19 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     const validated = adapter.validateInput(input);
     if (!validated.ok) throw new Error('Invalid version fixture.');
     const result = await adapter.execute(validated.input, observer, undefined, id);
+    const generation = adapter.getLastObservation()?.stages.generation;
     if (!supported) {
       expect(result.accepted).toBe(false);
       expect(result.privateSemantic?.accepted).toBe(false);
       expect(result.privateAnswer).toBeUndefined();
+      expect(generation).toMatchObject({ status: 'failed', failureKind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM',
+        claimCounts: { supported: 0, qualifications: 'withheld' } });
+      expect(JSON.stringify(generation)).not.toContain(groundedAnswer);
       return;
     }
+    expect(generation).toMatchObject({ status: 'passed', claimCounts: { supported: 1, unsupported: 0,
+      indeterminate: 0, subjectBindingFailures: 0, citationBindingFailures: 0, qualifications: 'preserved' } });
+    expect(generation).not.toHaveProperty('integrityFailure');
     expect(result.privateSemantic).toMatchObject({ accepted: true, requestedVersion: '8.0', effectivePatch: '8.0',
       freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified',
       game: 'Star Wars: The Old Republic', question: input.query.question, scopedNotice: expect.stringContaining('version 8.0') });
@@ -264,6 +271,45 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(adapter.getLastObservation()).toMatchObject({ semanticGap: 'NONCRITICAL_GAP',
       qualification: { visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false } });
     expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  async function observeVersionAnswer(answer: string) {
+    const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
+    sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
+      + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
+      + '<p>In update 8.0, Expert Venture has eight stages and awards a reward for each completed stage. '
+      + 'Its primary categories are Exploration, Heroic Missions and High Value Targets.</p>'
+      + '</article></body></html>';
+    generatedAnswer = answer;
+    const { adapter, observer } = harness();
+    const validated = adapter.validateInput(input);
+    if (!validated.ok) throw new Error('Invalid version fixture.');
+    const result = await adapter.execute(validated.input, observer, undefined, id);
+    return { result, observation: adapter.getLastObservation()! };
+  }
+
+  it.each([
+    ['Expert Venture has five stages.', 1, 0],
+    ['Expert Venture opens a winding path through the mountains.', 0, 1]
+  ] as const)('separates unsupported from indeterminate counts without storing %s', async (answer, unsupported, indeterminate) => {
+    const { result, observation } = await observeVersionAnswer(answer);
+    expect(result.accepted).toBe(false);
+    expect(observation.stages.generation).toMatchObject({ status: 'failed', integrityFailure: 'UNSUPPORTED_CLAIM',
+      claimCounts: { supported: 0, unsupported, indeterminate, qualifications: 'withheld' } });
+    expect(JSON.stringify(observation)).not.toContain(answer);
+  });
+
+  it('reports a partially retained guide without retaining the rejected claim in diagnostics', async () => {
+    const { result, observation } = await observeVersionAnswer(
+      'Expert Venture has eight stages [1]. Its primary categories are Exploration, Combat and General.');
+    expect(observation.outcome).toBe('accepted');
+    expect(result.accepted).toBe(true);
+    expect(result.privateAnswer?.response).toContain('Expert Venture has eight stages [1].');
+    expect(result.privateAnswer?.response).not.toContain('Combat');
+    expect(observation.stages.generation).toMatchObject({ status: 'passed',
+      claimCounts: { supported: 1, unsupported: 1, qualifications: 'preserved' } });
+    expect(observation.stages.generation).not.toHaveProperty('integrityFailure');
+    expect(JSON.stringify(observation)).not.toMatch(/eight stages|Combat|General/iu);
   });
 
   // Authored test fixtures. Both URL responses are synthetic, never publisher captures.
@@ -1160,8 +1206,41 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output.privateAnswer).toBeUndefined();
     const observation = run.adapter.getLastObservation();
     expect(observation?.stages.generation).toMatchObject({ status: 'failed', failureKind: kind });
+    if (kind === 'citation_rejected') {
+      expect(observation?.stages.generation).toMatchObject({ integrityFailure: 'CITATION_NOT_FOUND',
+        claimCounts: { supported: 0, unsupported: 0, indeterminate: 0, subjectBindingFailures: 0, citationBindingFailures: 1 } });
+    } else {
+      expect(observation?.stages.generation).not.toHaveProperty('integrityFailure');
+      expect(observation?.stages.generation).not.toHaveProperty('claimCounts');
+    }
     expect(JSON.stringify(observation)).not.toContain(groundedAnswer);
     expect(JSON.stringify(observation)).not.toContain(reason);
+  });
+
+  it.each([
+    ['UNSUPPORTED_CLAIM', 1, true],
+    ['UNSUPPORTED_CLAIM', 65, false],
+    ['UNSUPPORTED_CLAIM', -1, false],
+    ['UNSUPPORTED_CLAIM', 0.5, false],
+    ['UNSUPPORTED_CLAIM', 'PRIVATE_PROVIDER_DETAIL', false],
+    ['PRIVATE_PROVIDER_DETAIL', 1, false],
+    ['CITATION_NOT_FOUND', 1, false]
+  ] as const)('projects only matching integrity metadata (%s, %s)', async (integrityFailure, supported, retained) => {
+    const adapter = createLiveValidationGamingAdapter(async (_input, _prepared, hooks) => {
+      const claimCounts = { supported, unsupported: 1, indeterminate: 0, subjectBindingFailures: 1, citationBindingFailures: 0,
+        qualifications: 'withheld', raw: 'PRIVATE_PROVIDER_DETAIL' };
+      hooks.onStage({ stage: 'generation', phase: 'failed', generationFailure: 'integrity_rejected',
+        integrityFailure, claimCounts } as Parameters<typeof hooks.onStage>[0]);
+      throw new Error('PRIVATE_PROVIDER_DETAIL');
+    });
+    const validated = adapter.validateInput({ query, candidateUrls: [guideUrl] });
+    if (!validated.ok) throw new Error('Invalid test input.');
+    const output = await adapter.execute(validated.input, harness().observer);
+    expect(output.accepted).toBe(false);
+    const generation = adapter.getLastObservation()?.stages.generation;
+    expect(generation?.integrityFailure).toBe(integrityFailure === 'UNSUPPORTED_CLAIM' ? integrityFailure : undefined);
+    expect(Boolean(generation?.claimCounts)).toBe(retained);
+    expect(JSON.stringify(generation)).not.toContain('PRIVATE_PROVIDER_DETAIL');
   });
 
   it.each(['invalid_card', 'unknown', 'PRIVATE_PROVIDER_DETAIL'])('keeps only the bounded intake failure category (%s)', async kind => {

@@ -13,6 +13,33 @@ export type GamingIntakeFailure = typeof GAMING_INTAKE_FAILURES[number];
 export const GAMING_GENERATION_FAILURES = Object.freeze(['honesty_filtered', 'trinity_fallback', 'unusable_response',
   'no_gameplay', 'citation_rejected', 'integrity_rejected'] as const);
 export type GamingGenerationFailure = typeof GAMING_GENERATION_FAILURES[number];
+const GAMING_INTEGRITY_FAILURES = ['INVALID_ANSWER_LENGTH', 'CONTRADICTORY_ACTION', 'UNSUPPORTED_CURRENTNESS_CLAIM',
+  'FRESHNESS_WARNING_REQUIRED', 'UNSUPPORTED_VERIFICATION_CLAIM', 'UNSUPPORTED_CLAIM',
+  'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING'] as const;
+export type GamingIntegrityFailure = typeof GAMING_INTEGRITY_FAILURES[number];
+export interface GamingClaimCounts {
+  supported: number;
+  unsupported: number;
+  indeterminate: number;
+  subjectBindingFailures: number;
+  citationBindingFailures: number;
+  qualifications: 'none' | 'preserved' | 'withheld';
+}
+
+export function gamingIntegrityFailure(value: unknown, kind: unknown): GamingIntegrityFailure | undefined {
+  return GAMING_INTEGRITY_FAILURES.find(code => code === value
+    && kind === (code.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected'));
+}
+
+/** Retain only bounded counters, never the validator's per-claim details. */
+export function projectGamingClaimCounts(value?: GamingClaimCounts): GamingClaimCounts | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications } = value;
+  if (![supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures]
+    .every(count => Number.isSafeInteger(count) && count >= 0 && count <= 64)
+    || !['none', 'preserved', 'withheld'].includes(qualifications)) return;
+  return { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications };
+}
 
 /** Server-owned events contain timing and failure metadata, never model content. */
 export interface LiveValidationStageEvent {
@@ -24,11 +51,15 @@ export interface LiveValidationStageEvent {
   timedOut?: boolean;
   intakeFailure?: GamingIntakeFailure;
   generationFailure?: GamingGenerationFailure;
+  integrityFailure?: GamingIntegrityFailure;
+  claimCounts?: GamingClaimCounts;
 }
 export interface LiveValidationStageTiming {
   status: 'not_run' | 'started' | 'passed' | 'failed' | 'timed_out';
   elapsedMs: number | null;
   failureKind?: GamingIntakeFailure | GamingGenerationFailure;
+  integrityFailure?: GamingIntegrityFailure;
+  claimCounts?: GamingClaimCounts;
 }
 export interface LiveValidationAuditProviderDiagnostic {
   resultClass: 'complete' | 'provider_incomplete' | 'unexpected_finish' | 'commentary_only' | 'unsupported_output'
