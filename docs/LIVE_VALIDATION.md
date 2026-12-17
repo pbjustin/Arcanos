@@ -1488,6 +1488,26 @@ rehearsal use no provider credential. Execution requires separate approval
 of the exact plan digest before the dedicated credential is supplied through
 protected stdin. Failure or interruption consumes the ninth claim.
 
+The ninth execution at `a8e2758a` passed the automated Expert Venture check.
+The delivered progression excerpt omitted Master difficulty, character setup,
+progress tracking and the completion rewards. The tenth allocation checks
+the completeness fix and preserves the ninth verdict and consumed claim.
+
+Keep all eight previously required receipt arguments and add
+`--gaming-version-after-overview` with the absolute path to the ninth
+`universal-live-validation.json`. Planning, rehearsal and execution use the
+same pinned question, two official source URLs, protected local target and
+token limits. The controller verifies the ninth receipt digest and all nine
+preceding claims and usage records.
+
+The tenth allocation allows one local workflow at up to USD 0.60, four
+provider requests, 180 seconds and zero retries. The ten version slots total
+USD 6.00. Including the separate USD 1.40 ceiling for the other scenarios,
+the cumulative PR ceiling is USD 7.40. Planning and rehearsal are
+provider-free. Execution requires separate approval of the exact plan digest
+before the dedicated credential is supplied through protected stdin. Failure
+or interruption consumes the tenth claim.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
@@ -1559,10 +1579,9 @@ $Bound = $PlanArgs + @('--target-file', $Target)
 # $Bound += @('--gaming-host-key', $HostKey)
 ```
 
-For a PR #1628 supplemental plan, use the bound arguments with the required
-predecessor receipts for that allocation. The ninth allocation requires all
-eight flags below. Set each report variable to the absolute path to the
-corresponding retained `universal-live-validation.json`.
+For the tenth PR #1628 allocation, add all nine receipt flags to the bound
+arguments. Set each report variable to the absolute path to the corresponding
+retained `universal-live-validation.json`.
 
 ```powershell
 $Bound += @(
@@ -1573,7 +1592,8 @@ $Bound += @(
   '--gaming-version-after-integrity', $Report5fee7fde,
   '--gaming-version-after-refactor', $Report8a75de45,
   '--gaming-version-after-citation-binding', $Report0cf8a088,
-  '--gaming-version-after-evidence-integrity', $Report0b44dbe3
+  '--gaming-version-after-evidence-integrity', $Report0b44dbe3,
+  '--gaming-version-after-overview', $ReportA8e2758a
 )
 npm.cmd run validate:live -- @Bound --plan-only
 ```

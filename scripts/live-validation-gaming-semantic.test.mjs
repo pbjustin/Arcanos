@@ -210,7 +210,8 @@ function loopback(config, state) {
           answerUrls: sources.map(({ url }) => url) };
         state.mutate?.(privateSemantic, i);
         observation = { schemaVersion: 2, contractVersion: 'gaming-hybrid-v2', outcome: 'accepted', semanticGap: selected.expected.semanticGap,
-          ...(versioned && { qualification: { visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false } }),
+          ...(versioned && { reason: 'ACCEPTED_EVIDENCE',
+            qualification: { visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false } }),
           coverage: { satisfied: !!count, assessmentStatus: count ? 'assessed' : 'not_assessed', missingCount: 0 },
           selectedCandidateCount: count, selectedEvidenceCount: count, presentation, candidates: [],
           stages: Object.fromEntries(['generation', 'intake', 'reasoning', 'final', 'acquisition', 'selection', 'response']
@@ -1412,6 +1413,116 @@ test('evidence-integrity allocation rechecks the eighth slot under lock and cons
   assert.equal(existsSync(f.evidenceIntegritySlot + '.usage'), false);
   assert.equal((await f.payEvidenceIntegrity(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
   assert.equal(f.state.transports, before);
+});
+
+async function afterOverviewFixture(t) {
+  const f = await afterEvidenceIntegrityFixture(t);
+  const { report: plan } = await f.planEvidenceIntegrity();
+  f.state.lookup = true;
+  const { report: completed } = await f.payEvidenceIntegrity(plan.planSha256);
+  assert.equal(completed.executions[0].receipt.status, 'PASS');
+  const historicalHead = 'a8e2758aeaaf6fde5905e42cd1068c5ec7e81593';
+  const ninth = { ...completed, commitSha: historicalHead, controllerRevision: historicalHead,
+    executions: completed.executions.map(job => ({ ...job, receipt: { ...job.receipt, commitSha: historicalHead } })) };
+  const pinNinth = () => {
+    f.files.afterEvidenceIntegrity = JSON.stringify(ninth);
+    f.dependencies.versionAfterOverviewSha256 = createHash('sha256').update(f.files.afterEvidenceIntegrity).digest('hex');
+  };
+  pinNinth();
+  const extra = [...f.extra, '--gaming-version-after-overview', path.join(f.dir, 'afterEvidenceIntegrity')];
+  const ninthLedger = [path.join(f.dependencies.claimDirectory, plan.planSha256 + '.claim'),
+    f.evidenceIntegritySlot + '.claim', f.evidenceIntegritySlot + '.usage']
+    .map(file => [file, readFileSync(file, 'utf8')]);
+  return { ...f, ninth, pinNinth, extra, ninthLedger, overviewSlot: f.prefix + versionCase + '-after-overview',
+    planOverview: () => f.run([...versionArgs, ...extra, '--plan-only']),
+    payOverview: digest => runVersion(f, digest, extra) };
+}
+
+test('overview allocation rehearses without credentials and dispatches one unchanged Expert Venture workflow', async t => {
+  const f = await afterOverviewFixture(t);
+  const before = [f.state.credentials, f.state.transports, f.state.cases.length];
+  const { report } = await f.planOverview();
+  const [job] = report.executions;
+  const [prior] = f.ninth.executions;
+  assert.equal(report.code, 'LIVE_VALIDATION_PLAN_READY');
+  assert.equal(report.controllerRevision, report.commitSha);
+  assert.notEqual(report.planSha256, f.ninth.planSha256);
+  assert.equal(report.executions.length, 1);
+  assert.equal(job.gamingCase, versionCase);
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.deepEqual(job.caseLimits, versionLimits);
+  for (const key of ['profileHash', 'targetHash', 'tokenLimits']) assert.deepEqual(job[key], prior[key]);
+  assert.deepEqual(job.supplement.afterEvidenceIntegrity, {
+    priorReportSha256: f.dependencies.versionAfterOverviewSha256, priorPlanSha256: f.ninth.planSha256,
+    observed: prior.receipt.actualUsage.observedSpendMicroUsd, reserved: prior.receipt.actualUsage.reservedSpendMicroUsd
+  });
+  assert.equal(job.supplement.prCeilingMicroUsd, 7_400_000);
+
+  const rehearsal = await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse']);
+  assert.equal(rehearsal.report.planSha256, report.planSha256);
+  assert.equal(rehearsal.report.executions[0].status, 'REHEARSED');
+  assert.equal(existsSync(f.overviewSlot + '.claim'), false);
+  assert.equal(existsSync(f.overviewSlot + '.usage'), false);
+  assert.deepEqual([f.state.credentials, f.state.transports, f.state.cases.length], before);
+
+  const result = await f.payOverview(report.planSha256);
+  const { receipt } = result.report.executions[0];
+  assert.equal(receipt.checks[8].status, 'PASS');
+  assert.equal(receipt.actualUsage.requests, 4);
+  assert.equal(receipt.actualUsage.metadataRequests, 1);
+  assert.equal(receipt.actualUsage.generationCalls, 3);
+  assert.equal(receipt.actualUsage.auditCalls, 0);
+  assert.equal(f.state.budgets.at(-1).maxRetries, 0);
+  assert.equal(receipt.aggregate.committedMicroUsd, 6_000_000);
+  assert.equal(receipt.aggregate.remainingMicroUsd, 1_400_000);
+  assert.equal(receipt.aggregate.observedMicroUsd, prior.receipt.aggregate.observedMicroUsd + receipt.actualUsage.observedSpendMicroUsd);
+  assert.equal(receipt.aggregate.reservedMicroUsd, prior.receipt.aggregate.reservedMicroUsd + receipt.actualUsage.reservedSpendMicroUsd);
+  assert.equal(readFileSync(f.overviewSlot + '.claim', 'utf8'), report.planSha256);
+  for (const [file, content] of [...f.ledger, ...f.ninthLedger]) assert.equal(readFileSync(file, 'utf8'), content);
+  assert.equal((await f.payOverview(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal((await f.payEvidenceIntegrity(f.ninth.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.deepEqual([f.state.credentials, f.state.transports, f.state.cases.length], [before[0] + 1, before[1] + 4, before[2] + 1]);
+});
+
+test('overview allocation requires the exact successful ninth receipt and its intact ledger before dispatch', async t => {
+  const f = await afterOverviewFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra.toSpliced(-4, 2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...selectCase(1), ...f.extra, '--plan-only']), invalid);
+  f.files.afterEvidenceIntegrity += '\n';
+  await assert.rejects(f.planOverview(), invalid);
+  const [prior] = f.ninth.executions;
+  const { observation } = prior.receipt.cases[0];
+  const { stages } = observation;
+  for (const [record, key, value] of [[prior, 'status', 'FAILED'], [prior.receipt.checks[8], 'status', 'FAIL'],
+    [observation, 'reason', 'GENERATION_UNAVAILABLE'],
+    [stages.acquisition, 'status', 'failed'], [stages.final, 'status', 'not_run'], [stages.generation, 'status', 'failed'],
+    [prior.receipt.actualUsage, 'requests', 5], [prior.receipt.actualUsage, 'auditCalls', 1],
+    [prior.supplement.afterCitationBinding, 'priorPlanSha256', '0'.repeat(64)]]) {
+    const original = record[key];
+    record[key] = value;
+    f.pinNinth();
+    await assert.rejects(f.planOverview(), invalid);
+    record[key] = original;
+  }
+  f.pinNinth();
+
+  const { report } = await f.planOverview();
+  assert.equal(f.ninthLedger.length, 3);
+  for (const [file, content] of f.ninthLedger) {
+    writeFileSync(file, content + 'x');
+    assert.equal((await f.payOverview(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  const [usage, content] = f.ninthLedger.at(-1);
+  const read = f.dependencies.readCredential;
+  f.dependencies.readCredential = () => { unlinkSync(usage); return read(); };
+  assert.equal((await f.payOverview(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  writeFileSync(usage, content);
+  assert.equal(existsSync(f.overviewSlot + '.claim'), false);
+  assert.equal(existsSync(f.overviewSlot + '.usage'), false);
+  assert.deepEqual([f.state.credentials, f.state.transports], [before[0] + 1, before[1]]);
 });
 
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
