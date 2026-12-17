@@ -1401,6 +1401,21 @@ The one-workflow, four-request, 180-second and zero-retry limits remain
 in force. Failure or interruption consumes this claim. No other case,
 hosted execution or rejected-answer capture is authorized.
 
+The check at `5fee7fde` completed all three model stages and stopped
+at answer integrity validation. For the separately authorized PR #1628
+check after that rejection, keep all four preceding receipt arguments.
+Add `--gaming-version-after-integrity` with the absolute path to the
+`universal-live-validation.json` from that run. Use the same arguments
+for rehearsal, planning and execution. All five prior receipts, claims
+and usage records must match. Use the dedicated PR credential through
+protected stdin.
+
+This permanent USD 0.60 share brings the six version commitments to USD
+3.60 of USD 5.00. The other three cases retain USD 1.40. The same token
+limits, one workflow, four requests, 180 seconds and zero retries apply.
+Failure or interruption consumes the claim. No other case, hosted
+execution or rejected-answer capture is authorized.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
