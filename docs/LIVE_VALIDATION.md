@@ -1416,6 +1416,21 @@ limits, one workflow, four requests, 180 seconds and zero retries apply.
 Failure or interruption consumes the claim. No other case, hosted
 execution or rejected-answer capture is authorized.
 
+The seventh version allocation for PR #1628 requires the verified answer
+integrity rejection at `8a75de45`. Keep all five preceding receipt arguments and
+add `--gaming-version-after-refactor` with the absolute path to that run's
+`universal-live-validation.json`. Use all six arguments for planning, rehearsal
+and any separately approved dispatch. The controller verifies the six prior
+execution receipts, their permanent plan and case claims, and their usage
+records. Approve the exact new plan digest before supplying the existing
+dedicated PR credential through protected stdin.
+
+The new permanent claim reserves USD 0.60 for one local version workflow,
+with four requests, 180 seconds, the same token limits and zero retries.
+Failure or interruption consumes the claim. The seven version commitments
+total USD 4.20. The original USD 1.40 for the other three cases brings the
+cumulative PR ceiling to USD 5.60.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).

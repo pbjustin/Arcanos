@@ -973,6 +973,137 @@ test('post-integrity allocation rechecks under lock and permanently consumes an 
   assert.equal((await f.payCheck(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
 });
 
+
+async function afterRefactorFixture(t) {
+  const f = await afterIntegrityFixture(t);
+  const { report } = await f.planCheck();
+  const run = f.dependencies.runLocal;
+  const rejected = structuredClone(f.last.executions[0].receipt);
+  f.dependencies.runLocal = async () => rejected;
+  const sixth = { ...(await f.payCheck(report.planSha256)).report, commitSha: '5'.repeat(40) };
+  f.dependencies.runLocal = run;
+  const pin = () => {
+    f.files.afterIntegrity = JSON.stringify(sixth);
+    f.dependencies.versionAfterIntegritySha256 = createHash('sha256').update(f.files.afterIntegrity).digest('hex');
+  };
+  pin();
+  const extra = [...f.extra, '--gaming-version-after-refactor', path.join(f.dir, 'afterIntegrity')];
+  const ledger = [...f.ledger, ...[path.join(f.dependencies.claimDirectory, report.planSha256 + '.claim'),
+    f.integritySlot + '.claim', f.integritySlot + '.usage'].map(file => [file, readFileSync(file, 'utf8')])];
+  return { ...f, sixth, pin, extra, ledger, refactorSlot: f.prefix + versionCase + '-after-refactor',
+    planRefactor: () => f.run([...versionArgs, ...extra, '--plan-only']), payRefactor: digest => runVersion(f, digest, extra) };
+}
+
+test('post-refactor allocation preserves six claims and authorizes one unchanged $0.60 version check', async t => {
+  const f = await afterRefactorFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const { report } = await f.planRefactor();
+  const job = report.executions[0];
+  const prior = f.sixth.executions[0];
+  assert.equal(report.code, 'LIVE_VALIDATION_PLAN_READY');
+  assert.notEqual(report.planSha256, f.sixth.planSha256);
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.deepEqual(job.caseLimits, versionLimits);
+  assert.equal(job.gamingCase, versionCase);
+  for (const key of ['profileHash', 'targetHash', 'tokenLimits']) assert.deepEqual(job[key], prior[key]);
+  assert.deepEqual(job.supplement.afterIntegrity, {
+    priorReportSha256: f.dependencies.versionAfterIntegritySha256,
+    priorPlanSha256: f.sixth.planSha256,
+    observed: prior.receipt.actualUsage.observedSpendMicroUsd,
+    reserved: prior.receipt.actualUsage.reservedSpendMicroUsd
+  });
+  assert.equal(job.supplement.prCeilingMicroUsd, 5_600_000);
+  const rehearsal = await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse']);
+  assert.equal(rehearsal.report.planSha256, report.planSha256);
+  assert.equal(rehearsal.report.executions[0].status, 'REHEARSED');
+  assert.equal(existsSync(f.refactorSlot + '.claim'), false);
+  assert.equal(existsSync(f.refactorSlot + '.usage'), false);
+  for (const [spend, requests] of [['600001', '4'], ['600000', '5']]) {
+    const args = [...versionArgs, ...f.extra, '--authorize-plan', report.planSha256,
+      '--max-spend-micro-usd', spend, '--max-provider-requests', requests, '--local-key-stdin'];
+    await assert.rejects(f.run(args), { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
+  }
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+
+  f.state.lookup = true;
+  const { report: executed, markdownFile } = await f.payRefactor(report.planSha256);
+  const { receipt } = executed.executions[0];
+  assert.equal(receipt.checks[8].status, 'PASS');
+  assert.equal(receipt.actualUsage.metadataRequests, 1);
+  assert.equal(receipt.actualUsage.generationCalls, 3);
+  assert.equal(receipt.actualUsage.requests, 4);
+  assert.equal(receipt.aggregate.committedMicroUsd, 4_200_000);
+  assert.equal(receipt.aggregate.remainingMicroUsd, 1_400_000);
+  assert.equal(receipt.aggregate.observedMicroUsd, prior.receipt.aggregate.observedMicroUsd + receipt.actualUsage.observedSpendMicroUsd);
+  assert.equal(receipt.aggregate.reservedMicroUsd, prior.receipt.aggregate.reservedMicroUsd + receipt.actualUsage.reservedSpendMicroUsd);
+  const markdown = readFileSync(markdownFile, 'utf8');
+  assert.ok(markdown.includes('One-time Expert Venture verification after the evidence-first refactor. Prior plan ' + f.sixth.planSha256));
+  assert.match(markdown, /5600000 microUSD/u);
+  for (const [file, content] of f.ledger) assert.equal(readFileSync(file, 'utf8'), content);
+  assert.equal(readFileSync(f.refactorSlot + '.claim', 'utf8'), report.planSha256);
+  for (const replay of [await f.payRefactor(report.planSha256), await f.payCheck(f.sixth.planSha256)]) {
+    assert.equal(replay.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  }
+  assert.deepEqual([f.state.credentials, f.state.transports], [before[0] + 1, before[1] + 4]);
+  for (const replay of [await f.dispatch(selectCase(2)), await f.dispatch()]) {
+    assert.equal(replay.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  }
+  assert.equal(f.state.transports, before[1] + 4);
+});
+
+test('post-refactor allocation rejects missing proof, another case, and all corrupted predecessor records before credentials', async t => {
+  const f = await afterRefactorFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra.slice(-2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...versionArgs, ...f.extra.toSpliced(-4, 2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...selectCase(1), ...f.extra, '--plan-only']), invalid);
+  f.files.afterIntegrity += '\n';
+  await assert.rejects(f.planRefactor(), invalid);
+  const job = f.sixth.executions[0];
+  const stages = job.receipt.cases[0].observation.stages;
+  const usage = job.receipt.actualUsage;
+  for (const [obj, key, value] of [[stages.generation, 'failureKind', 'citation_rejected'],
+    [stages.intake, 'status', 'failed'], [usage, 'generationCalls', 2], [usage, 'reservedSpendMicroUsd', 600_001],
+    [job.receipt.checks[8], 'status', 'PASS'], [job.receipt.cleanup, 'status', 'FAIL'],
+    [job.supplement.integrity, 'priorPlanSha256', '0'.repeat(64)], [job, 'targetHash', 'e'.repeat(64)]]) {
+    const original = obj[key];
+    obj[key] = value;
+    f.pin();
+    await assert.rejects(f.planRefactor(), invalid);
+    obj[key] = original;
+  }
+  f.pin();
+  const { report } = await f.planRefactor();
+  assert.equal(f.ledger.length, 18);
+  for (const [file, content] of f.ledger) {
+    writeFileSync(file, content + 'x');
+    assert.equal((await f.payRefactor(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  assert.equal(existsSync(f.refactorSlot + '.claim'), false);
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+});
+
+test('post-refactor allocation revalidates the sixth slot under lock and consumes an interrupted attempt', async t => {
+  const f = await afterRefactorFixture(t);
+  const { report } = await f.planRefactor();
+  const before = f.state.transports;
+  const [usage, content] = f.ledger.at(-1);
+  const read = f.dependencies.readCredential;
+  f.dependencies.readCredential = () => { unlinkSync(usage); return read(); };
+  assert.equal((await f.payRefactor(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  assert.equal(existsSync(f.refactorSlot + '.claim'), false);
+  assert.equal(f.state.transports, before);
+  writeFileSync(usage, content);
+  f.dependencies.readCredential = read;
+  f.dependencies.runLocal = async () => { throw new Error('fixture interrupted'); };
+  assert.equal((await f.payRefactor(report.planSha256)).report.executions[0].status, 'BLOCKED');
+  assert.equal(readFileSync(f.refactorSlot + '.claim', 'utf8'), report.planSha256);
+  assert.equal((await f.payRefactor(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, before);
+});
+
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
   const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
   const { report } = await f.run([...versionArgs, '--plan-only']);
