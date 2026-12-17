@@ -525,7 +525,7 @@ async function submitArticleCandidates(overrides: Record<string, unknown>, urls:
 describe('documented version through both Trinity reviews', () => {
   const { query, candidateUrls } = JSON.parse(readFileSync(
     new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8')).input;
-  const [article] = candidateUrls as string[];
+  const [article, notes] = candidateUrls as string[];
   const alternate = 'https://www.swtor.com/info/news/independent-expert-venture-guide/';
   // Authored publisher fixture for the public mechanics, with a competing
   // section. The private live answer and private receipt are never fixtures.
@@ -536,13 +536,36 @@ describe('documented version through both Trinity reviews', () => {
   const body = introduction
     + '<h2>Classic Venture</h2><p>Classic Venture has five stages. Its categories are Story, Exploration, Combat and General.</p>'
     + '<h2>Expert Venture</h2><p>' + progression + ' ' + categories + ' ' + later + '</p>';
+  const difficulty = 'Expert Venture uses the difficulty setting called Master for the whole journey.';
+  const difficultyEffects = '<p>These changes affect Expert Ventures.</p>'
+    + '<p>Players can toggle between Story, Veteran, and Master Mode in the overworld! '
+    + 'The difficulty a player has selected impacts the following:</p>'
+    + '<ul><li>Damage received - The higher the difficulty, the more damage you take.</li>'
+    + '<li>Healing received - The higher the difficulty, the less healing you receive.</li>'
+    + '<li>Experience gained - The higher the difficulty, the less experience you gain.</li></ul>';
+  const gettingStarted = 'Both Classic and Expert Ventures require an active subscription and a new Venture character.';
+  const tracking = 'Both Classic and Expert Ventures use the Legacy Window (default Y) to track stages and objectives.';
+  const rewardLead = 'For players who complete an entire Expert Venture, they will receive the following rewards for that Origin Story:';
+  const expertRewards = '<p>' + rewardLead + '</p>'
+    + '<ul><li>&lt;Class&gt; Grand Monarch Armor Set</li><li>&lt;Class&gt; Grand Monarch Weapons</li>'
+    + '<li>&lt;Class&gt; Grand Monarch Throne Mount</li></ul>'
+    + '<p>For any player who completes all eight Expert Ventures, there is also the Grand Monarch’s Crown.</p>';
+  const overview = introduction
+    + '<h2>Classic and Expert Ventures</h2><p>' + gettingStarted + ' ' + tracking + '</p>'
+    + '<h2>Classic Venture</h2><p>Classic Venture uses Veteran difficulty and has five stages. '
+    + 'Classic Venture awards a Silver Monarch trophy.</p>'
+    + '<h2>Expert Venture</h2><p>' + difficulty + '</p>'
+    + '<p>' + progression + ' ' + categories + ' ' + later + ' This is a Jedi Knight status illustration.</p>'
+    + '<h2>Expert Venture Rewards</h2>' + expertRewards;
 
-  function prepare(articleBody = body) {
+  function prepare(articleBody = body, notesBody?: string) {
     scenario = {
       id: 'bound-version', game: query.game, question: query.question,
       pages: [
         { url: article, title: 'Game Update 8.0 | ' + query.game, body: articleBody, includeTitleHeading: false },
-        { url: alternate, title: 'Game Update 8.0 | ' + query.game, body, includeTitleHeading: false }
+        { url: alternate, title: 'Game Update 8.0 | ' + query.game, body, includeTitleHeading: false },
+        ...(notesBody ? [{ url: notes, title: 'Game Update 8.0 Masters of the Force | ' + query.game,
+          body: notesBody, includeTitleHeading: false }] : [])
       ],
       claims: [{ url: article, draft: progression, answerProbe: /eight stages/u, support: [/eight stages/u] }]
     };
@@ -562,7 +585,56 @@ describe('documented version through both Trinity reviews', () => {
     return { claims: [{ ...count, value: '8' }, passageClaim(categoryRow), passageClaim(laterRow)] };
   }
 
-  it.each([false, true, 'player_link'] as const)('delivers a complete version-scoped Expert Venture answer with exact source required=%s', async required => {
+  it('explains how to start, play, track, and earn rewards for a documented Expert Venture', async () => {
+    prepare(overview.replace(introduction, introduction + difficultyEffects).replace('<p>' + difficulty + '</p>', ''),
+      introduction + '<h2>Classic and Expert Ventures</h2><p>' + difficulty + '</p>');
+    selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+
+    const result = await submit(false, [article, notes]);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, effectivePatch: '8.0',
+      applicabilityStatus: 'partially_verified' });
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result.answer!.sources.map(source => source.url)).toEqual(expect.arrayContaining([article, notes]));
+    expect(result.answer!.sources).toHaveLength(2);
+    const answer = result.answer!.response;
+    const cite = (url: string) => '[' + (result.answer!.sources.findIndex(source => source.url === url) + 1) + ']';
+    const lines = answer.split('\n');
+    expect(answer).toContain('This answer uses the cited documentation for version 8.0 only.');
+    expect(lines.find(line => /\bMaster\b/u.test(line))).toContain(cite(notes));
+    const effects = lines.find(line => /more damage/iu.test(line));
+    expect(effects).toMatch(/overworld.*less healing.*less XP/iu);
+    expect(effects).toContain(cite(article));
+    expect(effects).not.toContain(cite(notes));
+    const entry = lines.find(line => /subscription/iu.test(line));
+    expect(entry).toMatch(/new(?:ly)?\b.*character/iu);
+    expect(entry).toContain(cite(article));
+    const progress = lines.find(line => /Legacy Window/iu.test(line));
+    expect(progress).toMatch(/\bY by default\b.*progress/iu);
+    expect(progress).toContain(cite(article));
+    expect(lines.find(line => /(?:eight|8) stages/iu.test(line))).toContain(cite(article));
+    const reward = lines.find(line => /Grand Monarch/iu.test(line));
+    expect(reward).toMatch(/\barmor\b/iu);
+    expect(reward).toMatch(/\bweapons?\b/iu);
+    expect(reward).toMatch(/throne mount/iu);
+    expect(reward).toMatch(/Origin Story/u);
+    expect(reward).toContain(cite(article));
+    for (const passage of [difficulty, gettingStarted, tracking, rewardLead]) expect(answer).not.toContain(passage);
+    expect(answer).not.toMatch(/Veteran difficulty|five stages|Silver Monarch|Jedi Knight status illustration|Monarch’s Crown/u);
+  });
+
+  it.each([
+    ['difficulty', difficulty, 'Classic Venture uses Veteran difficulty.', /Master|Veteran/iu],
+    ['rewards', expertRewards, '<p>Classic Venture rewards include Monarch armor and weapons.</p>', /Monarch/u]
+  ])('does not attribute another venture’s %s to the requested Expert Venture', async (_facet, supported, competing, unsupported) => {
+    prepare(overview.replace(supported, competing));
+    selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+    const result = await submit();
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: article }] } });
+    expect(result.answer!.response).toMatch(/(?:eight|8) stages/iu);
+    expect(result.answer!.response).not.toMatch(unsupported);
+  });
+
+  it.each([false, true, 'player_link'] as const)('delivers version-scoped Expert Venture progression with exact source required=%s', async required => {
     prepare();
     selectEvidenceClaims = completeGuide;
     const result = await submit(required);

@@ -648,8 +648,164 @@ export function gamingSubjectFacetMatches(detail: string, facet?: string): boole
 export const GAMING_SUBJECT_LIMIT = /^(?:only|unless|except|provided|if|when|until|without|but|however)\b/iu;
 const SUBJECT_RELEASE = /^(?:in )?((?:game )?(?:update|patch|version) v?(\d+(?:\.\d+)+(?:[a-z]\d*|[-+][\w.-]+)?))(?:(,|:)\s*|$)/iu;
 
+function subjectHeadingRelease(headingPath?: readonly string[]) {
+  return headingPath?.flatMap((text, index) => {
+    const heading = text.trim();
+    const release = SUBJECT_RELEASE.exec(heading);
+    return release && release[0] === heading && release[3] !== ','
+      ? [{ label: release[1], version: release[2], level: index + 1 }] : [];
+  }).at(-1);
+}
+
 export function gamingSubjectNamePattern(terms: readonly string[]): string {
   return terms.map(gamingRegistryLiteralPattern).join('[\\s-]+');
+}
+
+/** Preserve independently stated details for a single named overview. */
+export function gamingGuideOverviewTerms(input: GamingRetrievalPolicyInput): readonly string[] | undefined {
+  const [requirement, other] = buildGamingRequestRequirements(input);
+  if (!other && requirement?.relation === 'subject' && !requirement.facet) return requirement.terms;
+}
+
+export type GamingGuideOverviewFact =
+  | { kind: 'difficulty'; text: string; difficulty: string }
+  | { kind: 'difficulty-effects'; text: string; difficulty: string }
+  | { kind: 'entry'; text: string; chooseAtCreation?: true }
+  | { kind: 'tracking'; text: string; menu: string; key?: string; defaultKey?: true; details?: true }
+  | { kind: 'rewards'; text: string; items: string[]; theme?: string };
+
+const OVERVIEW_LABEL = String.raw`[A-Z][\p{L}\p{N}'’-]{0,24}(?: [A-Z][\p{L}\p{N}'’-]{0,24}){0,3}`;
+const OVERVIEW_LIMIT = /\b(?:not|never|unless|except|instead of|respectively|unlike|whereas)\b/iu;
+const OVERVIEW_REWARD_LABEL = /^[\p{L}\p{N}][\p{L}\p{N}’'() –-]{0,91}$/u;
+
+function overviewRewardItems(text: string): string[] {
+  const labels = text.split(/\s*[,;]\s*(?:and\s+)?|\n\s*[-*•]\s+|\s+(?:and|plus)\s+/iu)
+    .map(item => item.trim().replace(/^[-*•]\s+/u, '').replace(/^<[\p{L}\p{N} ]{1,24}>\s*/u, ''));
+  if (labels.length > 8 || !labels.every(label => OVERVIEW_REWARD_LABEL.test(label) && !OVERVIEW_LIMIT.test(label)
+    && !/\b(?:earn|grant|receive|unlock|only|must|when)\b/iu.test(label))) return [];
+  return labels;
+}
+
+/** The publisher's literal class markers preserve item boundaries in HTML
+ * prose with no surviving bullet or newline delimiters. */
+function overviewFlattenedRewards(text: string): string[] {
+  if (!/^<class>\s+/iu.test(text)) return [];
+  const marked = text.split(/\s*<class>\s+/giu).slice(1)
+    .map(item => item.replace(/[\u200B*]+$/u, '').trim());
+  return marked.length > 0 && marked.length <= 8 && marked.every(item => OVERVIEW_REWARD_LABEL.test(item)
+    && !OVERVIEW_LIMIT.test(item) && !/\b(?:earn|grant|receive|unlock|only|must|when)\b/iu.test(item)) ? marked : [];
+}
+
+function overviewDifficultyEffects(text: string, owner: string, requestedVersion?: string): GamingGuideOverviewFact[] {
+  const settings = /\b([A-Z][\p{L}\p{N}-]{1,24}) Mode in the overworld[!.]\s+The difficulty a player has selected impacts the following[^.!?]{0,250}:\s*/gu;
+  const comparisons = /^Damage received\s*[-–—]\s*The higher the difficulty,\s*the more damage you take\.\s+Healing received\s*[-–—]\s*The higher the difficulty,\s*the less healing you receive\.\s+Experience gained\s*[-–—]\s*The higher the difficulty,\s*the less experience you gain\./iu;
+  const generalSelection = /(?:^|[.!?]\s+)(?:With \d+(?:\.\d+)+, )?[Pp]layers (?:will now be able to|can) toggle between (?:[A-Z][\p{L}-]{1,24}, ){1,5}and $/u;
+  const subject = new RegExp(String.raw`\b${owner}s?\b`, 'giu');
+  return [...text.matchAll(settings)].flatMap<GamingGuideOverviewFact>(setting => {
+    const nearby = Math.max(0, setting.index - 380);
+    const preceding = text.slice(nearby, setting.index);
+    const anchor = [...preceding.matchAll(subject)].at(-1);
+    const effectsStart = setting.index + setting[0].length;
+    const proof = comparisons.exec(text.slice(effectsStart, effectsStart + 300));
+    if (!anchor || !generalSelection.test(preceding) || !proof) return [];
+    const span = text.slice(nearby + anchor.index, effectsStart + proof[0].length);
+    const release = /\b(?:with|in (?:game )?(?:update|patch|version)) (\d+(?:\.\d+)+)\s*,/iu.exec(span)?.[1];
+    if (requestedVersion && release && requestedVersion !== release) return [];
+    return [{ kind: 'difficulty-effects', text: span, difficulty: setting[1] }];
+  });
+}
+
+/** Recover only affirmative, attributable facts and keep their exact spans. */
+export function gamingGuideOverviewFacts(text: string, terms: readonly string[], requestedVersion?: string,
+  headingPath?: readonly string[]): GamingGuideOverviewFact[] {
+  if (terms.length < 2 || text.length > 100_000) return [];
+  const headingRelease = subjectHeadingRelease(headingPath);
+  if (requestedVersion && headingRelease && headingRelease.version.toLowerCase() !== requestedVersion.toLowerCase()) return [];
+  const owner = gamingSubjectNamePattern(terms);
+  const named = String.raw`(?:the )?${owner}(?:s)?(?: (?:mode|characters?))?\b`;
+  const counterpart = String.raw`(?:[\p{L}\p{N}'’-]{1,32} ){1,5}`;
+  const start = new RegExp(String.raw`^(?:(?:just like [^,]{1,112},\s+)?(?:the )?(?:both )?${counterpart}(?:and|&) ${named}|(?:both )?${named} (?:and|&) ${counterpart}|${named})\s*`, 'iu');
+  const forCharacters = new RegExp(String.raw`^for ${named}\s*`, 'iu');
+  const choice = new RegExp(String.raw`\b(?:choose|select|create)\b[^.!?]{0,190}\b${named}`, 'iu');
+  const activity = gamingRegistryLiteralPattern(terms.at(-1)!);
+  const character = new RegExp(String.raw`\bnew(?:ly created)? ${activity} character\b`, 'iu');
+  const subscribers = new RegExp(String.raw`^subscribers\b[^.!?]{0,80}\bcreate ${activity}(?:-specific)? characters?\b`, 'iu');
+  const completing = new RegExp(String.raw`\bfor (?:players|anyone) who complete(?:s)? (?:an? )?(?:entire )?${named}`, 'iu');
+  const directRewards = new RegExp(String.raw`^rewards include (.{2,350}?) when (?:the |this )?entire (?:${owner}|${activity}|mode|activity) is complete[.!]?$`, 'iu');
+  const menuIn = new RegExp(String.raw`\b(?:in|from|via|use|open) (?:the )?(${OVERVIEW_LABEL})(?:\s*(?:\(([Dd]efault\s+)?([A-Z0-9]{1,4})\))|(?=\s+(?:to|for)\b)|(?=[.!?]|$))`, 'u');
+  const rows = [...text.matchAll(/[^\r\n]+?(?:[.!?]+(?=\s|$)|(?=\r?\n|$))/gu)].map(match => ({
+    value: match[0].trim(), low: match.index, high: match.index + match[0].length
+  }));
+  const facts: GamingGuideOverviewFact[] = [];
+  let releaseScope: string | undefined;
+  for (let index = 0; index < rows.length && facts.length < 24; index++) {
+    const row = rows[index];
+    const line = row.value.replace(/^(?:#{1,6}|[-*•])\s+/u, '');
+    const release = SUBJECT_RELEASE.exec(line);
+    if (release && release[3] !== ',') releaseScope = release[2];
+    const version = release?.[2] ?? releaseScope;
+    if (requestedVersion && version && version.toLowerCase() !== requestedVersion.toLowerCase()) continue;
+    if (OVERVIEW_LIMIT.test(line)) continue;
+    const prefix = start.exec(line);
+    // HTML extraction can flatten an exact topic heading in front of a
+    // second, independently named subject. Neither can supply the predicate.
+    const predicate = prefix ? line.slice(prefix[0].length).replace(start, '') : '';
+    const forOwner = forCharacters.exec(line);
+    const difficultyOwner = forOwner ?? prefix;
+    if (difficultyOwner && !/\b(?:only|when|if|can|could|may|might|sometimes|or|depending|during)\b/iu.test(line)) {
+      const detail = forOwner ? line.slice(forOwner[0].length) : predicate;
+      const gameplay = forOwner ? /\ball while being on\b/iu.exec(detail)
+        : /^(?:is (?:played|locked)|runs|takes place)\s+(?:on|at|into|to)\b/iu.exec(detail);
+      const difficulty = gameplay
+        ? /^\s+([\p{L}][\p{L}\p{N}-]{1,24}(?: [A-Z][\p{L}\p{N}-]{1,24}){0,2})\s+difficulty[.!]?$/iu.exec(detail.slice(gameplay.index + gameplay[0].length))?.[1]
+        : /^uses (?:the )?[Dd]ifficulty(?: setting)? called ([A-Z][\p{L}\p{N}-]{1,24}(?: [A-Z][\p{L}\p{N}-]{1,24}){0,2})(?: for the whole journey)?[.!]?$/u.exec(detail)?.[1];
+      if (difficulty) facts.push({ kind: 'difficulty', text: row.value, difficulty });
+    }
+    if (prefix && /^(?:requires?|needs?) (?:an? )?active subscription and a new(?:ly created)? /iu.test(predicate)
+      && !/\b(?:when|if|could|may|might|sometimes|or|without|during|while)\b/iu.test(line)
+      && character.test(line) && /character[.!]?$/iu.test(line)) {
+      facts.push({ kind: 'entry', text: row.value });
+    } else if (index >= 2 && choice.test(line) && /\b(?:must|need to|require[ds]?)\b/iu.test(rows[index - 1].value)
+      && character.test(rows[index - 1].value) && subscribers.test(rows[index - 2].value)
+      && !rows.slice(index - 2, index).some(part => OVERVIEW_LIMIT.test(part.value)
+        || /\b(?:when|if|could|may|might|sometimes|or|without|during|while)\b/iu.test(part.value))) {
+      const chooseAtCreation = /^during character creation,?\s+players may (?:choose|select)\b/iu.test(line);
+      facts.push({ kind: 'entry', text: text.slice(rows[index - 2].low, row.high).trim(),
+        ...(chooseAtCreation ? { chooseAtCreation: true } : {}) });
+    }
+    if (prefix && /\b(?:track|see|check|view|monitor)\b[^.!?]{0,45}\b(?:progress|stages?|objectives)\b/iu.test(line)) {
+      const found = menuIn.exec(predicate);
+      if (found) {
+        const next = rows[index + 1];
+        const shortcut = !found[3] && next && /^(?:[Pp]layers|[Yy]ou) can press ([A-Z0-9]{1,4}) to open it\.?$/u.exec(next.value);
+        const explained = next && /^It is also here where players can see what stage they are in and what objectives need to be completed in order to make progress\.?$/iu.test(next.value);
+        const key = found[3] ?? (shortcut ? shortcut[1] : undefined);
+        facts.push({ kind: 'tracking', text: shortcut || explained ? text.slice(row.low, next.high).trim() : row.value,
+          menu: found[1], ...(key ? { key } : {}), ...(found[2] ? { defaultKey: true } : {}),
+          ...(explained ? { details: true } : {}) });
+      }
+    }
+    if (prefix) {
+      const rewards = directRewards.exec(predicate);
+      const items = rewards ? overviewRewardItems(rewards[1]) : [];
+      if (items.length) facts.push({ kind: 'rewards', text: row.value, items });
+    }
+    const completion = completing.exec(line);
+    if (completion) {
+      const lead = /^[,\s]+(?:they )?will receive the following rewards[^.!?:]{0,100}:/iu.exec(line.slice(completion.index + completion[0].length));
+      if (!lead || /\b(?:only|when|unless|except|if|during)\b/iu.test(lead[0])) continue;
+      const start = row.low + (text.slice(row.low, row.high).search(/\S/u) || 0) + row.value.length - line.length + completion.index;
+      const tail = text.slice(start, Math.min(start + 1_100, text.length));
+      const offset = completion[0].length + lead[0].length + (tail.slice(completion[0].length + lead[0].length).match(/^\s*/u)?.[0].length ?? 0);
+      const bullets = /^(?:[-*•]\s+[^\r\n]+\r?\n?){1,8}/u.exec(tail.slice(offset));
+      const list = bullets?.[0].trim() ?? tail.slice(offset).split(/\s+(?=for any player\b|for players\b|if\b|these rewards\b|#{1,6}\s)|[.!?](?=\s|$)/iu, 1)[0].trim();
+      const items = bullets ? overviewRewardItems(list) : overviewFlattenedRewards(list);
+      const theme = /\b(?:themed to|for) that (Origin Story)\s*:/iu.exec(lead[0])?.[1];
+      if (items.length) facts.push({ kind: 'rewards', text: tail.slice(0, offset + list.length).trim(), items,
+        ...(theme ? { theme } : {}) });
+    }
+  }
+  return [...facts, ...overviewDifficultyEffects(text, owner, requestedVersion)].slice(0, 24);
 }
 
 /** Start inside the record, never at an orphan list carried over by chunk
@@ -667,12 +823,7 @@ export function gamingSubjectPassages(text: string, terms: string[], game?: stri
   // A stored heading path can recover a section opener outside this record.
   // Its position only gives a lower bound on heading level, so a deeper
   // boundary with unknown ownership cannot erase a conflicting release.
-  let sectionRelease = headingPath?.flatMap((text, index) => {
-    const heading = text.trim();
-    const release = SUBJECT_RELEASE.exec(heading);
-    return release && release[0] === heading && release[3] !== ','
-      ? [{ label: release[1], version: release[2], level: index + 1 }] : [];
-  }).at(-1);
+  let sectionRelease = subjectHeadingRelease(headingPath);
   const finish = () => {
     const detail = [predicate, ...current.slice(1)].join(' ').trim();
     if (detail) passages.push({ text: current.join(' '), detail });
@@ -741,8 +892,14 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
   if (input.mode !== 'guide') return text;
   const paragraphs = text.split(/\n\s*\n/u).map(part => part.trim()).filter(Boolean);
   const requirements = buildGamingRequestRequirements(input);
-  if (requirements[0]?.relation === 'subject') return gamingSubjectPassages(text, requirements[0].terms, input.game, input.requestedVersion, headingPath)
-    .map(item => item.text).join('\n\n');
+  if (requirements[0]?.relation === 'subject') {
+    const [subject] = requirements;
+    const owned = gamingSubjectPassages(text, subject.terms, input.game, input.requestedVersion, headingPath).map(item => item.text);
+    const details = requirements.length === 1 && !subject.facet
+      ? gamingGuideOverviewFacts(text, subject.terms, input.requestedVersion, headingPath).map(item => item.text) : [];
+    return [...new Set([...owned, ...details])].filter((passage, index, passages) =>
+      !passages.some((other, otherIndex) => index !== otherIndex && other.includes(passage))).join('\n\n');
+  }
   // Inspect the original record before topical filtering can erase a
   // dependent condition. A neighboring assertion about another requested
   // subject keeps its own scope. Never append unselected source material.

@@ -1,7 +1,7 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
   permitsGamingAnswerDelivery, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingGuideOverviewFacts, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import type { GamingClaimCounts } from '../src/shared/gaming/liveValidationObservation.js';
@@ -23,6 +23,12 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 describe('evidence-bound delivery safeguards', () => {
   const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Night Circuit.' };
   const text = 'Night Circuit has eight stages. It uses a separate timer for each stage.';
+  const overview = [
+    'Night Circuit uses the difficulty setting called Master for the whole journey.',
+    'Night Circuit requires an active subscription and a newly created Circuit character.',
+    'Night Circuit lets players track stages and objectives in the Legacy Window (Y).',
+    'Night Circuit rewards include a trophy, a mount, and a banner when the entire Night Circuit is complete.'
+  ].join(' ');
   const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = [], input = request) => {
     const traces: GamingClaimCounts[] = [];
     const selector = createGamingEvidenceClaims(input, data, assessGamingRequestCoverage(input, data), requiredSourceIds,
@@ -96,6 +102,54 @@ describe('evidence-bound delivery safeguards', () => {
     expect(selector.matches(delivered)).toBe(true);
     data.evidence![1].revisionId = 'changed-revision';
     expect(selector.matches(delivered)).toBe(false);
+  });
+
+  it('keeps required sources cited when a synthesized overview would otherwise omit one', () => {
+    expect(gamingGuideOverviewFacts(overview, ['night', 'circuit']).map(fact => fact.kind)).toEqual(['difficulty', 'entry', 'tracking', 'rewards']);
+    const requiredGuide = 'Night Circuit has timed objectives. Its objectives use a visible timer.';
+    const data = knowledge([overview + ' ' + text, requiredGuide], request.game);
+    const normal = plan(data);
+    const synthesized = normal.selector.render(JSON.stringify({ claims: normal.claims }));
+    expect(synthesized).toContain('**Difficulty:**');
+    expect(synthesized).not.toContain('[2]');
+
+    const required = plan(data, ['candidate-1']);
+    const result = required.selector.render(JSON.stringify({ claims: required.claims }));
+    expect(result).toContain(requiredGuide + ' [2]');
+    expect(required.selector.matches(result)).toBe(true);
+  });
+
+  it('does not turn incomplete category labels into an exhaustive overview list', () => {
+    const progression = 'Night Circuit has eight stages. There are three primary categories: Sprint - Race the clock. '
+      + 'Endurance - Finish every lap.';
+    const deliver = (details: string) => {
+      const { selector, claims } = plan(knowledge([overview + ' ' + details], request.game));
+      return selector.render(JSON.stringify({ claims }));
+    };
+    const complete = deliver(progression + ' Drift - Earn points on turns.');
+    expect(complete).toContain('**Difficulty:**');
+    expect(complete).toMatch(/Its primary categories are [^.!?]*drift/iu);
+
+    const incomplete = deliver(progression);
+    expect(incomplete).toMatch(/(?:eight|8) stages/iu);
+    expect(incomplete).not.toMatch(/Its primary categories are /iu);
+  });
+
+  it('keeps overview facts within the release inherited from the stored heading', () => {
+    const terms = ['night', 'circuit'];
+    expect(gamingGuideOverviewFacts(overview, terms, '8.0', ['Patch 8.0', 'Mode details'])).toHaveLength(4);
+    expect(gamingGuideOverviewFacts(overview, terms, '8.0', ['Patch 8.1', 'Mode details'])).toEqual([]);
+  });
+
+  it.each([
+    'Night Circuit has eight stages. It has eight stages and awards a reward for each completed stage only on flawless runs.',
+    'Night Circuit has eight stages and awards a reward for each completed stage. Only flawless runs earn stage rewards.'
+  ])('does not drop restrictions on stage rewards from the overview', progression => {
+    const { selector, claims } = plan(knowledge([overview + ' ' + progression], request.game));
+    const answer = selector.render(JSON.stringify({ claims }));
+    expect(answer).toContain('**Difficulty:**');
+    expect(answer).toContain('8 stages');
+    expect(answer).not.toContain('You earn rewards as you complete each stage.');
   });
 });
 

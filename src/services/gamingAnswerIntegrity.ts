@@ -5,7 +5,7 @@ import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEv
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingMechanicSentences, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
-  gamingSubjectFacetMatches, GAMING_SUBJECT_LIMIT,
+  gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, gamingSubjectNamePattern, GAMING_SUBJECT_LIMIT,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingRequestCoverage, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -1079,8 +1079,99 @@ function safeClaimPassage(text: string): boolean {
     && !activeCitationReferences(citationView(text)).length;
 }
 
-/** Trinity selects complete owned passages or asserts relationships projected from them.
- * Only intact, server-owned wording reaches delivery, including attached qualifications. */
+function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  selected: readonly ClaimEvidence[], requiredSourceIds: readonly string[]): string[] | undefined {
+  const terms = gamingGuideOverviewTerms(input);
+  if (!terms) return;
+  const label = (text: string) => /^[\p{L}\p{N}][\p{L}\p{N} '’().&+/–—-]{0,95}$/u.test(text);
+  const kinds = ['difficulty', 'entry', 'tracking', 'rewards'] as const;
+  const sections = new Map<typeof kinds[number], { line: string; source: number }>();
+  const difficultyEffects = new Map<string, number>();
+  let difficulty: string | undefined;
+  const list = new Intl.ListFormat('en', { type: 'conjunction' });
+  for (const record of knowledge.evidence ?? []) {
+    const source = knowledge.sources.findIndex(item => item.sourceId === record.sourceId && item.url === record.publicUrl) + 1;
+    if (!source) return;
+    const metadata = knowledge.sources[source - 1];
+    if (record.recordId.endsWith(':verification') || metadata.clearSourceAssessment?.sourceRole === 'currentness_index'
+      || input.requestedVersion && (metadata.verifiedPatchVersion ?? metadata.freshnessMetadata?.patch) !== input.requestedVersion) continue;
+    for (const fact of gamingGuideOverviewFacts(record.text, terms, input.requestedVersion, record.headingPath)) {
+      if (!record.text.replace(/\s+/gu, ' ').includes(fact.text.replace(/\s+/gu, ' ')) || !safeClaimPassage(fact.text)) continue;
+      let line: string;
+      switch (fact.kind) {
+        case 'difficulty-effects': {
+          const mode = fact.difficulty.toLowerCase();
+          if (!difficultyEffects.has(mode) || requiredSourceIds.includes(metadata.sourceId)) difficultyEffects.set(mode, source);
+          continue;
+        }
+        case 'difficulty':
+          if (!label(fact.difficulty)) continue;
+          difficulty = fact.difficulty.toLowerCase();
+          line = `**Difficulty:** This mode is played on ${fact.difficulty} difficulty.`;
+          break;
+        case 'entry':
+          line = fact.chooseAtCreation
+            ? '**Getting started:** With an active subscription, choose this mode when you create a new character.'
+            : '**Getting started:** With an active subscription, create a new character for this mode.';
+          break;
+        case 'tracking':
+          if (!label(fact.menu) || fact.key && !/^[\w+-]{1,12}$/u.test(fact.key)) continue;
+          line = `**Tracking progress:** Open the ${fact.menu}${fact.key ? ' (' + fact.key + (fact.defaultKey ? ' by default' : '') + ')' : ''}`
+            + (fact.details ? ' to see your current stage and the objectives you still need to complete.' : ' to follow your progress.');
+          break;
+        case 'rewards':
+          if (!fact.items.length || !fact.items.every(label) || fact.theme && !label(fact.theme)) continue;
+          line = '**Completion rewards:** Finishing the mode earns rewards'
+            + (fact.theme ? ` tied to your ${fact.theme},` : '') + ` such as ${list.format(fact.items)}.`;
+          break;
+      }
+      const previous = sections.get(fact.kind);
+      if (previous && previous.line !== line) return;
+      if (!previous || requiredSourceIds.includes(metadata.sourceId)) sections.set(fact.kind, { line, source });
+    }
+  }
+  if (sections.size !== kinds.length) return;
+  const cited = new Set<string>();
+  const cite = (line: string, source: number) => {
+    cited.add(knowledge.sources[source - 1].sourceId);
+    return line + ' [' + source + ']';
+  };
+  // Use the already verified progression relationships. Conditions and
+  // ambiguous enumerations stay on the established excerpt path.
+  const progression: string[] = [];
+  const owner = gamingSubjectNamePattern(terms);
+  const stageReward = new RegExp(String.raw`(?:^|[.!?)]\s+)(?:players will progress (?:the )?${owner} across [\p{L}\d]+ stages in total and upon completing each stage they will earn rewards(?:\s+\(refer to the bottom of the article for all of the rewards!\)|\.)|${owner} has [\p{L}\d]+ stages and awards a reward for each completed stage\.)(?=\s*(?:$|within each stage\b|its (?:primary |main )?categories\b))`, 'iu');
+  for (const entry of selected) {
+    for (const { fact, labels } of entry.facts) {
+      if (fact.relation === 'count' && !fact.condition
+        && /^(?:stage|level|phase|round|tier|step)s?$/u.test(fact.unit)) {
+        const unit = fact.unit.replace(/s$/u, '') + (fact.value === '1' ? '' : 's');
+        progression.push(cite(`The mode spans ${fact.value} ${unit}.`, entry.sourceNumber));
+        if (unit === 'stages' && stageReward.test(entry.text))
+          progression.push(cite('You earn rewards as you complete each stage.', entry.sourceNumber));
+      } else if (fact.relation === 'classification' && fact.attribute === 'categories' && labels?.length
+        && labels.every(label) && new Set(labels).size === labels.length && (fact.count === undefined || fact.count === labels.length)) {
+        const attribute = fact.classification ? fact.classification + ' categories' : 'categories';
+        progression.push(cite(`Its ${attribute} ${fact.inclusive ? 'include' : 'are'} ${list.format(labels)}.`, entry.sourceNumber));
+      } else if (fact.relation === 'change' && label(fact.attribute) && label(fact.scope)) {
+        progression.push(cite(`Its ${fact.attribute} ${fact.possible ? 'can' : 'will'} change in ${fact.scope}.`, entry.sourceNumber));
+      }
+    }
+  }
+  if (!progression.length) return;
+  const section = (kind: typeof kinds[number]) => {
+    const { line, source } = sections.get(kind)!;
+    return cite(line, source);
+  };
+  const effectSource = difficulty ? difficultyEffects.get(difficulty) : undefined;
+  const effects = effectSource
+    ? [cite('In the overworld, higher difficulty means you take more damage, receive less healing, and earn less XP.', effectSource)] : [];
+  const lines = [section('difficulty'), ...effects, section('entry'), section('tracking'), ...new Set(progression), section('rewards')];
+  return requiredSourceIds.every(id => cited.has(id)) ? lines : undefined;
+}
+
+/** Trinity selects owned passages or relationships projected from them. Only
+ * those passages and bounded, evidence-bound summaries reach delivery. */
 export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   coverage: GamingRequestCoverageAssessment, requiredSourceIds: readonly string[], observeCitation: CitationObserver,
   observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean): (GamingEvidenceSelection & {
@@ -1248,7 +1339,8 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         reasons.add('COVERAGE_GAP');
         return finish();
       }
-      const passages = [...new Set([...chosen].map(item => item.text + ' [' + item.sourceNumber + ']'))];
+      const passages = guideOverviewLines(input, knowledge, selected, requiredSourceIds)
+        ?? [...new Set([...chosen].map(item => item.text + ' [' + item.sourceNumber + ']'))];
       if (counts.unsupported || counts.contradicted || counts.indeterminate || counts.notAssessed)
         passages.push('Some details could not be verified from the selected evidence.');
       const answer = passages.join('\n\n');

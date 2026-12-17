@@ -1487,6 +1487,13 @@ and official patch reports with specialized selectors continue using their
 source-bound fact catalogs. Broad advice outside the deterministic checks
 keeps the existing prose path and earns no additional verification credit.
 
+For a broad named guide, the backend can retain extra passages that separately
+document difficulty, entry requirements, progress tracking and completion
+rewards within the existing evidence budget. When those facts and progression
+details are supported, the player receives a short explanation in the
+backend's own wording. Each statement cites its supporting document, and
+version qualifications remain visible.
+
 | Dimension | Generation instruction |
 | --- | --- |
 | Clarity | For procedures, give established prerequisites and number the supported steps in gameplay order. Use compact answers for locations and mechanics, and prioritize relevant build choices and meta tradeoffs. |
