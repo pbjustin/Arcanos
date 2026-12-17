@@ -43,7 +43,8 @@ import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
-  gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
+  gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, permitsGamingAnswerDelivery,
+  type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
@@ -1003,7 +1004,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const decisions = !gamingGameplaySelection && finalCoverage
         ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article,
           gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice)) : undefined;
-      if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response) : !decisions?.every(row => row.accepted)) {
+      if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response) : !permitsGamingAnswerDelivery(decisions ?? [])) {
         if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       }

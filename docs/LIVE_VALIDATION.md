@@ -1647,12 +1647,16 @@ check failed.
 
 When available, `stages.generation.integrityFailure` records the allowlisted
 validator code for a citation or integrity rejection. Optional `claimCounts`
-describe the initial named-subject assessment before any partial retention.
-They count supported, unsupported and indeterminate claims, subject binding
-failures and citation binding failures. Each counter is bounded to 0–64.
-An early citation rejection can record one binding failure with zero claims
-assessed. The `qualifications` field records whether backend notices were
-unneeded (`none`), preserved or withheld. The receipt excludes claim text.
+describe the initial assessment before any partial retention. The projection
+includes bounded counts for supported, contradicted, indeterminate and
+unassessed claims, coverage gaps, and subject and citation binding failures.
+Each counter is bounded to 0–64. `unsupported` remains available for older
+consumers. `rejectionReasons` carries closed reason codes, and
+`substantiveContentSurvived` reports whether content cleared final integrity
+enforcement at the generation boundary. An early citation rejection can
+record one binding failure with zero claims assessed. `qualifications` records
+whether backend notices were unneeded (`none`), preserved or withheld. The
+receipt excludes claim and rejected answer text.
 Missing diagnostics on an older receipt cannot identify which claims failed
 or establish whether a rejection was correct.
 

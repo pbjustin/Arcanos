@@ -72,7 +72,7 @@ import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
 import { requiresGamingLiveCurrentness, resolveGamingFreshnessDisposition, type GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
-import { gamingIntegrityFailure, type GamingClaimCounts, type LiveValidationStageEvent } from '@shared/gaming/liveValidationObservation.js';
+import { gamingIntegrityFailure, projectGamingClaimCounts, type GamingClaimCounts, type LiveValidationStageEvent } from '@shared/gaming/liveValidationObservation.js';
 
 export type GamingPipelineInput = Pick<
   ValidatedGamingRequest,
@@ -1477,7 +1477,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       }
       if (!integrityFailure) {
         const retained = retainGamingSubjectClaims(trinityResult.result, resolvedParams, clearKnowledge, answerQualifications,
-          runtime?.onStage ? counts => { claimCounts = counts; } : undefined);
+          counts => { claimCounts = projectGamingClaimCounts(counts); });
         if (!retained) integrityFailure = 'UNSUPPORTED_CLAIM';
         else if (retained !== trinityResult.result) {
           trinityResult.result = qualifyAnswer(retained);
@@ -1491,11 +1491,13 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       // Record the failed check without inventing a judgment about any claim.
       if (generationFailure === 'citation_rejected' && !claimCounts) {
         claimCounts = { supported: 0, unsupported: 0, indeterminate: 0, subjectBindingFailures: 0,
-          citationBindingFailures: 1, qualifications: answerQualifications.length ? 'withheld' : 'none' };
+          citationBindingFailures: 1, qualifications: answerQualifications.length ? 'withheld' : 'none',
+          rejectionReasons: ['EVIDENCE_BINDING'], coverageGaps: 1 };
       }
+      if (claimCounts) claimCounts.substantiveContentSurvived = false;
       observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed', generationFailure,
         integrityFailure: gamingIntegrityFailure(integrityFailure, generationFailure), claimCounts });
-      logger.info('gaming.answer.integrity_rejected', { ...baseLogContext, reason: integrityFailure });
+      logger.info('gaming.answer.integrity_rejected', { ...baseLogContext, reason: integrityFailure, claimCounts });
       throw Object.assign(new Error("Gaming provider returned an answer that failed integrity checks."), {
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
@@ -1780,7 +1782,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     discoveryReason,
     discoveryFailureReason
   });
-  if (claimCounts) observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'completed', claimCounts });
+  if (claimCounts) {
+    observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'completed', claimCounts });
+    if (claimCounts.rejectionReasons?.length) logger.info('gaming.answer.integrity_retained', { ...baseLogContext, claimCounts });
+  }
   return completed;
 }
 

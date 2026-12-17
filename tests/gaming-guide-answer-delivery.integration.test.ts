@@ -586,6 +586,124 @@ describe('documented version through both Trinity reviews', () => {
   });
 });
 
+describe('claim evidence through final MCP delivery', () => {
+  const game = 'Tidal Archive';
+  const url = 'https://heldout-guides.example/tidal-archive/night-circuit';
+  const fact = 'Night Circuit has eight stages.';
+  const condition = 'If the silver gate is raised, Night Circuit needs 2 keys. [1]';
+  const categoryQuestion = 'What are the primary categories of Night Circuit?';
+
+  async function explain(answer: string, question = 'Explain Night Circuit.') {
+    scenario = {
+      id: 'night-circuit', game, question, finalAnswer: answer,
+      pages: [{
+        url, title: 'Tidal Archive Night Circuit guide',
+        body: '<p>Game: Tidal Archive. In the game Tidal Archive, two circuit challenges open at the checkpoint.</p>'
+          + '<h2>Day Circuit</h2><p>Day Circuit has five stages. Its primary categories are Sprints and Drifts.</p>'
+          + '<h2>Night Circuit</h2><p>' + fact
+          + ' Its primary categories: Rescue and Recon - Find stranded racers. Time Trials - Beat the clock.'
+          + ' Its secondary categories are Sprints and Drifts.'
+          + ' Night Circuit requires two keys if the silver gate is raised.</p>'
+      }],
+      claims: [{ url, draft: fact, answerProbe: /eight stages/u, support: [/eight stages/u] }]
+    };
+    const run = harness(false);
+    const initial = await run.query({ semanticAssistance: {
+      version: 'gaming-semantic-v2', requiredSourceUrl: url, evidenceNeed: 'required'
+    } });
+    expect(initial.result.nextAction).toBe('search');
+    const submitted = await run.invoke('arcanos_gaming_submit_candidates', {
+      contractVersion: 'gaming-hybrid-v2', workflowId: initial.result.workflowId, expectedRevision: 0,
+      idempotencyKey: 'night-circuit-submit', discoveryType: 'gameplay_evidence', candidates: [{ url }]
+    });
+    if (!('result' in submitted)) throw new Error('Expected a signed tool response');
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalOutputs).toEqual([answer]);
+    expect(finalEvidence).toContainEqual(expect.objectContaining({ sourceIndex: 1, url, text: expect.stringContaining(fact) }));
+    return submitted.result;
+  }
+
+  it.each([
+    'Night Circuit has 8 stages. [1]',
+    'Eight stages make up Night Circuit. [1]',
+    '## Overview\n\n**Night Circuit** is made up of 8 stages. [1]',
+    'Night Circuit has 8 stages and its primary categories are Time Trials and Rescue and Recon [1].',
+    condition
+  ])('delivers supported quantities, conditions, or compound claims in the authored prose: %s', async answer => {
+    const result = await explain(answer);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain(answer);
+  });
+
+  it.each([
+    'Night Circuit primary categories are Time Trials and Rescue and Recon [1].',
+    '## Night Circuit\n**Primary categories:**\n- Time Trials\n- Rescue and Recon [1]'
+  ])('keeps an internal conjunction within its primary category label: %s', async answer => {
+    const result = await explain(answer, categoryQuestion);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain(answer);
+  });
+
+  it('delivers the same secondary classification when it is the requested relationship', async () => {
+    const answer = 'Night Circuit secondary categories are Sprints and Drifts [1].';
+    const result = await explain(answer, 'What are the secondary categories of Night Circuit?');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain(answer);
+  });
+
+  it('retains an independently qualified claim when a contradicted quantity is withheld', async () => {
+    const result = await explain(condition + ' Night Circuit has five stages. [1]');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain(condition);
+    expect(result.answer?.response).not.toContain('five stages');
+  });
+
+  it.each([
+    ['Night Circuit has five stages. [1]', 'Explain Night Circuit.'],
+    ['Night Circuit has eight levels. [1]', 'Explain Night Circuit.'],
+    ['Night Circuit needs 2 keys unless the silver gate is raised. [1]', 'Explain Night Circuit.'],
+    ['Night Circuit needs 2 keys. [1]', 'Explain Night Circuit.'],
+    ['Night Circuit primary categories are Sprints and Drifts [1].', categoryQuestion],
+    ['Night Circuit secondary categories are Sprints and Drifts [1].', categoryQuestion],
+    ['Night Circuit has eight stages.', 'Explain Night Circuit.'],
+    ['Night Circuit has eight stages. [2]', 'Explain Night Circuit.']
+  ])('withholds rejected or unassessed claims even with admitted evidence: %s', async (answer, question) => {
+    const result = await explain(answer, question);
+    expect(result).toMatchObject({ nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it.each([
+    ['Night Circuit?', 'Night Circuit has five stages. [1]'],
+    ['Thoughts on Night Circuit?', 'Night Circuit has five stages. [1]'],
+    ['Thoughts on Night Circuit?', 'night circuit has five stages. [1]'],
+    ['Thoughts on Night Circuit?', 'Five stages make up Night Circuit. [1]'],
+    ['Thoughts on Night Circuit?', 'Night Circuit’s stage count is five. [1]'],
+    ['Thoughts on Night Circuit?', 'Night Circuit requires a golden pass. [1]']
+  ])('withholds unsupported factual claims without a requested relationship: %s / %s', async (question, answer) => {
+    const result = await explain(answer, question);
+    expect(result.nextAction).toBe('stop');
+    expect(result.answer).toBeUndefined();
+  });
+
+  it.each(['Night Circuit’s stage count is eight. [1]', condition])('delivers a cited named fact within broad guidance: %s', async answer => {
+    const result = await explain(answer, 'Thoughts on Night Circuit?');
+    expect(result.answer?.response).toContain(answer);
+  });
+
+  it('withholds a contradicted fact alongside an advisory notice', async () => {
+    const result = await explain('Night Circuit has five stages. [1] I cannot confirm whether patch 2.4 is current.');
+    expect(result.nextAction).toBe('stop');
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('withholds headings and citations alone when a substantive claim is required', async () => {
+    const result = await explain('## Night Circuit [1]');
+    expect(result.nextAction).not.toBe('answer');
+    expect(result.answer).toBeUndefined();
+  });
+});
+
 describe('publisher patch provenance through both Trinity reviews', () => {
   // Reconstructed HTML and authored answers. The URLs, identifiers and conditional
   // fix come from the December 13 receipt and rehearsal, not retained model prose.

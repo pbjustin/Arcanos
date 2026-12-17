@@ -17,6 +17,9 @@ const GAMING_INTEGRITY_FAILURES = ['INVALID_ANSWER_LENGTH', 'CONTRADICTORY_ACTIO
   'FRESHNESS_WARNING_REQUIRED', 'UNSUPPORTED_VERIFICATION_CLAIM', 'UNSUPPORTED_CLAIM',
   'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING'] as const;
 export type GamingIntegrityFailure = typeof GAMING_INTEGRITY_FAILURES[number];
+const GAMING_CLAIM_REJECTION_REASONS = ['CONTRADICTED', 'INDETERMINATE', 'SUBJECT_BINDING', 'EVIDENCE_BINDING',
+  'COVERAGE_GAP'] as const;
+export type GamingClaimRejectionReason = typeof GAMING_CLAIM_REJECTION_REASONS[number];
 export interface GamingClaimCounts {
   supported: number;
   unsupported: number;
@@ -24,6 +27,11 @@ export interface GamingClaimCounts {
   subjectBindingFailures: number;
   citationBindingFailures: number;
   qualifications: 'none' | 'preserved' | 'withheld';
+  contradicted?: number;
+  notAssessed?: number;
+  coverageGaps?: number;
+  substantiveContentSurvived?: boolean;
+  rejectionReasons?: readonly GamingClaimRejectionReason[];
 }
 
 export function gamingIntegrityFailure(value: unknown, kind: unknown): GamingIntegrityFailure | undefined {
@@ -34,11 +42,21 @@ export function gamingIntegrityFailure(value: unknown, kind: unknown): GamingInt
 /** Retain only bounded counters, never the validator's per-claim details. */
 export function projectGamingClaimCounts(value?: GamingClaimCounts): GamingClaimCounts | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-  const { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications } = value;
+  const { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications,
+    contradicted, notAssessed, coverageGaps, substantiveContentSurvived, rejectionReasons } = value;
+  const bounded = (count: number) => Number.isSafeInteger(count) && count >= 0 && count <= 64;
   if (![supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures]
-    .every(count => Number.isSafeInteger(count) && count >= 0 && count <= 64)
-    || !['none', 'preserved', 'withheld'].includes(qualifications)) return;
-  return { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications };
+    .every(bounded) || !['none', 'preserved', 'withheld'].includes(qualifications)
+    || ![contradicted, notAssessed, coverageGaps].every(count => count === undefined || bounded(count))
+    || substantiveContentSurvived !== undefined && typeof substantiveContentSurvived !== 'boolean'
+    || rejectionReasons !== undefined && (!Array.isArray(rejectionReasons)
+      || rejectionReasons.length > GAMING_CLAIM_REJECTION_REASONS.length
+      || ![...rejectionReasons].every(reason => GAMING_CLAIM_REJECTION_REASONS.includes(reason)))) return;
+  return { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications,
+    ...(contradicted !== undefined ? { contradicted } : {}), ...(notAssessed !== undefined ? { notAssessed } : {}),
+    ...(coverageGaps !== undefined ? { coverageGaps } : {}),
+    ...(substantiveContentSurvived !== undefined ? { substantiveContentSurvived } : {}),
+    ...(rejectionReasons !== undefined ? { rejectionReasons: [...new Set(rejectionReasons)] } : {}) };
 }
 
 /** Server-owned events contain timing and failure metadata, never model content. */

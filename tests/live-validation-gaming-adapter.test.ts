@@ -307,7 +307,8 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(result.privateAnswer?.response).toContain('Expert Venture has eight stages [1].');
     expect(result.privateAnswer?.response).not.toContain('Combat');
     expect(observation.stages.generation).toMatchObject({ status: 'passed',
-      claimCounts: { supported: 1, unsupported: 1, qualifications: 'preserved' } });
+      claimCounts: { supported: 1, unsupported: 1, contradicted: 1, indeterminate: 0, citationBindingFailures: 0,
+        qualifications: 'preserved', substantiveContentSurvived: true, rejectionReasons: ['CONTRADICTED'] } });
     expect(observation.stages.generation).not.toHaveProperty('integrityFailure');
     expect(JSON.stringify(observation)).not.toMatch(/eight stages|Combat|General/iu);
   });

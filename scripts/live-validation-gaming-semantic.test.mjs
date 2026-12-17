@@ -66,6 +66,14 @@ test('claim diagnostics retain only bounded generation counts and the matching r
   const accepted = project(undefined, 'UNSUPPORTED_CLAIM', { ...counts, claim: 'PRIVATE_DETAIL' }, 'passed', 'accepted');
   assert.deepEqual(accepted.generation, { status: 'passed', elapsedMs: 1, claimCounts: counts });
   assert.deepEqual(accepted.final, { status: 'passed', elapsedMs: 1 });
+  const dispositions = { contradicted: 1, notAssessed: 0, coverageGaps: 1, substantiveContentSurvived: false,
+    rejectionReasons: ['CONTRADICTED', 'INDETERMINATE', 'SUBJECT_BINDING', 'EVIDENCE_BINDING', 'COVERAGE_GAP'] };
+  const diagnostics = { ...counts, ...dispositions, qualifications: 'withheld' };
+  assert.deepEqual(project('integrity_rejected', 'UNSUPPORTED_CLAIM', { ...diagnostics, rejectedText: 'PRIVATE_DETAIL' })
+    .generation.claimCounts, diagnostics);
+  const retained = { ...counts, ...dispositions, coverageGaps: 0, substantiveContentSurvived: true, rejectionReasons: ['CONTRADICTED'] };
+  assert.deepEqual(project(undefined, undefined, { ...retained, rejectionReasons: ['CONTRADICTED', 'CONTRADICTED'] }, 'passed', 'accepted')
+    .generation.claimCounts, retained);
   const withheld = { ...counts, qualifications: 'withheld' };
   for (const reason of ['UNSUPPORTED_CLAIM', 'UNSUPPORTED_CURRENTNESS_CLAIM', 'CONTRADICTORY_ACTION',
     'INVALID_ANSWER_LENGTH', 'UNSUPPORTED_VERIFICATION_CLAIM', 'FRESHNESS_WARNING_REQUIRED',
@@ -79,7 +87,10 @@ test('claim diagnostics retain only bounded generation counts and the matching r
   }
   for (const invalid of [undefined, null, [], 1, {}, { ...counts, supported: -1 }, { ...counts, unsupported: 65 },
     { ...counts, indeterminate: 1.5 }, { ...counts, subjectBindingFailures: '1' }, { ...counts, citationBindingFailures: Infinity },
-    { ...counts, qualifications: 'PRIVATE_DETAIL' }]) {
+    { ...counts, qualifications: 'PRIVATE_DETAIL' }, { ...counts, contradicted: 65 }, { ...counts, notAssessed: -1 },
+    { ...counts, coverageGaps: 0.5 }, { ...counts, substantiveContentSurvived: 'true' },
+    { ...counts, rejectionReasons: 'CONTRADICTED' }, { ...counts, rejectionReasons: ['CONTRADICTED', 'PRIVATE_DETAIL'] },
+    { ...counts, rejectionReasons: Array(6).fill('EVIDENCE_BINDING') }, { ...counts, rejectionReasons: Array(1) }]) {
     assert.equal(project('integrity_rejected', 'UNSUPPORTED_CLAIM', invalid).generation.claimCounts, undefined);
   }
   for (const filtered of [project('citation_rejected', 'UNSUPPORTED_CLAIM', counts),

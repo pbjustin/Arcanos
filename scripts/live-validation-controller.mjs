@@ -675,13 +675,25 @@ const GAMING_GENERATION_FAILURES = new Set(['honesty_filtered', 'trinity_fallbac
 const GAMING_INTEGRITY_FAILURES = new Set(['INVALID_ANSWER_LENGTH', 'CONTRADICTORY_ACTION', 'UNSUPPORTED_CURRENTNESS_CLAIM',
   'FRESHNESS_WARNING_REQUIRED', 'UNSUPPORTED_VERIFICATION_CLAIM', 'UNSUPPORTED_CLAIM',
   'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING']);
+const GAMING_CLAIM_REJECTION_REASONS = new Set(['CONTRADICTED', 'INDETERMINATE', 'SUBJECT_BINDING', 'EVIDENCE_BINDING',
+  'COVERAGE_GAP']);
 
 function sanitizeGamingClaimCounts(value) {
   if (!record(value)) return;
-  const { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications } = value;
+  const { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications,
+    contradicted, notAssessed, coverageGaps, substantiveContentSurvived, rejectionReasons } = value;
   if (![supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures].every(count => integer(count, 0, 64))
-    || !['none', 'preserved', 'withheld'].includes(qualifications)) return;
-  return { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications };
+    || !['none', 'preserved', 'withheld'].includes(qualifications)
+    || ![contradicted, notAssessed, coverageGaps].every(count => count === undefined || integer(count, 0, 64))
+    || substantiveContentSurvived !== undefined && typeof substantiveContentSurvived !== 'boolean'
+    || rejectionReasons !== undefined && (!Array.isArray(rejectionReasons)
+      || rejectionReasons.length > GAMING_CLAIM_REJECTION_REASONS.size
+      || ![...rejectionReasons].every(reason => GAMING_CLAIM_REJECTION_REASONS.has(reason)))) return;
+  return { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications,
+    ...(contradicted !== undefined ? { contradicted } : {}), ...(notAssessed !== undefined ? { notAssessed } : {}),
+    ...(coverageGaps !== undefined ? { coverageGaps } : {}),
+    ...(substantiveContentSurvived !== undefined ? { substantiveContentSurvived } : {}),
+    ...(rejectionReasons !== undefined ? { rejectionReasons: [...new Set(rejectionReasons)] } : {}) };
 }
 
 export function sanitizeLiveValidationObservation(value) {

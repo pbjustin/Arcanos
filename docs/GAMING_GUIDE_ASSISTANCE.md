@@ -201,25 +201,40 @@ mode too. An explicit joint statement can support both subjects.
 
 CLEAR credits only records supporting that subject and any recognized
 requested detail. For an overview, a complete passage with labeled entries
-takes precedence over a cheaper passing mention. At delivery, the backend
-checks individual claims against the selected records at their cited sources.
-It compares quantities together with the relationship and unit. For example,
-“has six stages” and “progresses through 6 stages” can describe the same
-progression. A requirement to complete six stages does not establish its
-total length. List labels are distinct from descriptions, and a secondary
-list cannot establish a primary classification. Each list ends at the next
-section. An intact two-column mechanic and value row supports its own subject
-only. The verifier ignores neutral Markdown headings such as `## Overview`
-and checks headings naming a different subject.
+takes precedence over a cheaper passing mention. Trinity reasons over those
+records and writes the answer. The integrity check compares bounded factual
+relationships against the selected records and units. A numbered citation
+identifies the selected source as well as its URL. A shared citation can
+support claims in its own paragraph or labeled list. Every credited claim
+still needs matching evidence at that source.
 
-Trinity can paraphrase and combine claims. The verifier separates independent
-clauses where their subject, citations and conditions remain clear. A possible
-later change cannot become a guarantee. An unsupported or indeterminate
-clause can be omitted only when the remaining prose independently answers
-the requested detail with its citations. Otherwise delivery stops. The same
-check applies to private acceptance replay. Backend qualifications remain
-mandatory. These bounded English checks can withhold unfamiliar phrasing or
-an incomplete list and do not establish general semantic entailment.
+A count retains its subject, relationship, unit and condition. “Has six
+stages,” “progresses through 6 stages” and “six stages make up the mode” can
+express the same fact. A requirement to complete six stages does not establish
+the total length. Primary and secondary classifications are separate
+relationships. Labeled entries can be reordered, and a conjunction inside
+a label stays part of the label. An inline enumeration with ambiguous member
+boundaries supports its intact wording. An intact two-column mechanic and
+value row supports its own subject. Neutral Markdown headings can frame the
+answer, and headings containing assertions remain subject to integrity checks.
+
+A supported claim can survive in Trinity's wording. A contradiction blocks
+that claim, and indeterminate claims are withheld when their support cannot
+be established. An independently cited part can survive when the remaining
+answer still establishes the requested detail and retains its conditions.
+Backend applicability and currentness qualifications remain mandatory and
+cannot supply factual support. Trinity's honesty checks continue to enforce
+claims about actions, capabilities, persistence and verification. The frontend
+receives the approved answer and citations.
+
+Bare named topics and recognizable named counts, classifications and
+requirements in broad grounded guides use the same comparison. Broad advice can contain prose that
+the deterministic checker cannot independently assess. Its internal disposition
+is `NOT_ASSESSED` and supplies no factual verification credit. A missing
+decision never satisfies a required integrity check. Conversational answers
+keep their existing model-knowledge policy. Unfamiliar paraphrases, ambiguous
+ownership and incomplete lists can still be withheld. The checker establishes
+bounded equivalence and makes no general semantic entailment guarantee.
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition

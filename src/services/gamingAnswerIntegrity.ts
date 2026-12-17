@@ -14,7 +14,7 @@ import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatf
 import { gamingRegistryLiteralPattern } from '@shared/gaming/gamingGameRegistry.js';
 import { gamingSubjectRowValue } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
-import type { GamingClaimCounts } from '@shared/gaming/liveValidationObservation.js';
+import type { GamingClaimCounts, GamingClaimRejectionReason } from '@shared/gaming/liveValidationObservation.js';
 
 export const GAMING_COVERAGE_DISCLAIMER = /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu;
 const MAX_GAMING_ANSWER_CHARS = 12_000;
@@ -166,21 +166,27 @@ function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext
   for (const link of gamingHybridCitationLinks(text).reverse()) {
     const markup = text[link.start] === '[' ? text.slice(link.start, link.end).match(MARKDOWN_LINK)?.[0] : undefined;
     // Keep linked subject names. A citation number is metadata, never a claim amount.
-    const label = markup && !NUMBERED_CITATION_LABEL.test(markup) ? markup.slice(1, -2) : '';
-    const number = knowledge.sources.findIndex(source => source.url === link.url) + 1;
-    text = text.slice(0, link.start) + label + ' [' + number + ']' + text.slice(link.end);
+    const numberedLabel = markup && NUMBERED_CITATION_LABEL.exec(markup)?.[1];
+    const label = markup && !numberedLabel ? markup.slice(1, -2) : '';
+    const sources = knowledge.sources.flatMap((source, index) => source.url === link.url ? [index + 1] : []);
+    // URL-only references cannot choose between two distinct source identities.
+    const explicit = text.slice(link.end).match(/^\s*\[(\d+)\]/u)?.[1];
+    const number = sources.length === 1 ? sources[0] : explicit && sources.includes(Number(explicit)) ? Number(explicit) : 0;
+    text = text.slice(0, link.start) + label + ' [' + (numberedLabel || number) + ']' + text.slice(link.end);
   }
   text = text.replace(NUMERIC_CITATION, (_, first, second) => '[' + (first ?? second ?? '') + ']')
     .replace(/\bver\.(?=\s+\d)/giu, 'ver')
     .replace(/([.!?])((?:[ \t]*\[\d+(?:\s*,\s*\d+)*\])+)\.?/gu, ' $2$1')
     .replace(/^[ \t]*(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gmu, '');
-  const citations = (value: string) => new Set([...value.matchAll(NUMERIC_CITATION)].flatMap(match =>
-    match[1].split(',').map(index => knowledge.sources[Number(index) - 1]?.url)));
-  const all = citations(text);
+  const numbers = (value: string) => new Set([...value.matchAll(NUMERIC_CITATION)].flatMap(match =>
+    match[1].split(',').map(Number)));
+  const urls = (indices: Set<number>) => new Set([...indices].map(index => knowledge.sources[index - 1]?.url));
+  const all = urls(numbers(text));
   return text.split(/\n+|(?<=[.!?;])\s+|(?<=\])\s+(?:and|but|then)\s+/iu).map(line => {
-    const cited = citations(line);
+    const directNumbers = numbers(line);
+    const cited = urls(directNumbers);
     const prose = line.replace(NUMERIC_CITATION, ' ').replace(/[*_]/gu, '').replace(/[ \t]+/gu, ' ').replace(/ +([.!?])/gu, '$1').trim();
-    return { prose, cited: cited.size || all.size !== 1 ? cited : all, direct: cited };
+    return { prose, cited: cited.size || all.size !== 1 ? cited : all, direct: cited, directNumbers };
   }).filter(row => row.prose);
 }
 
@@ -445,7 +451,7 @@ export interface GamingAnswerRequirementDecision {
   requirement: string;
   evidenceIds: string[];
   accepted: boolean;
-  reason: 'COVERED' | 'DISCLAIMER' | 'UNSUPPORTED_PATCH' | 'NO_SUPPORT' | 'CITATION_MISMATCH'
+  reason: 'COVERED' | 'NOT_ASSESSED' | 'DISCLAIMER' | 'UNSUPPORTED_PATCH' | 'NO_SUPPORT' | 'CITATION_MISMATCH'
     | 'OBJECTIVE_MISMATCH' | 'ACTION_MISMATCH' | 'MISSING_RESTRICTION' | 'RESTRICTION_MISMATCH'
     | 'UNSUPPORTED_CLAIM' | 'UNSUPPORTED_LOCATION' | 'MISSING_CLAIM';
 }
@@ -461,127 +467,196 @@ export function renderGamingEffect(effect: string, source: number): string {
   return effect + (/[.!]$/u.test(effect) ? '' : '.') + ' [' + source + ']';
 }
 
-/** Compare the same attribute on both sides. Keep all modifiers and
- * conditions unless the whole construction has a bounded equivalent. */
-function subjectWords(detail: string): string {
-  return gamingClaimWords(detail.replace(/^(?:note that |it |its )/iu, ''))
-    .replace(/(\d+) progression (stage|level|tier|phase|rank)s?\b/gu, '$1 $2')
-    .replace(/(\d+) sec\b/gu, '$1 second').replace(/(\d+) min\b/gu, '$1 minute')
-    .replace(/^(?:needs?|must have) /u, 'require ')
-    .replace(/^(categories|objectives|requirements|rewards) (can |may )?(?:change|vary) (?:during|in) later (stages|levels|phases|rounds)$/u,
-      (_, attribute, modal, unit) => attribute + (modal ? ' can' : '') + ' change in later ' + unit);
+type SubjectFact =
+  | { relation: 'count'; unit: string; value: string; condition: string }
+  | { relation: 'classification'; attribute: string; classification: string; count?: number; values: string; inclusive: boolean }
+  | { relation: 'change'; attribute: string; scope: string; possible: boolean }
+  | { relation: 'requirement' | 'statement'; predicate: string; negative: boolean; condition: string };
+
+type ClaimDisposition = 'supported' | 'contradicted' | 'indeterminate' | 'not_assessed';
+type SubjectEvidence = { fact: SubjectFact; source: number; recordId: string; unitId: string | undefined; labels?: string[] };
+
+const MAX_SUBJECT_CLAIMS = 64;
+const ENTRY_LABEL = /^([\p{L}\p{N}'’-]+(?: +[\p{L}\p{N}'’-]+){0,11}) [-–—] /u;
+const CONDITION = /\b(?:only if|only when|only for|if|unless|except|only|without|when|until|provided|while|before|after)\b/iu;
+const UNSAFE_COORDINATION = /\b(?:or|nor|not|never|can|could|may|might)\b/iu;
+const CLASSIFICATION = /^(?:has |there are )?(?:(\d+|one|two|three|four|five|six|seven|eight|nine|ten) )?(?:(primary|main|secondary|optional|later|bonus|additional) )?((?:objective )?categories|objectives|requirements|rewards|items|steps|types|classes|skills)\s*(are\b|include\b|:)\s*:?\s*(.+)$/iu;
+const INVERTED_COUNT = /^([\p{L}\p{N}.]+ (?:progression )?\p{L}+) (?:make up|constitute|comprise) (?:the )?(.+?)\.?$/iu;
+const FRONTED_CONDITION = /^((?:only if|if|when|unless) [^,;.!?]{1,100}),\s+([^,;.!?]+)[.!]?$/iu;
+
+function subjectAmount(value: string): string {
+  return value.replace(/^0+(?=\d)/u, '').replace(/(\.\d*?)0+$/u, '$1').replace(/\.$/u, '');
 }
 
-const SUBJECT_LIMIT = /\b(?:if|unless|except|only|without|when|until|provided|while|before|after|or|nor|not|never|can|could|may|might)\b/iu;
-const ENTRY_LABEL = /^((?:[\p{L}\p{N}'’-]+\s+){1,6})[-–—]\s+/u;
-
-function subjectClauses(statement: string): string[] {
-  // A restriction or list may govern the entire coordination.
-  if (SUBJECT_LIMIT.test(statement) || ENTRY_LABEL.test(statement) || subjectList(statement)) return [statement];
-  return statement.split(/,?\s+and\s+(?=(?:it |its )?(?:has |requires? |needs? |grants? |(?:(?:primary|secondary|optional|later) )?(?:objective )?categories (?:are|include)\b))/iu);
-}
-
-/** Only project an affirmative quantity governed by this subject. A range,
- * requirement, per-player amount or conditional is not an unconditional count. */
-function subjectQuantity(words: string, evidence: boolean) {
-  const value = evidence && !SUBJECT_LIMIT.test(words) ? words.replace(/ and (?:upon|awards?|earns?|grants?)\b.*$/u, '') : words;
-  const count = /^(?:has|have|contains?|consists of|spans?) (\d+) (\p{L}+)(?: in total)?$/u.exec(value)
-    ?? /^(?:across|progress(?:es)? (?:across|through)) (\d+) (stage|level|phase|tier|rank|round|wave|chapter|step)(?: in total)?$/u.exec(value)
-    ?? /^is (\d+) (stage|level|phase|tier|rank|round|wave|chapter|step) progression (?:system|track)$/u.exec(value);
-  return count && { number: count[1], unit: count[2] };
-}
-
-/** Match whole list heads. An earlier secondary list cannot establish or
- * override a primary list, even within the same selected passage. */
-function subjectList(text: string) {
-  const header = /^(?:it |its |the )?(?:has |there are )?(?:(\d+|one|two|three|four|five|six|seven|eight|nine|ten) )?(?:(primary|main|secondary|optional|later|bonus|additional) )?((?:objective )?categories|objectives|requirements|rewards|items|steps|types|classes|skills)\s*(?:are\b|include\b|:)\s*(.+)$/iu.exec(text);
-  if (!header) return;
-  return { count: header[1] ? Number(gamingClaimWords(header[1])) : undefined,
-    classification: (header[2] ?? '').toLowerCase().replace(/^main$/u, 'primary'),
-    kind: header[3].toLowerCase().replace(/^objective /u, ''), entries: header[4] };
-}
-
-function subjectListLabel(label: string): string {
+function subjectLabel(label: string): string {
   return label.normalize('NFKC').toLowerCase().replace(/[.!;]$/u, '').replace(/(?<=\p{L})-(?=\p{L})/gu, ' ').replace(/\s+/gu, ' ').trim();
 }
 
-function subjectListNames(entries: string): string[] {
-  return entries.split(/,\s*(?:and\s+)?|\s+and\s+/iu).map(subjectListLabel);
+function subjectList(text: string): Extract<SubjectFact, { relation: 'classification' }> | undefined {
+  const header = CLASSIFICATION.exec(text.replace(/^(?:it |its |the )/iu, ''));
+  if (!header) return;
+  return { relation: 'classification', count: header[1] ? Number(gamingClaimWords(header[1])) : undefined,
+    classification: (header[2] ?? '').toLowerCase().replace(/^main$/u, 'primary'),
+    attribute: header[3].toLowerCase().replace(/^objective /u, ''), inclusive: header[4].toLowerCase() === 'include', values: subjectLabel(header[5]) };
 }
 
-function positivePredicate(value: string): string {
-  return value.replace(/^(?:does not|do not|doesn t|never) have /u, 'has ')
-    .replace(/^(?:does not|do not|doesn t|never) require /u, 'require ');
+function subjectClauses(statement: string): string[] {
+  // A limitation may govern the whole coordination. A list's entries
+  // belong to its classification even when a label contains a conjunction.
+  if (CONDITION.test(statement) || UNSAFE_COORDINATION.test(statement) || ENTRY_LABEL.test(statement) || subjectList(statement)) return [statement];
+  return statement.split(/,?\s+and\s+(?=(?:it |its )?(?:has |requires? |needs? |grants? |awards? |earns? |upon |(?:(?:primary|secondary|optional|later) )?(?:objective )?categories (?:are|include)\b))/iu);
 }
 
-/** A mismatch on a known relationship is unsupported. Unrecognized
- * paraphrases remain indeterminate and cannot authorize delivery. */
-type SubjectMatch = 'supported' | 'unsupported' | 'indeterminate' | 'conflict';
-function supportsSubjectDetail(detail: string, passage: string): SubjectMatch {
-  const list = subjectList(detail);
-  const words = subjectWords(detail);
-  const quantity = subjectQuantity(words, false);
-  const sentences = passage.split(/(?<=[.!?;]\)?)\s+/u).flatMap(subjectClauses);
-  let result: SubjectMatch = 'indeterminate';
-  for (const [index, sentence] of sentences.entries()) {
-    if (GAMING_SUBJECT_LIMIT.test(sentences[index + 1] ?? '')) continue;
-    if (list) {
-      // A publisher can introduce labeled entries with a distribution
-      // sentence. A conditional or negative frame cannot be dropped.
-      const introduction = sentence.replace(/^(?:within|in) each \p{L}+ (?:players? (?:will )?(?:need to |must )?complete )?objectives (?:which |that )?are (?:split|divided) into /iu, '');
-      const head = subjectList(introduction);
-      if (!head || head.kind !== list.kind) continue;
-      if (head.classification !== list.classification) {
-        if (result === 'indeterminate') result = 'unsupported';
-        continue;
-      }
-      const labels: string[] = [];
-      for (const entry of [head.entries, ...sentences.slice(index + 1)]) {
-        const label = ENTRY_LABEL.exec(entry);
-        if (!label) break;
-        labels.push(subjectListLabel(label[1]));
-      }
-      if (labels.length && GAMING_SUBJECT_LIMIT.test(sentences[index + labels.length] ?? '')) continue;
-      const available = labels.length ? labels : subjectListNames(head.entries);
-      const claimed = subjectListNames(list.entries);
-      if ((head.count !== undefined && head.count !== available.length) || (list.count !== undefined && list.count !== available.length)
-        || claimed.length !== available.length || new Set(claimed).size !== claimed.length
-        || !claimed.every(name => name && available.includes(name))) return 'conflict';
-      result = 'supported';
-      continue;
+function subjectFact(detail: string): SubjectFact | undefined {
+  const text = detail.replace(/^(?:note that |it |its |also )+/iu, '').trim();
+  const list = subjectList(text);
+  if (list) return list;
+  const words = gamingClaimWords(text).replace(/(\d+) (?:secs?|seconds?)\b/gu, '$1 second')
+    .replace(/(\d+) (?:mins?|minutes?)\b/gu, '$1 minute')
+    .replace(/(\d+) progression (stage|level|tier|phase|rank)s?\b/gu, '$1 $2')
+    .replace(/^needs? /u, 'require ');
+  if (!words) return;
+  const limit = CONDITION.exec(words);
+  const condition = limit ? words.slice(limit.index) : '';
+  const body = (limit ? words.slice(0, limit.index) : words).trim();
+  // These frames project the same count relationship. Keep the unit and
+  // condition in the value, rather than comparing the original sentences.
+  const attributedCount = /^(stage|level|tier|phase|rank|round|wave|chapter|step)s? count is (\d+(?:\.\d+)?)$/u.exec(body);
+  if (attributedCount) return { relation: 'count', value: subjectAmount(attributedCount[2]), unit: attributedCount[1], condition };
+  const total = /^(?:has|have|contains?|consists of|spans?|is made up of|comprises?|across|progress(?:es)? (?:across|through)) (\d+(?:\.\d+)?) (?:progression )?(\p{L}+)(?: in total)?$/u.exec(body)
+    ?? /^is (\d+) (stage|level|phase|tier|rank|round|wave|chapter|step) progression (?:system|track)$/u.exec(body);
+  if (total) return { relation: 'count', value: subjectAmount(total[1]), unit: total[2], condition };
+
+  const change = /^(categories|objectives|requirements|rewards) (?:(can|may) )?(?:change|vary) (?:during|in) (later (?:stages|levels|phases|rounds))$/u.exec(words);
+  if (change) return { relation: 'change', attribute: change[1], scope: change[3], possible: Boolean(change[2]) };
+  const later = /^in some (stages|levels|phases|rounds),? (?:these )?(categories|objectives|requirements|rewards) (?:will |can |may )?change (?:as|when) [^.!?;]{1,100}\blater (?:eras|stages|levels|phases|rounds)\b/u.exec(words);
+  if (later && !/\b(?:never|not|unless|except|only|without|if|until|before|after|provided)\b/u.test(words)) {
+    return { relation: 'change', attribute: later[2], scope: 'later ' + later[1], possible: true };
+  }
+
+  const negation = /^(?:does not|do not|doesn t|never) (have|require) /u.exec(body);
+  const predicate = negation ? (negation[1] === 'have' ? 'has ' : 'require ') + body.slice(negation[0].length) : body;
+  return { relation: predicate.startsWith('require ') ? 'requirement' : 'statement', predicate, negative: Boolean(negation), condition };
+}
+
+/** Only use boundaries supplied by the selected evidence. For an inline
+ * source list without labeled rows, preserve the intact enumeration. */
+function matchesSubjectList(claim: string, evidence: SubjectEvidence): boolean {
+  if (evidence.fact.relation !== 'classification') return false;
+  if (!evidence.labels) return claim.replace(/, +and /gu, ' and ') === evidence.fact.values.replace(/, +and /gu, ' and ');
+  const remaining = new Set(evidence.labels);
+  if (remaining.size !== evidence.labels.length) return false;
+  let text = claim;
+  while (remaining.size) {
+    const label = [...remaining].find(value => text === value || text.startsWith(value + ',') || text.startsWith(value + ' and '));
+    if (!label) return false;
+    remaining.delete(label);
+    text = text.slice(label.length);
+    if (remaining.size) {
+      const separator = /^(?:, *(?:and )?| and )/u.exec(text);
+      if (!separator) return false;
+      text = text.slice(separator[0].length);
     }
-    if (index && !/^(?:it|its|this|these|they|their|each|players?|note|categories|objectives|requirements|rewards|requires?|needs?|has|grants?)\b/iu.test(sentence)) continue;
-    const source = subjectWords(sentence);
-    if (words !== source && positivePredicate(words) === positivePredicate(source)) return 'conflict';
-    const amount = quantity && subjectQuantity(source, true);
-    if (quantity && amount && amount.unit === quantity.unit) {
-      if (amount.number !== quantity.number) return 'conflict';
-      result = 'supported';
-    } else if (words && words === source) result = 'supported';
-    // A documented change supports a possibility, never the converse.
-    else if (/^(?:categories|objectives|requirements|rewards) can change in later (?:stages|levels|phases|rounds)$/u.test(words)
-      && (words.replace(' can ', ' ') === source || laterChange(source) === words)) result = 'supported';
-    else if (result === 'indeterminate' && (quantity || /^(?:require|must|cannot|needs?|grants?)\b/u.test(words))) result = 'unsupported';
   }
-  return result;
+  return !text;
 }
 
-function laterChange(source: string): string | undefined {
-  const scope = /^in some (stages|levels|phases|rounds),? (?:these )?(categories|objectives|requirements|rewards) (?:will |can |may )?change (?:as|when) [^.!?;]{1,100}\blater (?:eras|stages|levels|phases|rounds)\b/u.exec(source);
-  if (scope && !/\b(?:never|not|unless|except|only|without|if|until|before|after|provided)\b/u.test(source)) {
-    return scope[2] + ' can change in later ' + scope[1];
-  }
+/** Reordering an ambiguous enumeration proves no conflict. Distinct terms
+ * in two closed classifications establish a competing value. */
+function subjectListTerms(values: string): string {
+  return (values.match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word !== 'and').sort().join(' ');
 }
 
-function subjectAnswerSupported(answer: string, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+function compareSubjectFact(claim: SubjectFact, evidence: SubjectEvidence): ClaimDisposition {
+  const fact = evidence.fact;
+  if (claim.relation === 'count' && fact.relation === 'statement'
+    && fact.negative && fact.condition === claim.condition && fact.predicate === 'has ' + claim.value + ' ' + claim.unit) return 'contradicted';
+  if (claim.relation === 'statement' && fact.relation === 'count'
+    && claim.negative && claim.condition === fact.condition && claim.predicate === 'has ' + fact.value + ' ' + fact.unit) return 'contradicted';
+  if (claim.relation === 'count' && fact.relation === 'count' && claim.unit === fact.unit && claim.condition === fact.condition) {
+    return claim.value === fact.value ? 'supported' : 'contradicted';
+  }
+  if (claim.relation === 'classification' && fact.relation === 'classification'
+    && claim.attribute === fact.attribute && claim.classification === fact.classification) {
+    // Inline conjunctions do not establish how many entries the source
+    // denotes. Only a declared count or independently labeled rows can.
+    const size = evidence.labels?.length ?? fact.count;
+    if (fact.inclusive && !claim.inclusive && fact.count === undefined) return 'indeterminate';
+    if (fact.count !== undefined && fact.count !== size) return 'indeterminate';
+    if (claim.count !== undefined && size !== undefined && size !== claim.count) return 'contradicted';
+    if (claim.count !== undefined && size === undefined) return 'indeterminate';
+    if (matchesSubjectList(claim.values, evidence)) return 'supported';
+    return evidence.labels || !claim.inclusive && !fact.inclusive && subjectListTerms(claim.values) !== subjectListTerms(fact.values)
+      ? 'contradicted' : 'indeterminate';
+  }
+  if (claim.relation === 'change' && fact.relation === 'change' && claim.attribute === fact.attribute && claim.scope === fact.scope
+    && (claim.possible || !fact.possible)) return 'supported';
+  if ((claim.relation === 'statement' || claim.relation === 'requirement')
+    && (fact.relation === 'statement' || fact.relation === 'requirement') && claim.predicate && claim.predicate === fact.predicate
+    && claim.condition === fact.condition) return claim.negative === fact.negative ? 'supported' : 'contradicted';
+  return 'indeterminate';
+}
+
+function projectSubjectEvidence(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  requirement: ReturnType<typeof buildGamingRequestRequirements>[number], passages: ReturnType<typeof gamingRequirementPassages>): SubjectEvidence[] {
+  const owner = requirement.terms.map(gamingRegistryLiteralPattern).join('[\\s-]+');
+  // A source can place the owner in the material relationship rather than
+  // at the start of the sentence. Preserve the entire value and its limits.
+  const materialScope = new RegExp('(^|\\n|(?<=[.!?;])\\s+)(?:for (?:the )?' + owner
+    + ',\\s*(?:the )?required materials are|(?:the )?materials required for (?:the )?' + owner + ' are)\\s+', 'giu');
+  return passages.flatMap(passage => {
+    const source = knowledge.sources.findIndex(item => item.sourceId === passage.sourceId && item.url === passage.publicUrl) + 1;
+    if (!source) return [];
+    const text = passage.text.replace(materialScope, (_, boundary: string) => boundary + requirement.terms.join(' ') + ' requires ');
+    const details = 'subjectValue' in passage && passage.subjectValue ? [passage.subjectValue]
+      : gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion).map(item => item.detail);
+    return details.flatMap(detail => {
+      const clauses = detail.split(/(?<=[.!?;]\)?)\s+/u).flatMap(subjectClauses);
+      return clauses.flatMap((clause, index) => {
+        const next = clauses[index + 1] ?? '';
+        if (GAMING_SUBJECT_LIMIT.test(next)) return [];
+        const list = subjectList(clause.replace(/^(?:within|in) each \p{L}+ (?:players? (?:will )?(?:need to |must )?complete )?objectives (?:which |that )?are (?:split|divided) into /iu, ''));
+        const labels: string[] = [];
+        if (list) {
+          // Recover the source's labels, never words from their descriptions.
+          for (const row of [list.values, ...clauses.slice(index + 1)]) {
+            const label = ENTRY_LABEL.exec(row);
+            if (!label) break;
+            labels.push(subjectLabel(label[1]));
+          }
+          if (labels.length && GAMING_SUBJECT_LIMIT.test(clauses[index + labels.length] ?? '')) return [];
+          const delimited = list.values.split(/, *(?:and )?/u);
+          if (!labels.length && delimited.length > 1 && delimited.length === list.count) labels.push(...delimited);
+        }
+        if (!list && index > 0 && !/^(?:it|its|this|these|they|their|each|players?|note|categories|objectives|requirements|rewards|requires?|needs?|has|grants?|awards?)\b/iu.test(clause)) return [];
+        const fact = list ?? subjectFact(clause);
+        return fact ? [{ fact, source, recordId: passage.recordId, unitId: passage.unitId, ...(labels.length ? { labels: labels.sort((a, b) => b.length - a.length) } : {}) }] : [];
+      });
+    });
+  });
+}
+
+/** A shared citation must close its own paragraph or labeled list. */
+function subjectCitationRows(answer: string, knowledge: GamingStoredKnowledgeContext) {
+  return answer.split(/\r?\n(?:[ \t]*\r?\n)+/u).flatMap(paragraph => {
+    const lists = paragraph.replace(/(:[*_]*)[ \t]*((?:\r?\n[ \t]*[-*+•] [^\r\n]+)+)/gu,
+      (_, label: string, items: string) => label + ' ' + items.trim().replace(/^[-*+•] /u, '')
+        .replace(/\r?\n[ \t]*[-*+•] /gu, ', '));
+    const rows = citedStatements(lists, knowledge, true);
+    const bindings = rows.filter(row => row.directNumbers.size);
+    const shared = bindings.length === 1 && bindings[0] === rows.at(-1)
+      && !/^(?:#{1,6}\s+|(?:sources?|references?)\s*[:.]?$)/iu.test(bindings[0].prose) ? bindings[0].directNumbers : undefined;
+    return rows.map(({ prose, directNumbers }) => ({ prose, cited: directNumbers.size ? directNumbers : shared }));
+  });
+}
+
+function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   requirement: ReturnType<typeof buildGamingRequestRequirements>[number], passages: ReturnType<typeof gamingRequirementPassages>,
   counts?: GamingClaimCounts): boolean {
   const { terms, facet } = requirement;
-  const support = passages.flatMap(passage => 'subjectValue' in passage && passage.subjectValue
-    ? [{ text: passage.subjectValue, url: passage.publicUrl }]
-    : gamingSubjectPassages(passage.text, terms, input.game, input.requestedVersion)
-      .map(item => ({ text: item.detail, url: passage.publicUrl })));
-  const name = new RegExp('^(?:the )?' + terms.map(gamingRegistryLiteralPattern).join('[\\s-]+') + '\\b(?: mode)?(?:[’\\x27]s)?[: ,]*', 'iu');
+  const evidence = projectSubjectEvidence(input, knowledge, requirement, passages);
+  const owner = terms.map(gamingRegistryLiteralPattern).join('[\\s-]+');
+  const name = new RegExp('^(?:the )?' + owner + '\\b(?: mode)?(?:[’\\x27]s)?[: ,]*', 'iu');
   const version = input.requestedVersion && gamingRegistryLiteralPattern(input.requestedVersion);
   const release = version && new RegExp('^in (?:the )?(?:(?:game update|patch|update|version) ' + version
     + '|' + version + ' (?:update|patch|version))[,:] +', 'iu');
@@ -589,76 +664,178 @@ function subjectAnswerSupported(answer: string, input: GamingRetrievalPolicyInpu
   let covered = false;
   let valid = true;
   let total = 0;
-  // Keep an enumeration attached to the owning label. A bullet echoed
-  // in another entry's description is not a member of the list.
-  const lists = answer.replace(/(:[*_]*)[ \t]*((?:\r?\n[ \t]*[-*+•] [^\r\n]+)+)/gu,
-    (_, label: string, items: string) => label + ' ' + items.trim().replace(/^[-*+•] /u, '')
-      .replace(/\r?\n[ \t]*[-*+•] /gu, ', '));
-  for (const { prose, cited } of citedStatements(lists, knowledge, true)) {
+  const observe = (disposition: ClaimDisposition, reason?: GamingClaimRejectionReason) => {
+    if (!counts) return;
+    if (disposition === 'supported') counts.supported = Math.min(counts.supported + 1, MAX_SUBJECT_CLAIMS);
+    else if (disposition === 'contradicted') {
+      counts.unsupported = Math.min(counts.unsupported + 1, MAX_SUBJECT_CLAIMS);
+      counts.contradicted = Math.min((counts.contradicted ?? 0) + 1, MAX_SUBJECT_CLAIMS);
+    } else if (disposition === 'indeterminate') counts.indeterminate = Math.min(counts.indeterminate + 1, MAX_SUBJECT_CLAIMS);
+    else counts.notAssessed = Math.min((counts.notAssessed ?? 0) + 1, MAX_SUBJECT_CLAIMS);
+    if (reason) counts.rejectionReasons = [...new Set([...(counts.rejectionReasons ?? []), reason])];
+  };
+  for (const { prose, cited } of rows) {
     if (/^#{1,6}\s+(?:overview|summary|key points|details)$/iu.test(prose)) continue;
     let statement = prose.normalize('NFKC').replace(/^#{1,6}\s+/u, '');
     if (release) statement = statement.replace(release, '');
-    statement = statement.replace(/^((?:only if|if|when|unless) [^,;.!?]{1,100}),\s+([^,;.!?]+)[.!]?$/iu, '$2 $1');
+    statement = statement.replace(FRONTED_CONDITION, '$2 $1');
     if (/^I cannot (?:confirm|verify) whether (?:patch|version) \d+(?:\.\d+)+ is (?:still )?current\.?$/iu.test(statement)) continue;
-    if (name.test(statement)) {
+    const inversion = INVERTED_COUNT.exec(statement);
+    const inverted = inversion && name.test(inversion[2]) && !inversion[2].replace(name, '').trim();
+    const explicit = inverted || name.test(statement);
+    if (explicit) {
       active = true;
-      statement = statement.replace(name, '');
-      if (!statement) continue;
+      statement = inverted ? 'has ' + inversion[1] : statement.replace(name, '');
+      if (!statement.replace(/[:.!]/gu, '').trim()) continue;
     } else if (active) statement = statement.replace(/^(?:it|its|this mode) (?:also )?/iu, '');
     else {
+      if (++total > MAX_SUBJECT_CLAIMS) break;
       if (counts) { counts.subjectBindingFailures++; counts.unsupported++; }
-      return false;
+      observe('not_assessed', 'SUBJECT_BINDING');
+      valid = false;
+      continue;
     }
-    for (const part of subjectClauses(statement)) {
-      if (++total > 64) return false;
-      const detail = part.replace(/^(?:it|its) (?:also )?/iu, '');
-      const matches = support.map(item => ({ url: item.url, verdict: supportsSubjectDetail(detail, item.text) }));
-      const supporting = matches.filter(item => item.verdict === 'supported');
-      const wrongCitation = !cited.size || (supporting.length > 0 && [...cited].some(url => !supporting.some(item => item.url === url)));
-      const rejected = wrongCitation || matches.some(item => item.verdict === 'conflict');
-      if (rejected || !supporting.length) {
+    for (const detail of subjectClauses(statement)) {
+      if (++total > MAX_SUBJECT_CLAIMS) break;
+      const claim = subjectFact(detail);
+      const matches = claim ? evidence.map(item => ({ item, disposition: compareSubjectFact(claim, item) })) : [];
+      const supporting = matches.filter(item => item.disposition === 'supported');
+      if (matches.some(item => item.disposition === 'contradicted')) {
+        observe('contradicted', 'CONTRADICTED');
         valid = false;
-        if (counts) {
-          if (wrongCitation) counts.citationBindingFailures++;
-          if (rejected || matches.some(item => item.verdict === 'unsupported')) counts.unsupported++;
-          else counts.indeterminate++;
-        }
+      } else if (!cited?.size || supporting.length && [...cited].some(source => !supporting.some(({ item }) => item.source === source))) {
+        if (counts) counts.citationBindingFailures = Math.min(counts.citationBindingFailures + 1, MAX_SUBJECT_CLAIMS);
+        observe('indeterminate', 'EVIDENCE_BINDING');
+        valid = false;
+      } else if (!supporting.length) {
+        observe('indeterminate', 'INDETERMINATE');
+        valid = false;
       } else {
-        if (counts) counts.supported++;
-        if (!facet || (gamingSubjectFacetMatches(detail, facet)
-          && (!facet.endsWith('categories') || subjectList(detail))
-          && (!/^how many\b/iu.test(input.prompt.trim()) || subjectQuantity(subjectWords(detail), false)))) covered = true;
+        observe('supported');
+        if (!facet || gamingSubjectFacetMatches(detail, facet)
+          && (!facet.endsWith('categories') || claim?.relation === 'classification')
+          && (!/^how many\b/iu.test(input.prompt.trim()) || claim?.relation === 'count')) covered = true;
       }
     }
+    if (total > MAX_SUBJECT_CLAIMS) break;
   }
-  return valid && covered;
+  if (!covered || total > MAX_SUBJECT_CLAIMS) {
+    if (counts) {
+      counts.coverageGaps = 1;
+      counts.rejectionReasons = [...new Set([...(counts.rejectionReasons ?? []), 'COVERAGE_GAP' as const])];
+    }
+    return false;
+  }
+  return valid;
+}
+
+function generalClaimSubject(prose: string): string[] | undefined {
+  const text = prose.replace(/^(?:#{1,6} +)?(?:the )?/iu, '').replace(FRONTED_CONDITION, '$2 $1');
+  if (/^(?:it|this|that|these|those|they|you|we)\b/iu.test(text)) return;
+  const inversion = INVERTED_COUNT.exec(text);
+  const name = inversion?.[2] ?? text;
+  const words = name.split(/ +/u);
+  const valid = (subject: string[]) => subject.every(term => /^[\p{L}\p{N}'’-]{1,40}$/u.test(term));
+  if (inversion && subjectFact('has ' + inversion[1])?.relation === 'count') {
+    return words.length >= 2 && words.length <= 5 && valid(words) ? words : undefined;
+  }
+  for (let length = 2; length <= Math.min(5, words.length - 1); length++) {
+    const subject = words.slice(0, length);
+    const detail = words.slice(length).join(' ');
+    if (!valid(subject) || !subjectClauses(detail).some(part => {
+      const fact = subjectFact(part);
+      // A purpose-qualified explanation can depend on several other facts.
+      // The broad path can compare a discrete prerequisite without inferring
+      // that an independently described mechanic is necessary for an action.
+      return fact?.relation === 'count' || fact?.relation === 'classification'
+        || fact?.relation === 'requirement' && !/\bto\b/u.test(fact.predicate);
+    })) continue;
+    subject[length - 1] = subject[length - 1].replace(/[’']s$/iu, '');
+    return subject;
+  }
+}
+
+/** Broad advice can contain a discrete named count or classification even
+ * when the question itself did not request that relationship. */
+function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  coverage: GamingRequestCoverageAssessment, counts?: GamingClaimCounts): GamingAnswerRequirementDecision[] {
+  const requirement = 'factual integrity';
+  const notAssessed: GamingAnswerRequirementDecision = { requirement, evidenceIds: [], accepted: false, reason: 'NOT_ASSESSED' };
+  const support = coverage.requirementSupport;
+  const evidenceIds = [...new Set(support.flatMap(row => row.evidenceIds))];
+  const evidenceUnitIds = [...new Set((coverage.requirementUnitSupport ?? []).flatMap(row => row.evidenceUnitIds))];
+  const candidateIds = [...new Set(support.flatMap(row => row.candidateIds))];
+  const selected: GamingRequestCoverageAssessment = { ...coverage, requirementSupport: [{ requirement, evidenceIds, candidateIds }],
+    requirementUnitSupport: [{ requirement, evidenceUnitIds }] };
+  const decisions: GamingAnswerRequirementDecision[] = [];
+  const rows = subjectCitationRows(answer, knowledge);
+  for (const { prose, cited } of rows) {
+    const named = generalClaimSubject(prose);
+    if (!named) continue;
+    if (decisions.length === MAX_SUBJECT_CLAIMS) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];
+    const subject = { requirement, relation: 'subject' as const, terms: named.map(term => term.toLowerCase()) };
+    const passages = gamingRequirementPassages(input, knowledge, selected, subject);
+    const accepted = subjectAnswerSupported([{ prose, cited }], input, knowledge, subject, passages, counts);
+    decisions.push({ requirement, evidenceIds, accepted, reason: accepted ? 'COVERED' : 'UNSUPPORTED_CLAIM' });
+  }
+  if (rows.length > decisions.length || !decisions.length) {
+    if (counts) counts.notAssessed = Math.min(MAX_SUBJECT_CLAIMS, (counts.notAssessed ?? 0) + (rows.length - decisions.length || 1));
+    decisions.push(notAssessed);
+  }
+  return decisions;
+}
+
+/** Resolve answer obligations from the request and its existing CLEAR coverage. */
+function gamingAnswerRequirements(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  coverage: GamingRequestCoverageAssessment) {
+  const requirements = buildGamingRequestRequirements(input).filter(item => item.completionTitle
+    || item.relation && !['materials', 'acquisition'].includes(item.relation));
+  if (!requirements.length && coverage.requirementSupport.length === 1) {
+    const [{ requirement }] = coverage.requirementSupport;
+    const bareTopic = /^(?:[\p{L}\p{N}'’-]+ ){1,4}[\p{L}\p{N}'’-]+\??$/u.test(input.prompt.trim());
+    const named = bareTopic ? buildGamingRequestRequirements({ ...input, prompt: 'Explain ' + input.prompt.trim() })[0] : undefined;
+    if (named?.relation === 'subject') requirements.push({ ...named, requirement });
+    else if (/^where (?:is|are) [^,;?!.\n]{1,120}\??$/iu.test(input.prompt.trim())
+      && !knowledge.evidence?.some(chunk => chunk.evidenceUnits?.length)) {
+      requirements.push({ requirement, relation: 'location', terms: buildGamingClaimCoverageTerms(input) });
+    }
+  }
+  return requirements;
 }
 
 /** Keep original, independently attributable clauses. Never move a citation
  * off a rejected clause or manufacture a new assertion from its words. */
 export function retainGamingSubjectClaims(answer: string, input: GamingRetrievalPolicyInput,
   knowledge: GamingStoredKnowledgeContext, qualifications: string[], observe?: (counts: GamingClaimCounts) => void): string | undefined {
-  if (buildGamingRequestRequirements(input)[0]?.relation !== 'subject') return answer;
   const coverage = assessGamingRequestCoverage(input, knowledge);
+  const requirements = gamingAnswerRequirements(input, knowledge, coverage);
   const counts: GamingClaimCounts = { supported: 0, unsupported: 0, indeterminate: 0,
     subjectBindingFailures: 0, citationBindingFailures: 0, qualifications: 'none' };
-  const supported = (text: string, trace?: GamingClaimCounts) => assessGamingAnswerCoverage(text, input, knowledge,
-    coverage, undefined, undefined, qualifications, trace).every(row => row.accepted);
+  const supported = (text: string, trace?: GamingClaimCounts) => hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(text, input, knowledge,
+    coverage, undefined, undefined, qualifications, trace));
   const finish = (text?: string) => {
     counts.qualifications = !qualifications.length ? 'none' : text ? 'preserved' : 'withheld';
+    counts.substantiveContentSurvived = Boolean(text);
     observe?.(counts);
     return text;
   };
+  if (!requirements.length) {
+    return finish(permitsGamingAnswerDelivery(assessGeneralGamingAnswer(answer, input, knowledge, coverage, counts)) ? answer : undefined);
+  }
+  if (requirements[0].relation !== 'subject') return answer;
   if (supported(answer, counts)) return finish(answer);
   const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
   while (qualifications.includes(paragraphs[0])) paragraphs.shift();
   const parts = paragraphs.join('\n\n').split(/(?<=[.!?;](?: \[\d+\])?)\s+(?!\[)|(?<=\])\s+(?:and|but|then)\s+/iu);
   const visible = parts.map(part => part.replace(/^[\s>*_#-]+/u, '').replace(/[*_]/gu, ''));
-  if (parts.length > 32 || parts.length < 2 || visible.some(part => GAMING_SUBJECT_LIMIT.test(part))) return finish();
+  if (parts.length > 32 || parts.length < 2 || visible.some((part, i) => GAMING_SUBJECT_LIMIT.test(part) && !supported(parts[i]))) return finish();
   for (let index = parts.length - 1; index >= 0; index--) {
-    // Do not rebind a pronoun across a removed owner.
-    if (/^(?:it|its|this|these|they|their)\b/iu.test(visible[index + 1] ?? '')) continue;
-    const candidate = parts.filter((_, i) => i !== index).join(' ');
+    // A clause after the removed fragment must stand on its own. Require
+    // existing citation attachment so closing the gap cannot lend a citation.
+    if (parts[index + 1] && !supported(parts[index + 1])) continue;
+    const remaining = parts.filter((_, i) => i !== index);
+    if (remaining.some(part => !subjectCitationRows(part, knowledge).some(row => row.cited?.size))) continue;
+    const candidate = remaining.join(' ');
     if (supported(candidate)) return finish(candidate);
   }
   const retained = parts.filter(part => supported(part)).join(' ');
@@ -671,14 +848,8 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
   knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
   index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate, qualifications?: string[],
   claimCounts?: GamingClaimCounts): GamingAnswerRequirementDecision[] {
-  const requirements = buildGamingRequestRequirements(input).filter(item => item.completionTitle
-    || item.relation && !['materials', 'acquisition'].includes(item.relation));
-  if (!requirements.length && /^where (?:is|are) [^,;?!.\n]{1,120}\??$/iu.test(input.prompt.trim())
-    && coverage.requirementSupport.length === 1 && !knowledge.evidence?.some(chunk => chunk.evidenceUnits?.length)) {
-    requirements.push({ requirement: coverage.requirementSupport[0].requirement,
-      relation: 'location', terms: buildGamingClaimCoverageTerms(input) });
-  }
-  if (!requirements.length) return [];
+  const requirements = gamingAnswerRequirements(input, knowledge, coverage);
+  if (!requirements.length) return assessGeneralGamingAnswer(answer, input, knowledge, coverage, claimCounts);
   const objectives = requirements.flatMap(item => item.completionTitle ? [item.completionTitle] : []);
   if (objectives.length || requirements[0].relation === 'subject') {
     // Exclude only whole, leading, independently reconstructed notices.
@@ -730,7 +901,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     if (requirement.relation === 'patch') return decision(patchCovered ? 'COVERED' : 'UNSUPPORTED_PATCH');
     const passages = gamingRequirementPassages(input, knowledge, coverage, requirement);
     if (!passages.length) return decision('NO_SUPPORT');
-    if (requirement.relation === 'subject') return decision(subjectAnswerSupported(answer, input, knowledge, requirement, passages, claimCounts)
+    if (requirement.relation === 'subject') return decision(subjectAnswerSupported(subjectCitationRows(answer, knowledge), input, knowledge, requirement, passages, claimCounts)
       ? 'COVERED' : 'UNSUPPORTED_CLAIM');
     if (requirement.completionTitle) {
       const title = requirement.completionTitle;
@@ -847,10 +1018,20 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
   return decisions;
 }
 
+export function hasGamingAnswerClaimCoverage(decisions: readonly GamingAnswerRequirementDecision[]): boolean {
+  return decisions.length > 0 && decisions.every(row => row.accepted);
+}
+
+/** Broad guidance may contain text outside independent claim assessment.
+ * The explicit disposition carries no claim verification credit. */
+export function permitsGamingAnswerDelivery(decisions: readonly GamingAnswerRequirementDecision[]): boolean {
+  return decisions.length > 0 && decisions.every(row => row.accepted || row.reason === 'NOT_ASSESSED');
+}
+
 export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
   knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
   index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {
-  return assessGamingAnswerCoverage(answer, input, knowledge, coverage, index, article).every(row => row.accepted);
+  return hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(answer, input, knowledge, coverage, index, article));
 }
 
 /** Structural citation and applicability checks for the exact candidate. */
