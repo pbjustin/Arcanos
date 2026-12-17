@@ -17,6 +17,10 @@ const GAMING_INTEGRITY_FAILURES = ['INVALID_ANSWER_LENGTH', 'CONTRADICTORY_ACTIO
   'FRESHNESS_WARNING_REQUIRED', 'UNSUPPORTED_VERIFICATION_CLAIM', 'UNSUPPORTED_CLAIM',
   'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING'] as const;
 export type GamingIntegrityFailure = typeof GAMING_INTEGRITY_FAILURES[number];
+const GAMING_CITATION_RESOLUTIONS = ['RESOLVED_ASSOCIATION', 'RESOLVED_ASSOCIATION_WITHOUT_MARKER', 'RESOLVED_VISIBLE_REFERENCE',
+  'MISSING_VISIBLE_CITATION', 'MISSING_EVIDENCE_ASSOCIATION', 'UNKNOWN_SOURCE_IDENTIFIER', 'SOURCE_IDENTITY_MISMATCH',
+  'EVIDENCE_BINDING_CONFLICT', 'REFERENCE_LIMIT'] as const;
+export type GamingCitationResolution = typeof GAMING_CITATION_RESOLUTIONS[number];
 const GAMING_CLAIM_REJECTION_REASONS = ['CONTRADICTED', 'INDETERMINATE', 'SUBJECT_BINDING', 'EVIDENCE_BINDING',
   'COVERAGE_GAP'] as const;
 export type GamingClaimRejectionReason = typeof GAMING_CLAIM_REJECTION_REASONS[number];
@@ -37,6 +41,12 @@ export interface GamingClaimCounts {
 export function gamingIntegrityFailure(value: unknown, kind: unknown): GamingIntegrityFailure | undefined {
   return GAMING_INTEGRITY_FAILURES.find(code => code === value
     && kind === (code.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected'));
+}
+
+/** A resolved citation can precede a later claim rejection. */
+export function projectGamingCitationResolution(value: unknown, status: LiveValidationStageTiming['status']): GamingCitationResolution | undefined {
+  if (status !== 'passed' && status !== 'failed') return;
+  return GAMING_CITATION_RESOLUTIONS.find(code => code === value && (status === 'failed' || code.startsWith('RESOLVED_')));
 }
 
 /** Retain only bounded counters, never the validator's per-claim details. */
@@ -70,6 +80,7 @@ export interface LiveValidationStageEvent {
   intakeFailure?: GamingIntakeFailure;
   generationFailure?: GamingGenerationFailure;
   integrityFailure?: GamingIntegrityFailure;
+  citationResolution?: GamingCitationResolution;
   claimCounts?: GamingClaimCounts;
 }
 export interface LiveValidationStageTiming {
@@ -77,6 +88,7 @@ export interface LiveValidationStageTiming {
   elapsedMs: number | null;
   failureKind?: GamingIntakeFailure | GamingGenerationFailure;
   integrityFailure?: GamingIntegrityFailure;
+  citationResolution?: GamingCitationResolution;
   claimCounts?: GamingClaimCounts;
 }
 export interface LiveValidationAuditProviderDiagnostic {

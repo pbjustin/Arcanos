@@ -202,11 +202,12 @@ mode too. An explicit joint statement can support both subjects.
 CLEAR credits only records supporting that subject and any recognized
 requested detail. For an overview, a complete passage with labeled entries
 takes precedence over a cheaper passing mention. Trinity reasons over those
-records and writes the answer. The integrity check compares bounded factual
-relationships against the selected records and units. A numbered citation
-identifies the selected source as well as its URL. A shared citation can
-support claims in its own paragraph or labeled list. Every credited claim
-still needs matching evidence at that source.
+records and writes the answer. Grounded prose can associate each Markdown
+block with selected source identifiers. The backend resolves those identifiers
+to the existing ordered source list and renders the visible citations.
+The integrity check compares each credited claim with the selected records
+and units at its cited source. A shared association applies only to its own
+block, and every credited claim still needs matching evidence.
 
 A count retains its subject, relationship, unit and condition. “Has six
 stages,” “progresses through 6 stages” and “six stages make up the mode” can
@@ -1423,8 +1424,8 @@ consistent or sufficient set.
 
 The backend applies a server-owned instruction to Trinity's final or direct
 generation for authorized Gaming guide, build, meta and hybrid requests. The
-same model attempt normally drafts, reviews and returns the player-facing
-response. The trusted instruction stays outside the untrusted
+same model attempt drafts and reviews the answer and supplies any required
+evidence associations. The trusted instruction stays outside the untrusted
 player and acquired-source content.
 
 For a single current patch question with an admitted publisher index and
@@ -1440,8 +1441,20 @@ object. The backend labels the answer as selected excerpts and supplies the
 version and citations. Both Trinity honesty passes review that rendering.
 Empty, foreign, duplicate, malformed or expired selections fail without a
 prose retry. An answer cannot infer release-wide absence from omitted entries.
-Other questions and evidence without an eligible catalog keep the existing
-prose checks. The MCP result and the final answer binding stay unchanged.
+
+Grounded guide prose with a deterministic factual obligation uses the existing
+private final-selection path to carry Markdown blocks with selected opaque
+source identifiers. CLEAR establishes
+which sources and evidence can support the request. Trinity associates each
+block with those identifiers. The backend resolves the identifiers against the
+exact selected context and renders its canonical references before Trinity's
+ordinary honesty checks and final factual validation. A valid association can
+supply a missing display marker. An unknown identifier, unrelated source,
+fabricated reference or reference that conflicts with the association fails
+validation. These checks use the existing final model call. Gameplay routes
+and official patch reports with specialized selectors continue using their
+source-bound fact catalogs. Broad advice outside the deterministic checks
+keeps the existing prose path and earns no additional verification credit.
 
 | Dimension | Generation instruction |
 | --- | --- |
@@ -1464,14 +1477,18 @@ source membership. An internal server attestation binds the exact response to
 the selected evidence and request context. Hybrid delivery rechecks current
 authority, applicability and freshness, and rejects any mismatched binding.
 Expiring evidence still triggers `EVIDENCE_REVALIDATION_REQUIRED`. Citation
-structure and presentation establish provenance and formatting, while the
-generated claims remain model-authored.
+resolution establishes the source identity for the delivered reference.
+The integrity validator establishes factual support for the model-authored
+claims. The frontend displays the approved text and ordered sources through
+the existing MCP contract.
 
-Hybrid v2 requires grounded guide answers to cite the selected evidence.
-An exact selected-source Markdown link or URL retains its original text and
-receives the assigned source number alongside it when the answer has no
-numeric citation. References copied inside quoted excerpts cannot satisfy the
-requirement by themselves.
+Hybrid v2 requires grounded guide claims to carry valid source associations.
+Existing cited prose can establish those associations with a supported
+numbered reference, Markdown link or exact selected-source URL. An unmarked
+legacy claim needs its own evidence association before the backend can cite
+it. Quoted references cannot satisfy citation enforcement. For an authoritative
+association, the source numbers stay attached to their own block, and each
+source cited for a factual claim must support it.
 
 When the selected source was partially extracted, delivery retains the exact
 standalone notice. Repeated copies in the leading notice block are collapsed,

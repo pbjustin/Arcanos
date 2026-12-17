@@ -675,6 +675,9 @@ const GAMING_GENERATION_FAILURES = new Set(['honesty_filtered', 'trinity_fallbac
 const GAMING_INTEGRITY_FAILURES = new Set(['INVALID_ANSWER_LENGTH', 'CONTRADICTORY_ACTION', 'UNSUPPORTED_CURRENTNESS_CLAIM',
   'FRESHNESS_WARNING_REQUIRED', 'UNSUPPORTED_VERIFICATION_CLAIM', 'UNSUPPORTED_CLAIM',
   'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING']);
+const GAMING_CITATION_RESOLUTIONS = new Set(['RESOLVED_ASSOCIATION', 'RESOLVED_ASSOCIATION_WITHOUT_MARKER', 'RESOLVED_VISIBLE_REFERENCE',
+  'MISSING_VISIBLE_CITATION', 'MISSING_EVIDENCE_ASSOCIATION', 'UNKNOWN_SOURCE_IDENTIFIER', 'SOURCE_IDENTITY_MISMATCH',
+  'EVIDENCE_BINDING_CONFLICT', 'REFERENCE_LIMIT']);
 const GAMING_CLAIM_REJECTION_REASONS = new Set(['CONTRADICTED', 'INDETERMINATE', 'SUBJECT_BINDING', 'EVIDENCE_BINDING',
   'COVERAGE_GAP']);
 
@@ -710,13 +713,16 @@ export function sanitizeLiveValidationObservation(value) {
     && (value.stages[stage].elapsedMs === null || integer(value.stages[stage].elapsedMs, 0, 3_600_000))), 'LIVE_VALIDATION_PROFILE_OBSERVATION_FAILED');
   const intake = value.stages.intake;
   const failureKind = intake.failureKind;
-  const generationFailure = value.stages.generation.failureKind;
-  const includeGenerationFailure = presented && value.outcome === 'unavailable' && value.stages.generation.status === 'failed'
+  const generation = value.stages.generation;
+  const generationFailure = generation.failureKind;
+  const includeGenerationFailure = presented && value.outcome === 'unavailable' && generation.status === 'failed'
     && GAMING_GENERATION_FAILURES.has(generationFailure);
-  const { integrityFailure, claimCounts } = value.stages.generation;
+  const { integrityFailure, citationResolution, claimCounts } = generation;
   const includeIntegrityFailure = includeGenerationFailure && GAMING_INTEGRITY_FAILURES.has(integrityFailure)
     && generationFailure === (integrityFailure.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected');
-  const counts = (includeIntegrityFailure || presented && value.outcome === 'accepted' && value.stages.generation.status === 'passed')
+  const includeCitationResolution = presented && GAMING_CITATION_RESOLUTIONS.has(citationResolution)
+    && (generation.status === 'failed' || generation.status === 'passed' && citationResolution.startsWith('RESOLVED_'));
+  const counts = (includeIntegrityFailure || presented && value.outcome === 'accepted' && generation.status === 'passed')
     && sanitizeGamingClaimCounts(claimCounts);
   const includeIntakeFailure = presented && value.outcome === 'unavailable' && (
     intake.status === 'timed_out' ? failureKind === 'timeout'
@@ -769,6 +775,7 @@ export function sanitizeLiveValidationObservation(value) {
       ...(stage === 'intake' && includeIntakeFailure ? { failureKind } : {}),
       ...(stage === 'generation' && includeGenerationFailure ? { failureKind: generationFailure } : {}),
       ...(stage === 'generation' && includeIntegrityFailure ? { integrityFailure } : {}),
+      ...(stage === 'generation' && includeCitationResolution ? { citationResolution } : {}),
       ...(stage === 'generation' && counts ? { claimCounts: counts } : {}) }])) };
 }
 export function assertProfileRequirements(expected) {

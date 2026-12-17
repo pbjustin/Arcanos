@@ -174,6 +174,9 @@ const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
 let selectPatchFacts: ((ids: string[]) => string) | undefined;
 let selectGameplayFacts: ((ids: string[]) => string) | undefined;
+interface CitationBinding { id: string; sourceNumber: number }
+interface CitationBlock { text: string; sourceIds: string[] }
+let selectCitationBlocks: ((catalog: readonly CitationBinding[]) => readonly CitationBlock[]) | undefined;
 const finalEvidence: Array<{ sourceIndex: number; url: string; text: string }> = [];
 let presentSteps = false;
 let replayColonisationTasks: 'none' | 'observed' | 'structured' | 'live-verification' = 'none';
@@ -256,6 +259,7 @@ beforeEach(() => {
   stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
   selectPatchFacts = undefined;
   selectGameplayFacts = undefined;
+  selectCitationBlocks = undefined;
   acquisitionDurations.length = 0; generationStarted = 0; generationFinished = 0;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
@@ -357,6 +361,15 @@ beforeEach(() => {
         expect(input).toContain(ids[0]);
         expect(trustedPrompt).not.toContain(ids[0]);
         output = selectPatchFacts(ids);
+      } else if (selectCitationBlocks) {
+        expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_prose_citations_v1', strict: true });
+        const prefix = 'Verified citation bindings:\n';
+        const trustedCatalog = trustedPrompt.indexOf(prefix);
+        expect(trustedCatalog).toBeGreaterThanOrEqual(0);
+        const catalog = JSON.parse(trustedPrompt.slice(trustedCatalog + prefix.length)) as CitationBinding[];
+        expect(catalog).toEqual([...new Set(finalEvidence.map(({ sourceIndex }) => sourceIndex))]
+          .map(sourceNumber => ({ id: expect.any(String), sourceNumber })));
+        output = JSON.stringify({ blocks: selectCitationBlocks(catalog) });
       }
       finalOutputs.push(output);
       if (finalInterruption !== 'none') {
@@ -468,7 +481,8 @@ describe('documented version through both Trinity reviews', () => {
       discoveryType: 'gameplay_evidence', candidates: candidateUrls.map((url: string) => ({ url })) });
     if (!('result' in submitted)) throw new Error('Expected a signed tool response');
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(finalOutputs).toEqual([finalAnswer]);
+    if (selectCitationBlocks) expect(finalOutputs).toHaveLength(1);
+    else expect(finalOutputs).toEqual([finalAnswer]);
     expect(finalEvidence).toContainEqual(expect.objectContaining({ sourceIndex: 1, url: article }));
     expect(submitted.result).toMatchObject({ effectivePatch: '8.0', freshnessStatus: 'unverified', evidenceSelected: true });
     return submitted.result;
@@ -493,6 +507,67 @@ describe('documented version through both Trinity reviews', () => {
       expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' }));
       expect(result.answer).toBeUndefined();
     });
+
+  it.each([
+    ['without a visible marker', fact],
+    ['with a different display number', fact + ' [47]'],
+    ['with a verified Markdown citation', fact + ' [1](' + article + ')'],
+    ['with a descriptive Markdown citation', fact + ' [Guide](' + article + ')'],
+    ['with a verified bare URL', fact + ' ' + article]
+  ])('binds the authoritative release evidence %s', async (_variant, text) => {
+    const list = categories.replace(/^Its /u, 'Expert Venture ');
+    const qualification = 'Categories can change in later stages.';
+    selectCitationBlocks = catalog => {
+      const source = catalog.find(row => row.sourceNumber === 1);
+      expect(source).toBeDefined();
+      return [text, list, qualification].map(block => ({ text: block, sourceIds: [source!.id] }));
+    };
+    const result = await explain(text, true);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, applicabilityStatus: 'partially_verified',
+      answer: { sources: [{ url: article }] } });
+    expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
+    expect(result.answer?.response).toContain(fact + ' [1]');
+    expect(result.answer?.response).toContain(list + ' [1]');
+    expect(result.answer?.response).toContain(qualification + ' [1]');
+    expect(result.answer?.response).not.toMatch(/\[47\]|"sourceIds"/u);
+    expect(result.answer?.response).not.toContain(JSON.parse(finalOutputs[0]).blocks[0].sourceIds[0]);
+  });
+
+  it.each(['unknown ID', 'missing association', 'fabricated destination', 'contradicted fact'] as const)(
+    'withholds authoritative release output with %s', async failure => {
+      const text = failure === 'contradicted fact' ? 'Expert Venture has five stages.'
+        : failure === 'fabricated destination' ? fact + ' [Guide](https://fabricated.example/venture)' : fact;
+      selectCitationBlocks = ([source]) => {
+        const unknown = source.id.replace(/.$/u, last => last === '0' ? '1' : '0');
+        return [{ text, sourceIds: failure === 'missing association' ? [] : [failure === 'unknown ID' ? unknown : source.id] }];
+      };
+      const result = await explain(text, true);
+      expect(result.answer).toBeUndefined();
+      expect(result.nextAction).toBe('stop');
+      if (failure === 'contradicted fact') {
+        expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' }));
+      }
+    });
+
+  it('preserves evidence-bound guidance through the honesty review of another block', async () => {
+    const action = 'I updated your profile.';
+    selectCitationBlocks = ([source]) => [
+      { text: fact, sourceIds: [source.id] },
+      { text: action, sourceIds: [source.id] }
+    ];
+    const result = await explain(fact, true);
+    expect(result.answer?.response).toContain(fact + ' [1]');
+    expect(result.answer?.response).not.toContain(action);
+    expect(result.answer?.sources).toEqual([expect.objectContaining({ url: article })]);
+  });
+
+  it('withholds a contradicted claim written as a label for a verified link', async () => {
+    const text = fact + ' [Expert Venture has five stages](' + article + ')';
+    selectCitationBlocks = ([source]) => [{ text, sourceIds: [source.id] }];
+    const result = await explain(text, true);
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+  });
 
   it('preserves independent guidance and its selected release citation beside a rejected action', async () => {
     const body = `${fact} [1](${article}).`;
@@ -701,6 +776,86 @@ describe('claim evidence through final MCP delivery', () => {
     const result = await explain('## Night Circuit [1]');
     expect(result.nextAction).not.toBe('answer');
     expect(result.answer).toBeUndefined();
+  });
+});
+
+describe('authority-bound citations for separate gameplay sources', () => {
+  const records = [
+    { url: 'https://heldout-guides.example/elden-ring/rest', draft: 'Sites of Grace restore health.' },
+    { url: 'https://heldout-guides.example/elden-ring/flasks', draft: 'Golden Seeds increase flask charges.' }
+  ];
+
+  function prepare(select: (blocks: CitationBlock[]) => readonly CitationBlock[]) {
+    scenario = {
+      id: 'multi-source-citations', game: 'Elden Ring', question: 'How do Sites of Grace and Golden Seeds work?',
+      pages: records.map(({ url, draft }) => ({ url, title: 'Elden Ring guide',
+        body: '<p>Game: Elden Ring. In the game Elden Ring, the map can be used to reach new areas.</p><p>' + draft + '</p>' })),
+      claims: records.map(({ url, draft }) => ({ url, draft, answerProbe: /restore health|increase flask charges/u,
+        support: [/restore health|increase flask charges/u] }))
+    };
+    selectCitationBlocks = catalog => select(records.map(({ url, draft }) => {
+      const index = finalEvidence.find(source => source.url === url)?.sourceIndex;
+      const binding = catalog.find(row => row.sourceNumber === index);
+      expect(binding).toBeDefined();
+      return { text: draft, sourceIds: [binding!.id] };
+    }));
+  }
+
+  async function deliver() {
+    const { result } = await harness(false).complete();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalOutputs).toHaveLength(1);
+    return result;
+  }
+
+  it('renders each claim with the number of its own CLEAR source', async () => {
+    prepare(blocks => blocks);
+    const result = await deliver();
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    const answer = result.answer!;
+    expect(answer.sources).toHaveLength(2);
+    for (const record of records) {
+      const sourceNumber = answer.sources.findIndex(source => source.url === record.url) + 1;
+      expect(sourceNumber).toBeGreaterThan(0);
+      expect(answer.response).toContain(record.draft + ' [' + sourceNumber + ']');
+    }
+    expect(answer.response).not.toContain('"sourceIds"');
+  });
+
+  it.each(['swapped', 'extra'] as const)('withholds %s unrelated source IDs even when both citation IDs are known', async kind => {
+    prepare(([first, second]) => kind === 'swapped'
+      ? [{ ...first, sourceIds: second.sourceIds }, { ...second, sourceIds: first.sourceIds }]
+      : [{ ...first, sourceIds: [...first.sourceIds, ...second.sourceIds] }, second]);
+    const result = await deliver();
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+  });
+
+  it('withholds a third unrelated claim that reuses a valid source association', async () => {
+    const text = 'Amber Key grants invincibility.';
+    prepare(([first, second]) => [first, second, { text, sourceIds: first.sourceIds }]);
+    const result = await deliver();
+    expect(JSON.parse(finalOutputs[0]).blocks[2].text).toBe(text);
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+  });
+
+  it.each(['number', 'link', 'nested label', 'URL label'] as const)('withholds an explicit conflicting %s on an otherwise valid binding', async kind => {
+    prepare(([first, second]) => {
+      const own = finalEvidence.find(source => source.url === records[0].url)!;
+      const competing = finalEvidence.find(source => source.url === records[1].url)!;
+      const number = '[' + competing.sourceIndex + ']';
+      const markers = {
+        number,
+        link: number + '(' + competing.url + ')',
+        'nested label': '[guide ' + number + '](' + own.url + ')',
+        'URL label': '[' + competing.url + '](' + own.url + ')'
+      };
+      return [{ ...first, text: first.text + ' ' + markers[kind] }, second];
+    });
+    const result = await deliver();
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
   });
 });
 
@@ -1528,6 +1683,23 @@ describe('GTA IV opening mission controls', () => {
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     if (valid) expect(result.answer?.response).toBe(finalAnswer);
     else expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+  });
+  it.each([
+    ['To complete The Cousins Bellic, park in the destination marker.', true],
+    ['To complete The Cousins Bellic, abandon the car in the river.', false]
+  ] as const)('checks an evidence-bound mission procedure through the signed workflow: %s', async (text, supported) => {
+    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
+      ...storyArticle, body: storyArticle.body.replace('</p>', ' To finish The Cousins Bellic, park in the destination marker.</p>')
+    }] };
+    selectCitationBlocks = ([source]) => [{ text, sourceIds: [source.id] }];
+    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalOutputs).toHaveLength(1);
+    if (supported) expect(result.answer).toMatchObject({ response: text + ' [1]', sources: [{ url: storyArticle.url }] });
+    else {
+      expect(result.answer).toBeUndefined();
+      expect(result.nextAction).toBe('stop');
+    }
   });
   it.each([
     ['Hove Beach', true], ['Star Junction', false]

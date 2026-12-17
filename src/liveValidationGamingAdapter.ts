@@ -12,7 +12,7 @@ import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPres
 import { gamingClearHash, type GamingClearAssessment } from './shared/gaming/gamingClearPolicy.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './shared/gaming/gamingPromptCore.js';
 import { createLiveValidationObservation, emptyLiveValidationStages, GAMING_GENERATION_FAILURES, GAMING_INTAKE_FAILURES, liveValidationDuration,
-  gamingIntegrityFailure, projectGamingClaimCounts,
+  gamingIntegrityFailure, projectGamingCitationResolution, projectGamingClaimCounts,
   type LiveValidationObservation, type LiveValidationStageEvent, type LiveValidationClarification } from './shared/gaming/liveValidationObservation.js';
 import type { LivePreviewPresentation, LivePreviewFailureCode } from '../scripts/live-pr-preview-verifier.mjs';
 import { createGamingFailureCapture, createGamingSemanticTrace, type GamingSemanticCaseId, type GamingSemanticTrace } from './liveValidationGamingSemantic.js';
@@ -141,6 +141,8 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
             stages.generation.failureKind = event.generationFailure;
           }
           if (event.stage === 'generation' && !event.timedOut) {
+            const citation = projectGamingCitationResolution(event.citationResolution, stages.generation.status);
+            if (citation) stages.generation.citationResolution = citation;
             const reason = gamingIntegrityFailure(event.integrityFailure, stages.generation.failureKind);
             if (reason) stages.generation.integrityFailure = reason;
             const counts = (reason || event.phase === 'completed') && projectGamingClaimCounts(event.claimCounts);

@@ -1896,7 +1896,7 @@ type CompletionProse = string | readonly { prose: string; cited: boolean }[];
 /** Only a named objective or its immediate reference can own an instruction.
  * A new heading closes the previous scope even when both share a command. */
 function completionLines(prose: CompletionProse, title: string, requireOwner: boolean, source: boolean,
-  explanations: Set<string>, passage = ''): string[] | undefined {
+  explanations: Set<string>, passage = '', coveredRows?: number[]): string[] | undefined {
   const objective = completionTarget(title);
   const prefix = '^(?:' + COMPLETION_GOAL + '|(?:for|in|during) )?';
   const owner = new RegExp(prefix + objective + '[,:] *', 'iu');
@@ -1913,11 +1913,12 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
   const commands: string[] = [];
   const rows = typeof prose === 'string' ? splitGamingProse(prose, /\n+|(?<=[.!?;])\s+/u)
     .map(line => ({ prose: line, cited: true })) : prose;
-  for (const { prose: line, cited } of rows) {
+  for (const [rowIndex, { prose: line, cited }] of rows.entries()) {
     totalLength += line.length;
     if (totalLength > 12_000) return [];
     let statement = line.trim().replace(/\s+/gu, ' ');
     if (!source && label.test(statement)) {
+      coveredRows?.push(rowIndex);
       active = true;
       previousAction = false;
       continue;
@@ -1938,6 +1939,7 @@ function completionLines(prose: CompletionProse, title: string, requireOwner: bo
       previousAction = false;
       continue;
     }
+    if (statement) coveredRows?.push(rowIndex);
     owned = true;
     scopedLength += line.length + (scopedLength ? 1 : 0);
     if (!source && scopedLength > 1_200) return [];
@@ -1998,14 +2000,15 @@ function routeKey(command: string): string {
     .replace(/^((?:drive|travel|walk|ride|head) to .+) along (.+)$/u, '$1 and follow $2');
 }
 
-/** Check the cited command and any additional steps against affirmative
- * instructions. A substring of a prohibition cannot support a command. */
+/** Check the complete procedure and report its covered rows on success when
+ * needed to verify a structured citation binding. */
 export function gamingCompletionAnswerDecision(prose: CompletionProse, actions: readonly string[], title: string,
-  passage = '', requireOwner = false) {
+  passage = '', requireOwner = false, coveredRows?: number[]) {
   if (!actions.length || !title || title.length > 120 || prose.length > 12_000 || passage.length > 8_000) return 'NO_SUPPORT';
   const explanations = new Set<string>();
   const support = completionLines(passage, title, false, true, explanations) ?? [];
-  const commands = completionLines(prose, title, requireOwner, false, explanations, passage);
+  const matchedRows: number[] | undefined = coveredRows ? [] : undefined;
+  const commands = completionLines(prose, title, requireOwner, false, explanations, passage, matchedRows);
   if (!commands) return 'OBJECTIVE_MISMATCH';
   if (!commands.length) return 'ACTION_MISMATCH';
   // A repeated place name in the destination can be omitted, never added.
@@ -2020,6 +2023,7 @@ export function gamingCompletionAnswerDecision(prose: CompletionProse, actions: 
   const supported = commands.slice(0, -1).every(command => support.some(step => step === command
     || step.startsWith(command + ' ') && !COMPLETION_RESTRICTION.test(step.slice(command.length)))
     || expected.some(action => action.startsWith(routeKey(command) + ' and ')));
+  if (supported && matchedRows) coveredRows?.push(...matchedRows);
   return supported ? 'COVERED' : 'UNSUPPORTED_CLAIM';
 }
 

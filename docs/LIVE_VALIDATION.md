@@ -1431,6 +1431,14 @@ Failure or interruption consumes the claim. The seven version commitments
 total USD 4.20. The original USD 1.40 for the other three cases brings the
 cumulative PR ceiling to USD 5.60.
 
+The seventh execution at `0cf8a088` acquired and selected evidence and
+completed intake, reasoning and final generation. Delivery stopped at
+`CITATION_NOT_FOUND` before factual claim assessment. The retained receipt
+establishes the rejection boundary. The precise cause remains undetermined
+because the rejected candidate and its bindings were omitted. The allocation
+remains consumed. Provider-free replay can test the corrected citation path
+with controlled drafts and selected identifiers.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
@@ -1661,10 +1669,21 @@ An older `GENERATION_UNAVAILABLE` receipt alone does not establish which
 check failed.
 
 When available, `stages.generation.integrityFailure` records the allowlisted
-validator code for a citation or integrity rejection. Optional `claimCounts`
-describe the initial assessment before any partial retention. The projection
-includes bounded counts for supported, contradicted, indeterminate and
-unassessed claims, coverage gaps, and subject and citation binding failures.
+validator code for a citation or integrity rejection. The optional
+`stages.generation.citationResolution` records an allowlisted disposition.
+Successful resolution records `RESOLVED_ASSOCIATION`,
+`RESOLVED_ASSOCIATION_WITHOUT_MARKER` or `RESOLVED_VISIBLE_REFERENCE`.
+Other outcomes include `MISSING_VISIBLE_CITATION`,
+`MISSING_EVIDENCE_ASSOCIATION`, `UNKNOWN_SOURCE_IDENTIFIER`,
+`SOURCE_IDENTITY_MISMATCH`, `EVIDENCE_BINDING_CONFLICT` and `REFERENCE_LIMIT`.
+The final delivery verdict follows honesty and factual checks, so a rejected
+answer can still record successful citation resolution. This projection
+excludes URLs, claim text, rejected drafts and provider payloads.
+
+Optional `claimCounts` describe the initial assessment before any partial
+retention. The projection includes bounded counts for supported, contradicted,
+indeterminate and unassessed claims, coverage gaps, and subject and citation
+binding failures.
 Each counter is bounded to 0–64. `unsupported` remains available for older
 consumers. `rejectionReasons` carries closed reason codes, and
 `substantiveContentSurvived` reports whether content cleared final integrity

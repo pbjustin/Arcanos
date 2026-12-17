@@ -315,6 +315,8 @@ export interface TrinityRunOptions {
   gamingPatchSelection?: GamingEvidenceSelection;
   /** Gameplay can select whole instructions, with no publisher claim privileges. */
   gamingGameplaySelection?: GamingEvidenceSelection;
+  /** Grounded guide prose with backend-bound source identifiers. */
+  gamingProseCitations?: GamingEvidenceSelection;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

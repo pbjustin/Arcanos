@@ -102,6 +102,35 @@ test('claim diagnostics retain only bounded generation counts and the matching r
     assert.equal(filtered.generation.claimCounts, undefined);
   }
 });
+
+test('citation diagnostics retain only closed resolution codes on terminal generation stages', () => {
+  const project = (citationResolution, status, outcome = 'unavailable', schemaVersion = 2) => sanitizeLiveValidationObservation({
+    schemaVersion, contractVersion: 'gaming-hybrid-v2', outcome, semanticGap: 'UNOBSERVED', presentation: null,
+    stages: Object.fromEntries(['generation', 'intake', 'reasoning', 'final', 'acquisition', 'selection', 'response', 'answer_audit']
+      .map(stage => [stage, { status, elapsedMs: 1, citationResolution, citationText: 'PRIVATE_DETAIL' }]))
+  }).stages;
+
+  for (const code of ['RESOLVED_ASSOCIATION', 'RESOLVED_ASSOCIATION_WITHOUT_MARKER', 'RESOLVED_VISIBLE_REFERENCE']) {
+    for (const status of ['passed', 'failed']) {
+      const stages = project(code, status, status === 'passed' ? 'accepted' : 'unavailable');
+      assert.deepEqual(stages.generation, { status, elapsedMs: 1, citationResolution: code });
+      assert.deepEqual(stages.final, { status, elapsedMs: 1 });
+      assert.doesNotMatch(JSON.stringify(stages), /PRIVATE_DETAIL/u);
+    }
+  }
+  for (const code of ['MISSING_VISIBLE_CITATION', 'MISSING_EVIDENCE_ASSOCIATION', 'UNKNOWN_SOURCE_IDENTIFIER',
+    'SOURCE_IDENTITY_MISMATCH', 'EVIDENCE_BINDING_CONFLICT', 'REFERENCE_LIMIT']) {
+    assert.equal(project(code, 'failed').generation.citationResolution, code);
+    assert.equal(project(code, 'passed', 'accepted').generation.citationResolution, undefined);
+  }
+  for (const invalid of [undefined, null, 'PRIVATE_DETAIL', 'RESOLVED_ASSOCIATION\n', ['RESOLVED_ASSOCIATION'], { code: 'RESOLVED_ASSOCIATION' }]) {
+    assert.equal(project(invalid, 'failed').generation.citationResolution, undefined);
+  }
+  for (const status of ['not_run', 'started', 'timed_out']) {
+    assert.equal(project('RESOLVED_ASSOCIATION', status).generation.citationResolution, undefined);
+  }
+  assert.equal(project('RESOLVED_ASSOCIATION', 'passed', 'accepted', 1).generation.citationResolution, undefined);
+});
 const head = 'a'.repeat(40);
 const repo = { full_name: 'pbjustin/Arcanos' };
 const manifest = { version: 1, role: 'runtime', repository: repo.full_name, sourceCommit: head, treeSha: 'b'.repeat(40),
