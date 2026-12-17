@@ -735,7 +735,7 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
           + '). Accounting failures ' + receipt.accountingFailures.join(', ') + '.'] : []),
         ...(job.gamingCase ? ['  - Reviewed case ' + job.gamingCase + ', ceiling ' + job.caseLimits.maxSpendMicroUsd + ' microUSD.'] : []),
         ...(job.supplement ? [(job.supplement.afterEvidenceIntegrity
-          ? '  - One-time Expert Venture verification of guide completeness. Prior plan ' + job.supplement.afterEvidenceIntegrity.priorPlanSha256
+          ? '  - One-time Expert Venture check 9. Guide completeness requires a separate private verdict. Prior plan ' + job.supplement.afterEvidenceIntegrity.priorPlanSha256
           : job.supplement.afterCitationBinding
           ? '  - One-time Expert Venture verification of evidence-bound delivery. Prior plan ' + job.supplement.afterCitationBinding.priorPlanSha256
           : job.supplement.afterRefactor

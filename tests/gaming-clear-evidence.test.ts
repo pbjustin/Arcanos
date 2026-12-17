@@ -5,7 +5,7 @@ import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/s
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { projectStoredGamingEvidenceCandidates, selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
-import { buildGamingRequestRequirements, gamingCompletionProcedures, gamingObjectiveRowProcedure, gamingRequirementSupported,
+import { buildGamingRequestRequirements, gamingCompletionProcedures, gamingGuideOverviewFacts, gamingObjectiveRowProcedure, gamingRequirementSupported,
   gamingSubjectPassages, preserveGamingSelectionAdjacency, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingStructuralUsability } from '../src/shared/gaming/gamingStructuralEvidence.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
@@ -71,6 +71,37 @@ describe('named guide release and owner coverage', () => {
   test('releases the prior scope at an independent peer section', () => {
     const text = '## Patch 7.0\nNight Circuit has five stages.\n## Progression\n' + claim;
     expect(scopeGamingEvidenceParagraphs(text, input)).toBe(claim);
+  });
+
+  test.each(['7.0', '8.0'])('keeps difficulty effects in their acquired release for an 8.0 source (%s)', version => {
+    const effects = 'These changes affect Night Circuit. Players can toggle between Story, Veteran, and Master Mode in the overworld! '
+      + 'The difficulty a player has selected impacts the following:\nDamage received - The higher the difficulty, the more damage you take.\n'
+      + 'Healing received - The higher the difficulty, the less healing you receive.\n'
+      + 'Experience gained - The higher the difficulty, the less experience you gain.';
+    const text = `## Patch ${version}\n${effects}\n\n## Patch 8.0\n${claim}`;
+    const headingPath = ['Tidal Archive', 'Patch 8.0'];
+    const expected = version === '8.0';
+    const facts = gamingGuideOverviewFacts(text, terms, input.requestedVersion, headingPath);
+    expect(facts.some(fact => fact.kind === 'difficulty-effects')).toBe(expected);
+    const selected = scopeGamingEvidenceParagraphs(text, input, headingPath);
+    expect(selected.includes('the more damage you take')).toBe(expected);
+    expect(selected).toContain(claim);
+  });
+
+  test.each([false, true])('selects a supplemental overview chunk only within the source cap (same URL: %s)', sameUrl => {
+    const entry = 'Night Circuit requires an active subscription and a new Circuit character.';
+    const data = knowledge(input.game, [claim, entry]);
+    if (sameUrl) {
+      data.sources[1] = data.sources[0];
+      Object.assign(data.evidence![1], { sourceId: data.sources[0].sourceId,
+        publicUrl: data.sources[0].url, revisionId: data.evidence![0].revisionId });
+    }
+    const pool = data.evidence!.map((evidence, index) => ({ evidence, source: data.sources[index] }));
+    const limits = { chunkChars: 1_200, maxChunks: 2, maxSources: 1, maxContextChars: 1_200, structuredEvidenceChars: 8_000 };
+    expect(selectGamingCoverageEvidence(pool, input, { ...limits, maxSources: 2 }, assessGamingRequestCoverage)
+      .map(item => item.evidence.text)).toEqual([claim, entry]);
+    expect(selectGamingCoverageEvidence(pool, input, limits, assessGamingRequestCoverage)
+      .map(item => item.evidence.text)).toEqual(sameUrl ? [claim, entry] : [claim]);
   });
 
   test.each(['7.0', '8.0'])('reuses an acquired release heading outside a later stored chunk (%s)', async version => {

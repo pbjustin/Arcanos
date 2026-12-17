@@ -622,6 +622,30 @@ describe('documented version through both Trinity reviews', () => {
     expect(answer).not.toMatch(/Veteran difficulty|five stages|Silver Monarch|Jedi Knight status illustration|Monarch’s Crown/u);
   });
 
+  it('keeps the condition on a documented tracking instruction', async () => {
+    const conditional = 'Expert Venture players can track progress in the Legacy Window (Y) only after finishing stage two.';
+    prepare(overview.replace(tracking, conditional));
+    selectEvidenceClaims = completeGuide;
+
+    const result = await submit(true);
+    expect(result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: article }] } });
+    const trackingLine = result.answer?.response.split('\n').find(line => line.includes('**Tracking progress:**'));
+    expect(trackingLine).toContain(conditional + ' [1]');
+    expect(result.answer?.response).not.toContain('Open the Legacy Window');
+  });
+
+  it('delivers approved guidance alongside the overview, including details from the same source', async () => {
+    const unlock = 'Expert Venture unlocks the Sky Track.';
+    prepare(overview.replace(progression, unlock + ' ' + progression));
+    selectEvidenceClaims = catalog => ({ claims: [...completeGuide(catalog).claims,
+      passageClaim(selectedPassage(catalog, /unlocks the Sky Track/u))] });
+
+    const result = await submit(true);
+    expect(result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: article }] } });
+    expect(result.answer?.response).toContain('**Tracking progress:**');
+    expect(result.answer?.response).toContain(unlock + ' [1]');
+  });
+
   it.each([
     ['difficulty', difficulty, 'Classic Venture uses Veteran difficulty.', /Master|Veteran/iu],
     ['rewards', expertRewards, '<p>Classic Venture rewards include Monarch armor and weapons.</p>', /Monarch/u]

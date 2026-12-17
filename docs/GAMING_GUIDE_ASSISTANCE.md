@@ -22,12 +22,13 @@ evidence, or stop. It cannot switch to an ungrounded answer.
 
 `arcanos_gaming_hybrid_query` requests assistance or grants discovery.
 `arcanos_gaming_submit_candidates` submits URLs for backend acquisition.
-A URL discovered by the frontend is an ordinary candidate. Source URLs in the
-original question take precedence. When the question contains no source URL,
-`requiredSourceUrl` can carry a guide the user supplied earlier. The backend
-must acquire every required document and select supporting content from each
-before fulfilling the request. The frontend's preferred candidate
-cannot assume that role. Both origins face the same acquired-document
+A URL discovered by the frontend is an ordinary candidate. In Hybrid v2,
+source URLs in the original question take precedence. When the question
+contains no source URL, `requiredSourceUrl` can carry a guide the user
+supplied earlier. The backend must acquire every required document and
+select supporting content from each before fulfilling the request. The
+frontend's preferred candidate remains advisory. Both origins face the same
+acquired-document
 checks for identity, publisher, game and release applicability, provenance,
 relevant passages, coverage and conflicts. Platform, region, edition and live
 currentness apply where the question requires them. An eligible document can
@@ -1135,8 +1136,8 @@ threshold does not establish game applicability. Trinity checks the remaining
 text for unsupported actions and live claims. The release wording, citation
 and required backend warning must survive delivery.
 
-For a supplied guide, keep the player's URL in the original question or
-use `requiredSourceUrl` for a link supplied earlier. When the question contains
+For a Hybrid v2 supplied guide, keep the player's URL in the original question
+or use `requiredSourceUrl` for a link supplied earlier. When the question contains
 source URLs, ARCANOS uses those links as the required set and disregards
 `requiredSourceUrl`. ARCANOS must acquire each required guide and retain its
 evidence through final selection. A request with more than seven distinct

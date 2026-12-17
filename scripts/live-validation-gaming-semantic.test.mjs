@@ -1370,7 +1370,8 @@ test('evidence-integrity allocation rejects a changed eighth receipt or unverifi
   const [prior] = f.eighth.executions;
   const { stages } = prior.receipt.cases[0].observation;
   const generation = stages.generation;
-  for (const [record, key, value] of [[stages.acquisition, 'status', undefined], [stages.selection, 'status', 'failed'],
+  for (const [record, key, value] of [[f.eighth, 'baseSha', 'f'.repeat(40)],
+    [stages.acquisition, 'status', undefined], [stages.selection, 'status', 'failed'],
     [stages.final, 'status', 'failed'], [generation, 'failureKind', 'citation_rejected'],
     [generation, 'integrityFailure', 'CITATION_NOT_FOUND'], [generation, 'citationResolution', 'RESOLVED_VISIBLE_REFERENCE'],
     [generation.claimCounts, 'supported', 1], [generation.claimCounts, 'subjectBindingFailures', 11],
@@ -1468,6 +1469,9 @@ test('overview allocation rehearses without credentials and dispatches one uncha
   const result = await f.payOverview(report.planSha256);
   const { receipt } = result.report.executions[0];
   assert.equal(receipt.checks[8].status, 'PASS');
+  const markdown = readFileSync(result.markdownFile, 'utf8');
+  assert.match(markdown, /One-time Expert Venture check 9\. Guide completeness requires a separate private verdict/u);
+  assert.doesNotMatch(markdown, /Operator-only synthetic answer/u);
   assert.equal(receipt.actualUsage.requests, 4);
   assert.equal(receipt.actualUsage.metadataRequests, 1);
   assert.equal(receipt.actualUsage.generationCalls, 3);
@@ -1495,7 +1499,8 @@ test('overview allocation requires the exact successful ninth receipt and its in
   const [prior] = f.ninth.executions;
   const { observation } = prior.receipt.cases[0];
   const { stages } = observation;
-  for (const [record, key, value] of [[prior, 'status', 'FAILED'], [prior.receipt.checks[8], 'status', 'FAIL'],
+  for (const [record, key, value] of [[f.ninth, 'baseSha', 'f'.repeat(40)],
+    [prior, 'status', 'FAILED'], [prior.receipt.checks[8], 'status', 'FAIL'],
     [observation, 'reason', 'GENERATION_UNAVAILABLE'],
     [stages.acquisition, 'status', 'failed'], [stages.final, 'status', 'not_run'], [stages.generation, 'status', 'failed'],
     [prior.receipt.actualUsage, 'requests', 5], [prior.receipt.actualUsage, 'auditCalls', 1],

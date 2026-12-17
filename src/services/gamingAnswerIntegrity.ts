@@ -5,7 +5,10 @@ import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEv
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingMechanicSentences, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
-  gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, gamingSubjectNamePattern, GAMING_SUBJECT_LIMIT,
+  gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, GAMING_SUBJECT_LIMIT,
+  gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement,
+  gamingSubjectAmount as subjectAmount, gamingSubjectLabel as subjectLabel, gamingSubjectClauses as subjectClauses,
+  gamingSubjectFact as subjectFact, GAMING_SUBJECT_CONDITION as CONDITION, type GamingSubjectFact as SubjectFact,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingRequestCoverage, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
@@ -606,7 +609,7 @@ export function gamingRequirementPassages(input: GamingRetrievalPolicyInput, kno
       })
       : [{ text: requirement.relation === 'patch' || requirement.relation === 'subject' ? chunk.text
         : gamingAttributableClaimText(chunk.text, input.game, { completion: Boolean(requirement.completionTitle) }), unitId: undefined, procedure: undefined }];
-    return fields.map(field => ({ ...field, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId,
+    return fields.map(field => ({ ...field, publicUrl: chunk.publicUrl, sourceId: chunk.sourceId, headingPath: chunk.headingPath,
       revisionId: chunk.revisionId, recordId: chunk.recordId }));
   });
 }
@@ -631,77 +634,12 @@ export function renderGamingEffect(effect: string, source: number): string {
   return effect + (/[.!]$/u.test(effect) ? '' : '.') + ' [' + source + ']';
 }
 
-type SubjectFact =
-  | { relation: 'count'; unit: string; value: string; condition: string }
-  | { relation: 'classification'; attribute: string; classification: string; count?: number; values: string; inclusive: boolean }
-  | { relation: 'change'; attribute: string; scope: string; possible: boolean }
-  | { relation: 'requirement' | 'statement'; predicate: string; negative: boolean; condition: string };
-
 type ClaimDisposition = 'unsupported' | 'supported' | 'contradicted' | 'indeterminate' | 'not_assessed';
 type SubjectEvidence = { fact: SubjectFact; source: number; recordId: string; unitId: string | undefined; labels?: string[] };
 
 const MAX_SUBJECT_CLAIMS = 64;
-const ENTRY_LABEL = /^([\p{L}\p{N}'’-]+(?: +[\p{L}\p{N}'’-]+){0,11}) [-–—] /u;
-const CONDITION = /\b(?:only if|only when|only for|if|unless|except|only|without|when|until|provided|while|before|after)\b/iu;
-const UNSAFE_COORDINATION = /\b(?:or|nor|not|never|can|could|may|might)\b/iu;
-const CLASSIFICATION = /^(?:has |there are )?(?:(\d+|one|two|three|four|five|six|seven|eight|nine|ten) )?(?:(primary|main|secondary|optional|later|bonus|additional) )?((?:objective )?categories|objectives|requirements|rewards|items|steps|types|classes|skills)\s*(are\b|include\b|:)\s*:?\s*(.+)$/iu;
 const INVERTED_COUNT = /^([\p{L}\p{N}.]+ (?:progression )?\p{L}+) (?:make up|constitute|comprise) (?:the )?(.+?)\.?$/iu;
 const FRONTED_CONDITION = /^((?:only if|if|when|unless) [^,;.!?]{1,100}),\s+([^,;.!?]+)[.!]?$/iu;
-
-function subjectAmount(value: string): string {
-  return value.replace(/^0+(?=\d)/u, '').replace(/(\.\d*?)0+$/u, '$1').replace(/\.$/u, '');
-}
-
-function subjectLabel(label: string): string {
-  return label.normalize('NFKC').toLowerCase().replace(/[.!;]$/u, '').replace(/(?<=\p{L})-(?=\p{L})/gu, ' ').replace(/\s+/gu, ' ').trim();
-}
-
-function subjectList(text: string): Extract<SubjectFact, { relation: 'classification' }> | undefined {
-  const header = CLASSIFICATION.exec(text.replace(/^(?:it |its |the )/iu, ''));
-  if (!header) return;
-  return { relation: 'classification', count: header[1] ? Number(gamingClaimWords(header[1])) : undefined,
-    classification: (header[2] ?? '').toLowerCase().replace(/^main$/u, 'primary'),
-    attribute: header[3].toLowerCase().replace(/^objective /u, ''), inclusive: header[4].toLowerCase() === 'include', values: subjectLabel(header[5]) };
-}
-
-function subjectClauses(statement: string): string[] {
-  // A limitation may govern the whole coordination. A list's entries
-  // belong to its classification even when a label contains a conjunction.
-  if (CONDITION.test(statement) || UNSAFE_COORDINATION.test(statement) || ENTRY_LABEL.test(statement) || subjectList(statement)) return [statement];
-  return statement.split(/,?\s+and\s+(?=(?:it |its )?(?:has |requires? |needs? |grants? |awards? |earns? |upon |(?:(?:primary|secondary|optional|later) )?(?:objective )?categories (?:are|include)\b))/iu);
-}
-
-function subjectFact(detail: string): SubjectFact | undefined {
-  const text = detail.replace(/^(?:note that |it |its |also )+/iu, '').trim();
-  const list = subjectList(text);
-  if (list) return list;
-  const words = gamingClaimWords(text).replace(/(\d+) (?:secs?|seconds?)\b/gu, '$1 second')
-    .replace(/(\d+) (?:mins?|minutes?)\b/gu, '$1 minute')
-    .replace(/(\d+) progression (stage|level|tier|phase|rank)s?\b/gu, '$1 $2')
-    .replace(/^needs? /u, 'require ');
-  if (!words) return;
-  const limit = CONDITION.exec(words);
-  const condition = limit ? words.slice(limit.index) : '';
-  const body = (limit ? words.slice(0, limit.index) : words).trim();
-  // These frames project the same count relationship. Keep the unit and
-  // condition in the value, rather than comparing the original sentences.
-  const attributedCount = /^(stage|level|tier|phase|rank|round|wave|chapter|step)s? count is (\d+(?:\.\d+)?)$/u.exec(body);
-  if (attributedCount) return { relation: 'count', value: subjectAmount(attributedCount[2]), unit: attributedCount[1], condition };
-  const total = /^(?:has|have|contains?|consists of|spans?|is made up of|comprises?|across|progress(?:es)? (?:across|through)) (\d+(?:\.\d+)?) (?:progression )?(\p{L}+)(?: in total)?$/u.exec(body)
-    ?? /^is (\d+) (stage|level|phase|tier|rank|round|wave|chapter|step) progression (?:system|track)$/u.exec(body);
-  if (total) return { relation: 'count', value: subjectAmount(total[1]), unit: total[2], condition };
-
-  const change = /^(categories|objectives|requirements|rewards) (?:(can|may) )?(?:change|vary) (?:during|in) (later (?:stages|levels|phases|rounds))$/u.exec(words);
-  if (change) return { relation: 'change', attribute: change[1], scope: change[3], possible: Boolean(change[2]) };
-  const later = /^in some (stages|levels|phases|rounds),? (?:these )?(categories|objectives|requirements|rewards) (?:will |can |may )?change (?:as|when) [^.!?;]{1,100}\blater (?:eras|stages|levels|phases|rounds)\b/u.exec(words);
-  if (later && !/\b(?:never|not|unless|except|only|without|if|until|before|after|provided)\b/u.test(words)) {
-    return { relation: 'change', attribute: later[2], scope: 'later ' + later[1], possible: true };
-  }
-
-  const negation = /^(?:does not|do not|doesn t|never) (have|require) /u.exec(body);
-  const predicate = negation ? (negation[1] === 'have' ? 'has ' : 'require ') + body.slice(negation[0].length) : body;
-  return { relation: predicate.startsWith('require ') ? 'requirement' : 'statement', predicate, negative: Boolean(negation), condition };
-}
 
 /** Only use boundaries supplied by the selected evidence. For an inline
  * source list without labeled rows, preserve the intact enumeration. */
@@ -775,29 +713,10 @@ function projectSubjectEvidence(input: GamingRetrievalPolicyInput, knowledge: Ga
     if (!source) return [];
     const text = passage.text.replace(materialScope, (_, boundary: string) => boundary + requirement.terms.join(' ') + ' requires ');
     const details = 'subjectValue' in passage && passage.subjectValue ? [passage.subjectValue]
-      : gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion).map(item => item.detail);
+      : gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion, passage.headingPath).map(item => item.detail);
     return details.flatMap(detail => {
-      const clauses = detail.split(/(?<=[.!?;]\)?)\s+/u).flatMap(subjectClauses);
-      return clauses.flatMap((clause, index) => {
-        const next = clauses[index + 1] ?? '';
-        if (GAMING_SUBJECT_LIMIT.test(next)) return [];
-        const list = subjectList(clause.replace(/^(?:within|in) each \p{L}+ (?:players? (?:will )?(?:need to |must )?complete )?objectives (?:which |that )?are (?:split|divided) into /iu, ''));
-        const labels: string[] = [];
-        if (list) {
-          // Recover the source's labels, never words from their descriptions.
-          for (const row of [list.values, ...clauses.slice(index + 1)]) {
-            const label = ENTRY_LABEL.exec(row);
-            if (!label) break;
-            labels.push(subjectLabel(label[1]));
-          }
-          if (labels.length && GAMING_SUBJECT_LIMIT.test(clauses[index + labels.length] ?? '')) return [];
-          const delimited = list.values.split(/, *(?:and )?/u);
-          if (!labels.length && delimited.length > 1 && delimited.length === list.count) labels.push(...delimited);
-        }
-        if (!list && index > 0 && !/^(?:it|its|this|these|they|their|each|players?|note|categories|objectives|requirements|rewards|requires?|needs?|has|grants?|awards?)\b/iu.test(clause)) return [];
-        const fact = list ?? subjectFact(clause);
-        return fact ? [{ fact, source, recordId: passage.recordId, unitId: passage.unitId, ...(labels.length ? { labels: labels.sort((a, b) => b.length - a.length) } : {}) }] : [];
-      });
+      return gamingSubjectFacts(detail).map(entry => ({ ...entry, source,
+        recordId: passage.recordId, unitId: passage.unitId }));
     });
   });
 }
@@ -841,7 +760,7 @@ function subjectStatementInGame(statement: string, input: GamingRetrievalPolicyI
 function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   requirement: ReturnType<typeof buildGamingRequestRequirements>[number], passages: ReturnType<typeof gamingRequirementPassages>,
   counts?: GamingClaimCounts): boolean {
-  const { terms, facet } = requirement;
+  const { terms, facet, countUnit } = requirement;
   const evidence = projectSubjectEvidence(input, knowledge, requirement, passages);
   const owner = terms.map(gamingRegistryLiteralPattern).join('[\\s-]+');
   const name = new RegExp('^(?:the )?' + owner + '\\b(?: mode)?(?:[’\\x27]s)?[: ,]*', 'iu');
@@ -919,9 +838,8 @@ function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, in
         valid = false;
       } else {
         observe('supported');
-        if (!facet || gamingSubjectFacetMatches(detail, facet)
-          && (!facet.endsWith('categories') || claim?.relation === 'classification')
-          && (!/^how many\b/iu.test(input.prompt.trim()) || claim?.relation === 'count')) covered = true;
+        if (gamingSubjectFacetMatches(detail, facet) && (!facet?.endsWith('categories') || claim?.relation === 'classification')
+          && (!countUnit || gamingSubjectCountMatches(claim, countUnit))) covered = true;
       }
     }
     if (total > MAX_SUBJECT_CLAIMS) break;
@@ -1116,8 +1034,10 @@ function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: Gaming
           break;
         case 'tracking':
           if (!label(fact.menu) || fact.key && !/^[\w+-]{1,12}$/u.test(fact.key)) continue;
-          line = `**Tracking progress:** Open the ${fact.menu}${fact.key ? ' (' + fact.key + (fact.defaultKey ? ' by default' : '') + ')' : ''}`
-            + (fact.details ? ' to see your current stage and the objectives you still need to complete.' : ' to follow your progress.');
+          line = CONDITION.test(fact.text)
+            ? `**Tracking progress:** ${fact.text}`
+            : `**Tracking progress:** Open the ${fact.menu}${fact.key ? ' (' + fact.key + (fact.defaultKey ? ' by default' : '') + ')' : ''}`
+              + (fact.details ? ' to see your current stage and the objectives you still need to complete.' : ' to follow your progress.');
           break;
         case 'rewards':
           if (!fact.items.length || !fact.items.every(label) || fact.theme && !label(fact.theme)) continue;
@@ -1136,29 +1056,6 @@ function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: Gaming
     cited.add(knowledge.sources[source - 1].sourceId);
     return line + ' [' + source + ']';
   };
-  // Use the already verified progression relationships. Conditions and
-  // ambiguous enumerations stay on the established excerpt path.
-  const progression: string[] = [];
-  const owner = gamingSubjectNamePattern(terms);
-  const stageReward = new RegExp(String.raw`(?:^|[.!?)]\s+)(?:players will progress (?:the )?${owner} across [\p{L}\d]+ stages in total and upon completing each stage they will earn rewards(?:\s+\(refer to the bottom of the article for all of the rewards!\)|\.)|${owner} has [\p{L}\d]+ stages and awards a reward for each completed stage\.)(?=\s*(?:$|within each stage\b|its (?:primary |main )?categories\b))`, 'iu');
-  for (const entry of selected) {
-    for (const { fact, labels } of entry.facts) {
-      if (fact.relation === 'count' && !fact.condition
-        && /^(?:stage|level|phase|round|tier|step)s?$/u.test(fact.unit)) {
-        const unit = fact.unit.replace(/s$/u, '') + (fact.value === '1' ? '' : 's');
-        progression.push(cite(`The mode spans ${fact.value} ${unit}.`, entry.sourceNumber));
-        if (unit === 'stages' && stageReward.test(entry.text))
-          progression.push(cite('You earn rewards as you complete each stage.', entry.sourceNumber));
-      } else if (fact.relation === 'classification' && fact.attribute === 'categories' && labels?.length
-        && labels.every(label) && new Set(labels).size === labels.length && (fact.count === undefined || fact.count === labels.length)) {
-        const attribute = fact.classification ? fact.classification + ' categories' : 'categories';
-        progression.push(cite(`Its ${attribute} ${fact.inclusive ? 'include' : 'are'} ${list.format(labels)}.`, entry.sourceNumber));
-      } else if (fact.relation === 'change' && label(fact.attribute) && label(fact.scope)) {
-        progression.push(cite(`Its ${fact.attribute} ${fact.possible ? 'can' : 'will'} change in ${fact.scope}.`, entry.sourceNumber));
-      }
-    }
-  }
-  if (!progression.length) return;
   const section = (kind: typeof kinds[number]) => {
     const { line, source } = sections.get(kind)!;
     return cite(line, source);
@@ -1166,7 +1063,10 @@ function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: Gaming
   const effectSource = difficulty ? difficultyEffects.get(difficulty) : undefined;
   const effects = effectSource
     ? [cite('In the overworld, higher difficulty means you take more damage, receive less healing, and earn less XP.', effectSource)] : [];
-  const lines = [section('difficulty'), ...effects, section('entry'), section('tracking'), ...new Set(progression), section('rewards')];
+  // A projected relationship only describes part of a selected passage.
+  // Keep the intact excerpts, including details the overview does not summarize.
+  const passages = new Set(selected.map(entry => cite(entry.text, entry.sourceNumber)));
+  const lines = [section('difficulty'), ...effects, section('entry'), section('tracking'), ...passages, section('rewards')];
   return requiredSourceIds.every(id => cited.has(id)) ? lines : undefined;
 }
 
@@ -1197,7 +1097,8 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       if (passage.unitId && (!unit || unit.integrity.status !== 'complete')) continue;
       const text = unit?.text ?? record.text;
       const owned = requirement.relation === 'subject' && !('subjectValue' in passage && passage.subjectValue)
-        ? gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion).filter(item => gamingSubjectFacetMatches(item.detail, requirement.facet))
+        ? gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion, record.headingPath)
+          .filter(item => gamingSubjectDetailSupportsRequirement(item.detail, requirement))
         : [{ text }];
       for (const item of owned) {
         const body = item.text.trim();
@@ -1328,12 +1229,10 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       }
       // Fabricated bindings invalidate attribution, including for partial answers.
       if (counts.citationBindingFailures) return finish();
-      const countQuestion = /^how many\b/iu.test(input.prompt.trim());
       const selected = [...chosen];
       const cited = new Set(selected.map(item => knowledge.sources[item.sourceNumber - 1].sourceId));
-      counts.coverageGaps = obligations.filter(item => !selected.some(entry => entry.requirement === item.requirement
-        && (!countQuestion || item.relation !== 'subject' || entry.facts.some(({ fact }) =>
-          fact.relation === 'count' && gamingSubjectFacetMatches(fact.unit, item.facet))))).length
+      counts.coverageGaps = obligations.filter(({ requirement, countUnit }) => !selected.some(entry => entry.requirement === requirement
+        && (!countUnit || entry.facts.some(({ fact }) => gamingSubjectCountMatches(fact, countUnit))))).length
         + requiredSourceIds.filter(id => !cited.has(id)).length;
       if (!chosen.size || counts.coverageGaps) {
         reasons.add('COVERAGE_GAP');

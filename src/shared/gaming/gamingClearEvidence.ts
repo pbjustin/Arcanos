@@ -5,7 +5,7 @@ import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearCo
   type GamingClearAssessment } from './gamingClearPolicy.js';
 import { gamingEditionIdentitiesMatch, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { assessGamingProgressionRequest } from './gamingProgressionPolicy.js';
-import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingSubjectFacetMatches, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
+import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
 import type { GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
@@ -337,12 +337,12 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
         const value = fields.get('value');
         if (requirement.relation === 'subject' && mechanic) {
           const detail = gamingSubjectRowValue(unit, requirement.terms);
-          return !!detail && gamingSubjectFacetMatches(detail, requirement.facet);
+          return !!detail && gamingSubjectDetailSupportsRequirement(detail, requirement, input.requestedVersion, chunk.headingPath);
         }
         // A field label or source heading cannot manufacture a procedure. Keep
         // explicit value claims and a same-row mechanic/predicate relationship;
         // do not attach an independently named subject to the mechanic.
-        return unit.fields.some(field => gamingRequirementSupported(field.value, requirement, field.value, input.game, input.requestedVersion))
+        return unit.fields.some(field => gamingRequirementSupported(field.value, requirement, field.value, input.game, input.requestedVersion, chunk.headingPath))
           || Boolean(mechanic && value && /^(?:(?:begins?|starts?)\s+by\b|requires?\b|needs?\b)/iu.test(value.trim())
             && gamingRequirementSupported(`${mechanic} ${value}`, requirement));
       });

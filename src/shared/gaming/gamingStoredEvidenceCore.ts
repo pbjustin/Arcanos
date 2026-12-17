@@ -650,6 +650,8 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
       .map(entry => ({ ...entry, facts: facets(entry.candidate) })).filter(entry => entry.facts.length);
     const fits = (candidate: GamingStoredEvidenceCandidate) => {
       if (selected.includes(candidate)) return false;
+      const urls = new Set(selected.map(entry => entry.source.url));
+      if (!urls.has(candidate.source.url) && urls.size >= limits.maxSources) return false;
       const knowledge = intact([...selected, candidate]);
       return knowledge && preservesRequired(knowledge) && assessCoverage(input, knowledge).coverageSatisfied;
     };

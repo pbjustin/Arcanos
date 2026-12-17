@@ -66,10 +66,58 @@ describe('evidence-bound delivery safeguards', () => {
     const input = { ...request, prompt: 'How many stages does Night Circuit have?' };
     const data = knowledge(['Night Circuit has a stage timer. It has two routes.', 'Night Circuit has six stages.'], input.game);
     const { selector, traces, claims } = plan(data, [], input);
-    expect(claims).toHaveLength(2);
-    expect(() => selector.render(JSON.stringify({ claims: [claims[0]] }))).toThrow('Gaming evidence claims rejected');
+    expect(claims).toHaveLength(1);
+    const wrongUnit = { ...claims[0], relation: 'count', value: '6', unit: 'routes' };
+    expect(() => selector.render(JSON.stringify({ claims: [wrongUnit] }))).toThrow('Gaming evidence claims rejected');
     expect(traces[0]).toMatchObject({ coverageGaps: 1, substantiveContentSurvived: false });
-    expect(selector.render(JSON.stringify({ claims: [claims[1]] }))).toBe('Night Circuit has six stages. [2]');
+    expect(selector.render(JSON.stringify({ claims }))).toBe('Night Circuit has six stages. [2]');
+  });
+
+  it.each([
+    ['stages', 'Night Circuit has six stages. It uses a separate timer for each stage.'],
+    ['levels', 'Night Circuit contains six levels. It uses a separate timer for each level.'],
+    ['rounds', 'Night Circuit has six rounds and awards a reward for each completed round.']
+  ])('selects a complete count of %s over the shorter mention of that unit', (unit, counted) => {
+    const input = { ...request, prompt: `How many ${unit} does Night Circuit have?` };
+    const mention = `Night Circuit has a ${unit.slice(0, -1)} timer. It has two routes.`;
+    const records = [mention, counted].map((text, index) => ({ recordId: `count-${index}`, recordType: 'guide' as const,
+      title: null, searchText: text, normalized: { text }, sourceId: 's', publicUrl: 'https://guides.example.org/guide',
+      sourceType: 'supplied', revisionId: 'revision', fetchedAt: new Date(0), publishedAt: null, provenance: {}, relevance: 1 }));
+    const selected = selectStoredGamingEvidence(records, { ...input, requireRequestCoverage: true },
+      { chunkChars: 900, maxChunks: 2, maxSources: 1, maxContextChars: 5_000, structuredEvidenceChars: 8_000 },
+      undefined, assessGamingRequestCoverage);
+    expect(selected.map(item => item.evidence.recordId)).toEqual(['count-1']);
+    expect(assessGamingRequestCoverage(input, knowledge([mention], input.game)).coverageSatisfied).toBe(false);
+    expect(assessGamingRequestCoverage(request, knowledge([mention], input.game)).coverageSatisfied).toBe(true);
+  });
+
+  it('keeps release scope and conditions on the count selected by CLEAR', () => {
+    const input = { ...request, prompt: 'How many stages does Night Circuit have?', requestedVersion: '8.0' };
+    const eligible = 'Night Circuit has six stages if the silver gate is open.';
+    const data = knowledge(['Night Circuit has nine stages.', eligible], input.game);
+    data.evidence![0].headingPath = ['Game Update 8.1'];
+    data.evidence![1].headingPath = ['Game Update 8.0'];
+    const { selector, claims } = plan(data, [], input);
+    expect(assessGamingRequestCoverage(input, data).requirementSupport[0].evidenceIds).toEqual(['record-1']);
+    expect(selector.render(JSON.stringify({ claims }))).toBe(`In Game Update 8.0, ${eligible} [2]`);
+  });
+
+  it('requires a matching unit and release for a count in a structured mechanic row', () => {
+    const input = { ...request, prompt: 'How many stages does Night Circuit have?', requestedVersion: '8.0' };
+    const data = knowledge(['Night Circuit has a stage timer.', 'Night Circuit has six stages.', 'Night Circuit has nine stages.'], input.game);
+    const values = ['Has a stage timer.', 'Has six stages.', 'Has nine stages.'];
+    for (const [index, evidence] of data.evidence!.entries()) {
+      evidence.headingPath = [index === 2 ? 'Game Update 8.1' : 'Game Update 8.0'];
+      evidence.evidenceUnits = [{ id: `count-unit-${index}`, kind: 'table_row', text: evidence.text,
+        fields: [{ label: 'Mechanic', value: 'Night Circuit' }, { label: 'Value', value: values[index] }],
+        context: { scope: 'Night Circuit' }, provenance: { sourceUrl: evidence.publicUrl, strategy: 'html_table',
+          policyVersion: 'gaming-evidence-units/v1', locator: `table[0]/tr[${index}]`, representation: 'html_dom' },
+        integrity: { status: 'complete', reasons: [] } }];
+    }
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.requirementUnitSupport?.[0].evidenceUnitIds).toEqual(['count-unit-1']);
+    const { selector, claims } = plan(data, [], input);
+    expect(selector.render(JSON.stringify({ claims }))).toBe('Night Circuit has six stages. [2]');
   });
 
   it('uses the complete structured citation group for its own paragraph only', () => {
@@ -104,14 +152,14 @@ describe('evidence-bound delivery safeguards', () => {
     expect(selector.matches(delivered)).toBe(false);
   });
 
-  it('keeps required sources cited when a synthesized overview would otherwise omit one', () => {
+  it('keeps approved optional and required source excerpts in an overview', () => {
     expect(gamingGuideOverviewFacts(overview, ['night', 'circuit']).map(fact => fact.kind)).toEqual(['difficulty', 'entry', 'tracking', 'rewards']);
     const requiredGuide = 'Night Circuit has timed objectives. Its objectives use a visible timer.';
     const data = knowledge([overview + ' ' + text, requiredGuide], request.game);
     const normal = plan(data);
     const synthesized = normal.selector.render(JSON.stringify({ claims: normal.claims }));
     expect(synthesized).toContain('**Difficulty:**');
-    expect(synthesized).not.toContain('[2]');
+    expect(synthesized).toContain(requiredGuide + ' [2]');
 
     const required = plan(data, ['candidate-1']);
     const result = required.selector.render(JSON.stringify({ claims: required.claims }));
@@ -128,10 +176,12 @@ describe('evidence-bound delivery safeguards', () => {
     };
     const complete = deliver(progression + ' Drift - Earn points on turns.');
     expect(complete).toContain('**Difficulty:**');
-    expect(complete).toMatch(/Its primary categories are [^.!?]*drift/iu);
+    expect(complete).toContain(progression + ' Drift - Earn points on turns.');
 
     const incomplete = deliver(progression);
     expect(incomplete).toMatch(/(?:eight|8) stages/iu);
+    expect(incomplete).toContain(progression);
+    expect(incomplete).not.toContain('Drift');
     expect(incomplete).not.toMatch(/Its primary categories are /iu);
   });
 
@@ -148,7 +198,8 @@ describe('evidence-bound delivery safeguards', () => {
     const { selector, claims } = plan(knowledge([overview + ' ' + progression], request.game));
     const answer = selector.render(JSON.stringify({ claims }));
     expect(answer).toContain('**Difficulty:**');
-    expect(answer).toContain('8 stages');
+    expect(answer).toMatch(/(?:eight|8) stages/iu);
+    expect(answer).toContain(progression);
     expect(answer).not.toContain('You earn rewards as you complete each stage.');
   });
 });

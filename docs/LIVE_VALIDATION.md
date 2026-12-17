@@ -92,7 +92,9 @@ must come from a run using the same candidate, profile selection and target
 configuration, with the artifact identity already present.
 If you set `--evidence-dir`, use a fresh report destination for each invocation.
 The paid command reserves its JSON and Markdown receipts before claiming the plan.
-If the PR head or base moves, generate a new plan for the updated comparison.
+If the PR head or base moves, generate a new plan when the profile permits it.
+The [receipt-bound Gaming supplements](#standalone-version-check) require the
+same base recorded in every predecessor receipt.
 
 ```powershell
 $Head = '<exact PR head from the report>'
@@ -1490,8 +1492,19 @@ protected stdin. Failure or interruption consumes the ninth claim.
 
 The ninth execution at `a8e2758a` passed the automated Expert Venture check.
 The delivered progression excerpt omitted Master difficulty, character setup,
-progress tracking and the completion rewards. The tenth allocation checks
-the completeness fix and preserves the ninth verdict and consumed claim.
+progress tracking and the completion rewards. The tenth allocation preserves
+the ninth verdict and consumed claim. Automated check 9 verifies the existing
+cited, version-qualified delivery requirements. An answer can pass check 9
+with those guide details missing.
+
+After check 9 passes, compare the private delivered answer with its selected
+evidence. Verify Master difficulty, character setup, how progress is tracked,
+and completion rewards. Record a separate guide-completeness verdict tied to
+the plan digest and commit. Record `PASS` only when all four details are
+present and supported, `FAIL` for a missing or incorrect detail, and `BLOCKED`
+when the private answer or selected evidence is unavailable. Keep the answer
+and evidence excerpts in the protected private evidence file. Use only the
+verdict and the names of missing or unverified details in status reporting.
 
 Keep all eight previously required receipt arguments and add
 `--gaming-version-after-overview` with the absolute path to the ninth
@@ -1499,6 +1512,12 @@ Keep all eight previously required receipt arguments and add
 same pinned question, two official source URLs, protected local target and
 token limits. The controller verifies the ninth receipt digest and all nine
 preceding claims and usage records.
+
+Both the ninth and tenth allocations require every predecessor receipt's
+`baseSha` to match the current PR base, even if the PR head itself is unchanged.
+If the base differs, the controller rejects the receipt chain before producing
+a new plan digest. Stop and obtain separate authorization for any alternative.
+Preserve the original receipts and claims.
 
 The tenth allocation allows one local workflow at up to USD 0.60, four
 provider requests, 180 seconds and zero retries. The ten version slots total
