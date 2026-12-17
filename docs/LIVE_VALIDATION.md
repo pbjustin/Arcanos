@@ -1470,6 +1470,24 @@ version prefixes. The receipt cannot establish which sentences triggered
 the historical failure or whether their assertions were correct. The live
 verdict remains failed and the eighth allocation remains consumed.
 
+The ninth version allocation is for the same standalone Expert Venture
+check on PR #1628. Keep all seven preceding receipt arguments and add
+`--gaming-version-after-evidence-integrity` with the absolute path to the
+`universal-live-validation.json` from the eighth execution at `0b44dbe3`.
+Use the same pinned question, official source URLs, protected local target
+and all eight predecessor receipt arguments for planning, rehearsal and
+any separately approved execution. The controller verifies the retained
+failure digest, prior claims and usage records before dispatch. The original
+failure remains part of the record.
+
+This allocation commits USD 0.60 for one workflow with the existing token
+limits, at most four requests, 180 seconds and zero retries. All nine version
+slots total USD 5.40. The other scenarios retain their separate USD 1.40
+ceiling, bringing the cumulative PR ceiling to USD 6.80. Planning and
+rehearsal use no provider credential. Execution requires separate approval
+of the exact plan digest before the dedicated credential is supplied through
+protected stdin. Failure or interruption consumes the ninth claim.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
@@ -1542,9 +1560,9 @@ $Bound = $PlanArgs + @('--target-file', $Target)
 ```
 
 For a PR #1628 supplemental plan, use the bound arguments with the required
-predecessor receipts for that allocation. For example, the eighth allocation
-requires all seven flags below. Set each `$Report…` variable to the absolute
-path to the corresponding retained `universal-live-validation.json`.
+predecessor receipts for that allocation. The ninth allocation requires all
+eight flags below. Set each report variable to the absolute path to the
+corresponding retained `universal-live-validation.json`.
 
 ```powershell
 $Bound += @(
@@ -1554,7 +1572,8 @@ $Bound += @(
   '--gaming-version-after-citation', $Report9d2fade1,
   '--gaming-version-after-integrity', $Report5fee7fde,
   '--gaming-version-after-refactor', $Report8a75de45,
-  '--gaming-version-after-citation-binding', $Report0cf8a088
+  '--gaming-version-after-citation-binding', $Report0cf8a088,
+  '--gaming-version-after-evidence-integrity', $Report0b44dbe3
 )
 npm.cmd run validate:live -- @Bound --plan-only
 ```

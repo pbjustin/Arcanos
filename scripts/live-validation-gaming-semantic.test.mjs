@@ -1267,6 +1267,153 @@ test('citation-binding allocation rejects the wrong citation failure and unverif
   assert.deepEqual([f.state.credentials, f.state.transports], before);
 });
 
+async function afterEvidenceIntegrityFixture(t) {
+  const f = await afterCitationBindingFixture(t);
+  const { report } = await f.planCitationBinding();
+  const run = f.dependencies.runLocal;
+  const rejected = structuredClone(f.seventh.executions[0].receipt);
+  const { stages } = rejected.cases[0].observation;
+  stages.acquisition = { status: 'passed' };
+  stages.selection = { status: 'passed' };
+  Object.assign(stages.generation, {
+    failureKind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM',
+    citationResolution: 'RESOLVED_ASSOCIATION_WITHOUT_MARKER',
+    claimCounts: { supported: 0, unsupported: 12, indeterminate: 0, notAssessed: 12,
+      subjectBindingFailures: 12, citationBindingFailures: 0, coverageGaps: 1, qualifications: 'withheld',
+      substantiveContentSurvived: false, rejectionReasons: ['SUBJECT_BINDING', 'COVERAGE_GAP'] }
+  });
+  f.dependencies.runLocal = async () => rejected;
+  const historicalHead = '0b44dbe3ae57f88c560caf671415bb847aa9ab07';
+  const eighth = { ...(await f.payCitationBinding(report.planSha256)).report, commitSha: historicalHead, controllerRevision: historicalHead };
+  f.dependencies.runLocal = run;
+  const pin = () => {
+    f.files.afterCitationBinding = JSON.stringify(eighth);
+    f.dependencies.versionAfterEvidenceIntegritySha256 = createHash('sha256').update(f.files.afterCitationBinding).digest('hex');
+  };
+  pin();
+  const extra = [...f.extra, '--gaming-version-after-evidence-integrity', path.join(f.dir, 'afterCitationBinding')];
+  const ledger = [...f.ledger, ...[path.join(f.dependencies.claimDirectory, report.planSha256 + '.claim'),
+    f.citationBindingSlot + '.claim', f.citationBindingSlot + '.usage'].map(file => [file, readFileSync(file, 'utf8')])];
+  return { ...f, eighth, pin, extra, ledger, evidenceIntegritySlot: f.prefix + versionCase + '-after-evidence-integrity',
+    planEvidenceIntegrity: () => f.run([...versionArgs, ...extra, '--plan-only']),
+    payEvidenceIntegrity: digest => runVersion(f, digest, extra) };
+}
+
+test('evidence-integrity allocation preserves eight claims and authorizes one unchanged version workflow', async t => {
+  const f = await afterEvidenceIntegrityFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const { report } = await f.planEvidenceIntegrity();
+  const [job] = report.executions;
+  const [prior] = f.eighth.executions;
+  assert.equal(report.code, 'LIVE_VALIDATION_PLAN_READY');
+  assert.notEqual(report.planSha256, f.eighth.planSha256);
+  assert.equal(report.controllerRevision, report.commitSha);
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.deepEqual(job.caseLimits, versionLimits);
+  assert.equal(job.gamingCase, versionCase);
+  for (const key of ['profileHash', 'targetHash', 'tokenLimits']) assert.deepEqual(job[key], prior[key]);
+  assert.deepEqual(job.supplement.afterCitationBinding, {
+    priorReportSha256: f.dependencies.versionAfterEvidenceIntegritySha256,
+    priorPlanSha256: f.eighth.planSha256,
+    observed: prior.receipt.actualUsage.observedSpendMicroUsd,
+    reserved: prior.receipt.actualUsage.reservedSpendMicroUsd
+  });
+  assert.equal(job.supplement.prCeilingMicroUsd, 6_800_000);
+  const rehearsal = await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse']);
+  assert.equal(rehearsal.report.planSha256, report.planSha256);
+  assert.equal(rehearsal.report.executions[0].status, 'REHEARSED');
+  assert.equal(existsSync(f.evidenceIntegritySlot + '.claim'), false);
+  assert.equal(existsSync(f.evidenceIntegritySlot + '.usage'), false);
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+
+  for (const [spend, requests] of [['599999', '4'], ['600001', '4'], ['600000', '5']]) {
+    await assert.rejects(f.run([...versionArgs, ...f.extra, '--authorize-plan', report.planSha256,
+      '--max-spend-micro-usd', spend, '--max-provider-requests', requests, '--local-key-stdin']),
+    { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
+  }
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+
+  f.state.lookup = true;
+  const { report: executed, markdownFile } = await f.payEvidenceIntegrity(report.planSha256);
+  const { receipt } = executed.executions[0];
+  assert.equal(receipt.checks[8].status, 'PASS');
+  assert.equal(receipt.actualUsage.metadataRequests, 1);
+  assert.equal(receipt.actualUsage.generationCalls, 3);
+  assert.equal(receipt.actualUsage.requests, 4);
+  assert.equal(f.state.budgets.at(-1).maxRetries, 0);
+  assert.equal(receipt.aggregate.committedMicroUsd, 5_400_000);
+  assert.equal(receipt.aggregate.remainingMicroUsd, 1_400_000);
+  assert.equal(receipt.aggregate.observedMicroUsd, prior.receipt.aggregate.observedMicroUsd + receipt.actualUsage.observedSpendMicroUsd);
+  assert.equal(receipt.aggregate.reservedMicroUsd, prior.receipt.aggregate.reservedMicroUsd + receipt.actualUsage.reservedSpendMicroUsd);
+  const markdown = readFileSync(markdownFile, 'utf8');
+  assert.ok(markdown.includes(f.eighth.planSha256));
+  assert.match(markdown, /6800000 microUSD/u);
+  for (const [file, content] of f.ledger) assert.equal(readFileSync(file, 'utf8'), content);
+  assert.equal(readFileSync(f.evidenceIntegritySlot + '.claim', 'utf8'), report.planSha256);
+  assert.equal((await f.payEvidenceIntegrity(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal((await f.payCitationBinding(f.eighth.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.deepEqual([f.state.credentials, f.state.transports], [before[0] + 1, before[1] + 4]);
+});
+
+test('evidence-integrity allocation rejects a changed eighth receipt or unverified predecessor ledger', async t => {
+  const f = await afterEvidenceIntegrityFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra.toSpliced(-4, 2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...selectCase(1), ...f.extra, '--plan-only']), invalid);
+  f.state.controller = 'f'.repeat(40);
+  await assert.rejects(f.planEvidenceIntegrity(), invalid);
+  f.state.controller = head;
+  f.files.afterCitationBinding += '\n';
+  await assert.rejects(f.planEvidenceIntegrity(), invalid);
+  const [prior] = f.eighth.executions;
+  const { stages } = prior.receipt.cases[0].observation;
+  const generation = stages.generation;
+  for (const [record, key, value] of [[stages.acquisition, 'status', undefined], [stages.selection, 'status', 'failed'],
+    [stages.final, 'status', 'failed'], [generation, 'failureKind', 'citation_rejected'],
+    [generation, 'integrityFailure', 'CITATION_NOT_FOUND'], [generation, 'citationResolution', 'RESOLVED_VISIBLE_REFERENCE'],
+    [generation.claimCounts, 'supported', 1], [generation.claimCounts, 'subjectBindingFailures', 11],
+    [generation.claimCounts, 'notAssessed', 0], [generation.claimCounts, 'substantiveContentSurvived', true],
+    [prior.receipt.actualUsage, 'metadataRequests', 0],
+    [prior.supplement.afterRefactor, 'priorPlanSha256', '0'.repeat(64)]]) {
+    const original = record[key];
+    record[key] = value;
+    f.pin();
+    await assert.rejects(f.planEvidenceIntegrity(), invalid);
+    record[key] = original;
+  }
+  f.pin();
+  const { report } = await f.planEvidenceIntegrity();
+  assert.equal(f.ledger.length, 24);
+  for (const [file, content] of f.ledger) {
+    writeFileSync(file, content + 'x');
+    assert.equal((await f.payEvidenceIntegrity(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  assert.equal(existsSync(f.evidenceIntegritySlot + '.claim'), false);
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+});
+
+test('evidence-integrity allocation rechecks the eighth slot under lock and consumes an interrupted dispatch', async t => {
+  const f = await afterEvidenceIntegrityFixture(t);
+  const { report } = await f.planEvidenceIntegrity();
+  const before = f.state.transports;
+  const [usage, content] = f.ledger.at(-1);
+  const read = f.dependencies.readCredential;
+  f.dependencies.readCredential = () => { unlinkSync(usage); return read(); };
+  assert.equal((await f.payEvidenceIntegrity(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  assert.equal(existsSync(f.evidenceIntegritySlot + '.claim'), false);
+  assert.equal(f.state.transports, before);
+  writeFileSync(usage, content);
+  f.dependencies.readCredential = read;
+  f.dependencies.runLocal = async () => { throw new Error('fixture interrupted'); };
+  assert.equal((await f.payEvidenceIntegrity(report.planSha256)).report.executions[0].status, 'BLOCKED');
+  assert.equal(readFileSync(f.evidenceIntegritySlot + '.claim', 'utf8'), report.planSha256);
+  assert.equal(existsSync(f.evidenceIntegritySlot + '.usage'), false);
+  assert.equal((await f.payEvidenceIntegrity(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, before);
+});
+
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
   const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
   const { report } = await f.run([...versionArgs, '--plan-only']);
