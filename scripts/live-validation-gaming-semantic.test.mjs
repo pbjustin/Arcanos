@@ -736,6 +736,103 @@ test('after-401 dispatch rechecks under lock and consumes the claim even on inte
   assert.equal((await f.payOnce(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
 });
 
+async function afterCitationFixture(t) {
+  const f = await after401Fixture(t);
+  const { report } = await f.planOnce();
+  const run = f.dependencies.runLocal;
+  const stages = { intake: { status: 'passed' }, reasoning: { status: 'passed' }, final: { status: 'passed' },
+    generation: { status: 'failed', failureKind: 'citation_rejected' } };
+  f.dependencies.runLocal = async () => ({
+    ...f.failure.executions[0].receipt,
+    cases: [{ caseId: versionCase, observation: { reason: 'GENERATION_UNAVAILABLE', stages } }],
+    actualUsage: { requests: 4, metadataRequests: 1, providerCalls: 3, generationCalls: 3, auditCalls: 0,
+      observedSpendMicroUsd: 100, reservedSpendMicroUsd: 300, modelValidation: [{ stage: 'metadata', outcome: 'completed' }] }
+  });
+  const previous = { ...(await f.payOnce(report.planSha256)).report, commitSha: '3'.repeat(40) };
+  f.dependencies.runLocal = run;
+  const pin = () => {
+    f.files.rejected = JSON.stringify(previous);
+    f.dependencies.versionCitationSha256 = createHash('sha256').update(f.files.rejected).digest('hex');
+  };
+  pin();
+  const extra = [...f.extra, '--gaming-version-after-citation', path.join(f.dir, 'rejected')];
+  const ledger = [...f.ledger, ...[path.join(f.dependencies.claimDirectory, report.planSha256 + '.claim'),
+    f.slot + '.claim', f.slot + '.usage'].map(file => [file, readFileSync(file, 'utf8')])];
+  return { ...f, previous, pin, ledger, extra, citationSlot: f.prefix + versionCase + '-after-citation',
+    planCitation: () => f.run([...versionArgs, ...extra, '--plan-only']), payCitation: digest => runVersion(f, digest, extra) };
+}
+
+test('one PR 1628 citation check preserves all four claims and cannot transfer its $0.60', async t => {
+  const f = await afterCitationFixture(t);
+  const { report } = await f.planCitation();
+  assert.deepEqual(report.envelope, versionLimits);
+  const proof = report.executions[0].supplement;
+  assert.equal(proof.citation.priorReportSha256, f.dependencies.versionCitationSha256);
+  assert.equal(proof.prCeilingMicroUsd, 4_400_000);
+  assert.equal((await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse'])).report.planSha256, report.planSha256);
+  assert.equal(existsSync(f.citationSlot + '.claim'), false);
+  f.state.lookup = true;
+  const before = f.state.transports;
+  const paid = await f.payCitation(report.planSha256);
+  const receipt = paid.report.executions[0].receipt;
+  assert.equal(receipt.aggregate.committedMicroUsd, 3_000_000);
+  assert.equal(receipt.aggregate.remainingMicroUsd, 1_400_000);
+  assert.equal(receipt.aggregate.observedMicroUsd,
+    f.previous.executions[0].receipt.aggregate.observedMicroUsd + receipt.actualUsage.observedSpendMicroUsd);
+  assert.match(readFileSync(paid.markdownFile, 'utf8'), /citation rejection/u);
+  for (const [file, content] of f.ledger) assert.equal(readFileSync(file, 'utf8'), content);
+  assert.equal(readFileSync(f.citationSlot + '.claim', 'utf8'), report.planSha256);
+  for (const result of [await f.payCitation(report.planSha256), await f.payOnce(f.previous.planSha256),
+    await f.dispatch(selectCase(2)), await f.dispatch()])
+    assert.equal(result.report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, before + 4);
+  assert.equal((await f.dispatch(selectCase(3))).report.executions[0].receipt.aggregate.remainingMicroUsd, 1_200_000);
+});
+
+test('citation check rejects a different scope, substituted receipt, incomplete run or broken ledger before credential access', async t => {
+  const f = await afterCitationFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra.slice(-2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...selectCase(1), ...f.extra, '--plan-only']), invalid);
+  f.files.rejected += '\n';
+  await assert.rejects(f.planCitation(), invalid);
+  const job = f.previous.executions[0];
+  const stages = job.receipt.cases[0].observation.stages;
+  for (const [obj, key, value] of [[stages.generation, 'failureKind', 'integrity_rejected'],
+    [stages.final, 'status', 'failed'], [job.receipt.actualUsage, 'generationCalls', 2],
+    [job.supplement.unauthorized, 'priorPlanSha256', '0'.repeat(64)]]) {
+    const original = obj[key];
+    obj[key] = value;
+    f.pin();
+    await assert.rejects(f.planCitation(), invalid);
+    obj[key] = original;
+  }
+  f.pin();
+  const { report } = await f.planCitation();
+  for (const [file, content] of f.ledger) {
+    writeFileSync(file, content + 'x');
+    assert.equal((await f.payCitation(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+});
+
+test('citation check revalidates prior usage under lock and never refunds a failed dispatch', async t => {
+  const f = await afterCitationFixture(t);
+  const { report } = await f.planCitation();
+  const [file, content] = f.ledger.at(-1);
+  const read = f.dependencies.readCredential;
+  f.dependencies.readCredential = () => { unlinkSync(file); return read(); };
+  assert.equal((await f.payCitation(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+  assert.equal(existsSync(f.citationSlot + '.claim'), false);
+  writeFileSync(file, content);
+  f.dependencies.readCredential = read;
+  f.dependencies.runLocal = async () => { throw new Error('interrupted'); };
+  assert.equal((await f.payCitation(report.planSha256)).report.executions[0].status, 'BLOCKED');
+  assert.equal((await f.payCitation(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+});
+
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
   const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
   const { report } = await f.run([...versionArgs, '--plan-only']);

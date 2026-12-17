@@ -1386,6 +1386,21 @@ leaving the other three cases' USD 1.40 unchanged. Only one version workflow
 is authorized, with the same token limits, four requests, 180 seconds and
 zero retries. An interruption or failure consumes this allocation too.
 
+The check at `9d2fade1` completed all three model stages and stopped at
+citation validation. For the separately authorized PR #1628 check after
+the citation fix, keep the preceding three receipt arguments and add
+`--gaming-version-after-citation` with the absolute path to that run's
+`universal-live-validation.json`. Use the same arguments for planning,
+rehearsal and execution. The controller checks all four pinned receipts
+and their permanent claims and usage before dispatch. Supply only the
+dedicated PR credential through protected stdin.
+
+This one additional USD 0.60 claim brings the five version commitments
+to USD 3.00 of USD 4.40. The other three cases retain their USD 1.40.
+The one-workflow, four-request, 180-second and zero-retry limits remain
+in force. Failure or interruption consumes this claim. No other case,
+hosted execution or rejected-answer capture is authorized.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
