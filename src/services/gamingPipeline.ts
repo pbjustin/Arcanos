@@ -66,7 +66,8 @@ import { readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybr
 import { assessGamingClearEvidence } from '@shared/gaming/gamingClearEvidence.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
-  createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
+  createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION,
+  resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, type GamingPresentedAnswer } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
@@ -647,6 +648,7 @@ export interface GamingPreparedEvidence {
   clearEvidenceAssessment?: GamingClearAssessment;
   /** Backend-only v2 policy retained through admission and delivery. */
   requireRequestCoverage?: boolean;
+  evidenceClaimCoverage?: import('@shared/gaming/gamingClearEvidence.js').GamingRequestCoverageAssessment;
   /** Bound to this workflow's selected evidence, never serialized into a prompt. */
   reviewGamingClaim?: import('@core/logic/trinityTypes.js').TrinityRunOptions['reviewGamingClaim'];
   gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingEvidenceSelection;
@@ -1332,8 +1334,13 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const observeCitationResolution = (outcome: GamingCitationResolution) => {
     if (outcome !== 'RESOLVED_VISIBLE_REFERENCE' || !citationResolution) citationResolution = outcome;
   };
-  const proseCitations = !conversation && resolvedParams.mode === 'guide' && evidenceAssessment?.decision === 'accept'
-    && !prepared?.gamingGameplaySelection && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection
+  const ordinaryGuide = !conversation && resolvedParams.mode === 'guide' && evidenceAssessment?.decision === 'accept'
+    && !prepared?.gamingGameplaySelection && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection;
+  const evidenceClaimCoverage = ordinaryGuide ? prepared?.evidenceClaimCoverage : undefined;
+  const evidenceClaims = evidenceClaimCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, evidenceClaimCoverage,
+    prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
+    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0) : undefined;
+  const proseCitations = ordinaryGuide && !evidenceClaimCoverage
     ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution) : undefined;
   const reportIntegrityFailure = (reason: string) => {
     const generationFailure = reason.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected';
@@ -1342,13 +1349,23 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         citationBindingFailures: 1, qualifications: answerQualifications.length ? 'withheld' : 'none',
         rejectionReasons: ['EVIDENCE_BINDING'], coverageGaps: 1 };
     }
-    if (claimCounts) claimCounts.substantiveContentSurvived = false;
+    if (claimCounts) {
+      claimCounts.substantiveContentSurvived = false;
+      if (answerQualifications.length) claimCounts.qualifications = 'withheld';
+    }
     observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed', generationFailure,
       integrityFailure: gamingIntegrityFailure(reason, generationFailure), claimCounts, citationResolution });
     logger.info('gaming.answer.integrity_rejected', { ...baseLogContext, reason, claimCounts, citationResolution });
     integrityFailureReported = true;
   };
   try {
+    if (evidenceClaimCoverage && !evidenceClaims) {
+      claimCounts = { supported: 0, unsupported: 0, indeterminate: 0, notAssessed: 1, subjectBindingFailures: 0,
+        citationBindingFailures: 0, qualifications: answerQualifications.length ? 'withheld' : 'none',
+        coverageGaps: 1, rejectionReasons: ['COVERAGE_GAP', 'NOT_ASSESSED'] };
+      reportIntegrityFailure('UNSUPPORTED_CLAIM');
+      throw Object.assign(new Error('Gaming claim evidence is unavailable.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
+    }
     // A zero budget must stop before runtime constructors normalize it upward.
     if (pipelineTimeoutMs <= 0) {
       throw Object.assign(createAbortError("Gaming execution budget exhausted."), { timeoutPhase: "provider" });
@@ -1393,6 +1410,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               } } : {}),
               gamingPresentationPolicy: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
               ...(proseCitations ? { gamingProseCitations: proseCitations } : {}),
+              ...(evidenceClaims ? { gamingEvidenceClaims: evidenceClaims } : {}),
               ...(gamingDocumentedVersion ? { gamingDocumentedVersion } : {}),
               ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer
                 ? { observeGamingFixtureAnswer: runtime.observeGamingFixtureAnswer } : {}),
@@ -1470,6 +1488,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
     }
+    if (evidenceClaims && !evidenceClaims.matches(trinityResult.result)) {
+      reportIntegrityFailure('UNSUPPORTED_CLAIM');
+      throw Object.assign(new Error('Gaming evidence claims do not match delivery.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
+    }
     if (prepared?.gamingGameplaySelection) {
       trinityResult.result = prepared.gamingGameplaySelection.present(trinityResult.result, trinityResult.reasoningHonesty);
     }
@@ -1480,7 +1502,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity, observeCitationResolution });
     if (scopedNotice && gamingAnswerClaimsVerifiedCurrentness(trinityResult.result)) integrityFailure = 'UNSUPPORTED_CURRENTNESS_CLAIM';
-    if (!conversation && !integrityFailure && resolvedParams.mode === 'guide' && resolvedParams.game) {
+    if (!evidenceClaims && !conversation && !integrityFailure && resolvedParams.mode === 'guide' && resolvedParams.game) {
       const candidate = trinityResult.result;
       const formatted = prepared?.gamingGameplaySelection || alreadyBound ? candidate : formatGamingGuidePresentation({
         answer: candidate, prompt: resolvedParams.prompt, game: resolvedParams.game,
@@ -1522,6 +1544,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     if (!integrityFailureReported && citationResolution && !citationResolution.startsWith('RESOLVED_')) {
       reportIntegrityFailure(citationResolution === 'SOURCE_IDENTITY_MISMATCH' || citationResolution === 'EVIDENCE_BINDING_CONFLICT'
         ? 'CITATION_SOURCE_MISMATCH' : 'CITATION_NOT_FOUND');
+    } else if (!integrityFailureReported && evidenceClaims && claimCounts) {
+      reportIntegrityFailure('UNSUPPORTED_CLAIM');
     }
     const elapsedMs = Date.now() - providerStartedAt;
     logger.info("gaming.stream.end", {
@@ -1773,7 +1797,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
 
   // Revalidate the exact evidence set and applicability after generation.
   const finalEvidenceAssessment = assessGamingClearEvidence({ ...resolvedParams, game: resolvedParams.game ?? '' }, clearKnowledge, evidenceContext);
-  const citationBindingDrifted = citationResolution?.startsWith('RESOLVED_ASSOCIATION') && !proseCitations?.matchesEvidence();
+  const citationBindingDrifted = citationResolution?.startsWith('RESOLVED_ASSOCIATION') && !(evidenceClaims ?? proseCitations)?.matchesEvidence();
   if (citationBindingDrifted) {
     observeCitationResolution('EVIDENCE_BINDING_CONFLICT');
     reportIntegrityFailure('CITATION_SOURCE_MISMATCH');
@@ -1796,7 +1820,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     response: trinityResult.result,
     answerBinding: { policyVersion: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
       subjectHash: gamingClearHash(trinityResult.result), contextFingerprint: finalEvidenceAssessment.contextFingerprint,
-      evidenceSubjectHash: finalEvidenceAssessment.subjectHash },
+      evidenceSubjectHash: finalEvidenceAssessment.subjectHash,
+      ...(evidenceClaims ? { factualIntegrity: 'evidence_claims_v1' as const } : {}) },
     sources,
     logContext: baseLogContext,
     requestStartedAt,

@@ -747,6 +747,47 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockTrinity).not.toHaveBeenCalled();
   });
 
+  it.each(['discovery', 'literal', 'contextual'])(
+    'uses the same acquired transient guide for %s with equivalent public URL identity', async origin => {
+      sources();
+      const link = `${completeUrl}?utm_source=reader#route`;
+      const run = harness();
+      const initial = await run.query(origin === 'literal' ? { question: `Using ${link}, ${question}` }
+        : origin === 'contextual' ? { semanticAssistance: { version: 'gaming-semantic-v1', requiredSourceUrl: link } } : {});
+      expect(initial.result.reason === 'REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE').toBe(origin !== 'discovery');
+      const { result } = await run.submit(initial.result, [completeUrl]);
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
+        candidates: [{ url: completeUrl, decision: 'eligible_for_ingestion', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] }],
+        answer: { sources: [{ url: completeUrl }] } });
+      expect(result.answer?.response).toContain(gateText);
+      expect(result.answer?.response).toContain(bridgeText);
+      expect(result.answer?.response.includes('your supplied guide')).toBe(origin !== 'discovery');
+      expect(mockHttp).toHaveBeenCalledTimes(1);
+      expect(mockTrinity).toHaveBeenCalledTimes(1);
+      expect(mockIngest).not.toHaveBeenCalled();
+    });
+
+  it('keeps content-bearing query parameters in the mandatory source identity', async () => {
+    sources(); const run = harness();
+    const initial = await run.query({ question: `Using ${completeUrl}?chapter=alternative, ${question}` });
+    const { result } = await run.submit(initial.result, [completeUrl]);
+    expect(result).toMatchObject({ reason: 'REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE', evidenceSelected: false,
+      candidates: [{ url: completeUrl, decision: 'eligible_for_ingestion' }] });
+    expect(result.answer).toBeUndefined();
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+
+  it('applies source admission to the exact supplied link before dropping its fragment', async () => {
+    const run = harness();
+    const result = await run.query({ question: `Using ${completeUrl}#token=synthetic-value, ${question}` });
+    expect(result).toMatchObject({ statusCode: 400, result: { reason: 'REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE', nextAction: 'stop' } });
+    expect(result.result.answer).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('synthetic-value');
+    expect(run.retrieve).not.toHaveBeenCalled();
+    expect(mockHttp).not.toHaveBeenCalled();
+    expect(mockTrinity).not.toHaveBeenCalled();
+  });
+
   it('retains an acquired required guide under higher-ranked redundant multi-chunk pressure and answers directly', async () => {
     const required = 'https://required.example.org/required-amber-guide';
     const alternativeA = 'https://alternatives.example.org/complete-amber-one';

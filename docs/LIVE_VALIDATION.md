@@ -1456,13 +1456,19 @@ Failure or interruption consumes the claim. The eight version commitments
 total USD 4.80. The original USD 1.40 for the other three cases brings the
 cumulative PR ceiling to USD 6.20.
 
-The eighth execution at `0b44dbe3` passed source selection and all three
-Trinity stages. It resolved the citation association and then stopped at
-`UNSUPPORTED_CLAIM`. Twelve rows failed subject binding before factual
-comparison. The receipt omits the rejected prose. With authored claims and
-the retained publisher passage from an earlier run, provider-free replay
-reproduced failures on exact topic headings and matching game/version prefixes.
-The live verdict remains failed and the eighth allocation remains consumed.
+The eighth execution at `0b44dbe3` passed acquisition, selected one candidate
+and one evidence unit, and completed all three Trinity stages. Its retained
+receipt recorded `RESOLVED_ASSOCIATION_WITHOUT_MARKER` and a subsequent
+`UNSUPPORTED_CLAIM` rejection with zero supported claims, 12 subject binding
+failures, 12 unassessed claims, zero citation binding failures and one
+coverage gap. The old counter also labeled those 12 unassessed claims as
+unsupported. Code inspection confirms that this subject association branch
+incremented both counts before performing any factual comparison. The
+receipt omits the rejected prose. Provider-free fixtures with authored
+claims reproduced failures on exact topic headings and matching game and
+version prefixes. The receipt cannot establish which sentences triggered
+the historical failure or whether their assertions were correct. The live
+verdict remains failed and the eighth allocation remains consumed.
 
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
@@ -1591,11 +1597,12 @@ generation and failures before the delivery comparison are ineligible.
 
 Compare the selected record IDs, source hashes, citation numbers and screened
 passages with `failureEvidence.stages.generated`, `honestyFiltered` and
-`evaluated`. Each checkpoint has a SHA-256 digest and character count.
-If any answer fails privacy screening, all three omit wording. Each passage
-is screened independently. Visible text is limited to 4,096 characters per
-checkpoint or passage. Never publish the artifact. It excludes intake,
-reasoning, original prompts, provider bodies and credentials.
+`evaluated`. Each answer checkpoint retains a SHA-256 digest and character
+count. The runtime and controller reject any checkpoint containing answer
+text. Each acquired source passage is screened independently, with visible
+source text limited to 4,096 characters per passage. Never publish the
+artifact. It excludes intake, reasoning, original prompts, provider bodies
+and credentials.
 
 Read `generatedRequirements`, `honestyFilteredRequirements` and
 `requirements` in order. The first two replay the same coverage test
@@ -1666,6 +1673,11 @@ completed label without bounded elapsed timing is insufficient. Evidence records
 bounded timings, stage statuses, selected counts, semantic conflict/currentness
 flags, and a versioned presentation attestation bound to the exact final answer.
 Unobserved stages remain unobserved; timing is never inferred from total latency.
+The acquisition stage records whether retrieval completed. Candidate
+dispositions and bounded reason codes record source verification decisions.
+Selection status and coverage counts record whether the verified material
+met evidence requirements. The receipt records the final delivery outcome
+independently of Trinity completion.
 Required clarification proof records only bounded reply/acquisition counts and
 same-workflow, advancing-revision, retained-evidence and preserved-budget flags.
 The controller independently rejects missing, malformed or incomplete proof;
@@ -1700,24 +1712,27 @@ Successful resolution records `RESOLVED_ASSOCIATION`,
 `RESOLVED_ASSOCIATION_WITHOUT_MARKER` or `RESOLVED_VISIBLE_REFERENCE`.
 Other outcomes include `MISSING_VISIBLE_CITATION`,
 `MISSING_EVIDENCE_ASSOCIATION`, `UNKNOWN_SOURCE_IDENTIFIER`,
-`SOURCE_IDENTITY_MISMATCH`, `EVIDENCE_BINDING_CONFLICT` and `REFERENCE_LIMIT`.
+`UNKNOWN_EVIDENCE_IDENTIFIER`, `SOURCE_IDENTITY_MISMATCH`,
+`EVIDENCE_BINDING_CONFLICT` and `REFERENCE_LIMIT`.
 The final delivery verdict follows honesty and factual checks, so a rejected
 answer can still record successful citation resolution. This projection
 excludes URLs, claim text, rejected drafts and provider payloads.
 
 Optional `claimCounts` describe the initial assessment before any partial
-retention. The projection includes bounded counts for supported, contradicted,
-indeterminate and unassessed claims, coverage gaps, and subject and citation
-binding failures.
-Each counter is bounded to 0–64. `unsupported` remains available for older
-consumers. `rejectionReasons` carries closed reason codes, and
+retention. The evidence-bound path records separate dispositions for
+supported, contradicted, unsupported, indeterminate and unassessed claims.
+An unresolved subject association or a missing evidence binding can prevent
+comparison. The receipt records binding failures alongside the claim
+dispositions. Each counter is bounded to 0–64. `rejectionReasons` carries
+closed reason codes, and
 `substantiveContentSurvived` reports whether content cleared final integrity
 enforcement at the generation boundary. An early citation rejection can
 record one binding failure with zero claims assessed. `qualifications` records
 whether backend notices were unneeded (`none`), preserved or withheld. The
 receipt excludes claim and rejected answer text.
-Missing diagnostics on an older receipt cannot identify which claims failed
-or establish whether a rejection was correct.
+Historical receipts retain their original counter semantics. A receipt with
+missing diagnostics cannot identify which claims failed or establish whether
+a rejection was correct.
 
 The v2 profile records `grounded-presented-answer-v2` and `auditCalls: 0`.
 Historical `grounded-audited-answer-v1` receipts still retain their original

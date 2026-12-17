@@ -55,11 +55,14 @@ const mockStoredRetrieval = jest.fn(async () => { throw new Error('Stored retrie
 const mockIngestion = jest.fn(async () => { throw new Error('Durable ingestion is forbidden in transient validation.'); });
 const mockDefaultClient = jest.fn(() => { throw new Error('Default provider client is forbidden in transient validation.'); });
 const mockBackendSearch = jest.fn(async () => { throw new Error('Backend discovery is forbidden in transient validation.'); });
+type ClaimFields = { relation: string; attribute: string; value: string; unit: string; condition: string };
+type ClaimEvidence = { id: string; subjectId: string; text: string; facts: ClaimFields[] };
 let sourceHtml = guideHtml;
 let sourceContentType = 'text/html';
 let sourceTextLimit: number | undefined;
 let generatedAnswer = groundedAnswer;
 let selectedGameplayAnswer: string | undefined;
+let generateClaims: ((evidence: ClaimEvidence[]) => unknown) | undefined;
 let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
 let emitProviderStages = true;
@@ -159,6 +162,7 @@ beforeEach(() => {
   sourceTextLimit = undefined;
   generatedAnswer = groundedAnswer; emitProviderStages = true;
   selectedGameplayAnswer = undefined;
+  generateClaims = undefined;
   requiresSelection.mockReset().mockImplementation(selection.requiresGamingGameplaySelection);
   diagnosticDraft = undefined;
   queryHandoffs.length = 0; candidateHandoffs.length = 0;
@@ -197,7 +201,14 @@ beforeEach(() => {
       const claims = facts.filter((fact, i) => facts.findIndex(other => other.requirement === fact.requirement) === i);
       selectedGameplayAnswer = selector.render(JSON.stringify({ claims: claims.map(fact => fact.id) }));
     }
-    const result = selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
+    const evidenceClaims = request.context.runOptions?.gamingEvidenceClaims;
+    let evidenceAnswer: string | undefined;
+    if (generateClaims) {
+      expect(evidenceClaims?.format).toMatchObject({ json_schema: { name: 'gaming_evidence_claims_v1' } });
+      const evidence = JSON.parse(evidenceClaims!.sourceCatalog.slice('Verified claim evidence:\n'.length)) as ClaimEvidence[];
+      evidenceAnswer = evidenceClaims!.render(JSON.stringify(generateClaims(evidence)));
+    }
+    const result = evidenceAnswer ?? selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
       ? generatedAnswer : `${generatedAnswer} [Source 1]`);
     if (diagnosticDraft) request.context.runOptions?.observeGamingFixtureAnswer?.(...diagnosticDraft);
     return { result, gamingPresentationPolicy: request.context.runOptions?.gamingPresentationPolicy, fallbackFlag: false, dryRun: false,
@@ -238,8 +249,12 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   it.each([true, false])('binds the Expert Venture trace to its own cited gameplay, supported=%s', async supported => {
     const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
     // Authored fixture for both transports, never publisher content.
-    generatedAnswer = supported
-      ? 'Expert Venture mode requires the player to activate the silver console before entering the training room.' : groundedAnswer;
+    generateClaims = evidence => {
+      const entry = evidence.find(item => item.text.includes('activate the silver console'))!;
+      expect(entry).toBeDefined();
+      return { claims: [{ evidenceId: entry.id, subjectId: entry.subjectId, relation: 'passage', attribute: '',
+        value: supported ? '' : 'Prioritize Vigor toward 20', unit: '', condition: '' }] };
+    };
     sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
       + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
       + '<p>In update 8.0, Expert Venture mode requires the player to activate the silver console before entering the training room.</p>'
@@ -254,12 +269,13 @@ describe('private semantic v2 observation and zero-generation replays', () => {
       expect(result.privateSemantic?.accepted).toBe(false);
       expect(result.privateAnswer).toBeUndefined();
       expect(generation).toMatchObject({ status: 'failed', failureKind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM',
-        claimCounts: { supported: 0, qualifications: 'withheld' } });
-      expect(JSON.stringify(generation)).not.toContain(groundedAnswer);
+        claimCounts: { supported: 0, unsupported: 1, notAssessed: 0, qualifications: 'withheld' } });
+      expect(JSON.stringify(generation)).not.toContain('Prioritize Vigor');
       return;
     }
     expect(generation).toMatchObject({ status: 'passed', claimCounts: { supported: 1, unsupported: 0,
-      indeterminate: 0, subjectBindingFailures: 0, citationBindingFailures: 0, qualifications: 'preserved' } });
+      indeterminate: 0, subjectBindingFailures: 0, citationBindingFailures: 0, qualifications: 'preserved' },
+    citationResolution: 'RESOLVED_ASSOCIATION_WITHOUT_MARKER' });
     expect(generation).not.toHaveProperty('integrityFailure');
     expect(result.privateSemantic).toMatchObject({ accepted: true, requestedVersion: '8.0', effectivePatch: '8.0',
       freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified',
@@ -268,19 +284,26 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     for (const source of result.privateSemantic!.acquisition)
       expect(source).toMatchObject({ identity: 'verified', compatibility: 'verified', patch: '8.0' });
     expect(result.privateAnswer?.response).toContain(result.privateSemantic!.scopedNotice);
+    expect(result.privateAnswer?.response).toContain('activate the silver console before entering the training room. [1]');
     expect(adapter.getLastObservation()).toMatchObject({ semanticGap: 'NONCRITICAL_GAP',
       qualification: { visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false } });
     expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
-  async function observeVersionAnswer(answer: string) {
+  const countClaim = (evidence: ClaimEvidence[]) => {
+    const entry = evidence.find(item => item.facts.some(fact => fact.relation === 'count' && fact.unit === 'stage'))!;
+    const fact = entry.facts.find(item => item.relation === 'count' && item.unit === 'stage')!;
+    return { ...fact, evidenceId: entry.id, subjectId: entry.subjectId };
+  };
+
+  async function observeVersionAnswer(generate: NonNullable<typeof generateClaims>) {
     const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
     sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
       + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
       + '<p>In update 8.0, Expert Venture has eight stages and awards a reward for each completed stage. '
       + 'Its primary categories are Exploration, Heroic Missions and High Value Targets.</p>'
       + '</article></body></html>';
-    generatedAnswer = answer;
+    generateClaims = generate;
     const { adapter, observer } = harness();
     const validated = adapter.validateInput(input);
     if (!validated.ok) throw new Error('Invalid version fixture.');
@@ -289,28 +312,41 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   }
 
   it.each([
-    ['Expert Venture has five stages.', 1, 0],
-    ['Expert Venture opens a winding path through the mountains.', 0, 1]
-  ] as const)('separates unsupported from indeterminate counts without storing %s', async (answer, unsupported, indeterminate) => {
-    const { result, observation } = await observeVersionAnswer(answer);
+    ['contradicted', { value: '5' }, { contradicted: 1 }],
+    ['unsupported', { unit: 'journeys' }, { unsupported: 1 }],
+    ['indeterminate', { condition: 'only on a winding path through the mountains' }, { indeterminate: 1 }],
+    ['not assessed', { subjectId: 'subject_private_id' }, { notAssessed: 1, subjectBindingFailures: 1 }],
+    ['unknown evidence', { evidenceId: 'evidence_private_id' }, { notAssessed: 1, citationBindingFailures: 1 }]
+  ] as const)('records a distinct %s disposition without retaining the rejected fields', async (kind, changes, disposition) => {
+    const unknownEvidence = kind === 'unknown evidence';
+    const { result, observation } = await observeVersionAnswer(evidence => ({ claims: [{ ...countClaim(evidence), ...changes }] }));
     expect(result.accepted).toBe(false);
-    expect(observation.stages.generation).toMatchObject({ status: 'failed', integrityFailure: 'UNSUPPORTED_CLAIM',
-      claimCounts: { supported: 0, unsupported, indeterminate, qualifications: 'withheld' } });
-    expect(JSON.stringify(observation)).not.toContain(answer);
+    expect(result.privateAnswer).toBeUndefined();
+    expect(observation.stages.generation).toMatchObject({ status: 'failed',
+      integrityFailure: unknownEvidence ? 'CITATION_NOT_FOUND' : 'UNSUPPORTED_CLAIM',
+      ...(unknownEvidence ? { citationResolution: 'UNKNOWN_EVIDENCE_IDENTIFIER' } : {}),
+      claimCounts: { supported: 0, unsupported: 0, indeterminate: 0, contradicted: 0, notAssessed: 0,
+        qualifications: 'withheld', ...disposition } });
+    expect(observation.stages).toMatchObject({ acquisition: { status: 'passed' }, selection: { status: 'passed' },
+      intake: { status: 'passed' }, reasoning: { status: 'passed' }, final: { status: 'passed' } });
+    expect(JSON.stringify(observation)).not.toMatch(/winding path|journeys|private_id/u);
   });
 
   it('reports a partially retained guide without retaining the rejected claim in diagnostics', async () => {
-    const { result, observation } = await observeVersionAnswer(
-      'Expert Venture has eight stages [1]. Its primary categories are Exploration, Combat and General.');
+    const { result, observation } = await observeVersionAnswer(evidence => {
+      const selected = countClaim(evidence);
+      return { claims: [selected, { ...selected, value: '5' }, { ...selected, unit: 'invented concern' }] };
+    });
     expect(observation.outcome).toBe('accepted');
     expect(result.accepted).toBe(true);
-    expect(result.privateAnswer?.response).toContain('Expert Venture has eight stages [1].');
-    expect(result.privateAnswer?.response).not.toContain('Combat');
+    expect(result.privateAnswer?.response).toContain('Expert Venture has eight stages and awards a reward for each completed stage.');
+    expect(result.privateAnswer?.response).toContain('High Value Targets. [1]');
+    expect(result.privateAnswer?.response).not.toContain('invented concern');
     expect(observation.stages.generation).toMatchObject({ status: 'passed',
       claimCounts: { supported: 1, unsupported: 1, contradicted: 1, indeterminate: 0, citationBindingFailures: 0,
-        qualifications: 'preserved', substantiveContentSurvived: true, rejectionReasons: ['CONTRADICTED'] } });
+        qualifications: 'preserved', substantiveContentSurvived: true, rejectionReasons: ['CONTRADICTED', 'UNSUPPORTED'] } });
     expect(observation.stages.generation).not.toHaveProperty('integrityFailure');
-    expect(JSON.stringify(observation)).not.toMatch(/eight stages|Combat|General/iu);
+    expect(JSON.stringify(observation)).not.toMatch(/eight stages|High Value Targets|invented concern/iu);
   });
 
   // Authored test fixtures. Both URL responses are synthetic, never publisher captures.
@@ -619,10 +655,10 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])('compares rejected checkpoints without changing delivery or leaking text, safe=%s', async safe => {
+  it('compares rejected checkpoints without changing delivery or retaining screened answer text', async () => {
     const final = 'Return the ledger to the keeper.';
     diagnosticDraft = [restriction + ' [1]', 'For Lost Parcel, return the ledger to the keeper. [1]'];
-    const result = await run(1, quest + restriction, final, text => safe || text !== diagnosticDraft![0]);
+    const result = await run(1, quest + restriction, final, () => true);
     const recordId = result.privateSemantic!.records[0].recordId;
     const failure = result.failureEvidence!;
     expect(failure).toMatchObject({
@@ -631,12 +667,12 @@ describe('private semantic v2 observation and zero-generation replays', () => {
       honestyFilteredRequirements: [{ accepted: false, reason: 'OBJECTIVE_MISMATCH', evidenceIds: [recordId] }],
       requirements: [{ accepted: false, reason: 'MISSING_RESTRICTION', evidenceIds: [recordId] }]
     });
-    const point = (text: string) => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length,
-      ...(safe && { visibleText: text }) });
+    const point = (text: string) => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length });
     expect(failure.stages).toEqual({ generated: point(diagnosticDraft[0]), honestyFiltered: point(diagnosticDraft[1]),
       evaluated: point(final + ' [Source 1]') });
     expect(result.accepted).toBe(false);
     expect(result.privateAnswer).toBeUndefined();
+    expect(JSON.stringify(failure)).not.toMatch(/visibleText|ledger|Lost Parcel/u);
     expect(result.privateSemantic!.outcome).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false, status: 503 });
     expect(JSON.stringify(candidateHandoffs.at(-1)!.result)).not.toMatch(/visibleText|failureEvidence|ledger|Lost Parcel/u);
     expect(mockTrinity).toHaveBeenCalledTimes(1);

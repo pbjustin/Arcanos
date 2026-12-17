@@ -1113,7 +1113,26 @@ describe('explicit Gaming research with semantic assistance', () => {
     } });
     expect(initial.result.reason).toBe('REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE');
     expect(run.retrieve).toHaveBeenCalledWith(expect.objectContaining({ game: requestedGame, prompt: question, requestedVersion: '8.0' }));
-    if (!live) completeWith(claim + ' [1]');
+    const completeFromFeature = () => trinity.mockImplementation(async provider => {
+      const options = provider.context.runOptions;
+      const selection = options?.gamingEvidenceClaims;
+      expect(selection?.format).toMatchObject({ json_schema: { name: 'gaming_evidence_claims_v1', strict: true } });
+      const [heading, catalog] = selection!.sourceCatalog.split('\n');
+      expect(heading).toBe('Verified claim evidence:');
+      const evidence = JSON.parse(catalog) as Array<{ id: string; subjectId: string; sourceNumber: number; text: string }>;
+      const supporting = evidence.filter(entry => entry.text.includes(claim));
+      expect(supporting.length).toBeGreaterThan(0);
+      const sourceBlocks = provider.input.prompt.split(/(?=^\[Source \d+\]$)/mu);
+      for (const entry of supporting) {
+        const block = sourceBlocks.find(text => text.startsWith(`[Source ${entry.sourceNumber}]\n`));
+        expect(block).toContain(`\nURL: ${feature}\n`);
+      }
+      const output = JSON.stringify({ claims: supporting.map(entry => ({ evidenceId: entry.id, subjectId: entry.subjectId,
+        relation: 'passage', attribute: '', value: '', unit: '', condition: '' })) });
+      return { result: selection!.render(output), gamingPresentationPolicy: options?.gamingPresentationPolicy,
+        meta: { provider: { finishReason: 'stop' } } };
+    });
+    if (!live) completeFromFeature();
     const { result } = await run.submit(initial.result, [feature, notes, newer ? index : help]);
     expect(result.candidates).toMatchObject([
       { url: feature, decision: 'accepted_transient', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] },
@@ -1121,6 +1140,7 @@ describe('explicit Gaming research with semantic assistance', () => {
       newer ? { url: index, decision: 'accepted_transient' } : { url: help, decision: 'rejected', reasonCodes: ['SOURCE_TIMEOUT'] }
     ]);
     if (!live) {
+      await expect(trinity.mock.results[0]?.value).resolves.toMatchObject({ result: expect.stringContaining(claim) });
       expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
         coverageSatisfied: true, freshnessStatus: 'unverified', effectivePatch: '8.0',
         answer: { sources: expect.arrayContaining([expect.objectContaining({ url: feature })]) } });
@@ -1139,15 +1159,16 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(result.selectedCandidateIds).toContain(result.candidates?.[0].candidateId);
     expect(trinity).not.toHaveBeenCalled();
 
-    // The first citation is the currentness index. Only the feature supports this mechanic.
-    completeWith(claim + ' [2]');
+    // The index verifies currentness. The selected feature passage supports gameplay.
+    completeFromFeature();
     const verified = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion, workflowId: result.workflowId,
       expectedRevision: result.revision, idempotencyKey: 'venture-currentness', discoveryType: 'currentness_verification',
       candidates: [{ url: index }] });
+    await expect(trinity.mock.results[0]?.value).resolves.toMatchObject({ result: expect.stringContaining(claim) });
     expect(verified.structuredContent.result).toMatchObject({ state: 'answer_ready', evidenceSelected: true,
       coverageSatisfied: true, effectivePatch: '8.0', applicabilityStatus: 'verified_current',
       answer: { sources: expect.arrayContaining([expect.objectContaining({ url: feature })]) } });
-    expect(verified.structuredContent.result.answer?.sources[1]?.url).toBe(feature);
+    expect(verified.structuredContent.result.answer?.response).toContain(claim);
     expect(trinity).toHaveBeenCalledTimes(1);
     expect(trinity.mock.calls[0][0].context.runOptions?.gamingDocumentedVersion).toBe('8.0');
     expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(question);

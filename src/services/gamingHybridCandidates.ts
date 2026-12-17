@@ -723,13 +723,18 @@ function validGamingHybridArtifact(candidate: GamingHybridAcceptedCandidate,
     && candidate.sourceMetadataBinding === sourceMetadataBinding(candidate.freshness, candidate.sourcePolicy);
 }
 
+/** The admitted request identity excludes only what source acquisition itself excludes. */
+export function gamingHybridAdmittedSourceIdentity(url: string): string | undefined {
+  const admission = sanitizeGamingDiscoveryCandidateUrl(url);
+  if (!admission.url || admission.rejected || new URL(admission.url).protocol !== 'https:') return undefined;
+  try { return describeGamingDocumentSource(admission.url).publicUrl; }
+  catch { return undefined; }
+}
+
 /** Original supplied URL identity is backend-intake data, never a publisher/ranking hint. */
 function requiredGamingHybridSourceIds(input: GamingStoredKnowledgeInput,
   accepted: readonly GamingHybridAcceptedCandidate[]): string[] {
-  const requiredUrls = new Set((input.guideUrls ?? []).flatMap(url => {
-    const admission = sanitizeGamingDiscoveryCandidateUrl(url);
-    return admission.url && !admission.rejected ? [admission.url] : [];
-  }));
+  const requiredUrls = new Set((input.guideUrls ?? []).map(gamingHybridAdmittedSourceIdentity));
   return accepted.filter(candidate => requiredUrls.has(candidate.document.requestedUrl)).map(candidate => candidate.candidateId);
 }
 

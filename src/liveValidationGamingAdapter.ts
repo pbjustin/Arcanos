@@ -121,7 +121,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       const semantic = semanticCaseId ? createGamingSemanticTrace(semanticCaseId, input.query) : undefined;
       if (diagnostics && (!semantic || conversational || diagnostics.captureGamingFailures !== true
         || typeof diagnostics.isSafeText !== 'function')) return { accepted: false };
-      const capture = diagnostics && createGamingFailureCapture(diagnostics.isSafeText);
+      const capture = diagnostics && createGamingFailureCapture();
       const stages = emptyLiveValidationStages();
       const started = new Map<string, number>();
       const onStage = (event: LiveValidationStageEvent) => {
@@ -328,7 +328,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       }
       return { result, accepted, presentation, failureCode,
         ...(failureEvidence && { failureEvidence }),
-        ...(semantic ? { privateSemantic: semantic.finish(final, accepted, evidenceAssessment) } : {}),
+        ...(semantic ? { privateSemantic: semantic.finish(final, accepted, evidenceAssessment, binding?.factualIntegrity === 'evidence_claims_v1') } : {}),
         ...(accepted && conversational ? { answerGrounding: 'model_knowledge' as const } : {}),
         ...(result && binding ? { privateAnswer: { version: 2 as const, policyVersion: binding.policyVersion,
           response: result.data.response, subjectHash: binding.subjectHash, contextFingerprint: binding.contextFingerprint,

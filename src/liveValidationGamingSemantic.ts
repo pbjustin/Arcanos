@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, gamingRequirementPassages, gamingAnswerQualifications,
   type GamingAnswerRequirementDecision } from './services/gamingAnswerIntegrity.js';
-import { MidLayerTranslator } from './services/midLayerTranslator.js';
 import type { evaluateGamingHybridCandidates } from './services/gamingHybridCandidates.js';
 import type { GamingHybridResult } from './services/gamingHybridKnowledge.js';
 import type { GamingPipelineInput, GamingPreparedEvidence } from './services/gamingPipeline.js';
@@ -128,7 +127,7 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
 
 /** Compare the same selected records at three points. Only the actual delivery
  * gate supplies the last decision. A replay cannot approve the response. */
-export function createGamingFailureCapture(isSafeText: (text: string) => boolean) {
+export function createGamingFailureCapture() {
   let answers: { generated: string; honestyFiltered: string } | undefined;
   let decisions: GamingAnswerRequirementDecision[] | undefined;
   let ambiguous = false;
@@ -146,8 +145,7 @@ export function createGamingFailureCapture(isSafeText: (text: string) => boolean
       const { generated, honestyFiltered } = answers;
       const checkpoints = [generated, honestyFiltered, evaluated];
       if (checkpoints.some(text => !text.trim() || text.length > 12_000)) return;
-      const visible = checkpoints.every(text => isSafeText(text) && !MidLayerTranslator.hasCoreSystemArtifacts(text));
-      const point = (text: string) => ({ sha256: digest(text), length: text.length, ...(visible ? { visibleText: text } : {}) });
+      const point = (text: string) => ({ sha256: digest(text), length: text.length });
       const generatedRequirements = generated === evaluated ? decisions : assess(generated);
       const honestyFilteredRequirements = honestyFiltered === evaluated ? decisions
         : honestyFiltered === generated ? generatedRequirements : assess(honestyFiltered);
@@ -176,7 +174,7 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
       scopedNotice = prepared?.scopedNotice;
       if (prepared) selection = selectionProof(params, prepared, acquired);
     },
-    finish(final: GamingHybridResult | undefined, approved: boolean, clear?: GamingClearAssessment) {
+    finish(final: GamingHybridResult | undefined, approved: boolean, clear?: GamingClearAssessment, claimsBound = false) {
       const body = final?.body;
       const response = approved ? body?.answer?.response : undefined;
       const answerUrls = body?.answer?.sources.map(item => item.url) ?? [];
@@ -188,7 +186,7 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
             compatibility: source.sourceAssessment.gates.compatibility, edition: source.freshness.edition,
             patch: source.freshness.patch }) };
       }) ?? [];
-      const answerCovered = Boolean(response && selection?.coverage.coverageSatisfied && selection.covers(response));
+      const answerCovered = Boolean(response && selection?.coverage.coverageSatisfied && (claimsBound || selection.covers(response)));
       const checks = selection?.checks(caseId, response ?? '') ?? [];
       if (!selection && !conversation) {
         if (caseId === 'gaming-semantic-mission') for (const check of [2, 3] as const)

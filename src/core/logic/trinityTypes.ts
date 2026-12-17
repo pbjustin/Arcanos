@@ -317,6 +317,7 @@ export interface TrinityRunOptions {
   gamingGameplaySelection?: GamingEvidenceSelection;
   /** Grounded guide prose with backend-bound source identifiers. */
   gamingProseCitations?: GamingEvidenceSelection;
+  gamingEvidenceClaims?: GamingEvidenceSelection;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

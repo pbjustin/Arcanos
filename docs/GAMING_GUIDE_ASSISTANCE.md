@@ -20,6 +20,18 @@ and ChatGPT presents it with the approved citations and qualifications.
 When a required check fails, the workflow can request clarification or more
 evidence, or stop. It cannot switch to an ungrounded answer.
 
+`arcanos_gaming_hybrid_query` requests assistance or grants discovery.
+`arcanos_gaming_submit_candidates` submits URLs for backend acquisition.
+A URL discovered by the frontend is an ordinary candidate. A URL the user
+explicitly asked the answer to use can be designated as `requiredSourceUrl`.
+The backend must acquire that exact document and select supporting content
+from it before fulfilling the request. The frontend's preferred candidate
+cannot assume that role. Both origins face the same acquired-document
+checks for identity, publisher, game and release applicability, provenance,
+relevant passages, coverage and conflicts. Platform, region, edition and live
+currentness apply where the question requires them. An eligible document can
+support a response through verified transient evidence without ingestion.
+
 A `gaming-hybrid-v2` query that sends
 `semanticAssistance: { version: "gaming-semantic-v2" }` or an existing
 `gaming-semantic-v1` object lets ARCANOS choose the path before retrieval. Ordinary gameplay questions reach Trinity with the
@@ -182,15 +194,16 @@ cannot make a location request into a question about an item's function.
 Unrecognized phrasing, indirect conditions and conflicts across differently
 worded passages can still escape classification. A complete selection
 can also be withheld when an important qualification cannot be attributed.
-Other request shapes, semantic v1 and unassisted queries retain their
-existing paths. The [selection regressions](../tests/gaming-verified-selection-regression.test.ts)
+Prepared Hybrid v2 guides that need a named subject's factual relationships
+use the evidence-bound path below when a dedicated selector does not apply. The
+[selection regressions](../tests/gaming-verified-selection-regression.test.ts)
 cover alternate routes, independently cited objectives and notice tampering.
 The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
 [cross-game language tests](../tests/gaming-language-heldout.test.ts)
 simulate drafts and final choices. They test enforcement and rendering.
 Live semantic accuracy requires separate validation.
 
-### Checking prose answers
+### Validating evidence-bound answers
 
 For a named guide overview, the backend derives the subject from the original
 question. Frontend terms can rank eligible passages. They cannot establish
@@ -202,44 +215,46 @@ mode too. An explicit joint statement can support both subjects.
 CLEAR credits only records supporting that subject and any recognized
 requested detail. For an overview, a complete passage with labeled entries
 takes precedence over a cheaper passing mention. Trinity reasons over those
-records and writes the answer. Grounded prose can associate each Markdown
-block with selected source identifiers. The backend resolves those identifiers
-to the existing ordered source list and renders the visible citations.
-The integrity check compares each credited claim with the selected records
-and units at its cited source. A shared association applies only to its own
-block, and every credited claim still needs matching evidence.
+records and uses its existing final call to associate claims with identified
+evidence. The internal `gaming_evidence_claims_v1` output supplies bounded
+factual relationships or selects a complete eligible source passage. The
+backend resolves the association against its own selected source, record,
+revision and evidence unit, then verifies subject ownership and support.
+The renderer uses the accepted passage with its qualifications and citations.
+A valid identifier alone establishes membership only. The
+backend checks whether the bound evidence establishes the relationship.
+The client gets the same answer and source fields through MCP.
 
-A count retains its subject, relationship, unit and condition. “Has six
-stages,” “progresses through 6 stages” and “six stages make up the mode” can
-express the same fact. A requirement to complete six stages does not establish
-the total length. Primary and secondary classifications are separate
-relationships. Labeled entries can be reordered, and a conjunction inside
-a label stays part of the label. An inline enumeration with ambiguous member
-boundaries supports its intact wording. An intact two-column mechanic and
-value row supports its own subject. Neutral Markdown headings can frame the
-answer, and headings containing assertions remain subject to integrity checks.
-An exact topic heading such as “How Night Circuit works” can establish the
-subject for the claims that follow. A conflicting topic heading ends that
-scope. A matching game prefix can frame a claim, and a version in the prefix
-must match the request and the documented release of every cited source.
+A count retains its subject, relationship, unit and condition. A requirement
+to complete six stages does not establish the total length. Primary and
+secondary classifications are separate relationships. A conjunction inside
+a label stays part of the label. A source passage with ambiguous member
+boundaries can be selected as a whole when the backend can verify that it is
+complete and safe to deliver. Applicability comes from the backend's selected
+evidence and the original request. Headings, game prefixes, name placement
+and pronouns in generated prose carry no subject authority for this path.
 
-A supported claim can survive in Trinity's wording. A contradiction blocks
-that claim, and indeterminate claims are withheld when their support cannot
-be established. An independently cited part can survive when the remaining
-answer still establishes the requested detail and retains its conditions.
-Backend applicability and currentness qualifications remain mandatory and
-cannot supply factual support. Trinity's honesty checks continue to enforce
-claims about actions, capabilities, persistence and verification. The frontend
-receives the approved answer and citations.
+`SUPPORTED` means the evidence establishes the relationship. `CONTRADICTED`
+means verified evidence establishes an incompatible relationship.
+`UNSUPPORTED` means available evidence does not establish the proposed fact.
+`INDETERMINATE` means the relationship cannot be resolved reliably.
+`NOT_ASSESSED` means factual comparison did not occur. A subject association
+failure or a missing evidence binding can prevent comparison. When the
+remaining claims independently answer the request, they can be delivered
+with their own citations and qualifications. Backend applicability and
+currentness qualifications remain mandatory. Trinity's honesty checks
+continue to enforce claims about actions, capabilities, persistence and
+verification.
 
-Bare named topics and recognizable named counts, classifications and
-requirements in broad grounded guides use the same comparison. Broad advice can contain prose that
-the deterministic checker cannot independently assess. Its internal disposition
-is `NOT_ASSESSED` and supplies no factual verification credit. A missing
-decision never satisfies a required integrity check. Conversational answers
-keep their existing model-knowledge policy. Unfamiliar paraphrases, ambiguous
-ownership and incomplete lists can still be withheld. The checker establishes
-bounded equivalence and makes no general semantic entailment guarantee.
+Only validated facts or complete eligible source text can enter the rendered
+guide. Free-form draft prose supplies neither facts nor presentation text for
+that path. Empty or unassessed decisions earn no factual coverage. This is a
+bounded check that can withhold guidance when evidence ownership, the meaning
+of a relationship or a qualification cannot be resolved. It makes no general
+semantic entailment guarantee. Current-patch and gameplay procedure selectors
+retain their existing contracts. Conversational answers keep their existing
+model-knowledge policy. Compatibility prose checks still apply where those
+contracts use them.
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition
@@ -1121,10 +1136,17 @@ and required backend warning must survive delivery.
 
 For a supplied guide, keep the player's URL in the original question or
 use `requiredSourceUrl` for a link supplied earlier. ARCANOS must acquire
-that exact guide and retain its evidence through final selection. Other
-sources can supplement it. An inaccessible or unverified guide cannot be
-replaced, and pasted prose provides no public acquisition receipt. A stable
-guide explanation warns when latest-patch compatibility is unverified.
+that exact guide and retain its evidence through final selection. Required
+links and discovery candidates pass the same backend admission and independent
+review. Exact identity removes safe tracking parameters and fragment text only
+after URL admission. Parameters that select different content remain part of
+the document identity. An earlier-turn `requiredSourceUrl` declares the link
+the frontend says the player supplied. The backend cannot establish who chose
+it from that field alone, and the field provides no evidence before acquisition.
+Candidate submission cannot change the required link. Other sources can
+supplement it. An inaccessible or unverified guide cannot be replaced, and
+pasted prose provides no public acquisition receipt. A stable guide explanation
+warns when latest-patch compatibility is unverified.
 The backend inserts the notice before integrity checks and final answer
 binding. ChatGPT preserves the notice, citations and qualifications.
 Analyzing a guide does not authorize storage.
@@ -1482,17 +1504,19 @@ the selected evidence and request context. Hybrid delivery rechecks current
 authority, applicability and freshness, and rejects any mismatched binding.
 Expiring evidence still triggers `EVIDENCE_REVALIDATION_REQUIRED`. Citation
 resolution establishes the source identity for the delivered reference.
-The integrity validator establishes factual support for the model-authored
-claims. The frontend displays the approved text and ordered sources through
-the existing MCP contract.
+The integrity validator establishes factual support for proposed claims.
+The frontend displays the approved text and ordered sources through the
+existing MCP contract.
 
 Hybrid v2 requires grounded guide claims to carry valid source associations.
-Existing cited prose can establish those associations with a supported
-numbered reference, Markdown link or exact selected-source URL. An unmarked
-legacy claim needs its own evidence association before the backend can cite
-it. Quoted references cannot satisfy citation enforcement. For an authoritative
-association, the source numbers stay attached to their own block, and each
-source cited for a factual claim must support it.
+For evidence-bound answers the backend renders citation numbers from the
+validated evidence associations. Trinity need not produce any visible marker.
+In compatibility paths, existing cited prose can establish associations with
+a supported numbered reference, Markdown link or exact selected-source URL.
+An unmarked legacy claim needs its own evidence association before the
+backend can cite it. Quoted references cannot satisfy citation enforcement.
+Source numbers stay attached to their own block, and each cited source must
+support the associated factual claim.
 
 When the selected source was partially extracted, delivery retains the exact
 standalone notice. Repeated copies in the leading notice block are collapsed,

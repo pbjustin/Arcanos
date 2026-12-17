@@ -874,15 +874,15 @@ export async function runThroughBrain(
   const gamingPresentationPolicy = resolveGamingPresentationPolicy(options.gamingPresentationPolicy, options.sourceEndpoint);
   const reviewGamingClaim = gamingPresentationPolicy && gamingGuideIntakePolicy
     && typeof options.reviewGamingClaim === 'function' ? options.reviewGamingClaim : undefined;
-  const { gamingPatchSelection, gamingGameplaySelection, gamingProseCitations, finalOutputContract } = options;
+  const { gamingPatchSelection, gamingGameplaySelection, gamingProseCitations, gamingEvidenceClaims, finalOutputContract } = options;
   const gamingFactSelection = gamingGameplaySelection ?? gamingPatchSelection;
-  const gamingSelection = gamingFactSelection ?? gamingProseCitations;
-  const gamingFormat = gamingProseCitations ? 'gaming_prose_citations_v1'
+  const gamingSelection = gamingFactSelection ?? gamingEvidenceClaims ?? gamingProseCitations;
+  const gamingFormat = gamingEvidenceClaims ? 'gaming_evidence_claims_v1' : gamingProseCitations ? 'gaming_prose_citations_v1'
     : gamingGameplaySelection ? 'gaming_gameplay_selection_v1' : 'gaming_patch_selection_v1';
   // Selection is an internal carrier, never a public structured-output contract.
   // Only patch selection can use publisher review. Gameplay keeps both ordinary honesty passes.
   if (gamingSelection !== undefined && (!gamingGuideIntakePolicy || !gamingPresentationPolicy || finalOutputContract
-    || [gamingGameplaySelection, gamingPatchSelection, gamingProseCitations].filter(Boolean).length !== 1
+    || [gamingGameplaySelection, gamingPatchSelection, gamingProseCitations, gamingEvidenceClaims].filter(Boolean).length !== 1
     || (gamingPatchSelection ? !reviewGamingClaim : options.reviewGamingClaim !== undefined
       || options.sourceEndpoint !== 'arcanos-gaming.guide')
     || options.coreAuthorityOutputPolicy || options.preserveOriginalRequestContext
@@ -2409,7 +2409,7 @@ export async function runThroughBrain(
       outputControls,
       // Keep both claim reviews on the selected body. The Gaming pipeline
       // adds server-owned notices only after matching the exact rendering.
-      reasoningHonesty: gamingGameplaySelection
+      reasoningHonesty: gamingGameplaySelection || gamingEvidenceClaims
         ? { ...finalOutputHonesty, blockedSubtasks: [], userVisibleCaveats: [] }
         : finalOutputHonesty,
       preservePresentation: preserveFinalPresentation,
@@ -2436,8 +2436,8 @@ export async function runThroughBrain(
     }
     const finalText = enforcedFinalOutput.text;
     // Allow the normal Gaming limitation suffix, never a partial selection.
-    if (gamingGameplaySelection && finalText !== translatedFinalText) throw new TrinityStructuredOutputError('unsupported_claim');
-    if (gamingFactSelection && (honestyFilteredFinal.blocked || honestyFilteredFinal.fallbackOnly
+    if ((gamingGameplaySelection || gamingEvidenceClaims) && finalText !== translatedFinalText) throw new TrinityStructuredOutputError('unsupported_claim');
+    if ((gamingFactSelection || gamingEvidenceClaims) && (honestyFilteredFinal.blocked || honestyFilteredFinal.fallbackOnly
       || honestyFilteredFinal.text !== translatedFinalText || enforcedFinalOutput.blockedOrRewrittenClaims.length > 0
       || (enforcedFinalOutput.preLimitationCandidate ?? finalText) !== translatedFinalText
       || (finalText !== translatedFinalText && !finalText.startsWith(translatedFinalText + '\n\n')))) {

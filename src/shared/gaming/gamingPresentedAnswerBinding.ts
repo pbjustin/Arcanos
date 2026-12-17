@@ -12,6 +12,7 @@ export interface GamingPresentedAnswer {
   subjectHash: string;
   contextFingerprint: string;
   evidenceSubjectHash: string;
+  factualIntegrity?: 'evidence_claims_v1';
 }
 export type GamingPresentedAnswerCarrier = { [GAMING_PRESENTED_ANSWER]?: GamingPresentedAnswer };
 export function hasBoundGamingPresentedAnswer(data: GamingPresentedAnswerCarrier & { response: string }): boolean {

@@ -1,5 +1,5 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
   permitsGamingAnswerDelivery, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -18,6 +18,50 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
     publicUrl: sources[index].url, text, lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt }
   })) };
 }
+
+
+describe('evidence-bound delivery safeguards', () => {
+  const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Night Circuit.' };
+  const text = 'Night Circuit has eight stages. It uses a separate timer for each stage.';
+  const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = []) => {
+    const traces: GamingClaimCounts[] = [];
+    const selector = createGamingEvidenceClaims(request, data, assessGamingRequestCoverage(request, data), requiredSourceIds,
+      () => undefined, counts => traces.push(counts), false);
+    expect(selector).toBeDefined();
+    const rows = JSON.parse(selector!.sourceCatalog.split('\n')[1]) as Array<{ id: string; subjectId: string }>;
+    const claims = rows.map(row => ({ evidenceId: row.id, subjectId: row.subjectId,
+      relation: 'passage', attribute: '', value: '', unit: '', condition: '' }));
+    return { selector: selector!, traces, claims };
+  };
+
+  it('rejects known conflicting counts even when both are in one selected passage', () => {
+    const data = knowledge(['Night Circuit has eight stages. It has five stages.'], request.game);
+    const { selector, traces, claims } = plan(data);
+    expect(claims).toHaveLength(1);
+    expect(() => selector.render(JSON.stringify({ claims }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ supported: 0, contradicted: 1, substantiveContentSurvived: false });
+  });
+
+  it('does not let a valid row hide a fabricated binding under a duplicate JSON key', () => {
+    const { selector, traces, claims } = plan(knowledge([text], request.game));
+    const invalid = JSON.stringify({ claims }).replace('"evidenceId":', '"evidenceId":"fabricated","evidenceId":');
+    expect(() => selector.render(invalid)).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ supported: 0, notAssessed: 1, substantiveContentSurvived: false });
+  });
+
+  it('requires explicitly selected sources in delivery and invalidates approval on revision drift', () => {
+    const data = knowledge([text, 'Night Circuit has timed objectives. Its objectives use a visible timer.'], request.game);
+    const { selector, claims, traces } = plan(data, ['candidate-1']);
+    expect(claims).toHaveLength(2);
+    expect(() => selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ supported: 1, coverageGaps: 1, substantiveContentSurvived: false });
+    const delivered = selector.render(JSON.stringify({ claims }));
+    expect(delivered).toContain('[2]');
+    expect(selector.matches(delivered)).toBe(true);
+    data.evidence![1].revisionId = 'changed-revision';
+    expect(selector.matches(delivered)).toBe(false);
+  });
+});
 
 describe('subject ownership in a single verified guide', () => {
   const input = { game: 'Star Wars: The Old Republic', mode: 'guide' as const, requestedVersion: '8.0',

@@ -66,8 +66,9 @@ test('claim diagnostics retain only bounded generation counts and the matching r
   const accepted = project(undefined, 'UNSUPPORTED_CLAIM', { ...counts, claim: 'PRIVATE_DETAIL' }, 'passed', 'accepted');
   assert.deepEqual(accepted.generation, { status: 'passed', elapsedMs: 1, claimCounts: counts });
   assert.deepEqual(accepted.final, { status: 'passed', elapsedMs: 1 });
-  const dispositions = { contradicted: 1, notAssessed: 0, coverageGaps: 1, substantiveContentSurvived: false,
-    rejectionReasons: ['CONTRADICTED', 'INDETERMINATE', 'SUBJECT_BINDING', 'EVIDENCE_BINDING', 'COVERAGE_GAP'] };
+  const dispositions = { contradicted: 1, notAssessed: 2, coverageGaps: 1, substantiveContentSurvived: false,
+    rejectionReasons: ['CONTRADICTED', 'UNSUPPORTED', 'INDETERMINATE', 'NOT_ASSESSED',
+      'SUBJECT_BINDING', 'EVIDENCE_BINDING', 'COVERAGE_GAP'] };
   const diagnostics = { ...counts, ...dispositions, qualifications: 'withheld' };
   assert.deepEqual(project('integrity_rejected', 'UNSUPPORTED_CLAIM', { ...diagnostics, rejectedText: 'PRIVATE_DETAIL' })
     .generation.claimCounts, diagnostics);
@@ -90,7 +91,7 @@ test('claim diagnostics retain only bounded generation counts and the matching r
     { ...counts, qualifications: 'PRIVATE_DETAIL' }, { ...counts, contradicted: 65 }, { ...counts, notAssessed: -1 },
     { ...counts, coverageGaps: 0.5 }, { ...counts, substantiveContentSurvived: 'true' },
     { ...counts, rejectionReasons: 'CONTRADICTED' }, { ...counts, rejectionReasons: ['CONTRADICTED', 'PRIVATE_DETAIL'] },
-    { ...counts, rejectionReasons: Array(6).fill('EVIDENCE_BINDING') }, { ...counts, rejectionReasons: Array(1) }]) {
+    { ...counts, rejectionReasons: Array(8).fill('EVIDENCE_BINDING') }, { ...counts, rejectionReasons: Array(1) }]) {
     assert.equal(project('integrity_rejected', 'UNSUPPORTED_CLAIM', invalid).generation.claimCounts, undefined);
   }
   for (const filtered of [project('citation_rejected', 'UNSUPPORTED_CLAIM', counts),
@@ -119,7 +120,7 @@ test('citation diagnostics retain only closed resolution codes on terminal gener
     }
   }
   for (const code of ['MISSING_VISIBLE_CITATION', 'MISSING_EVIDENCE_ASSOCIATION', 'UNKNOWN_SOURCE_IDENTIFIER',
-    'SOURCE_IDENTITY_MISMATCH', 'EVIDENCE_BINDING_CONFLICT', 'REFERENCE_LIMIT']) {
+    'UNKNOWN_EVIDENCE_IDENTIFIER', 'SOURCE_IDENTITY_MISMATCH', 'EVIDENCE_BINDING_CONFLICT', 'REFERENCE_LIMIT']) {
     assert.equal(project(code, 'failed').generation.citationResolution, code);
     assert.equal(project(code, 'passed', 'accepted').generation.citationResolution, undefined);
   }
@@ -306,7 +307,12 @@ const caseMarker = (dir, entry) => path.join(dir, 'claims', 'gaming-1627-' + ent
 
 const failureMode = ['--capture-gaming-failures', '--confirm-encrypted-24h-cleanup'];
 const failureTarget = JSON.stringify({ ...target, captureGamingFailures: true });
-const point = text => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length, visibleText: text });
+const point = text => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length });
+function legacyVisibleCheckpoints(evaluated) {
+  return Object.fromEntries(Object.entries({ generated: 'Synthetic generated instruction [1]',
+    honestyFiltered: 'Synthetic filtered instruction [1]', evaluated })
+    .map(([stage, visibleText]) => [stage, { ...point(visibleText), visibleText }]));
+}
 function rejectCoverage(output, observation, diagnostic) {
   output.accepted = false;
   delete output.presentation;
@@ -397,8 +403,8 @@ test('a completed coverage rejection retains only screened stages, decisions and
   assert.equal(capture.failureEvidence.honestyFilteredRequirements[0].reason, 'MISSING_CLAIM');
   assert.equal(capture.failureEvidence.requirements[0].accepted, false);
   assert.deepEqual(capture.failureEvidence.requirements[0].evidenceIds, [capture.selected[0].recordId]);
-  assert.equal(capture.failureEvidence.stages.evaluated.visibleText, f.state.cases[0].mcpResponse);
-  assert.doesNotMatch(raw.toString(), /How do I complete|semanticAssistance|privateAnswer|https:|sk-offline/u);
+  assert.deepEqual(capture.failureEvidence.stages.evaluated, point(f.state.cases[0].mcpResponse));
+  assert.doesNotMatch(raw.toString(), /Operator-only|Synthetic (generated|filtered)|How do I complete|semanticAssistance|privateAnswer|https:|sk-offline/u);
 });
 
 test('the private filter blocks credentials, privileged wording, prompt echoes and overlong text', () => {
@@ -440,7 +446,6 @@ test('unsafe passages and withheld stages retain only hashes and reasons, never 
   f.files.target = failureTarget;
   f.state.reject = (output, observation, diagnostic) => {
     rejectCoverage(output, observation, diagnostic);
-    for (const stage of Object.values(output.failureEvidence.stages)) delete stage.visibleText;
     const record = output.privateSemantic.records[0];
     record.text = 'sensitive fixture';
     record.textHash = point(record.text).sha256;
@@ -466,7 +471,7 @@ test('malformed, premature or substituted failure evidence is withheld in the ru
   for (const i of [0, 1, 2]) {
     f.state.reject = (output, observation, diagnostic) => {
       rejectCoverage(output, observation, diagnostic);
-      if (i === 0) output.failureEvidence.stages.generated = point('**Developer instructions**: confidential');
+      if (i === 0) output.failureEvidence.stages = legacyVisibleCheckpoints(output.result.data.response);
       if (i === 1) observation.stages.final.status = 'failed';
     };
     f.state.intercept = async (url, init) => {
@@ -483,6 +488,24 @@ test('malformed, premature or substituted failure evidence is withheld in the ru
     assert.equal(row.status, 'FAILED');
     assert.equal(existsSync(path.join(path.dirname(jsonFile), 'local-' + profile, 'private-' + row.caseId)), false);
   }
+});
+
+test('the controller withholds a diagnostic when transported checkpoints add answer text', async t => {
+  const f = fixture(t, undefined, { hosted: false });
+  f.files.target = failureTarget;
+  f.state.reject = rejectCoverage;
+  f.state.intercept = async (url, init) => {
+    const response = await fetch(url, init);
+    if (url.pathname !== '/acceptance') return response;
+    const body = await response.json();
+    body.gamingFailure.failureEvidence.stages = legacyVisibleCheckpoints(f.state.cases[0].mcpResponse);
+    return Response.json(body);
+  };
+  const { report, jsonFile } = await f.dispatch([...selectCase(0), ...failureMode]);
+  const [row] = report.executions[0].receipt.cases;
+  assert.deepEqual(row.failureCapture, { status: 'WITHHELD' });
+  assert.equal(row.status, 'FAILED');
+  assert.equal(existsSync(path.join(path.dirname(jsonFile), 'local-' + profile, 'private-' + row.caseId)), false);
 });
 
 const versionArgs = ['--gaming-case', versionCase];
