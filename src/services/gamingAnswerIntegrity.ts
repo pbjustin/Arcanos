@@ -162,9 +162,9 @@ export function gamingUnquotedText(text: string): string {
 function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext, keepLabels = false) {
   let text = keepLabels ? answer : gamingUnquotedText(answer);
   for (const link of gamingHybridCitationLinks(text).reverse()) {
-    const markup = text.slice(link.start, link.end).match(/^\[([^\]\n]+)\]\(/u);
+    const markup = text[link.start] === '[' ? text.slice(link.start, link.end).match(MARKDOWN_LINK)?.[0] : undefined;
     // Keep linked subject names. A citation number is metadata, never a claim amount.
-    const label = markup && !NUMBERED_CITATION_LABEL.test(markup[0]) ? markup[1] : '';
+    const label = markup && !NUMBERED_CITATION_LABEL.test(markup) ? markup.slice(1, -2) : '';
     const number = knowledge.sources.findIndex(source => source.url === link.url) + 1;
     text = text.slice(0, link.start) + label + ' [' + number + ']' + text.slice(link.end);
   }
@@ -758,11 +758,14 @@ export function checkGamingAnswerIntegrity(input: {
   for (const match of answer.matchAll(MARKDOWN_LINK)) {
     const destination = readGamingMarkdownCitationDestination(answer.slice(match.index + match[0].length));
     if (!destination || !selectedUrls.has(destination.url)) return 'CITATION_SOURCE_MISMATCH';
-    const numbered = NUMBERED_CITATION_LABEL.exec(match[0])?.[1];
-    if (numbered?.split(',').some(index => knowledge.sources[Number(index.trim()) - 1]?.url !== destination.url)) {
-      return 'CITATION_SOURCE_MISMATCH';
-    }
-    const literalUrlLabel = /^<?(https?:\/\/[^\s<>]+)>?$/iu.exec(match[0].slice(1, -2).trim())?.[1];
+    const label = match[0].slice(1, -2).trim();
+    // The outer Markdown match consumes nested references. Check every
+    // number that citedStatements can credit against this same destination.
+    const numbers = NUMBERED_CITATION_LABEL.exec(match[0])?.[1];
+    const references = numbers ? [numbers] : [...label.matchAll(NUMERIC_CITATION)].map(ref => ref[1] ?? ref[2]);
+    if (references.some(list => list?.split(',').some(index => !selected.has(Number(index))
+      || knowledge.sources[Number(index) - 1]?.url !== destination.url))) return 'CITATION_SOURCE_MISMATCH';
+    const literalUrlLabel = /^<?(https?:\/\/[^\s<>]+)>?$/iu.exec(label)?.[1];
     if (literalUrlLabel && literalUrlLabel !== destination.url) return 'CITATION_SOURCE_MISMATCH';
   }
   const urls = gamingHybridCitationTargets(answer);

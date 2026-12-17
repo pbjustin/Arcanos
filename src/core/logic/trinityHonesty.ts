@@ -1715,6 +1715,26 @@ function actionClaimText(text: string): string {
         || PERSISTENCE_CREDENTIAL_TOKEN_PATTERN.test(text) ? verb : 'instruction ');
 }
 
+/** A path or query can contain action verbs. Inspect only the prose for
+ * predicates, keeping link labels, titles and the original evidence target. */
+function actionPredicateText(text: string): string {
+  if (!/https?:\/\//iu.test(text)) return text;
+  // Stop at Markdown delimiters and allow balanced parentheses in a path.
+  const destination = /\bhttps?:\/\/(?![/?#])(?:[^\s<>"\x60\\()[\]]|\([^\s<>"\x60\\()[\]]*\))+/giu;
+  const masked = text.replace(destination, value => {
+    const url = URL.parse(value);
+    return url?.hostname && !url.username && !url.password ? '\uFFFC' : value;
+  });
+  // A title must neither interrupt a linked predicate nor escape review itself.
+  const titles: string[] = [];
+  const visible = masked.replace(/\[((?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])+)\]\([ \t]*(?:<\uFFFC>|\uFFFC)(?:[ \t]+("[^"\r\n]*"|'[^'\r\n]*'|\([^()\r\n]*\)))?[ \t]*\)/gu,
+    (_, label: string, title?: string) => {
+      if (title) titles.push(title);
+      return ' ' + label.replace(/\[\s*(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\s*\]/giu, ' ') + ' ';
+    });
+  return [visible, ...titles].join('. ').replace(/[ \t]+/gu, ' ').trim();
+}
+
 function reviewActionClaims(
   segment: string, evidence: ReturnType<typeof createToolEvidenceReview>,
   context?: HonestySubjectContext, documentedVersion?: string,
@@ -1723,13 +1743,16 @@ function reviewActionClaims(
   const releaseText = reported === true || reported === 'linked' || reported === 'limitation'
     ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release')
     : documentedVersion ? gamingPersistenceText(segment, documentedVersion) : segment;
-  const action = actionClaimText(releaseText);
-  const backendContext = BACKEND_ACTION_CONTEXT_PATTERN.test(context?.line ?? action);
-  const execution = COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(action) || EXECUTION_ASSERTION.test(action)
-    || CORE_EXECUTED_BACKEND_OPERATION.test(action)
+  const target = actionClaimText(releaseText);
+  const action = actionPredicateText(target);
+  const backendContext = BACKEND_ACTION_CONTEXT_PATTERN.test(context?.line ?? target);
+  // A URL adjoining an actor must never conceal an explicit assertion.
+  const claims = target === action ? [action] : [target, action];
+  const execution = claims.some(text => COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(text) || EXECUTION_ASSERTION.test(text)
+    || CORE_EXECUTED_BACKEND_OPERATION.test(text))
     || (backendContext && /\b(?:queried|called|inspected|pinged)\b/iu.test(action));
-  const ownership = impliesSystemOwnedSaveClaim(action) || impliesFirstPersonSaveClaim(action);
-  const modification = MODIFICATION_ASSERTION.test(action);
+  const ownership = claims.some(text => impliesSystemOwnedSaveClaim(text) || impliesFirstPersonSaveClaim(text));
+  const modification = claims.some(text => MODIFICATION_ASSERTION.test(text));
   const persistence = modification || ownership || impliesPersistenceActionClaim(action);
   const backend = backendContext && BACKEND_ACTION_PATTERN.test(action);
   const authorized = evidence.backend(segment);

@@ -28,6 +28,17 @@ describe('subject ownership in a single verified guide', () => {
   const bad = 'Expert Venture has eight stages. Its primary categories are Exploration, Combat and General [1].';
   const good = 'Expert Venture has eight stages [1]. Its primary categories are Exploration, Heroic Missions and High Value Targets [1].';
 
+  it('binds numbers inside a descriptive link to its actual destination', () => {
+    const data = knowledge([owner + list, tail], input.game);
+    const check = (label: string) => checkGamingAnswerIntegrity({
+      answer: `[${label}](${data.sources[0].url})`, prompt: input.prompt, knowledge: data, advisory: false
+    });
+    expect(check('Expert Venture [1]')).toBeUndefined();
+    for (const label of ['Expert Venture [2]', 'Expert Venture [Source 99]', 'Expert Venture [1, 2]', 'Expert Venture Source 2']) {
+      expect(check(label)).toBe('CITATION_SOURCE_MISMATCH');
+    }
+  });
+
   it('rejects the observed attribution even with a valid citation and a matching version', () => {
     const data = knowledge([tail + owner + list.split(' Heroic')[0]], input.game);
     data.sources[0].verifiedPatchVersion = '8.0';

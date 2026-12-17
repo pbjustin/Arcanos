@@ -78,6 +78,14 @@ answer. The checks distinguish instructions, descriptions and conditional
 examples from assertions of completed work. They inspect a normalized copy
 and keep the original presentation when it passes.
 
+Both reviews distinguish action verbs in prose from words in HTTP and HTTPS
+destinations. For example, a link to a release article can contain `update`
+without claiming that the assistant changed anything. Linked words stay in
+their sentence for review, and link titles are also checked. Evidence matching
+uses the original segment. Gaming still checks the original citation number
+and destination against the selected sources and validates the associated
+gameplay claims.
+
 A verified tool tag can support a matching action or observation only with
 the corresponding capability. The comparison retains the target, version,
 environment and command arguments. It recognizes bounded equivalent wording

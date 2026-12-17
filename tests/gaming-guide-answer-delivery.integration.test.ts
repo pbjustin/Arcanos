@@ -444,6 +444,7 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
 describe('documented version through both Trinity reviews', () => {
   const { query, candidateUrls } = JSON.parse(readFileSync(
     new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8')).input;
+  const [article, notes] = candidateUrls as string[];
   // Authored publisher and SDK fixtures, including a reconstruction of the
   // adjacent lists. Never persist the private validation artifact here.
   const fact = 'Expert Venture has eight stages and awards a reward for each completed stage.';
@@ -468,9 +469,44 @@ describe('documented version through both Trinity reviews', () => {
     if (!('result' in submitted)) throw new Error('Expected a signed tool response');
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalOutputs).toEqual([finalAnswer]);
+    expect(finalEvidence).toContainEqual(expect.objectContaining({ sourceIndex: 1, url: article }));
     expect(submitted.result).toMatchObject({ effectivePatch: '8.0', freshnessStatus: 'unverified', evidenceSelected: true });
     return submitted.result;
   }
+
+  it.each([
+    ['numbered', `${fact} [1](${article})`],
+    ['source label', `${fact} [Source 1](${article})`],
+    ['linked subject', fact.replace('Expert Venture', `[Expert Venture](${article})`) + ' [1]'],
+    ['bare URL', `${fact} ${article}`]
+  ])('preserves the selected release citation (%s) and documented scope', async (_label, answer) => {
+    const result = await explain(answer);
+    expect(result).toMatchObject({ state: 'answer_ready', applicabilityStatus: 'partially_verified', answer: { sources: [{ url: article }] } });
+    expect(result.answer?.response).toMatch(/^This answer uses the cited documentation for version 8\.0 only\. Later patches/u);
+    expect(result.answer?.response).toContain(answer);
+    expect(result.answer?.response).not.toContain('saved or persisted');
+  });
+
+  it.each(['Expert Venture has five stages', 'Expert Venture has five stages [1]'])(
+    'still inspects descriptive release citation labels as part of the gameplay claim (%s)', async label => {
+      const result = await explain(`${fact} [${label}](${article})`);
+      expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' }));
+      expect(result.answer).toBeUndefined();
+    });
+
+  it('preserves independent guidance and its selected release citation beside a rejected action', async () => {
+    const body = `${fact} [1](${article}).`;
+    const result = await explain(body + ' I updated your profile. [1]');
+    expect(result.answer?.response).toContain(body);
+    expect(result.answer?.response).not.toContain('your profile');
+  });
+
+  it.each([`[99](${article})`, `[1](${notes})`, `[I updated your profile](${article})`])(
+    'withholds an invalid or unsafe release citation %s', async citation => {
+      const result = await explain(fact + ' ' + citation);
+      expect(result.answer).toBeUndefined();
+      expect(result.nextAction).toBe('stop');
+    });
 
   it.each([categories, 'Its primary categories are Exploration, Combat and General.'])(
     'checks the categories against the requested section of the required guide: %s', async statement => {

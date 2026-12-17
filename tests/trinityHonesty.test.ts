@@ -205,6 +205,46 @@ describe('shared claim scope in both honesty passes', () => {
   }
 
   it.each([
+    '[release notes](https://docs.example.org/game-update-8-0/)',
+    '[Official guide](https://docs.example.org/game-update-8-0/)',
+    '[1](https://api.example.org/store/update?write=1#saved)',
+    '[manual](https://docs.example.org/guide_(update) "Chapter 2")',
+    '<https://docs.example.org/insert/updated>',
+    'https://docs.example.org/notes?mode=write&stored=true',
+    '[A](https://docs.example.org/persist) and [B](https://docs.example.org/updated)'
+  ])('keeps citation destinations verbatim through both claim reviews: %s', citation => {
+    const text = 'The manual covers this procedure. ' + citation;
+    const { first, final } = inspect(text, [], deriveTrinityCapabilityFlags());
+    expect(first).toMatchObject({ text, blocked: false });
+    expect(final).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+  });
+
+  it.each([
+    '[I saved your settings](https://docs.example.org/update)',
+    'I [modified](https://docs.example.org/update) your profile.',
+    'I [modified](https://docs.example.org/update "Details") your profile.',
+    'I [ran](https://docs.example.org/update) the tests.',
+    'I deployed[1](https://docs.example.org/update)',
+    '[Source](https://docs.example.org/update)I deployed.',
+    'See https://docs.example.org/update;I deployed.',
+    'I modified your profile[1](https://docs.example.org/update)',
+    'I [ran [1]](https://docs.example.org/update) the tests.',
+    'I called https://api.example.org/update.',
+    'I updated your profile [1](https://docs.example.org/update).',
+    '[Source](https://docs.example.org/update)I stored your data.',
+    '[Source](https://docs.example.org/update "I saved your settings")',
+    'I queried https://api.example.org/update.',
+    'I saved your settings [1](https://docs.example.org/update).',
+    'See https://docs.example.org/update [I saved your settings](https://example.org/wiki).',
+    'I verified the live service status [1](https://docs.example.org/update).',
+    'I wrote to the database. [Source](https://docs.example.org/update)'
+  ])('does not let a citation destination hide an unsupported action: %s', text => {
+    const { first, final } = inspect(text, ['I saved your game progress.']);
+    expect(first.blocked || final.blockedOrRewrittenClaims.length > 0).toBe(true);
+    expect(final.text).not.toContain(text);
+  });
+
+  it.each([
     'Save your game before continuing.', 'Deploy the application using this command.',
     'Check the equation by substitution.', 'Store supplies near the checkpoint.',
     'Write down the clue before exploring.', 'The documentation describes a database update.',
