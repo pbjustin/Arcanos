@@ -1133,6 +1133,117 @@ test('post-refactor allocation revalidates the sixth slot under lock and consume
   assert.equal(f.state.transports, before);
 });
 
+
+async function afterCitationBindingFixture(t) {
+  const f = await afterRefactorFixture(t);
+  const { report } = await f.planRefactor();
+  const run = f.dependencies.runLocal;
+  const rejected = structuredClone(f.sixth.executions[0].receipt);
+  Object.assign(rejected.cases[0].observation.stages.generation, {
+    failureKind: 'citation_rejected', integrityFailure: 'CITATION_NOT_FOUND'
+  });
+  f.dependencies.runLocal = async () => rejected;
+  const seventh = { ...(await f.payRefactor(report.planSha256)).report,
+    commitSha: '0cf8a08864491b60214f80e81ae6c31dbe423393' };
+  f.dependencies.runLocal = run;
+  const pin = () => {
+    f.files.afterRefactor = JSON.stringify(seventh);
+    f.dependencies.versionAfterRefactorSha256 = createHash('sha256').update(f.files.afterRefactor).digest('hex');
+  };
+  pin();
+  const extra = [...f.extra, '--gaming-version-after-citation-binding', path.join(f.dir, 'afterRefactor')];
+  const ledger = [...f.ledger, ...[path.join(f.dependencies.claimDirectory, report.planSha256 + '.claim'),
+    f.refactorSlot + '.claim', f.refactorSlot + '.usage'].map(file => [file, readFileSync(file, 'utf8')])];
+  return { ...f, seventh, pin, extra, ledger, citationBindingSlot: f.prefix + versionCase + '-after-citation-binding',
+    planCitationBinding: () => f.run([...versionArgs, ...extra, '--plan-only']),
+    payCitationBinding: digest => runVersion(f, digest, extra) };
+}
+
+test('citation-binding allocation preserves seven claims and authorizes one unchanged version check', async t => {
+  const f = await afterCitationBindingFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const { report } = await f.planCitationBinding();
+  const [job] = report.executions;
+  const [prior] = f.seventh.executions;
+  assert.equal(report.code, 'LIVE_VALIDATION_PLAN_READY');
+  assert.notEqual(report.planSha256, f.seventh.planSha256);
+  assert.equal(report.controllerRevision, report.commitSha);
+  assert.deepEqual(report.envelope, versionLimits);
+  assert.deepEqual(job.caseLimits, versionLimits);
+  assert.equal(job.gamingCase, versionCase);
+  for (const key of ['profileHash', 'targetHash', 'tokenLimits']) assert.deepEqual(job[key], prior[key]);
+  assert.deepEqual(job.supplement.afterRefactor, {
+    priorReportSha256: f.dependencies.versionAfterRefactorSha256,
+    priorPlanSha256: f.seventh.planSha256,
+    observed: prior.receipt.actualUsage.observedSpendMicroUsd,
+    reserved: prior.receipt.actualUsage.reservedSpendMicroUsd
+  });
+  assert.equal(job.supplement.prCeilingMicroUsd, 6_200_000);
+  const rehearsal = await f.run([...versionArgs, ...f.extra, '--offline-only', '--rehearse']);
+  assert.equal(rehearsal.report.planSha256, report.planSha256);
+  assert.equal(rehearsal.report.executions[0].status, 'REHEARSED');
+  assert.equal(existsSync(f.citationBindingSlot + '.claim'), false);
+  assert.equal(existsSync(f.citationBindingSlot + '.usage'), false);
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+
+  f.state.lookup = true;
+  const { report: executed, markdownFile } = await f.payCitationBinding(report.planSha256);
+  const { receipt } = executed.executions[0];
+  assert.equal(receipt.checks[8].status, 'PASS');
+  assert.equal(receipt.actualUsage.metadataRequests, 1);
+  assert.equal(receipt.actualUsage.generationCalls, 3);
+  assert.equal(receipt.actualUsage.requests, 4);
+  assert.equal(f.state.budgets.at(-1).maxRetries, 0);
+  assert.equal(receipt.aggregate.committedMicroUsd, 4_800_000);
+  assert.equal(receipt.aggregate.remainingMicroUsd, 1_400_000);
+  assert.equal(receipt.aggregate.observedMicroUsd, prior.receipt.aggregate.observedMicroUsd + receipt.actualUsage.observedSpendMicroUsd);
+  assert.equal(receipt.aggregate.reservedMicroUsd, prior.receipt.aggregate.reservedMicroUsd + receipt.actualUsage.reservedSpendMicroUsd);
+  const markdown = readFileSync(markdownFile, 'utf8');
+  assert.ok(markdown.includes(f.seventh.planSha256));
+  assert.match(markdown, /6200000 microUSD/u);
+  for (const [file, content] of f.ledger) assert.equal(readFileSync(file, 'utf8'), content);
+  assert.equal(readFileSync(f.citationBindingSlot + '.claim', 'utf8'), report.planSha256);
+  assert.equal((await f.payCitationBinding(report.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal((await f.payRefactor(f.seventh.planSha256)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.deepEqual([f.state.credentials, f.state.transports], [before[0] + 1, before[1] + 4]);
+  assert.equal((await f.dispatch(selectCase(2))).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  assert.equal(f.state.transports, before[1] + 4);
+});
+
+test('citation-binding allocation rejects the wrong citation failure and unverifiable predecessor claims', async t => {
+  const f = await afterCitationBindingFixture(t);
+  const before = [f.state.credentials, f.state.transports];
+  const invalid = { code: 'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID' };
+  await assert.rejects(f.run([...versionArgs, ...f.extra.toSpliced(-4, 2), '--plan-only']), invalid);
+  await assert.rejects(f.run([...selectCase(1), ...f.extra, '--plan-only']), invalid);
+  f.state.controller = 'f'.repeat(40);
+  await assert.rejects(f.planCitationBinding(), invalid);
+  f.state.controller = head;
+  f.files.afterRefactor += '\n';
+  await assert.rejects(f.planCitationBinding(), invalid);
+  const [prior] = f.seventh.executions;
+  const stage = prior.receipt.cases[0].observation.stages.generation;
+  for (const [record, key, value] of [[stage, 'integrityFailure', 'CITATION_SOURCE_MISMATCH'],
+    [stage, 'integrityFailure', undefined], [stage, 'failureKind', 'integrity_rejected'],
+    [prior.receipt.actualUsage, 'metadataRequests', 0], [prior.supplement.afterIntegrity, 'priorPlanSha256', '0'.repeat(64)]]) {
+    const original = record[key];
+    record[key] = value;
+    f.pin();
+    await assert.rejects(f.planCitationBinding(), invalid);
+    record[key] = original;
+  }
+  f.pin();
+  const { report } = await f.planCitationBinding();
+  assert.equal(f.ledger.length, 21);
+  for (const [file, content] of f.ledger) {
+    writeFileSync(file, content + 'x');
+    assert.equal((await f.payCitationBinding(report.planSha256)).report.code, 'LIVE_VALIDATION_VERSION_PREDECESSOR_UNVERIFIED');
+    writeFileSync(file, content);
+  }
+  assert.equal(existsSync(f.citationBindingSlot + '.claim'), false);
+  assert.deepEqual([f.state.credentials, f.state.transports], before);
+});
+
 test('version case binds only the exact original question, both official leads and a single $0.60 authorization', async t => {
   const f = fixture(t, undefined, { hosted: false, probeIsolation: true });
   const { report } = await f.run([...versionArgs, '--plan-only']);

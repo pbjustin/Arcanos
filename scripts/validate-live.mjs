@@ -39,13 +39,15 @@ const VERSION_UNAUTHORIZED_SHA256 = 'd34c8ac803394a1dd97b7950dcf9d5cbc6d160aeb7e
 const VERSION_CITATION_SHA256 = '0a11470a4b5a1773104700b0a3f28d3d53439b1e1715175b5ecc3616ec488927';
 const VERSION_INTEGRITY_SHA256 = '5ef2771837e1a7837ee222d607bc84b963276c61193474ae763e5bf001fed115';
 const VERSION_AFTER_INTEGRITY_SHA256 = '2ba94f6bb4deb791762527e15d0c324f5ba138efc801849364f86c00cc86f4a9';
+const VERSION_AFTER_REFACTOR_SHA256 = '1f5898d24c3f60dcfcad5e349fc2ba7aa54a309967e600eb830a95152414d69f';
 const VERSION_FINAL_SLOT = VERSION_CASE + '-final';
 const VERSION_AFTER_401_SLOT = VERSION_CASE + '-after-401';
 const VERSION_AFTER_CITATION_SLOT = VERSION_CASE + '-after-citation';
 const VERSION_AFTER_INTEGRITY_SLOT = VERSION_CASE + '-after-integrity';
 const VERSION_AFTER_REFACTOR_SLOT = VERSION_CASE + '-after-refactor';
+const VERSION_AFTER_CITATION_BINDING_SLOT = VERSION_CASE + '-after-citation-binding';
 const VERSION_EXTRA_SLOTS = [VERSION_CASE, VERSION_FINAL_SLOT, VERSION_AFTER_401_SLOT, VERSION_AFTER_CITATION_SLOT,
-  VERSION_AFTER_INTEGRITY_SLOT, VERSION_AFTER_REFACTOR_SLOT];
+  VERSION_AFTER_INTEGRITY_SLOT, VERSION_AFTER_REFACTOR_SLOT, VERSION_AFTER_CITATION_BINDING_SLOT];
 const allocationLimit = slot => semanticGamingCaseLimits(
   VERSION_EXTRA_SLOTS.includes(slot) ? VERSION_CASE : slot).maxSpendMicroUsd;
 const VERSION_FINAL_PR_CEILING = VERSION_SUPPLEMENT_PR_CEILING + allocationLimit(VERSION_FINAL_SLOT);
@@ -53,6 +55,8 @@ const VERSION_AFTER_401_PR_CEILING = VERSION_FINAL_PR_CEILING + allocationLimit(
 const VERSION_AFTER_CITATION_PR_CEILING = VERSION_AFTER_401_PR_CEILING + allocationLimit(VERSION_AFTER_CITATION_SLOT);
 const VERSION_AFTER_INTEGRITY_PR_CEILING = VERSION_AFTER_CITATION_PR_CEILING + allocationLimit(VERSION_AFTER_INTEGRITY_SLOT);
 const VERSION_AFTER_REFACTOR_PR_CEILING = VERSION_AFTER_INTEGRITY_PR_CEILING + allocationLimit(VERSION_AFTER_REFACTOR_SLOT);
+const VERSION_AFTER_CITATION_BINDING_PR_CEILING = VERSION_AFTER_REFACTOR_PR_CEILING
+  + allocationLimit(VERSION_AFTER_CITATION_BINDING_SLOT);
 
 function requireUniversal(condition, code) {
   if (!condition) throw Object.assign(new Error(code), { code });
@@ -75,6 +79,7 @@ export function parseUniversalLiveArguments(argv) {
     '--gaming-version-after-citation': 'versionAfterCitation',
     '--gaming-version-after-integrity': 'versionAfterIntegrity',
     '--gaming-version-after-refactor': 'versionAfterRefactor',
+    '--gaming-version-after-citation-binding': 'versionAfterCitationBinding',
     '--target-file': 'targetFile', '--windows-python': 'windowsPython', '--authorize-plan': 'authorization',
     '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests' };
   const switches = { '--offline-only': 'offlineOnly', '--plan-only': 'planOnly', '--rehearse': 'rehearse',
@@ -119,6 +124,8 @@ export function parseUniversalLiveArguments(argv) {
   if (args.versionAfterIntegrity) requireUniversal(args.versionAfterCitation && path.isAbsolute(args.versionAfterIntegrity),
     'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID');
   if (args.versionAfterRefactor) requireUniversal(args.versionAfterIntegrity && path.isAbsolute(args.versionAfterRefactor),
+    'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID');
+  if (args.versionAfterCitationBinding) requireUniversal(args.versionAfterRefactor && path.isAbsolute(args.versionAfterCitationBinding),
     'LIVE_VALIDATION_VERSION_SUPPLEMENT_INVALID');
   if (args.captureGamingFailures || args.confirmEncryptedCleanup) {
     requireUniversal(args.captureGamingFailures && args.confirmEncryptedCleanup && args.targetFile && args.evidenceDirectory
@@ -495,19 +502,23 @@ function versionSupplement(raw, expectedHash, pr, controllerRevision, job, prede
     const stages = receipt.cases[0].observation.stages;
     const afterCitation = predecessor.citation;
     const afterIntegrity = predecessor.integrity;
+    const afterRefactor = predecessor.afterIntegrity;
     requireUniversal(prior.planSha256 !== predecessor.unauthorized.priorPlanSha256
       && prior.planSha256 !== predecessor.delivery.priorPlanSha256
       && prior.planSha256 !== afterCitation?.priorPlanSha256
       && prior.planSha256 !== afterIntegrity?.priorPlanSha256
+      && prior.planSha256 !== afterRefactor?.priorPlanSha256
       && stages?.generation?.status === 'failed'
-      && stages.generation.failureKind === (afterCitation ? 'integrity_rejected' : 'citation_rejected')
+      && stages.generation.failureKind === (afterCitation && !afterRefactor ? 'integrity_rejected' : 'citation_rejected')
+      && (!afterRefactor || stages.generation.integrityFailure === 'CITATION_NOT_FOUND')
       && ['intake', 'reasoning', 'final'].every(stage => stages[stage]?.status === 'passed')
       && usage.requests === 4 && usage.metadataRequests === 1 && usage.providerCalls === 3
       && usage.generationCalls === 3 && usage.auditCalls === 0 && usage.modelValidation?.length === 1
       && lookup?.stage === 'metadata' && lookup.outcome === 'completed'
       && observed > 0 && observed <= reserved
-      && reserved <= allocationLimit(afterIntegrity ? VERSION_AFTER_INTEGRITY_SLOT
+      && reserved <= allocationLimit(afterRefactor ? VERSION_AFTER_REFACTOR_SLOT : afterIntegrity ? VERSION_AFTER_INTEGRITY_SLOT
         : afterCitation ? VERSION_AFTER_CITATION_SLOT : VERSION_AFTER_401_SLOT), invalid);
+    if (afterRefactor) return { ...predecessor, afterRefactor: proof, prCeilingMicroUsd: VERSION_AFTER_CITATION_BINDING_PR_CEILING };
     if (afterIntegrity) return { ...predecessor, afterIntegrity: proof, prCeilingMicroUsd: VERSION_AFTER_REFACTOR_PR_CEILING };
     if (afterCitation) return { ...predecessor, integrity: proof, prCeilingMicroUsd: VERSION_AFTER_INTEGRITY_PR_CEILING };
     return { ...predecessor, citation: proof, prCeilingMicroUsd: VERSION_AFTER_CITATION_PR_CEILING };
@@ -524,7 +535,8 @@ function versionSupplement(raw, expectedHash, pr, controllerRevision, job, prede
 function checkGamingAllocation(directory, prNumber, gamingCase, supplement) {
   const prefix = path.join(directory, 'gaming-' + prNumber + '-');
   const marker = id => prefix + id + '.claim';
-  const slot = supplement?.afterIntegrity ? VERSION_AFTER_REFACTOR_SLOT : supplement?.integrity ? VERSION_AFTER_INTEGRITY_SLOT
+  const slot = supplement?.afterRefactor ? VERSION_AFTER_CITATION_BINDING_SLOT
+    : supplement?.afterIntegrity ? VERSION_AFTER_REFACTOR_SLOT : supplement?.integrity ? VERSION_AFTER_INTEGRITY_SLOT
     : supplement?.citation ? VERSION_AFTER_CITATION_SLOT : supplement?.unauthorized ? VERSION_AFTER_401_SLOT
     : supplement?.delivery ? VERSION_FINAL_SLOT : supplement ? VERSION_CASE : gamingClaimSlot(gamingCase);
   const ids = slot ? [slot] : LIVE_VALIDATION_SEMANTIC_CASES;
@@ -547,6 +559,7 @@ function checkGamingAllocation(directory, prNumber, gamingCase, supplement) {
     if (supplement.citation) verifyPrior(VERSION_AFTER_401_SLOT, supplement.citation);
     if (supplement.integrity) verifyPrior(VERSION_AFTER_CITATION_SLOT, supplement.integrity);
     if (supplement.afterIntegrity) verifyPrior(VERSION_AFTER_INTEGRITY_SLOT, supplement.afterIntegrity);
+    if (supplement.afterRefactor) verifyPrior(VERSION_AFTER_REFACTOR_SLOT, supplement.afterRefactor);
     requireUniversal(!present(prefix + slot + '.usage'), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
   }
   requireUniversal(ids.every(id => !present(marker(id))), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
@@ -672,7 +685,9 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
         ...(receipt?.accountingFailures ? ['  - Run receipt **' + receipt.status + '** (' + receipt.code
           + '). Accounting failures ' + receipt.accountingFailures.join(', ') + '.'] : []),
         ...(job.gamingCase ? ['  - Reviewed case ' + job.gamingCase + ', ceiling ' + job.caseLimits.maxSpendMicroUsd + ' microUSD.'] : []),
-        ...(job.supplement ? [(job.supplement.afterIntegrity
+        ...(job.supplement ? [(job.supplement.afterRefactor
+          ? '  - One-time Expert Venture verification of authoritative citation binding. Prior plan ' + job.supplement.afterRefactor.priorPlanSha256
+          : job.supplement.afterIntegrity
           ? '  - One-time Expert Venture verification after the evidence-first refactor. Prior plan ' + job.supplement.afterIntegrity.priorPlanSha256
           : job.supplement.integrity
           ? '  - One-time subject verification after integrity rejection on plan ' + job.supplement.integrity.priorPlanSha256
@@ -847,6 +862,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       dependencies.versionIntegritySha256 ?? VERSION_INTEGRITY_SHA256, pr, controllerRevision, semanticJob, semanticJob.supplement);
     if (args.versionAfterRefactor) semanticJob.supplement = versionSupplement(readConfiguration(args.versionAfterRefactor, root),
       dependencies.versionAfterIntegritySha256 ?? VERSION_AFTER_INTEGRITY_SHA256, pr, controllerRevision, semanticJob, semanticJob.supplement);
+    if (args.versionAfterCitationBinding) semanticJob.supplement = versionSupplement(readConfiguration(args.versionAfterCitationBinding, root),
+      dependencies.versionAfterRefactorSha256 ?? VERSION_AFTER_REFACTOR_SHA256, pr, controllerRevision, semanticJob, semanticJob.supplement);
   }
   const planSha256 = validationHash({ prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
     controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });

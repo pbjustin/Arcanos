@@ -1439,6 +1439,23 @@ because the rejected candidate and its bindings were omitted. The allocation
 remains consumed. Provider-free replay can test the corrected citation path
 with controlled drafts and selected identifiers.
 
+The eighth version allocation for PR #1628 requires that verified citation
+rejection at `0cf8a088`. Keep all six preceding receipt arguments and add
+`--gaming-version-after-citation-binding` with the absolute path to that
+run's `universal-live-validation.json`. Use all seven arguments for planning,
+rehearsal and any separately approved dispatch. The controller verifies the
+pinned hashes of all seven prior receipts, their permanent plan and case
+claims, and their usage records. Use a clean controller checkout and a
+candidate build at the same current PR head. Obtain separate approval of
+the exact new plan digest before supplying the existing dedicated PR
+credential through protected stdin.
+
+The new permanent claim reserves USD 0.60 for one local version workflow,
+with four requests, 180 seconds, the same token limits and zero retries.
+Failure or interruption consumes the claim. The eight version commitments
+total USD 4.80. The original USD 1.40 for the other three cases brings the
+cumulative PR ceiling to USD 6.20.
+
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
 lead is a [beginner guide](https://techyorker.com/elden-ring-beginners-guide-what-to-know-before-you-start/).
