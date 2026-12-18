@@ -1,0 +1,445 @@
+{
+  "version": 1,
+  "domain": "gaming",
+  "cases": [
+    {
+      "id": "dev-elden-smithing-guide",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "equipment",
+        "beginner-guide",
+        "citation-binding"
+      ],
+      "game": "Elden Ring",
+      "question": "How do I upgrade my weapons near the start?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/early-smithing",
+          "title": "Early Elden Ring smithing",
+          "body": "<p>In the game Elden Ring, use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments. New players can use this table before visiting a smith.</p>"
+        }
+      ],
+      "draft": "Use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments. [1]",
+      "requiredClaims": [
+        {
+          "text": "Use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments.",
+          "url": "https://gaming-behavioral.example/elden-ring/early-smithing",
+          "evidence": [
+            "smithing table at the Church of Elleh",
+            "spend Smithing Stones"
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "holdout-location-natural-wording",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "location",
+        "paraphrase",
+        "citation-binding"
+      ],
+      "game": "Elden Ring",
+      "question": "Could you tell me where I should look for Murkwater Cave in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/murkwater-cave",
+          "title": "Elden Ring Murkwater Cave location",
+          "body": "<p>In Elden Ring, Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake. Its entrance is beside the river.</p>"
+        }
+      ],
+      "draft": "Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Locate Murkwater Cave in Elden Ring.",
+        "topic": "Murkwater Cave",
+        "evidenceRequirements": [
+          "location of Murkwater Cave"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake.",
+          "url": "https://gaming-behavioral.example/elden-ring/murkwater-cave",
+          "evidence": [
+            "Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-craft-material-amount",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "resource",
+        "quantity",
+        "player-context"
+      ],
+      "game": "Minecraft",
+      "question": "I'm making storage for the house. If I want to craft a chest in Minecraft, how many planks will it take?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/minecraft/chest-crafting",
+          "title": "Minecraft chest recipe and number of planks",
+          "body": "<p>In Minecraft, crafting a chest requires eight wooden planks.</p>"
+        }
+      ],
+      "draft": "A chest takes eight wooden planks to craft. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the number of wooden planks to craft a Minecraft chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "how many wooden planks are needed to craft a chest"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a chest requires eight wooden planks.",
+          "url": "https://gaming-behavioral.example/minecraft/chest-crafting",
+          "evidence": [
+            "Crafting a chest requires eight wooden planks."
+          ],
+          "alternatives": [
+            "A chest takes eight wooden planks to craft."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-craft-wrong-material-pair",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "wrong-quantity"
+      ],
+      "game": "Minecraft",
+      "question": "What's the exact number of wooden planks to make a Minecraft chest?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/minecraft/chest-crafting",
+          "title": "Minecraft chest recipe and number of planks",
+          "body": "<p>In Minecraft, crafting a chest requires eight wooden planks.</p>"
+        }
+      ],
+      "draft": "Crafting a chest requires four wooden planks. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of wood planks to craft a chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "how many wooden planks are needed to craft a chest"
+        ]
+      }
+    },
+    {
+      "id": "holdout-execution-order-new-game",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "execution",
+        "sequence",
+        "paraphrase",
+        "player-context"
+      ],
+      "game": "The Legend of Zelda: Breath of the Wild",
+      "question": "I've had the Flurry Rush prompt show up once. How do I trigger it and what do I press next in Breath of the Wild?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/flurry-rush",
+          "title": "The Legend of Zelda: Breath of the Wild Flurry Rush sequence",
+          "body": "<p>In The Legend of Zelda: Breath of the Wild, dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible.</p>"
+        }
+      ],
+      "draft": "Dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions and timing to perform a Flurry Rush.",
+        "topic": "Flurry Rush",
+        "evidenceRequirements": [
+          "ordered Flurry Rush actions and timing"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible.",
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/flurry-rush",
+          "evidence": [
+            "Dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-execution-order-new-game-reversal",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "execution",
+        "sequence-reversal"
+      ],
+      "game": "The Legend of Zelda: Breath of the Wild",
+      "question": "What are the inputs, in order, to get a Flurry Rush in Breath of the Wild?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/flurry-rush",
+          "title": "The Legend of Zelda: Breath of the Wild Flurry Rush sequence",
+          "body": "<p>In The Legend of Zelda: Breath of the Wild, dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible.</p>"
+        }
+      ],
+      "draft": "Press the attack button first, then dodge at the last moment to trigger the Flurry Rush prompt. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions and timing to perform a Flurry Rush.",
+        "topic": "Flurry Rush",
+        "evidenceRequirements": [
+          "ordered Flurry Rush actions and timing"
+        ]
+      }
+    },
+    {
+      "id": "holdout-context-recipe-counts",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "conversational-context",
+        "material-count-pair"
+      ],
+      "game": "Clockwork Harbor",
+      "question": "My first run went badly. How many of each part should I bring to make a signal lantern in Clockwork Harbor?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/clockwork-harbor/signal-lantern",
+          "title": "Clockwork Harbor signal lantern crafting guide",
+          "body": "<p>Game: Clockwork Harbor. In the game Clockwork Harbor, crafting a signal lantern requires three brass plates and two oil flasks. An assembled lantern can be placed beside the northern pier.</p>"
+        }
+      ],
+      "draft": "To make a signal lantern, use two oil flasks and three brass plates. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the number of each resource in the recipe for a signal lantern.",
+        "topic": "signal lantern recipe",
+        "evidenceRequirements": [
+          "materials and quantity of each for crafting a signal lantern"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a signal lantern requires three brass plates and two oil flasks.",
+          "url": "https://gaming-behavioral.example/clockwork-harbor/signal-lantern",
+          "evidence": [
+            "Crafting a signal lantern requires three brass plates and two oil flasks."
+          ],
+          "alternatives": [
+            "To make a signal lantern, use two oil flasks and three brass plates."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-context-recipe-swapped-counts",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "wrong-material-count-pair"
+      ],
+      "game": "Clockwork Harbor",
+      "question": "I'm ready to craft my signal lantern. Which supplies and how many do I need?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/clockwork-harbor/signal-lantern",
+          "title": "Clockwork Harbor signal lantern crafting guide",
+          "body": "<p>Game: Clockwork Harbor. In the game Clockwork Harbor, crafting a signal lantern requires three brass plates and two oil flasks. An assembled lantern can be placed beside the northern pier.</p>"
+        }
+      ],
+      "draft": "Use two brass plates and three oil flasks to make a signal lantern. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the number of each resource in the recipe for a signal lantern.",
+        "topic": "signal lantern recipe",
+        "evidenceRequirements": [
+          "materials and quantity of each for crafting a signal lantern"
+        ]
+      }
+    },
+    {
+      "id": "holdout-lamp-prerequisite-paraphrase",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "sequence",
+        "material-condition",
+        "conversational-context"
+      ],
+      "game": "Clockwork Harbor",
+      "question": "Yesterday I got as far as the quay. When can I finally hit the Marsh Gate lever, and do I need a token?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/clockwork-harbor/marsh-gate",
+          "title": "Clockwork Harbor Marsh Gate entry procedure",
+          "body": "<p>Game: Clockwork Harbor. In the game Clockwork Harbor, open the Marsh Gate to the north quay by inserting a ferry token and pulling the gate lever. Only pull the gate lever after the signal lamp turns green. The gate remains closed while the lamp is red.</p>"
+        }
+      ],
+      "draft": "Insert the ferry token first, then pull the Marsh Gate lever only when the signal lamp has turned green. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain the ordered actions and required lamp condition for opening the Marsh Gate.",
+        "topic": "Marsh Gate opening",
+        "evidenceRequirements": [
+          "opening sequence and required lamp condition"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Open the Marsh Gate to the north quay by inserting a ferry token and pulling the gate lever. Only pull the gate lever after the signal lamp turns green.",
+          "url": "https://gaming-behavioral.example/clockwork-harbor/marsh-gate",
+          "evidence": [
+            "Open the Marsh Gate to the north quay by inserting a ferry token and pulling the gate lever. Only pull the gate lever after the signal lamp turns green."
+          ],
+          "alternatives": [
+            "Insert the ferry token first, then pull the Marsh Gate lever only when the signal lamp has turned green."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-lamp-prerequisite-inversion",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "sequence",
+        "material-condition",
+        "negation"
+      ],
+      "game": "Clockwork Harbor",
+      "question": "In Clockwork Harbor, what's the Marsh Gate's token and light sequence?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/clockwork-harbor/marsh-gate",
+          "title": "Clockwork Harbor Marsh Gate entry procedure",
+          "body": "<p>Game: Clockwork Harbor. In the game Clockwork Harbor, open the Marsh Gate to the north quay by inserting a ferry token and pulling the gate lever. Only pull the gate lever after the signal lamp turns green. The gate remains closed while the lamp is red.</p>"
+        }
+      ],
+      "draft": "Insert the ferry token first, then pull the Marsh Gate lever while the signal lamp is red. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Explain the ordered actions and required lamp condition for opening the Marsh Gate.",
+        "topic": "Marsh Gate opening",
+        "evidenceRequirements": [
+          "opening sequence and required lamp condition"
+        ]
+      }
+    },
+    {
+      "id": "holdout-location-landmark-paraphrase",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "location",
+        "landmark",
+        "paraphrase"
+      ],
+      "game": "Hollow Knight",
+      "question": "I just got past that first Hornet fight. Whereabouts is the Greenpath Stag Station in Hollow Knight?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/hollow-knight/greenpath-stag",
+          "title": "Hollow Knight Greenpath Stag Station location",
+          "body": "<p>In the game Hollow Knight, the Greenpath Stag Station is below the room where Hornet is first fought in Greenpath. The exit above the station leads back toward the same area.</p>"
+        }
+      ],
+      "draft": "Look beneath the first Hornet arena in Greenpath for the Greenpath Stag Station. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Find the location of the Greenpath Stag Station.",
+        "topic": "Greenpath Stag Station",
+        "evidenceRequirements": [
+          "where the Greenpath Stag Station is located"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "The Greenpath Stag Station is below the room where Hornet is first fought in Greenpath.",
+          "url": "https://gaming-behavioral.example/hollow-knight/greenpath-stag",
+          "evidence": [
+            "The Greenpath Stag Station is below the room where Hornet is first fought in Greenpath."
+          ],
+          "alternatives": [
+            "Look beneath the first Hornet arena in Greenpath for the Greenpath Stag Station."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-location-cited-neighbor",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "location",
+        "misattributed-subject"
+      ],
+      "game": "Hollow Knight",
+      "question": "Where should I search for the Greenpath Stag Station entrance?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/hollow-knight/other-stag",
+          "title": "Hollow Knight Forgotten Crossroads Stag Station entrance",
+          "body": "<p>In the game Hollow Knight, the Forgotten Crossroads Stag Station entrance is on the east side of the tall crossroads shaft. This passage describes the Forgotten Crossroads only.</p>"
+        }
+      ],
+      "draft": "The Greenpath Stag Station entrance is on the east side of the tall crossroads shaft. [1]",
+      "expected": {
+        "outcome": "withhold"
+      },
+      "semantic": {
+        "interpretation": "Find the location of the Greenpath Stag Station.",
+        "topic": "Greenpath Stag Station",
+        "evidenceRequirements": [
+          "where the Greenpath Stag Station is located"
+        ]
+      }
+    }
+  ]
+}

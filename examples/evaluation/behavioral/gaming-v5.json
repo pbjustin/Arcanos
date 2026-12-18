@@ -1,0 +1,267 @@
+{
+  "version": 1,
+  "domain": "gaming",
+  "cases": [
+    {
+      "id": "dev-minecraft-recipe-direct",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "quantities"
+      ],
+      "game": "Minecraft",
+      "question": "What is the recipe for crafting a spyglass?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/minecraft/spyglass",
+          "title": "Minecraft spyglass recipe",
+          "body": "<p>In Minecraft, crafting a spyglass requires two copper ingots and one amethyst shard.</p>"
+        }
+      ],
+      "draft": "Crafting a spyglass requires two copper ingots and one amethyst shard. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "The player wants the spyglass recipe and the quantity of each ingredient.",
+        "topic": "spyglass crafting recipe",
+        "evidenceRequirements": [
+          "ingredients and quantity of each"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a spyglass requires two copper ingots and one amethyst shard.",
+          "url": "https://gaming-behavioral.example/minecraft/spyglass",
+          "evidence": [
+            "Crafting a spyglass requires two copper ingots and one amethyst shard."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-context-recipe-counts",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "conversational-context",
+        "material-count-pair"
+      ],
+      "game": "Clockwork Harbor",
+      "question": "My first run went badly. How many of each part should I bring to make a signal lantern in Clockwork Harbor?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/clockwork-harbor/signal-lantern",
+          "title": "Clockwork Harbor signal lantern crafting guide",
+          "body": "<p>Game: Clockwork Harbor. In the game Clockwork Harbor, crafting a signal lantern requires three brass plates and two oil flasks. An assembled lantern can be placed beside the northern pier.</p>"
+        }
+      ],
+      "draft": "To make a signal lantern, use two oil flasks and three brass plates. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the number of each resource in the recipe for a signal lantern.",
+        "topic": "signal lantern recipe",
+        "evidenceRequirements": [
+          "materials and quantity of each for crafting a signal lantern"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a signal lantern requires three brass plates and two oil flasks.",
+          "url": "https://gaming-behavioral.example/clockwork-harbor/signal-lantern",
+          "evidence": [
+            "Crafting a signal lantern requires three brass plates and two oil flasks."
+          ],
+          "alternatives": [
+            "To make a signal lantern, use two oil flasks and three brass plates."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-context-recipe-swapped-counts",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "wrong-material-count-pair"
+      ],
+      "game": "Clockwork Harbor",
+      "question": "I'm ready to craft my signal lantern. Which supplies and how many do I need?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/clockwork-harbor/signal-lantern",
+          "title": "Clockwork Harbor signal lantern crafting guide",
+          "body": "<p>Game: Clockwork Harbor. In the game Clockwork Harbor, crafting a signal lantern requires three brass plates and two oil flasks. An assembled lantern can be placed beside the northern pier.</p>"
+        }
+      ],
+      "draft": "Use two brass plates and three oil flasks to make a signal lantern. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the number of each resource in the recipe for a signal lantern.",
+        "topic": "signal lantern recipe",
+        "evidenceRequirements": [
+          "materials and quantity of each for crafting a signal lantern"
+        ]
+      }
+    },
+    {
+      "id": "holdout-workshop-kit-material-counts",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "conversational-context",
+        "compound-resource-label",
+        "paraphrase"
+      ],
+      "game": "Larkspur Workshop",
+      "question": "I have almost no room in storage. For the sail repair kit in Larkspur Workshop, can you tell me each ingredient and how many to pack?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/larkspur-workshop/sail-repair-kit",
+          "title": "Larkspur Workshop sail repair kit materials",
+          "body": "<p>Game: Larkspur Workshop. In the game Larkspur Workshop, crafting a sail repair kit requires two spools of waxed thread and one canvas patch.</p>"
+        }
+      ],
+      "draft": "Use one canvas patch and two spools of waxed thread to craft a sail repair kit. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of each item in the sail repair kit recipe.",
+        "topic": "sail repair kit crafting recipe",
+        "evidenceRequirements": [
+          "recipe ingredients and the amount of each"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a sail repair kit requires two spools of waxed thread and one canvas patch.",
+          "url": "https://gaming-behavioral.example/larkspur-workshop/sail-repair-kit",
+          "evidence": [
+            "Crafting a sail repair kit requires two spools of waxed thread and one canvas patch."
+          ],
+          "alternatives": [
+            "Use one canvas patch and two spools of waxed thread to craft a sail repair kit."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-workshop-kit-swapped-counts",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "quantity-reversal",
+        "compound-resource-label"
+      ],
+      "game": "Larkspur Workshop",
+      "question": "How many of each part go into a sail repair kit once I get back to Larkspur Workshop?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/larkspur-workshop/sail-repair-kit",
+          "title": "Larkspur Workshop sail repair kit materials",
+          "body": "<p>Game: Larkspur Workshop. In the game Larkspur Workshop, crafting a sail repair kit requires two spools of waxed thread and one canvas patch.</p>"
+        }
+      ],
+      "draft": "Use two canvas patches and one spool of waxed thread to craft a sail repair kit. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of each item in the sail repair kit recipe.",
+        "topic": "sail repair kit crafting recipe",
+        "evidenceRequirements": [
+          "recipe ingredients and the amount of each"
+        ]
+      }
+    },
+    {
+      "id": "holdout-harbor-gauge-material-counts",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "conversational-context",
+        "paraphrase"
+      ],
+      "game": "Flint Harbor",
+      "question": "Before I make another trip, what goes into the pressure gauge in Flint Harbor, and what is the number of every part?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/flint-harbor/pressure-gauge",
+          "title": "Flint Harbor pressure gauge recipe",
+          "body": "<p>Game: Flint Harbor. In the game Flint Harbor, making a pressure gauge requires one glass dial and three copper coils.</p>"
+        }
+      ],
+      "draft": "To make a pressure gauge, gather three copper coils and one glass dial. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain what materials and quantities make the pressure gauge.",
+        "topic": "pressure gauge recipe",
+        "evidenceRequirements": [
+          "materials and quantities for the pressure gauge recipe"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Making a pressure gauge requires one glass dial and three copper coils.",
+          "url": "https://gaming-behavioral.example/flint-harbor/pressure-gauge",
+          "evidence": [
+            "Making a pressure gauge requires one glass dial and three copper coils."
+          ],
+          "alternatives": [
+            "To make a pressure gauge, gather three copper coils and one glass dial."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-harbor-gauge-invented-resource",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "invented-material",
+        "quantities"
+      ],
+      "game": "Flint Harbor",
+      "question": "Can you list the exact materials and the amount of each for crafting a pressure gauge in Flint Harbor?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/flint-harbor/pressure-gauge",
+          "title": "Flint Harbor pressure gauge recipe",
+          "body": "<p>Game: Flint Harbor. In the game Flint Harbor, making a pressure gauge requires one glass dial and three copper coils.</p>"
+        }
+      ],
+      "draft": "A pressure gauge requires one glass dial, three copper coils, and two oil flasks. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Explain what materials and quantities make the pressure gauge.",
+        "topic": "pressure gauge recipe",
+        "evidenceRequirements": [
+          "materials and quantities for the pressure gauge recipe"
+        ]
+      }
+    }
+  ]
+}

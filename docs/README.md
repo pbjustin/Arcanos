@@ -68,6 +68,8 @@ ownership, lifecycle, consolidation, and validation rules.
 | [Arcanos Gaming Custom GPT](ARCANOS_GAMING_CUSTOM_GPT.md) | Docs-as-contract | Builder instructions and OpenAPI contract expectations. |
 | [Gaming guide assistance](GAMING_GUIDE_ASSISTANCE.md) | Companion | Player context, guide intake, lexical retrieval, spoiler/depth policy, and deterministic evaluation. |
 | [Gaming evidence delivery integration](GAMING_1631_INTEGRATION.md) | Acceptance report | Combined CLEAR and Trinity evidence validation, frozen results, and merge order. |
+| [Gaming behavioral parity audit](GAMING_BEHAVIORAL_PARITY_AUDIT.md) | Companion | Verified execution boundaries and gaps across local, preview, production, and installed Gaming. |
+| [Gaming behavioral baseline](GAMING_BEHAVIORAL_BASELINE.md) | Companion | Frozen provider-free comparison, public source observations, and remaining release gates. |
 | [Gaming identity beyond the registry](GAMING_UNIVERSAL_IDENTITY.md) | Companion | Acquired full-title identity, source-local aliases, unfamiliar-game evidence, and synthetic verification boundaries. |
 | [Gaming source acquisition](GAMING_SOURCE_ACQUISITION.md) | Companion | URL admission, protected redirects, provenance, and acquisition limits. |
 | [Gaming discovery recovery](GAMING_DISCOVERY_RECOVERY.md) | Companion | Backend selection and coverage, v1/v2 compatibility, bounded recovery and proposed frontend rollout. |
@@ -125,6 +127,8 @@ both be installed as `arcanos`; their guides explain unambiguous invocation.
 | [Railway stacked draft preview](RAILWAY_STACKED_DRAFT_PREVIEW.md) | Disabled / owner-gated | Immutable Gaming draft-stack admission, isolated sealed services, threat model, and activation prerequisites. |
 | [Gaming scoped preview](RAILWAY_GAMING_SCOPED_PREVIEW.md) | Offline / hosted disabled and owner-gated | Frozen Gaming's fixed 84-case offline scope; trusted artifact provenance, kernel egress boundary and verified hosted cleanup prerequisites. |
 | [Backend evaluation](BACKEND_EVALUATION.md) | Companion | Versioned domain rubrics, provider-free baseline comparisons, Authority checkpoints, and holdout governance. |
+| [Behavioral acceptance](BEHAVIORAL_ACCEPTANCE.md) | Companion | Matched behavioral cohorts, stage attribution, measured denominators, and tier-specific release gates. |
+| [Live behavioral acceptance](BEHAVIORAL_ACCEPTANCE_LIVE.md) | Companion | Bounded paired live proposal and operator checklist for installed Gaming. |
 | [Live PR validation](LIVE_VALIDATION.md) | Companion / deployment-gated | Single isolated Railway service, exact-SHA build/readiness proof, versioned Gaming acceptance, bounded paid calls and one-time validation key binding. |
 | [PR 1528 simplification audit](LIVE_VALIDATION_PR1528_AUDIT.md) | Audit | Complete original-diff classification, deliberately removed supervisor/mTLS path, preserved controls and redacted historical scanner triage. |
 

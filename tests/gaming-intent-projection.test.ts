@@ -10,6 +10,165 @@ jest.unstable_mockModule('../src/shared/gaming/gamingRetrievalPolicy.js', () => 
 const { projectStoredGamingEvidenceCandidates } = await import('../src/shared/gaming/gamingStoredEvidenceCore.js');
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 
+describe('frontend goal coverage at hybrid intake', () => {
+  const question = 'Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?';
+  const input = { game: 'Minecraft', prompt: question, mode: 'guide' as const };
+  const recipe = { relation: 'materials', terms: ['spyglass'], ingredientQuantities: true };
+
+  test('separates a reported checkpoint from the independently named location', () => {
+    const request = { game: 'Amber Chasm', mode: 'guide' as const,
+      prompt: 'I just got past the Overseer fight. Whereabouts is the Lantern Lift in Amber Chasm?' };
+    const goals = ['where the Lantern Lift is located'];
+    expect(retrieval.resolveGamingCoverageIntent(request, 'Lantern Lift', goals)).toMatchObject({
+      question: request.prompt, requirements: [{ relation: 'location', terms: ['lantern', 'lift'] }]
+    });
+    expect(retrieval.resolveGamingCoverageIntent(request, 'Amber Lift', goals)).toBeUndefined();
+    for (const prompt of ['I just got past the Overseer fight. Which way do I go to reach the Lantern Lift?',
+      'Whereabouts is the Lantern Lift after the bridge closes?',
+      'I just got past the Overseer fight. Whereabouts is the Lantern Lift? Which exit is open?']) {
+      expect(retrieval.resolveGamingCoverageIntent({ ...request, prompt }, 'Lantern Lift', goals)).toBeUndefined();
+    }
+  });
+
+  test('scopes a recipe and its attached quantity question to a single subject', () => {
+    expect(retrieval.buildGamingRequestRequirements(input)).toMatchObject([recipe]);
+    expect(retrieval.resolveGamingCoverageIntent(input, 'spyglass', ['What is the recipe for a spyglass?']))
+      .toMatchObject({ focusTerms: ['spyglass'], requirements: [recipe] });
+    expect(retrieval.resolveGamingCoverageIntent(input, 'spyglass', ['List ingredients and their quantities for crafting a spyglass.']))
+      .toMatchObject({ focusTerms: ['spyglass'], requirements: [recipe] });
+    expect(input.prompt).toBe(question);
+  });
+
+  test.each([
+    ['What is the recipe for a compass?'],
+    ['What ingredients do I need to craft a spyglass?'],
+    ['What is the recipe for a spyglass?', 'Where can I find a compass?']
+  ])('falls back for conflicting or incomplete guidance %p', (...goals) => {
+    expect(retrieval.resolveGamingCoverageIntent(input, undefined, goals)).toBeUndefined();
+    expect(retrieval.buildGamingRequestRequirements(input)).toMatchObject([recipe]);
+  });
+
+  test('retains a second independent user goal even when the frontend omitted it', () => {
+    const compound = { ...input, prompt: question + ' Where can I find an axolotl?' };
+    expect(retrieval.resolveGamingCoverageIntent(compound, 'spyglass', ['What is the recipe for a spyglass?'])).toBeUndefined();
+    expect(retrieval.buildGamingRequestRequirements(compound)).toMatchObject([recipe, { relation: 'location', terms: ['axolotl'] }]);
+  });
+
+  test('keeps the checked projection confined to the question it represents', () => {
+    const coverageIntent = retrieval.resolveGamingCoverageIntent(input, 'spyglass', ['What is the recipe for a spyglass?']);
+    expect(coverageIntent).toBeDefined();
+    expect(retrieval.buildGamingRequestRequirements({ ...input, prompt: 'What is the recipe for a compass?', coverageIntent }))
+      .toMatchObject([{ ...recipe, terms: ['compass'] }]);
+  });
+
+  test('checks conversational recipe quantities without discarding distinct material requirements', () => {
+    const raw = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'My earlier attempt ended badly. How many of each ingredient should we use to make a harbor lantern in Tidal Archive?' };
+    const goals = ['ingredient quantities for a harbor lantern'];
+    expect(retrieval.resolveGamingCoverageIntent(raw, 'harbor lantern recipe', goals))
+      .toMatchObject({ question: raw.prompt, focusTerms: ['harbor', 'lantern'],
+        requirements: [{ relation: 'materials', ingredientQuantities: true, terms: ['harbor', 'lantern'] }] });
+    expect(retrieval.resolveGamingCoverageIntent(raw, 'marsh lantern recipe', goals)).toBeUndefined();
+    const restricted = { ...raw, prompt: raw.prompt.replace('earlier attempt ended badly', 'recipe only allows brass') };
+    expect(retrieval.resolveGamingCoverageIntent(restricted, 'harbor lantern recipe', goals)).toBeUndefined();
+    expect(retrieval.resolveGamingCoverageIntent({ ...raw, prompt: raw.prompt + ' Where can I find oil?' },
+      'harbor lantern recipe', goals)).toBeUndefined();
+  });
+
+  test('uses a game-bound overview topic without creating an obligation from each useful aspect', () => {
+    const overview = { game: 'Star Wars: The Old Republic', mode: 'guide' as const, requestedVersion: '8.0',
+      prompt: 'All right, let’s test it. Tell me more about Ventures in Star Wars: The Old Republic 8.0.' };
+    expect(retrieval.resolveGamingCoverageIntent(overview, 'Ventures',
+      ['Ventures mechanics and types', 'Progression and rewards'])).toMatchObject({ focusTerms: ['ventures'], requirements: [] });
+  });
+
+  test('uses structured overview scope after a greeting and an explicit presentation preference', () => {
+    const overview = { game: 'Star Wars: The Old Republic', mode: 'guide' as const,
+      prompt: 'Hey, quick SWTOR question: what’s the deal with these Strongholds? I just want an overview.' };
+    expect(retrieval.resolveGamingCoverageIntent(overview, 'Strongholds', ['Overview of Stronghold uses']))
+      .toMatchObject({ focusTerms: ['strongholds'], requirements: [], overview: true });
+    expect(retrieval.resolveGamingCoverageIntent({ ...overview, prompt: overview.prompt + ' Where are the entrances?' },
+      'Strongholds', ['Overview of Stronghold uses'])).toBeUndefined();
+    expect(retrieval.resolveGamingCoverageIntent(overview, 'Conquests', ['Overview of Conquest uses'])).toBeUndefined();
+    expect(retrieval.resolveGamingCoverageIntent({ ...overview,
+      prompt: 'Hey, quick SWTOR question: what’s the cost for these Strongholds? I just want an overview.' },
+    'Strongholds', ['Overview of Stronghold uses'])).toBeUndefined();
+  });
+
+  test('uses the same named resource and item for an amount phrased conversationally', () => {
+    const amount = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'I need somewhere to store maps. What’s the amount of copper for making a chest in Tidal Archive?' };
+    const obligation = { relation: 'materials', terms: ['chest'], ingredientQuantities: true, ingredientResource: ['copper'] };
+    expect(retrieval.buildGamingRequestRequirements(amount)).toMatchObject([obligation]);
+    expect(retrieval.resolveGamingCoverageIntent(amount, 'chest crafting recipe', ['The amount of copper needed to craft a chest']))
+      .toMatchObject({ focusTerms: ['chest', 'copper'], requirements: [obligation] });
+    expect(retrieval.resolveGamingCoverageIntent(amount, 'chest crafting recipe', ['The amount of wood needed to craft a chest']))
+      .toBeUndefined();
+  });
+
+  test('binds a named resource in a contextual recipe question', () => {
+    const amount = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'I’m building storage for the dock. If I want to craft a chest in Tidal Archive, how many planks will it take?' };
+    const expected = { relation: 'materials', terms: ['chest'], ingredientQuantities: true, ingredientResource: ['planks'] };
+    expect(retrieval.buildGamingRequestRequirements(amount)).toMatchObject([expected]);
+    expect(retrieval.resolveGamingCoverageIntent(amount, 'chest crafting recipe', ['how many cedar planks are needed to craft a chest']))
+      .toMatchObject({ focusTerms: ['chest', 'planks'], requirements: [expected] });
+    expect(retrieval.resolveGamingCoverageIntent(amount, 'chest crafting recipe', ['how many copper nails are needed to craft a chest']))
+      .toBeUndefined();
+  });
+
+  test('joins execution order and timing without detaching the named mechanic', () => {
+    const request = { game: 'Amber Chasm', mode: 'guide' as const,
+      prompt: 'I’ve had the Moon Sidestep prompt show up once. How do I trigger it and what do I press next in Amber Chasm?' };
+    const goals = ['ordered Moon Sidestep actions and timing'];
+    const context = { interpretation: 'Give the actions and timing to perform a Moon Sidestep.' };
+    expect(retrieval.resolveGamingCoverageIntent(request, 'Moon Sidestep', goals, context))
+      .toMatchObject({ requirements: [{ execution: true, terms: ['moon', 'sidestep'] }] });
+    expect(retrieval.resolveGamingCoverageIntent({ ...request, prompt: request.prompt + ' Where can I buy armor?' },
+      'Moon Sidestep', goals, context)).toBeUndefined();
+    expect(retrieval.resolveGamingCoverageIntent(request, 'Sun Roll', goals, { interpretation: 'Perform a Sun Roll.' })).toBeUndefined();
+  });
+
+  test('uses the shared subject only on an authenticated supplied-guide scope', () => {
+    const request = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'Using the guide I linked for Tidal Archive, how do the Lighthouse Trials work?' };
+    expect(retrieval.resolveGamingCoverageIntent(request, 'Lighthouse Trial progression', ['what tracks progress and how players advance'],
+      { suppliedGuide: true })).toMatchObject({ requirements: [{ relation: 'subject', terms: ['lighthouse', 'trial'] }] });
+    expect(retrieval.resolveGamingCoverageIntent(request, 'Lighthouse Trial progression', ['what tracks progress and how players advance']))
+      .toBeUndefined();
+    expect(retrieval.resolveGamingCoverageIntent(request, 'Marsh Trial progression', ['what tracks progress'],
+      { suppliedGuide: true })).toBeUndefined();
+  });
+
+  test('requires shared subject and outcome in a conditional alias', () => {
+    const request = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'If I’m being pursued in Tidal Archive, when can I get rid of the pursuit marker at the dock station?' };
+    const goals = ['necessary condition for clearing a pursuit marker'];
+    const context = { interpretation: 'Explain when the North Dock clears the pursuit marker.' };
+    const coverageIntent = retrieval.resolveGamingCoverageIntent(request, 'North Dock', goals, context);
+    expect(coverageIntent).toMatchObject({ conditionalOutcome: { owner: ['north', 'dock'], outcome: ['pursuit', 'marker'] } });
+    const input = { ...request, coverageIntent };
+    expect(retrieval.gamingCoverageContainsRequiredCondition(input,
+      'North Dock clears the pursuit marker only if the gate is locked.')).toBe(true);
+    expect(retrieval.gamingCoverageContainsRequiredCondition(input, 'North Dock clears the pursuit marker.')).toBe(false);
+    expect(retrieval.gamingCoverageContainsRequiredCondition(input,
+      'South Dock clears the pursuit marker only if the gate is locked.')).toBe(false);
+    expect(retrieval.resolveGamingCoverageIntent(request, 'North Gate', goals, context)).toBeUndefined();
+  });
+
+  test('carries the checked intent separately from the exact question', async () => {
+    const retrieve = jest.fn(async (_input: GamingStoredKnowledgeInput) => ({ context: '', evidence: [], sources: [], sourceKnown: false }));
+    const workflow = createGamingHybridWorkflow({ retrieve,
+      discover: async () => ({ candidates: [], searchResultCount: 0, candidateCount: 0, rejectedCandidateCount: 0,
+        discoveryCacheHit: false, discoveryElapsedMs: 0, candidateRankingElapsedMs: 0 }) });
+    await workflow.query({ contractVersion: 'gaming-hybrid-v2', game: input.game, question, idempotencyKey: 'intent-recipe-quantities',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: 'spyglass',
+        evidenceRequirements: ['What is the recipe for a spyglass?'] } }, { actorKey: 'intent-fixture-actor' });
+    expect(retrieve.mock.calls[0]?.[0]).toMatchObject({ prompt: question,
+      coverageIntent: { focusTerms: ['spyglass'], requirements: [recipe] } });
+  });
+});
+
 describe('request intent reused during evidence projection', () => {
   const game = 'Grand Theft Auto IV';
   const question = 'How do I complete the mission “The Cousins Bellic”?';

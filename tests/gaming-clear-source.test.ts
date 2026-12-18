@@ -68,6 +68,36 @@ describe('Gaming CLEAR acquired source assessment', () => {
       const doc = document(game, `${game} guide`, `${game} offers Intelligence, staves and spell choices. ${prose}`);
       expect(assess(doc).gates.identity).toBe('conflict');
     });
+  it.each([
+    ['Star Wars: The Old Republic', 'SWTOR', '8.0', 'Classic Ventures preview guide'],
+    ['Elden Ring', 'Elden Ring', '1.16', 'Intelligence build guide']
+  ])('distinguishes a documented dotted release in the title from a sequel for %s', (game, name, version, subject) => {
+    const title = name + ' ' + version + ' ' + subject;
+    const text = title + '. In the game ' + game + ', this guide documents game update ' + version + ' and the named mechanic.';
+    const input = { game, mode: 'guide' as const, prompt: 'Explain ' + subject + '.' };
+    const doc = document(title, title, text);
+    const policy = assessGamingSourcePolicy(doc.publicUrl, game);
+    expect(assessGamingClearSourceIdentity(doc, input, policy, true).status).toBe('verified');
+    const wrongVersion = { ...doc, text: text.replace('game update ' + version, 'game update 9.0') };
+    expect(assessGamingClearSourceIdentity(wrongVersion, input, policy, true).reasonCodes).toEqual(['GAME_MISMATCH']);
+    const sequel = name + ' 2 ' + subject;
+    expect(assessGamingClearSourceIdentity(document(sequel, sequel, text), input, policy, true).reasonCodes).toEqual(['GAME_MISMATCH']);
+  });
+  it('binds a preview article to the named game in its opening declaration', () => {
+    const game = 'Star Wars: The Old Republic';
+    const title = 'SWTOR 8.0 Classic Ventures preview guide | Swtorista';
+    const text = title + ' This ' + game + ' (SWTOR) guide is a preview for game update 8.0. Classic Venture progression is tracked in the Legacy panel.';
+    const input = { game, mode: 'guide' as const, prompt: 'Where is Classic Venture progression tracked?' };
+    const doc = document(title, title, text);
+    const policy = assessGamingSourcePolicy(doc.publicUrl, game);
+    expect(assessGamingClearSourceIdentity(doc, input, policy, true).status).toBe('verified');
+    const otherOwner = { ...doc, text: text.replace('This ' + game, 'This Elden Ring') };
+    expect(assessGamingClearSourceIdentity(otherOwner, input, policy, true).reasonCodes).toEqual(['GAME_MISMATCH']);
+    const page = '<article><h1>' + title + '</h1><p>This ' + game + ' (SWTOR) guide is a preview for game update 8.0.</p>'
+      + '<p>Classic Venture progression is tracked in the Legacy panel.</p></article>';
+    expect(extractGamingHtmlEvidence({ sourceUrl: doc.publicUrl, contentType: 'text/html', body: page }).articlePreviewNotice)
+      .toContain('preview for game update 8.0');
+  });
   it('separates same-game expansion scope from a different game', () => {
     const doc = document('Elden Ring Shadow of the Erdtree', 'Elden Ring Shadow of the Erdtree guide', prose);
     expect(assess(doc)).toMatchObject({ decision: 'reject', gates: { identity: 'verified', compatibility: 'conflict' },

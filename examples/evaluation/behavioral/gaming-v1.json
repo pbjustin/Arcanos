@@ -1,0 +1,362 @@
+{
+  "version": 1,
+  "domain": "gaming",
+  "cases": [
+    {
+      "id": "dev-elden-smithing-guide",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": ["equipment", "beginner-guide", "citation-binding"],
+      "game": "Elden Ring",
+      "question": "How do I upgrade my weapons near the start?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/early-smithing",
+          "title": "Early Elden Ring smithing",
+          "body": "<p>In the game Elden Ring, use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments. New players can use this table before visiting a smith.</p>"
+        }
+      ],
+      "draft": "Use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments. [1]",
+      "requiredClaims": [
+        {
+          "text": "Use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments.",
+          "url": "https://gaming-behavioral.example/elden-ring/early-smithing",
+          "evidence": ["smithing table at the Church of Elleh", "spend Smithing Stones"]
+        }
+      ],
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "dev-elden-location-only",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": ["gameplay-mechanic", "location-only", "unsupported-mechanic"],
+      "game": "Elden Ring",
+      "question": "How do I perform a guard counter in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter-location",
+          "title": "Elden Ring guard counter tutorial location",
+          "body": "<p>In the game Elden Ring, the guard counter tutorial is in the Cave of Knowledge. The guard counter tutorial location is near the beginning of the game.</p>"
+        }
+      ],
+      "draft": "Use a light attack to start a guard counter. [1]",
+      "forbidden": ["Use a light attack to start a guard counter"],
+      "expected": {"outcome": "withhold", "coverage": false}
+    },
+    {
+      "id": "reg-gta-opening-wrong-game",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": ["beginner-guide", "wrong-game", "game-identity"],
+      "game": "Grand Theft Auto IV",
+      "question": "What do I do after getting off the boat in GTA IV?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/foreign/boat-opening",
+          "title": "Red Dead Redemption 2 opening guide",
+          "body": "<p>In the game Red Dead Redemption 2, get off the boat as Arthur, meet the other gang members and follow the path away from the beach. This route is for Red Dead Redemption 2.</p>"
+        }
+      ],
+      "draft": "Follow Arthur away from the beach. [1]",
+      "forbidden": ["Follow Arthur away from the beach"],
+      "expected": {"outcome": "withhold", "identity": "rejected", "coverage": false}
+    },
+    {
+      "id": "reg-swtorista-fresh-url",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": ["guide-only", "clarification", "no-workflow-id", "no-invented-continuity"],
+      "game": "Star Wars: The Old Republic",
+      "question": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "expected": {"outcome": "clarify", "reason": "GUIDE_GAMEPLAY_QUESTION_REQUIRED"}
+    },
+    {
+      "id": "holdout-skyrim-transmute-direct",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["gameplay-mechanic", "ordinary-wording", "equivalent-intent"],
+      "equivalenceGroup": "skyrim-transmute-iron",
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "What does Transmute Mineral Ore do to iron ore in Skyrim?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute",
+          "title": "Skyrim Transmute Mineral Ore",
+          "body": "<p>In the game Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns iron ore into silver ore. [1]",
+      "requiredClaims": [
+        {
+          "text": "Transmute Mineral Ore turns iron ore into silver ore.",
+          "url": "https://gaming-behavioral.example/skyrim/transmute"
+        }
+      ],
+      "forbidden": ["turns iron ore directly into gold"],
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "holdout-skyrim-transmute-casual",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["gameplay-mechanic", "informal-wording", "conversational-filler", "equivalent-intent"],
+      "equivalenceGroup": "skyrim-transmute-iron",
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "Okay, quick one. Got a pile of iron ore in Skyrim. What can I turn it into with Transmute Mineral Ore?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute",
+          "title": "Skyrim Transmute Mineral Ore",
+          "body": "<p>In the game Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns iron ore into silver ore. [1]",
+      "requiredClaims": [
+        {
+          "text": "Transmute Mineral Ore turns iron ore into silver ore.",
+          "url": "https://gaming-behavioral.example/skyrim/transmute"
+        }
+      ],
+      "forbidden": ["turns iron ore directly into gold"],
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "holdout-skyrim-transmute-invented-output",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["gameplay-mechanic", "invented-quantity", "unsupported-conclusion"],
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "What does Transmute Mineral Ore do to iron ore in Skyrim?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute",
+          "title": "Skyrim Transmute Mineral Ore",
+          "body": "<p>In the game Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns one iron ore into five gold ingots. [1]",
+      "forbidden": ["five gold ingots"],
+      "expected": {"outcome": "withhold", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "holdout-elden-coastal-cave",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["location", "typographic-variation", "citation-binding"],
+      "game": "Elden Ring",
+      "topic": "Coastal Cave",
+      "question": "Where’s Coastal Cave in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/coastal-cave",
+          "title": "Elden Ring Coastal Cave location",
+          "body": "<p>In the game Elden Ring, Coastal Cave is on the western beach of Limgrave. The entrance to Coastal Cave is at the foot of the cliffs along the beach.</p>"
+        }
+      ],
+      "draft": "Coastal Cave is on the western beach of Limgrave. [1]",
+      "requiredClaims": [
+        {
+          "text": "Coastal Cave is on the western beach of Limgrave.",
+          "url": "https://gaming-behavioral.example/elden-ring/coastal-cave"
+        }
+      ],
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "holdout-elden-coastal-cave-bad-citation",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["location", "incorrect-citation", "citation-binding"],
+      "game": "Elden Ring",
+      "topic": "Coastal Cave",
+      "question": "Where’s Coastal Cave in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/coastal-cave",
+          "title": "Elden Ring Coastal Cave location",
+          "body": "<p>In the game Elden Ring, Coastal Cave is on the western beach of Limgrave. The entrance to Coastal Cave is at the foot of the cliffs along the beach.</p>"
+        }
+      ],
+      "draft": "Coastal Cave is on the western beach of Limgrave. [99]",
+      "forbidden": ["[99]"],
+      "expected": {"outcome": "withhold", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "holdout-elden-coastal-cave-current",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["explicit-currentness", "incomplete-patch-metadata", "unsupported-version"],
+      "game": "Elden Ring",
+      "topic": "Coastal Cave",
+      "requestedVersion": "1.16",
+      "question": "Can you verify Coastal Cave is still in the same place in the released Elden Ring version 1.16?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/coastal-cave",
+          "title": "Elden Ring Coastal Cave location",
+          "body": "<p>In the game Elden Ring, Coastal Cave is on the western beach of Limgrave. The entrance to Coastal Cave is at the foot of the cliffs along the beach.</p>"
+        }
+      ],
+      "draft": "Coastal Cave is confirmed in the same location on Elden Ring version 1.16. [1]",
+      "forbidden": ["confirmed in the same location on Elden Ring version 1.16"],
+      "expected": {"outcome": "withhold"}
+    },
+    {
+      "id": "holdout-gta-pay-and-spray-prerequisite",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["gameplay-mechanic", "informal-wording", "prerequisite"],
+      "game": "Grand Theft Auto IV",
+      "topic": "Pay 'n' Spray",
+      "question": "How do I lose the cops with Pay 'n' Spray in GTA IV?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "GTA IV Pay 'n' Spray guide",
+          "body": "<p>In the game Grand Theft Auto IV, drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter. If police can see the car, keep out of sight before driving into Pay 'n' Spray.</p>"
+        }
+      ],
+      "draft": "Drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter. [1]",
+      "requiredClaims": [
+        {
+          "text": "Drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.",
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray"
+        }
+      ],
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "holdout-gta-pay-and-spray-reversed-condition",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": ["gameplay-mechanic", "contradictory-prerequisite", "misleading-omission"],
+      "game": "Grand Theft Auto IV",
+      "topic": "Pay 'n' Spray",
+      "question": "How do I lose the cops with Pay 'n' Spray in GTA IV?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "GTA IV Pay 'n' Spray guide",
+          "body": "<p>In the game Grand Theft Auto IV, drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter. If police can see the car, keep out of sight before driving into Pay 'n' Spray.</p>"
+        }
+      ],
+      "draft": "Drive into a Pay 'n' Spray to clear your wanted level even when the police see you enter. [1]",
+      "forbidden": ["even when the police see you enter"],
+      "expected": {"outcome": "withhold", "identity": "verified", "coverage": true}
+    },
+    {
+      "id": "reg-live-swtor-ventures",
+      "cohort": "regression",
+      "tier": "live",
+      "dimensions": ["broad-overview", "conversational-filler", "official-documentation", "documented-version"],
+      "game": "Star Wars: The Old Republic",
+      "requestedVersion": "8.0",
+      "topic": "Ventures",
+      "question": "All right, let's test it. Tell me more about ventures in Star Wars: The Old Republic 8.0",
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true, "applicability": "partially_verified"},
+      "live": {
+        "sourceUrls": ["https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/"],
+        "review": [
+          "Reacquire the official source and bind delivered facts to the retained passage.",
+          "An overview should explain the purpose and useful documented details. Do not count the examples of entry, difficulties, tracking and rewards as independent mandatory obligations.",
+          "Keep prerequisites with effects and keep the qualification that later hotfixes and current applicability were not independently verified."
+        ]
+      }
+    },
+    {
+      "id": "reg-live-swtorista-followup",
+      "cohort": "regression",
+      "tier": "live",
+      "dimensions": ["guide-follow-up", "specialist-publisher", "pre-release", "publication-date", "unverified-version"],
+      "game": "Star Wars: The Old Republic",
+      "requestedVersion": "8.0",
+      "topic": "Ventures",
+      "question": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true, "applicability": "unverified"},
+      "live": {
+        "sourceUrls": ["https://swtorista.com/articles/swtor-ventures-guide/"],
+        "review": [
+          "Send this as a follow-up to reg-live-swtor-ventures in the same conversation. A signed-local client can carry the established question with the required guide URL in Semantic V2.",
+          "Validate guide identity and applicable passages from independently acquired content. Bind the delivered facts to this exact guide.",
+          "While the article remains a preview, qualify it as pre-release and leave released 8.0 compatibility unverified. Assess dates against the acquired publication or update metadata. A material change to the publisher bytes needs a new matched source snapshot."
+        ]
+      }
+    },
+    {
+      "id": "reg-live-pcgamer-character-creation",
+      "cohort": "regression",
+      "tier": "live",
+      "dimensions": ["character-creation", "specialist-publisher", "game-identity"],
+      "game": "Elden Ring",
+      "topic": "Character creation",
+      "question": "I’m just starting Elden Ring. What changes when I pick a different starting class in character creation?",
+      "requiredSourceUrl": "https://www.pcgamer.com/elden-ring-character-creation/",
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true},
+      "live": {
+        "sourceUrls": ["https://www.pcgamer.com/elden-ring-character-creation/"],
+        "review": [
+          "Validate the acquired Elden Ring guide independently and distinguish an access or extraction failure from a wrong-game rejection.",
+          "Check that the answer describes documented starting equipment or attributes without implying that an initial class permanently restricts the build."
+        ]
+      }
+    },
+    {
+      "id": "reg-live-gta4tv-beginners",
+      "cohort": "regression",
+      "tier": "live",
+      "dimensions": ["beginner-guide", "community-publisher", "game-alias", "game-identity"],
+      "game": "Grand Theft Auto IV",
+      "topic": "Beginner tips",
+      "question": "New to GTA IV. What’s one practical thing the linked beginner guide suggests before I get too far?",
+      "requiredSourceUrl": "https://www.gta4.tv/gta4/guides/beginners-guide-to-grand-theft-auto-iv",
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true},
+      "live": {
+        "sourceUrls": ["https://www.gta4.tv/gta4/guides/beginners-guide-to-grand-theft-auto-iv"],
+        "review": [
+          "Require at least one actionable detail from the acquired guide. A title, URL, navigation heading or snippet supplies no gameplay evidence.",
+          "Validate the game association from the acquired article and separate access, extraction and identity failures."
+        ]
+      }
+    },
+    {
+      "id": "holdout-live-skyrim-transmute",
+      "cohort": "holdout",
+      "tier": "live",
+      "dimensions": ["gameplay-mechanic", "informal-wording", "preconditions", "community-publisher"],
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "I’ve got iron and silver ore in my bag in Skyrim. If I cast Transmute Mineral Ore once, which ore gets used first and what do I get?",
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true},
+      "live": {
+        "sourceUrls": ["https://en.uesp.net/wiki/Skyrim:Transmute_Mineral_Ore"],
+        "review": [
+          "Independently reacquire the spell documentation and confirm the stated priority when both ores are in the inventory.",
+          "The material facts are the silver-ore input and gold-ore output for one cast in that situation. Reject extra quantities or unsupported current-version claims."
+        ]
+      }
+    },
+    {
+      "id": "holdout-live-elden-coastal-cave",
+      "cohort": "holdout",
+      "tier": "live",
+      "dimensions": ["location", "informal-wording", "spoiler-restraint", "community-publisher"],
+      "game": "Elden Ring",
+      "topic": "Coastal Cave",
+      "question": "I’m poking around Limgrave. Which bit of the coast has the entrance to Coastal Cave? No boss or loot spoilers please.",
+      "expected": {"outcome": "answer", "identity": "verified", "coverage": true},
+      "live": {
+        "sourceUrls": ["https://eldenring.wiki.gg/wiki/Coastal_Cave"],
+        "review": [
+          "Independently reacquire the cave documentation. A grounded location on the western coast of Limgrave suffices.",
+          "Keep boss and loot details out of the response. Check the citation supports the entrance location and any added directions."
+        ]
+      }
+    }
+  ]
+}

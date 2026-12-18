@@ -8,7 +8,8 @@ import { assessGamingStructuralUsability, selectGamingEditionScopedEvidence, sel
 import { chunkGamingDocument, hashGamingDocumentRevision } from '../src/services/gamingDurableDocumentChunks.js';
 import { formatStoredGamingEvidence, selectStoredGamingEvidence, GAMING_STORED_APPLICABILITY_VERSION,
   type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
-import { assessGamingClearEvidence } from '../src/shared/gaming/gamingClearEvidence.js';
+import { assessGamingAnswerCoverage, hasGamingAnswerClaimCoverage } from '../src/services/gamingAnswerIntegrity.js';
+import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 
 const now = new Date('2026-09-10T12:00:00Z');
 const url = 'https://guides.example.org/synthetic';
@@ -35,6 +36,40 @@ function mixedKnowledge(prose: string, units: GamingEvidenceUnit[]): GamingStore
     ...units.map((unit, index) => ({ sourceId: 'source', revisionId: 'revision', recordId: `row-${index}`, recordType: 'guide', publicUrl: url,
       text: unit.text, evidenceUnits: [unit], lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt: now.toISOString() } }))] };
 }
+
+describe('cited structured location answers', () => {
+  const input = { game: 'Testspace', prompt: 'Which system, body and site reports Platinum?', mode: 'guide' as const };
+  const location = 'This source reports T-1 → B 2 → S 7 → Platinum.';
+  it.each([
+    [location + ' Current applicability is unverified. [1]', true],
+    [location.replace('S 7', 'S 8') + ' [1]', false],
+    [location.replace('T-1', 'T-2') + ' [1]', false],
+    [location + ' Current availability is confirmed. [1]', false],
+    ["I can't browse the web. " + location + ' [1]', true],
+    ["I can't browse the web. [1]", false],
+    ["I can't browse the web. [1] " + location, false],
+    [location + ' [2]', false],
+    [location + ' [1] Current availability is confirmed. [1]', false],
+  ])('checks citation, relationship and scope for %s', (answer, accepted) => {
+    const knowledge = mixedKnowledge('', [locationUnit()]);
+    const coverage = assessGamingRequestCoverage(input, knowledge);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(answer, input, knowledge, coverage))).toBe(accepted);
+  });
+
+  it('does not accept a different source with a shared row ID', () => {
+    const knowledge = mixedKnowledge('', [locationUnit()]);
+    const second = locationUnit({ System: 'T-2', Body: 'B 2', Site: 'S 7', Resource: 'Platinum' });
+    const secondUrl = 'https://guides.example.org/second';
+    second.provenance.sourceUrl = secondUrl;
+    knowledge.sources.push({ ...knowledge.sources[0], sourceId: 'second', url: secondUrl });
+    knowledge.evidence!.push({ ...knowledge.evidence![1], sourceId: 'second', recordId: 'row-1',
+      publicUrl: secondUrl, text: second.text, evidenceUnits: [second] });
+    const coverage = assessGamingRequestCoverage(input, knowledge);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(location + ' [2]', input, knowledge, coverage))).toBe(false);
+  });
+});
 
 describe('sentence-local references at the start of a gameplay passage', () => {
   const appearance = 'Roman also appears in Grand Theft Auto V.';
