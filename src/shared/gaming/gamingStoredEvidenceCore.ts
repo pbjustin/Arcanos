@@ -3,6 +3,7 @@ import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
 import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
+import type { GamingRequestRequirement } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
 import type { GamingClearAssessment } from './gamingClearPolicy.js';
 import type { GamingClaimCorroborationSummary } from './gamingClaimCorroboration.js';
@@ -195,7 +196,9 @@ function chunkMetadata(normalized: Record<string, unknown>): Pick<GamingStoredEv
     ...(headingPath.length ? { headingPath } : {}) };
 }
 
-function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record: RecordType, terms: string[], input: GamingStoredKnowledgeInput, limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType>): GamingStoredEvidenceCandidate | null {
+function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record: RecordType, terms: string[], input: GamingStoredKnowledgeInput,
+  limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType>,
+  requestRequirements: () => readonly GamingRequestRequirement[]): GamingStoredEvidenceCandidate | null {
   if (!Number.isFinite(record.relevance) || record.relevance <= 0) return null;
   // Catalog-scoped retrieval remains authoritative. Defense in depth rejects an
   // explicitly different record even if its prose happens to match every term.
@@ -286,12 +289,13 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       ? normalized.structuredEvidence.slice(0, limits.structuredEvidenceChars) : ''].filter(Boolean).join('\n\n');
   const structuralText = evidenceUnits.map(unit => unit.text).join('\n\n');
   if (structuralText && filterGamingDocumentInstructions(structuralText) !== structuralText.normalize('NFKC').replace(/\s+/gu, ' ').trim()) return null;
-  const safeText = structuralText || filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath));
+  const requirements = input.requireRequestCoverage || (!structuralText && input.mode === 'guide') ? requestRequirements() : [];
+  const safeText = structuralText || filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath, requirements));
   const query = terms.join(' ');
   const excerptLimit = Math.min(1_200, limits.chunkChars);
   let prose = structuralText ? '' : selectGamingDocumentExcerpt(safeText, query, excerptLimit);
   if (!structuralText && input.mode === 'guide') prose = preserveGamingSelectionAdjacency(prose, body, input.game);
-  const overviewTerms = !structuralText && input.requireRequestCoverage ? gamingGuideOverviewTerms(input) : undefined;
+  const overviewTerms = !structuralText && input.requireRequestCoverage ? gamingGuideOverviewTerms(input, requirements) : undefined;
   if (overviewTerms) {
     const details = gamingGuideOverviewFacts(safeText, overviewTerms, input.requestedVersion, metadata.headingPath);
     if (details.length && safeText.length <= excerptLimit) prose = safeText;
@@ -302,7 +306,6 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     }
   }
   if (!structuralText && input.mode === 'guide' && input.requireRequestCoverage) {
-    const requirements = buildGamingRequestRequirements(input);
     for (const requirement of requirements) {
       const { completionTitle } = requirement;
       if (!completionTitle) continue;
@@ -328,9 +331,9 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   const contentTokens = new Set(tokens(text));
   const coverage = terms.filter(term => contentTokens.has(term)).length / Math.max(1, terms.length);
   if (!text || coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
-    && (hasGamingRelevantGuideContribution(text, input)
+    && (hasGamingRelevantGuideContribution(text, input, requirements)
       || overviewTerms && gamingGuideOverviewFacts(text, overviewTerms, input.requestedVersion, metadata.headingPath).length
-      || buildGamingRequestRequirements(input).some(requirement => gamingTermCoverage(text, requirement.terms) === 1)))) return null;
+      || requirements.some(requirement => gamingTermCoverage(text, requirement.terms) === 1)))) return null;
   const patch = resolvePatch(record);
   if (input.requestedVersion && patch && patch !== input.requestedVersion) return null;
   const title = record.title ? safeGamingEvidenceMetadata(record.title, input, 240) : '';
@@ -397,10 +400,14 @@ export function projectStoredGamingEvidenceCandidates<RecordType extends GamingS
   const requiredRecordIds = new Set(requiredRecords.map(record => record.recordId));
   const boundedRecords = requiredRecords.length ? [...requiredRecords, ...records.filter(record => !requiredRecordIds.has(record.recordId))] : records;
   const projectionRecords = input.requireRequestCoverage ? boundedRecords : boundedRecords.slice(0, MAX_STORED_GAMING_CANDIDATES);
+  // The player request is fixed for this batch. Source applicability, passage
+  // scope and factual support still run independently for each record.
+  let requirements: readonly GamingRequestRequirement[] | undefined;
+  const requestRequirements = () => requirements ??= buildGamingRequestRequirements(input);
   for (const record of projectionRecords) {
     input.signal?.throwIfAborted();
     if (excluded.has(record.publicUrl)) continue;
-    const candidate = projectCandidate(record, terms, input, limits, resolvePatch);
+    const candidate = projectCandidate(record, terms, input, limits, resolvePatch, requestRequirements);
     if (!candidate) continue;
     const previous = byRecord.get(record.recordId);
     if (!previous || candidate.evidence.lexicalScore > previous.evidence.lexicalScore) byRecord.set(record.recordId, candidate);

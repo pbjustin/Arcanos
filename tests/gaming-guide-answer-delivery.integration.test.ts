@@ -488,7 +488,7 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
     }
     return result;
   }
-  return { query, complete, invoke, payload };
+  return { query, complete, invoke, payload, workflow };
 }
 
 function selectedPassage(catalog: readonly VerifiedClaimEvidence[], probe: RegExp): VerifiedClaimEvidence {
@@ -528,11 +528,7 @@ describe('exact specialist guide through required-source delivery', () => {
   const question = 'How many stages are in Classic Ventures in Star Wars: The Old Republic 8.0?';
   const stagesClaim = 'Classic Ventures have five stages.';
 
-  it.each([
-    { label: 'with a player question and acquired release scope', scoped: true, requestedQuestion: question },
-    { label: 'without acquired release scope', scoped: false, requestedQuestion: question },
-    { label: 'with only a frontend-proposed question', scoped: true, requestedQuestion: 'What if I present a guide ' + url }
-  ])('checks exact-source delivery $label', async ({ scoped, requestedQuestion }) => {
+  function prepareSpecialistGuide(scoped: boolean) {
     scenario = {
       id: 'exact-ventures-guide', game, question,
       // Authored publisher bytes retain the ownership sentence shape. Navigation
@@ -546,21 +542,20 @@ describe('exact specialist guide through required-source delivery', () => {
       claims: [{ url, draft: stagesClaim, answerProbe: /five stages/u, support: [/five stages/u] }]
     };
     selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+  }
+
+  it.each([
+    { label: 'with a player question and acquired release scope', scoped: true },
+    { label: 'without acquired release scope', scoped: false }
+  ])('checks exact-source delivery $label', async ({ scoped }) => {
+    prepareSpecialistGuide(scoped);
     const result = await submitArticleCandidates({
-      game, question: requestedQuestion, requestedVersion: '8.0',
+      game, question, requestedVersion: '8.0',
       semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
         topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] }
     }, [url]);
     expect(acquired).toEqual([url]);
     expect(evaluations.at(-1)?.evaluations[0].stages.identity).toMatchObject({ status: 'passed' });
-    if (requestedQuestion !== question) {
-      expect(evaluations.at(-1)?.evaluations[0].stages.applicability).toMatchObject({ status: 'passed' });
-      expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', evidenceSelected: false,
-        missingCoverage: ['required_supplied_guide'] });
-      expect(result.answer).toBeUndefined();
-      expect(stages).toEqual([]);
-      return;
-    }
     if (!scoped) {
       expect(result).toMatchObject({ reason: 'REQUESTED_PATCH_COVERAGE_MISSING', evidenceSelected: false });
       expect(evaluations.at(-1)?.accepted[0]?.freshness.patch).toBeUndefined();
@@ -573,6 +568,57 @@ describe('exact specialist guide through required-source delivery', () => {
       freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
     expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
     expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it.each([url, 'What if I present a guide ' + url, `How about [this guide](${url})?`])
+  ('asks for missing gameplay scope before acquiring %s', async handoff => {
+    prepareSpecialistGuide(true);
+    const run = harness(false);
+    const result = await run.query({ question: handoff, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
+        topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] } });
+    expect(result.result).toMatchObject({ state: 'clarification_required', nextAction: 'clarify',
+      reason: 'GUIDE_GAMEPLAY_QUESTION_REQUIRED', evidenceSelected: false });
+    expect(result.result).toMatchObject({ clarification: expect.stringMatching(/gameplay question.*link/iu) });
+    expect(result.result.workflowId).toBeUndefined();
+    expect(result.result.answer).toBeUndefined();
+    expect(acquired).toEqual([]);
+    expect(stages).toEqual([]);
+  });
+
+  it('retains the established player question when the owner supplies a guide during pending discovery', async () => {
+    prepareSpecialistGuide(true);
+    const run = harness(false);
+    const initial = await run.query({ requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
+    expect(initial.result).toMatchObject({ nextAction: 'search', discovery: { continuationRequired: true } });
+    const candidate = { contractVersion: 'gaming-hybrid-v2', workflowId: initial.result.workflowId,
+      expectedRevision: initial.result.revision, idempotencyKey: 'pending-guide-handoff', candidates: [{ url }] };
+    const foreign = await run.workflow.candidates(candidate, { actorKey: 'foreign-guide-owner' });
+    expect(foreign).toMatchObject({ status: 404, body: { reason: 'WORKFLOW_UNAVAILABLE' } });
+    const stale = await run.invoke('arcanos_gaming_submit_candidates', { ...candidate,
+      expectedRevision: (initial.result.revision ?? 0) + 1 });
+    expect(stale).toMatchObject({ statusCode: 409, result: { reason: 'STALE_WORKFLOW_REVISION' } });
+    const unrelatedQuery = await run.query({ question: url, idempotencyKey: 'new-guide-query',
+      workflowId: initial.result.workflowId, expectedRevision: initial.result.revision, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url } });
+    expect(unrelatedQuery.result.reason).toBe('CLARIFICATION_NOT_PENDING');
+    expect(acquired).toEqual([]);
+    const completed = await run.invoke('arcanos_gaming_submit_candidates', candidate);
+    if (!('result' in completed)) throw new Error('Expected a signed tool response');
+    if (controlledClaimError) throw controlledClaimError;
+    expect(completed.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
+      evidenceSelected: true, effectivePatch: '8.0', answer: { sources: [{ url }] } });
+    expect(completed.result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+    const closed = await run.invoke('arcanos_gaming_submit_candidates', { ...candidate,
+      idempotencyKey: 'completed-guide-handoff', expectedRevision: completed.result.revision });
+    expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
+    const fresh = await run.query({ question: url, idempotencyKey: 'fresh-after-guide-answer', requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url } });
+    expect(fresh.result).toMatchObject({ nextAction: 'clarify', reason: 'GUIDE_GAMEPLAY_QUESTION_REQUIRED' });
+    expect(fresh.result.workflowId).toBeUndefined();
+    expect(acquired).toEqual([url]);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
   });
 });
@@ -852,7 +898,7 @@ describe('claim evidence through final MCP delivery', () => {
         passageClaim(selectedPassage(catalog, /if the silver gate is raised/u))
       ] };
     });
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true, answer: { sources: [{ url }] } });
     expect(result.answer?.response).toMatch(/(?:eight|8) stages/iu);
     expect(result.answer?.response).toMatch(/Rescue and Recon,? and Time Trials/iu);
     expect(result.answer?.response).toMatch(/two keys if the silver gate is raised/iu);
@@ -867,7 +913,7 @@ describe('claim evidence through final MCP delivery', () => {
     expect(result.answer?.response).toContain('[1]');
   });
 
-  it('retains independently supported guidance while distinguishing incompatible claims and subject association failures', async () => {
+  it('delivers a qualified partial answer when independent unsupported details can be omitted', async () => {
     const result = await explain(catalog => {
       const supported = selectedFact(catalog, countFact);
       const conditional = selectedFact(catalog, fact => /silver gate/u.test(fact.condition));
@@ -875,17 +921,40 @@ describe('claim evidence through final MCP delivery', () => {
         supported,
         { ...supported, value: '5' },
         { ...supported, unit: 'levels' },
-        { ...supported, subjectId: supported.subjectId + '-wrong' },
+        { ...conditional, value: 'the Moon Dragon crown' },
         { ...conditional, condition: '' }
       ] };
     });
+    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer',
+      reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: true, answer: { sources: [{ url }] } });
     expect(result.answer?.response).toMatch(/(?:eight|8) stages/iu);
-    expect(result.answer?.response).not.toMatch(/five|levels|unknown|-wrong/u);
+    expect(result.answer?.response).toContain('Some details could not be verified from the selected evidence.');
+    expect(result.answer?.response).not.toMatch(/five|levels|unknown|Moon Dragon/u);
     expectClaimDiagnostics('integrity_retained', {
-      supported: 1, contradicted: 1, unsupported: 1, indeterminate: 1, notAssessed: 1, subjectBindingFailures: 1
+      supported: 1, contradicted: 1, unsupported: 2, indeterminate: 1, notAssessed: 0, subjectBindingFailures: 0
     });
     const diagnostic = jest.mocked(logger.info).mock.calls.find(([message]) => message === 'gaming.answer.integrity_retained');
     expect(JSON.stringify(diagnostic)).not.toMatch(/eight stages|levels|silver gate|-wrong/u);
+  });
+
+  it.each(['wrong subject', 'malformed claim'] as const)('withholds the entire answer for a %s beside a supported claim', async failure => {
+    const result = await explain(catalog => {
+      const supported = selectedFact(catalog, countFact);
+      const rejected = failure === 'wrong subject' ? { ...supported, subjectId: supported.subjectId + '-wrong' }
+        : { ...supported, relation: 'unknown' };
+      return { claims: [supported, rejected] };
+    });
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+    expectClaimDiagnostics('integrity_rejected', { supported: 1, notAssessed: 1 });
+  });
+
+  it('withholds a supported classification when another material fact has competing acquired values', async () => {
+    const result = await explain(catalog => ({ claims: [selectedFact(catalog,
+      fact => fact.relation === 'classification' && fact.attribute === 'primary categories')] }),
+    'Explain Night Circuit.', '<p>Night Circuit has five stages.</p>');
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
   });
 
   it('rejects a fabricated identifier beside an otherwise valid claim', async () => {

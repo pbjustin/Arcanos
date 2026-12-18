@@ -72,6 +72,8 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
   let complete = true;
   let quotedPassages = 0;
   const quotedNames: Array<{ start: number; end: number }> = [];
+  const scopeIntroducer = `(?:${gamingPrimarySourceDeclarationPattern().source}|\\bin(?: the game)?\\s+)`;
+  const quotedScope = new RegExp(`${scopeIntroducer}\\s*$`, 'iu');
   const unquoted = prose.replace(/"[^"]*"|“[^”]*”|`[^`]*`|(?:^|\s)'(?:[^']|(?<=\w)'(?=\w))*'|‘[^’]*’/gu,
     (quote, offset: number) => {
       if (++quotedPassages > IDENTITY_SCOPE_SCAN_LIMITS.assertions) {
@@ -85,8 +87,7 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
       const quoteStart = offset + (quote.match(/^\s*/u)?.[0].length ?? 0);
       const scopePrefix = prose.slice(Math.max(0, quoteStart - IDENTITY_SCOPE_SCAN_LIMITS.prefixChars), quoteStart);
       if (quoteStart > IDENTITY_SCOPE_SCAN_LIMITS.prefixChars && /^\s*$/u.test(scopePrefix)) complete = false;
-      const scopeName = new RegExp(`(?:${gamingPrimarySourceDeclarationPattern().source}|\\bin(?: the game)?\\s+)\\s*$`, 'iu')
-        .test(scopePrefix);
+      const scopeName = quotedScope.test(scopePrefix);
       const declarationName = /\bgame\s*:\s*$/iu.test(scopePrefix);
       const namedGameScope = /\bin the game\s*$/iu.test(scopePrefix);
       const titleSuffix = prose.slice(offset + quote.length, offset + quote.length + IDENTITY_SCOPE_SCAN_LIMITS.prefixChars)
@@ -95,18 +96,23 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
         complete = false;
         return ' '.repeat(quote.length);
       }
-      const namedSubject = detectGamingDocumentGame({ canonicalUrl: '', pageTitle: `${name}${titleSuffix || (scopeName || declarationName ? ' guide' : '')}`,
-        allowAcquiredTopicIdentity: namedGameScope });
       if (namedGameScope && name.length > 120) complete = false;
       const explicitQuotedName = namedGameScope && name.length <= 120 && !/[.!?;\n]/u.test(name);
-      const preserveName = explicitQuotedName || detectGamingLeadingGameAlias(name, true).game || ((scopeName || declarationName || titleSuffix) && (detectGamingLeadingGameAlias(name).game
-        || namedSubject.source === 'page_metadata' && namedSubject.confidence >= 0.8));
+      let preserveName = explicitQuotedName || Boolean(detectGamingLeadingGameAlias(name, true).game);
+      // Metadata interpretation is only allowed to corroborate a quoted name
+      // in one of the acquired scope frames. Skip it for ordinary quotations.
+      if (!preserveName && (scopeName || declarationName || titleSuffix)) {
+        const namedSubject = detectGamingDocumentGame({ canonicalUrl: '', pageTitle: `${name}${titleSuffix || ' guide'}`,
+          allowAcquiredTopicIdentity: namedGameScope });
+        preserveName = Boolean(detectGamingLeadingGameAlias(name).game)
+          || namedSubject.source === 'page_metadata' && namedSubject.confidence >= 0.8;
+      }
       if (preserveName) quotedNames.push({ start: offset + (quote.match(/^[\s"“`'‘]+/u)?.[0].length ?? 0), end: offset + quote.length });
       return preserveName ? quote.replace(/^[\s"“`'‘]+|[\s"”`'’]+$/gu, boundary => ' '.repeat(boundary.length)) : ' '.repeat(quote.length);
     });
   const subjects: Array<{ text: string; index: number; explicitGameScope: boolean; namedGameScope: boolean }> = [];
   let acquiredScopes = 0;
-  for (const match of unquoted.matchAll(new RegExp(`(?:${gamingPrimarySourceDeclarationPattern().source}|\\bin(?: the game)?\\s+)`, 'giu'))) {
+  for (const match of unquoted.matchAll(new RegExp(scopeIntroducer, 'giu'))) {
     if (++acquiredScopes > IDENTITY_SCOPE_SCAN_LIMITS.assertions) { complete = false; break; }
     // The edition and acquired-body scanners share the same completeness rule.
     // Retaining an unfinished comparison cannot establish verified authority.

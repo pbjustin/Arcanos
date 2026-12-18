@@ -7,18 +7,26 @@ deployment.
 
 ## Request flow
 
-The frontend determines what the user is asking. The backend determines
-what the evidence supports. Trinity determines what can truthfully be answered.
+ChatGPT interprets transcription, abbreviations and conversational references.
+It sends the verbatim question, plus the normalized game, requested version,
+player preferences and restrictions in the existing request fields. Semantic V2
+can express a tentative interpretation, topic, evidence requirements and a
+player-supplied guide URL.
 
-ChatGPT resolves transcription errors, abbreviations and conversational
-references. It sends the original question verbatim, supplies the intended
-game separately and proposes public URLs when the backend requests discovery.
-ARCANOS validates the request and acquires each document independently.
-It checks identity, relevance, applicability, conflicts and coverage before
-handing selected evidence to Trinity. The backend checks the resulting answer
-and ChatGPT presents it with the approved citations and qualifications.
-When a required check fails, the workflow can request clarification or more
-evidence, or stop. It cannot switch to an ungrounded answer.
+The backend validates the request version, context, authorization and workflow.
+It screens one tentative interpretation for retrieval and Trinity. Explicit
+player requirements control coverage, and request-derived requirements are
+reused across candidate records. CLEAR independently acquires and validates
+sources, checks game identity, applicability, contradictions and coverage, and
+binds eligible passages and citations. One adequate source can fulfill a request.
+Missing metadata can leave applicability unverified. An explicit incompatible
+scope or confirmed material contradiction blocks its use.
+
+Trinity reasons over the established request and the selected evidence. Final
+honesty and delivery checks preserve supported actions, quantities, conditions,
+version limits and citations. ChatGPT presents the approved answer and its
+qualifications. Failure to meet a required check can prompt clarification,
+request more evidence or stop the grounded workflow.
 
 `arcanos_gaming_hybrid_query` requests assistance or grants discovery.
 `arcanos_gaming_submit_candidates` submits URLs for backend acquisition.
@@ -33,6 +41,14 @@ checks for identity, publisher, game and release applicability, provenance,
 relevant passages, coverage and conflicts. Platform, region, edition and live
 currentness apply where the question requires them. An eligible document can
 support a response through verified transient evidence without ingestion.
+
+During a pending gameplay discovery operation, the same caller can submit a
+guide as a candidate with the existing workflow ID and latest revision. The
+server keeps the original gameplay question and applies the same source gates.
+A fresh Semantic V2 message that only hands over a guide asks for the gameplay
+question and link together before acquisition. A completed workflow ID cannot
+carry prior chat into a fresh query. Query continuation IDs are reserved for
+pending context clarification.
 
 A `gaming-hybrid-v2` query that sends
 `semanticAssistance: { version: "gaming-semantic-v2" }` or an existing
@@ -65,8 +81,9 @@ an optional `topic` and one to six optional `evidenceRequirements` entries.
 Describe what needs checking, leaving facts and answers for the backend.
 Use these fields for tentative equivalences, ambiguous words, gameplay
 entities, requested actions and conditions, and likely section names.
-The backend filters and escapes v2 suggestions before passing them to
-Trinity alongside the verbatim question. They stay outside the evidence.
+The backend screens v2 suggestions once per accepted query or clarification
+and uses the screened reading for retrieval and as a separate, escaped block
+alongside the verbatim question in Trinity. They stay outside the evidence.
 An unrecognized title still needs independently acquired game identity.
 
 Before retrieval, the backend separates introductory acknowledgements and
@@ -375,10 +392,13 @@ numbering steps, from gameplay requirements. Starting and prerequisite questions
 can match bounded grammatical alternatives in acquired claims while retaining
 their named gameplay topic. Unrelated actions, named objects, quantities and
 independent requested facts still need their own support. Original player,
-edition, platform, patch and spoiler restrictions remain in force. Intact partial
-extraction may supply evidence; complete question coverage and the final answer
-integrity checks still gate hybrid-v2 delivery. Qualified partial answer delivery is not
-enabled by this matching behavior.
+edition, platform, patch and spoiler restrictions remain in force. Intact
+passages from a partial extraction can support delivery if the required
+coverage and final integrity checks pass. Bound factual delivery distinguishes
+verified claims from a partial answer whose retained claims are independently
+supported and explicitly qualified. Missing required coverage, unresolved
+material contradictions, and invalid source or claim bindings still withhold
+the answer.
 
 Structured prerequisite/start support also needs an acquired relationship in the
 same intact record's field values. A topic-only mechanic/value row, heading,

@@ -58,7 +58,10 @@ describe('evidence-bound delivery safeguards', () => {
 
   it('continues to retain an independent binding beside an unambiguous malformed row', () => {
     const { selector, traces, claims } = plan(knowledge([text], request.game));
-    expect(selector.render(JSON.stringify({ claims: [...claims, {}] }))).toContain(text + ' [1]');
+    const answer = selector.render(JSON.stringify({ claims: [...claims, {}] }));
+    expect(answer).toContain(text + ' [1]');
+    expect(answer).toContain('Some details could not be verified');
+    expect(selector.delivery).toBe('PARTIAL');
     expect(traces[0]).toMatchObject({ supported: 1, notAssessed: 1, substantiveContentSurvived: true });
   });
 
@@ -183,6 +186,17 @@ describe('evidence-bound delivery safeguards', () => {
     expect(incomplete).toContain(progression);
     expect(incomplete).not.toContain('Drift');
     expect(incomplete).not.toMatch(/Its primary categories are /iu);
+  });
+
+  it('separates a confirmed conflict in complete category lists from missing labels', () => {
+    const categories = 'Night Circuit has eight stages. There are three primary categories: Sprint - Race the clock. '
+      + 'Endurance - Finish every lap. Drift - Earn points on turns.';
+    const { selector, traces, claims } = plan(knowledge([
+      categories, categories.replace('Drift - Earn points on turns.', 'Precision - Pass every checkpoint.')
+    ], request.game));
+    expect(claims).toHaveLength(2);
+    expect(() => selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
   });
 
   it('keeps overview facts within the release inherited from the stored heading', () => {

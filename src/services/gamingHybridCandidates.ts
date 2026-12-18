@@ -227,6 +227,7 @@ export async function evaluateGamingHybridCandidates(
   let currentnessFailureBlocksAdvisory = false;
   const allRecords: GamingStoredEvidenceRecord[] = [];
   const terms = buildGamingRetrievalTerms(input).focusTerms;
+  let requirements: ReturnType<typeof buildGamingRequestRequirements> | undefined;
   const queue: Array<{ candidate: GamingHybridCandidateInput; submittedIndex: number; origin?: 'required_official_article' }> =
     submittedCandidates.map((candidate, submittedIndex) => ({ candidate, submittedIndex }));
   try {
@@ -581,6 +582,7 @@ export async function evaluateGamingHybridCandidates(
       // after identity, applicability, CLEAR and the relevance floor. Never
       // copy a submitted label into source metadata or evidence.
       const suggested = v2 && candidate.title ? terms.filter(term => gamingTermCoverage(candidate.title!, [term]) === 1) : [];
+      const requestRequirements = v2 ? (requirements ??= buildGamingRequestRequirements(input)) : [];
       const records = chunks.chunks.filter(chunk => chunk.evidenceUnits?.length
         || !isGamingDocumentOverviewOnly(chunk.text, document.metadata, input.game)).map(chunk => ({
         recordId: `${candidateId}:${chunk.ordinal}`, recordType: input.mode === 'guide' ? 'guide' as const : input.mode === 'build' ? 'build' as const : 'meta' as const,
@@ -593,8 +595,8 @@ export async function evaluateGamingHybridCandidates(
           resolverVersion: document.resolution.resolverVersion, resolutionStrategy: document.resolution.strategy,
           gameName: input.game, edition: freshness.edition ?? input.edition, gamingClear: sourceAssessment,
           approvedContentHash: contentHash, hybridFreshness: { ...freshness } },
-        relevance: Math.max(gamingTermCoverage(chunk.text, terms), v2 && (hasGamingRelevantGuideContribution(chunk.text, input)
-          || buildGamingRequestRequirements(input).some(requirement => gamingTermCoverage(chunk.text, requirement.terms) === 1)) ? 0.25 : 0)
+        relevance: Math.max(gamingTermCoverage(chunk.text, terms), v2 && (hasGamingRelevantGuideContribution(chunk.text, input, requestRequirements)
+          || requestRequirements.some(requirement => gamingTermCoverage(chunk.text, requirement.terms) === 1)) ? 0.25 : 0)
       })).filter(record => record.relevance >= 0.25);
       if (suggested.length) for (const record of records)
         record.relevance = Math.min(1, record.relevance + 0.04 * gamingTermCoverage(record.searchText, suggested));

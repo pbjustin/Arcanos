@@ -1821,7 +1821,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     answerBinding: { policyVersion: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
       subjectHash: gamingClearHash(trinityResult.result), contextFingerprint: finalEvidenceAssessment.contextFingerprint,
       evidenceSubjectHash: finalEvidenceAssessment.subjectHash,
-      ...(evidenceClaims ? { factualIntegrity: 'evidence_claims_v1' as const } : {}) },
+      ...(evidenceClaims && evidenceClaims.delivery !== 'WITHHELD'
+        ? { factualIntegrity: 'evidence_claims_v1' as const, claimDelivery: evidenceClaims.delivery } : {}) },
     sources,
     logContext: baseLogContext,
     requestStartedAt,

@@ -148,7 +148,14 @@ request also needs patch or live-status verification. Source links in the
 original question take precedence. A missing required link produces
 `SOURCE_LINK_REQUIRED`. ARCANOS independently acquires and validates the source.
 It must select evidence from every required guide. Pasted text and supplementary
-links cannot replace a required acquisition. A guide can explain a verified
+links cannot replace a required acquisition. During pending discovery, a guide
+submitted with the current caller-owned workflow ID and revision is evaluated
+against its established question. A fresh Semantic V2 guide handoff without a
+gameplay question returns `GUIDE_GAMEPLAY_QUESTION_REQUIRED` and `nextAction: clarify`
+before source acquisition. Submit the question and the guide in a new query.
+An explicit registered game declaration that conflicts with the query game,
+or an explicit instruction excluding a linked guide, can also ask for a fresh,
+unambiguous query. A guide can explain a verified
 numbered version with `freshnessStatus: unverified` and a backend warning about
 later updates. This does not verify the active patch. Requests for the current
 patch, current meta or live status still require independent proof. Preserve
@@ -175,7 +182,10 @@ the state: `answer_ready`, `clarification_required`, `discovery_required`,
 `temporarily_unavailable`, or `ingestion_pending`. `nextAction` directs the GPT;
 it must not parse prose to decide whether to search. `answer` preserves backend
 citations and request provenance. Structured dates/patch/build and qualifications
-describe verified applicability. Gameplay discovery is capped at one round and
+describe verified applicability. `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`
+identifies a source-bound answer with a visible limitation, for example when
+an optional draft detail was withheld or selected extraction was incomplete.
+Required claims and source bindings still gate delivery. Gameplay discovery is capped at one round and
 three candidates for v1. Released v2 permits at most two gameplay submissions
 of three URLs each, six distinct URLs and 24 seconds cumulative acquisition,
 with at most 12 seconds per submission. Recovery requires the backend's

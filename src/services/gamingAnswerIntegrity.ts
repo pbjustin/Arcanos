@@ -18,6 +18,7 @@ import { gamingRegistryLiteralPattern, normalizeGamingRegistryIdentity, resolveG
 import { gamingSubjectRowValue } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
+import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import type { GamingEvidenceSelection } from '@core/logic/trinityTypes.js';
 import type { GamingCitationResolution, GamingClaimCounts, GamingClaimRejectionReason } from '@shared/gaming/liveValidationObservation.js';
@@ -854,17 +855,18 @@ function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, in
   return valid;
 }
 
-function generalClaimSubject(prose: string): string[] | undefined {
+function generalClaimSubject(prose: string, singleTopic?: string): string[] | undefined {
   const text = prose.replace(/^(?:#{1,6} +)?(?:the )?/iu, '').replace(FRONTED_CONDITION, '$2 $1');
   if (/^(?:it|this|that|these|those|they|you|we)\b/iu.test(text)) return;
   const inversion = INVERTED_COUNT.exec(text);
   const name = inversion?.[2] ?? text;
   const words = name.split(/ +/u);
   const valid = (subject: string[]) => subject.every(term => /^[\p{L}\p{N}'’-]{1,40}$/u.test(term));
+  const minimumWords = subjectLabel(words[0].replace(/[’']s$/iu, '')) === singleTopic ? 1 : 2;
   if (inversion && subjectFact('has ' + inversion[1])?.relation === 'count') {
-    return words.length >= 2 && words.length <= 5 && valid(words) ? words : undefined;
+    return words.length >= minimumWords && words.length <= 5 && valid(words) ? words : undefined;
   }
-  for (let length = 2; length <= Math.min(5, words.length - 1); length++) {
+  for (let length = minimumWords; length <= Math.min(5, words.length - 1); length++) {
     const subject = words.slice(0, length);
     const detail = words.slice(length).join(' ');
     if (!valid(subject) || !subjectClauses(detail).some(part => {
@@ -894,8 +896,11 @@ function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyI
     requirementUnitSupport: [{ requirement, evidenceUnitIds }] };
   const decisions: GamingAnswerRequirementDecision[] = [];
   const rows = subjectCitationRows(answer, knowledge);
+  const [topic, otherTopic] = buildGamingClaimCoverageTerms(input);
   for (const { prose, cited } of rows) {
-    const named = generalClaimSubject(prose);
+    const scoped = subjectStatementInGame(prose, input, knowledge.sources, cited);
+    if (scoped === undefined) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_PATCH' }];
+    const named = generalClaimSubject(scoped, otherTopic ? undefined : topic);
     if (!named) continue;
     if (decisions.length === MAX_SUBJECT_CLAIMS) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];
     const subject = { requirement, relation: 'subject' as const, terms: named.map(term => term.toLowerCase()) };
@@ -981,6 +986,13 @@ function compareBoundClaim(claim: ClaimFields, evidence: SubjectEvidence): Claim
     return attribute === fields.attribute ? 'supported' : 'contradicted';
   }
   return unit === fields.unit && value === fields.value ? 'supported' : 'unsupported';
+}
+
+function contradictsAcquiredClaim(left: SubjectEvidence, right: SubjectEvidence): boolean {
+  const claim = claimFields(left);
+  // The bound representation supplies the complete list of acquired labels.
+  // The parser's raw list text may contain only the first row description.
+  return (claim && claimFields(right) ? compareBoundClaim(claim, right) : compareSubjectFact(left.fact, right)) === 'contradicted';
 }
 
 function isBoundClaim(value: unknown): value is BoundClaim {
@@ -1075,7 +1087,7 @@ function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: Gaming
 export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   coverage: GamingRequestCoverageAssessment, requiredSourceIds: readonly string[], observeCitation: CitationObserver,
   observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean): (GamingEvidenceSelection & {
-    matchesEvidence: () => boolean; matches: (answer: string) => boolean;
+    matchesEvidence: () => boolean; matches: (answer: string) => boolean; readonly delivery: GamingClaimDelivery | 'WITHHELD';
   }) | undefined {
   const named = gamingAnswerRequirements(input, knowledge, coverage);
   if (!coverage.coverageSatisfied || !named.some(item => item.relation === 'subject')) return;
@@ -1123,12 +1135,14 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
   if (sourceCatalog.length > 20_000) return;
   const matchesEvidence = () => binding === fingerprint();
   let approved: string | undefined;
+  let delivery: GamingClaimDelivery | 'WITHHELD' = 'WITHHELD';
   const properties = Object.fromEntries(CLAIM_KEYS.map(key => [key,
     key === 'relation' ? { type: 'string', enum: CLAIM_RELATIONS }
       : key === 'evidenceId' ? { type: 'string', enum: [...catalog.keys()] } : { type: 'string' }]));
   return {
     matchesEvidence,
     matches: answer => approved !== undefined && answer === approved && matchesEvidence(),
+    get delivery() { return delivery; },
     sourceCatalog,
     instructions: 'Answer the original question using only Verified claim evidence. Match each evidenceId and subjectId. '
       + 'For a typed relationship give its relation, attribute, value, unit and condition, preserving qualifiers and classification. '
@@ -1142,14 +1156,16 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
     } } },
     render(candidate) {
       approved = undefined;
+      delivery = 'WITHHELD';
       const counts = { supported: 0, unsupported: 0, contradicted: 0, indeterminate: 0, notAssessed: 0,
         subjectBindingFailures: 0, citationBindingFailures: 0, coverageGaps: 0 };
       const reasons = new Set<GamingClaimRejectionReason>();
-      const finish = (answer?: string) => {
+      const finish = (answer?: string, partial = false) => {
         observeClaims({ ...counts, qualifications: !hasQualifications ? 'none' : answer ? 'preserved' : 'withheld',
           substantiveContentSurvived: Boolean(answer), rejectionReasons: [...reasons] });
         if (!answer) throw new Error('Gaming evidence claims rejected');
         approved = answer;
+        delivery = partial ? 'PARTIAL' : 'VERIFIED';
         return answer;
       };
       const bindingFailure = (resolution: GamingCitationResolution) => {
@@ -1183,9 +1199,23 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         reasons.add('NOT_ASSESSED');
         return finish();
       }
+      // Confirmed conflicts in the acquired catalog cannot be hidden by
+      // choosing a different relationship about the same game subject.
+      const materialConflict = evidence.some((entry, index) => evidence.slice(index).some(other =>
+        other.subjectId === entry.subjectId && other.version === entry.version && entry.facts.some(left =>
+          other.facts.some(right => left !== right && (contradictsAcquiredClaim(left, right) || contradictsAcquiredClaim(right, left))))));
+      if (materialConflict) {
+        counts.contradicted++;
+        reasons.add('CONTRADICTED');
+        return finish();
+      }
+      let malformedClaim = false;
       const chosen = new Set<ClaimEvidence>();
       for (const claim of claims) {
         if (!isBoundClaim(claim)) {
+          // An empty JSON object asserts nothing and contains no attempted
+          // binding. Any nonempty or non-object malformed row remains fatal.
+          if (!claim || typeof claim !== 'object' || Array.isArray(claim) || Object.keys(claim).length !== 0) malformedClaim = true;
           counts.notAssessed++;
           reasons.add('NOT_ASSESSED');
           continue;
@@ -1205,18 +1235,10 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         const comparisons = claim.relation === 'passage'
           ? [claim.attribute || claim.value || claim.unit || claim.condition ? 'unsupported' : 'supported']
           : typed.map(fact => compareBoundClaim(claim, fact));
-        // Delivery always selects the intact passage, including its accompanying
-        // facts and limits. Check known conflicts for that entire selection.
-        const supported = comparisons.includes('supported');
-        const selectedFacts = supported ? typed.flatMap(fact => claimFields(fact) ?? []) : [];
-        const conflicts = supported && evidence.some(other => other.subjectId === entry.subjectId
-          && other.version === entry.version && other.facts.some(otherFact =>
-            selectedFacts.some(selected => compareBoundClaim(selected, otherFact) === 'contradicted')
-            || entry.facts.some(({ fact }) => negatesSubjectCount(fact, otherFact.fact) || negatesSubjectCount(otherFact.fact, fact))));
-        if (comparisons.includes('contradicted') || conflicts) {
+        if (comparisons.includes('contradicted')) {
           counts.contradicted++;
           reasons.add('CONTRADICTED');
-        } else if (supported) {
+        } else if (comparisons.includes('supported')) {
           counts.supported++;
           chosen.add(entry);
         } else if (comparisons.includes('indeterminate') || !comparisons.length) {
@@ -1227,8 +1249,8 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
           reasons.add('UNSUPPORTED');
         }
       }
-      // Fabricated bindings invalidate attribution, including for partial answers.
-      if (counts.citationBindingFailures) return finish();
+      // An invalid shape or fabricated binding invalidates the entire output.
+      if (malformedClaim || counts.citationBindingFailures || counts.subjectBindingFailures) return finish();
       const selected = [...chosen];
       const cited = new Set(selected.map(item => knowledge.sources[item.sourceNumber - 1].sourceId));
       counts.coverageGaps = obligations.filter(({ requirement, countUnit }) => !selected.some(entry => entry.requirement === requirement
@@ -1240,7 +1262,9 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       }
       const passages = guideOverviewLines(input, knowledge, selected, requiredSourceIds)
         ?? [...new Set([...chosen].map(item => item.text + ' [' + item.sourceNumber + ']'))];
-      if (counts.unsupported || counts.contradicted || counts.indeterminate || counts.notAssessed)
+      const incompleteExtraction = knowledge.sources.some(isGamingSourcePartiallyExtracted);
+      const omittedDetails = counts.unsupported > 0 || counts.contradicted > 0 || counts.indeterminate > 0 || counts.notAssessed > 0;
+      if (omittedDetails && !incompleteExtraction)
         passages.push('Some details could not be verified from the selected evidence.');
       const answer = passages.join('\n\n');
       if (answer.length > MAX_GAMING_ANSWER_CHARS) {
@@ -1248,7 +1272,7 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         return finish();
       }
       observeCitation('RESOLVED_ASSOCIATION_WITHOUT_MARKER');
-      return finish(answer);
+      return finish(answer, incompleteExtraction || omittedDetails);
     }
   };
 }

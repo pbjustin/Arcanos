@@ -610,13 +610,14 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
 }
 
 /** Source admission asks for a useful contribution; aggregate answer coverage remains separate. */
-export function hasGamingRelevantGuideContribution(text: string, input: GamingRetrievalPolicyInput): boolean {
+export function hasGamingRelevantGuideContribution(text: string, input: GamingRetrievalPolicyInput,
+  requirements?: readonly GamingRequestRequirement[]): boolean {
   const generic = new Set('create provide focusing focus recommend recommended recommendation recommendations best good guide build builds early game latest current beginner general advice weapon weapons stat stats armor armour route location configuration allocation'.split(' '));
   const anchors = buildGamingRetrievalTerms(input).focusTerms.filter(term => !generic.has(term));
   return anchors.length > 0 && gamingTermCoverage(text, anchors) > 0
     || input.mode === 'guide' && (EQUIPMENT_UPGRADE_WORD.test(input.prompt) || requestedDisembarkation(input) !== undefined
       || isGamingPatchChangeQuestion(input.prompt))
-      && buildGamingRequestRequirements(input).some(requirement => isGamingSemanticCoverageRequirement(requirement)
+      && (requirements ?? buildGamingRequestRequirements(input)).some(requirement => isGamingSemanticCoverageRequirement(requirement)
         && gamingRequirementSupported(text.split(/\n\s*\n/u).map(paragraph =>
           gamingAttributableClaimText(paragraph, input.game, { patchNotes: requirement.relation === 'patch' })).join('\n\n'), requirement, text));
 }
@@ -789,8 +790,9 @@ export function gamingSubjectNamePattern(terms: readonly string[]): string {
 }
 
 /** Preserve independently stated details for a single named overview. */
-export function gamingGuideOverviewTerms(input: GamingRetrievalPolicyInput): readonly string[] | undefined {
-  const [requirement, other] = buildGamingRequestRequirements(input);
+export function gamingGuideOverviewTerms(input: GamingRetrievalPolicyInput,
+  requirements: readonly GamingRequestRequirement[] = buildGamingRequestRequirements(input)): readonly string[] | undefined {
+  const [requirement, other] = requirements;
   if (!other && requirement?.relation === 'subject' && !requirement.facet) return requirement.terms;
 }
 
@@ -1025,10 +1027,11 @@ export function gamingSubjectPassages(text: string, terms: string[], game?: stri
 }
 
 /** Prefer explicit paragraphs; flattened documents reuse the existing sentence boundary convention. */
-export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput, headingPath?: readonly string[]): string {
+export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput, headingPath?: readonly string[],
+  requestRequirements?: readonly GamingRequestRequirement[]): string {
   if (input.mode !== 'guide') return text;
   const paragraphs = text.split(/\n\s*\n/u).map(part => part.trim()).filter(Boolean);
-  const requirements = buildGamingRequestRequirements(input);
+  const requirements = requestRequirements ?? buildGamingRequestRequirements(input);
   if (requirements[0]?.relation === 'subject') {
     const [subject] = requirements;
     const owned = gamingSubjectPassages(text, subject.terms, input.game, input.requestedVersion, headingPath).map(item => item.text);

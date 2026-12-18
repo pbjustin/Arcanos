@@ -3,7 +3,9 @@ import {
   createDefaultTrinityReasoningHonesty, deriveTrinityCapabilityFlags, deriveTrinityOutputControls,
   enforceFinalStageHonestyAndMinimalism
 } from '../src/core/logic/trinityHonesty.js';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims } from '../src/services/gamingAnswerIntegrity.js';
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, gamingAnswerQualifications,
+  PARTIAL_EXTRACTION_QUALIFICATION, permitsGamingAnswerDelivery }
+  from '../src/services/gamingAnswerIntegrity.js';
 import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import type { GamingHybridQuery, GamingSemanticAssistance } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -137,6 +139,39 @@ describe('evidence validation remediation safeguards', () => {
     expect(conflicting.traces[0]).toMatchObject({ supported: 0, contradicted: 1, substantiveContentSurvived: false });
   });
 
+  it('withholds a classification when different selected records disagree on the same subject and release', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Night Circuit.' };
+    const knowledge = selectedPassages(input.game, ['Night Circuit has eight stages.', 'Night Circuit has five stages.',
+      'Night Circuit primary categories are Rescue and Time Trials.']);
+    knowledge.sources.forEach(source => { source.verifiedPatchVersion = '1.0'; });
+    const selector = createGamingEvidenceClaims(input, knowledge, assessGamingRequestCoverage(input, knowledge), [],
+      () => undefined, () => undefined, false)!;
+    const [classification] = JSON.parse(selector.sourceCatalog.split('\n')[1]).filter((row: { sourceNumber: number }) => row.sourceNumber === 3);
+    const claim = { evidenceId: classification.id, subjectId: classification.subjectId, relation: 'passage',
+      unit: '', value: '', attribute: '', condition: '' };
+    expect(() => selector.render(JSON.stringify({ claims: [claim] }))).toThrow('Gaming evidence claims rejected');
+    expect(selector.delivery).toBe('WITHHELD');
+  });
+
+  it('marks independently sufficient intact claims from a truncated article as partial', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'How many stages does Night Circuit have?' };
+    const knowledge = selectedPassages(input.game, ['Night Circuit has eight stages.']);
+    knowledge.sources[0].freshnessMetadata = { partialExtraction: true };
+    const qualifications = gamingAnswerQualifications(input, knowledge);
+    expect(qualifications).toEqual([PARTIAL_EXTRACTION_QUALIFICATION]);
+    const coverage = assessGamingRequestCoverage(input, knowledge);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const selector = createGamingEvidenceClaims(input, knowledge, coverage, ['source-0'],
+      () => undefined, () => undefined, true)!;
+    const [record] = JSON.parse(selector.sourceCatalog.split('\n')[1]);
+    const claim = { evidenceId: record.id, subjectId: record.subjectId, relation: 'count',
+      unit: 'stage', value: '8', attribute: '', condition: '' };
+    expect(selector.render(JSON.stringify({ claims: [claim] }))).toBe('Night Circuit has eight stages. [1]');
+    expect(selector.delivery).toBe('PARTIAL');
+    expect(() => selector.render(JSON.stringify({ claims: [{ ...claim, value: '90' }] }))).toThrow('Gaming evidence claims rejected');
+    expect(selector.delivery).toBe('WITHHELD');
+  });
+
   it('requires the citation to support the claim even when it resolves to another valid source', () => {
     const input = { game, mode: 'guide' as const, prompt: question };
     const knowledge = selectedPassages(game, [functionClaim, locations]);
@@ -149,6 +184,18 @@ describe('evidence validation remediation safeguards', () => {
       .toEqual([expect.objectContaining({ accepted: true })]);
     expect(assessGamingAnswerCoverage(wrong, input, knowledge, coverage))
       .toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+  });
+
+  it.each(['', 'In SWTOR, '])('checks numbers for the actual topic of a broad one-word overview with scope %s', scope => {
+    const input = { game: 'Star Wars: The Old Republic', mode: 'guide' as const, prompt: 'Tell me more about Ventures.' };
+    const supported = 'Ventures have eight stages.';
+    const knowledge = selectedPassages(input.game, [supported]);
+    const coverage = assessGamingRequestCoverage(input, knowledge);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(permitsGamingAnswerDelivery(assessGamingAnswerCoverage(scope + supported + ' [1]', input, knowledge, coverage))).toBe(true);
+    expect(permitsGamingAnswerDelivery(assessGamingAnswerCoverage(scope + 'Ventures have 90 stages. [1]', input, knowledge, coverage))).toBe(false);
+    expect(permitsGamingAnswerDelivery(assessGamingAnswerCoverage('In SWTOR 9.0, ' + supported + ' [1]',
+      input, knowledge, coverage))).toBe(false);
   });
 
   it('keeps supported gameplay prose while Trinity withholds an unsupported live claim', () => {

@@ -58,6 +58,46 @@ describe('v2 actor-bound recovery lifecycle', () => {
     expect(first.body.contractVersion).toBe(contractVersion);
   });
 
+  it('normalizes equivalent Semantic V2 version fields without changing the original question', async () => {
+    const retrieve = jest.fn(async () => empty);
+    const workflow = createGamingHybridWorkflow({ retrieve, discover: async () => ({ candidates: [], searchResultCount: 0,
+      candidateCount: 0, rejectedCandidateCount: 0, discoveryCacheHit: false, discoveryElapsedMs: 0, candidateRankingElapsedMs: 0 }) });
+    const question = '  What changed in patch 8.0 for Ventures?  ';
+    const payload = { contractVersion, idempotencyKey: 'semantic-version-alias', game: 'SWTOR', question,
+      version: 'v8.0', requestedVersion: '8.0', semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } };
+    const result = await workflow.query(payload, context);
+    expect(result.body).toMatchObject({ state: 'discovery_required' });
+    expect(retrieve).toHaveBeenCalledWith(expect.objectContaining({ prompt: question, requestedVersion: '8.0' }));
+    expect((await workflow.query({ ...payload, idempotencyKey: 'semantic-version-conflict', version: '8.1', requestedVersion: '8.1' }, context)).body)
+      .toMatchObject({ reason: 'VERSION_CONTEXT_CONFLICT', nextAction: 'stop' });
+    expect(retrieve).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks about a conflicting explicit game scope before retrieval or generation', async () => {
+    const retrieve = jest.fn(async () => empty);
+    const generate = jest.fn<any>();
+    const workflow = createGamingHybridWorkflow({ retrieve, generate });
+    const result = await workflow.query({ ...query, game: 'The Elder Scrolls V: Skyrim',
+      question: 'How do talismans work in the game Elden Ring?',
+      semanticAssistance: { version: 'gaming-semantic-v2', topic: 'Skyrim equipment', evidenceNeed: 'required' } }, context);
+    expect(result.body).toMatchObject({ state: 'clarification_required', nextAction: 'clarify', reason: 'GAME_CONTEXT_CONFLICT' });
+    expect(result.body.workflowId).toBeUndefined();
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it.each(['https://fixture.example/rejected', '[this guide](https://fixture.example/rejected)'])
+  ('asks instead of acquiring an explicitly excluded guide at %s', async reference => {
+    const { workflow, evaluateCandidates, generate } = setup();
+    const result = await workflow.query({ ...query, question: `How does movement timing work? Do not use ${reference}.`,
+      semanticAssistance: { version: 'gaming-semantic-v2', topic: 'movement timing', evidenceNeed: 'specific_source',
+        requiredSourceUrl: 'https://fixture.example/rejected' } }, context);
+    expect(result.body).toMatchObject({ nextAction: 'clarify', reason: 'GUIDE_SOURCE_CONTEXT_CONFLICT' });
+    expect(result.body.workflowId).toBeUndefined();
+    expect(evaluateCandidates).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it('grants exactly one recovery, charges failures and replays completed operations without work', async () => {
     const { workflow, evaluateCandidates, generate } = setup();
     const first = await workflow.query(query, context);
