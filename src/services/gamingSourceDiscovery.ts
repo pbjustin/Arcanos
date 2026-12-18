@@ -196,6 +196,7 @@ function buildQueryTopicTerms(input: GamingDiscoveryInput): string[] {
   const clean = (value: string | undefined) => value ? stripUntrustedInstructions(value).slice(0, 1_000) : undefined;
   const terms = buildGamingRetrievalTerms({
     game: clean(input.game), prompt: clean(input.prompt) ?? "", mode: input.mode,
+    requestedVersion: clean(input.requestedVersion),
     class: clean(input.class), currentArea: clean(input.currentArea),
     constraints: input.constraints?.map(value => clean(value) ?? "").filter(Boolean)
   });
@@ -249,7 +250,8 @@ export function buildGamingDiscoveryQueries(input: GamingDiscoveryInput): string
   const scope = buildGamingDiscoveryScope(input);
   if (scope === undefined) return [];
   const focused = prioritizeGamingTerms(buildGamingRetrievalTerms({
-    game: safeSearchText(input.game, 100), prompt: stripUntrustedInstructions(input.prompt).slice(0, 1_000), mode: input.mode
+    game: safeSearchText(input.game, 100), prompt: stripUntrustedInstructions(input.prompt).slice(0, 1_000), mode: input.mode,
+    requestedVersion: safeSearchText(input.requestedVersion, 64)
   }).focusTerms, input.semanticTerms).filter(term => !QUERY_STOP_WORDS.has(term)).slice(0, 8);
   const suffix = input.patchSensitive || input.mode === "meta" ? "latest patch notes"
     : input.mode === "build" ? "equipment skills build"

@@ -43,16 +43,89 @@ describe('evidence-bound delivery safeguards', () => {
     'Night Circuit lets players track stages and objectives in the Legacy Window (Y).',
     'Night Circuit rewards include a trophy, a mount, and a banner when the entire Night Circuit is complete.'
   ].join(' ');
-  const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = [], input = request) => {
+  const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = [],
+    input: Parameters<typeof createGamingEvidenceClaims>[0] = request, sourceScoped = false) => {
     const traces: GamingClaimCounts[] = [];
     const selector = createGamingEvidenceClaims(input, data, assessGamingRequestCoverage(input, data), requiredSourceIds,
-      () => undefined, counts => traces.push(counts), false);
+      () => undefined, counts => traces.push(counts), sourceScoped, sourceScoped);
     expect(selector).toBeDefined();
     const rows = JSON.parse(selector!.sourceCatalog.split('\n')[1]) as Array<{ id: string; subjectId: string }>;
     const claims = rows.map(row => ({ evidenceId: row.id, subjectId: row.subjectId,
       relation: 'passage', attribute: '', value: '', unit: '', condition: '' }));
     return { selector: selector!, traces, claims };
   };
+
+  it('binds a broad qualified gameplay overview to intact relevant source passages', () => {
+    const input = { game: 'Star Wars: The Old Republic', mode: 'guide' as const, requestedVersion: '8.0',
+      prompt: 'All right, let’s test it. Tell me more about Ventures in Star Wars: The Old Republic 8.0.' };
+    const gameplay = 'SWTOR Classic Ventures require a new character and begin with a sequence of class objectives on Veteran difficulty.';
+    const data = knowledge([gameplay + '\n\nStarships are available after the prologue.'], input.game);
+    expect(assessGamingRequestCoverage(input, data)).toMatchObject({ coverageSatisfied: true });
+    const { selector, traces, claims } = plan(data, ['candidate-0'], input, true);
+    expect(claims).toHaveLength(1);
+    expect(selector.render(JSON.stringify({ claims }))).toBe(gameplay + ' [1]');
+    expect(traces.at(-1)).toMatchObject({ supported: 1, qualifications: 'preserved' });
+    expect(selector.delivery).toBe('VERIFIED');
+    expect(() => selector.render(JSON.stringify({ claims: [{ ...claims[0], value: 'eight objectives' }] }))).toThrow();
+    expect(() => selector.render(JSON.stringify({ claims: [{ ...claims[0], evidenceId: 'another-guide' }] }))).toThrow();
+    expect(() => selector.render('Guide published on November 23, 2026. ' + gameplay + ' [1]')).toThrow();
+  });
+
+  it('refuses a qualified passage catalog built from title or location mentions for a mechanic question', () => {
+    const input = { ...request, prompt: 'What does the Prism Ward do?' };
+    const data = knowledge(['Prism Ward is at the west end of the archive.'], input.game);
+    expect(createGamingEvidenceClaims(input, data, assessGamingRequestCoverage(input, data), [],
+      () => undefined, () => undefined, true, true)).toBeUndefined();
+  });
+
+  it('keeps adjacent prerequisites and warnings on a qualified overview passage', () => {
+    const input = { ...request, prompt: 'Tell me more about Circuits.' };
+    const prerequisite = 'An active subscription is required before creating a character.';
+    const gameplay = 'Circuits begin with a sequence of class objectives on Expert difficulty.';
+    const warning = 'They can only be started on a new character.';
+    const { selector, claims } = plan(knowledge([[prerequisite, gameplay, warning].join('\n\n')], input.game), [], input, true);
+    expect(selector.render(JSON.stringify({ claims }))).toBe([prerequisite, gameplay, warning].join(' ') + ' [1]');
+  });
+
+  it('keeps acquired source date labels out of the qualified gameplay catalog', () => {
+    const input = { ...request, prompt: 'Tell me more about Circuits.' };
+    const gameplay = 'Circuits begin with a sequence of class objectives on Expert difficulty.';
+    const data = knowledge(['Source updated at: 2024-04-15. ' + gameplay], input.game);
+    const { selector, claims } = plan(data, [], input, true);
+    expect(selector.render(JSON.stringify({ claims }))).toBe(gameplay + ' [1]');
+  });
+
+  it('preserves material conflicts between known facts on a qualified request', () => {
+    const input = { ...request, requestedVersion: '8.0' };
+    const { selector, claims, traces } = plan(knowledge([text, 'Night Circuit has five stages.'], input.game), [], input, true);
+    expect(() => selector.render(JSON.stringify({ claims }))).toThrow();
+    expect(traces.at(-1)).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
+  });
+
+  it('accepts a semantically equivalent supported count without dropping its condition', () => {
+    const input = { ...request, prompt: 'How many stages does Night Circuit have?' };
+    const gameplay = 'Night Circuit has eight stages if the silver gate is open.';
+    const { selector, claims } = plan(knowledge([gameplay], input.game), [], input, true);
+    const count = { ...claims[0], relation: 'count', value: '8', unit: 'stages', condition: 'if the silver gate is open' };
+    expect(selector.render(JSON.stringify({ claims: [count] }))).toBe(gameplay + ' [1]');
+    for (const unsupported of [{ ...count, value: '9' }, { ...count, condition: '' }]) {
+      expect(() => selector.render(JSON.stringify({ claims: [unsupported] }))).toThrow();
+    }
+  });
+
+  it('requires the exact trusted qualification and disallows independent assertions about date and release compatibility', () => {
+    const notice = 'Source [1] was last updated on 2026-10-11. Compatibility with game version 8.0 has not been independently verified.';
+    const data = knowledge([text], request.game);
+    const check = (answer: string) => checkGamingAnswerIntegrity({ answer, prompt: request.prompt, knowledge: data, advisory: false,
+      leadingQualifications: [notice], sourceScopedNotice: notice, requireCitation: true });
+    const gameplay = text + ' [1]';
+    expect(check(notice + '\n\n' + gameplay)).toBeUndefined();
+    expect(check(notice.replace('2026-10-11', '2026-10-12') + '\n\n' + gameplay)).toBe('FRESHNESS_WARNING_REQUIRED');
+    expect(check(gameplay)).toBe('FRESHNESS_WARNING_REQUIRED');
+    expect(check(notice + '\n\n' + gameplay + '\n\nThe guide was published on 2026-10-12.')).toBe('UNSUPPORTED_CURRENTNESS_CLAIM');
+    expect(check(notice + '\n\n' + gameplay + '\n\nThis setup works in 8.0.')).toBe('UNSUPPORTED_CURRENTNESS_CLAIM');
+    expect(check(notice + '\n\n' + gameplay.replace('[1]', '[2]'))).toBe('CITATION_NOT_FOUND');
+  });
 
   it.each(['It has five stages.', 'It does not have eight stages.'])('rejects a conflicting count in the same passage: %s', conflict => {
     const data = knowledge(['Night Circuit has eight stages. ' + conflict], request.game);
@@ -72,7 +145,10 @@ describe('evidence-bound delivery safeguards', () => {
 
   it('continues to retain an independent binding beside an unambiguous malformed row', () => {
     const { selector, traces, claims } = plan(knowledge([text], request.game));
-    expect(selector.render(JSON.stringify({ claims: [...claims, {}] }))).toContain(text + ' [1]');
+    const answer = selector.render(JSON.stringify({ claims: [...claims, {}] }));
+    expect(answer).toContain(text + ' [1]');
+    expect(answer).toContain('Some details could not be verified');
+    expect(selector.delivery).toBe('PARTIAL');
     expect(traces[0]).toMatchObject({ supported: 1, notAssessed: 1, substantiveContentSurvived: true });
   });
 
@@ -132,6 +208,26 @@ describe('evidence-bound delivery safeguards', () => {
     expect(coverage.requirementUnitSupport?.[0].evidenceUnitIds).toEqual(['count-unit-1']);
     const { selector, claims } = plan(data, [], input);
     expect(selector.render(JSON.stringify({ claims }))).toBe('Night Circuit has six stages. [2]');
+  });
+
+  it('binds literal overview mechanics to each selected source that actually supports them', () => {
+    const input = { ...request, prompt: 'Tell me more about Circuits in Tidal Archive.' };
+    const mechanic = 'Players join Circuits by creating a new Circuit character.';
+    const progression = 'Circuits use a separate timer for each objective.';
+    const data = knowledge([mechanic, progression], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage).toMatchObject({ coverageSatisfied: true, requirementSupport: [{ evidenceIds: ['record-0', 'record-1'] }] });
+    const binding = createGamingProseCitations(input, data, () => undefined, true);
+    expect(binding).toBeDefined();
+    const catalog = JSON.parse(binding!.sourceCatalog.split('\n')[1]) as { id: string }[];
+    const bind = (ids: string[]) => binding!.render(JSON.stringify({ blocks: [{ text: mechanic, sourceIds: ids }] }));
+    expect(retainGamingSubjectClaims(bind([catalog[0].id]), input, data, [], undefined, true)).toBe(mechanic + ' [1]');
+    for (const ids of [[catalog[1].id], catalog.map(row => row.id)]) {
+      const answer = bind(ids);
+      expect(assessGamingAnswerCoverage(answer, input, data, coverage, undefined, undefined, [], undefined, true))
+        .toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+      expect(retainGamingSubjectClaims(answer, input, data, [], undefined, true)).toBeUndefined();
+    }
   });
 
   it('uses the complete structured citation group for its own paragraph only', () => {
@@ -197,6 +293,43 @@ describe('evidence-bound delivery safeguards', () => {
     expect(incomplete).toContain(progression);
     expect(incomplete).not.toContain('Drift');
     expect(incomplete).not.toMatch(/Its primary categories are /iu);
+  });
+
+  it('separates a confirmed conflict in complete category lists from missing labels', () => {
+    const categories = 'Night Circuit has eight stages. There are three primary categories: Sprint - Race the clock. '
+      + 'Endurance - Finish every lap. Drift - Earn points on turns.';
+    const { selector, traces, claims } = plan(knowledge([
+      categories, categories.replace('Drift - Earn points on turns.', 'Precision - Pass every checkpoint.')
+    ], request.game));
+    expect(claims).toHaveLength(2);
+    expect(() => selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
+  });
+
+  it('keeps an independent count when two non-exhaustive category lists give different examples', () => {
+    const count = 'Night Circuit has eight stages.';
+    const examples = (rows: string) => 'Night Circuit primary categories include ' + rows;
+    const { selector, traces, claims } = plan(knowledge([
+      count,
+      examples('Sprint - Race the clock. Endurance - Finish every lap.'),
+      examples('Precision - Pass every checkpoint. Drift - Earn points on turns.')
+    ], request.game));
+    expect(claims).toHaveLength(3);
+    expect(selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toContain(count + ' [1]');
+    expect(traces[0]).toMatchObject({ contradicted: 0, substantiveContentSurvived: true });
+  });
+
+  it('withholds conflicting explicit totals even when the category lists are non-exhaustive', () => {
+    const count = 'Night Circuit has eight stages.';
+    const description = 'primary categories include Sprint - Race the clock. Endurance - Finish every lap.';
+    const { selector, traces, claims } = plan(knowledge([
+      count,
+      `Night Circuit has three ${description}`,
+      `Night Circuit has four ${description}`
+    ], request.game));
+    expect(claims).toHaveLength(3);
+    expect(() => selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
   });
 
   it('keeps overview facts within the release inherited from the stored heading', () => {
@@ -1011,4 +1144,66 @@ describe('ordinary gameplay request coverage', () => {
     expect(assessGamingClearEvidence(current, partial).gates.freshness).toBe('unknown');
   });
 
+});
+
+describe('provider-free cross-game claim matching matrix', () => {
+  const swtor = 'Star Wars: The Old Republic';
+  const eldenRing = 'Elden Ring';
+  const skyrim = 'The Elder Scrolls V: Skyrim';
+  const gta = 'Grand Theft Auto IV';
+  const stageCount = 'Expert Venture has eight stages.';
+  const competingCount = 'Expert Venture has seven stages.';
+  const siblingCount = 'Classic Venture has five stages.';
+  const flaskEffect = 'Cerulean Flasks restore focus.';
+  const differentFlask = 'Crimson Flasks restore health.';
+  const shoutRequirement = 'Unrelenting Force requires two dragon souls if the stone is active.';
+  const missionStart = 'To finish The Cousins Bellic, drive Roman to Hove Beach by following the yellow GPS route and park in the destination marker.';
+  const missionEnd = 'The mission is complete after the cutscene.';
+  const missionRoute = 'To finish The Cousins Bellic, drive Roman to Hove Beach along the yellow GPS route and park in the destination marker.';
+  const group = {
+    swtor: { game: swtor, prompt: 'How many stages does Expert Venture have?', requestedVersion: '8.0' },
+    eldenRing: { game: eldenRing, prompt: 'What are Cerulean Flasks used for?' },
+    skyrim: { game: skyrim, prompt: 'Explain Unrelenting Force.' },
+    gta: { game: gta, prompt: 'How do I complete the mission The Cousins Bellic?' }
+  };
+  // These are authored passages. Expected outcomes describe the pair's
+  // entailment and citation, independent of live publisher facts.
+  it.each([
+    ['SW1 word and numeric count', group.swtor, [stageCount], 'Expert Venture has 8 stages [1].', true],
+    ['SW2 progression wording', group.swtor, [stageCount], 'Expert Venture progresses through eight stages [1].', true],
+    ['SW3 existential count wording', group.swtor, [stageCount], 'There are eight stages in Expert Venture [1].', true],
+    ['SW4 changed count', group.swtor, [stageCount], 'There are nine stages in Expert Venture [1].', false],
+    ['SW5 changed subject', group.swtor, [stageCount, siblingCount], 'There are eight stages in Classic Venture [1].', false],
+    ['SW6 unverified version', group.swtor, [stageCount], 'In SWTOR 8.1, Expert Venture has eight stages [1].', false],
+    ['SW7 conflicting evidence', group.swtor, [stageCount, competingCount], 'Expert Venture has eight stages [1].', false],
+    ['SW8 negated count', group.swtor, [stageCount], 'There are not eight stages in Expert Venture [1].', false],
+    ['SW9 wrong citation', group.swtor, [stageCount, siblingCount], 'There are eight stages in Expert Venture [2].', false],
+    ['SW10 hypothetical count', group.swtor, [stageCount], 'There might be eight stages in Expert Venture [1].', false],
+    ['SW11 extra prerequisite after count', group.swtor, [stageCount], 'There are eight stages in Expert Venture if you have a silver pass [1].', false],
+    ['ER1 equivalent recovery action', group.eldenRing, [flaskEffect], 'Use Cerulean Flasks to replenish focus [1].', true],
+    ['ER2 equivalent ability frame', group.eldenRing, [flaskEffect], 'Cerulean Flasks let you restore focus [1].', true],
+    ['ER3 changed outcome', group.eldenRing, [flaskEffect, differentFlask], 'Cerulean Flasks restore health [1].', false],
+    ['ER4 wrong citation', group.eldenRing, [flaskEffect, differentFlask], 'Cerulean Flasks restore focus [2].', false],
+    ['ER5 negated action', group.eldenRing, [flaskEffect], 'Cerulean Flasks cannot restore focus [1].', false],
+    ['ER6 extra unsupported effect', group.eldenRing, [flaskEffect], 'Cerulean Flasks restore focus [1]. They grant immunity [1].', false],
+    ['SK1 equivalent conditional prerequisite', group.skyrim, [shoutRequirement], 'If the stone is active, Unrelenting Force needs 2 dragon souls [1].', true],
+    ['SK2 dropped condition', group.skyrim, [shoutRequirement], 'Unrelenting Force needs two dragon souls [1].', false],
+    ['SK3 changed condition', group.skyrim, [shoutRequirement], 'Unrelenting Force needs two dragon souls unless the stone is active [1].', false],
+    ['SK4 negated prerequisite', group.skyrim, [shoutRequirement], 'Unrelenting Force does not require two dragon souls if the stone is active [1].', false],
+    ['SK5 changed prerequisite object', group.skyrim, [shoutRequirement], 'Unrelenting Force requires two gold coins if the stone is active [1].', false],
+    ['GT1 equivalent route wording', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] ' + missionEnd + ' [1]', true],
+    ['GT2 equivalent terminal outcome', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] The mission is completed after the cutscene. [1]', true],
+    ['GT3 invented outcome reward', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] You earn fifty dollars. [1]', false],
+    ['GT4 changed destination', group.gta, [missionStart + ' ' + missionEnd], missionRoute.replace('Hove Beach', 'Algonquin') + ' [1]', false],
+    ['GT5 reversed temporal condition', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] The mission is completed before the cutscene. [1]', false]
+  ] as const)('%s', (_label, request, passages, answer, expected) => {
+    const input = { mode: 'guide' as const, ...request };
+    const evidence = knowledge([...passages], input.game);
+    if ('requestedVersion' in input) for (const source of evidence.sources) source.verifiedPatchVersion = input.requestedVersion;
+    const coverage = assessGamingRequestCoverage(input, evidence);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const valid = !checkGamingAnswerIntegrity({ answer, knowledge: evidence, prompt: input.prompt, advisory: false, requireCitation: true })
+      && retainGamingSubjectClaims(answer, input, evidence, [], undefined, true) === answer;
+    expect(valid).toBe(expected);
+  });
 });

@@ -1,6 +1,6 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
-import type { GamingPlayerContext } from './gamingPlayerContext.js';
+import { normalizeGamingVersionContext, type GamingPlayerContext } from './gamingPlayerContext.js';
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
 import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
@@ -38,6 +38,7 @@ const AVOIDING_ACTION = /^avoid(?:ing)?\s+/iu;
 const EQUIPMENT_UPGRADE_VERB = '(?:upgrade|reinforce|strengthen|improve)';
 const EQUIPMENT_UPGRADE_WORD = new RegExp(`\\b${EQUIPMENT_UPGRADE_VERB}\\b`, 'iu');
 const EQUIPMENT_UPGRADE_OBJECT = '(?:equipment|gear|armaments?|weapons?|tools?|armou?r)';
+const EARLY_EQUIPMENT_TIMING = '(?:near the start|early in the game|at the start of the game|early on)';
 const EQUIPMENT_UPGRADE_PREDICATE = `${EQUIPMENT_UPGRADE_VERB}\\s+(?:(?:your|the|an?)\\s+)?(?<object>${EQUIPMENT_UPGRADE_OBJECT})`;
 const EQUIPMENT_UPGRADE_METHOD = '(?:use|visit|choose|select|spend|pay|bring|take|interact with)\\s+(?<method>[^.!?;\\n]{1,120})';
 const EQUIPMENT_UPGRADE_MEANS_PREFIX = '\\s+(?:at|with|using|via|by)\\s+';
@@ -76,26 +77,51 @@ function equipmentUpgradeKind(object: string): GamingEquipmentUpgrade {
 }
 
 /** Keep modifiers and named items on the existing exact-topic path. */
-function requestedEquipmentUpgrade(clause: string): GamingEquipmentUpgrade | undefined {
-  const match = new RegExp(`^\\s*(?:please\\s+)?(?:how\\s+(?:(?:do|can|should)\\s+(?:i|we)|to)\\s+)${EQUIPMENT_UPGRADE_VERB}\\s+(?:(?:my|our|the|an?)\\s+)?(${EQUIPMENT_UPGRADE_OBJECT})\\s*[.!?]?$`, 'iu').exec(clause);
-  return match ? equipmentUpgradeKind(match[1]) : undefined;
+function requestedEquipmentUpgrade(clause: string): Pick<GamingRequestRequirement, 'equipmentUpgrade' | 'earlyEquipmentUpgrade'> | undefined {
+  const match = new RegExp(`^\\s*(?:please\\s+)?(?:how\\s+(?:(?:do|can|should)\\s+(?:i|we)|to)\\s+)${EQUIPMENT_UPGRADE_VERB}\\s+(?:(?:my|our|the|an?)\\s+)?(${EQUIPMENT_UPGRADE_OBJECT})(?:\\s+(${EARLY_EQUIPMENT_TIMING}))?\\s*[.!?]?$`, 'iu').exec(clause);
+  return match ? { equipmentUpgrade: equipmentUpgradeKind(match[1]), ...(match[2] ? { earlyEquipmentUpgrade: true } : {}) } : undefined;
+}
+
+function equipmentUpgradeMethod(statement: string, target: GamingEquipmentUpgrade): string | undefined {
+  if (/[?"“”‘`]|\b(?:not|never|unless|if|might|could|would|will|planned|planning|expects?|expected|rumou?rs?|supposedly|reportedly)\b|n['’]t\b/iu.test(statement)
+    || EQUIPMENT_UPGRADE_WITHHELD_METHOD.test(statement) || GAMEPLAY_FUTURE_RELEASE.test(statement)) return;
+  const clause = statement.trim().replace(/^(?:(?:first|then|next)[,:]?\s+|[1-8][.)]\s+)/iu, '')
+    .replace(/^(?:at|in|near|inside)\s+[^,.!?;]{1,120},\s*/iu, '');
+  for (const pattern of EQUIPMENT_UPGRADE_STATEMENTS) {
+    const claim = pattern.exec(clause)?.groups;
+    if (claim && equipmentUpgradeKind(claim.object) === target
+      && !EQUIPMENT_UPGRADE_REFERENCE_ONLY.test(claim.method.trim())
+      && !EQUIPMENT_UPGRADE_UNAVAILABLE_MEANS.test(claim.method.trim())) return claim.method.trim();
+  }
 }
 
 /** A source needs an affirmative action, its object and a method in one statement. */
 function supportsEquipmentUpgrade(text: string, target: GamingEquipmentUpgrade): boolean {
   if (text.length > 8_000) return false;
   const owned = gamingApplicabilityAssertionText(text);
-  return owned.complete && owned.text.split(/\n+|(?<=[.!?])\s+|;\s*/u).some(statement => {
-    if (/[?"“”‘`]|\b(?:not|never|unless|if|might|could|would|will|planned|planning|expects?|expected|rumou?rs?|supposedly|reportedly)\b|n['’]t\b/iu.test(statement)) return false;
-    if (EQUIPMENT_UPGRADE_WITHHELD_METHOD.test(statement) || GAMEPLAY_FUTURE_RELEASE.test(statement)) return false;
-    const clause = statement.trim().replace(/^(?:(?:first|then|next)[,:]?\s+|[1-8][.)]\s+)/iu, '')
-      .replace(/^(?:at|in|near|inside)\s+[^,.!?;]{1,120},\s*/iu, '');
-    return EQUIPMENT_UPGRADE_STATEMENTS.some(pattern => {
-      const claim = pattern.exec(clause)?.groups;
-      return Boolean(claim && equipmentUpgradeKind(claim.object) === target
-        && !EQUIPMENT_UPGRADE_REFERENCE_ONLY.test(claim.method.trim())
-        && !EQUIPMENT_UPGRADE_UNAVAILABLE_MEANS.test(claim.method.trim()));
-    });
+  return owned.complete && owned.text.split(/\n+|(?<=[.!?])\s+|;\s*/u)
+    .some(statement => equipmentUpgradeMethod(statement, target) !== undefined);
+}
+
+/** Bind early availability to the acquired method. A neighboring method
+ * may refer to its object directly, but it cannot inherit unrelated timing. */
+export function gamingEarlyEquipmentUpgradePassages(text: string, requirement: GamingRequestRequirement): string[] {
+  const target = requirement.equipmentUpgrade;
+  if (!target || text.length > 8_000) return [];
+  const owned = gamingApplicabilityAssertionText(text);
+  if (!owned.complete) return [];
+  const sentences = owned.text.split(/\n+|(?<=[.!?])\s+/u).map(line => line.trim()).filter(Boolean);
+  const early = new RegExp(`\\b${EARLY_EQUIPMENT_TIMING}\\b`, 'iu');
+  const trailing = new RegExp(`\\s+${EARLY_EQUIPMENT_TIMING}([.!]?)$`, 'iu');
+  return sentences.flatMap((statement, index) => {
+    const method = equipmentUpgradeMethod(statement.replace(trailing, '$1'), target);
+    if (!method || gamingDetachedQualification(sentences[index - 1] ?? '', [], { requirement, text: statement })) return [];
+    if (early.test(statement) && !gamingDetachedQualification(sentences[index + 1] ?? '')) return [statement];
+    const object = /^(?:(?:the|an?)\s+)?([\p{L}\p{N}'’-]+(?:\s+[\p{L}\p{N}'’-]+){0,5})(?=\s+(?:at|in|on|near|and)\s+|$)/iu.exec(method)?.[1];
+    const access = /^new players can use this ([\p{L}'’-]+) before [^.!?;]{1,100}[.!]?$/iu.exec(sentences[index + 1] ?? '');
+    return object && access && gamingLexicalTokens(object).at(-1) === access[1].toLowerCase()
+      && !gamingDetachedQualification(sentences[index + 2] ?? '')
+      ? [statement + ' ' + sentences[index + 1]] : [];
   });
 }
 
@@ -325,6 +351,9 @@ function gamingAcquisitionObjectRequest(prompt: string): boolean {
 function gamingTopicalRequest(prompt: string, preserveProcedure = false): string {
   // Closed presentation clauses do not assert a second gameplay fact. Keep
   // named objects, player restrictions and the original generation request.
+  prompt = prompt.replace(/^\s*(?:(?:all right|alright|ok(?:ay)?|sure|thanks)[,.!]\s+){0,2}(?:let['’]s\s+(?:test|try)\s+(?:it|this)[,.!]\s+)?(?=(?:please\s+)?(?:tell|explain|describe|show|list|what|which|where|why|how|can|could|should|do|does|did|is|are)\b)/iu, '')
+    .replace(/"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|((?:^|[.!?;]\s+)(?:please\s+)?tell\s+(?:me|us))\s+more(?=\s+about\b)/giu,
+      (value, frame) => frame ?? value);
   prompt = gamingScopedRequest(gamingRequestFraming(prompt).gameplay)
     .replace(/\bprovide\s+citations?\s+(?:for|to)\s+(?:(?:your|the|these|guide)\s+){0,2}sources?(?=\s*[.!?,;]|\s*$)/giu, '');
   // A request to find a guide names the gameplay topic, not an acquired fact
@@ -370,6 +399,45 @@ function gamingTopicalRequest(prompt: string, preserveProcedure = false): string
     .replace(/\b(?:one|a\s+single)\s+(?:safe\s+)?(?=(?:preparation\s+)?step\b)/giu, '');
 }
 
+function gamingVersionScopePattern(input: Pick<GamingRetrievalPolicyInput, 'game' | 'requestedVersion'>): RegExp | undefined {
+  if (!input.game || !input.requestedVersion) return;
+  const game = resolveGamingRegistryGame(input.game);
+  const titles = [...new Set([input.game, ...(game ? [game.name, ...game.aliases] : [])])]
+    .map(gamingRegistryLiteralPattern).join('|');
+  const version = gamingRegistryLiteralPattern(normalizeGamingVersionContext(input.requestedVersion));
+  const versionScope = String.raw`\b(?:in|on|for)\s+(?:the game\s+)?(?:${titles})\s+v?${version}`;
+  const boundary = String.raw`[,;?!]|\.(?![\p{L}\p{N}])|$`;
+  // When the release is the question's subject, keep its content as a retrieval
+  // anchor. Applicability still verifies the exact version from the original request.
+  const contents = String.raw`(?:^|(?<=[.!?;]\s))\s*(?:please\s+)?what(?:\s+(?:is|was)|['’]s)(?:\s+new)?\s+${versionScope}`;
+  return new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|(?<contents>${contents})(?=\s*(?:${boundary}))|(?<scope>${versionScope})(?=\s|${boundary})`, 'giu');
+}
+
+/** A question about a numbered release can use its acquired release evidence. */
+export function asksForGamingReleaseContents(input: Pick<GamingRetrievalPolicyInput, 'game' | 'prompt' | 'requestedVersion'>): boolean {
+  const scope = gamingVersionScopePattern(input);
+  if (!scope) return false;
+  const prompt = gamingTopicalRequest(input.prompt.slice(0, 8_000)).trim();
+  const match = scope.exec(prompt);
+  // An independent gameplay/build question keeps its own source constraints.
+  return Boolean(match?.groups?.contents && match.index === 0 && /^[.?!\s]*$/u.test(prompt.slice(match[0].length)));
+}
+
+/** An exact requested game and release are verified by applicability, not by topical word matches. */
+function stripGamingRetrievalVersionScope(prompt: string, input: GamingRetrievalPolicyInput): string {
+  const scope = gamingVersionScopePattern(input);
+  return scope ? prompt.replace(scope, (match, contents, qualifier) => contents ? 'What is in the update' : qualifier ? ' ' : match) : prompt;
+}
+
+/** An experience declaration informs recommendations without asking for a second fact. */
+function withoutGamingExperiencePreamble(prompt: string, input: GamingRetrievalPolicyInput): string {
+  if (!input.game) return prompt;
+  const game = resolveGamingRegistryGame(input.game);
+  const names = [...new Set([input.game, ...(game?.aliases ?? []), game?.name].filter((name): name is string => Boolean(name)))];
+  const preamble = new RegExp(String.raw`^\s*(?:i(?:['’]m| am)(?: just)? starting|new to)\s+(?:${names.map(gamingRegistryLiteralPattern).join('|')})[.!]\s+(?=(?:what|where|which|how|why)\b)`, 'iu');
+  return prompt.replace(preamble, '');
+}
+
 /** State supports a specific request; it becomes the anchor only for an ambiguous request. */
 export function buildGamingRetrievalTerms(input: GamingRetrievalPolicyInput): GamingRetrievalTerms {
   // A reviewed abbreviation must not turn the canonical game's words into
@@ -382,8 +450,9 @@ export function buildGamingRetrievalTerms(input: GamingRetrievalPolicyInput): Ga
   // while non-affirmative location/completion claims remain generation context.
   // Required-guide identity is enforced separately; host/path tokens are not
   // gameplay topics. Remove URLs before sentence filtering splits their dots.
-  const question = filterGamingNonAffirmativeStateClauses(gamingTopicalRequest(resolveGamingUserDecisionGap(input).prompt
-    .replace(/https?:\/\/[^\s)]+/giu, '')))
+  const prompt = resolveGamingUserDecisionGap(input).prompt.replace(/https?:\/\/[^\s)]+/giu, '');
+  const question = filterGamingNonAffirmativeStateClauses(withoutGamingExperiencePreamble(
+    gamingTopicalRequest(stripGamingRetrievalVersionScope(prompt, input)), input))
     .replace(/\bon\s+(?:pc|playstation(?:\s*\d)?|ps[345]|xbox(?:\s+series\s+[xs])?|switch|console)\b/giu, '')
     .replace(/\b(?:on\s+)?(?:easy|normal|hard|nightmare)\s+(?:difficulty|mode)\b/giu, '');
   const progression = assessGamingProgressionRequest(input);
@@ -596,18 +665,25 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
 }
 
 /** Source admission asks for a useful contribution; aggregate answer coverage remains separate. */
-export function hasGamingRelevantGuideContribution(text: string, input: GamingRetrievalPolicyInput): boolean {
+export function hasGamingRelevantGuideContribution(text: string, input: GamingRetrievalPolicyInput,
+  requirements?: readonly GamingRequestRequirement[]): boolean {
   const generic = new Set('create provide focusing focus recommend recommended recommendation recommendations best good guide build builds early game latest current beginner general advice weapon weapons stat stats armor armour route location configuration allocation'.split(' '));
   const anchors = buildGamingRetrievalTerms(input).focusTerms.filter(term => !generic.has(term));
   return anchors.length > 0 && gamingTermCoverage(text, anchors) > 0
     || input.mode === 'guide' && (EQUIPMENT_UPGRADE_WORD.test(input.prompt) || requestedDisembarkation(input) !== undefined
       || isGamingPatchChangeQuestion(input.prompt))
-      && buildGamingRequestRequirements(input).some(requirement => isGamingSemanticCoverageRequirement(requirement)
+      && (requirements ?? buildGamingRequestRequirements(input)).some(requirement => isGamingSemanticCoverageRequirement(requirement)
         && gamingRequirementSupported(text.split(/\n\s*\n/u).map(paragraph =>
           gamingAttributableClaimText(paragraph, input.game, { patchNotes: requirement.relation === 'patch' })).join('\n\n'), requirement, text));
 }
 
 const PRECEDING_REQUIREMENT = /\b(?:prerequisites?|requirements?|requires?|must first|only if)\b/iu;
+
+/** Recognize an overview from the player's own phrasing for passage ranking. */
+export function requestsGamingGuideOverview(input: GamingRetrievalPolicyInput): boolean {
+  return input.mode === 'guide' && /^(?:please\s+)?(?:tell\s+(?:me|us)\s+about|explain|describe|overview of|what (?:is|are))\s+/iu
+    .test(gamingTopicalRequest(input.prompt));
+}
 
 /** Only the player's words can establish a named overview. A suggested topic,
  * a release number and the game's identity are not substitutes for the name. */
@@ -745,10 +821,21 @@ export function gamingSubjectCountMatches(fact: GamingSubjectFact | undefined, u
   return fact?.relation === 'count' && fact.unit === unit;
 }
 
-export function gamingSubjectDetailSupportsRequirement(detail: string, { facet, countUnit }: GamingRequestRequirement,
+const CONVERSION_NAME = /\b(?:transmut\p{L}*|convert\p{L}*|transform\p{L}*)\b/iu;
+const CONVERSION_PREDICATE = /^(?:turns?|converts?|transforms?|transmutes?)\s+([^,.!?;]{1,100}?)\s+into\s+([^.?!;]{1,120})[.!]?$/iu;
+
+/** Return the asserted result for this input only. Dependent branches remain
+ * attached to the excerpt and cannot be used as the primary comparison. */
+export function gamingSubjectConversionResult(detail: string, input: string): string | undefined {
+  const claim = CONVERSION_PREDICATE.exec(detail.split(/(?<=[.!?;])\s+/u, 1)[0]);
+  if (claim && gamingClaimWords(claim[1]) === input) return gamingClaimWords(claim[2]);
+}
+
+export function gamingSubjectDetailSupportsRequirement(detail: string, { facet, countUnit, conversionInput }: GamingRequestRequirement,
   requestedVersion?: string, headingPath?: readonly string[]): boolean {
   const release = requestedVersion && subjectHeadingRelease(headingPath);
   if (release && release.version.toLowerCase() !== requestedVersion?.toLowerCase()) return false;
+  if (conversionInput && !gamingSubjectConversionResult(detail, conversionInput)) return false;
   return gamingSubjectFacetMatches(detail, facet) && (!countUnit
     || gamingSubjectFacts(detail).some(({ fact }) => gamingSubjectCountMatches(fact, countUnit)));
 }
@@ -769,9 +856,10 @@ export function gamingSubjectNamePattern(terms: readonly string[]): string {
 }
 
 /** Preserve independently stated details for a single named overview. */
-export function gamingGuideOverviewTerms(input: GamingRetrievalPolicyInput): readonly string[] | undefined {
-  const [requirement, other] = buildGamingRequestRequirements(input);
-  if (!other && requirement?.relation === 'subject' && !requirement.facet) return requirement.terms;
+export function gamingGuideOverviewTerms(input: GamingRetrievalPolicyInput,
+  requirements: readonly GamingRequestRequirement[] = buildGamingRequestRequirements(input)): readonly string[] | undefined {
+  const [requirement, other] = requirements;
+  if (!other && requirement?.relation === 'subject' && !requirement.facet && !requirement.conversionInput) return requirement.terms;
 }
 
 export type GamingGuideOverviewFact =
@@ -970,9 +1058,17 @@ export function gamingSubjectPassages(text: string, terms: string[], game?: stri
     const unscoped = body.slice(release?.[0].length ?? 0);
     if (!unscoped) continue;
     const clause = unscoped.replace(/^players (?:will )?progress (?:through )?/iu, '');
+    const conversion = owner.test(clause) && CONVERSION_PREDICATE.test(clause.replace(owner, ''));
+    const alternative = current.length && CONVERSION_PREDICATE.test(predicate)
+      && /^(?:if|when|only if|only when|unless) [^,.!?;]{1,120},\s*(.+)$/iu.exec(clause)?.[1];
+    if (alternative && owner.test(alternative) && CONVERSION_PREDICATE.test(alternative.replace(owner, ''))) {
+      // Keep an explicitly scoped alternative with the conversion it limits.
+      current.push(line);
+      continue;
+    }
     const group = /^(?:both )?((?:[\p{L}\p{N}-]+ ){1,5})(?:and|&) ((?:[\p{L}\p{N}-]+ ){1,5})(?=(?:require|share|have|use|include|grant|earn|allow|are|can|must)\b)/iu.exec(clause);
     const shared = group && [group[1], group[2]].some(label => !label.replace(owner, '').trim());
-    const other = [...line.matchAll(sibling)].some(hit => hit[1].toLowerCase() !== terms.at(-2)
+    const other = !conversion && [...line.matchAll(sibling)].some(hit => hit[1].toLowerCase() !== terms.at(-2)
       && !/^(?:the|a|an|each|both|either|this|that|these|their|your|every)$/iu.test(hit[1]));
     const caption = /^this is (?:a|an|the) [^.!?]{0,120}\b(?:illustration|screenshot|image|caption)[.!?]?$/iu.test(clause);
     if (caption || other && !shared || /\b(?:not covered|does not cover|not documented|instead of|unlike|whereas|respectively)\b|,\s*(?:while|but|which)\b/iu.test(line)) {
@@ -1005,14 +1101,18 @@ export function gamingSubjectPassages(text: string, terms: string[], game?: stri
 }
 
 /** Prefer explicit paragraphs; flattened documents reuse the existing sentence boundary convention. */
-export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput, headingPath?: readonly string[]): string {
+export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetrievalPolicyInput, headingPath?: readonly string[],
+  requestRequirements?: readonly GamingRequestRequirement[]): string {
   if (input.mode !== 'guide') return text;
   const paragraphs = text.split(/\n\s*\n/u).map(part => part.trim()).filter(Boolean);
-  const requirements = buildGamingRequestRequirements(input);
+  const requirements = requestRequirements ?? buildGamingRequestRequirements(input);
+  if (requirements.length === 1 && requirements[0].earlyEquipmentUpgrade) {
+    return gamingEarlyEquipmentUpgradePassages(gamingAttributableClaimText(text, input.game), requirements[0]).join('\n\n');
+  }
   if (requirements[0]?.relation === 'subject') {
     const [subject] = requirements;
     const owned = gamingSubjectPassages(text, subject.terms, input.game, input.requestedVersion, headingPath).map(item => item.text);
-    const details = requirements.length === 1 && !subject.facet
+    const details = requirements.length === 1 && !subject.facet && !subject.conversionInput
       ? gamingGuideOverviewFacts(text, subject.terms, input.requestedVersion, headingPath).map(item => item.text) : [];
     return [...new Set([...owned, ...details])].filter((passage, index, passages) =>
       !passages.some((other, otherIndex) => index !== otherIndex && other.includes(passage))).join('\n\n');
@@ -1035,6 +1135,7 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
   if (units.length < 2) return text;
   const countedStarts = requirements.filter(requirement => (requirement.minimumActions ?? 0) > 1);
   const semanticRequirements = requirements.filter(isGamingSemanticCoverageRequirement);
+  const broadOverview = !requirements.length && requestsGamingGuideOverview(input);
   const maxRouteUnits = Math.max(5, ...countedStarts.map(requirement => requirement.minimumActions ?? 1));
   const included = new Set<number>();
   for (const [index, unit] of units.entries()) {
@@ -1047,8 +1148,10 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
       gamingRequirementSupported(gamingAttributableClaimText(unit, input.game, { patchNotes: requirement.relation === 'patch' }), requirement, unit))) continue;
     included.add(index);
     if (index > 0 && PRECEDING_REQUIREMENT.test(units[index - 1])) included.add(index - 1);
-    // A paragraph is already a complete source unit; do not infer that the next
-    // paragraph continues the same mechanic merely from a discourse prefix.
+    // Retain an explicit detached limit with its topical passage, including
+    // when extraction preserved the original paragraph break.
+    if (broadOverview && gamingOverviewDependentLimit(units[index + 1] ?? '', focusTerms)) included.add(index + 1);
+    // A paragraph is otherwise a complete source unit.
     if (paragraphs.length > 1) continue;
     // Retain a directly dependent mechanic/warning and an explicit prerequisite.
     // This is conservative excerpt selection, not a verified progression classifier.
@@ -1106,10 +1209,12 @@ export interface GamingRequestRequirement {
   execution?: true;
   facet?: string;
   countUnit?: string;
+  conversionInput?: string;
   patchScope?: 'release' | 'balance' | 'topic';
   /** Verbatim player condition outside the named function's subject. */
   condition?: string;
   equipmentUpgrade?: GamingEquipmentUpgrade;
+  earlyEquipmentUpgrade?: true;
   completionTitle?: string;
   disembarkation?: GamingDisembarkationCheckpoint;
   operationSetting?: string;
@@ -1512,6 +1617,11 @@ export function gamingMechanicSentences(text: string, requirement: GamingRequest
   });
 }
 
+function mechanicVerbKey(text: string): string {
+  const verb = text.toLowerCase().replace('fast-travel', 'fast travel');
+  return /^(?:replenish|refill|recover)$/u.test(verb) ? 'restore' : verb;
+}
+
 /** One independently comparable assertion per effect. Only a consecutive
  * predicate or a coordinated object can inherit the named subject. */
 export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement, delivery = false): string[] {
@@ -1561,7 +1671,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       if (!action) continue;
       // In "choose <object> to <verb>", the object precedes the action.
       const effect = mechanicAction(action[2].replace(/[.!]$/u, '') + (action[1] ? ' ' + action[1] : ''), true);
-      if (effect) claims.push(effect[1].toLowerCase() + ':' + claimDetail(effect[2] + ' ' + condition));
+      if (effect) claims.push(mechanicVerbKey(effect[1]) + ':' + claimDetail(effect[2] + ' ' + condition));
       continue;
     }
     if (before && !/^(?:(?:at|using|activating|resting at|interact with)\s*)?(?:the|a|an)?$/iu.test(before)) continue;
@@ -1594,8 +1704,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
         if (delivery && previous) claims.length = sentenceStart;
         break;
       }
-      const verb = effect[1].toLowerCase().replace('fast-travel', 'fast travel');
-      previous = /^(?:replenish|refill|recover)$/u.test(verb) ? 'restore' : verb;
+      previous = mechanicVerbKey(effect[1]);
       const qualified = /\b(?:where|when|while|but|because|if|which|that|who|using)\b/iu.test(effect[2]);
       // Compare the entire conditional tail, including any coordinated
       // text whose subject is ambiguous.
@@ -1607,17 +1716,14 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
   return claims;
 }
 
-/** Require an actual instruction or prerequisite for the named mechanic.
- * This coverage check does not turn an execution guide into an effect claim. */
-function supportsNamedExecution(text: string, requirement: GamingRequestRequirement): boolean {
-  const entity = mechanicSubject(requirement);
-  const subject = entity.source;
+/** Identify intact authored statements that introduce the named action. */
+function namedExecutionAnchors(text: string, requirement: GamingRequestRequirement): string[] {
+  const subject = mechanicSubject(requirement).source;
   const direct = new RegExp(`^to (?:perform|execute) (?:the |an? )?${subject},\\s+(.+)$`, 'iu');
   const start = new RegExp(`^(?:start|begin) (?:the |an? )?${subject} with (.+)$`, 'iu');
-  if (gamingMechanicClaims(text, { ...requirement, relation: 'function' })
-    .some(effect => /^(?:require|need):/u.test(effect))) return true;
-  return gamingMechanicSentences(text, requirement).some(sentence => {
-    const line = sentence.trim();
+  return gamingMechanicSentences(text, requirement).map(sentence => sentence.trim()).filter(line => {
+    if (gamingMechanicClaims(line, { ...requirement, relation: 'function' })
+      .some(effect => /^(?:require|need):/u.test(effect))) return true;
     if (line.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(line)
       || /\b(?:tutorials?|instructions?|guides?|walkthroughs?|wiki|articles?|pages?)\b/iu.test(line)) return false;
     const instructions = direct.exec(line)?.[1];
@@ -1626,6 +1732,43 @@ function supportsNamedExecution(text: string, requirement: GamingRequestRequirem
     return Boolean(input && /^\p{L}[\p{L}\p{N} ’'\-]{1,120}(?:\s*\.)?$/u.test(input)
       && !/\b(?:unknown|unspecified|something|anything|nothing|not|never|no|instead)\b/iu.test(input));
   });
+}
+
+/** Preserve a complete authored recipe as one selectable fact. Match each
+ * anchor to its original paragraph before retaining adjacent steps or limits. */
+export function gamingNamedExecutionSpans(attributable: string, original: string,
+  requirement: GamingRequestRequirement, game?: string): string[] {
+  const anchors = new Set(namedExecutionAnchors(attributable, requirement));
+  if (!anchors.size) return [];
+  const continuation = (line: string) => gamingDetachedQualification(line)
+    || Boolean(/^(?:(?:then|next|finally)[,:]?\s+|[2-8][.)]\s+|\p{L}+ another\s+)/iu.test(line)
+      && gamingActionInstruction(line, false));
+  const passages: string[] = [];
+  for (const paragraph of original.split(/\n\s*\n/u)) {
+    const lines = splitGamingProse(paragraph, /\n+|(?<=[.!?])\s+/u).map(line => line.trim()).filter(Boolean);
+    for (const [index, line] of lines.entries()) {
+      const anchor = [...anchors].find(value => line === value || line.endsWith(' ' + value));
+      if (!anchor) continue;
+      const prefix = line.slice(0, line.length - anchor.length).trim();
+      // Do not detach anything resembling an instruction or a limit from
+      // a flattened heading in the same source sentence.
+      if (prefix && (gamingDetachedQualification(prefix)
+        || gamingAttributableClaimText(prefix, game))) continue;
+      let first = index;
+      let last = index;
+      while (first > 0 && gamingDetachedQualification(lines[first - 1], [], { requirement, text: anchor })) first--;
+      while (last + 1 < lines.length && continuation(lines[last + 1])) last++;
+      if (last - first >= 8 || gamingActionInstruction(lines[first - 1] ?? '', false)
+        || gamingActionInstruction(lines[last + 1] ?? '', false)) continue;
+      const passage = [...lines.slice(first, index), first === index ? anchor : line, ...lines.slice(index + 1, last + 1)].join(' ');
+      if (paragraph.replace(/\s+/gu, ' ').includes(passage) && passage.length <= 1_200) passages.push(passage);
+    }
+  }
+  const unique = [...new Set(passages)];
+  // A named prerequisite may also be an anchor. Its full recipe supersedes
+  // that smaller span only when the same acquired text retained both.
+  return unique.filter(passage => !unique.some(other =>
+    other.startsWith(passage + ' ') || other.endsWith(' ' + passage)));
 }
 
 const PATCH_STAT = /\b(?:damage|attack power|defen[cs]e|stamina|guard boost|cast(?:ing)? time|hitbox|status build[ -]?up|poise|parry|cooldown|critical hit|attack speed|weapon scaling)\b/iu;
@@ -1840,6 +1983,14 @@ export function gamingDetachedQualification(line: string, others: readonly Gamin
   return !others.some(other => other.relation === 'function' && gamingMechanicClaims(line, other).length
     || other.completionTitle && gamingCompletionActions(line, other.completionTitle).length);
 }
+/** A topical overview cannot present a sentence without its explicit dependent limit. */
+export function gamingOverviewDependentLimit(text: string, topics: readonly string[]): boolean {
+  const line = text.trim();
+  return GAMING_SUBJECT_LIMIT.test(line)
+    || /\b(?:only|unless|except|must|cannot|requires?)\b/iu.test(line)
+      && (/^(?:it|its|they|their|this|that|these|those|otherwise)\b/iu.test(line) || gamingTermCoverage(line, topics) > 0);
+}
+
 const COMPLETION_CONFLICT = /\b(?:fail(?:s|ed|ing|ure)?|wrong|forbidden|prohibited|invalid|incorrect|forbids?|prohibits?|dies?|death|los(?:e|es|t|s))\b/iu;
 
 /** A result must describe a complete event. A remaining player action is
@@ -2371,8 +2522,9 @@ export function gamingRequirementSupported(text: string, requirement: GamingRequ
   if (requirement.relation === 'subject') return Boolean(text) && gamingSubjectPassages(intactText, requirement.terms, game, requestedVersion, headingPath)
     .some(passage => gamingSubjectDetailSupportsRequirement(passage.detail, requirement)
       && gamingTermCoverage(gamingAttributableClaimText(passage.text, game), requirement.terms) === 1);
-  if (requirement.execution) return supportsNamedExecution(text, requirement);
+  if (requirement.execution) return namedExecutionAnchors(text, requirement).length > 0;
   if (requirement.relation) return gamingMechanicClaims(text, requirement).length > 0;
+  if (requirement.earlyEquipmentUpgrade) return gamingEarlyEquipmentUpgradePassages(text, requirement).length > 0;
   if (requirement.equipmentUpgrade !== undefined) return supportsEquipmentUpgrade(text, requirement.equipmentUpgrade);
   if (requirement.disembarkation) return gamingDisembarkationHandoffs(text, requirement.disembarkation, intactText).length > 0;
   if (requirement.operationSetting) return gamingOperationSettingSupported(text, requirement.operationSetting, requirement.terms);
@@ -2404,7 +2556,7 @@ export function gamingRequirementSupported(text: string, requirement: GamingRequ
  * universal build checklist. This bounded lexical adapter makes no semantic claim.
  */
 function gamingRequestClauses(input: GamingRetrievalPolicyInput): { clauses: string[]; hasCoordinatedTarget: boolean } {
-  const request = gamingTopicalRequest(resolveGamingUserDecisionGap(input).prompt.slice(0, 8_000), true);
+  const request = withoutGamingExperiencePreamble(gamingTopicalRequest(resolveGamingUserDecisionGap(input).prompt.slice(0, 8_000), true), input);
   // A release preamble or citation instruction qualifies the same fact.
   // Preserve independent questions and lists for the normal clause splitter.
   const scoped = isGamingPatchChangeQuestion(request) ? request
@@ -2497,8 +2649,31 @@ export function gamingRequestScopeUnresolved(input: GamingRetrievalPolicyInput):
   return terms.length === 0 || terms.every(term => generic.has(term) || /^\d+$/u.test(term));
 }
 
+/** Resolve a single player's named conversion and its explicit input. */
+function requestedGamingConversion(input: GamingRetrievalPolicyInput): GamingRequestRequirement | undefined {
+  if (input.mode !== 'guide') return;
+  const game = input.game && resolveGamingRegistryGame(input.game);
+  const names = [...new Set([input.game, game && game.name, ...(game ? game.aliases : [])].filter((name): name is string => Boolean(name)))];
+  const qualifier = names.length && new RegExp(String.raw`\s+in\s+(?:the game\s+)?(?:${names.map(gamingRegistryLiteralPattern).join('|')})(?=\s*[.!?]|\s*$)`, 'giu');
+  const prompt = (qualifier ? input.prompt.replace(qualifier, '') : input.prompt).trim()
+    .replace(/^(?:(?:all right|alright|ok(?:ay)?|sure)[,.!]\s+|quick (?:one|question)[.!]\s+){0,2}/iu, '');
+  const direct = /^what does ([^,.!?;\n]{2,100}?) do to ([^,.!?;\n]{2,100})[.!?]?$/iu.exec(prompt);
+  const followup = /^(?:i(?:['’]ve)?\s+)?(?:got|have)\s+(?:(?:a |an )?(?:pile|stack|lot) of )?([^,.!?;\n]{2,100})\.\s+what can i (?:turn|convert|transform|transmute) it into with ([^,.!?;\n]{2,100})[.!?]?$/iu.exec(prompt);
+  const mechanic = direct?.[1] ?? followup?.[2];
+  const material = direct?.[2] ?? followup?.[1];
+  if (!mechanic || !material || direct && !CONVERSION_NAME.test(mechanic)
+    || /\b(?:and|or|but|not|with|without|from|in|only|if|when)\b/iu.test(mechanic + ' ' + material)) return;
+  const terms = gamingLexicalTokens(mechanic);
+  const conversionInput = gamingClaimWords(material);
+  if (terms.length >= 2 && terms.length <= 5 && conversionInput) return {
+    requirement: 'requested conversion', relation: 'subject', terms, conversionInput
+  };
+}
+
 /** Build bounded factual clauses and procedure intents while retaining named topic anchors. */
 export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput): GamingRequestRequirement[] {
+  const conversion = requestedGamingConversion(input);
+  if (conversion) return [conversion];
   const { clauses, hasCoordinatedTarget } = gamingRequestClauses(input);
   const disembarkation = requestedDisembarkation(input);
   if (clauses.length + Number(Boolean(disembarkation)) > 8) return [];
@@ -2591,7 +2766,7 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
     ].find(facet => facet.words.every(word => clauseWords.has(word)));
     return { requirement: canonical?.label ?? `requested topic ${index + 1}`, terms, ...(procedure ? { procedure } : {}),
       ...(minimumActions !== undefined ? { minimumActions } : {}), ...(relation ? { relation } : {}),
-      ...(equipmentUpgrade ? { equipmentUpgrade } : {}), ...(operationSetting ? { operationSetting } : {}) };
+      ...equipmentUpgrade, ...(operationSetting ? { operationSetting } : {}) };
   }).filter(requirement => requirement.terms.length > 0 && requirement.requirement.length > 0);
   if (disembarkation) requirements.push({
     requirement: 'next action after disembarkation', terms: ['boat'], disembarkation

@@ -6,6 +6,7 @@ import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.
 import { classifyGamingDocumentQuality, detectGamingDocumentGame } from './gamingDocumentIngestionCore.js';
 import { normalizeGamingGameIdentity, normalizeGamingEditionIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { buildGamingRetrievalTerms, buildGamingRequestRequirements, hasGamingRelevantGuideContribution, gamingTermCoverage, gamingAttributableClaimText } from './gamingRetrievalPolicy.js';
+import { allowsGamingSourceScopedDelivery } from './gamingQuestionFreshnessPolicy.js';
 import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, extractGamingFreshnessMetadata, evaluateGamingFreshness, type GamingFreshnessEvidence, type GamingSourcePolicyAssessment } from './gamingFreshnessCore.js';
 import type { GamingStoredKnowledgeInput } from './gamingStoredEvidenceCore.js';
 import type { ResolvedGamingDocument } from '@services/gamingDocumentResolution.js';
@@ -16,7 +17,8 @@ import { detectGamingLeadingGameAlias, isGamingAcquiredTopicTitle } from '@servi
 import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern, withoutGamingAcquiredGameDeclarations } from './gamingGameDeclaration.js';
 import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations, readGamingAcquiredRelease,
-  resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingPrimaryGameDefinition, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
+  resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingGameplayOwnership,
+  readGamingPrimaryGameDefinition, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
 import { gamingArticleContinuationIsRetained } from './gamingDocumentTextNormalization.js';
 
@@ -65,12 +67,29 @@ export interface GamingSourceIdentityAssessment {
   diagnostic: GamingSourceIdentityDiagnostic;
 }
 
+type AcquiredBodySubject = {
+  text: string;
+  index: number;
+  explicitGameScope: boolean;
+  namedGameScope: boolean;
+  embeddedPredicate?: boolean;
+};
+
+/** A complete registered name can end an embedded in-phrase before the
+ * sentence's own predicate. Require a grammatical complement so lowercase
+ * alone cannot turn an unfamiliar family title into its registered parent. */
+function hasEmbeddedGamePredicate(subject: string): boolean {
+  const predicate = /\s+(?=(?:is|are)\s+(?:(?:\p{Ll}{2,24}ly\s+){0,2}(?:similar\s+to|different\s+from)\s+\S|(?:[\p{Ll}-]{1,40}\s+){1,5}(?:which|that)\s+\p{Ll})|(?:has|have)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+[\p{Ll}-]{1,40}\s+per\s+\p{Ll})/u.exec(subject);
+  return Boolean(predicate && detectGamingRegistryAlias(subject.slice(0, predicate.index), true, true));
+}
+
 /** Inspect bounded acquired scope clauses, preserving visibly quoted/reference context. */
-function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; index: number; explicitGameScope: boolean; namedGameScope: boolean }>;
-  unquotedText: string; complete: boolean } {
+function acquiredBodySubjects(prose: string): { subjects: AcquiredBodySubject[]; unquotedText: string; complete: boolean } {
   let complete = true;
   let quotedPassages = 0;
   const quotedNames: Array<{ start: number; end: number }> = [];
+  const scopeIntroducer = `(?:${gamingPrimarySourceDeclarationPattern().source}|\\bin(?: the game)?\\s+)`;
+  const quotedScope = new RegExp(`${scopeIntroducer}\\s*$`, 'iu');
   const unquoted = prose.replace(/"[^"]*"|“[^”]*”|`[^`]*`|(?:^|\s)'(?:[^']|(?<=\w)'(?=\w))*'|‘[^’]*’/gu,
     (quote, offset: number) => {
       if (++quotedPassages > IDENTITY_SCOPE_SCAN_LIMITS.assertions) {
@@ -84,8 +103,7 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
       const quoteStart = offset + (quote.match(/^\s*/u)?.[0].length ?? 0);
       const scopePrefix = prose.slice(Math.max(0, quoteStart - IDENTITY_SCOPE_SCAN_LIMITS.prefixChars), quoteStart);
       if (quoteStart > IDENTITY_SCOPE_SCAN_LIMITS.prefixChars && /^\s*$/u.test(scopePrefix)) complete = false;
-      const scopeName = new RegExp(`(?:${gamingPrimarySourceDeclarationPattern().source}|\\bin(?: the game)?\\s+)\\s*$`, 'iu')
-        .test(scopePrefix);
+      const scopeName = quotedScope.test(scopePrefix);
       const declarationName = /\bgame\s*:\s*$/iu.test(scopePrefix);
       const namedGameScope = /\bin the game\s*$/iu.test(scopePrefix);
       const titleSuffix = prose.slice(offset + quote.length, offset + quote.length + IDENTITY_SCOPE_SCAN_LIMITS.prefixChars)
@@ -94,18 +112,23 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
         complete = false;
         return ' '.repeat(quote.length);
       }
-      const namedSubject = detectGamingDocumentGame({ canonicalUrl: '', pageTitle: `${name}${titleSuffix || (scopeName || declarationName ? ' guide' : '')}`,
-        allowAcquiredTopicIdentity: namedGameScope });
       if (namedGameScope && name.length > 120) complete = false;
       const explicitQuotedName = namedGameScope && name.length <= 120 && !/[.!?;\n]/u.test(name);
-      const preserveName = explicitQuotedName || detectGamingLeadingGameAlias(name, true).game || ((scopeName || declarationName || titleSuffix) && (detectGamingLeadingGameAlias(name).game
-        || namedSubject.source === 'page_metadata' && namedSubject.confidence >= 0.8));
+      let preserveName = explicitQuotedName || Boolean(detectGamingLeadingGameAlias(name, true).game);
+      // Metadata interpretation is only allowed to corroborate a quoted name
+      // in one of the acquired scope frames. Skip it for ordinary quotations.
+      if (!preserveName && (scopeName || declarationName || titleSuffix)) {
+        const namedSubject = detectGamingDocumentGame({ canonicalUrl: '', pageTitle: `${name}${titleSuffix || ' guide'}`,
+          allowAcquiredTopicIdentity: namedGameScope });
+        preserveName = Boolean(detectGamingLeadingGameAlias(name).game)
+          || namedSubject.source === 'page_metadata' && namedSubject.confidence >= 0.8;
+      }
       if (preserveName) quotedNames.push({ start: offset + (quote.match(/^[\s"“`'‘]+/u)?.[0].length ?? 0), end: offset + quote.length });
       return preserveName ? quote.replace(/^[\s"“`'‘]+|[\s"”`'’]+$/gu, boundary => ' '.repeat(boundary.length)) : ' '.repeat(quote.length);
     });
-  const subjects: Array<{ text: string; index: number; explicitGameScope: boolean; namedGameScope: boolean }> = [];
+  const subjects: AcquiredBodySubject[] = [];
   let acquiredScopes = 0;
-  for (const match of unquoted.matchAll(new RegExp(`(?:${gamingPrimarySourceDeclarationPattern().source}|\\bin(?: the game)?\\s+)`, 'giu'))) {
+  for (const match of unquoted.matchAll(new RegExp(scopeIntroducer, 'giu'))) {
     if (++acquiredScopes > IDENTITY_SCOPE_SCAN_LIMITS.assertions) { complete = false; break; }
     // The edition and acquired-body scanners share the same completeness rule.
     // Retaining an unfinished comparison cannot establish verified authority.
@@ -164,7 +187,9 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
       || /^(?:contrast|comparison|case|addition|particular)\b/iu.test(subject)) continue;
     if (ambiguousNominalScope) complete = false;
     if (subject) subjects.push({ text: subject, index: match.index, explicitGameScope,
-      namedGameScope: /^in the game\b/iu.test(match[0]) });
+      namedGameScope: /^in the game\b/iu.test(match[0]),
+      embeddedPredicate: !explicitGameScope && !quotedName && prefixComplete && /[\p{L}\p{N}]\s+$/u.test(prefix)
+        && hasEmbeddedGamePredicate(subject) });
   }
   return { subjects, unquotedText: unquoted, complete };
 }
@@ -568,7 +593,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   }
   // Every affirmative acquired subject binds; matching titles and earlier
   // requested-game subjects cannot hide a later different gameplay scope.
-  for (const { text: bodySubject, explicitGameScope, namedGameScope } of bodyScopes.subjects) {
+  for (const { text: bodySubject, explicitGameScope, namedGameScope, embeddedPredicate } of bodyScopes.subjects) {
     // A primary declaration can name content applicability rather than a new
     // game. Registry-owned expansion names and closed generic edition nouns
     // retain their own conflict category; they never prove the source's game.
@@ -638,6 +663,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       if (!distinctScope(qualifier) && !editionQualifier(qualifier) && !expansionQualifier(qualifier)
         && !isGamingAcquiredTopicTitle(`${qualifier.replace(/-/gu, ' ')} guide`)
         && !acquiredTopicSubject(bodySubject)
+        && !embeddedPredicate
         && !/^and-(?:gives|provides|explains|describes)(?:-|$)/u.test(qualifier))
         familyScopeAmbiguous = true;
     }
@@ -704,6 +730,15 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     if (headingOffset >= 0 && !(continuation && DOCUMENT_LABEL.test(normalizeGamingGameIdentity(continuation))))
       identityProse = identityProse.slice(0, headingOffset) + remainder;
   }
+  const sectionHeadings = document.metadata.headings?.split(/\s+\|\s+/u).slice(1)
+    .filter(heading => heading.length < 240) ?? [];
+  const ownershipProse = acquiredBodySubjects(identityProse);
+  const gameplayOwnership = readGamingGameplayOwnership(ownershipProse.unquotedText, sectionHeadings,
+    IDENTITY_SCOPE_SCAN_LIMITS.assertions);
+  scopeScanComplete &&= ownershipProse.complete && gameplayOwnership.complete;
+  if (gameplayOwnership.assertions.some(assertion => !sourceGameMatches(assertion.game)))
+    return result('conflict', 'GAME_MISMATCH', 'gaming.identity.affirmative_body_scope_conflict', 'body_scope');
+  const corroboratingGameplayOwnership = gameplayOwnership.assertions.some(assertion => assertion.index < PRIMARY_IDENTITY_SCOPE_CHARS);
   const acquiredGlobalGame = labels.some(label => sourceGameMatches(label[1]));
   const contextGameMatches = (value: string) => sourceGameMatches(value) || [...expected].some(game => {
     const identity = normalizeGamingGameIdentity(value);
@@ -737,6 +772,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     && unit.text.includes(unit.context.caption) && unit.fields.some(field => /^(?:patch|build)$/iu.test(field.label))
     && sourceGameMatches(unit.context.caption.replace(/\s+(?:update|patch notes|release notes)$/iu, '')));
   const proseAnchor = localRecordAnchor || independentBodyScope || supportingCaptionAnchor || Boolean(release?.patch)
+    || corroboratingGameplayOwnership
     || [input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : [])]
       .some(game => hasGamingAffirmativeIdentityProse(withoutGamingAcquiredGameDeclarations(intactAssertionProse), game, acquiredGlobalGame))
     || [...acquiredTopicScopes.values()].some(scopes => scopes.some(scope => scope.index < PRIMARY_IDENTITY_SCOPE_CHARS)
@@ -886,7 +922,7 @@ export function gamingClearSourceRole(input: Pick<GamingStoredKnowledgeInput, 'm
 /** All values are backend features after hard acquisition checks. No source-selected policy or model call. */
 export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { region?: string }, document: ResolvedGamingDocument,
   options: { subjectId: string; subjectHash: string; actorScopeHash: string; sourcePolicy: GamingSourcePolicyAssessment;
-    freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void }) {
+    freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; allowSourceScopedDelivery?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void }) {
   input = { ...input, edition: resolveGamingRequestEdition(input) };
   const role = gamingClearSourceRole(input, options.sourcePolicy);
   const identity = assessGamingClearSourceIdentity(document, input, options.sourcePolicy, options.allowPartialCoverage);
@@ -956,17 +992,23 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   const wrongRegion = Boolean(input.region && options.freshness.regions?.length
     && !options.freshness.regions.some(region => [input.region!.normalize('NFKC').trim().toLowerCase(), 'all']
       .includes(region.normalize('NFKC').trim().toLowerCase())));
+  const allowSourceScopedDelivery = options.allowSourceScopedDelivery === true && allowsGamingSourceScopedDelivery(input)
+    && (role === 'gameplay_guide' || role === 'community_observation' || role === 'patch_authority')
+    && (options.freshness.sourcePreview || options.freshness.metadataUnverified)
+    && !editionIssue && !invalidInterval
+    && !(options.freshness.metadataUnverified && (input.edition || input.platform || input.region));
   const compatibility = options.freshness.metadataConflict || future || expired || wrongPatch || wrongPlatform || wrongRegion || editionIssue && identity.status === 'conflict' ? 'conflict' as const
-    : options.freshness.metadataUnverified || invalidInterval || editionIssue && identity.status === 'unknown' ? 'unknown' as const : 'verified' as const;
-  const substantiveFreshness = stable || historical || combinedCurrent ? 'verified' as const : role === 'live_status'
+    : options.freshness.sourcePreview || options.freshness.metadataUnverified || invalidInterval || editionIssue && identity.status === 'unknown' ? 'unknown' as const : 'verified' as const;
+  const substantiveFreshness = options.freshness.sourcePreview ? 'unknown' as const : stable || historical || combinedCurrent ? 'verified' as const : role === 'live_status'
     ? evaluateGamingFreshness({ question: input.prompt, game: input.game, evidence: [options.freshness], now: options.now }).usable
       ? 'verified' as const : 'unknown' as const : supporting ? 'not_applicable' as const : 'unknown' as const;
-  const assessment = createGamingClearAssessment({ profile: 'source', questionProfile: classifyGamingClearQuestion(input), sourceRole: role,
+  const assessment = createGamingClearAssessment({ profile: 'source', allowSourceScopedDelivery, questionProfile: classifyGamingClearQuestion(input), sourceRole: role,
     subjectId: options.subjectId, subjectHash: options.subjectHash,
     contextFingerprint: gamingClearContextFingerprint({ actorScopeHash: options.actorScopeHash, game: input.game, edition: input.edition,
       prompt: input.prompt, mode: input.mode, platform: input.platform, region: input.region, requestedVersion: input.requestedVersion,
       currentArea: input.currentArea, lastCompletedObjective: input.lastCompletedObjective, progressPoint: input.progressPoint,
-      constraints: input.constraints, spoilerMode: input.spoilerMode, answerDepth: input.answerDepth, freshness: options.freshness }),
+      constraints: input.constraints, spoilerMode: input.spoilerMode, answerDepth: input.answerDepth, freshness: options.freshness,
+      ...(allowSourceScopedDelivery ? { sourceScopedDelivery: true } : {}) }),
     evidenceRefs: refs,
     gates: { identity: gameIdentity, compatibility, claimSupport: usable && relevant ? 'verified' : 'unknown',
       freshness: substantiveFreshness, provenance: 'verified', security: document.metrics.instructionFiltered ? 'conflict' : 'verified' },

@@ -7,12 +7,14 @@ export const GAMING_FILTERED_ANSWER_REASON = 'No substantive Gaming candidate su
 
 /** Server-only proof of output integrity and evidence binding after presentation generation. */
 export const GAMING_PRESENTED_ANSWER = Symbol('gaming.presented-answer/v1');
+export type GamingClaimDelivery = 'VERIFIED' | 'PARTIAL';
 export interface GamingPresentedAnswer {
   policyVersion: typeof GAMING_CLEAR_PRESENTATION_POLICY_VERSION;
   subjectHash: string;
   contextFingerprint: string;
   evidenceSubjectHash: string;
   factualIntegrity?: 'evidence_claims_v1';
+  claimDelivery?: GamingClaimDelivery;
 }
 export type GamingPresentedAnswerCarrier = { [GAMING_PRESENTED_ANSWER]?: GamingPresentedAnswer };
 export function hasBoundGamingPresentedAnswer(data: GamingPresentedAnswerCarrier & { response: string }): boolean {

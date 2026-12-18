@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T21:54:47.653Z",
+  "generatedAt": "2026-12-18T19:00:57.036Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4558,6 +4558,9 @@
           "relativePath": "tests/fixtures/session-context-e2e.ts"
         },
         {
+          "relativePath": "tests/gaming-acquired-gameplay-ownership.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-acquired-primary-heading.test.ts"
         },
         {
@@ -4756,7 +4759,13 @@
           "relativePath": "tests/gaming-evidence-identity-reliability.test.ts"
         },
         {
+          "relativePath": "tests/gaming-evidence-remediation-safeguards.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-execution-budget.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-execution-spans.test.ts"
         },
         {
           "relativePath": "tests/gaming-failed-redirect-discovery.test.ts"
@@ -4924,6 +4933,9 @@
           "relativePath": "tests/gaming-intelligent-search-http.integration.test.ts"
         },
         {
+          "relativePath": "tests/gaming-intent-projection.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-json-evidence-preflight.test.ts"
         },
         {
@@ -5002,6 +5014,9 @@
           "relativePath": "tests/gaming-mixed-candidate-failures.test.ts"
         },
         {
+          "relativePath": "tests/gaming-natural-overview.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-navigation-applicability-regression.test.ts"
         },
         {
@@ -5045,6 +5060,9 @@
         },
         {
           "relativePath": "tests/gaming-post-generation-coverage.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-prerequisite-evidence-binding.test.ts"
         },
         {
           "relativePath": "tests/gaming-primary-declaration-identity.test.ts"
@@ -5108,6 +5126,9 @@
         },
         {
           "relativePath": "tests/gaming-resolved-source-ingestion.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-retrieval-obligation-coverage.test.ts"
         },
         {
           "relativePath": "tests/gaming-retrieval-policy.test.ts"

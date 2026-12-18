@@ -1,7 +1,8 @@
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION, type GamingEvidenceExtractionInput,
   type GamingEvidenceUnit, type GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { filterGamingDocumentInstructions, stripGamingHtmlTags } from './gamingDocumentExtraction.js';
-import { extractGamingHtmlEvidence, GAMING_SOURCE_USE_RESTRICTION, type GamingHtmlLocalTopicReference } from './gamingHtmlEvidence.js';
+import { extractGamingHtmlEvidence, GAMING_SOURCE_USE_RESTRICTION, type GamingHtmlEvidenceExtractionResult,
+  type GamingHtmlLocalTopicReference } from './gamingHtmlEvidence.js';
 import { extractGamingJsonEvidence } from './gamingJsonEvidence.js';
 import { markGamingEvidenceUnitConflicts } from '@shared/gaming/gamingStructuralEvidence.js';
 import { normalizeGamingDocumentInstructionCharacters,
@@ -15,6 +16,8 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
 }): { units: GamingEvidenceUnit[]; proseBody: string; instructionFiltered: boolean;
   sourceUseRestricted: boolean; diagnostics: GamingStructureDiagnostics;
   applicabilityUnverified?: true;
+  articleDates?: GamingHtmlEvidenceExtractionResult['articleDates'];
+  articlePreviewNotice?: string;
   originalArticleScope?: GamingArticleScope;
   articleScopeAssertions?: string[];
   articleScopeHeading?: string;
@@ -63,6 +66,8 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
   return { units, proseBody, instructionFiltered, sourceUseRestricted,
     ...(html.applicabilityUnverified ? { applicabilityUnverified: true } : {}),
     ...(!truncated && !instructionFiltered && !sourceUseRestricted ? {
+      ...(html.articleDates ? { articleDates: html.articleDates } : {}),
+      ...(html.articlePreviewNotice ? { articlePreviewNotice: html.articlePreviewNotice } : {}),
       ...(html.originalArticleScope ? { originalArticleScope: html.originalArticleScope } : {}),
       ...(html.articleScopeHeading ? { articleScopeHeading: html.articleScopeHeading } : {}),
       ...(html.articleScopeAssertions ? { articleScopeAssertions: html.articleScopeAssertions } : {}),

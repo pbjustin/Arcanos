@@ -1,0 +1,34 @@
+{
+  "schema": "arcanos-gaming-successor-regressions/v1",
+  "inheritsEvaluation": {
+    "pullRequest": 1630,
+    "commit": "3a428c362657d2bccd1ec37891dac1c6292d839c",
+    "corpusDigest": "63a4719ea5ed90c82906e444e75070ee22439572bf008c47275ce8d04730cdfe",
+    "holdoutDigest": "c982163e22203b20a770e29d0cfdfba9cb612495bdcb8c32e7b130c0f0471574"
+  },
+  "promotedCaseIds": [
+    "dev-elden-location-only",
+    "holdout-gta-pay-and-spray-reversed-condition",
+    "dev-elden-smithing-guide",
+    "holdout-skyrim-transmute-direct",
+    "holdout-skyrim-transmute-casual",
+    "holdout-skyrim-transmute-invented-output"
+  ],
+  "regressionSuites": [
+    {
+      "file": "tests/gaming-guide-answer-delivery.integration.test.ts",
+      "suite": "grounded mechanic guidance regressions from #1630",
+      "oracle": "Withhold location-only mechanics and altered necessary conditions. Deliver correctly cited instructions preserving the prerequisite."
+    },
+    {
+      "file": "tests/gaming-guide-answer-delivery.integration.test.ts",
+      "suite": "evidence-bound execution of named gameplay mechanics",
+      "oracle": "Select the intact cited action sequence. Withhold substitutions, reordering, invented timing, dropped prerequisites and extra steps."
+    },
+    {
+      "file": "tests/gaming-retrieval-obligation-coverage.test.ts",
+      "oracle": "Assess explicit timing and material relationships from acquired evidence. Respect player-authored input scope and contextual phrasing."
+    }
+  ],
+  "freshIndependentLiveHoldout": "minecraft-spyglass-holdout"
+}

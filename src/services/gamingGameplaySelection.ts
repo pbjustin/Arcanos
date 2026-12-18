@@ -3,7 +3,8 @@ import { gamingSelectionNotice, type TrinityReasoningHonesty } from '@core/logic
 import type { GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { buildGamingRequestRequirements, gamingDetachedQualification, gamingEligibleCompletionProcedures,
-  gamingMechanicClaims, gamingMechanicSentences, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
+  gamingMechanicClaims, gamingMechanicSentences, gamingNamedExecutionSpans, type GamingRequestRequirement,
+  type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { checkGamingAnswerIntegrity, GAMING_COVERAGE_DISCLAIMER, gamingAnswerQualifications, gamingRequirementPassages,
   renderGamingEffect, renderGamingProcedure } from './gamingAnswerIntegrity.js';
@@ -34,10 +35,18 @@ function safeSpan(text: string): boolean {
 
 /** Decide before building the catalog. A failed construction for these
  * requests must not switch final authority back to free-form prose. */
+export function requiresGamingBoundExecution(input: GamingRetrievalPolicyInput): boolean {
+  return input.mode === 'guide' && buildGamingRequestRequirements(input).some(item => item.execution);
+}
+
+function supportsGameplayFact(item: GamingRequestRequirement): boolean {
+  return Boolean(item.completionTitle || item.relation === 'function' || item.execution);
+}
+
 export function requiresGamingGameplaySelection(input: GamingRetrievalPolicyInput): boolean {
   const requirements = buildGamingRequestRequirements(input);
   return input.mode === 'guide' && requirements.length > 0
-    && requirements.every(item => item.completionTitle || item.relation === 'function');
+    && requirements.every(supportsGameplayFact);
 }
 
 /** No advisory text enters the catalog. Only selected, attributable passages
@@ -53,7 +62,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
     || coverage.gapAssessmentStatus !== 'assessed' || coverage.missingCoverage.length || coverage.clarification) return;
   const requirements = buildGamingRequestRequirements(input);
   if (!requirements.length || requirements.length !== coverage.requirementSupport.length
-    || requirements.some(item => !item.completionTitle && item.relation !== 'function')) return;
+    || !requirements.every(supportsGameplayFact)) return;
   const fingerprint = () => gamingClearHash([input, knowledge.clearEvidenceAssessment,
     knowledge.sources.map(source => [source.sourceId, source.url]), gamingAnswerQualifications(input, knowledge, undefined, scopedNotice),
     knowledge.evidence, coverage]);
@@ -79,6 +88,16 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
           if (!steps.length || steps.some(step => !safeSpan(step) || !passage.text.includes(step))) return;
           add({ steps });
         }
+      } else if (requirement.execution) {
+        // A complete recipe includes its original steps and prerequisites.
+        // A model can nominate the entire span and cannot select its pieces.
+        // A single table field cannot carry a recipe across its row's labels
+        // and conditions. Leave such records unselected until bound as a unit.
+        if (passage.unitId) continue;
+        for (const effect of gamingNamedExecutionSpans(passage.text, chunk.text, requirement, input.game)) {
+          if (!safeSpan(effect)) return;
+          add({ effect });
+        }
       } else {
         const original = passage.unitId ? passage.text : chunk.text;
         const sentences = original.split(/\n+|(?<=[.!?])\s+|;\s*/u);
@@ -99,6 +118,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
     }
     const options = facts.filter(fact => fact.requirement === requirement.requirement);
     if (!options.length) return;
+    if (requirement.execution && new Set(options.map(option => 'effect' in option ? option.effect : '')).size !== 1) return;
     // Do not let the model resolve competing quantities for the same
     // instruction by choosing the preferred record.
     const quantities = new Map<string, string>();
@@ -136,7 +156,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
       const answer = blocks.join('\n\n');
       if (binding !== fingerprint() || new Set(blocks).size !== blocks.length || requirements.some(item => {
         const count = chosen.filter(fact => fact.requirement === item.requirement).length;
-        return item.completionTitle ? count !== 1 : count === 0;
+        return item.completionTitle || item.execution ? count !== 1 : count === 0;
       }) || checkGamingAnswerIntegrity({ answer, knowledge, prompt: input.prompt, advisory: false })) {
         throw new Error('Invalid Gaming gameplay selection');
       }

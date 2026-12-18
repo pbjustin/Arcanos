@@ -7,18 +7,26 @@ deployment.
 
 ## Request flow
 
-The frontend determines what the user is asking. The backend determines
-what the evidence supports. Trinity determines what can truthfully be answered.
+ChatGPT interprets transcription, abbreviations and conversational references.
+It sends the verbatim question, plus the normalized game, requested version,
+player preferences and restrictions in the existing request fields. Semantic V2
+can express a tentative interpretation, topic, evidence requirements and a
+player-supplied guide URL.
 
-ChatGPT resolves transcription errors, abbreviations and conversational
-references. It sends the original question verbatim, supplies the intended
-game separately and proposes public URLs when the backend requests discovery.
-ARCANOS validates the request and acquires each document independently.
-It checks identity, relevance, applicability, conflicts and coverage before
-handing selected evidence to Trinity. The backend checks the resulting answer
-and ChatGPT presents it with the approved citations and qualifications.
-When a required check fails, the workflow can request clarification or more
-evidence, or stop. It cannot switch to an ungrounded answer.
+The backend validates the request version, context, authorization and workflow.
+It screens one tentative interpretation for retrieval and Trinity. Explicit
+player requirements control coverage, and request-derived requirements are
+reused across candidate records. CLEAR independently acquires and validates
+sources, checks game identity, applicability, contradictions and coverage, and
+binds eligible passages and citations. One adequate source can fulfill a request.
+Missing metadata can leave applicability unverified. An explicit incompatible
+scope or confirmed material contradiction blocks its use.
+
+Trinity reasons over the established request and the selected evidence. Final
+honesty and delivery checks preserve supported actions, quantities, conditions,
+version limits and citations. ChatGPT presents the approved answer and its
+qualifications. Failure to meet a required check can prompt clarification,
+request more evidence or stop the grounded workflow.
 
 `arcanos_gaming_hybrid_query` requests assistance or grants discovery.
 `arcanos_gaming_submit_candidates` submits URLs for backend acquisition.
@@ -33,6 +41,14 @@ checks for identity, publisher, game and release applicability, provenance,
 relevant passages, coverage and conflicts. Platform, region, edition and live
 currentness apply where the question requires them. An eligible document can
 support a response through verified transient evidence without ingestion.
+
+During a pending gameplay discovery operation, the same caller can submit a
+guide as a candidate with the existing workflow ID and latest revision. The
+server keeps the original gameplay question and applies the same source gates.
+A fresh Semantic V2 message that only hands over a guide asks for the gameplay
+question and link together before acquisition. A completed workflow ID cannot
+carry prior chat into a fresh query. Query continuation IDs are reserved for
+pending context clarification.
 
 A `gaming-hybrid-v2` query that sends
 `semanticAssistance: { version: "gaming-semantic-v2" }` or an existing
@@ -65,12 +81,16 @@ an optional `topic` and one to six optional `evidenceRequirements` entries.
 Describe what needs checking, leaving facts and answers for the backend.
 Use these fields for tentative equivalences, ambiguous words, gameplay
 entities, requested actions and conditions, and likely section names.
-The backend filters and escapes v2 suggestions before passing them to
-Trinity alongside the verbatim question. They stay outside the evidence.
+The backend screens v2 suggestions once per accepted query or clarification
+and uses the screened reading for retrieval and as a separate, escaped block
+alongside the verbatim question in Trinity. They stay outside the evidence.
 An unrecognized title still needs independently acquired game identity.
 
-Before retrieval, the backend separates whole research, citation and formatting
-instructions from gameplay clauses. “Use live grounded research” asks for
+Before retrieval, the backend separates introductory acknowledgements and
+whole research, citation and formatting instructions from gameplay clauses.
+An exact game-and-version reference can be carried by the applicability check
+and discovery scope without making the version digits gameplay keywords.
+“Use live grounded research” asks for
 evidence. “How do I collect research points?” concerns a mechanic. Quoted
 titles can contain conjunctions. Independent gameplay requests retain their
 own coverage checks. The original request continues to govern version, live
@@ -83,6 +103,8 @@ size. A submitted title can favor matching gameplay terms only after
 admission. Neither a claimed game nor a suggested title establishes
 identity or contributes source text. Hints cannot replace missing gameplay
 scope, remove a player requirement or resolve a source conflict.
+For an explicitly phrased single-topic overview, bounded selection can prefer
+an independently complete passage with more attributable gameplay detail.
 
 For one named objective, a v2 topic and one or more proposed goals can
 identify the player's title outside a fixed sentence order. Only a unique
@@ -267,7 +289,13 @@ of a relationship or a qualification cannot be resolved. It makes no general
 semantic entailment guarantee. Current-patch and gameplay procedure selectors
 retain their existing contracts. Conversational answers keep their existing
 model-knowledge policy. Compatibility prose checks still apply where those
-contracts use them.
+contracts use them. On a citation-bound single-topic overview, the backend can
+also verify a complete gameplay sentence against the selected passage from
+each cited source. Keep its conditions in the sentence and leave out claims
+whose adjacent limits cannot be carried safely. Claim comparison also accepts
+specific equivalent forms for named counts, recovery actions, and mission
+completion. The subject, amount, unit, outcome, and conditions still need
+support from the associated source.
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition
@@ -381,10 +409,19 @@ numbering steps, from gameplay requirements. Starting and prerequisite questions
 can match bounded grammatical alternatives in acquired claims while retaining
 their named gameplay topic. Unrelated actions, named objects, quantities and
 independent requested facts still need their own support. Original player,
-edition, platform, patch and spoiler restrictions remain in force. Intact partial
-extraction may supply evidence; complete question coverage and the final answer
-integrity checks still gate hybrid-v2 delivery. Qualified partial answer delivery is not
-enabled by this matching behavior.
+edition, platform, patch and spoiler restrictions remain in force. Intact
+passages from a partial extraction can support delivery if the required
+coverage and final integrity checks pass. Bound factual delivery distinguishes
+verified claims from a partial answer whose retained claims are independently
+supported and explicitly qualified. Missing required coverage, unresolved
+material contradictions, and invalid source or claim bindings still withhold
+the answer.
+
+A grounded v2 guide about a single gameplay topic can use structured source
+associations once CLEAR has established coverage. The backend renders citations
+from the selected source revisions and checks every bound claim against the
+requested topic and the cited evidence. Plain prose must carry a visible
+citation that resolves to selected evidence.
 
 Structured prerequisite/start support also needs an acquired relationship in the
 same intact record's field values. A topic-only mechanic/value row, heading,
@@ -495,6 +532,15 @@ This requires the exact topic and requested game in affirmative acquired prose;
 URL hints, loose game mentions and quoted references cannot establish it. Known
 game aliases and explicit contradictory game, sequel, expansion or edition
 declarations continue to bind.
+Acquired prose can corroborate a game-labelled article when a complete
+statement connects a registered game name or alias to a playable action and
+its gameplay outcome. The surrounding title or heading supplies context.
+Contradictory gameplay ownership blocks an unsegmented source, and release
+applicability remains an independent acquired-evidence check. In bounded
+sentence forms, a gameplay predicate following an embedded registered name
+can end the game phrase. The source still needs independent game proof.
+Explicit game declarations and words that may identify a related title
+keep their existing scope checks.
 
 For a reviewed gameplay topic, a visible game label in the selected article's
 own header can corroborate identity with the retained topic heading and an
@@ -929,6 +975,15 @@ recovery or storage operation. Gameplay/currentness round limits, admitted URLs,
 acquisition time, actor rate limits and workflow expiry remain unchanged. V1 keeps
 its existing six-operation limit.
 
+A fresh Semantic V2 guide-only request returns
+`GUIDE_GAMEPLAY_QUESTION_REQUIRED` without a workflow ID. After the player
+supplies a gameplay question, send a new Gaming query with that question,
+the original exact guide URL, and a new idempotency key. An existing
+clarification that includes a workflow ID uses that ID and the returned
+revision. The installed Gaming plugin needs a separately approved instruction
+update to distinguish those two responses. The backend contract already
+supports both flows.
+
 The additive authenticated Gaming hybrid Actions reuse stored lexical retrieval,
 the shared document resolver, existing ingestion jobs, source revisions and chunks,
 and the normal Gaming Trinity pipeline. Older gameplay and source Actions retain
@@ -1121,11 +1176,35 @@ verified current release. A version alone still requires research. A source
 without an acquired patch declaration or corroborated release cannot establish
 the requested version through a candidate label or a hint.
 
+When numbered-version compatibility or freshness cannot be established, a
+grounded v2 guide can describe what independently acquired sources document.
+CLEAR still checks game and subject identity, applicable player restrictions,
+passage sufficiency, provenance and contradictions. Explicit requirements for
+verified compatibility, current-state facts, or another specific applicability
+scope still require corresponding proof. An explicitly incompatible guide
+cannot provide applicable instructions. The historical path remains available
+for a verified historical patch.
+
+Trinity uses the existing bounded claim selection and honesty checks for
+source-scoped delivery. The backend renders source-attributed claims with
+the citation bound to each selected passage and supplies the compatibility
+notice. The notice describes the acquired publication or update date when
+established, or labels the access date separately. If the document describes
+a preview or planned feature, the answer identifies its pre-release status.
+A preview cannot verify released compatibility or an active release index.
+Unverified applicability stays visible in `freshnessStatus` and
+`applicabilityStatus`. The source-scoped answer has no verified
+`effectivePatch`, `effectiveBuild`, or `verifiedAsOf`.
+
 For a numbered guide without a live requirement, ARCANOS can verify the
 documented patch using the same exact game, version, platform, region, timing
 and conflict checks used for historical evidence. The selected passages must
-still cover the gameplay question. The answer identifies its version and warns
-that later patches and hotfixes have not been independently verified.
+still cover the gameplay question. For a broad, single-topic overview with one
+documented source, Trinity can select complete relevant passages by evidence ID.
+The backend retains their context and binds citations to the selected revision.
+If the backend cannot build that catalog, the existing prose validation applies.
+The answer identifies its version and warns that later patches and hotfixes have
+not been independently verified.
 `effectivePatch` identifies this scope. `freshnessStatus: unverified` means
 the backend has made no claim that the patch is active. Applicability is
 `partially_verified` for that version. An explicitly
@@ -1166,6 +1245,9 @@ pasted prose provides no public acquisition receipt. A stable guide explanation
 warns when latest-patch compatibility is unverified.
 The backend inserts the notice before integrity checks and final answer
 binding. ChatGPT preserves the notice, citations and qualifications.
+An explicitly requested patch requires evidence that ties the guide's gameplay
+to that release. A publication date, site navigation, or a projected release
+date leaves compatibility unverified even when the guide's game identity passes.
 Analyzing a guide does not authorize storage.
 
 Explicit current-patch compatibility, current meta, live status and
@@ -1303,7 +1385,9 @@ automatically false; fetching an old document does not make its facts current.
 ### Server-owned policy and decisions
 
 The server-owned CLEAR policy separates audit profile, question profile and
-source role. The current internal version is `gaming-clear-policy/v10`.
+source role. The current internal version is `gaming-clear-policy/v11`.
+Earlier approvals require reassessment under the current policy before use.
+The ingestion status reader can still project retained v10 receipts.
 Requests and source text cannot supply policy weights, floors or approval.
 These initial hypotheses are conservative rubric judgments, not calibrated
 probabilities or accuracy percentages.
@@ -1499,6 +1583,15 @@ and official patch reports with specialized selectors continue using their
 source-bound fact catalogs. Broad advice outside the deterministic checks
 keeps the existing prose path and earns no additional verification credit.
 
+For an explicit request to execute a named gameplay mechanic, the existing
+closed Gameplay selector binds the intact acquired sequence, including its
+prerequisites and timing, to the selected record. For a grounded action whose
+outcome depends on a necessary condition, the evidence-claim selector keeps
+that condition bound to the action and citation. These paths withhold an
+unbound instruction or a material conflict. Model-generated paraphrases
+cannot replace the validated action span. See the
+[combined Gaming acceptance report](GAMING_1631_INTEGRATION.md) for measured
+coverage and integration limits.
 For a broad named guide, the backend can retain extra passages that separately
 document difficulty, entry requirements, progress tracking and completion
 rewards within the existing evidence budget. When those facts and progression
@@ -1698,8 +1791,8 @@ currentness adapters and durable storage eligibility require their separate
 existing source-policy review. Runtime submissions cannot mutate the registry.
 
 CLEAR policy v3 introduced rejection of persisted v1/v2 assessments. The
-current v10 policy also rejects v3 through v9 assessments until sources are reassessed.
-Both preserve the public `gaming-clear/v1` rubric and wire shape.
+current v11 policy requires reassessment of prior policies before generation or
+execution. The public `gaming-clear/v1` rubric and wire shape are preserved.
 Context fingerprints bind the registry schema, revision and a hash of its exact
 reviewed data. Existing bounded extraction caches can reuse acquired bytes, but
 validation decisions must be recomputed under the current rules. Approved hybrid durable Gaming
@@ -1756,19 +1849,22 @@ fixtures record their committed producer and blob identities in
 `tests/fixtures/gaming-historical-status/README.md`; they are synthetic records,
 not exported production rows or PostgreSQL acceptance evidence.
 
-#### Drain Gaming writes before CLEAR v10 promotion
+#### Drain Gaming writes before CLEAR v11 promotion
 
-A CLEAR v10 worker rejects queued v9 source approvals before processing
+A CLEAR v11 worker rejects queued v10 source approvals before processing
 sources. The job fails without a retry. A compatible status reader preserves
 the receipt but cannot recover the operation. Treat this as an incompatible
 writer transition under the [Railway rollout hold](RAILWAY_DEPLOYMENT.md#deploy-railway).
+The workflow hold alone supplies no Gaming queue evidence. Apply the same
+procedure for each incompatible transition if the deployment is still on an
+older policy.
 
-1. Before starting **any** v10 worker, pause Gaming write admission on every
+1. Before starting **any** v11 worker, pause Gaming write admission on every
    producer. Cover the ingestion, refresh and hybrid ingestion POST routes
    under `/gpt-access/gaming/sources/` and all three Gaming MCP write tools.
    Disabling auto-store alone still allows explicit writes. Suspend requeues
    and let in-flight submissions finish. Preserve readiness and status reads.
-2. Keep the compatible v9 workers running until an authorized read-only
+2. Keep the compatible v10 workers running until an authorized read-only
    inventory of the target queue shows zero pending or running Gaming
    ingestions. Count GPT jobs with `executionModeReason` equal to
    `gaming_source_ingestion`, including delayed retries and recoverable leases.
@@ -1778,32 +1874,48 @@ writer transition under the [Railway rollout hold](RAILWAY_DEPLOYMENT.md#deploy-
 3. Maintain the pause through the approved worker-first, web-second promotion.
    Reopen writes only after verifying the matching revision on all serving
    replicas and retirement of the old producers and consumers. Never replay
-   or relabel a v9 approval as a v10 approval.
+   or relabel a v10 approval as a v11 approval.
 
 #### Ingestion status during rollback
 
-Once a web replica can queue a CLEAR v10 approval, keep a v10-compatible status
+Once a web replica can queue a CLEAR v11 approval, keep a v11-compatible status
 reader on **every** serving web replica for the lifetime of those jobs, including
-retained terminal results. The original v9 reader returns
-`GAMING_SOURCE_INGESTION_NOT_FOUND` even to the owner of a completed v10 job.
+retained terminal results. The original v10 reader returns
+`GAMING_SOURCE_INGESTION_NOT_FOUND` even to the owner of a completed v11 job.
 Reassessment cannot restore that receipt. Never resubmit the write or infer that
 the source was saved or lost from that response.
 
 Use a reviewed private release that preserves the compatible reader. Before
-switching traffic, run the [v10 receipt tests](../tests/gaming-source-ingestion.test.ts)
+switching traffic, run the [v11 receipt tests](../tests/gaming-source-ingestion.test.ts)
 against the recovery build. The owner must see the original per-source outcome,
 another actor must receive 404, and polling must neither expose the approval nor
-enqueue or execute a write. Keep compatible workers until all outstanding v10
+enqueue or execute a write. Keep compatible workers until all outstanding v11
 jobs drain. A worker drain alone leaves terminal receipts in storage. Only
 restore an incompatible reader after confirming that no producer can enqueue
-v10 approvals and no v10 jobs or results remain under normal retention. If
+v11 approvals and no v11 jobs or results remain under normal retention. If
 that cannot be established, retain the compatible release and fix forward.
 
+#### Stored Gaming evidence during policy rollback
+
+A successful v11 ingestion can replace the active revision for an existing
+source and mark its v10 records superseded, even when the underlying document
+is unchanged. Normal retrieval excludes the superseded records, and a v10
+generation reader cannot validate the active v11 approval. This can outlast
+queue drain and receipt retention.
+
+Before downgrading generation, inventory the affected active source revisions
+and verify that the recovery build can select the required evidence under its
+own policy. Where it cannot, use an approved recovery path to reacquire and
+reassess the source under that policy, preserving active restrictions. A
+failed or unavailable reassessment withholds that source. If the inventory or
+required evidence cannot be verified, keep a compatible generation reader and
+fix forward.
+
 Invalidate reusable decision artifacts or force reassessment under the approved
-policy. Older binaries can recognize historical v1 assessments. A readable
-receipt grants no authority to execute an obsolete approval or to use its
-evidence for generation. Existing workflow IDs, TTLs, idempotency, authentication,
-source authority and release gates remain in force.
+policy. Never reactivate a superseded revision or reuse an obsolete approval
+solely to restore coverage. A readable receipt grants no execution or generation
+authority. Existing workflow IDs, TTLs, idempotency, authentication and source
+authority still apply.
 
 The [universal identity architecture](GAMING_UNIVERSAL_IDENTITY.md) explains the
 registry-independent acquired declaration path, its conservative evidence

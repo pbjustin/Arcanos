@@ -144,6 +144,84 @@ export function hasGamingAffirmativeIdentityProse(unquotedText: string, game: st
   });
 }
 
+const GAMEPLAY_OWNERSHIP_START = /^(?:creating|starting|building|playing|completing|choosing|equipping|unlocking|using)\s+(?:an?|the|your)\s+/iu;
+const GAMEPLAY_OWNERSHIP = /^([^,;.!?|]{1,160}?)\s+(?:character|campaign|quest|mission|challenge|build|loadout|weapon|skill|class|mode|route|encounter)\s+(?:starts|sends|grants|gives|unlocks|opens|awards|provides|requires|triggers|lets|is for)\s+(\S.*)$/iu;
+const GAMEPLAY_OUTCOME = /\b(?:boss(?:es)?|campaigns?|checkpoints?|classes?|combat|damage|difficult(?:y|ies)|encounters?|enemies|equipment|gear|levels?|missions?|modes?|objectives?|quests?|rewards?|routes?|skills?|stamina|subscriptions?|weapons?)\b/iu;
+const QUALIFIED_GAMEPLAY_OWNERSHIP = /\b(?:unlike|compared|comparison|contrast|if|would|could|may|might|supposed|hypothetical|examples?|references?|reported|allegedly|not|never|nothing|neither|cannot|no longer|unrelated|unofficial|fan[- ]made|cosplay)\b|n['’]t\b/iu;
+const OTHER_GAME_FRAME = /\b(?:in|for)\s+(?:another|a different|a new)\s+(?:[\p{L}\p{N}-]+\s+){0,6}(?:game|mod)\b/iu;
+
+function matchGameplayOwnership(clause: string): RegExpExecArray | undefined {
+  const introducer = GAMEPLAY_OWNERSHIP_START.exec(clause);
+  if (!introducer) return;
+  const ownership = GAMEPLAY_OWNERSHIP.exec(clause.slice(introducer[0].length));
+  return ownership && GAMEPLAY_OUTCOME.test(ownership[2]) && !OTHER_GAME_FRAME.test(ownership[2])
+    && !/^(?:no|none|without)\b/iu.test(ownership[2]) ? ownership : undefined;
+}
+
+/** Read a game's literal ownership of a described gameplay action and outcome.
+ * An acquired heading may mark the paragraph boundary after HTML flattening.
+ * The heading and name alone cannot supply the action, outcome or applicability. */
+export function readGamingGameplayOwnership(unquotedProse: string, acquiredHeadings: readonly string[], assertionLimit: number):
+  { assertions: Array<{ game: string; index: number }>; complete: boolean } {
+  const assertions: Array<{ game: string; index: number }> = [];
+  const prose = unquotedProse.normalize('NFKC');
+  // The caller masks balanced quotations. A remaining opener has no known
+  // scope, while a possessive or contraction is not a quotation boundary.
+  const unresolvedQuote = /["“”`‘]|(?<![\p{L}\p{N}])['’](?=\s*\S)/u.exec(prose)?.index;
+  let complete = true;
+  let inspected = 0;
+  // Locate overlong sentences to detect an ownership start anywhere in their
+  // clauses. Never use a clipped or overlong sentence as proof.
+  for (const match of prose.matchAll(/(?:^|(?<=[.!?])\s+|\n)(?:([^.!?\n]{1,512})[.!](?=\s|$)|([^.!?\n]{513,}))/gu)) {
+    const sentence = (match[1] ?? match[2]).trim();
+    const heading = acquiredHeadings.find(value => sentence.startsWith(value + ' '));
+    const clause = heading ? sentence.slice(heading.length).trimStart() : sentence;
+    if (match[2]) {
+      if (clause.split(';').some(part => GAMEPLAY_OWNERSHIP_START.test(part.trimStart()))) complete = false;
+      continue;
+    }
+    if (!GAMEPLAY_OWNERSHIP_START.test(clause)) continue;
+    if (unresolvedQuote !== undefined && unresolvedQuote < match.index + match[0].length)
+      return { assertions, complete: false };
+    if (QUALIFIED_GAMEPLAY_OWNERSHIP.test(sentence)) continue;
+
+    // A semicolon starts a separate ownership scope only when the next clause
+    // has its own action and outcome. Otherwise keep the suffix with its owner.
+    const ranges: Array<{ start: number; end: number }> = [];
+    let start = 0;
+    for (const delimiter of clause.matchAll(/;\s*([^;]+)/gu)) {
+      if (!matchGameplayOwnership(delimiter[1])) continue;
+      ranges.push({ start, end: delimiter.index });
+      start = delimiter.index + delimiter[0].length - delimiter[1].length;
+    }
+    ranges.push({ start, end: clause.length });
+    const clauseIndex = match.index + match[0].indexOf(clause);
+    for (const range of ranges) {
+      const ownership = matchGameplayOwnership(clause.slice(range.start, range.end));
+      if (!ownership) continue;
+      if (++inspected > assertionLimit) return { assertions, complete: false };
+      const owner = detectGamingRegistryAlias(ownership[1], true);
+      if (!owner) continue;
+      const name = [owner.name, ...owner.aliases].sort((left, right) => right.length - left.length).find(value =>
+        new RegExp('^' + gamingRegistryLiteralPattern(value) + '(?:\\s|$)', owner.caseSensitiveAliases?.includes(value) ? 'u' : 'iu').test(ownership[1]));
+      if (!name) continue;
+      const modifier = ownership[1].replace(new RegExp('^' + gamingRegistryLiteralPattern(name), 'iu'), '').trim();
+      const qualifier = normalizeGamingComparableIdentity(modifier);
+      // "Classic" can also modify a named mechanic. Require that complete
+      // mechanic name in its own section heading. Other qualifiers stay binding.
+      const headingQualifier = heading && normalizeGamingComparableIdentity(heading).replace(/s$/u, '');
+      const classicMechanic = /^classic-[\p{L}]+(?:-[\p{L}]+){0,3}$/u.test(qualifier)
+        && !gamingRegistryDistinctScopeQualifier(owner.name, qualifier.slice('classic-'.length))
+        && !/(?:^|-)(?:remaster(?:ed)?|remake|expansion|dlc|edition|sequel|version)(?:-|$)/u.test(qualifier)
+        && headingQualifier === qualifier.replace(/s$/u, '');
+      if (gamingRegistryDistinctScopeQualifier(owner.name, qualifier) && !classicMechanic) continue;
+      if (detectGamingRegistryAlias(modifier) || detectGamingRegistryAlias(ownership[2])) continue;
+      assertions.push({ game: owner.name, index: clauseIndex + range.start });
+    }
+  }
+  return { assertions, complete };
+}
+
 /** A release title and an independent statement about the same game's
  * release can establish applicability. Neither establishes currentness. */
 export function readGamingAcquiredRelease(metadata: { title?: string; headings?: string } | undefined,
