@@ -1,6 +1,6 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
-import type { GamingPlayerContext } from './gamingPlayerContext.js';
+import { normalizeGamingVersionContext, type GamingPlayerContext } from './gamingPlayerContext.js';
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
 import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
@@ -325,6 +325,9 @@ function gamingAcquisitionObjectRequest(prompt: string): boolean {
 function gamingTopicalRequest(prompt: string, preserveProcedure = false): string {
   // Closed presentation clauses do not assert a second gameplay fact. Keep
   // named objects, player restrictions and the original generation request.
+  prompt = prompt.replace(/^\s*(?:(?:all right|alright|ok(?:ay)?|sure|thanks)[,.!]\s+){0,2}(?:let['’]s\s+(?:test|try)\s+(?:it|this)[,.!]\s+)?(?=(?:please\s+)?(?:tell|explain|describe|show|list|what|which|where|why|how|can|could|should|do|does|did|is|are)\b)/iu, '')
+    .replace(/"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|((?:^|[.!?;]\s+)(?:please\s+)?tell\s+(?:me|us))\s+more(?=\s+about\b)/giu,
+      (value, frame) => frame ?? value);
   prompt = gamingScopedRequest(gamingRequestFraming(prompt).gameplay)
     .replace(/\bprovide\s+citations?\s+(?:for|to)\s+(?:(?:your|the|these|guide)\s+){0,2}sources?(?=\s*[.!?,;]|\s*$)/giu, '');
   // A request to find a guide names the gameplay topic, not an acquired fact
@@ -370,6 +373,17 @@ function gamingTopicalRequest(prompt: string, preserveProcedure = false): string
     .replace(/\b(?:one|a\s+single)\s+(?:safe\s+)?(?=(?:preparation\s+)?step\b)/giu, '');
 }
 
+/** An exact requested game and release are verified by applicability, not by topical word matches. */
+function stripGamingRetrievalVersionScope(prompt: string, input: GamingRetrievalPolicyInput): string {
+  if (!input.game || !input.requestedVersion) return prompt;
+  const game = resolveGamingRegistryGame(input.game);
+  const titles = [...new Set([input.game, ...(game ? [game.name, ...game.aliases] : [])])]
+    .map(gamingRegistryLiteralPattern).join('|');
+  const version = gamingRegistryLiteralPattern(normalizeGamingVersionContext(input.requestedVersion));
+  const scope = new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|(?<scope>\b(?:in|on|for)\s+(?:the game\s+)?(?:${titles})\s+v?${version}(?=\s|[,;?!]|\.(?![\p{L}\p{N}])|$))`, 'giu');
+  return prompt.replace(scope, (match, stripped) => stripped ? ' ' : match);
+}
+
 /** State supports a specific request; it becomes the anchor only for an ambiguous request. */
 export function buildGamingRetrievalTerms(input: GamingRetrievalPolicyInput): GamingRetrievalTerms {
   // A reviewed abbreviation must not turn the canonical game's words into
@@ -382,8 +396,8 @@ export function buildGamingRetrievalTerms(input: GamingRetrievalPolicyInput): Ga
   // while non-affirmative location/completion claims remain generation context.
   // Required-guide identity is enforced separately; host/path tokens are not
   // gameplay topics. Remove URLs before sentence filtering splits their dots.
-  const question = filterGamingNonAffirmativeStateClauses(gamingTopicalRequest(resolveGamingUserDecisionGap(input).prompt
-    .replace(/https?:\/\/[^\s)]+/giu, '')))
+  const prompt = resolveGamingUserDecisionGap(input).prompt.replace(/https?:\/\/[^\s)]+/giu, '');
+  const question = filterGamingNonAffirmativeStateClauses(gamingTopicalRequest(stripGamingRetrievalVersionScope(prompt, input)))
     .replace(/\bon\s+(?:pc|playstation(?:\s*\d)?|ps[345]|xbox(?:\s+series\s+[xs])?|switch|console)\b/giu, '')
     .replace(/\b(?:on\s+)?(?:easy|normal|hard|nightmare)\s+(?:difficulty|mode)\b/giu, '');
   const progression = assessGamingProgressionRequest(input);
@@ -608,6 +622,12 @@ export function hasGamingRelevantGuideContribution(text: string, input: GamingRe
 }
 
 const PRECEDING_REQUIREMENT = /\b(?:prerequisites?|requirements?|requires?|must first|only if)\b/iu;
+
+/** Recognize an overview from the player's own phrasing for passage ranking. */
+export function requestsGamingGuideOverview(input: GamingRetrievalPolicyInput): boolean {
+  return input.mode === 'guide' && /^(?:please\s+)?(?:tell\s+(?:me|us)\s+about|explain|describe|overview of|what (?:is|are))\s+/iu
+    .test(gamingTopicalRequest(input.prompt));
+}
 
 /** Only the player's words can establish a named overview. A suggested topic,
  * a release number and the game's identity are not substitutes for the name. */

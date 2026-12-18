@@ -1445,6 +1445,7 @@ describe('gaming source ingestion', () => {
       sources: job.output.sources, counts: job.output.counts } });
     expect(JSON.stringify(response.payload)).not.toMatch(/hybridApproval|gamingClear|actorScopeHash|contentHash/u);
     expect((await getGamingSourceIngestionStatus(job.id, { actorKey: 'another-actor' })).statusCode).toBe(404);
+    await expect(executeQueuedGamingSourceIngestion(job.id, job.input.body)).rejects.toMatchObject({ code: 'GAMING_SOURCE_JOB_INVALID' });
     expect(findOrCreateGptJobMock).not.toHaveBeenCalled();
     expect(resolveGamingDocumentMock).not.toHaveBeenCalled();
     expect(persistGamingSourceRevisionMock).not.toHaveBeenCalled();

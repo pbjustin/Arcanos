@@ -16,7 +16,8 @@ import { detectGamingLeadingGameAlias, isGamingAcquiredTopicTitle } from '@servi
 import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern, withoutGamingAcquiredGameDeclarations } from './gamingGameDeclaration.js';
 import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations, readGamingAcquiredRelease,
-  resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingPrimaryGameDefinition, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
+  resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingGameplayOwnership,
+  readGamingPrimaryGameDefinition, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
 import { gamingArticleContinuationIsRetained } from './gamingDocumentTextNormalization.js';
 
@@ -704,6 +705,15 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     if (headingOffset >= 0 && !(continuation && DOCUMENT_LABEL.test(normalizeGamingGameIdentity(continuation))))
       identityProse = identityProse.slice(0, headingOffset) + remainder;
   }
+  const sectionHeadings = document.metadata.headings?.split(/\s+\|\s+/u).slice(1)
+    .filter(heading => heading.length < 240) ?? [];
+  const ownershipProse = acquiredBodySubjects(identityProse);
+  const gameplayOwnership = readGamingGameplayOwnership(ownershipProse.unquotedText, sectionHeadings,
+    IDENTITY_SCOPE_SCAN_LIMITS.assertions);
+  scopeScanComplete &&= ownershipProse.complete && gameplayOwnership.complete;
+  if (gameplayOwnership.assertions.some(assertion => !sourceGameMatches(assertion.game)))
+    return result('conflict', 'GAME_MISMATCH', 'gaming.identity.affirmative_body_scope_conflict', 'body_scope');
+  const corroboratingGameplayOwnership = gameplayOwnership.assertions.some(assertion => assertion.index < PRIMARY_IDENTITY_SCOPE_CHARS);
   const acquiredGlobalGame = labels.some(label => sourceGameMatches(label[1]));
   const contextGameMatches = (value: string) => sourceGameMatches(value) || [...expected].some(game => {
     const identity = normalizeGamingGameIdentity(value);
@@ -737,6 +747,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     && unit.text.includes(unit.context.caption) && unit.fields.some(field => /^(?:patch|build)$/iu.test(field.label))
     && sourceGameMatches(unit.context.caption.replace(/\s+(?:update|patch notes|release notes)$/iu, '')));
   const proseAnchor = localRecordAnchor || independentBodyScope || supportingCaptionAnchor || Boolean(release?.patch)
+    || corroboratingGameplayOwnership
     || [input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : [])]
       .some(game => hasGamingAffirmativeIdentityProse(withoutGamingAcquiredGameDeclarations(intactAssertionProse), game, acquiredGlobalGame))
     || [...acquiredTopicScopes.values()].some(scopes => scopes.some(scope => scope.index < PRIMARY_IDENTITY_SCOPE_CHARS)

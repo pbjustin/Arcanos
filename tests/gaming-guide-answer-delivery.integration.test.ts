@@ -522,6 +522,61 @@ async function submitArticleCandidates(overrides: Record<string, unknown>, urls:
   return submitted.result;
 }
 
+describe('exact specialist guide through required-source delivery', () => {
+  const url = 'https://swtorista.com/articles/swtor-ventures-guide/';
+  const game = 'Star Wars: The Old Republic';
+  const question = 'How many stages are in Classic Ventures in Star Wars: The Old Republic 8.0?';
+  const stagesClaim = 'Classic Ventures have five stages.';
+
+  it.each([
+    { label: 'with a player question and acquired release scope', scoped: true, requestedQuestion: question },
+    { label: 'without acquired release scope', scoped: false, requestedQuestion: question },
+    { label: 'with only a frontend-proposed question', scoped: true, requestedQuestion: 'What if I present a guide ' + url }
+  ])('checks exact-source delivery $label', async ({ scoped, requestedQuestion }) => {
+    scenario = {
+      id: 'exact-ventures-guide', game, question,
+      // Authored publisher bytes retain the ownership sentence shape. Navigation
+      // is irrelevant to the claimed version, even at the required URL.
+      pages: [{ url, title: 'SWTOR Ventures Guide',
+        body: (scoped ? '<p>Patch: 8.0.</p>' : '')
+          + '<p>Choose an activity when creating a level-one character. Open the objectives panel after creating the character.</p>'
+          + '<h2>Classic Ventures</h2><p>Creating a SWTOR Classic Venture character starts a sequence of class objectives on Veteran difficulty.</p>'
+          + '<p>' + stagesClaim + ' Complete the objectives in each stage to advance.</p>',
+        afterArticle: '<nav><a href="/8-0">Game Update 8.0</a><a href="/other">Diablo IV</a></nav>' }],
+      claims: [{ url, draft: stagesClaim, answerProbe: /five stages/u, support: [/five stages/u] }]
+    };
+    selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+    const result = await submitArticleCandidates({
+      game, question: requestedQuestion, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
+        topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] }
+    }, [url]);
+    expect(acquired).toEqual([url]);
+    expect(evaluations.at(-1)?.evaluations[0].stages.identity).toMatchObject({ status: 'passed' });
+    if (requestedQuestion !== question) {
+      expect(evaluations.at(-1)?.evaluations[0].stages.applicability).toMatchObject({ status: 'passed' });
+      expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', evidenceSelected: false,
+        missingCoverage: ['required_supplied_guide'] });
+      expect(result.answer).toBeUndefined();
+      expect(stages).toEqual([]);
+      return;
+    }
+    if (!scoped) {
+      expect(result).toMatchObject({ reason: 'REQUESTED_PATCH_COVERAGE_MISSING', evidenceSelected: false });
+      expect(evaluations.at(-1)?.accepted[0]?.freshness.patch).toBeUndefined();
+      expect(result.answer).toBeUndefined();
+      expect(stages).toEqual([]);
+      return;
+    }
+    expect(evaluations.at(-1)?.accepted[0]?.freshness.patch).toBe('8.0');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true, effectivePatch: '8.0',
+      freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
+    expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+});
+
 describe('documented version through both Trinity reviews', () => {
   const { query, candidateUrls } = JSON.parse(readFileSync(
     new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8')).input;

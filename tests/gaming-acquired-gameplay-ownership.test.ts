@@ -1,0 +1,109 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+
+const fetchGuide = jest.fn();
+jest.unstable_mockModule('axios', () => ({ default: gamingAcquisitionAxios(fetchGuide) }));
+jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
+  async resolve4() { return ['93.184.216.34']; }
+  async resolve6() { return []; }
+  cancel() {}
+} }));
+const { assessGamingClearSourceIdentity } = await import('../src/shared/gaming/gamingClearSource.js');
+const { assessGamingSourcePolicy, extractGamingFreshnessMetadata } = await import('../src/shared/gaming/gamingFreshnessCore.js');
+const { resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
+
+const suppliedUrl = 'https://swtorista.com/articles/swtor-ventures-guide/';
+const canonicalName = 'Star Wars: The Old Republic';
+const specialistUrl = 'https://specialist-guides.example/guide';
+const authoredOpening = 'Choose an activity when creating a level-one character. Open the objectives panel after creating the character.';
+const classicGameplay = 'Creating a SWTOR Classic Venture character starts a sequence of class objectives on Veteran difficulty.';
+
+function inspect(game: string, title: string, text: string) {
+  return assessGamingClearSourceIdentity({ publicUrl: specialistUrl, metadata: { title }, text },
+    { game, prompt: 'Explain character progression.', mode: 'guide' }, assessGamingSourcePolicy(specialistUrl, game));
+}
+
+describe('acquired gameplay ownership in specialist guides', () => {
+  it('verifies game ownership independently of release applicability on the exact supplied URL', async () => {
+    const html = `<!doctype html><html><head><title>SWTOR Ventures Guide</title></head><body>
+      <nav><a href="/patch">8.0 patch notes</a><a href="/diablo">In the game Diablo IV, fight demons.</a></nav>
+      <main><article><header><h1>SWTOR Ventures Guide</h1></header><section class="entry-content">
+      <p>${authoredOpening}</p><p>Both difficulties are scheduled for release in December.</p>
+      <h2>Classic Ventures</h2><p>${classicGameplay}</p>
+      </section></article></main></body></html>`;
+    fetchGuide.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: html });
+    const document = await resolveGamingDocument(suppliedUrl);
+    const request = { game: canonicalName, mode: 'guide', requestedVersion: '8.0',
+      prompt: 'Tell me more about Ventures in Star Wars: The Old Republic 8.0.' };
+    expect(document.text).toContain(classicGameplay);
+    expect(document.text).not.toContain('fight demons');
+    expect(document.text).not.toContain('8.0 patch notes');
+    expect(assessGamingClearSourceIdentity(document, request, assessGamingSourcePolicy(suppliedUrl, canonicalName)))
+      .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+    expect(extractGamingFreshnessMetadata(document, request).patch).toBeUndefined();
+  });
+
+  it.each([
+    [canonicalName, 'SWTOR', 'Veteran Venture character', 'starts a sequence of class objectives'],
+    [canonicalName, 'SW:TOR', 'Expert Venture character', 'sends you into higher difficulty missions'],
+    [canonicalName, 'Star Wars： The Old Republic', 'Expert Venture character', 'requires a subscription'],
+    ['Elden Ring', 'Elden Ring', 'Samurai character', 'provides a katana as starting equipment'],
+    ['The Elder Scrolls V: Skyrim', 'Skyrim', 'character', 'starts the main quest'],
+    ['Grand Theft Auto IV', 'GTA Ⅳ', 'mission', 'starts a route along the docks'],
+  ])('corroborates %s from the acquired game name %s in gameplay prose', (game, alias, entity, action) => {
+    expect(inspect(game, game + ' guide', `Creating a ${alias} ${entity} ${action}.`))
+      .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+  });
+
+  it.each([
+    'SWTOR Ventures Guide',
+    'Read the SWTOR guide for character progression.',
+    'Creating a SWTOR Classic Venture character?',
+    'Creating a SWTOR Classic Venture character starts nothing.',
+    'Creating a SWTOR Classic Venture character starts a sequence of class objectives',
+    'For comparison, creating a SWTOR Classic Venture character starts a sequence of class objectives.',
+    '“Creating a SWTOR Classic Venture character starts a sequence of class objectives.”',
+    'Creating a SWTOR-style character starts a sequence of class objectives.',
+    'Creating a SWTOR character starts a quest that never occurs in the game.',
+    'Creating a SWTOR character starts the introductory quest in the unofficial Sky Edge game.',
+    'Creating a SWTOR character starts the introductory quest in another game.',
+    'Creating a SWTOR character starts the introductory quest in our unrelated mod.',
+    'Creating a SWTOR character starts the introductory quest in a different mod.',
+    'Creating a SWTOR costume character starts the cosplay contest.',
+    'Creating a SWTOR character starts a costume contest.',
+    'Creating a game character starts a sequence of class objectives.',
+  ])('withholds independent identity for incomplete or incidental prose %s', text => {
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
+      .toMatchObject({ status: 'unknown', gameIdentityVerified: false, reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
+  });
+
+  it.each([
+    'Creating a Diablo IV character starts a new campaign.',
+    classicGameplay + ' Creating a Diablo IV character starts a new campaign.',
+  ])('withholds unsegmented foreign gameplay ownership under a matching heading', text => {
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
+      .toMatchObject({ status: 'conflict', gameIdentityVerified: false, reasonCodes: ['GAME_MISMATCH'] });
+  });
+
+  it('does not collapse a recognized related game to its parent', () => {
+    expect(inspect('Elden Ring', 'Elden Ring guide', 'Creating an Elden Ring Nightreign character starts a new route.'))
+      .toMatchObject({ status: 'conflict', gameIdentityVerified: false, reasonCodes: ['GAME_MISMATCH'] });
+  });
+
+  it.each(['Classic', 'II', 'Remastered', 'Expansion', 'Classic Special Edition', 'Shadow of the Erdtree'])
+  ('does not let an echoed section heading erase the scope qualifier %s', qualifier => {
+    const title = 'Elden Ring guide';
+    const text = `${authoredOpening} ${qualifier} Creating an Elden Ring ${qualifier} character starts a fresh campaign.`;
+    expect(assessGamingClearSourceIdentity({
+      publicUrl: specialistUrl, metadata: { title, headings: title + ' | ' + qualifier }, text,
+    }, { game: 'Elden Ring', prompt: 'Explain character progression.', mode: 'guide' },
+    assessGamingSourcePolicy(specialistUrl, 'Elden Ring'))).toMatchObject({ gameIdentityVerified: false });
+  });
+
+  it('retains conflicting gameplay ownership past the positive identity proof window', () => {
+    const text = classicGameplay.replace('Classic Venture', 'Veteran Venture')
+      + ' Open the objectives panel. '.repeat(1_300) + 'Creating a Diablo IV character starts a new campaign.';
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
+      .toMatchObject({ status: 'conflict', gameIdentityVerified: false, reasonCodes: ['GAME_MISMATCH'] });
+  });
+});

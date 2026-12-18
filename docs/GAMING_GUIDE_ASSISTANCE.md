@@ -69,8 +69,11 @@ The backend filters and escapes v2 suggestions before passing them to
 Trinity alongside the verbatim question. They stay outside the evidence.
 An unrecognized title still needs independently acquired game identity.
 
-Before retrieval, the backend separates whole research, citation and formatting
-instructions from gameplay clauses. “Use live grounded research” asks for
+Before retrieval, the backend separates introductory acknowledgements and
+whole research, citation and formatting instructions from gameplay clauses.
+An exact game-and-version reference can be carried by the applicability check
+and discovery scope without making the version digits gameplay keywords.
+“Use live grounded research” asks for
 evidence. “How do I collect research points?” concerns a mechanic. Quoted
 titles can contain conjunctions. Independent gameplay requests retain their
 own coverage checks. The original request continues to govern version, live
@@ -83,6 +86,8 @@ size. A submitted title can favor matching gameplay terms only after
 admission. Neither a claimed game nor a suggested title establishes
 identity or contributes source text. Hints cannot replace missing gameplay
 scope, remove a player requirement or resolve a source conflict.
+For an explicitly phrased single-topic overview, bounded selection can prefer
+an independently complete passage with more attributable gameplay detail.
 
 For one named objective, a v2 topic and one or more proposed goals can
 identify the player's title outside a fixed sentence order. Only a unique
@@ -484,6 +489,11 @@ This requires the exact topic and requested game in affirmative acquired prose;
 URL hints, loose game mentions and quoted references cannot establish it. Known
 game aliases and explicit contradictory game, sequel, expansion or edition
 declarations continue to bind.
+Acquired prose can corroborate a game-labelled article when a complete
+statement connects a registered game name or alias to a playable action and
+its gameplay outcome. The surrounding title or heading supplies context.
+Contradictory gameplay ownership blocks an unsegmented source, and release
+applicability remains an independent acquired-evidence check.
 
 For a reviewed gameplay topic, a visible game label in the selected article's
 own header can corroborate identity with the retained topic heading and an
@@ -1292,7 +1302,9 @@ automatically false; fetching an old document does not make its facts current.
 ### Server-owned policy and decisions
 
 The server-owned CLEAR policy separates audit profile, question profile and
-source role. The current internal version is `gaming-clear-policy/v10`.
+source role. The current internal version is `gaming-clear-policy/v11`.
+Earlier approvals require reassessment under the current policy before use.
+The ingestion status reader can still project retained v10 receipts.
 Requests and source text cannot supply policy weights, floors or approval.
 These initial hypotheses are conservative rubric judgments, not calibrated
 probabilities or accuracy percentages.
