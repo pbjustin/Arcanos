@@ -11,7 +11,7 @@ import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { captureGamingFailure, gamingFailureTextFilter, isGamingFailureCase } from './live-validation-gaming-failure.mjs';
 import { CORE_HONESTY_DIAGNOSTIC_PROFILE, matchesCoreHonestyDiagnosticCase,
   projectLiveValidationCoreHonestyEvidence } from './live-validation-core-honesty-evidence.mjs';
-import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_SEMANTIC_PROFILE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
+import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_TOKEN_LIMITS, SELECTABLE_GAMING_CASES, LIVE_VALIDATION_SEMANTIC_PROFILE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
 import { scopedLiveValidationSuite, isCoreLiveValidationSuite, isLiveValidationProfileSuite, isPairedLiveValidationSuite, isSemanticLiveValidationSuite,
   LIVE_VALIDATION_CONVERSATIONAL_CASE_ID, LIVE_VALIDATION_PROFILE_NAMES, readLiveValidationProfiles } from './live-validation-profiles.mjs';
 import { assertLiveValidationCoreBudget, isLiveValidationCoreDiagnosticProfile, liveValidationCoreAuthorityModel,
@@ -53,8 +53,8 @@ export function validationProfilePassed(profile, moduleResult, observation, prov
     && observation.selectedCandidateCount === 0 && observation.selectedEvidenceCount === 0
     && observation.candidates.length === 0 && observation.coverage.satisfied === false
     && providerDelta.generationCalls === 1 && providerDelta.providerCalls === 1;
-  if (LIVE_VALIDATION_SEMANTIC_CASES.includes(profile.id) && providerDelta.generationCalls !== 3) return false;
-  if (profile.id === 'gaming-guide-positive' || LIVE_VALIDATION_SEMANTIC_CASES.includes(profile.id)) return moduleResult.accepted === true
+  if (SELECTABLE_GAMING_CASES.includes(profile.id) && providerDelta.generationCalls !== 3) return false;
+  if (profile.id === 'gaming-guide-positive' || SELECTABLE_GAMING_CASES.includes(profile.id)) return moduleResult.accepted === true
     && sanitizeLivePreviewPresentation(moduleResult.presentation) !== null
     && sanitizeLivePreviewPresentation(observation.presentation) !== null && observation.coverage.satisfied
     && observation.selectedEvidenceCount > 0 && providerDelta.generationCalls > 0

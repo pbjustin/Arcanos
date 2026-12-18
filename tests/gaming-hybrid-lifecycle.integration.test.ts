@@ -1053,6 +1053,10 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(verified.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true });
     expect(verified.body.freshnessStatus).not.toBe('current');
     expect(verified.body.answer?.response).toContain('may be outdated');
+    if (labels) {
+      expect(verified.body.answer?.response).toContain('Official index reports update: 1.10.');
+      expect(verified.body.answer?.response).toContain('Guide-reported patch: 1.9.');
+    }
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     const replay = await workflow.query({ ...query, idempotencyKey: 'mage-reset-attempt' }, context);
     expect(replay.body.workflowId).toBe(missing.body.workflowId);
@@ -1086,6 +1090,75 @@ describe('Gaming hybrid durable lifecycle', () => {
     const result = await complete([...jobs.keys()][0]);
     expect(result.sources[0]).toMatchObject({ status: 'rejected', error: { code: 'APPROVED_APPLICABILITY_EXPIRED' } });
     expect(database.source).toBeUndefined();
+  });
+
+  async function historicalGuide(stage: string) {
+    const until = '2026-09-09T12:00:01.000Z';
+    setClock(stage === 'already ended' ? until : '2026-09-09T12:00:00.000Z');
+    documentText = `Patch: 1.0. Effective from: 2024-01-01. Effective until: ${until}. ${PASSAGE}`;
+    const workflow = createGamingHybridWorkflow();
+    const query = { contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'historical-query', game: SOURCE_GAME,
+      mode: 'guide', question: input.prompt + ' For historical patch 1.0.', requestedVersion: '1.0',
+      storagePolicy: stage === 'stored' ? 'ask_before_store' : 'transient_only' };
+    const initial = await workflow.query(query, context);
+    const submission = { contractVersion: query.contractVersion, workflowId: initial.body.workflowId,
+      expectedRevision: initial.body.revision, idempotencyKey: 'historical-guide', candidates: [{ url: URL }] };
+    if (stage === 'generation') mockTrinity.mockImplementationOnce(() => {
+      jest.setSystemTime(new Date(until));
+      return presentationResult(`${PASSAGE} [Source 1]`);
+    });
+    const first = await workflow.candidates(submission, context);
+    return { workflow, query, submission, first, until };
+  }
+
+  it.each(['generation', 'replay', 'already ended'])('binds historical guide qualifications to the effective period (%s)', async stage => {
+    const { workflow, query, submission, first, until } = await historicalGuide(stage);
+    const warning = 'period of applicability has ended';
+    if (stage === 'already ended') {
+      expect(first.body).toMatchObject({ state: 'answer_ready', freshnessStatus: 'stale', applicabilityStatus: 'stale' });
+      expect(first.body.answer?.response).toContain(warning);
+      expect((await workflow.query(query, context)).body.answer).toEqual(first.body.answer);
+    } else {
+      const withheld = { status: 409, body: { reason: 'EVIDENCE_REVALIDATION_REQUIRED', nextAction: 'stop' } };
+      if (stage === 'replay') {
+        expect(first.body).toMatchObject({ state: 'answer_ready', freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified' });
+        expect(first.body.answer?.response).not.toContain(warning);
+        expect((await workflow.query(query, context)).body.answer).toEqual(first.body.answer);
+        jest.setSystemTime(new Date(until));
+        const queryReplay = await workflow.query(query, context);
+        expect(queryReplay).toMatchObject(withheld);
+        expect(queryReplay.body.answer).toBeUndefined();
+      } else {
+        expect(first).toMatchObject(withheld);
+        expect(first.body.answer).toBeUndefined();
+      }
+      const replay = await workflow.candidates(submission, context);
+      expect(replay).toMatchObject(withheld);
+      expect(replay.body.answer).toBeUndefined();
+      if (stage === 'generation') {
+        const queryReplay = await workflow.query(query, context);
+        expect(queryReplay.body).toMatchObject(withheld.body);
+        expect(queryReplay.body.answer).toBeUndefined();
+      }
+    }
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockHttp).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not renew a cached historical presentation when a stored guide is reassessed after expiry', async () => {
+    const { workflow, query, submission, first, until } = await historicalGuide('stored');
+    expect(first.body).toMatchObject({ state: 'answer_ready', freshnessStatus: 'unverified' });
+    const queued = await workflow.ingest({ contractVersion: query.contractVersion, workflowId: submission.workflowId,
+      idempotencyKey: 'historical-ingest', candidateIds: [first.body.candidates![0].candidateId], storagePolicy: query.storagePolicy, confirmStore: true }, context);
+    expect(queued.body.state).toBe('ingestion_pending');
+    await complete(queued.body.ingestion!.ingestionId);
+    jest.setSystemTime(new Date(until));
+    const fresh = await workflow.query({ ...query, idempotencyKey: 'historical-stored-query' }, context);
+    expect(fresh.body).toMatchObject({ state: 'answer_ready', freshnessStatus: 'stale' });
+    expect(fresh.body.answer?.response).toContain('period of applicability has ended');
+    const replay = await workflow.candidates(submission, context);
+    expect(replay).toMatchObject({ status: 409, body: { reason: 'EVIDENCE_REVALIDATION_REQUIRED' } });
+    expect(replay.body.answer).toBeUndefined();
   });
 
   it('retains exact historical patch eligibility across storage and worker verification', async () => {

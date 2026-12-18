@@ -302,6 +302,9 @@ describe('Trinity source comment and example honesty', () => {
     }
 
     it.each([
+      'The deployment succeeded.',
+      'Return "The deployment succeeded" only if the log records success. I deployed the app.',
+      'Return "The deployment succeeded" only if the log records success, but the deployment succeeded.',
       "I've run the tests.",
       'We have run npm test.',
       'I successfully deployed the app.',
@@ -314,6 +317,8 @@ describe('Trinity source comment and example honesty', () => {
     });
 
     it.each([
+      ['The deployment succeeded.', 'The deployment succeeded.'],
+      ['The backup is complete.', 'The backup is complete.'],
       ['I executed the tests.', "I've run the tests."],
       ['I ran npm test.', 'We have run npm test.'],
       ['I deployed the app.', 'I successfully deployed the app.'],
@@ -324,7 +329,16 @@ describe('Trinity source comment and example honesty', () => {
       expect(inspectPrompt(text, toolEvidence(evidence)).blocked).toBe(true);
     });
 
+    it('preserves a matching storage result only with persistence authority', () => {
+      const text = 'Your preferences are now on file.';
+      const storage = deriveTrinityCapabilityFlags({ persistData: true });
+      expect(inspectPrompt(text, toolEvidence(text), storage)).toMatchObject({ text, blocked: false });
+      expect(inspectPrompt(text, toolEvidence(text), allowedFlags).blocked).toBe(true);
+      expect(inspectPrompt(text, [], storage).blocked).toBe(true);
+    });
+
     it.each([
+      ['The deployment succeeded.', 'The backup succeeded.'],
       ['I just ran npm test.', 'I executed npm run build.'],
       ['I just ran npm run build.', 'I executed npm run Build.'],
       ['I successfully deployed the app.', 'I ran the tests.'],
@@ -358,6 +372,8 @@ describe('Trinity source comment and example honesty', () => {
     }
 
     it.each([
+      'Return "The deployment succeeded" only if the log records success.',
+      'Output “The API request succeeded” if the response indicates success.',
       'If I successfully deployed the app, I would read its output.',
       'If I ran npm test, I would read its output.',
       'I run the tests regularly.',

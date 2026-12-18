@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, gamingRequirementPassages,
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, gamingRequirementPassages, gamingAnswerQualifications,
   type GamingAnswerRequirementDecision } from './services/gamingAnswerIntegrity.js';
-import { MidLayerTranslator } from './services/midLayerTranslator.js';
 import type { evaluateGamingHybridCandidates } from './services/gamingHybridCandidates.js';
 import type { GamingHybridResult } from './services/gamingHybridKnowledge.js';
 import type { GamingPipelineInput, GamingPreparedEvidence } from './services/gamingPipeline.js';
@@ -12,7 +11,7 @@ import { buildGamingRequestRequirements, gamingCompletionActions, gamingMechanic
   gamingCompletionProcedures } from './shared/gaming/gamingRetrievalPolicy.js';
 
 export type GamingSemanticCaseId = 'gaming-semantic-mission' | 'gaming-semantic-quest' | 'gaming-semantic-mechanic'
-  | 'gaming-guide-conversational';
+  | 'gaming-guide-conversational' | 'gaming-semantic-version';
 type Acquisition = Awaited<ReturnType<typeof evaluateGamingHybridCandidates>>;
 type ReplayCheck = {
   check: 2 | 3 | 4;
@@ -78,8 +77,11 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
   // Replay against the identical bounded records, request, applicability and
   // coverage. Never regenerate, acquire another page or amend a live verdict.
   const gameplay = (answer: string) => prepared.gamingGameplaySelection?.coverageText(answer) ?? answer;
+  const qualifications = gamingAnswerQualifications(params, knowledge,
+    prepared.advisoryFreshnessAllowed ? prepared.qualification : undefined, prepared.scopedNotice);
+  const assess = (text: string) => assessGamingAnswerCoverage(gameplay(text), params, knowledge, coverage, undefined, undefined, qualifications);
   const covers = (answer: string) => !checkGamingAnswerIntegrity({ answer, prompt: params.prompt, knowledge,
-    advisory: prepared.advisoryFreshnessAllowed === true }) && gamingAnswerCoversRequest(gameplay(answer), params, knowledge, coverage);
+    advisory: prepared.advisoryFreshnessAllowed === true }) && assess(answer).every(row => row.accepted);
   function checks(caseId: GamingSemanticCaseId, answer: string): ReplayCheck[] {
     const mission = caseId === 'gaming-semantic-mission';
     const quest = caseId === 'gaming-semantic-quest';
@@ -120,13 +122,12 @@ function selectionProof(params: GamingPipelineInput, prepared: GamingPreparedEvi
       replays: { original, control, ...negatives } });
     return results;
   }
-  const assess = (text: string) => assessGamingAnswerCoverage(gameplay(text), params, knowledge, coverage);
   return { records, functionSupported, coverage, covers, checks, assess };
 }
 
 /** Compare the same selected records at three points. Only the actual delivery
  * gate supplies the last decision. A replay cannot approve the response. */
-export function createGamingFailureCapture(isSafeText: (text: string) => boolean) {
+export function createGamingFailureCapture() {
   let answers: { generated: string; honestyFiltered: string } | undefined;
   let decisions: GamingAnswerRequirementDecision[] | undefined;
   let ambiguous = false;
@@ -144,8 +145,7 @@ export function createGamingFailureCapture(isSafeText: (text: string) => boolean
       const { generated, honestyFiltered } = answers;
       const checkpoints = [generated, honestyFiltered, evaluated];
       if (checkpoints.some(text => !text.trim() || text.length > 12_000)) return;
-      const visible = checkpoints.every(text => isSafeText(text) && !MidLayerTranslator.hasCoreSystemArtifacts(text));
-      const point = (text: string) => ({ sha256: digest(text), length: text.length, ...(visible ? { visibleText: text } : {}) });
+      const point = (text: string) => ({ sha256: digest(text), length: text.length });
       const generatedRequirements = generated === evaluated ? decisions : assess(generated);
       const honestyFilteredRequirements = honestyFiltered === evaluated ? decisions
         : honestyFiltered === generated ? generatedRequirements : assess(honestyFiltered);
@@ -162,15 +162,19 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
   let acquired: Acquisition | undefined;
   let selection: ReturnType<typeof selectionProof> | undefined;
   let promptPreserved = false;
+  let requestedVersion: string | undefined;
+  let scopedNotice: string | undefined;
   const conversation = caseId === 'gaming-guide-conversational';
   return {
     acquire(evaluation: Acquisition) { acquired = evaluation; },
     assessCheckpoint(text: string) { return selection?.assess(text); },
     select(params: GamingPipelineInput, prepared?: GamingPreparedEvidence) {
       promptPreserved = params.prompt === query.question && params.game === query.game;
+      requestedVersion = params.requestedVersion;
+      scopedNotice = prepared?.scopedNotice;
       if (prepared) selection = selectionProof(params, prepared, acquired);
     },
-    finish(final: GamingHybridResult | undefined, approved: boolean, clear?: GamingClearAssessment) {
+    finish(final: GamingHybridResult | undefined, approved: boolean, clear?: GamingClearAssessment, claimsBound = false) {
       const body = final?.body;
       const response = approved ? body?.answer?.response : undefined;
       const answerUrls = body?.answer?.sources.map(item => item.url) ?? [];
@@ -179,9 +183,10 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
         const source = acquired?.accepted.find(item => item.candidateId === candidateId);
         return { submittedIndex, candidateId, url, decision, reasonCodes, contentHash,
           ...(source && { acquiredTextHash: digest(source.document.text), identity: source.sourceAssessment.gates.identity,
-            compatibility: source.sourceAssessment.gates.compatibility, edition: source.freshness.edition }) };
+            compatibility: source.sourceAssessment.gates.compatibility, edition: source.freshness.edition,
+            patch: source.freshness.patch }) };
       }) ?? [];
-      const answerCovered = Boolean(response && selection?.coverage.coverageSatisfied && selection.covers(response));
+      const answerCovered = Boolean(response && selection?.coverage.coverageSatisfied && (claimsBound || selection.covers(response)));
       const checks = selection?.checks(caseId, response ?? '') ?? [];
       if (!selection && !conversation) {
         if (caseId === 'gaming-semantic-mission') for (const check of [2, 3] as const)
@@ -197,6 +202,8 @@ export function createGamingSemanticTrace(caseId: GamingSemanticCaseId, query: G
               && record.identity === 'verified' && record.compatibility === 'verified'
               && answerUrls[record.citation - 1] === record.publicUrl));
       return { version: 1 as const, caseId, contractVersion: query.contractVersion, storagePolicy: query.storagePolicy, game: query.game,
+        ...(caseId === 'gaming-semantic-version' && { requestedVersion, effectivePatch: body?.effectivePatch, scopedNotice,
+          freshnessStatus: body?.freshnessStatus, applicabilityStatus: body?.applicabilityStatus }),
         question: query.question, semanticAssistance: query.contractVersion === 'gaming-hybrid-v2' ? query.semanticAssistance : undefined,
         spoilerTolerance: query.spoilerTolerance, progressPoint: query.progressPoint,
         outcome: { status: final?.status, state: body?.state, nextAction: body?.nextAction, reason: body?.reason,

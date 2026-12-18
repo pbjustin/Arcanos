@@ -92,7 +92,9 @@ must come from a run using the same candidate, profile selection and target
 configuration, with the artifact identity already present.
 If you set `--evidence-dir`, use a fresh report destination for each invocation.
 The paid command reserves its JSON and Markdown receipts before claiming the plan.
-If the PR head or base moves, generate a new plan for the updated comparison.
+If the PR head or base moves, generate a new plan when the profile permits it.
+The [receipt-bound Gaming supplements](#standalone-version-check) require the
+same base recorded in every predecessor receipt.
 
 ```powershell
 $Head = '<exact PR head from the report>'
@@ -1303,7 +1305,8 @@ under this plan. The controller cannot cap separately initiated services.
 
 Use `--gaming-case` with one reviewed ID from the table below to run just
 that scenario. Omit it to select the full suite. The target file and
-authorization use the original aggregate ceiling. Planning, rehearsal,
+authorization use the original aggregate ceiling for the four cases below.
+Planning, rehearsal,
 and execution must use the same case. The controller and runtime each
 verify the complete corpus before hashing the selected entry. The local
 runtime admits just that entry and its reviewed URLs.
@@ -1314,6 +1317,215 @@ runtime admits just that entry and its reviewed URLs.
 | `gaming-semantic-quest` | 4–5 | USD 0.60 | 4 | 180 |
 | `gaming-semantic-mechanic` | 6 | USD 0.60 | 4 | 180 |
 | `gaming-guide-conversational` | 7 | USD 0.20 | 2 | 60 |
+
+#### Standalone version check
+
+Select `--gaming-case gaming-semantic-version` for the
+[Expert Venture check](../examples/live-validation/gaming-semantic-version.json).
+Check 9 preserves the original transcription alongside the normalized game,
+version 8.0 and semantic topic. Only the two listed official pages may be
+acquired. Both must independently verify identity and version. Selected
+evidence must support the cited answer. The backend's version notice must
+remain visible, and the final response must declare `freshnessStatus` as
+`unverified` and `applicabilityStatus` as `partially_verified`. The Markdown
+report reads the result from check 9. The profile is transient and local.
+
+This case and `gaming-semantic-mechanic` share one exclusive claim.
+Running either prevents the other and the full suite on that PR. The default
+four turns are unchanged. Keep the same protected suite target. For this case
+only, planning and authorization use the narrower ceiling of **USD 0.60**,
+one workflow, 180 seconds and four requests (at most one free metadata
+lookup and three generation stages, zero retries). Use
+`--max-spend-micro-usd 600000 --max-provider-requests 4` for an approved
+execution. The larger suite authorization is rejected.
+
+PR #1628 has a supplemental allocation for the failed Expert Venture
+check at `8a54d39e`. Use `--gaming-version-supplement` with the absolute
+path to the original `universal-live-validation.json` on the same computer
+and account. Keep the original report, plan claim, mechanic claim and usage
+record intact. The controller verifies the report digest and ledger, the PR
+base, the unchanged fixture, target and token limits, and a clean controller
+at the exact new PR head. The original mechanic allocation stays closed.
+
+Include the flag in the offline rehearsal, plan and any separately approved
+execution. The supplemental plan binds the prior failure and the new build.
+Obtain explicit approval for that digest and the check 9 limits above before
+providing a key. The shared PR lock protects the budget check and separate
+permanent claim. A failed or interrupted dispatch consumes the supplement.
+The four ordinary shares retain their USD 2.00 total. The first
+USD 0.60 supplement raises the cumulative PR ceiling to USD 2.60.
+
+The separately authorized **final subject check** on PR #1628 uses the
+same version case and both previous receipts. Keep the original
+`--gaming-version-supplement` argument and add `--gaming-version-final` with
+the absolute path to the successful delivery report from `775e0919`.
+Delivery passed there, but independent gameplay review found a factual error.
+Both report digests, their permanent plan and case claims, usage, base,
+target, fixture and token limits must match before the final check.
+Keep these arguments through rehearsal, planning and execution.
+
+This final claim adds exactly USD 0.60 to the cumulative ceiling only
+alongside its own USD 0.60 commitment. The three version attempts commit
+USD 1.80 of USD 3.20. The USD 1.40 for the other three cases stays separate.
+The one-workflow, four-request, 180-second, zero-retry limit still applies.
+Failure or interruption consumes the final claim. Neither supplement
+authorizes other scenarios, hosted checks, or rejected-answer capture.
+Review the delivered claims independently of the transport verdict.
+
+The attempt at `4166be78` stopped at a single unauthorized metadata
+lookup with zero generation requests and zero spend. Its claim remains
+consumed. For the one separately authorized PR #1628 execution after that
+401, keep both previous report arguments and add
+`--gaming-version-after-401` with the absolute path to that attempt's
+`universal-live-validation.json` throughout planning, rehearsal and execution.
+All three pinned receipts, plan claims, case claims and usage records must
+match. Use the same dedicated PR credential as the successful delivery at
+`775e0919` through protected stdin. Do not substitute a default key.
+
+The separate permanent claim commits USD 0.60 alongside the increase
+in the PR ceiling to USD 3.80. The four version attempts commit USD 2.40,
+leaving the other three cases' USD 1.40 unchanged. Only one version workflow
+is authorized, with the same token limits, four requests, 180 seconds and
+zero retries. An interruption or failure consumes this allocation too.
+
+The check at `9d2fade1` completed all three model stages and stopped at
+citation validation. For the separately authorized PR #1628 check after
+the citation fix, keep the preceding three receipt arguments and add
+`--gaming-version-after-citation` with the absolute path to that run's
+`universal-live-validation.json`. Use the same arguments for planning,
+rehearsal and execution. The controller checks all four pinned receipts
+and their permanent claims and usage before dispatch. Supply only the
+dedicated PR credential through protected stdin.
+
+This one additional USD 0.60 claim brings the five version commitments
+to USD 3.00 of USD 4.40. The other three cases retain their USD 1.40.
+The one-workflow, four-request, 180-second and zero-retry limits remain
+in force. Failure or interruption consumes this claim. No other case,
+hosted execution or rejected-answer capture is authorized.
+
+The check at `5fee7fde` completed all three model stages and stopped
+at answer integrity validation. For the separately authorized PR #1628
+check after that rejection, keep all four preceding receipt arguments.
+Add `--gaming-version-after-integrity` with the absolute path to the
+`universal-live-validation.json` from that run. Use the same arguments
+for rehearsal, planning and execution. All five prior receipts, claims
+and usage records must match. Use the dedicated PR credential through
+protected stdin.
+
+This permanent USD 0.60 share brings the six version commitments to USD
+3.60 of USD 5.00. The other three cases retain USD 1.40. The same token
+limits, one workflow, four requests, 180 seconds and zero retries apply.
+Failure or interruption consumes the claim. No other case, hosted
+execution or rejected-answer capture is authorized.
+
+The seventh version allocation for PR #1628 requires the verified answer
+integrity rejection at `8a75de45`. Keep all five preceding receipt arguments and
+add `--gaming-version-after-refactor` with the absolute path to that run's
+`universal-live-validation.json`. Use all six arguments for planning, rehearsal
+and any separately approved dispatch. The controller verifies the six prior
+execution receipts, their permanent plan and case claims, and their usage
+records. Approve the exact new plan digest before supplying the existing
+dedicated PR credential through protected stdin.
+
+The new permanent claim reserves USD 0.60 for one local version workflow,
+with four requests, 180 seconds, the same token limits and zero retries.
+Failure or interruption consumes the claim. The seven version commitments
+total USD 4.20. The original USD 1.40 for the other three cases brings the
+cumulative PR ceiling to USD 5.60.
+
+The seventh execution at `0cf8a088` acquired and selected evidence and
+completed intake, reasoning and final generation. Delivery stopped at
+`CITATION_NOT_FOUND` before factual claim assessment. The retained receipt
+establishes the rejection boundary. The precise cause remains undetermined
+because the rejected candidate and its bindings were omitted. The allocation
+remains consumed. Provider-free replay can test the corrected citation path
+with controlled drafts and selected identifiers.
+
+The eighth version allocation for PR #1628 requires that verified citation
+rejection at `0cf8a088`. Keep all six preceding receipt arguments and add
+`--gaming-version-after-citation-binding` with the absolute path to that
+run's `universal-live-validation.json`. Use all seven arguments for planning,
+rehearsal and any separately approved dispatch. The controller verifies the
+pinned hashes of all seven prior receipts, their permanent plan and case
+claims, and their usage records. Use a clean controller checkout and a
+candidate build at the same current PR head. Obtain separate approval of
+the exact new plan digest before supplying the existing dedicated PR
+credential through protected stdin.
+
+The new permanent claim reserves USD 0.60 for one local version workflow,
+with four requests, 180 seconds, the same token limits and zero retries.
+Failure or interruption consumes the claim. The eight version commitments
+total USD 4.80. The original USD 1.40 for the other three cases brings the
+cumulative PR ceiling to USD 6.20.
+
+The eighth execution at `0b44dbe3` passed acquisition, selected one candidate
+and one evidence unit, and completed all three Trinity stages. Its retained
+receipt recorded `RESOLVED_ASSOCIATION_WITHOUT_MARKER` and a subsequent
+`UNSUPPORTED_CLAIM` rejection with zero supported claims, 12 subject binding
+failures, 12 unassessed claims, zero citation binding failures and one
+coverage gap. The old counter also labeled those 12 unassessed claims as
+unsupported. Code inspection confirms that this subject association branch
+incremented both counts before performing any factual comparison. The
+receipt omits the rejected prose. Provider-free fixtures with authored
+claims reproduced failures on exact topic headings and matching game and
+version prefixes. The receipt cannot establish which sentences triggered
+the historical failure or whether their assertions were correct. The live
+verdict remains failed and the eighth allocation remains consumed.
+
+The ninth version allocation is for the same standalone Expert Venture
+check on PR #1628. Keep all seven preceding receipt arguments and add
+`--gaming-version-after-evidence-integrity` with the absolute path to the
+`universal-live-validation.json` from the eighth execution at `0b44dbe3`.
+Use the same pinned question, official source URLs, protected local target
+and all eight predecessor receipt arguments for planning, rehearsal and
+any separately approved execution. The controller verifies the retained
+failure digest, prior claims and usage records before dispatch. The original
+failure remains part of the record.
+
+This allocation commits USD 0.60 for one workflow with the existing token
+limits, at most four requests, 180 seconds and zero retries. All nine version
+slots total USD 5.40. The other scenarios retain their separate USD 1.40
+ceiling, bringing the cumulative PR ceiling to USD 6.80. Planning and
+rehearsal use no provider credential. Execution requires separate approval
+of the exact plan digest before the dedicated credential is supplied through
+protected stdin. Failure or interruption consumes the ninth claim.
+
+The ninth execution at `a8e2758a` passed the automated Expert Venture check.
+The delivered progression excerpt omitted Master difficulty, character setup,
+progress tracking and the completion rewards. The tenth allocation preserves
+the ninth verdict and consumed claim. Automated check 9 verifies the existing
+cited, version-qualified delivery requirements. An answer can pass check 9
+with those guide details missing.
+
+After check 9 passes, compare the private delivered answer with its selected
+evidence. Verify Master difficulty, character setup, how progress is tracked,
+and completion rewards. Record a separate guide-completeness verdict tied to
+the plan digest and commit. Record `PASS` only when all four details are
+present and supported, `FAIL` for a missing or incorrect detail, and `BLOCKED`
+when the private answer or selected evidence is unavailable. Keep the answer
+and evidence excerpts in the protected private evidence file. Use only the
+verdict and the names of missing or unverified details in status reporting.
+
+Keep all eight previously required receipt arguments and add
+`--gaming-version-after-overview` with the absolute path to the ninth
+`universal-live-validation.json`. Planning, rehearsal and execution use the
+same pinned question, two official source URLs, protected local target and
+token limits. The controller verifies the ninth receipt digest and all nine
+preceding claims and usage records.
+
+Both the ninth and tenth allocations require every predecessor receipt's
+`baseSha` to match the current PR base, even if the PR head itself is unchanged.
+If the base differs, the controller rejects the receipt chain before producing
+a new plan digest. Stop and obtain separate authorization for any alternative.
+Preserve the original receipts and claims.
+
+The tenth allocation allows one local workflow at up to USD 0.60, four
+provider requests, 180 seconds and zero retries. The ten version slots total
+USD 6.00. Including the separate USD 1.40 ceiling for the other scenarios,
+the cumulative PR ceiling is USD 7.40. Planning and rehearsal are
+provider-free. Execution requires separate approval of the exact plan digest
+before the dedicated credential is supplied through protected stdin. Failure
+or interruption consumes the tenth claim.
 
 The reviewed Skyrim lead is a quest table on
 [Skyrim Map](https://skyrimmap.com/skyrim-thieves-guild). The Elden Ring
@@ -1363,6 +1575,10 @@ $PlanArgs = @('--pr', '1627', '--commit-sha', $Head, '--target', 'local',
 npm.cmd run validate:live -- @PlanArgs --plan-only
 ```
 
+For PR #1628, set the PR number to `1628` and include
+`--gaming-case gaming-semantic-version` in `$PlanArgs` from the first plan
+through rehearsal and any separately authorized execution.
+
 For a bound rehearsal prepare a protected copy of the [target template](../infra/live-validation/target.example.json)
 outside both checkouts. Add `"profile": "gaming-semantic-v2"`, set the four
 limits to the exact values above (`durationMs` is 600000), use the dedicated
@@ -1378,8 +1594,32 @@ Omit the interpreter argument when unnecessary.
 
 ```powershell
 $Bound = $PlanArgs + @('--target-file', $Target)
-# Only when including check 8, add this before the rehearsal.
+# Only when including check 8, add this before planning and rehearsal.
 # $Bound += @('--gaming-host-key', $HostKey)
+```
+
+For the tenth PR #1628 allocation, add all nine receipt flags to the bound
+arguments. Set each report variable to the absolute path to the corresponding
+retained `universal-live-validation.json`.
+
+```powershell
+$Bound += @(
+  '--gaming-version-supplement', $Report8a54d39e,
+  '--gaming-version-final', $Report775e0919,
+  '--gaming-version-after-401', $Report4166be78,
+  '--gaming-version-after-citation', $Report9d2fade1,
+  '--gaming-version-after-integrity', $Report5fee7fde,
+  '--gaming-version-after-refactor', $Report8a75de45,
+  '--gaming-version-after-citation-binding', $Report0cf8a088,
+  '--gaming-version-after-evidence-integrity', $Report0b44dbe3,
+  '--gaming-version-after-overview', $ReportA8e2758a
+)
+npm.cmd run validate:live -- @Bound --plan-only
+```
+
+Use the same bound arguments for the matching offline rehearsal.
+
+```powershell
 npm.cmd run validate:live -- @Bound --offline-only --rehearse --windows-python $WindowsPython
 ```
 
@@ -1391,7 +1631,8 @@ the artifact, selected scope, optional observer public key, model prices,
 limits, cases and order.
 Only after separate approval of that exact digest, use the existing one-shot
 stdin launcher with the same bound arguments, `--authorize-plan` and the
-approved digest, `--max-spend-micro-usd 2000000 --max-provider-requests 14`
+approved digest, the limits for the selected plan (the original suite uses
+`--max-spend-micro-usd 2000000 --max-provider-requests 14`)
 and `--local-key-stdin`. Supply the dedicated key only through protected stdin.
 Never put it on a command line or in a receipt. Keep the permanent claim.
 
@@ -1437,11 +1678,12 @@ generation and failures before the delivery comparison are ineligible.
 
 Compare the selected record IDs, source hashes, citation numbers and screened
 passages with `failureEvidence.stages.generated`, `honestyFiltered` and
-`evaluated`. Each checkpoint has a SHA-256 digest and character count.
-If any answer fails privacy screening, all three omit wording. Each passage
-is screened independently. Visible text is limited to 4,096 characters per
-checkpoint or passage. Never publish the artifact. It excludes intake,
-reasoning, original prompts, provider bodies and credentials.
+`evaluated`. Each answer checkpoint retains a SHA-256 digest and character
+count. The runtime and controller reject any checkpoint containing answer
+text. Each acquired source passage is screened independently, with visible
+source text limited to 4,096 characters per passage. Never publish the
+artifact. It excludes intake, reasoning, original prompts, provider bodies
+and credentials.
 
 Read `generatedRequirements`, `honestyFilteredRequirements` and
 `requirements` in order. The first two replay the same coverage test
@@ -1512,6 +1754,11 @@ completed label without bounded elapsed timing is insufficient. Evidence records
 bounded timings, stage statuses, selected counts, semantic conflict/currentness
 flags, and a versioned presentation attestation bound to the exact final answer.
 Unobserved stages remain unobserved; timing is never inferred from total latency.
+The acquisition stage records whether retrieval completed. Candidate
+dispositions and bounded reason codes record source verification decisions.
+Selection status and coverage counts record whether the verified material
+met evidence requirements. The receipt records the final delivery outcome
+independently of Trinity completion.
 Required clarification proof records only bounded reply/acquisition counts and
 same-workflow, advancing-revision, retained-evidence and preserved-budget flags.
 The controller independently rejects missing, malformed or incomplete proof;
@@ -1528,6 +1775,45 @@ such as `refusal`, `invalid_card`, `empty` or `incomplete`, and permits `timeout
 only for a timed-out stage. It excludes raw errors and card text. This optional
 diagnostic changes neither the verdict nor the spending ledger. Older receipts
 without it cannot distinguish the rejection reasons from token counts alone.
+
+The three model stages can complete before Gaming rejects delivery. For
+unavailable v2 answers, `stages.generation.failureKind` can distinguish
+`honesty_filtered` (no substantive gameplay survived), `trinity_fallback`,
+`unusable_response`, `no_gameplay` (empty or only citations or qualifications),
+`citation_rejected` and `integrity_rejected`. The
+adapter and controller allow only these categories on failed generation.
+This diagnostic retains no rejected text and cannot authorize a retry.
+An older `GENERATION_UNAVAILABLE` receipt alone does not establish which
+check failed.
+
+When available, `stages.generation.integrityFailure` records the allowlisted
+validator code for a citation or integrity rejection. The optional
+`stages.generation.citationResolution` records an allowlisted disposition.
+Successful resolution records `RESOLVED_ASSOCIATION`,
+`RESOLVED_ASSOCIATION_WITHOUT_MARKER` or `RESOLVED_VISIBLE_REFERENCE`.
+Other outcomes include `MISSING_VISIBLE_CITATION`,
+`MISSING_EVIDENCE_ASSOCIATION`, `UNKNOWN_SOURCE_IDENTIFIER`,
+`UNKNOWN_EVIDENCE_IDENTIFIER`, `SOURCE_IDENTITY_MISMATCH`,
+`EVIDENCE_BINDING_CONFLICT` and `REFERENCE_LIMIT`.
+The final delivery verdict follows honesty and factual checks, so a rejected
+answer can still record successful citation resolution. This projection
+excludes URLs, claim text, rejected drafts and provider payloads.
+
+Optional `claimCounts` describe the initial assessment before any partial
+retention. The evidence-bound path records separate dispositions for
+supported, contradicted, unsupported, indeterminate and unassessed claims.
+An unresolved subject association or a missing evidence binding can prevent
+comparison. The receipt records binding failures alongside the claim
+dispositions. Each counter is bounded to 0–64. `rejectionReasons` carries
+closed reason codes, and
+`substantiveContentSurvived` reports whether content cleared final integrity
+enforcement at the generation boundary. An early citation rejection can
+record one binding failure with zero claims assessed. `qualifications` records
+whether backend notices were unneeded (`none`), preserved or withheld. The
+receipt excludes claim and rejected answer text.
+Historical receipts retain their original counter semantics. A receipt with
+missing diagnostics cannot identify which claims failed or establish whether
+a rejection was correct.
 
 The v2 profile records `grounded-presented-answer-v2` and `auditCalls: 0`.
 Historical `grounded-audited-answer-v1` receipts still retain their original

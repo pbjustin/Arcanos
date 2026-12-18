@@ -5,10 +5,11 @@ import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearCo
   type GamingClearAssessment } from './gamingClearPolicy.js';
 import { gamingEditionIdentitiesMatch, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { assessGamingProgressionRequest } from './gamingProgressionPolicy.js';
-import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
+import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
+import type { GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
-import { assessGamingStructuralUsability, gamingCrossSourceStructuralConflict, gamingStructuralCoverageTerms, normalizeGamingStructuralFieldLabel } from './gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, gamingCrossSourceStructuralConflict, gamingStructuralCoverageTerms, gamingSubjectRowValue, normalizeGamingStructuralFieldLabel } from './gamingStructuralEvidence.js';
 import { gamingClearGuideTopicCoverageText, gamingClearIntactProseText } from './gamingClearSource.js';
 import { isGamingDocumentOverviewOnly } from './gamingDocumentIngestionCore.js';
 import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
@@ -22,6 +23,8 @@ export interface GamingClearEvidenceOptions {
   identityVerified?: boolean;
   /** Internal workflow grant; never supplied through a public request. */
   allowAdvisoryFreshness?: boolean;
+  /** Recheck the exact documented patch of every retained source. */
+  allowVersionScope?: boolean;
   /** Backend-only opt-in; explicit request requirements apply on every route. */
   requireRequestCoverage?: boolean;
 }
@@ -54,7 +57,7 @@ function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidenc
  * against the composed answer. Source count never stands in for corroboration.
  */
 export function assessGamingClearEvidence(
-  input: GamingRetrievalPolicyInput & { game: string; requestedVersion?: string; region?: string },
+  input: GamingRetrievalPolicyInput & { game: string; requestedVersion?: string; region?: string; freshnessRequirement?: GamingFreshnessRequirement },
   knowledge: GamingStoredKnowledgeContext,
   options: GamingClearEvidenceOptions = {}
 ): GamingClearAssessment {
@@ -82,6 +85,7 @@ export function assessGamingClearEvidence(
   const evaluatedNow = options.now ?? new Date();
   const freshness = options.freshness ?? (patchSensitive && relevantMetadata.length
     ? evaluateGamingFreshness({ question: input.prompt, game: input.game, mode: input.mode,
+      freshnessRequirement: input.freshnessRequirement, allowVersionScope: options.allowVersionScope,
       requestedVersion: input.requestedVersion, edition: input.edition, platform: input.platform, region: input.region,
       evidence: relevantMetadata, now: evaluatedNow }) : undefined);
   const freshnessCoversSet = freshness?.usable === true && sources.every(source =>
@@ -285,8 +289,9 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   let ambiguousDisembarkation = false;
   const support = requirements.map(requirement => {
     const handoffs = new Set<string>();
-    const supportsRequirement = (claims: string, intactProse = '') => {
-      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims);
+    const supportsRequirement = (claims: string, intactProse = '', headingPath?: readonly string[]) => {
+      if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims,
+        input.game, input.requestedVersion, headingPath);
       const matching = gamingDisembarkationHandoffs(claims, requirement.disembarkation, intactProse);
       for (const handoff of matching) {
         if (handoffs.size >= 2) break;
@@ -306,7 +311,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
       const claims = chunkClaimText(chunk, source, input.game, Boolean(requirement.completionTitle));
       const eligibleClaims = filterProgressionTopicClaims
         ? gamingClearGuideTopicCoverageText(claims, input.game) : claims;
-      if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text) ? [chunk] : [];
+      if (!chunk.evidenceUnits?.length) return supportsRequirement(eligibleClaims, chunk.text, chunk.headingPath) ? [chunk] : [];
       const supportingUnits = chunk.evidenceUnits.filter(unit => {
         // Do not let requirement-level lexical checks re-credit the original
         // row after checkpoint claim filtering removed its registered action.
@@ -322,17 +327,22 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
           if (assessment.reasonCodes.includes('QUALIFIED_RECORD_NOT_AFFIRMATIVE') || hasGamingObjectiveQualificationField(unit)) return false;
           if (gamingObjectiveRowProcedure(unit, requirement.completionTitle)) return true;
         }
-        if (isGamingSemanticCoverageRequirement(requirement)) return unit.fields.map(field => supportsRequirement(field.value)).some(Boolean);
+        if (isGamingSemanticCoverageRequirement(requirement) && requirement.relation !== 'subject')
+          return unit.fields.map(field => supportsRequirement(field.value)).some(Boolean);
         if (requirement.operationSetting) return unit.fields.some(field => gamingRequirementSupported(field.value, requirement));
         if (gamingTermCoverage(unit.text, gamingStructuralCoverageTerms(input, unit, requirement.terms)) !== 1) return false;
         if (!requirement.procedure && !requirement.relation) return true;
         const fields = new Map(unit.fields.map(field => [normalizeGamingStructuralFieldLabel(field.label), field.value]));
         const mechanic = fields.get('mechanic');
         const value = fields.get('value');
+        if (requirement.relation === 'subject' && mechanic) {
+          const detail = gamingSubjectRowValue(unit, requirement.terms);
+          return !!detail && gamingSubjectDetailSupportsRequirement(detail, requirement, input.requestedVersion, chunk.headingPath);
+        }
         // A field label or source heading cannot manufacture a procedure. Keep
         // explicit value claims and a same-row mechanic/predicate relationship;
         // do not attach an independently named subject to the mechanic.
-        return unit.fields.some(field => gamingRequirementSupported(field.value, requirement))
+        return unit.fields.some(field => gamingRequirementSupported(field.value, requirement, field.value, input.game, input.requestedVersion, chunk.headingPath))
           || Boolean(mechanic && value && /^(?:(?:begins?|starts?)\s+by\b|requires?\b|needs?\b)/iu.test(value.trim())
             && gamingRequirementSupported(`${mechanic} ${value}`, requirement));
       });
@@ -351,6 +361,10 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const explicitSemanticSupport = !structural.materialConflict && requirements.some((requirement, index) =>
     isGamingSemanticCoverageRequirement(requirement) && support[index].evidenceIds.length > 0);
   const coverageSatisfied = (topicSupport || explicitSemanticSupport) && missingCoverage.length === 0;
+  // A named overview needs an owner, but the name alone does not tell us
+  // which mechanic is missing during discovery.
+  if (!coverageSatisfied && requirements[0]?.relation === 'subject' && !requirements[0].facet)
+    return { coverageSatisfied, missingCoverage: [], gapAssessmentStatus: 'unknown', requirementSupport: [] };
   // With no explicit independently assessable request clauses, a lexical miss is
   // not proof of a particular missing mechanic. Keep the gap explicitly unknown.
   return { coverageSatisfied, missingCoverage, gapAssessmentStatus: coverageSatisfied || requirements.length ? 'assessed' : 'unknown',

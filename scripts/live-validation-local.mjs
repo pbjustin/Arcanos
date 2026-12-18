@@ -23,7 +23,7 @@ import {
   exerciseLiveValidationDaemon, isLiveValidationDaemonFailureCode, liveValidationDaemonFailureCode,
   resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
-import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_CASES, semanticGamingCaseLimits } from './live-validation-budget.mjs';
+import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_CONVERSATIONAL_CASE, VERSION_CASE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
 import { gamingFailureTextFilter, isGamingFailureCase, projectGamingFailure } from './live-validation-gaming-failure.mjs';
 import { isSemanticLiveValidationSuite, readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
@@ -311,12 +311,20 @@ function localRequest(origin, config, signal, fetchImplementation) {
   };
 }
 
+// The primary check comes first. Only the mission and quest have replay checks.
+const semanticChecks = {
+  'gaming-semantic-mission': [1, 2, 3],
+  'gaming-semantic-quest': [5, 4],
+  'gaming-semantic-mechanic': [6],
+  [LIVE_VALIDATION_CONVERSATIONAL_CASE]: [7],
+  [VERSION_CASE]: [9]
+};
+
 /** Reconcile the private replay record with the independently projected
  * observation, cited sources and the exact operator-reviewed input. */
 function validateSemanticEvidence(trace, entry, observed, answer, secrets) {
   const { query, candidateUrls } = entry.input;
-  const index = LIVE_VALIDATION_SEMANTIC_CASES.indexOf(entry.id);
-  const expected = [[2, 3], [4], [], []][index];
+  const expected = semanticChecks[entry.id].slice(1);
   const check = ok => requireValidation(ok, 'LIVE_VALIDATION_SEMANTIC_EVIDENCE_INVALID');
   const raw = JSON.stringify(trace)?.toLowerCase();
   check(raw && !secrets.some(secret => raw.includes(secret.toLowerCase()))
@@ -330,13 +338,21 @@ function validateSemanticEvidence(trace, entry, observed, answer, secrets) {
     && Array.isArray(trace.acquisition) && trace.acquisition.length === candidateUrls.length
     && Array.isArray(trace.records) && trace.records.length === observed.observation.selectedEvidenceCount
     && Array.isArray(trace.checks) && trace.checks.length === expected.length);
-  if (index === 3) {
+  if (entry.id === VERSION_CASE) {
+    check(trace.requestedVersion === query.version && trace.effectivePatch === query.version
+      && trace.freshnessStatus === 'unverified' && trace.applicabilityStatus === 'partially_verified'
+      && typeof trace.scopedNotice === 'string' && trace.scopedNotice.includes(query.version) && answer.response.split(/\r?\n\r?\n/u).includes(trace.scopedNotice)
+      && candidateUrls.every(url => trace.acquisition.some(item => item.url === url && item.patch === query.version
+        && item.identity === 'verified' && item.compatibility === 'verified' && HASH.test(item.contentHash) && HASH.test(item.acquiredTextHash)
+        && item.reasonCodes.includes('VALIDATED_RELEVANT_CONTENT'))));
+  }
+  if (entry.id === LIVE_VALIDATION_CONVERSATIONAL_CASE) {
     check(!trace.records.length && !trace.outcome.evidenceSelected && !trace.outcome.coverageSatisfied);
     return expected;
   }
   check(trace.outcome.clearDecision === 'accept' && trace.outcome.coverageSatisfied === true
     && trace.outcome.evidenceSelected === true && trace.outcome.answerCovered === true
-    && (index !== 2 || trace.outcome.functionSupported === true)
+    && (entry.id !== 'gaming-semantic-mechanic' || trace.outcome.functionSupported === true)
     && new Set(trace.records.map(item => item.recordId)).size === trace.records.length);
   for (const record of trace.records) {
     check(record.recordId && record.sourceId && record.identity === 'verified' && record.compatibility === 'verified'
@@ -385,7 +401,7 @@ export async function runLocalLiveValidation({
   const scope = paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE_REHEARSAL';
   const result = { status: 'BLOCKED', scope, executionPath, prNumber, commitSha, profile, cases: [],
     ...(native || daemon ? { nativeClientStatus: 'NOT_RUN' } : {}) };
-  if (semantic) result.checks = Array.from({ length: 8 }, (_, index) => ({
+  if (semantic) result.checks = Array.from({ length: gamingCase === VERSION_CASE ? 9 : 8 }, (_, index) => ({
     check: index + 1, status: index === 7 && paidAuthorized ? 'BLOCKED' : 'NOT_RUN'
   }));
   let scratch;
@@ -420,8 +436,8 @@ export async function runLocalLiveValidation({
     requireValidation(semantic === isSemanticLiveValidationSuite(suite)
       && (!semantic || target.profile === profile && (!paidAuthorized || evidenceDirectory && path.isAbsolute(evidenceDirectory))),
     'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
-    if (!core) suite.profiles.forEach(entry => assertProfileRequirements(entry.expected));
     const selected = scopedLiveValidationSuite(suite, gamingCase);
+    if (!core) selected.profiles.forEach(entry => assertProfileRequirements(entry.expected));
     const reviewedHash = validationHash(selected);
     const runLimits = gamingCase === undefined ? target.limits : semanticGamingCaseLimits(gamingCase);
     if (gamingCase) Object.assign(result, { gamingCase, caseLimits: runLimits });
@@ -524,7 +540,7 @@ export async function runLocalLiveValidation({
           const caseStarted = performance.now();
           const observed = { caseId: entry.id, status: 'FAILED' };
           result.cases.push(observed);
-          const primary = semantic ? [1, 5, 6, 7][LIVE_VALIDATION_SEMANTIC_CASES.indexOf(entry.id)] : undefined;
+          const primary = semantic ? semanticChecks[entry.id][0] : undefined;
           if (semantic) result.checks[primary - 1].status = 'FAIL';
           const response = await request('/acceptance', { method: 'POST', body: { runId: plan.runId, caseId: entry.id, input: entry.input },
             timeoutMs: LIVE_VALIDATION_ACCEPTANCE_TRANSPORT_TIMEOUT_MS, signal: requestSignal });
@@ -637,7 +653,7 @@ export async function runLocalLiveValidation({
         } else for (const entry of selected.profiles) await executeCase(entry);
         requireValidation(previous.workflows === selected.profiles.length, 'LIVE_VALIDATION_WORKFLOW_COUNT_FAILED');
         if (semantic) {
-          const required = selected.profiles.flatMap(entry => [[1, 2, 3], [4, 5], [6], [7]][LIVE_VALIDATION_SEMANTIC_CASES.indexOf(entry.id)]);
+          const required = selected.profiles.flatMap(entry => semanticChecks[entry.id]);
           requireValidation(previous.generationCalls === runLimits.maxRequests - runLimits.maxWorkflows && previous.auditCalls === 0
             && required.every(number => result.checks[number - 1].status === 'PASS'), 'LIVE_VALIDATION_PROFILE_FAILED');
         }

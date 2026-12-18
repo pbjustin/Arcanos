@@ -11,7 +11,8 @@ import { validateGamingPlayerContextInput } from './shared/gaming/gamingPlayerCo
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswer, type GamingPresentedAnswerCarrier } from './shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash, type GamingClearAssessment } from './shared/gaming/gamingClearPolicy.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './shared/gaming/gamingPromptCore.js';
-import { createLiveValidationObservation, emptyLiveValidationStages, GAMING_INTAKE_FAILURES, liveValidationDuration,
+import { createLiveValidationObservation, emptyLiveValidationStages, GAMING_GENERATION_FAILURES, GAMING_INTAKE_FAILURES, liveValidationDuration,
+  gamingIntegrityFailure, projectGamingCitationResolution, projectGamingClaimCounts,
   type LiveValidationObservation, type LiveValidationStageEvent, type LiveValidationClarification } from './shared/gaming/liveValidationObservation.js';
 import type { LivePreviewPresentation, LivePreviewFailureCode } from '../scripts/live-pr-preview-verifier.mjs';
 import { createGamingFailureCapture, createGamingSemanticTrace, type GamingSemanticCaseId, type GamingSemanticTrace } from './liveValidationGamingSemantic.js';
@@ -111,7 +112,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       if (semanticCaseId !== undefined && (assistance?.version !== 'gaming-semantic-v2'
         || input.query.storagePolicy !== 'transient_only' || input.query.mode !== 'guide' || input.clarificationReplies?.length
         || (conversational ? semanticCaseId !== 'gaming-guide-conversational' || !input.query.progressPoint || input.query.spoilerTolerance !== 'none'
-          : !['gaming-semantic-mission', 'gaming-semantic-quest', 'gaming-semantic-mechanic'].includes(semanticCaseId)
+          : !['gaming-semantic-mission', 'gaming-semantic-quest', 'gaming-semantic-mechanic', 'gaming-semantic-version'].includes(semanticCaseId)
             || assistance.evidenceNeed !== 'required' || !input.candidateUrls.length))) return { accepted: false };
       if (conversational) {
         if (assistance?.version !== (semanticCaseId ? 'gaming-semantic-v2' : 'gaming-semantic-v1') || assistance.evidenceNeed || assistance.requiredSourceUrl
@@ -120,11 +121,12 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       const semantic = semanticCaseId ? createGamingSemanticTrace(semanticCaseId, input.query) : undefined;
       if (diagnostics && (!semantic || conversational || diagnostics.captureGamingFailures !== true
         || typeof diagnostics.isSafeText !== 'function')) return { accepted: false };
-      const capture = diagnostics && createGamingFailureCapture(diagnostics.isSafeText);
+      const capture = diagnostics && createGamingFailureCapture();
       const stages = emptyLiveValidationStages();
       const started = new Map<string, number>();
       const onStage = (event: LiveValidationStageEvent) => {
         if (!Object.hasOwn(stages, event.stage)) return;
+        if (event.stage === 'generation' && stages.generation.status === 'timed_out') return;
         if (event.phase === 'started') {
           started.set(event.stage, now()); stages[event.stage] = { status: 'started', elapsedMs: null };
         } else {
@@ -133,6 +135,18 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
           if (event.stage === 'intake' && event.phase === 'failed' && event.intakeFailure
             && GAMING_INTAKE_FAILURES.includes(event.intakeFailure) && (event.intakeFailure === 'timeout') === !!event.timedOut) {
             stages.intake.failureKind = event.intakeFailure;
+          }
+          if (event.stage === 'generation' && event.phase === 'failed' && !event.timedOut && event.generationFailure
+            && GAMING_GENERATION_FAILURES.includes(event.generationFailure)) {
+            stages.generation.failureKind = event.generationFailure;
+          }
+          if (event.stage === 'generation' && !event.timedOut) {
+            const citation = projectGamingCitationResolution(event.citationResolution, stages.generation.status);
+            if (citation) stages.generation.citationResolution = citation;
+            const reason = gamingIntegrityFailure(event.integrityFailure, stages.generation.failureKind);
+            if (reason) stages.generation.integrityFailure = reason;
+            const counts = (reason || event.phase === 'completed') && projectGamingClaimCounts(event.claimCounts);
+            if (counts) stages.generation.claimCounts = counts;
           }
           if (event.phase === 'failed' && event.timedOut && ['intake', 'reasoning', 'final'].includes(event.stage)) {
             fail('MODEL_TIMEOUT');
@@ -314,7 +328,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       }
       return { result, accepted, presentation, failureCode,
         ...(failureEvidence && { failureEvidence }),
-        ...(semantic ? { privateSemantic: semantic.finish(final, accepted, evidenceAssessment) } : {}),
+        ...(semantic ? { privateSemantic: semantic.finish(final, accepted, evidenceAssessment, binding?.factualIntegrity === 'evidence_claims_v1') } : {}),
         ...(accepted && conversational ? { answerGrounding: 'model_knowledge' as const } : {}),
         ...(result && binding ? { privateAnswer: { version: 2 as const, policyVersion: binding.policyVersion,
           response: result.data.response, subjectHash: binding.subjectHash, contextFingerprint: binding.contextFingerprint,

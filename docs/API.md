@@ -128,7 +128,11 @@ policy, logical key and `confirmStore` for conversational approval when required
 
 Queries using `gaming-hybrid-v2` can opt into server-selected routing with
 `semanticAssistance: { version: "gaming-semantic-v2" }` or the existing
-`gaming-semantic-v1`. Send the verbatim player question with either version.
+`gaming-semantic-v1`. Send the verbatim player question in `question` and
+the normalized intended title in `game`. A reviewed alias can identify the
+requested game. The backend independently checks the
+[source game's identity](GAMING_GUIDE_ASSISTANCE.md#gaming-identity-registry-and-decision-invalidation)
+against the acquired document before using its claims.
 Both support a one-line `interpretation` of up to 400 Unicode code points.
 Semantic v2 also accepts a `topic` and an `evidenceRequirements` list of one
 to six gameplay goals. Each topic or goal is a single line of up to 120 code
@@ -143,6 +147,13 @@ one literal HTTP(S) link previously supplied by the player, even when the
 request also needs patch or live-status verification. Source links in the
 original question take precedence. A missing required link produces
 `SOURCE_LINK_REQUIRED`. ARCANOS independently acquires and validates the source.
+It must select evidence from every required guide. Pasted text and supplementary
+links cannot replace a required acquisition. A guide can explain a verified
+numbered version with `freshnessStatus: unverified` and a backend warning about
+later updates. This does not verify the active patch. Requests for the current
+patch, current meta or live status still require independent proof. Preserve
+the returned answer's qualifications and citations. See
+[documented versions and live currentness](GAMING_GUIDE_ASSISTANCE.md#documented-versions-and-live-currentness).
 A conversational success has `answer.grounding: model_knowledge` and an empty
 `answer.sources`. Without the opt-in field, existing v2 queries keep their
 grounded workflow. V1 rejects semantic assistance. See the

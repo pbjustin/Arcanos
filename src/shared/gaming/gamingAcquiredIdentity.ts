@@ -1,4 +1,4 @@
-import { detectGamingRegistryAlias, gamingRegistrySourceGameMatchesRequest, gamingRegistryDistinctScopeQualifier,
+import { detectGamingRegistryAlias, gamingRegistrySourceGameMatchesRequest, gamingRegistryDistinctScopeQualifier, gamingApplicabilityAssertionText,
   gamingRegistryLiteralPattern, normalizeGamingComparableIdentity, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 import { isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
 
@@ -142,6 +142,55 @@ export function hasGamingAffirmativeIdentityProse(unquotedText: string, game: st
       || explicitGameDeclared && (new RegExp(`(?:^|[.!?;\\n])\\s*the\\s+${title}\\s+[\\p{L}\\p{N}'’ -]{1,64}\\s+(?:use|provide|require|support|offer|feature|include)\\b`, 'iu').test(unquotedText)
         || new RegExp(`(?:^|[.!?;\\n])\\s*in\\s+(?:early|late|mid(?:[\\s-]+game)?)\\s+${title}\\s*,`, 'iu').test(unquotedText));
   });
+}
+
+/** A release title and an independent statement about the same game's
+ * release can establish applicability. Neither establishes currentness. */
+export function readGamingAcquiredRelease(metadata: { title?: string; headings?: string } | undefined,
+  prose: string, proofLimit: number) {
+  const title = /^([^|]{1,200})\s+\|\s+([^|]{1,120})$/u.exec(metadata?.title ?? '');
+  if (!title) return undefined;
+  const game = title[2].trim();
+  // A generic notes page needs a versioned first heading at the start of
+  // the acquired article. Pooled headings and navigation cannot supply it.
+  const notes = /^(?:patch|release) notes$/iu.test(title[1].trim());
+  const heading = metadata?.headings?.split(/\s+\|\s+/u, 1)[0];
+  const releaseVersion = /^(?:game update|update|patch|version)\s+(\d{1,4}(?:\.\d{1,4}){1,3})(?=[:\s]|$)/iu;
+  const version = releaseVersion.exec(notes ? heading ?? '' : title[1]);
+  if (!version || gamingIdentityNeedsExplicitContext(game)) return undefined;
+  const start = prose.trimStart().replace(/^(?:patch|release) notes\s+/iu, '');
+  const boundHeading = heading && heading.length < 240 && start.startsWith(heading)
+    && /^(?:\s|$)/u.test(start.slice(heading.length)) ? heading : '';
+  if (notes && !boundHeading) return undefined;
+  const headingVersion = releaseVersion.exec(boundHeading);
+  const otherGame = detectGamingRegistryAlias(title[1] + ' ' + boundHeading);
+  let gameConflict = Boolean(otherGame && !gamingRegistrySourceGameMatchesRequest(otherGame.name, game));
+  let patchConflict = Boolean(headingVersion && headingVersion[1] !== version[1]);
+  // Mask before bounding positive proof so a long quotation cannot turn
+  // into an assertion and later contradictory statements remain visible.
+  const scope = gamingApplicabilityAssertionText(prose, game);
+  if (!scope.complete || /["“‘\x60]|(?<![\p{L}\p{N}])'(?=\S)/u.test(scope.text)) return undefined;
+  const lead = headingVersion ? prose.length - start.length + boundHeading.length : 0;
+
+  // Keep the complete owner and version. Do not consume a question, comparison,
+  // conditional, quoted passage or a prefix of a longer release identifier.
+  const addition = /^(?:in this (?:article|post|update), we(?:['’]ll| will) (?:share|cover|discuss|explain) (?:the details of )?)?(?:(?:one|two|three|several|many|\d+) )?(?:new )?(?:features?|maps?|skills?|changes?|content|updates?|improvements?|events?|modes?) (?:is |are )?coming to ([^.!?;,\n]{1,120}?) (?:in|with) (?:game update|update|patch|version) /iu;
+  const launch = /^(?:(?:anniversary|launch|release) event )?(?:begin celebrating|celebrate) ([^.!?;,\n]{1,120}?)['’]s (?:\d+(?:st|nd|rd|th) )?(?:anniversary|birthday|milestone) with the (?:launch|release) of (?:version )?/iu;
+  let corroborated = false;
+  for (const boundary of scope.text.slice(lead).matchAll(/(?:^|[!;\n]|\.(?=\s))\s*/gu)) {
+    const offset = lead + boundary.index + boundary[0].length;
+    const sentence = scope.text.slice(offset, offset + 512);
+    const assertion = addition.exec(sentence) ?? launch.exec(sentence);
+    if (!assertion) continue;
+    const patch = /^(\d{1,4}(?:\.\d{1,4}){1,3})(?=[:!;]|\.(?=\s|$))/u.exec(sentence.slice(assertion[0].length));
+    if (!patch) continue;
+    const owner = assertion[1];
+    if (!gamingRegistrySourceGameMatchesRequest(owner, game) || !gamingRegistrySourceGameMatchesRequest(game, owner)) gameConflict = true;
+    else if (patch[1] !== version[1]) patchConflict = true;
+    else if (offset + assertion[0].length + patch[0].length < proofLimit && !gamingIdentityNeedsExplicitContext(owner)) corroborated = true;
+  }
+  if (!corroborated && !gameConflict && !patchConflict) return undefined;
+  return { game, gameConflict, patchConflict, patch: corroborated && !gameConflict && !patchConflict ? version[1] : undefined };
 }
 
 /** Source-local aliases are assertions. Callers must separately corroborate the

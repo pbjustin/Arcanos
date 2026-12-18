@@ -7,6 +7,33 @@ deployment.
 
 ## Request flow
 
+The frontend determines what the user is asking. The backend determines
+what the evidence supports. Trinity determines what can truthfully be answered.
+
+ChatGPT resolves transcription errors, abbreviations and conversational
+references. It sends the original question verbatim, supplies the intended
+game separately and proposes public URLs when the backend requests discovery.
+ARCANOS validates the request and acquires each document independently.
+It checks identity, relevance, applicability, conflicts and coverage before
+handing selected evidence to Trinity. The backend checks the resulting answer
+and ChatGPT presents it with the approved citations and qualifications.
+When a required check fails, the workflow can request clarification or more
+evidence, or stop. It cannot switch to an ungrounded answer.
+
+`arcanos_gaming_hybrid_query` requests assistance or grants discovery.
+`arcanos_gaming_submit_candidates` submits URLs for backend acquisition.
+A URL discovered by the frontend is an ordinary candidate. In Hybrid v2,
+source URLs in the original question take precedence. When the question
+contains no source URL, `requiredSourceUrl` can carry a guide the user
+supplied earlier. The backend must acquire every required document and
+select supporting content from each before fulfilling the request. The
+frontend's preferred candidate remains advisory. Both origins face the same
+acquired-document
+checks for identity, publisher, game and release applicability, provenance,
+relevant passages, coverage and conflicts. Platform, region, edition and live
+currentness apply where the question requires them. An eligible document can
+support a response through verified transient evidence without ingestion.
+
 A `gaming-hybrid-v2` query that sends
 `semanticAssistance: { version: "gaming-semantic-v2" }` or an existing
 `gaming-semantic-v1` object lets ARCANOS choose the path before retrieval. Ordinary gameplay questions reach Trinity with the
@@ -169,15 +196,67 @@ cannot make a location request into a question about an item's function.
 Unrecognized phrasing, indirect conditions and conflicts across differently
 worded passages can still escape classification. A complete selection
 can also be withheld when an important qualification cannot be attributed.
-Other request shapes, semantic v1 and unassisted queries retain their
-existing paths. The [selection regressions](../tests/gaming-verified-selection-regression.test.ts)
+Prepared Hybrid v2 guides that need a named subject's factual relationships
+use the evidence-bound path below when a dedicated selector does not apply. The
+[selection regressions](../tests/gaming-verified-selection-regression.test.ts)
 cover alternate routes, independently cited objectives and notice tampering.
 The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
 [cross-game language tests](../tests/gaming-language-heldout.test.ts)
 simulate drafts and final choices. They test enforcement and rendering.
 Live semantic accuracy requires separate validation.
 
-### Checking prose answers
+### Validating evidence-bound answers
+
+For a named guide overview, the backend derives the subject from the original
+question. Frontend terms can rank eligible passages. They cannot establish
+who owns a list, quantity or requirement. Selection starts at the acquired
+subject, discards orphaned list entries before it and keeps dependent entries
+and qualifications together. This applies to required guides and full spoiler
+mode too. An explicit joint statement can support both subjects.
+
+CLEAR credits only records supporting that subject and any recognized
+requested detail. For an overview, a complete passage with labeled entries
+takes precedence over a cheaper passing mention. Trinity reasons over those
+records and uses its existing final call to associate claims with identified
+evidence. The internal `gaming_evidence_claims_v1` output supplies bounded
+factual relationships or selects a complete eligible source passage. The
+backend resolves the association against its own selected source, record,
+revision and evidence unit, then verifies subject ownership and support.
+The renderer uses the accepted passage with its qualifications and citations.
+A valid identifier alone establishes membership only. The
+backend checks whether the bound evidence establishes the relationship.
+The client gets the same answer and source fields through MCP.
+
+A count retains its subject, relationship, unit and condition. A requirement
+to complete six stages does not establish the total length. Primary and
+secondary classifications are separate relationships. A conjunction inside
+a label stays part of the label. A source passage with ambiguous member
+boundaries can be selected as a whole when the backend can verify that it is
+complete and safe to deliver. Applicability comes from the backend's selected
+evidence and the original request. Headings, game prefixes, name placement
+and pronouns in generated prose carry no subject authority for this path.
+
+`SUPPORTED` means the evidence establishes the relationship. `CONTRADICTED`
+means verified evidence establishes an incompatible relationship.
+`UNSUPPORTED` means available evidence does not establish the proposed fact.
+`INDETERMINATE` means the relationship cannot be resolved reliably.
+`NOT_ASSESSED` means factual comparison did not occur. A subject association
+failure or a missing evidence binding can prevent comparison. When the
+remaining claims independently answer the request, they can be delivered
+with their own citations and qualifications. Backend applicability and
+currentness qualifications remain mandatory. Trinity's honesty checks
+continue to enforce claims about actions, capabilities, persistence and
+verification.
+
+Only validated facts or complete eligible source text can enter the rendered
+guide. Free-form draft prose supplies neither facts nor presentation text for
+that path. Empty or unassessed decisions earn no factual coverage. This is a
+bounded check that can withhold guidance when evidence ownership, the meaning
+of a relationship or a qualification cannot be resolved. It makes no general
+semantic entailment guarantee. Current-patch and gameplay procedure selectors
+retain their existing contracts. Conversational answers keep their existing
+model-knowledge policy. Compatibility prose checks still apply where those
+contracts use them.
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition
@@ -623,7 +702,7 @@ The procedure is documented only; this coding PR does not deploy or execute it.
 
 ## Retrieval, spoilers, and attribution
 
-`gaming-player-retrieval/v1` separates exact question terms from supporting
+`gaming-player-retrieval/v2` separates exact question terms from supporting
 area/checkpoint/objective/class/constraint terms. Specific item/boss terms stay
 the relevance anchor; for an ambiguous question such as "What next?", player
 context supplies that anchor. Common progress phrases such as "just arrived"
@@ -1022,6 +1101,67 @@ currentness claim without verification. An explicit historical patch can use
 matching patch evidence among active records; date-only historical mapping and
 searching inactive historical source revisions remain unsupported.
 
+### Documented versions and live currentness
+
+Hybrid v2 evaluates the requested version separately from the active release.
+For example, “Explain the mechanic in version 8.0” needs evidence that describes
+8.0. “Does it still work on the latest patch?” also needs an independently
+verified current release. A version alone still requires research. A source
+without an acquired patch declaration or corroborated release cannot establish
+the requested version through a candidate label or a hint.
+
+For a numbered guide without a live requirement, ARCANOS can verify the
+documented patch using the same exact game, version, platform, region, timing
+and conflict checks used for historical evidence. The selected passages must
+still cover the gameplay question. The answer identifies its version and warns
+that later patches and hotfixes have not been independently verified.
+`effectivePatch` identifies this scope. `freshnessStatus: unverified` means
+the backend has made no claim that the patch is active. Applicability is
+`partially_verified` for that version. An explicitly
+historical request may use an expired guide for its verified historical
+patch. An expired guide carries a historical warning and `stale` status.
+If the effective period ends during generation or before a cached answer
+is returned, the earlier presentation requires revalidation. The backend
+withholds it with `EVIDENCE_REVALIDATION_REQUIRED` and does not rerun generation.
+A date alone or an incompatible version cannot authorize that use.
+
+In a version-scoped guide, the phrase “in Game Update 8.0” can identify
+a release. Trinity distinguishes this use of “update” from a claim to
+modify stored data only when the requested version matches the selected,
+accepted source metadata and a passage from that source contributes to
+the answer. This check also applies after separate currentness verification.
+An explicit release label in a heading or sentence must match the whole
+version, including any suffix. An unrelated calculator version or decimal
+threshold does not establish game applicability. Trinity checks the remaining
+text for unsupported actions and live claims. The release wording, citation
+and required backend warning must survive delivery.
+
+For a Hybrid v2 supplied guide, keep the player's URL in the original question
+or use `requiredSourceUrl` for a link supplied earlier. When the question contains
+source URLs, ARCANOS uses those links as the required set and disregards
+`requiredSourceUrl`. ARCANOS must acquire each required guide and retain its
+evidence through final selection. A request with more than seven distinct
+required article identities returns `REQUIRED_SUPPLIED_GUIDE_LIMIT_EXCEEDED`.
+Links to different sections of one article count as one identity. Required
+links and discovery candidates pass the same backend admission and independent
+review. Exact identity removes safe tracking parameters and fragment text only
+after URL admission. Parameters that select different content remain part of
+the document identity. An earlier-turn `requiredSourceUrl` declares the link
+the frontend says the player supplied. The backend cannot establish who chose
+it from that field alone, and the field provides no evidence before acquisition.
+Candidate submission cannot change the required link. Other sources can
+supplement it. An inaccessible or unverified guide cannot be replaced, and
+pasted prose provides no public acquisition receipt. A stable guide explanation
+warns when latest-patch compatibility is unverified.
+The backend inserts the notice before integrity checks and final answer
+binding. ChatGPT preserves the notice, citations and qualifications.
+Analyzing a guide does not authorize storage.
+
+Explicit current-patch compatibility, current meta, live status and
+corresponding semantic requirements remain strict even alongside a version
+or a historical reference. A disclaimer cannot resolve a conflict, incomplete
+coverage, a failed acquisition or missing applicability proof.
+
 For ordinary v2 recommendations, missing current-patch verification qualifies
 the answer instead of requiring an official discovery round. CLEAR, gameplay
 coverage and grounded generation must still pass. If an official operation was
@@ -1152,7 +1292,7 @@ automatically false; fetching an old document does not make its facts current.
 ### Server-owned policy and decisions
 
 The server-owned CLEAR policy separates audit profile, question profile and
-source role. The current internal version is `gaming-clear-policy/v9`.
+source role. The current internal version is `gaming-clear-policy/v10`.
 Requests and source text cannot supply policy weights, floors or approval.
 These initial hypotheses are conservative rubric judgments, not calibrated
 probabilities or accuracy percentages.
@@ -1316,8 +1456,8 @@ consistent or sufficient set.
 
 The backend applies a server-owned instruction to Trinity's final or direct
 generation for authorized Gaming guide, build, meta and hybrid requests. The
-same model attempt normally drafts, reviews and returns the player-facing
-response. The trusted instruction stays outside the untrusted
+same model attempt drafts and reviews the answer and supplies any required
+evidence associations. The trusted instruction stays outside the untrusted
 player and acquired-source content.
 
 For a single current patch question with an admitted publisher index and
@@ -1333,8 +1473,27 @@ object. The backend labels the answer as selected excerpts and supplies the
 version and citations. Both Trinity honesty passes review that rendering.
 Empty, foreign, duplicate, malformed or expired selections fail without a
 prose retry. An answer cannot infer release-wide absence from omitted entries.
-Other questions and evidence without an eligible catalog keep the existing
-prose checks. The MCP result and the final answer binding stay unchanged.
+
+Grounded guide prose with a deterministic factual obligation uses the existing
+private final-selection path to carry Markdown blocks with selected opaque
+source identifiers. CLEAR establishes
+which sources and evidence can support the request. Trinity associates each
+block with those identifiers. The backend resolves the identifiers against the
+exact selected context and renders its canonical references before Trinity's
+ordinary honesty checks and final factual validation. A valid association can
+supply a missing display marker. An unknown identifier, unrelated source,
+fabricated reference or reference that conflicts with the association fails
+validation. These checks use the existing final model call. Gameplay routes
+and official patch reports with specialized selectors continue using their
+source-bound fact catalogs. Broad advice outside the deterministic checks
+keeps the existing prose path and earns no additional verification credit.
+
+For a broad named guide, the backend can retain extra passages that separately
+document difficulty, entry requirements, progress tracking and completion
+rewards within the existing evidence budget. When those facts and progression
+details are supported, the player receives a short explanation in the
+backend's own wording. Each statement cites its supporting document, and
+version qualifications remain visible.
 
 | Dimension | Generation instruction |
 | --- | --- |
@@ -1357,14 +1516,20 @@ source membership. An internal server attestation binds the exact response to
 the selected evidence and request context. Hybrid delivery rechecks current
 authority, applicability and freshness, and rejects any mismatched binding.
 Expiring evidence still triggers `EVIDENCE_REVALIDATION_REQUIRED`. Citation
-structure and presentation establish provenance and formatting, while the
-generated claims remain model-authored.
+resolution establishes the source identity for the delivered reference.
+The integrity validator establishes factual support for proposed claims.
+The frontend displays the approved text and ordered sources through the
+existing MCP contract.
 
-Hybrid v2 requires grounded guide answers to cite the selected evidence.
-An exact selected-source Markdown link or URL retains its original text and
-receives the assigned source number alongside it when the answer has no
-numeric citation. References copied inside quoted excerpts cannot satisfy the
-requirement by themselves.
+Hybrid v2 requires grounded guide claims to carry valid source associations.
+For evidence-bound answers the backend renders citation numbers from the
+validated evidence associations. Trinity need not produce any visible marker.
+In compatibility paths, existing cited prose can establish associations with
+a supported numbered reference, Markdown link or exact selected-source URL.
+An unmarked legacy claim needs its own evidence association before the
+backend can cite it. Quoted references cannot satisfy citation enforcement.
+Source numbers stay attached to their own block, and each cited source must
+support the associated factual claim.
 
 When the selected source was partially extracted, delivery retains the exact
 standalone notice. Repeated copies in the leading notice block are collapsed,
@@ -1488,6 +1653,23 @@ identity or edition applicability. Unknown games can satisfy the same acquired
 title/body evidence rules; request names, URLs and registry aliases alone are
 insufficient proof. Missing anchors remain unverified.
 
+The **requested game** comes from the structured `game` field. ARCANOS
+compares whole reviewed aliases without replacing the question or inferring
+a different title from a transcription error. Explicit
+version, edition and player constraints still apply. The **source game**
+must be established from the acquired document. A conflicting owner produces
+`GAME_MISMATCH`. Insufficient corroboration produces
+`GAME_IDENTITY_UNVERIFIED`. A fetch timeout is a separate acquisition failure.
+
+A versioned release title naming the game can be corroborated by independent
+prose attributing that release to the same title or a reviewed alias. A
+generic notes title needs a matching versioned heading at the start of the
+article as well. Quoted or incidental mentions and candidate labels cannot
+provide that proof. The corroborated version describes which patch the
+document covers. Only the separate reviewed currentness check can establish
+which patch is active. Required guide selection and storage permissions remain
+independent of both checks.
+
 An acquired statement that a named mission, character, ability or location
 belongs to a game can disambiguate an article heading. A repeated ambiguous
 heading supplies no independent proof. A contradictory game label or incompatible
@@ -1505,7 +1687,7 @@ currentness adapters and durable storage eligibility require their separate
 existing source-policy review. Runtime submissions cannot mutate the registry.
 
 CLEAR policy v3 introduced rejection of persisted v1/v2 assessments. The
-current v9 policy also rejects v3/v4/v5/v6/v7/v8 assessments until sources are reassessed.
+current v10 policy also rejects v3 through v9 assessments until sources are reassessed.
 Both preserve the public `gaming-clear/v1` rubric and wire shape.
 Context fingerprints bind the registry schema, revision and a hash of its exact
 reviewed data. Existing bounded extraction caches can reuse acquired bytes, but
@@ -1563,10 +1745,53 @@ fixtures record their committed producer and blob identities in
 `tests/fixtures/gaming-historical-status/README.md`; they are synthetic records,
 not exported production rows or PostgreSQL acceptance evidence.
 
-Rollback must use a reviewed private release and invalidate reusable decision
-artifacts or force reassessment. An old binary may recognize historical v1
-assessments; restoring it is not evidence that those assessments satisfy the
-current identity rules. Existing workflow IDs, TTLs, idempotency, authentication,
+#### Drain Gaming writes before CLEAR v10 promotion
+
+A CLEAR v10 worker rejects queued v9 source approvals before processing
+sources. The job fails without a retry. A compatible status reader preserves
+the receipt but cannot recover the operation. Treat this as an incompatible
+writer transition under the [Railway rollout hold](RAILWAY_DEPLOYMENT.md#deploy-railway).
+
+1. Before starting **any** v10 worker, pause Gaming write admission on every
+   producer. Cover the ingestion, refresh and hybrid ingestion POST routes
+   under `/gpt-access/gaming/sources/` and all three Gaming MCP write tools.
+   Disabling auto-store alone still allows explicit writes. Suspend requeues
+   and let in-flight submissions finish. Preserve readiness and status reads.
+2. Keep the compatible v9 workers running until an authorized read-only
+   inventory of the target queue shows zero pending or running Gaming
+   ingestions. Count GPT jobs with `executionModeReason` equal to
+   `gaming_source_ingestion`, including delayed retries and recoverable leases.
+   Hybrid writes use the ordinary ingestion job path. Filtering only for the
+   hybrid HTTP path would miss them. If the pause or drain cannot be verified,
+   stop promotion.
+3. Maintain the pause through the approved worker-first, web-second promotion.
+   Reopen writes only after verifying the matching revision on all serving
+   replicas and retirement of the old producers and consumers. Never replay
+   or relabel a v9 approval as a v10 approval.
+
+#### Ingestion status during rollback
+
+Once a web replica can queue a CLEAR v10 approval, keep a v10-compatible status
+reader on **every** serving web replica for the lifetime of those jobs, including
+retained terminal results. The original v9 reader returns
+`GAMING_SOURCE_INGESTION_NOT_FOUND` even to the owner of a completed v10 job.
+Reassessment cannot restore that receipt. Never resubmit the write or infer that
+the source was saved or lost from that response.
+
+Use a reviewed private release that preserves the compatible reader. Before
+switching traffic, run the [v10 receipt tests](../tests/gaming-source-ingestion.test.ts)
+against the recovery build. The owner must see the original per-source outcome,
+another actor must receive 404, and polling must neither expose the approval nor
+enqueue or execute a write. Keep compatible workers until all outstanding v10
+jobs drain. A worker drain alone leaves terminal receipts in storage. Only
+restore an incompatible reader after confirming that no producer can enqueue
+v10 approvals and no v10 jobs or results remain under normal retention. If
+that cannot be established, retain the compatible release and fix forward.
+
+Invalidate reusable decision artifacts or force reassessment under the approved
+policy. Older binaries can recognize historical v1 assessments. A readable
+receipt grants no authority to execute an obsolete approval or to use its
+evidence for generation. Existing workflow IDs, TTLs, idempotency, authentication,
 source authority and release gates remain in force.
 
 The [universal identity architecture](GAMING_UNIVERSAL_IDENTITY.md) explains the

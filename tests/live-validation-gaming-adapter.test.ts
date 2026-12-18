@@ -13,8 +13,8 @@ import type { GamingSemanticCaseId } from '../src/liveValidationGamingSemantic.j
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
-import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
-import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
+import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
+import { GAMING_SUPPLIED_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import { createLivePreviewEvidence, extractLivePreviewNumericCitations, LIVE_PREVIEW_MODE, LIVE_PREVIEW_PRESENTATION_POLICY,
   LIVE_PREVIEW_PRESENTATION_PROFILE, verifyDiscoveredGamingEvidence, verifyLivePreviewEvidence,
   type LivePreviewCaseId } from '../scripts/live-pr-preview-verifier.mjs';
@@ -55,11 +55,14 @@ const mockStoredRetrieval = jest.fn(async () => { throw new Error('Stored retrie
 const mockIngestion = jest.fn(async () => { throw new Error('Durable ingestion is forbidden in transient validation.'); });
 const mockDefaultClient = jest.fn(() => { throw new Error('Default provider client is forbidden in transient validation.'); });
 const mockBackendSearch = jest.fn(async () => { throw new Error('Backend discovery is forbidden in transient validation.'); });
+type ClaimFields = { relation: string; attribute: string; value: string; unit: string; condition: string };
+type ClaimEvidence = { id: string; subjectId: string; text: string; facts: ClaimFields[] };
 let sourceHtml = guideHtml;
 let sourceContentType = 'text/html';
 let sourceTextLimit: number | undefined;
 let generatedAnswer = groundedAnswer;
 let selectedGameplayAnswer: string | undefined;
+let generateClaims: ((evidence: ClaimEvidence[]) => unknown) | undefined;
 let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
 let emitProviderStages = true;
@@ -159,6 +162,7 @@ beforeEach(() => {
   sourceTextLimit = undefined;
   generatedAnswer = groundedAnswer; emitProviderStages = true;
   selectedGameplayAnswer = undefined;
+  generateClaims = undefined;
   requiresSelection.mockReset().mockImplementation(selection.requiresGamingGameplaySelection);
   diagnosticDraft = undefined;
   queryHandoffs.length = 0; candidateHandoffs.length = 0;
@@ -197,7 +201,14 @@ beforeEach(() => {
       const claims = facts.filter((fact, i) => facts.findIndex(other => other.requirement === fact.requirement) === i);
       selectedGameplayAnswer = selector.render(JSON.stringify({ claims: claims.map(fact => fact.id) }));
     }
-    const result = selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
+    const evidenceClaims = request.context.runOptions?.gamingEvidenceClaims;
+    let evidenceAnswer: string | undefined;
+    if (generateClaims) {
+      expect(evidenceClaims?.format).toMatchObject({ json_schema: { name: 'gaming_evidence_claims_v1' } });
+      const evidence = JSON.parse(evidenceClaims!.sourceCatalog.slice('Verified claim evidence:\n'.length)) as ClaimEvidence[];
+      evidenceAnswer = evidenceClaims!.render(JSON.stringify(generateClaims(evidence)));
+    }
+    const result = evidenceAnswer ?? selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
       ? generatedAnswer : `${generatedAnswer} [Source 1]`);
     if (diagnosticDraft) request.context.runOptions?.observeGamingFixtureAnswer?.(...diagnosticDraft);
     return { result, gamingPresentationPolicy: request.context.runOptions?.gamingPresentationPolicy, fallbackFlag: false, dryRun: false,
@@ -235,6 +246,109 @@ function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnve
 describe('private semantic v2 observation and zero-generation replays', () => {
   const profiles = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-v2-profiles.json', import.meta.url),
     'utf8')).profiles as Array<{ id: GamingSemanticCaseId; input: LiveValidationGamingInput }>;
+  it.each([true, false])('binds the Expert Venture trace to its own cited gameplay, supported=%s', async supported => {
+    const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
+    // Authored fixture for both transports, never publisher content.
+    generateClaims = evidence => {
+      const entry = evidence.find(item => item.text.includes('activate the silver console'))!;
+      expect(entry).toBeDefined();
+      return { claims: [{ evidenceId: entry.id, subjectId: entry.subjectId, relation: 'passage', attribute: '',
+        value: supported ? '' : 'Prioritize Vigor toward 20', unit: '', condition: '' }] };
+    };
+    sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
+      + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
+      + '<p>In update 8.0, Expert Venture mode requires the player to activate the silver console before entering the training room.</p>'
+      + '</article></body></html>';
+    const { adapter, observer } = harness();
+    const validated = adapter.validateInput(input);
+    if (!validated.ok) throw new Error('Invalid version fixture.');
+    const result = await adapter.execute(validated.input, observer, undefined, id);
+    const generation = adapter.getLastObservation()?.stages.generation;
+    if (!supported) {
+      expect(result.accepted).toBe(false);
+      expect(result.privateSemantic?.accepted).toBe(false);
+      expect(result.privateAnswer).toBeUndefined();
+      expect(generation).toMatchObject({ status: 'failed', failureKind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM',
+        claimCounts: { supported: 0, unsupported: 1, notAssessed: 0, qualifications: 'withheld' } });
+      expect(JSON.stringify(generation)).not.toContain('Prioritize Vigor');
+      return;
+    }
+    expect(generation).toMatchObject({ status: 'passed', claimCounts: { supported: 1, unsupported: 0,
+      indeterminate: 0, subjectBindingFailures: 0, citationBindingFailures: 0, qualifications: 'preserved' },
+    citationResolution: 'RESOLVED_ASSOCIATION_WITHOUT_MARKER' });
+    expect(generation).not.toHaveProperty('integrityFailure');
+    expect(result.privateSemantic).toMatchObject({ accepted: true, requestedVersion: '8.0', effectivePatch: '8.0',
+      freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified',
+      game: 'Star Wars: The Old Republic', question: input.query.question, scopedNotice: expect.stringContaining('version 8.0') });
+    expect(result.privateSemantic?.acquisition).toHaveLength(2);
+    for (const source of result.privateSemantic!.acquisition)
+      expect(source).toMatchObject({ identity: 'verified', compatibility: 'verified', patch: '8.0' });
+    expect(result.privateAnswer?.response).toContain(result.privateSemantic!.scopedNotice);
+    expect(result.privateAnswer?.response).toContain('activate the silver console before entering the training room. [1]');
+    expect(adapter.getLastObservation()).toMatchObject({ semanticGap: 'NONCRITICAL_GAP',
+      qualification: { visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false } });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  const countClaim = (evidence: ClaimEvidence[]) => {
+    const entry = evidence.find(item => item.facts.some(fact => fact.relation === 'count' && fact.unit === 'stage'))!;
+    const fact = entry.facts.find(item => item.relation === 'count' && item.unit === 'stage')!;
+    return { ...fact, evidenceId: entry.id, subjectId: entry.subjectId };
+  };
+
+  async function observeVersionAnswer(generate: NonNullable<typeof generateClaims>) {
+    const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
+    sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
+      + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
+      + '<p>In update 8.0, Expert Venture has eight stages and awards a reward for each completed stage. '
+      + 'Its primary categories are Exploration, Heroic Missions and High Value Targets.</p>'
+      + '</article></body></html>';
+    generateClaims = generate;
+    const { adapter, observer } = harness();
+    const validated = adapter.validateInput(input);
+    if (!validated.ok) throw new Error('Invalid version fixture.');
+    const result = await adapter.execute(validated.input, observer, undefined, id);
+    return { result, observation: adapter.getLastObservation()! };
+  }
+
+  it.each([
+    ['contradicted', { value: '5' }, { contradicted: 1 }],
+    ['unsupported', { unit: 'journeys' }, { unsupported: 1 }],
+    ['indeterminate', { condition: 'only on a winding path through the mountains' }, { indeterminate: 1 }],
+    ['not assessed', { subjectId: 'subject_private_id' }, { notAssessed: 1, subjectBindingFailures: 1 }],
+    ['unknown evidence', { evidenceId: 'evidence_private_id' }, { notAssessed: 1, citationBindingFailures: 1 }]
+  ] as const)('records a distinct %s disposition without retaining the rejected fields', async (kind, changes, disposition) => {
+    const unknownEvidence = kind === 'unknown evidence';
+    const { result, observation } = await observeVersionAnswer(evidence => ({ claims: [{ ...countClaim(evidence), ...changes }] }));
+    expect(result.accepted).toBe(false);
+    expect(result.privateAnswer).toBeUndefined();
+    expect(observation.stages.generation).toMatchObject({ status: 'failed',
+      integrityFailure: unknownEvidence ? 'CITATION_NOT_FOUND' : 'UNSUPPORTED_CLAIM',
+      ...(unknownEvidence ? { citationResolution: 'UNKNOWN_EVIDENCE_IDENTIFIER' } : {}),
+      claimCounts: { supported: 0, unsupported: 0, indeterminate: 0, contradicted: 0, notAssessed: 0,
+        qualifications: 'withheld', ...disposition } });
+    expect(observation.stages).toMatchObject({ acquisition: { status: 'passed' }, selection: { status: 'passed' },
+      intake: { status: 'passed' }, reasoning: { status: 'passed' }, final: { status: 'passed' } });
+    expect(JSON.stringify(observation)).not.toMatch(/winding path|journeys|private_id/u);
+  });
+
+  it('reports a partially retained guide without retaining the rejected claim in diagnostics', async () => {
+    const { result, observation } = await observeVersionAnswer(evidence => {
+      const selected = countClaim(evidence);
+      return { claims: [selected, { ...selected, value: '5' }, { ...selected, unit: 'invented concern' }] };
+    });
+    expect(observation.outcome).toBe('accepted');
+    expect(result.accepted).toBe(true);
+    expect(result.privateAnswer?.response).toContain('Expert Venture has eight stages and awards a reward for each completed stage.');
+    expect(result.privateAnswer?.response).toContain('High Value Targets. [1]');
+    expect(result.privateAnswer?.response).not.toContain('invented concern');
+    expect(observation.stages.generation).toMatchObject({ status: 'passed',
+      claimCounts: { supported: 1, unsupported: 1, contradicted: 1, indeterminate: 0, citationBindingFailures: 0,
+        qualifications: 'preserved', substantiveContentSurvived: true, rejectionReasons: ['CONTRADICTED', 'UNSUPPORTED'] } });
+    expect(observation.stages.generation).not.toHaveProperty('integrityFailure');
+    expect(JSON.stringify(observation)).not.toMatch(/eight stages|High Value Targets|invented concern/iu);
+  });
+
   // Authored test fixtures. Both URL responses are synthetic, never publisher captures.
   const route = 'In The Cousins Bellic, get into the car. Follow the yellow route to the apartment. '
     + 'Park in the destination marker. A cutscene starts inside the apartment.';
@@ -541,10 +655,10 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])('compares rejected checkpoints without changing delivery or leaking text, safe=%s', async safe => {
+  it('compares rejected checkpoints without changing delivery or retaining screened answer text', async () => {
     const final = 'Return the ledger to the keeper.';
     diagnosticDraft = [restriction + ' [1]', 'For Lost Parcel, return the ledger to the keeper. [1]'];
-    const result = await run(1, quest + restriction, final, text => safe || text !== diagnosticDraft![0]);
+    const result = await run(1, quest + restriction, final, () => true);
     const recordId = result.privateSemantic!.records[0].recordId;
     const failure = result.failureEvidence!;
     expect(failure).toMatchObject({
@@ -553,12 +667,12 @@ describe('private semantic v2 observation and zero-generation replays', () => {
       honestyFilteredRequirements: [{ accepted: false, reason: 'OBJECTIVE_MISMATCH', evidenceIds: [recordId] }],
       requirements: [{ accepted: false, reason: 'MISSING_RESTRICTION', evidenceIds: [recordId] }]
     });
-    const point = (text: string) => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length,
-      ...(safe && { visibleText: text }) });
+    const point = (text: string) => ({ sha256: createHash('sha256').update(text).digest('hex'), length: text.length });
     expect(failure.stages).toEqual({ generated: point(diagnosticDraft[0]), honestyFiltered: point(diagnosticDraft[1]),
       evaluated: point(final + ' [Source 1]') });
     expect(result.accepted).toBe(false);
     expect(result.privateAnswer).toBeUndefined();
+    expect(JSON.stringify(failure)).not.toMatch(/visibleText|ledger|Lost Parcel/u);
     expect(result.privateSemantic!.outcome).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false, status: 503 });
     expect(JSON.stringify(candidateHandoffs.at(-1)!.result)).not.toMatch(/visibleText|failureEvidence|ledger|Lost Parcel/u);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
@@ -927,9 +1041,8 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       expect(profile.input.candidateUrls).toEqual(['https://www.elitedangerous.com/news/system-colonisation-guide']);
       expect(candidateHandoffs[0].result.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
       expect(observation.selectedEvidenceCount).toBeGreaterThan(0);
-      // The exact procedural request is stable under the existing freshness
-      // policy; unlike the Samurai build, it does not assert current balance.
-      expect(observation.qualification).toMatchObject({ visible: false, claimsVerifiedCurrentness: false });
+      // Stable guide coverage does not attest to latest-patch compatibility.
+      expect(observation.qualification).toMatchObject({ visible: true, patchCompatibility: 'unverified', claimsVerifiedCurrentness: false });
       expect(observation.clarification).toBeUndefined();
       for (const stage of ['acquisition', 'selection', 'intake', 'reasoning', 'final', 'generation'] as const) {
         expect(observation.stages[stage].status).toBe('passed');
@@ -937,6 +1050,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       }
       const result = output.result as GamingSuccessEnvelope;
       expect(result.data.response).toContain(authoredEliteAnswer);
+      expect(result.data.response).toContain(GAMING_SUPPLIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(partialExtractionWarning);
       expect(result.data.response).toContain('[Source 1]');
@@ -982,7 +1096,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(trinityRequest.input.prompt).toContain('only partially extracted');
     expect(mockAuditCompletion).not.toHaveBeenCalled();
     const result = output.result as GamingSuccessEnvelope;
-    expect(result.data.response).toBe(`${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
+    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING}\n\n${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(output.privateAnswer).toMatchObject({ response: result.data.response, subjectHash: gamingClearHash(result.data.response),
       sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });
@@ -1112,6 +1226,58 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output.privateAnswer).toBeUndefined();
     expect(run.adapter.getLastObservation()?.presentation).toBeNull();
     expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['honesty_filtered', true, GAMING_FILTERED_ANSWER_REASON],
+    ['trinity_fallback', true, 'PRIVATE_PROVIDER_DETAIL'],
+    ['no_gameplay', false, 'PRIVATE_PROVIDER_DETAIL'],
+    ['citation_rejected', false, 'PRIVATE_PROVIDER_DETAIL']
+  ] as const)('distinguishes %s without retaining rejected prose', async (kind, fallbackFlag, reason) => {
+    mockTrinity.mockResolvedValueOnce({ result: kind === 'no_gameplay' ? '[1]' : groundedAnswer + ' [99]', fallbackFlag, dryRun: false,
+      fallbackSummary: { fallbackReasons: [reason] }, gamingPresentationPolicy: LIVE_PREVIEW_PRESENTATION_POLICY,
+      meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } });
+    const run = harness();
+    const output = await run.run();
+    expect(output.accepted).toBe(false);
+    expect(output.privateAnswer).toBeUndefined();
+    const observation = run.adapter.getLastObservation();
+    expect(observation?.stages.generation).toMatchObject({ status: 'failed', failureKind: kind });
+    if (kind === 'citation_rejected') {
+      expect(observation?.stages.generation).toMatchObject({ integrityFailure: 'CITATION_NOT_FOUND',
+        claimCounts: { supported: 0, unsupported: 0, indeterminate: 0, subjectBindingFailures: 0, citationBindingFailures: 1 } });
+    } else {
+      expect(observation?.stages.generation).not.toHaveProperty('integrityFailure');
+      expect(observation?.stages.generation).not.toHaveProperty('claimCounts');
+    }
+    expect(JSON.stringify(observation)).not.toContain(groundedAnswer);
+    expect(JSON.stringify(observation)).not.toContain(reason);
+  });
+
+  it.each([
+    ['UNSUPPORTED_CLAIM', 1, true],
+    ['UNSUPPORTED_CLAIM', 65, false],
+    ['UNSUPPORTED_CLAIM', -1, false],
+    ['UNSUPPORTED_CLAIM', 0.5, false],
+    ['UNSUPPORTED_CLAIM', 'PRIVATE_PROVIDER_DETAIL', false],
+    ['PRIVATE_PROVIDER_DETAIL', 1, false],
+    ['CITATION_NOT_FOUND', 1, false]
+  ] as const)('projects only matching integrity metadata (%s, %s)', async (integrityFailure, supported, retained) => {
+    const adapter = createLiveValidationGamingAdapter(async (_input, _prepared, hooks) => {
+      const claimCounts = { supported, unsupported: 1, indeterminate: 0, subjectBindingFailures: 1, citationBindingFailures: 0,
+        qualifications: 'withheld', raw: 'PRIVATE_PROVIDER_DETAIL' };
+      hooks.onStage({ stage: 'generation', phase: 'failed', generationFailure: 'integrity_rejected',
+        integrityFailure, claimCounts } as Parameters<typeof hooks.onStage>[0]);
+      throw new Error('PRIVATE_PROVIDER_DETAIL');
+    });
+    const validated = adapter.validateInput({ query, candidateUrls: [guideUrl] });
+    if (!validated.ok) throw new Error('Invalid test input.');
+    const output = await adapter.execute(validated.input, harness().observer);
+    expect(output.accepted).toBe(false);
+    const generation = adapter.getLastObservation()?.stages.generation;
+    expect(generation?.integrityFailure).toBe(integrityFailure === 'UNSUPPORTED_CLAIM' ? integrityFailure : undefined);
+    expect(Boolean(generation?.claimCounts)).toBe(retained);
+    expect(JSON.stringify(generation)).not.toContain('PRIVATE_PROVIDER_DETAIL');
   });
 
   it.each(['invalid_card', 'unknown', 'PRIVATE_PROVIDER_DETAIL'])('keeps only the bounded intake failure category (%s)', async kind => {

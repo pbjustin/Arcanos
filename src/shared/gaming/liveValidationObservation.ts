@@ -1,6 +1,6 @@
 import type { GamingHybridResponse } from './gamingHybridContract.js';
 import type { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './gamingPromptCore.js';
-import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING,
+import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, GAMING_SUPPLIED_GUIDE_WARNING, GAMING_VERSION_WARNING,
   gamingAnswerClaimsVerifiedCurrentness } from './gamingFreshnessDisposition.js';
 
 export const LIVE_VALIDATION_STAGES = ['acquisition', 'selection', 'generation', 'intake', 'reasoning', 'final', 'response'] as const;
@@ -10,6 +10,64 @@ export type LiveValidationStage = typeof LIVE_VALIDATION_STAGES[number];
 export const GAMING_INTAKE_FAILURES = Object.freeze(['invalid_card', 'empty', 'incomplete', 'conversion', 'refusal',
   'tool_output', 'nonterminal_message', 'commentary_only', 'unusable', 'timeout', 'unknown'] as const);
 export type GamingIntakeFailure = typeof GAMING_INTAKE_FAILURES[number];
+export const GAMING_GENERATION_FAILURES = Object.freeze(['honesty_filtered', 'trinity_fallback', 'unusable_response',
+  'no_gameplay', 'citation_rejected', 'integrity_rejected'] as const);
+export type GamingGenerationFailure = typeof GAMING_GENERATION_FAILURES[number];
+const GAMING_INTEGRITY_FAILURES = ['INVALID_ANSWER_LENGTH', 'CONTRADICTORY_ACTION', 'UNSUPPORTED_CURRENTNESS_CLAIM',
+  'FRESHNESS_WARNING_REQUIRED', 'UNSUPPORTED_VERIFICATION_CLAIM', 'UNSUPPORTED_CLAIM',
+  'CITATION_NOT_FOUND', 'CITATION_SOURCE_MISMATCH', 'CITATION_PROVENANCE_MISSING'] as const;
+export type GamingIntegrityFailure = typeof GAMING_INTEGRITY_FAILURES[number];
+const GAMING_CITATION_RESOLUTIONS = ['RESOLVED_ASSOCIATION', 'RESOLVED_ASSOCIATION_WITHOUT_MARKER', 'RESOLVED_VISIBLE_REFERENCE',
+  'MISSING_VISIBLE_CITATION', 'MISSING_EVIDENCE_ASSOCIATION', 'UNKNOWN_SOURCE_IDENTIFIER', 'UNKNOWN_EVIDENCE_IDENTIFIER', 'SOURCE_IDENTITY_MISMATCH',
+  'EVIDENCE_BINDING_CONFLICT', 'REFERENCE_LIMIT'] as const;
+export type GamingCitationResolution = typeof GAMING_CITATION_RESOLUTIONS[number];
+const GAMING_CLAIM_REJECTION_REASONS = ['CONTRADICTED', 'INDETERMINATE', 'SUBJECT_BINDING', 'EVIDENCE_BINDING',
+  'COVERAGE_GAP', 'UNSUPPORTED', 'NOT_ASSESSED'] as const;
+export type GamingClaimRejectionReason = typeof GAMING_CLAIM_REJECTION_REASONS[number];
+export interface GamingClaimCounts {
+  supported: number;
+  unsupported: number;
+  indeterminate: number;
+  subjectBindingFailures: number;
+  citationBindingFailures: number;
+  qualifications: 'none' | 'preserved' | 'withheld';
+  contradicted?: number;
+  notAssessed?: number;
+  coverageGaps?: number;
+  substantiveContentSurvived?: boolean;
+  rejectionReasons?: readonly GamingClaimRejectionReason[];
+}
+
+export function gamingIntegrityFailure(value: unknown, kind: unknown): GamingIntegrityFailure | undefined {
+  return GAMING_INTEGRITY_FAILURES.find(code => code === value
+    && kind === (code.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected'));
+}
+
+/** A resolved citation can precede a later claim rejection. */
+export function projectGamingCitationResolution(value: unknown, status: LiveValidationStageTiming['status']): GamingCitationResolution | undefined {
+  if (status !== 'passed' && status !== 'failed') return;
+  return GAMING_CITATION_RESOLUTIONS.find(code => code === value && (status === 'failed' || code.startsWith('RESOLVED_')));
+}
+
+/** Retain only bounded counters, never the validator's per-claim details. */
+export function projectGamingClaimCounts(value?: GamingClaimCounts): GamingClaimCounts | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications,
+    contradicted, notAssessed, coverageGaps, substantiveContentSurvived, rejectionReasons } = value;
+  const bounded = (count: number) => Number.isSafeInteger(count) && count >= 0 && count <= 64;
+  if (![supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures]
+    .every(bounded) || !['none', 'preserved', 'withheld'].includes(qualifications)
+    || ![contradicted, notAssessed, coverageGaps].every(count => count === undefined || bounded(count))
+    || substantiveContentSurvived !== undefined && typeof substantiveContentSurvived !== 'boolean'
+    || rejectionReasons !== undefined && (!Array.isArray(rejectionReasons)
+      || rejectionReasons.length > GAMING_CLAIM_REJECTION_REASONS.length
+      || ![...rejectionReasons].every(reason => GAMING_CLAIM_REJECTION_REASONS.includes(reason)))) return;
+  return { supported, unsupported, indeterminate, subjectBindingFailures, citationBindingFailures, qualifications,
+    ...(contradicted !== undefined ? { contradicted } : {}), ...(notAssessed !== undefined ? { notAssessed } : {}),
+    ...(coverageGaps !== undefined ? { coverageGaps } : {}),
+    ...(substantiveContentSurvived !== undefined ? { substantiveContentSurvived } : {}),
+    ...(rejectionReasons !== undefined ? { rejectionReasons: [...new Set(rejectionReasons)] } : {}) };
+}
 
 /** Server-owned events contain timing and failure metadata, never model content. */
 export interface LiveValidationStageEvent {
@@ -20,11 +78,18 @@ export interface LiveValidationStageEvent {
   requestRemainingMs?: number | null;
   timedOut?: boolean;
   intakeFailure?: GamingIntakeFailure;
+  generationFailure?: GamingGenerationFailure;
+  integrityFailure?: GamingIntegrityFailure;
+  citationResolution?: GamingCitationResolution;
+  claimCounts?: GamingClaimCounts;
 }
 export interface LiveValidationStageTiming {
   status: 'not_run' | 'started' | 'passed' | 'failed' | 'timed_out';
   elapsedMs: number | null;
-  failureKind?: GamingIntakeFailure;
+  failureKind?: GamingIntakeFailure | GamingGenerationFailure;
+  integrityFailure?: GamingIntegrityFailure;
+  citationResolution?: GamingCitationResolution;
+  claimCounts?: GamingClaimCounts;
 }
 export interface LiveValidationAuditProviderDiagnostic {
   resultClass: 'complete' | 'provider_incomplete' | 'unexpected_finish' | 'commentary_only' | 'unsupported_output'
@@ -100,10 +165,14 @@ export function createLiveValidationObservation(input: {
 }): LiveValidationObservation {
   const { body, accepted } = input;
   const response = body?.answer?.response ?? '';
+  // A stable supplied-guide explanation has no missing gameplay requirement.
+  // Report its scope notice independently of a patch-sensitive evidence gap.
+  const patchWarning = [GAMING_UNVERIFIED_GUIDE_WARNING, GAMING_STALE_GUIDE_WARNING, GAMING_VERSION_WARNING]
+    .some(warning => response.includes(warning));
   const qualification = { patchCompatibility: body?.freshnessStatus === 'unverified' ? 'unverified' as const
     : body?.freshnessStatus === 'stale' ? 'stale' as const : body?.freshnessStatus === 'not_applicable' ? 'not_required' as const
       : body?.freshnessStatus === 'current' ? 'verified' as const : 'unobserved' as const,
-  visible: response.includes(GAMING_UNVERIFIED_GUIDE_WARNING) || response.includes(GAMING_STALE_GUIDE_WARNING),
+  visible: patchWarning || response.includes(GAMING_SUPPLIED_GUIDE_WARNING),
   claimsVerifiedCurrentness: gamingAnswerClaimsVerifiedCurrentness(response) };
   const candidates = (body?.candidates ?? []).slice(0, 8).map(candidate => ({
     decision: ['accepted_transient', 'eligible_for_ingestion', 'already_indexed', 'rejected', 'requires_confirmation'].includes(candidate.decision)
@@ -117,7 +186,7 @@ export function createLiveValidationObservation(input: {
   const outcome = accepted ? 'accepted' : body?.state === 'clarification_required' && body.nextAction === 'clarify'
     ? 'clarification_required' : body?.state === 'discovery_required' ? 'need_new_source' : 'unavailable';
   const semanticGap = conflict ? 'CONFLICT' : outcome === 'clarification_required' ? 'USER_DECISION_GAP'
-    : accepted && qualification.visible && ['unverified', 'stale'].includes(qualification.patchCompatibility) ? 'NONCRITICAL_GAP'
+    : accepted && patchWarning && ['unverified', 'stale'].includes(qualification.patchCompatibility) ? 'NONCRITICAL_GAP'
       : accepted ? 'NONE' : outcome === 'need_new_source' ? 'EVIDENCE_GAP' : 'UNOBSERVED';
   const clarification = clarificationProjection(input.clarification);
   return { schemaVersion: 2, contractVersion: 'gaming-hybrid-v2', outcome, reason, semanticGap,

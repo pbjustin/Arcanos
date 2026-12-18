@@ -305,6 +305,8 @@ export interface TrinityRunOptions {
   gamingPresentationPolicy?: typeof import('@shared/gaming/gamingPromptCore.js').GAMING_CLEAR_PRESENTATION_POLICY_VERSION;
   /** Server-owned Gaming guide task-card policy; the writing facade verifies the module and route. */
   gamingGuideIntakePolicy?: 'compact-v1';
+  /** Verified version used only to distinguish release nouns from persistence actions. */
+  gamingDocumentedVersion?: string;
   /** Only a fully checked claim and its cited explanation can form a linked unit.
    * Headings and limitations confer no evidentiary support. */
   reviewGamingClaim?: ((statement: string) => boolean | 'linked' | 'heading' | 'limitation' | undefined)
@@ -313,6 +315,9 @@ export interface TrinityRunOptions {
   gamingPatchSelection?: GamingEvidenceSelection;
   /** Gameplay can select whole instructions, with no publisher claim privileges. */
   gamingGameplaySelection?: GamingEvidenceSelection;
+  /** Grounded guide prose with backend-bound source identifiers. */
+  gamingProseCitations?: GamingEvidenceSelection;
+  gamingEvidenceClaims?: GamingEvidenceSelection;
   dryRun?: boolean;
   dryRunReason?: string;
   /** Disable non-essential feedback and self-improvement writes for tightly bounded workflows. */

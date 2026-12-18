@@ -67,6 +67,34 @@ test('individual budgets partition the original ceiling and refuse all other wor
   assert.throws(() => createLiveValidationBudget({ ...target, gamingCase: 'unknown' }), { code: 'LIVE_VALIDATION_GAMING_CASE_INVALID' });
 });
 
+test('version case rejects another token before transport and a fourth generation even with low observed usage', () => {
+  const gamingCase = 'gaming-semantic-version';
+  const budget = () => createLiveValidationBudget({ ...target, gamingCase });
+  const { limits: caps } = budget().snapshot();
+  assert.equal(caps.maxSpendMicroUsd, 600_000);
+  assert.equal(caps.maxRequests, 4);
+  assert.equal(caps.maxWorkflows, 1);
+  assert.equal(caps.maxRetries, 0);
+  for (const excess of [0, 1]) {
+    const scoped = budget();
+    assert.throws(() => scoped.beginWorkflow(cases[2]), { code: 'LIVE_VALIDATION_CASE_FORBIDDEN' });
+    scoped.beginWorkflow(gamingCase);
+    settle(scoped, intake);
+    settle(scoped, reasoning);
+    const { usage } = scoped.snapshot();
+    const remainingInput = caps.maxTotalTokens - usage.reservedTotalTokens - caps.maxOutputTokensPerRequest;
+    if (excess) {
+      assert.throws(() => settle(scoped, authority, remainingInput + excess), { code: 'LIVE_VALIDATION_BUDGET_EXHAUSTED' });
+      assert.equal(scoped.snapshot().usage.requests, 2);
+    } else {
+      settle(scoped, authority, remainingInput);
+      assert.equal(scoped.snapshot().usage.reservedTotalTokens, caps.maxTotalTokens);
+      assert.ok(scoped.snapshot().usage.reservedSpendMicroUsd <= caps.maxSpendMicroUsd);
+      assert.throws(() => settle(scoped, authority), { code: 'LIVE_VALIDATION_SEMANTIC_REQUEST_LIMIT' });
+    }
+  }
+});
+
 test('worst-case token headroom is shared, never reset or refunded by smaller observed usage', () => {
   const budget = createLiveValidationBudget(target);
   const { maxTotalTokens } = budget.snapshot().limits;

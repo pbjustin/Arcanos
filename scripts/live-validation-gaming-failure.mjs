@@ -96,8 +96,8 @@ export function projectGamingFailure(value, { entry, observation, evidence, ledg
   if (!exact(failure, ['version', 'stages', ...decisions]) || failure.version !== 'gaming-coverage-failure/v1'
     || !exact(failure.stages, stages) || !Array.isArray(selected) || selected.length !== observation.selectedEvidenceCount
     || selected.length > 64) return null;
-  const validPoint = point => {
-    const visible = point != null && Object.hasOwn(point, 'visibleText');
+  const validPoint = (point, allowPassageText = false) => {
+    const visible = allowPassageText && point != null && Object.hasOwn(point, 'visibleText');
     return exact(point, ['sha256', 'length', ...(visible ? ['visibleText'] : [])]) && hash(point.sha256)
       && Number.isSafeInteger(point.length) && point.length > 0 && point.length <= 64_000
       && (!visible || isSafeText(point.visibleText) && point.visibleText.length === point.length && sha256(point.visibleText) === point.sha256);
@@ -107,15 +107,13 @@ export function projectGamingFailure(value, { entry, observation, evidence, ledg
     if (!exact(row, ['recordId', 'citation', 'contentHash', 'documentUrlSha256', 'passage'])
       || typeof row.recordId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}:\d{1,8}$/u.test(row.recordId)
       || ids.has(row.recordId)
-      || !hash(row.contentHash) || !validPoint(row.passage) || !Number.isSafeInteger(row.citation)
+      || !hash(row.contentHash) || !validPoint(row.passage, true) || !Number.isSafeInteger(row.citation)
       || !entry.input.candidateUrls.some(url => sha256(url) === row.documentUrlSha256)
       || !evidence.result.sources.some(source => source.index === row.citation && source.usable === true
         && source.documentUrlSha256 === row.documentUrlSha256)) return null;
     ids.add(row.recordId);
   }
   if (!stages.every(name => validPoint(failure.stages[name]))) return null;
-  const visible = stages.filter(name => Object.hasOwn(failure.stages[name], 'visibleText'));
-  if (visible.length && visible.length !== stages.length) return null;
   const label = entry.id === 'gaming-semantic-mechanic' ? 'requested function' : 'mission or quest completion';
   let support;
   for (const name of decisions) {

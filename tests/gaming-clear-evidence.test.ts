@@ -1,10 +1,12 @@
 import { describe, expect, test } from '@jest/globals';
 import { gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
+import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
-import { selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
+import { projectStoredGamingEvidenceCandidates, selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
-import { buildGamingRequestRequirements, gamingCompletionProcedures, gamingObjectiveRowProcedure, gamingRequirementSupported, preserveGamingSelectionAdjacency } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, gamingCompletionProcedures, gamingGuideOverviewFacts, gamingObjectiveRowProcedure, gamingRequirementSupported,
+  gamingSubjectPassages, preserveGamingSelectionAdjacency, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingStructuralUsability } from '../src/shared/gaming/gamingStructuralEvidence.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 
@@ -32,6 +34,112 @@ function currentSet(game: string, guide: string) {
 }
 const run = (input: typeof staticInput | { game: string; mode: 'guide' | 'build'; prompt: string; requestedVersion?: string }, data: GamingStoredKnowledgeContext) =>
   assessGamingClearEvidence(input, data, { now });
+
+describe('named guide release and owner coverage', () => {
+  const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Night-Circuit.', requestedVersion: '8.0' };
+  const terms = ['night', 'circuit'];
+  const claim = 'Night Circuit has eight stages.';
+
+  test.each([
+    'In patch 8.0:\n\n' + claim,
+    'Game Update 8.0\n' + claim,
+    'In patch 8.0: ' + claim,
+    'In patch 8.0, ' + claim,
+    '## In patch 8.0:\n\n### Progression\n' + claim,
+    'In patch 7.0:\nNight Circuit has five stages.\nIn patch 8.0:\n' + claim
+  ])('keeps the matching release attached through selection and formatting: %s', text => {
+    expect(assessGamingRequestCoverage(input, knowledge(input.game, [text])).coverageSatisfied).toBe(true);
+    const selected = scopeGamingEvidenceParagraphs(text, input).replace(/\s+/gu, ' ');
+    expect(selected).toMatch(/^In (?:patch|Game Update) 8\.0, Night Circuit has eight stages\.$/iu);
+    expect(gamingSubjectPassages(selected, terms, input.game, '8.0')).toEqual([
+      expect.objectContaining({ detail: 'has eight stages.' })
+    ]);
+    expect(gamingSubjectPassages(selected, terms, input.game, '7.0')).toEqual([]);
+  });
+
+  test.each([
+    'In patch 7.0:\n\nNight Circuit has five stages.',
+    'In patch 7.0: Night Circuit has five stages.',
+    'In patch 7.0, Night Circuit has five stages.',
+    '## Patch 7.0\n\n### Progression\nNight Circuit has five stages.',
+    'In patch 8.0:\nDay Circuit has eight stages.\nIn patch 7.0:\nNight Circuit has five stages.'
+  ])('withholds mismatching releases at coverage and selection: %s', text => {
+    expect(assessGamingRequestCoverage(input, knowledge(input.game, [text])).coverageSatisfied).toBe(false);
+    expect(scopeGamingEvidenceParagraphs(text, input)).toBe('');
+  });
+
+  test('releases the prior scope at an independent peer section', () => {
+    const text = '## Patch 7.0\nNight Circuit has five stages.\n## Progression\n' + claim;
+    expect(scopeGamingEvidenceParagraphs(text, input)).toBe(claim);
+  });
+
+  test.each(['7.0', '8.0'])('keeps difficulty effects in their acquired release for an 8.0 source (%s)', version => {
+    const effects = 'These changes affect Night Circuit. Players can toggle between Story, Veteran, and Master Mode in the overworld! '
+      + 'The difficulty a player has selected impacts the following:\nDamage received - The higher the difficulty, the more damage you take.\n'
+      + 'Healing received - The higher the difficulty, the less healing you receive.\n'
+      + 'Experience gained - The higher the difficulty, the less experience you gain.';
+    const text = `## Patch ${version}\n${effects}\n\n## Patch 8.0\n${claim}`;
+    const headingPath = ['Tidal Archive', 'Patch 8.0'];
+    const expected = version === '8.0';
+    const facts = gamingGuideOverviewFacts(text, terms, input.requestedVersion, headingPath);
+    expect(facts.some(fact => fact.kind === 'difficulty-effects')).toBe(expected);
+    const selected = scopeGamingEvidenceParagraphs(text, input, headingPath);
+    expect(selected.includes('the more damage you take')).toBe(expected);
+    expect(selected).toContain(claim);
+  });
+
+  test.each([false, true])('selects a supplemental overview chunk only within the source cap (same URL: %s)', sameUrl => {
+    const entry = 'Night Circuit requires an active subscription and a new Circuit character.';
+    const data = knowledge(input.game, [claim, entry]);
+    if (sameUrl) {
+      data.sources[1] = data.sources[0];
+      Object.assign(data.evidence![1], { sourceId: data.sources[0].sourceId,
+        publicUrl: data.sources[0].url, revisionId: data.evidence![0].revisionId });
+    }
+    const pool = data.evidence!.map((evidence, index) => ({ evidence, source: data.sources[index] }));
+    const limits = { chunkChars: 1_200, maxChunks: 2, maxSources: 1, maxContextChars: 1_200, structuredEvidenceChars: 8_000 };
+    expect(selectGamingCoverageEvidence(pool, input, { ...limits, maxSources: 2 }, assessGamingRequestCoverage)
+      .map(item => item.evidence.text)).toEqual([claim, entry]);
+    expect(selectGamingCoverageEvidence(pool, input, limits, assessGamingRequestCoverage)
+      .map(item => item.evidence.text)).toEqual(sameUrl ? [claim, entry] : [claim]);
+  });
+
+  test.each(['7.0', '8.0'])('reuses an acquired release heading outside a later stored chunk (%s)', async version => {
+    const section = `## Patch ${version}\n### Progression\n`;
+    const { chunks } = await chunkGamingDocument('# Tidal Archive\n' + section
+      + 'Players can view their progress at the checkpoint. '.repeat(65) + claim);
+    const archived = chunks.find(chunk => chunk.text.includes(claim))!;
+    expect(archived.text).not.toContain(section);
+    expect(archived.headingPath).toEqual(['Tidal Archive', `Patch ${version}`, 'Progression']);
+    const data = knowledge(input.game, [archived.text]);
+    data.evidence![0].headingPath = archived.headingPath;
+    expect(assessGamingRequestCoverage(input, data).coverageSatisfied).toBe(version === '8.0');
+    const selected = projectStoredGamingEvidenceCandidates([{
+      recordId: 'chunk-1', recordType: 'guide', title: null, searchText: archived.text,
+      normalized: { text: archived.text, chunk: archived }, sourceId: 'source-0',
+      publicUrl: data.sources[0].url, sourceType: 'supplied', revisionId: 'revision-0',
+      fetchedAt: now, publishedAt: null, provenance: {}, relevance: 1
+    }], input, { chunkChars: 1_200, maxChunks: 1, maxSources: 1, maxContextChars: 1_200, structuredEvidenceChars: 8_000 });
+    expect(selected.map(item => item.evidence.text)).toEqual(version === '8.0' ? ['In Patch 8.0, ' + claim] : []);
+  });
+
+  test.each([
+    ['Night-Circuit', false, true],
+    ['Night Circuit', false, true],
+    ['Night-Circuit-X', false, false],
+    ['Night-Circuit', true, false]
+  ] as const)('requires a whole, unqualified structural owner (%s, extra field %s)', (name, extraField, expected) => {
+    const fields = [{ label: 'Mechanic', value: name }, { label: 'Value', value: 'Has eight stages.' },
+      ...(extraField ? [{ label: 'Scope', value: 'Hard mode only' }] : [])];
+    const text = fields.map(({ label, value }) => `${label}: ${value}`).join('; ');
+    const data = knowledge(input.game, [text]);
+    data.evidence![0].evidenceUnits = [{ id: 'circuit', kind: 'table_row', text, fields,
+      context: { scope: 'table:0/row:1' }, integrity: { status: 'complete', reasons: [] },
+      provenance: { sourceUrl: data.sources[0].url, strategy: 'html_table', representation: 'html_dom',
+        policyVersion: 'gaming-evidence-units/v1', locator: 'html_table:element:2' } }];
+    expect(assessGamingRequestCoverage(input, data).coverageSatisfied).toBe(expected);
+  });
+});
 
 describe('grounded objective procedures', () => {
   const request = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I finish the mission Night Shift?' };
@@ -704,7 +812,7 @@ describe('Gaming CLEAR bounded evidence decisions', () => {
     const data = knowledge(input.game, ['For the copper staff build, equip the copper staff before the shield.']);
     expect(run(input, data).decision).not.toBe('accept');
     const accepted = assessGamingClearEvidence(input, data, { now, allowAdvisoryFreshness: true });
-    expect(accepted).toMatchObject({ decision: 'accept', policyProfile: 'gaming-clear-policy/v9:advisory_recommendation:evidence',
+    expect(accepted).toMatchObject({ decision: 'accept', policyProfile: 'gaming-clear-policy/v10:advisory_recommendation:evidence',
       gates: { freshness: 'unknown', claimSupport: 'verified', provenance: 'verified' } });
     expect(accepted.findings).toContainEqual(expect.objectContaining({ code: 'ADVISORY_FRESHNESS_UNVERIFIED', severity: 'warning' }));
     expect(assessGamingClearEvidence({ ...input, prompt: 'Which sapphire wand build should I use?' }, data,

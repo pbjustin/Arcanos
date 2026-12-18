@@ -37,6 +37,7 @@ describe('server-owned Tutor local arithmetic instruction policy', () => {
     'Check your work by subtracting 3 from both sides.',
     'Check your answer by plugging 3 back into the original equation.',
     'Check the equation and verify the equality.',
+    'Check the equation by substitution.',
     'Check your result by simplifying the fraction.',
     '1. Check your answer by substituting x = 3 into the original equation.',
   ])('preserves a learner arithmetic instruction through both honesty passes: %s', instruction => {
