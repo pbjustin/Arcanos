@@ -1341,7 +1341,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0) : undefined;
   const proseCitations = ordinaryGuide && !evidenceClaimCoverage
-    ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution) : undefined;
+    ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution, prepared?.requireRequestCoverage === true) : undefined;
   const reportIntegrityFailure = (reason: string) => {
     const generationFailure = reason.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected';
     if (generationFailure === 'citation_rejected' && !claimCounts) {

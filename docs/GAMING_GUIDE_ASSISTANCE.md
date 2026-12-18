@@ -400,6 +400,12 @@ supported and explicitly qualified. Missing required coverage, unresolved
 material contradictions, and invalid source or claim bindings still withhold
 the answer.
 
+A grounded v2 guide about a single gameplay topic can use structured source
+associations once CLEAR has established coverage. The backend renders citations
+from the selected source revisions and checks every bound claim against the
+requested topic and the cited evidence. Plain prose must carry a visible
+citation that resolves to selected evidence.
+
 Structured prerequisite/start support also needs an acquired relationship in the
 same intact record's field values. A topic-only mechanic/value row, heading,
 caption or column label cannot supply that relationship. A predicate split
@@ -1185,6 +1191,9 @@ pasted prose provides no public acquisition receipt. A stable guide explanation
 warns when latest-patch compatibility is unverified.
 The backend inserts the notice before integrity checks and final answer
 binding. ChatGPT preserves the notice, citations and qualifications.
+An explicitly requested patch requires evidence that ties the guide's gameplay
+to that release. A publication date, site navigation, or a projected release
+date leaves compatibility unverified even when the guide's game identity passes.
 Analyzing a guide does not authorize storage.
 
 Explicit current-patch compatibility, current meta, live status and

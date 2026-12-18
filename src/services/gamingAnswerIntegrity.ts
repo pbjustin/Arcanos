@@ -7,6 +7,7 @@ import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_B
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
   gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, GAMING_SUBJECT_LIMIT,
   gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement,
+  requestsGamingGuideOverview,
   gamingSubjectAmount as subjectAmount, gamingSubjectLabel as subjectLabel, gamingSubjectClauses as subjectClauses,
   gamingSubjectFact as subjectFact, GAMING_SUBJECT_CONDITION as CONDITION, type GamingSubjectFact as SubjectFact,
   type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
@@ -122,10 +123,14 @@ export function resolveGamingGuideCitations(answer: string, knowledge: GamingSto
 /** Source aliases bind the exact selected identity and revision set. The model
  * supplies associations; the existing claim checks establish factual support. */
 export function createGamingProseCitations(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  observe: CitationObserver): (GamingEvidenceSelection & { matchesEvidence: () => boolean }) | undefined {
+  observe: CitationObserver, allowBroadOverview = false): (GamingEvidenceSelection & { matchesEvidence: () => boolean }) | undefined {
   const coverage = assessGamingRequestCoverage(input, knowledge);
-  const requirements = coverage.coverageSatisfied ? gamingAnswerRequirements(input, knowledge, coverage) : [];
-  if (!requirements.length || requirements.some(requirement => requirement.relation === 'patch')) return;
+  if (!coverage.coverageSatisfied) return;
+  const requirements = gamingAnswerRequirements(input, knowledge, coverage);
+  const broadOverview = allowBroadOverview && !requirements.length && requestsGamingGuideOverview(input)
+    && !buildGamingRequestRequirements(input).length && buildGamingClaimCoverageTerms(input).length === 1
+    && coverage.requirementSupport.length === 1 && coverage.requirementSupport[0].evidenceIds.length > 0;
+  if ((!broadOverview && !requirements.length) || requirements.some(requirement => requirement.relation === 'patch')) return;
   const selected = selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) return;
   const bindingHash = () => gamingClearHash([
@@ -153,6 +158,7 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
     if (numbers.some(number => !selected.has(number))) return reject('UNKNOWN_SOURCE_IDENTIFIER');
     for (const reference of references) {
       const values = (reference[1] ?? reference[2]).split(',').map(Number);
+      if (broadOverview && values.some(value => !selected.has(value))) return reject('UNKNOWN_SOURCE_IDENTIFIER');
       if (values.some(value => selected.has(value) && !numbers.includes(value))) return reject('EVIDENCE_BINDING_CONFLICT');
     }
     for (const link of links.reverse()) {
@@ -183,7 +189,10 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
     instructions: 'Return the guide only as the required JSON. In each block, write one independently attributable paragraph or Markdown list, '
       + 'with sourceIds from Verified citation bindings that support every gameplay assertion in that block. Keep qualifications beside the facts they constrain. '
       + 'Different supporting sources need separate blocks. The catalog links identifiers to the Source numbers in the evidence. '
-      + 'Use sourceIds instead of printing numbers, URLs, source names or the IDs in the text. Put any heading inside its relevant block. '
+      + 'Use sourceIds instead of printing numbers, URLs, source names or the IDs in the text. '
+      + (broadOverview
+        ? 'Use one independent gameplay claim per block. Name the requested gameplay subject in each claim. Omit headings and introductory prose. '
+        : 'Put any heading inside its relevant block. ')
       + 'Omit unsupported claims. These binding instructions govern citations in place of the earlier visible citation instructions.',
     format: { type: 'json_schema', json_schema: { name: 'gaming_prose_citations_v1', strict: true, schema: {
       type: 'object', additionalProperties: false, required: ['blocks'], properties: { blocks: { type: 'array', items: {
@@ -885,7 +894,7 @@ function generalClaimSubject(prose: string, singleTopic?: string): string[] | un
 /** Broad advice can contain a discrete named count or classification even
  * when the question itself did not request that relationship. */
 function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  coverage: GamingRequestCoverageAssessment, counts?: GamingClaimCounts): GamingAnswerRequirementDecision[] {
+  coverage: GamingRequestCoverageAssessment, counts?: GamingClaimCounts, requireExactCitationBinding = false): GamingAnswerRequirementDecision[] {
   const requirement = 'factual integrity';
   const notAssessed: GamingAnswerRequirementDecision = { requirement, evidenceIds: [], accepted: false, reason: 'NOT_ASSESSED' };
   const support = coverage.requirementSupport;
@@ -897,12 +906,18 @@ function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyI
   const decisions: GamingAnswerRequirementDecision[] = [];
   const rows = subjectCitationRows(answer, knowledge);
   const [topic, otherTopic] = buildGamingClaimCoverageTerms(input);
+  const singular = (term: string) => subjectLabel(term).replace(/(?<=[a-z]{4})s$/u, '');
   for (const { prose, cited } of rows) {
     const scoped = subjectStatementInGame(prose, input, knowledge.sources, cited);
     if (scoped === undefined) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_PATCH' }];
     const named = generalClaimSubject(scoped, otherTopic ? undefined : topic);
     if (!named) continue;
     if (decisions.length === MAX_SUBJECT_CLAIMS) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];
+    // A verified source can cover several topics. A bound claim must still
+    // answer the single topic that made this broad overview eligible.
+    if (requireExactCitationBinding && (!topic || otherTopic || singular(named.at(-1)!) !== singular(topic))) {
+      return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];
+    }
     const subject = { requirement, relation: 'subject' as const, terms: named.map(term => term.toLowerCase()) };
     const passages = gamingRequirementPassages(input, knowledge, selected, subject);
     const accepted = subjectAnswerSupported([{ prose, cited }], input, knowledge, subject, passages, counts);
@@ -1302,7 +1317,10 @@ export function retainGamingSubjectClaims(answer: string, input: GamingRetrieval
     return text;
   };
   if (!requirements.length) {
-    return finish(permitsGamingAnswerDelivery(assessGeneralGamingAnswer(answer, input, knowledge, coverage, counts)) ? answer : undefined);
+    const decisions = assessGamingAnswerCoverage(answer, input, knowledge, coverage, undefined, undefined,
+      qualifications, counts, requireVerifiedCoverage);
+    const accepted = requireVerifiedCoverage ? hasGamingAnswerClaimCoverage(decisions) : permitsGamingAnswerDelivery(decisions);
+    return finish(accepted ? answer : undefined);
   }
   if (requirements[0].relation !== 'subject') {
     if (!requireVerifiedCoverage) return answer;
@@ -1346,9 +1364,8 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
   index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate, qualifications?: string[],
   claimCounts?: GamingClaimCounts, requireExactCitationBinding = false): GamingAnswerRequirementDecision[] {
   const requirements = gamingAnswerRequirements(input, knowledge, coverage);
-  if (!requirements.length) return assessGeneralGamingAnswer(answer, input, knowledge, coverage, claimCounts);
   const objectives = requirements.flatMap(item => item.completionTitle ? [item.completionTitle] : []);
-  if (objectives.length || requirements[0].relation === 'subject' || requireExactCitationBinding) {
+  if (objectives.length || requirements[0]?.relation === 'subject' || requireExactCitationBinding) {
     // Exclude only whole, leading, independently reconstructed notices.
     // Keep the delivered answer and its presentation binding unchanged.
     const expected = new Set(qualifications ?? gamingAnswerQualifications(input, knowledge));
@@ -1356,6 +1373,7 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
     while (expected.delete(paragraphs[0])) paragraphs.shift();
     answer = paragraphs.join('\n\n');
   }
+  if (!requirements.length) return assessGeneralGamingAnswer(answer, input, knowledge, coverage, claimCounts, requireExactCitationBinding);
   // A server-rendered route numbers and cites every step. Compare complete
   // blocks to their own records. Never fall back to just the terminal key
   // for a shortened block or ignore text outside the requested objectives.

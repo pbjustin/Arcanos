@@ -9,7 +9,8 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
   cancel() {}
 } }));
 const { assessGamingClearSourceIdentity } = await import('../src/shared/gaming/gamingClearSource.js');
-const { assessGamingSourcePolicy, extractGamingFreshnessMetadata } = await import('../src/shared/gaming/gamingFreshnessCore.js');
+const { assessGamingSourcePolicy, evaluateGamingFreshness, extractGamingFreshnessMetadata } =
+  await import('../src/shared/gaming/gamingFreshnessCore.js');
 const { resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
 
 const suppliedUrl = 'https://swtorista.com/articles/swtor-ventures-guide/';
@@ -24,23 +25,39 @@ function inspect(game: string, title: string, text: string) {
 }
 
 describe('acquired gameplay ownership in specialist guides', () => {
-  it('verifies game ownership independently of release applicability on the exact supplied URL', async () => {
+  it.each([
+    { scope: 'site navigation and a release date', articleScope: '', patch: undefined },
+    { scope: 'an unbound release reference', articleScope: '<p>See the <a href="/update">8.0 release notes</a> for other changes.</p>', patch: undefined },
+    { scope: 'an authored patch declaration', articleScope: '<p>Patch: 8.0.</p>', patch: '8.0' }
+  ])('checks game ownership and release applicability separately with $scope', async ({ articleScope, patch }) => {
+    const releaseProse = patch ? 'Both difficulties are available in this release.'
+      : 'Both difficulties are scheduled for release on December 15, 2026.';
     const html = `<!doctype html><html><head><title>SWTOR Ventures Guide</title></head><body>
       <nav><a href="/patch">8.0 patch notes</a><a href="/diablo">In the game Diablo IV, fight demons.</a></nav>
       <main><article><header><h1>SWTOR Ventures Guide</h1></header><section class="entry-content">
-      <p>${authoredOpening}</p><p>Both difficulties are scheduled for release in December.</p>
+      <p>${authoredOpening}</p><p>${releaseProse}</p>${articleScope}
       <h2>Classic Ventures</h2><p>${classicGameplay}</p>
       </section></article></main></body></html>`;
     fetchGuide.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: html });
     const document = await resolveGamingDocument(suppliedUrl);
     const request = { game: canonicalName, mode: 'guide', requestedVersion: '8.0',
       prompt: 'Tell me more about Ventures in Star Wars: The Old Republic 8.0.' };
+    const now = new Date('2026-12-18T05:40:00Z');
     expect(document.text).toContain(classicGameplay);
     expect(document.text).not.toContain('fight demons');
     expect(document.text).not.toContain('8.0 patch notes');
     expect(assessGamingClearSourceIdentity(document, request, assessGamingSourcePolicy(suppliedUrl, canonicalName)))
       .toMatchObject({ status: 'verified', gameIdentityVerified: true });
-    expect(extractGamingFreshnessMetadata(document, request).patch).toBeUndefined();
+    const evidence = extractGamingFreshnessMetadata(document, request, now);
+    expect(evidence.patch).toBe(patch);
+    const applicability = evaluateGamingFreshness({ ...request, question: request.prompt, now,
+      evidence: [evidence], allowVersionScope: true });
+    if (patch) {
+      expect(applicability).toMatchObject({ usable: true, status: 'unverified', effectivePatch: patch,
+        reasons: ['DOCUMENTED_PATCH_APPLICABILITY_VERIFIED'] });
+    } else {
+      expect(applicability).toMatchObject({ usable: false, reasons: ['REQUESTED_PATCH_COVERAGE_MISSING'] });
+    }
   });
 
   it.each([
