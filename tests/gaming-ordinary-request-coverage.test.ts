@@ -199,6 +199,32 @@ describe('evidence-bound delivery safeguards', () => {
     expect(traces[0]).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
   });
 
+  it('keeps an independent count when two non-exhaustive category lists give different examples', () => {
+    const count = 'Night Circuit has eight stages.';
+    const examples = (rows: string) => 'Night Circuit primary categories include ' + rows;
+    const { selector, traces, claims } = plan(knowledge([
+      count,
+      examples('Sprint - Race the clock. Endurance - Finish every lap.'),
+      examples('Precision - Pass every checkpoint. Drift - Earn points on turns.')
+    ], request.game));
+    expect(claims).toHaveLength(3);
+    expect(selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toContain(count + ' [1]');
+    expect(traces[0]).toMatchObject({ contradicted: 0, substantiveContentSurvived: true });
+  });
+
+  it('withholds conflicting explicit totals even when the category lists are non-exhaustive', () => {
+    const count = 'Night Circuit has eight stages.';
+    const description = 'primary categories include Sprint - Race the clock. Endurance - Finish every lap.';
+    const { selector, traces, claims } = plan(knowledge([
+      count,
+      `Night Circuit has three ${description}`,
+      `Night Circuit has four ${description}`
+    ], request.game));
+    expect(claims).toHaveLength(3);
+    expect(() => selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
+  });
+
   it('keeps overview facts within the release inherited from the stored heading', () => {
     const terms = ['night', 'circuit'];
     expect(gamingGuideOverviewFacts(overview, terms, '8.0', ['Patch 8.0', 'Mode details'])).toHaveLength(4);

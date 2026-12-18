@@ -106,4 +106,37 @@ describe('acquired gameplay ownership in specialist guides', () => {
     expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
       .toMatchObject({ status: 'conflict', gameIdentityVerified: false, reasonCodes: ['GAME_MISMATCH'] });
   });
+
+  it('withholds identity when a foreign ownership candidate exceeds the sentence bound', () => {
+    const target = classicGameplay.replace('Classic Venture', 'Veteran Venture');
+    const foreign = 'Creating a Diablo IV character starts a new campaign' + ' with additional objectives'.repeat(22) + '.';
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', target + ' ' + foreign))
+      .toMatchObject({ status: 'unknown', gameIdentityVerified: false,
+        diagnostic: { ruleId: 'gaming.identity.source_scope_scan_incomplete' } });
+  });
+
+  it('keeps ordinary oversized prose separate from ownership scan completeness', () => {
+    const target = classicGameplay.replace('Classic Venture', 'Veteran Venture');
+    const descriptions = 'The inventory contains supplies' + ' and some more items'.repeat(30) + '.';
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', descriptions + ' ' + target))
+      .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+  });
+
+  it.each([
+    ['“', '”'], ['"', '"'], ['‘', '’'], ["'", "'"], ['`', '`'],
+  ])('withholds ownership inside balanced and unclosed quotations %s %s', (open, close) => {
+    const quoted = 'The example reads ' + open + 'Read the guide. Creating a SWTOR character starts a new quest.';
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', quoted + close))
+      .toMatchObject({ status: 'unknown', gameIdentityVerified: false });
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', quoted))
+      .toMatchObject({ status: 'unknown', gameIdentityVerified: false,
+        diagnostic: { ruleId: 'gaming.identity.source_scope_scan_incomplete' } });
+  });
+
+  it('keeps an authored ownership assertion after a balanced quote and permits possessives', () => {
+    const text = 'The quote “Creating a Diablo IV character starts a new quest” comes from a different guide. '
+      + "Creating a SWTOR character starts the player's opening quest.";
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
+      .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+  });
 });

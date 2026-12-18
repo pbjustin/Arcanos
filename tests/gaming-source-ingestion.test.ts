@@ -1435,17 +1435,21 @@ describe('gaming source ingestion', () => {
     expect(findOrCreateGptJobMock).not.toHaveBeenCalled();
   });
 
-  it.each(['completed', 'failed'] as const)('requires a rollback reader to preserve the actor-bound v10 %s receipt', async status => {
+  it.each([
+    ['v10', 'completed'], ['v10', 'failed'], ['v11', 'completed'], ['v11', 'failed']
+  ] as const)('requires a rollback reader to preserve the actor-bound %s %s receipt', async (policy, status) => {
     // Keep the producing version fixed even when testing a different execution policy.
     const job = retainedPolicyV5Job(status);
-    job.input.body.sources[0].hybridApproval.gamingClear.policyProfile = 'gaming-clear-policy/v10:walkthrough:source';
+    job.input.body.sources[0].hybridApproval.gamingClear.policyProfile = `gaming-clear-policy/${policy}:walkthrough:source`;
     getJobByIdMock.mockResolvedValue(job);
     const response = await getGamingSourceIngestionStatus(job.id, { actorKey: 'actor-a' });
     expect(response).toMatchObject({ statusCode: 200, payload: { action: 'status', ingestionId: job.id, status,
       sources: job.output.sources, counts: job.output.counts } });
     expect(JSON.stringify(response.payload)).not.toMatch(/hybridApproval|gamingClear|actorScopeHash|contentHash/u);
     expect((await getGamingSourceIngestionStatus(job.id, { actorKey: 'another-actor' })).statusCode).toBe(404);
-    await expect(executeQueuedGamingSourceIngestion(job.id, job.input.body)).rejects.toMatchObject({ code: 'GAMING_SOURCE_JOB_INVALID' });
+    if (policy === 'v10') {
+      await expect(executeQueuedGamingSourceIngestion(job.id, job.input.body)).rejects.toMatchObject({ code: 'GAMING_SOURCE_JOB_INVALID' });
+    }
     expect(findOrCreateGptJobMock).not.toHaveBeenCalled();
     expect(resolveGamingDocumentMock).not.toHaveBeenCalled();
     expect(persistGamingSourceRevisionMock).not.toHaveBeenCalled();

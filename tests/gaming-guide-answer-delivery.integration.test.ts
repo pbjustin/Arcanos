@@ -571,7 +571,8 @@ describe('exact specialist guide through required-source delivery', () => {
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
   });
 
-  it.each([url, 'What if I present a guide ' + url, `How about [this guide](${url})?`])
+  it.each([url, 'What if I present a guide ' + url, `How about [this guide](${url})?`,
+    `Here is ${url}`, `[SWTOR Ventures Guide](${url})`])
   ('asks for missing gameplay scope before acquiring %s', async handoff => {
     prepareSpecialistGuide(true);
     const run = harness(false);
@@ -583,6 +584,18 @@ describe('exact specialist guide through required-source delivery', () => {
     expect(result.result).toMatchObject({ clarification: expect.stringMatching(/gameplay question.*link/iu) });
     expect(result.result.workflowId).toBeUndefined();
     expect(result.result.answer).toBeUndefined();
+    expect(acquired).toEqual([]);
+    expect(stages).toEqual([]);
+  });
+
+  it.each([`Here is [SWTOR Ventures Guide](${url}). ${question}`, `[${question}](${url})`,
+    `[Please explain Classic Venture stages](${url})`])
+  ('keeps the gameplay question associated with %s', async requestedQuestion => {
+    prepareSpecialistGuide(true);
+    const run = harness(false);
+    const result = await run.query({ question: requestedQuestion, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url } });
+    expect(result.result).toMatchObject({ workflowId: expect.any(String), nextAction: 'search' });
     expect(acquired).toEqual([]);
     expect(stages).toEqual([]);
   });

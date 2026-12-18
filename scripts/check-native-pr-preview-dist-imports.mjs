@@ -82,6 +82,7 @@ export const ZOD_VALIDATION_PREVIEW_DIST_IMPORT_CONTRACT = Object.freeze([
       './gamingFreshnessCore.js': Object.freeze(['classifyGamingQuestionFreshness:classifyGamingQuestionFreshness']),
       './gamingFreshnessDisposition.js': Object.freeze(['resolveGamingFreshnessDisposition:resolveGamingFreshnessDisposition']),
       './gamingGameRegistry.js': Object.freeze(['GAMING_GAME_REGISTRY:GAMING_GAME_REGISTRY']),
+      './gamingRetrievalPolicy.js': Object.freeze(['asksForGamingReleaseContents:asksForGamingReleaseContents']),
     }),
   }),
   Object.freeze({

@@ -989,6 +989,13 @@ function compareBoundClaim(claim: ClaimFields, evidence: SubjectEvidence): Claim
 }
 
 function contradictsAcquiredClaim(left: SubjectEvidence, right: SubjectEvidence): boolean {
+  if (left.fact.relation === 'classification' && right.fact.relation === 'classification'
+    && left.fact.inclusive && right.fact.inclusive) {
+    // Independent examples can differ. Explicit totals for the same
+    // classification can still contradict each other.
+    return left.fact.attribute === right.fact.attribute && left.fact.classification === right.fact.classification
+      && left.fact.count !== undefined && right.fact.count !== undefined && left.fact.count !== right.fact.count;
+  }
   const claim = claimFields(left);
   // The bound representation supplies the complete list of acquired labels.
   // The parser's raw list text may contain only the first row description.

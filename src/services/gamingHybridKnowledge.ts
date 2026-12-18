@@ -23,7 +23,8 @@ import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, evaluateGami
   gamingReviewedPatchPlatforms, REVIEWED_GAMING_SOURCE_RULES, GAMING_FRESHNESS_DEFAULTS, type GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import { combineGamingCurrentnessEvidence, GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { resolveGamingHybridCandidateAttempt, resolveGamingHybridCurrentnessReason, projectGamingHybridCandidateRetention,
-  projectGamingHybridCandidateEvidence, normalizeGamingHybridCandidateUrl, gamingHybridRequiredGuideUrls, gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome, gamingGuideSearchHint } from '@shared/gaming/gamingHybridPolicyCore.js';
+  projectGamingHybridCandidateEvidence, normalizeGamingHybridCandidateUrl, gamingHybridRequiredGuideUrls, gamingHybridCitationLinks,
+  gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome, gamingGuideSearchHint } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorroboration.js';
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswerCarrier } from '@shared/gaming/gamingPresentedAnswerBinding.js';
@@ -141,11 +142,26 @@ function gamingRequestRefersToSpecificSource(question: string, semantic: boolean
 
 /** A guide handoff does not establish which gameplay question the player wants answered. */
 function gamingGuideHandoffNeedsQuestion(question: string): boolean {
-  const wording = question
-    .replace(/\[(?:this |that |the )?(guide|walkthrough|article|source|link)\]\(https?:\/\/[^\s)]+\)/giu, 'this $1')
-    .replace(/<?https?:\/\/[^\s<>\[\]{}]+>?/giu, ' ').trim();
+  const wording = gamingHybridCitationLinks(question).reverse().reduce((text, { start, end }) => {
+    const markup = question.slice(start, end);
+    const label = /^\[([^\r\n]+?)\]\(/u.exec(markup)?.[1];
+    // Keep actual gameplay questions, even when the player places one in a link label.
+    const asksQuestion = label && (/\?/u.test(label)
+      || /^\s*(?:(?:please\s+)?(?:how|what|where|which|why|when|who|do|does|did|is|are|can|could|should|would|tell|explain|describe|show|list|find|complete|defeat|start|help)|i\s+(?:want|need)\s+to\s+know)\b/iu.test(label));
+    return text.slice(0, start) + (label ? ` ${asksQuestion ? label : 'this guide'} ` : ' ') + text.slice(end);
+  }, question).trim();
   return /^[\s.!?:()]*$/u.test(wording)
+    || /^here(?:['’]s| is)[\s.!?:()]*$/iu.test(wording)
     || /^(?:(?:(?:what if i|can i|could i)\s+(?:present|provide|share|send|paste)|(?:please\s+)?(?:use|check|read|consult|review)|here(?:['’]s| is)|what about|how about)\s+(?:(?:a|the|this|that|my|another)\s+)?|(?:the|this|that|my)\s+)(?:guide|walkthrough|article|source|link)[\s.!?:()]*$/iu.test(wording);
+}
+
+function gamingGameDeclarationExcluded(prefix: string): boolean {
+  // Scope first-person exclusions to this declaration. Gameplay constraints such
+  // as "not die" do not negate the game, and earlier exclusions cannot reach a new clause.
+  const clause = prefix.split(/[!?;\n]|\.(?=\s|$)|\b(?:but|however)\b|\b(?:and|or|because|so)\s+(?=(?:i\s+(?:want|need|mean|am\s+asking)|how|what|where|when|why|which|who)\b)/iu)
+    .at(-1)?.trim() ?? '';
+  return /\b(?:not|never|rather than|instead of|except|excluding)$/iu.test(clause)
+    || /^(?:(?:i(?:['’]m|\s+am)?|(?:this|that|my question|the question)\s+is)\s+)?(?:not|never|do\s+not|don['’]t)\s+(?:(?:actually|really)\s+)?(?:ask(?:ing)?|mean(?:ing)?|want(?:ing)?|need(?:ing)?|refer(?:ring)?|talk(?:ing)?|interested|about)\b/iu.test(clause);
 }
 
 function gamingRequestNeedsSources(question: string): boolean {
@@ -1409,7 +1425,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         // locations cannot select another game.
         const questionText = authoredText.replace(/https?:\/\/\S+/giu, ' ');
         const scope = /\b(?:in|for)\s+the\s+game\s+([^.!?;,\n]{1,120})[.!?]?\s*$/iu.exec(questionText);
-        const statedGame = scope && !/\b(?:not|never|rather than|instead of)\s*$/iu.test(questionText.slice(0, scope.index))
+        const statedGame = scope && !gamingGameDeclarationExcluded(questionText.slice(0, scope.index))
           ? resolveGamingRegistryGame(scope[1]) : undefined;
         if (statedGame && !gamingRegistrySourceGameMatchesRequest(statedGame.name, input.game))
           return clarifyNewQuery(context, input.contractVersion, 'GAME_CONTEXT_CONFLICT', 'Which game should the gameplay question cover?');

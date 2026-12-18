@@ -73,16 +73,35 @@ describe('v2 actor-bound recovery lifecycle', () => {
     expect(retrieve).toHaveBeenCalledTimes(1);
   });
 
-  it('asks about a conflicting explicit game scope before retrieval or generation', async () => {
+  it.each(['How do talismans work in the game Elden Ring?',
+    'How do I avoid traps and not die in the game Elden Ring?',
+    'I am not asking about shouts because I want advice in the game Elden Ring.',
+    'I am not asking about shouts. How do talismans work in the game Elden Ring?'])
+  ('asks about a conflicting explicit game scope before retrieval or generation for %s', async question => {
     const retrieve = jest.fn(async () => empty);
     const generate = jest.fn<any>();
     const workflow = createGamingHybridWorkflow({ retrieve, generate });
     const result = await workflow.query({ ...query, game: 'The Elder Scrolls V: Skyrim',
-      question: 'How do talismans work in the game Elden Ring?',
+      question,
       semanticAssistance: { version: 'gaming-semantic-v2', topic: 'Skyrim equipment', evidenceNeed: 'required' } }, context);
     expect(result.body).toMatchObject({ state: 'clarification_required', nextAction: 'clarify', reason: 'GAME_CONTEXT_CONFLICT' });
     expect(result.body.workflowId).toBeUndefined();
     expect(retrieve).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it.each(['How do shouts work? I am not asking about mechanics in the game Elden Ring.',
+    'How do shouts work\nI am not asking about armor, crafting or quests in the game Elden Ring.',
+    'How do shouts work? I don’t want advice about armor in the game Elden Ring.'])
+  ('honors the exclusion instead of changing games for %s', async question => {
+    const retrieve = jest.fn(async () => empty);
+    const generate = jest.fn<any>();
+    const workflow = createGamingHybridWorkflow({ retrieve, generate });
+    const game = 'The Elder Scrolls V: Skyrim';
+    const result = await workflow.query({ ...query, game, question,
+      semanticAssistance: { version: 'gaming-semantic-v2', topic: 'shouts', evidenceNeed: 'required' } }, context);
+    expect(result.body.reason).not.toBe('GAME_CONTEXT_CONFLICT');
+    expect(retrieve).toHaveBeenCalledWith(expect.objectContaining({ game, prompt: question }));
     expect(generate).not.toHaveBeenCalled();
   });
 

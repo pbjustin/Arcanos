@@ -373,15 +373,34 @@ function gamingTopicalRequest(prompt: string, preserveProcedure = false): string
     .replace(/\b(?:one|a\s+single)\s+(?:safe\s+)?(?=(?:preparation\s+)?step\b)/giu, '');
 }
 
-/** An exact requested game and release are verified by applicability, not by topical word matches. */
-function stripGamingRetrievalVersionScope(prompt: string, input: GamingRetrievalPolicyInput): string {
-  if (!input.game || !input.requestedVersion) return prompt;
+function gamingVersionScopePattern(input: Pick<GamingRetrievalPolicyInput, 'game' | 'requestedVersion'>): RegExp | undefined {
+  if (!input.game || !input.requestedVersion) return;
   const game = resolveGamingRegistryGame(input.game);
   const titles = [...new Set([input.game, ...(game ? [game.name, ...game.aliases] : [])])]
     .map(gamingRegistryLiteralPattern).join('|');
   const version = gamingRegistryLiteralPattern(normalizeGamingVersionContext(input.requestedVersion));
-  const scope = new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|(?<scope>\b(?:in|on|for)\s+(?:the game\s+)?(?:${titles})\s+v?${version}(?=\s|[,;?!]|\.(?![\p{L}\p{N}])|$))`, 'giu');
-  return prompt.replace(scope, (match, stripped) => stripped ? ' ' : match);
+  const versionScope = String.raw`\b(?:in|on|for)\s+(?:the game\s+)?(?:${titles})\s+v?${version}`;
+  const boundary = String.raw`[,;?!]|\.(?![\p{L}\p{N}])|$`;
+  // When the release is the question's subject, keep its content as a retrieval
+  // anchor. Applicability still verifies the exact version from the original request.
+  const contents = String.raw`(?:^|(?<=[.!?;]\s))\s*(?:please\s+)?what(?:\s+(?:is|was)|['’]s)(?:\s+new)?\s+${versionScope}`;
+  return new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|(?<contents>${contents})(?=\s*(?:${boundary}))|(?<scope>${versionScope})(?=\s|${boundary})`, 'giu');
+}
+
+/** A question about a numbered release can use its acquired release evidence. */
+export function asksForGamingReleaseContents(input: Pick<GamingRetrievalPolicyInput, 'game' | 'prompt' | 'requestedVersion'>): boolean {
+  const scope = gamingVersionScopePattern(input);
+  if (!scope) return false;
+  const prompt = gamingTopicalRequest(input.prompt.slice(0, 8_000)).trim();
+  const match = scope.exec(prompt);
+  // An independent gameplay/build question keeps its own source constraints.
+  return Boolean(match?.groups?.contents && match.index === 0 && /^[.?!\s]*$/u.test(prompt.slice(match[0].length)));
+}
+
+/** An exact requested game and release are verified by applicability, not by topical word matches. */
+function stripGamingRetrievalVersionScope(prompt: string, input: GamingRetrievalPolicyInput): string {
+  const scope = gamingVersionScopePattern(input);
+  return scope ? prompt.replace(scope, (match, contents, qualifier) => contents ? 'What is in the update' : qualifier ? ' ' : match) : prompt;
 }
 
 /** State supports a specific request; it becomes the anchor only for an ambiguous request. */

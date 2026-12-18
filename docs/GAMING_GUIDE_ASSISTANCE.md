@@ -1719,8 +1719,8 @@ currentness adapters and durable storage eligibility require their separate
 existing source-policy review. Runtime submissions cannot mutate the registry.
 
 CLEAR policy v3 introduced rejection of persisted v1/v2 assessments. The
-current v10 policy also rejects v3 through v9 assessments until sources are reassessed.
-Both preserve the public `gaming-clear/v1` rubric and wire shape.
+current v11 policy requires reassessment of prior policies before generation or
+execution. The public `gaming-clear/v1` rubric and wire shape are preserved.
 Context fingerprints bind the registry schema, revision and a hash of its exact
 reviewed data. Existing bounded extraction caches can reuse acquired bytes, but
 validation decisions must be recomputed under the current rules. Approved hybrid durable Gaming
@@ -1777,19 +1777,22 @@ fixtures record their committed producer and blob identities in
 `tests/fixtures/gaming-historical-status/README.md`; they are synthetic records,
 not exported production rows or PostgreSQL acceptance evidence.
 
-#### Drain Gaming writes before CLEAR v10 promotion
+#### Drain Gaming writes before CLEAR v11 promotion
 
-A CLEAR v10 worker rejects queued v9 source approvals before processing
+A CLEAR v11 worker rejects queued v10 source approvals before processing
 sources. The job fails without a retry. A compatible status reader preserves
 the receipt but cannot recover the operation. Treat this as an incompatible
 writer transition under the [Railway rollout hold](RAILWAY_DEPLOYMENT.md#deploy-railway).
+The workflow hold alone supplies no Gaming queue evidence. Apply the same
+procedure for each incompatible transition if the deployment is still on an
+older policy.
 
-1. Before starting **any** v10 worker, pause Gaming write admission on every
+1. Before starting **any** v11 worker, pause Gaming write admission on every
    producer. Cover the ingestion, refresh and hybrid ingestion POST routes
    under `/gpt-access/gaming/sources/` and all three Gaming MCP write tools.
    Disabling auto-store alone still allows explicit writes. Suspend requeues
    and let in-flight submissions finish. Preserve readiness and status reads.
-2. Keep the compatible v9 workers running until an authorized read-only
+2. Keep the compatible v10 workers running until an authorized read-only
    inventory of the target queue shows zero pending or running Gaming
    ingestions. Count GPT jobs with `executionModeReason` equal to
    `gaming_source_ingestion`, including delayed retries and recoverable leases.
@@ -1799,25 +1802,25 @@ writer transition under the [Railway rollout hold](RAILWAY_DEPLOYMENT.md#deploy-
 3. Maintain the pause through the approved worker-first, web-second promotion.
    Reopen writes only after verifying the matching revision on all serving
    replicas and retirement of the old producers and consumers. Never replay
-   or relabel a v9 approval as a v10 approval.
+   or relabel a v10 approval as a v11 approval.
 
 #### Ingestion status during rollback
 
-Once a web replica can queue a CLEAR v10 approval, keep a v10-compatible status
+Once a web replica can queue a CLEAR v11 approval, keep a v11-compatible status
 reader on **every** serving web replica for the lifetime of those jobs, including
-retained terminal results. The original v9 reader returns
-`GAMING_SOURCE_INGESTION_NOT_FOUND` even to the owner of a completed v10 job.
+retained terminal results. The original v10 reader returns
+`GAMING_SOURCE_INGESTION_NOT_FOUND` even to the owner of a completed v11 job.
 Reassessment cannot restore that receipt. Never resubmit the write or infer that
 the source was saved or lost from that response.
 
 Use a reviewed private release that preserves the compatible reader. Before
-switching traffic, run the [v10 receipt tests](../tests/gaming-source-ingestion.test.ts)
+switching traffic, run the [v11 receipt tests](../tests/gaming-source-ingestion.test.ts)
 against the recovery build. The owner must see the original per-source outcome,
 another actor must receive 404, and polling must neither expose the approval nor
-enqueue or execute a write. Keep compatible workers until all outstanding v10
+enqueue or execute a write. Keep compatible workers until all outstanding v11
 jobs drain. A worker drain alone leaves terminal receipts in storage. Only
 restore an incompatible reader after confirming that no producer can enqueue
-v10 approvals and no v10 jobs or results remain under normal retention. If
+v11 approvals and no v11 jobs or results remain under normal retention. If
 that cannot be established, retain the compatible release and fix forward.
 
 Invalidate reusable decision artifacts or force reassessment under the approved

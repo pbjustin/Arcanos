@@ -144,7 +144,8 @@ export function hasGamingAffirmativeIdentityProse(unquotedText: string, game: st
   });
 }
 
-const GAMEPLAY_OWNERSHIP = /^(?:creating|starting|building|playing|completing|choosing|equipping|unlocking|using)\s+(?:an?|the|your)\s+([^,;.!?|]{1,160}?)\s+(?:character|campaign|quest|mission|challenge|build|loadout|weapon|skill|class|mode|route|encounter)\s+(?:starts|sends|grants|gives|unlocks|opens|awards|provides|requires|triggers|lets|is for)\s+(\S.*)$/iu;
+const GAMEPLAY_OWNERSHIP_START = /^(?:creating|starting|building|playing|completing|choosing|equipping|unlocking|using)\s+(?:an?|the|your)\s+/iu;
+const GAMEPLAY_OWNERSHIP = /^([^,;.!?|]{1,160}?)\s+(?:character|campaign|quest|mission|challenge|build|loadout|weapon|skill|class|mode|route|encounter)\s+(?:starts|sends|grants|gives|unlocks|opens|awards|provides|requires|triggers|lets|is for)\s+(\S.*)$/iu;
 const GAMEPLAY_OUTCOME = /\b(?:boss(?:es)?|campaigns?|checkpoints?|classes?|combat|damage|difficult(?:y|ies)|encounters?|enemies|equipment|gear|levels?|missions?|modes?|objectives?|quests?|rewards?|routes?|skills?|stamina|subscriptions?|weapons?)\b/iu;
 const QUALIFIED_GAMEPLAY_OWNERSHIP = /\b(?:unlike|compared|comparison|contrast|if|would|could|may|might|supposed|hypothetical|examples?|references?|reported|allegedly|not|never|nothing|neither|cannot|no longer|unrelated|unofficial|fan[- ]made|cosplay)\b|n['’]t\b/iu;
 const OTHER_GAME_FRAME = /\b(?:in|for)\s+(?:another|a different|a new)\s+(?:[\p{L}\p{N}-]+\s+){0,6}(?:game|mod)\b/iu;
@@ -155,12 +156,28 @@ const OTHER_GAME_FRAME = /\b(?:in|for)\s+(?:another|a different|a new)\s+(?:[\p{
 export function readGamingGameplayOwnership(unquotedProse: string, acquiredHeadings: readonly string[], assertionLimit: number):
   { assertions: Array<{ game: string; index: number }>; complete: boolean } {
   const assertions: Array<{ game: string; index: number }> = [];
+  const prose = unquotedProse.normalize('NFKC');
+  // The caller masks balanced quotations. A remaining opener has no known
+  // scope, while a possessive or contraction is not a quotation boundary.
+  const unresolvedQuote = /["“”`‘]|(?<![\p{L}\p{N}])['’](?=\s*\S)/u.exec(prose)?.index;
+  let complete = true;
   let inspected = 0;
-  for (const match of unquotedProse.normalize('NFKC').matchAll(/(?:^|(?<=[.!?])\s+|\n)([^.!?\n]{1,512})[.!](?=\s|$)/gu)) {
-    const sentence = match[1].trim();
-    if (QUALIFIED_GAMEPLAY_OWNERSHIP.test(sentence)) continue;
+  // The extra character detects candidates that cannot be inspected inside
+  // the existing sentence bound without reading a clipped assertion as proof.
+  for (const match of prose.matchAll(/(?:^|(?<=[.!?])\s+|\n)(?:([^.!?\n]{1,512})[.!](?=\s|$)|([^.!?\n]{513}))/gu)) {
+    const sentence = (match[1] ?? match[2]).trim();
     const heading = acquiredHeadings.find(value => sentence.startsWith(value + ' '));
-    const ownership = GAMEPLAY_OWNERSHIP.exec(heading ? sentence.slice(heading.length).trimStart() : sentence);
+    const clause = heading ? sentence.slice(heading.length).trimStart() : sentence;
+    const introducer = GAMEPLAY_OWNERSHIP_START.exec(clause);
+    if (!introducer) continue;
+    if (unresolvedQuote !== undefined && unresolvedQuote < match.index + match[0].length)
+      return { assertions, complete: false };
+    if (match[2]) {
+      complete = false;
+      continue;
+    }
+    if (QUALIFIED_GAMEPLAY_OWNERSHIP.test(sentence)) continue;
+    const ownership = GAMEPLAY_OWNERSHIP.exec(clause.slice(introducer[0].length));
     if (!ownership || !GAMEPLAY_OUTCOME.test(ownership[2]) || OTHER_GAME_FRAME.test(ownership[2])
       || /^(?:no|none|without)\b/iu.test(ownership[2])) continue;
     if (++inspected > assertionLimit) return { assertions, complete: false };
@@ -182,7 +199,7 @@ export function readGamingGameplayOwnership(unquotedProse: string, acquiredHeadi
     if (detectGamingRegistryAlias(modifier) || detectGamingRegistryAlias(ownership[2])) continue;
     assertions.push({ game: owner.name, index: match.index });
   }
-  return { assertions, complete: true };
+  return { assertions, complete };
 }
 
 /** A release title and an independent statement about the same game's
