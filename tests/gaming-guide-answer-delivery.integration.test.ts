@@ -528,6 +528,9 @@ describe('citation binding for the broad Ventures overview', () => {
   const url = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
   const noteUrl = 'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/';
   const claim = 'Classic Ventures have five stages.';
+  const join = 'Players join Ventures by creating a new Venture character.';
+  const rewards = 'Players earn Origin Story gear for completing Venture stages.';
+  const offTopic = 'Players use the Legacy Window to track Galactic Seasons objectives.';
 
   function prepare() {
     scenario = {
@@ -538,9 +541,10 @@ describe('citation binding for the broad Ventures overview', () => {
         { url, title: 'Game Update 8.0 Features | ' + game, body:
           '<p>Patch: 8.0.</p><p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
           + '<h2>Classic and Expert Ventures</h2><p>In the game ' + game
-          + ', Classic Ventures and Expert Ventures are subscriber challenges. Players join by creating a new Venture character. '
-          + claim + ' Expert Ventures have eight stages. Players earn Origin Story gear for completing Venture stages. '
-          + 'Galactic Seasons have four stages.</p>' },
+          + ', Classic Ventures and Expert Ventures are subscriber challenges. '
+          + join + ' ' + claim + ' Expert Ventures have eight stages. '
+          + rewards + '</p>'
+          + '<p>Galactic Seasons have four stages. ' + offTopic + '</p>' },
         { url: noteUrl, title: 'Game Update 8.0 Masters of the Force | ' + game, body:
           '<p>Game: ' + game + '. Game Update 8.0.</p><h2>Classic and Expert Ventures</h2>'
           + '<p>In the game ' + game + ', Ventures require a subscription.</p>' }
@@ -569,8 +573,76 @@ describe('citation binding for the broad Ventures overview', () => {
     expect(result.answer?.sources[0]?.url).toBe(url);
   });
 
+  it('delivers authored entry, progression, and rewards with the exact source binding', async () => {
+    prepare();
+    selectCitationBlocks = catalog => [claim, join, rewards].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalEvidence.some(row => [join, claim, rewards].every(text => row.text.includes(text)))).toBe(true);
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
+      effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
+    expect(result.answer?.response).toContain(claim + ' [1]');
+    expect(result.answer?.response).toContain(join + ' [1]');
+    expect(result.answer?.response).toContain(rewards + ' [1]');
+    expect(result.answer?.sources[0]?.url).toBe(url);
+  });
+
+  const constrainedJoin = 'Players join Ventures by creating a new Venture character only if they have an active subscription.';
+
+  it('preserves an authored condition on the same sentence as the entry mechanic', async () => {
+    prepare();
+    const [page] = scenario.pages;
+    page.body = page.body.replace(join, constrainedJoin);
+    selectCitationBlocks = catalog => [claim, constrainedJoin].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalEvidence.some(row => row.text.includes(constrainedJoin))).toBe(true);
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
+    expect(result.answer?.response).toContain(constrainedJoin + ' [1]');
+  });
+
+  it.each([
+    ['in the same sentence', constrainedJoin],
+    ['in the adjacent dependent sentence', join + ' They can do so only with an active subscription.'],
+    ['in the adjacent named condition', join + ' Players can join Ventures only with an active subscription.']
+  ])('withholds an entry mechanic that omits its condition %s', async (_label, source) => {
+    prepare();
+    const [page] = scenario.pages;
+    page.body = page.body.replace(join, source);
+    selectCitationBlocks = catalog => [claim, join].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalEvidence.map(row => row.text)).toEqual(expect.arrayContaining([expect.stringContaining(source)]));
+    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: true, nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('withholds an authored entry mechanic when the association names the wrong source URL', async () => {
+    prepare();
+    selectCitationBlocks = catalog => [
+      { text: claim, sourceIds: [catalog[0].id] },
+      { text: join + ' [1](' + noteUrl + ')', sourceIds: [catalog[0].id] }
+    ];
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ evidenceSelected: true, nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('withholds the source entry mechanic if the final draft attributes it to a former version', async () => {
+    prepare();
+    const formerScope = 'In Star Wars: The Old Republic 7.0, ' + join;
+    selectCitationBlocks = catalog => [claim, formerScope].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: true, effectivePatch: '8.0', nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
   it.each([
     ['off-topic but source-backed', 'Galactic Seasons have four stages.'],
+    ['off-topic source-backed description', offTopic],
+    ['unsupported entry mechanic', 'Players join Ventures by upgrading an existing Venture character.'],
     ['inconsistent count', 'Expert Ventures have nine stages.'],
     ['unassessed additional claim', 'Expert Ventures emit gold light at midnight.'],
     ['unknown inline reference', 'Expert Ventures have eight stages. [99]']
@@ -579,7 +651,7 @@ describe('citation binding for the broad Ventures overview', () => {
     selectCitationBlocks = catalog => [claim, unsupported].map(text => ({ text, sourceIds: [catalog[0].id] }));
     const result = await submit();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    if (label === 'off-topic but source-backed') expect(finalEvidence.some(row => row.text.includes(unsupported))).toBe(true);
+    if (label.startsWith('off-topic')) expect(finalEvidence.some(row => row.text.includes(unsupported))).toBe(true);
     expect(result).toMatchObject({ nextAction: 'stop' });
     expect(result.answer).toBeUndefined();
   });
@@ -612,25 +684,26 @@ describe('citation binding for the broad Ventures overview', () => {
   });
 
   it.each([
-    ['Elden Ring', 'flasks', 'Cerulean Flasks', 'restore focus', 'six charges'],
-    ['The Elder Scrolls V: Skyrim', 'shouts', 'Dragon Shouts', 'affect combat', 'three words'],
-    ['Grand Theft Auto IV', 'races', 'Street Races', 'require a vehicle', 'three checkpoints']
-  ])('binds an authored single-topic overview for %s', async (crossGame, topic, subject, detail, quantity) => {
+    ['Elden Ring', 'flasks', 'Cerulean Flasks', 'restore focus', 'six charges', 'Players use Cerulean Flasks to restore focus.'],
+    ['The Elder Scrolls V: Skyrim', 'shouts', 'Dragon Shouts', 'affect combat', 'three words', 'Players use Dragon Shouts to affect combat.'],
+    ['Grand Theft Auto IV', 'races', 'Street Races', 'require a vehicle', 'three checkpoints', 'Players enter Street Races in a vehicle.']
+  ])('binds an authored single-topic overview for %s', async (crossGame, topic, subject, detail, quantity, mechanic) => {
     const crossQuestion = 'Tell me more about ' + topic + ' in ' + crossGame + '.';
     const crossSource = 'https://heldout-guides.example/overview/' + topic;
     const crossClaim = subject + ' have ' + quantity + '.';
     scenario = {
       id: 'broad-citation-' + topic, game: crossGame, question: crossQuestion,
       pages: [{ url: crossSource, title: crossGame + ' ' + topic + ' overview',
-        body: '<p>In the game ' + crossGame + ', ' + subject + ' ' + detail + '.</p><p>' + crossClaim + '</p>' }],
+        body: '<p>In the game ' + crossGame + ', ' + subject + ' ' + detail + '.</p><p>' + crossClaim + ' ' + mechanic + '</p>' }],
       claims: [{ url: crossSource, draft: crossClaim, answerProbe: new RegExp(quantity, 'u'), support: [new RegExp(quantity, 'u')] }]
     };
-    selectCitationBlocks = catalog => [{ text: crossClaim, sourceIds: [catalog[0].id] }];
+    selectCitationBlocks = catalog => [crossClaim, mechanic].map(text => ({ text, sourceIds: [catalog[0].id] }));
     const result = await submitArticleCandidates({ game: crossGame, question: crossQuestion,
       semanticAssistance: { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required' } }, [crossSource]);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
     expect(result.answer?.response).toContain(crossClaim + ' [1]');
+    expect(result.answer?.response).toContain(mechanic + ' [1]');
     expect(result.answer?.sources[0]?.url).toBe(crossSource);
   });
 });

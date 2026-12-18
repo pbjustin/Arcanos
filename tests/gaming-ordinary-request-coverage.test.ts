@@ -196,6 +196,26 @@ describe('evidence-bound delivery safeguards', () => {
     expect(selector.render(JSON.stringify({ claims }))).toBe('Night Circuit has six stages. [2]');
   });
 
+  it('binds literal overview mechanics to each selected source that actually supports them', () => {
+    const input = { ...request, prompt: 'Tell me more about Circuits in Tidal Archive.' };
+    const mechanic = 'Players join Circuits by creating a new Circuit character.';
+    const progression = 'Circuits use a separate timer for each objective.';
+    const data = knowledge([mechanic, progression], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage).toMatchObject({ coverageSatisfied: true, requirementSupport: [{ evidenceIds: ['record-0', 'record-1'] }] });
+    const binding = createGamingProseCitations(input, data, () => undefined, true);
+    expect(binding).toBeDefined();
+    const catalog = JSON.parse(binding!.sourceCatalog.split('\n')[1]) as { id: string }[];
+    const bind = (ids: string[]) => binding!.render(JSON.stringify({ blocks: [{ text: mechanic, sourceIds: ids }] }));
+    expect(retainGamingSubjectClaims(bind([catalog[0].id]), input, data, [], undefined, true)).toBe(mechanic + ' [1]');
+    for (const ids of [[catalog[1].id], catalog.map(row => row.id)]) {
+      const answer = bind(ids);
+      expect(assessGamingAnswerCoverage(answer, input, data, coverage, undefined, undefined, [], undefined, true))
+        .toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+      expect(retainGamingSubjectClaims(answer, input, data, [], undefined, true)).toBeUndefined();
+    }
+  });
+
   it('uses the complete structured citation group for its own paragraph only', () => {
     const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'What are Sites of Grace used for?' };
     const text = 'Sites of Grace can restore health. Sites of Grace can refill flasks.';

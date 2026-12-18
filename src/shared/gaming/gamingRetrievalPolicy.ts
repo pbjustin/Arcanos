@@ -1077,6 +1077,7 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
   if (units.length < 2) return text;
   const countedStarts = requirements.filter(requirement => (requirement.minimumActions ?? 0) > 1);
   const semanticRequirements = requirements.filter(isGamingSemanticCoverageRequirement);
+  const broadOverview = !requirements.length && requestsGamingGuideOverview(input);
   const maxRouteUnits = Math.max(5, ...countedStarts.map(requirement => requirement.minimumActions ?? 1));
   const included = new Set<number>();
   for (const [index, unit] of units.entries()) {
@@ -1089,8 +1090,10 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
       gamingRequirementSupported(gamingAttributableClaimText(unit, input.game, { patchNotes: requirement.relation === 'patch' }), requirement, unit))) continue;
     included.add(index);
     if (index > 0 && PRECEDING_REQUIREMENT.test(units[index - 1])) included.add(index - 1);
-    // A paragraph is already a complete source unit; do not infer that the next
-    // paragraph continues the same mechanic merely from a discourse prefix.
+    // Retain an explicit detached limit with its topical passage, including
+    // when extraction preserved the original paragraph break.
+    if (broadOverview && gamingOverviewDependentLimit(units[index + 1] ?? '', focusTerms)) included.add(index + 1);
+    // A paragraph is otherwise a complete source unit.
     if (paragraphs.length > 1) continue;
     // Retain a directly dependent mechanic/warning and an explicit prerequisite.
     // This is conservative excerpt selection, not a verified progression classifier.
@@ -1859,6 +1862,14 @@ export function gamingDetachedQualification(line: string, others: readonly Gamin
   return !others.some(other => other.relation === 'function' && gamingMechanicClaims(line, other).length
     || other.completionTitle && gamingCompletionActions(line, other.completionTitle).length);
 }
+/** A topical overview cannot present a sentence without its explicit dependent limit. */
+export function gamingOverviewDependentLimit(text: string, topics: readonly string[]): boolean {
+  const line = text.trim();
+  return GAMING_SUBJECT_LIMIT.test(line)
+    || /\b(?:only|unless|except|must|cannot|requires?)\b/iu.test(line)
+      && (/^(?:it|its|they|their|this|that|these|those|otherwise)\b/iu.test(line) || gamingTermCoverage(line, topics) > 0);
+}
+
 const COMPLETION_CONFLICT = /\b(?:fail(?:s|ed|ing|ure)?|wrong|forbidden|prohibited|invalid|incorrect|forbids?|prohibits?|dies?|death|los(?:e|es|t|s))\b/iu;
 
 /** A result must describe a complete event. A remaining player action is

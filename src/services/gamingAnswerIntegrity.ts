@@ -6,7 +6,7 @@ import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_B
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
   gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, gamingRequirementSupported, gamingTermCoverage,
-  gamingDetachedQualification, GAMING_SUBJECT_LIMIT,
+  gamingDetachedQualification, gamingLexicalTokens, gamingOverviewDependentLimit, GAMING_SUBJECT_LIMIT,
   gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement,
   requestsGamingGuideOverview,
   gamingSubjectAmount as subjectAmount, gamingSubjectLabel as subjectLabel, gamingSubjectClauses as subjectClauses,
@@ -196,6 +196,7 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
       + 'Use sourceIds instead of printing numbers, URLs, source names or the IDs in the text. '
       + (broadOverview
         ? 'Use one independent gameplay claim per block. Name the requested gameplay subject in each claim. Omit headings and introductory prose. '
+          + 'For mechanics the source describes in prose, use its full gameplay sentence with any conditions intact. '
         : 'Put any heading inside its relevant block. ')
       + 'Omit unsupported claims. These binding instructions govern citations in place of the earlier visible citation instructions.',
     format: { type: 'json_schema', json_schema: { name: 'gaming_prose_citations_v1', strict: true, schema: {
@@ -895,8 +896,52 @@ function generalClaimSubject(prose: string, singleTopic?: string): string[] | un
   }
 }
 
-/** Broad advice can contain a discrete named count or classification even
- * when the question itself did not request that relationship. */
+function overviewTopicWord(term: string): string {
+  return subjectLabel(term).replace(/(?<=[a-z]{4})s$/u, '');
+}
+
+/** Literal prose support stays on the selected record and its cited source.
+ * Leave typed relationships to the existing value and contradiction checks. */
+function checkOverviewProse(statement: string, topic: string, cited: ReadonlySet<number> | undefined,
+  input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  evidenceIds: readonly string[]): GamingAnswerRequirementDecision['reason'] {
+  const normalize = (line: string) => line.normalize('NFKC').trim().replace(/\s+/gu, ' ').replace(/\.$/u, '').toLowerCase();
+  const topicWord = overviewTopicWord(topic);
+  if (!gamingLexicalTokens(statement).some(word => overviewTopicWord(word) === topicWord)
+    || /^(?:it|its|they|their|this|that|these|those|then|otherwise|also)\b/iu.test(statement)
+    || !safeClaimPassage(statement) || qualifiedClaimExceedsScope(statement)
+    || !gamingAttributableClaimText(statement, input.game)) return 'NOT_ASSESSED';
+  const wanted = normalize(statement);
+  const covered = new Set<number>();
+  for (const chunk of knowledge.evidence ?? []) {
+    if (!evidenceIds.includes(chunk.recordId) || chunk.evidenceUnits?.length || chunk.recordId.endsWith(':verification')) continue;
+    const index = knowledge.sources.findIndex(source => source.sourceId === chunk.sourceId && source.url === chunk.publicUrl);
+    if (index < 0) continue;
+    const source = knowledge.sources[index];
+    if (source.freshnessMetadata?.sourcePreview || source.freshnessMetadata?.metadataUnverified) continue;
+    const release = input.requestedVersion ?? source.verifiedPatchVersion ?? source.freshnessMetadata?.patch;
+    const acquired = [...(chunk.headingPath ?? []), chunk.text].join('\n');
+    if ([...acquired.matchAll(ANSWER_PATCH_REFERENCE)].some(([, version]) => version !== release)) continue;
+
+    const sentences = chunk.text.split(/\r?\n+|(?<=[.!?])\s+/u).map(line => line.trim()).filter(Boolean);
+    for (const [position, sentence] of sentences.entries()) {
+      if (!/[.!]$/u.test(sentence)) continue;
+      const scoped = subjectStatementInGame(sentence, input, knowledge.sources, new Set([index + 1]));
+      if (scoped === undefined || normalize(scoped) !== wanted) continue;
+      const scope = /^in (the game )?([^,\r\n]{1,160}),/iu.exec(scoped);
+      if (scope && scoped === sentence && (scope[1]
+        || resolveGamingRegistryGame(scope[2].replace(/\s+v?\d+(?:\.\d+)+$/iu, '')))) continue;
+      const neighbors = [sentences[position - 1] ?? '', sentences[position + 1] ?? ''];
+      if (neighbors.some(neighbor => gamingOverviewDependentLimit(neighbor, [topic, topicWord])
+        || gamingDetachedQualification(neighbor, [], { requirement: { requirement: topic, terms: [topic] }, text: sentence }))) continue;
+      covered.add(index + 1);
+    }
+  }
+  if (!covered.size) return 'NOT_ASSESSED';
+  return cited?.size && [...cited].every(index => covered.has(index)) ? 'COVERED' : 'CITATION_MISMATCH';
+}
+
+/** Check discrete relationships and independently supported gameplay prose. */
 function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   coverage: GamingRequestCoverageAssessment, counts?: GamingClaimCounts, requireExactCitationBinding = false): GamingAnswerRequirementDecision[] {
   const requirement = 'factual integrity';
@@ -910,16 +955,31 @@ function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyI
   const decisions: GamingAnswerRequirementDecision[] = [];
   const rows = subjectCitationRows(answer, knowledge);
   const [topic, otherTopic] = buildGamingClaimCoverageTerms(input);
-  const singular = (term: string) => subjectLabel(term).replace(/(?<=[a-z]{4})s$/u, '');
+  const allowLiteralProse = requireExactCitationBinding && topic && !otherTopic
+    && support.length === 1 && requestsGamingGuideOverview(input);
   for (const { prose, cited } of rows) {
     const scoped = subjectStatementInGame(prose, input, knowledge.sources, cited);
     if (scoped === undefined) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_PATCH' }];
     const named = generalClaimSubject(scoped, otherTopic ? undefined : topic);
-    if (!named) continue;
+    if (!named && !allowLiteralProse) continue;
     if (decisions.length === MAX_SUBJECT_CLAIMS) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];
+    if (!named) {
+      const reason = checkOverviewProse(scoped, topic, cited, input, knowledge, evidenceIds);
+      if (reason === 'NOT_ASSESSED') continue;
+      const accepted = reason === 'COVERED';
+      if (counts) {
+        if (accepted) counts.supported = Math.min(counts.supported + 1, MAX_SUBJECT_CLAIMS);
+        else {
+          counts.citationBindingFailures = Math.min(counts.citationBindingFailures + 1, MAX_SUBJECT_CLAIMS);
+          counts.rejectionReasons = [...new Set([...(counts.rejectionReasons ?? []), 'EVIDENCE_BINDING' as const])];
+        }
+      }
+      decisions.push({ requirement, evidenceIds, accepted, reason });
+      continue;
+    }
     // A verified source can cover several topics. A bound claim must still
     // answer the single topic that made this broad overview eligible.
-    if (requireExactCitationBinding && (!topic || otherTopic || singular(named.at(-1)!) !== singular(topic))) {
+    if (requireExactCitationBinding && (!topic || otherTopic || overviewTopicWord(named.at(-1)!) !== overviewTopicWord(topic))) {
       return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];
     }
     const subject = { requirement, relation: 'subject' as const, terms: named.map(term => term.toLowerCase()) };

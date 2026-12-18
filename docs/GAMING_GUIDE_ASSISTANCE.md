@@ -278,7 +278,10 @@ of a relationship or a qualification cannot be resolved. It makes no general
 semantic entailment guarantee. Current-patch and gameplay procedure selectors
 retain their existing contracts. Conversational answers keep their existing
 model-knowledge policy. Compatibility prose checks still apply where those
-contracts use them.
+contracts use them. On a citation-bound single-topic overview, the backend can
+also verify a complete gameplay sentence against the selected passage from
+each cited source. Keep its conditions in the sentence and leave out claims
+whose adjacent limits cannot be carried safely.
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition

@@ -1349,6 +1349,15 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, allowSourceScopedDelivery) : undefined;
   const proseCitations = ordinaryGuide && !evidenceClaimCoverage && !allowSourceScopedDelivery
     ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution, prepared?.requireRequestCoverage === true) : undefined;
+  let generationFailureDetails: Pick<LiveValidationStageEvent,
+    'generationFailure' | 'integrityFailure' | 'claimCounts' | 'citationResolution'> | undefined;
+  let generationResponseCheck: 'primary_response' | 'gameplay_content' | undefined;
+  const reportGenerationFailure = (details: NonNullable<typeof generationFailureDetails>,
+    responseCheck?: typeof generationResponseCheck) => {
+    generationFailureDetails = details;
+    generationResponseCheck = responseCheck;
+    observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed', ...details });
+  };
   const reportIntegrityFailure = (reason: string) => {
     const generationFailure = reason.startsWith('CITATION_') ? 'citation_rejected' : 'integrity_rejected';
     if (generationFailure === 'citation_rejected' && !claimCounts) {
@@ -1360,8 +1369,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       claimCounts.substantiveContentSurvived = false;
       if (answerQualifications.length) claimCounts.qualifications = 'withheld';
     }
-    observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed', generationFailure,
-      integrityFailure: gamingIntegrityFailure(reason, generationFailure), claimCounts, citationResolution });
+    reportGenerationFailure({ generationFailure, integrityFailure: gamingIntegrityFailure(reason, generationFailure),
+      claimCounts, citationResolution });
     logger.info('gaming.answer.integrity_rejected', { ...baseLogContext, reason, claimCounts, citationResolution });
     integrityFailureReported = true;
   };
@@ -1456,10 +1465,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     }
     if (trinityResult.fallbackFlag || trinityResult.dryRun || completion?.contentFiltered
       || trinityResult.gamingPresentationPolicy !== GAMING_CLEAR_PRESENTATION_POLICY_VERSION) {
-      observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed',
-        generationFailure: !trinityResult.fallbackFlag ? 'unusable_response'
-          : trinityResult.fallbackSummary?.fallbackReasons?.includes(GAMING_FILTERED_ANSWER_REASON)
-            ? 'honesty_filtered' : 'trinity_fallback' });
+      reportGenerationFailure({ generationFailure: !trinityResult.fallbackFlag ? 'unusable_response'
+        : trinityResult.fallbackSummary?.fallbackReasons?.includes(GAMING_FILTERED_ANSWER_REASON)
+          ? 'honesty_filtered' : 'trinity_fallback' }, 'primary_response');
       throw Object.assign(new Error("Gaming provider did not produce a completed primary answer."), {
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
@@ -1469,7 +1477,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       || typeof trinityResult.result !== "string"
       || !hasVisibleContent(trinityResult.result)
     ) {
-      observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed', generationFailure: 'no_gameplay' });
+      reportGenerationFailure({ generationFailure: 'no_gameplay' }, 'primary_response');
       throw Object.assign(new Error("Gaming provider returned an empty response."), {
         code: "GAMING_PROVIDER_EMPTY_RESPONSE"
       });
@@ -1489,8 +1497,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     ) {
       // A citation after the removed sentence can survive as a separate segment.
       // It supplies no gameplay, regardless of why the sentence was absent.
-      observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed',
-        generationFailure: hasVisibleContent(substantiveCandidate) ? 'unusable_response' : 'no_gameplay' });
+      reportGenerationFailure({
+        generationFailure: hasVisibleContent(substantiveCandidate) ? 'unusable_response' : 'no_gameplay'
+      }, 'gameplay_content');
       throw Object.assign(new Error("Gaming provider returned a refusal instead of gameplay guidance."), {
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
@@ -1736,14 +1745,18 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       generationElapsedMs: elapsedMs,
       errorCode: readErrorString(error, "code")
     });
+    const { claimCounts: rejectedClaimCounts, ...generationFailureContext } = generationFailureDetails ?? {};
     logger.error("gaming.provider.error", {
       ...baseLogContext,
       provider: "trinity",
       elapsedMs,
       generationElapsedMs: elapsedMs,
       errorName: error instanceof Error ? error.name : typeof error,
-      errorCode: readErrorString(error, "code")
-    });
+      errorCode: readErrorString(error, "code"),
+      // Retain bounded failure evidence even at error-only log levels.
+      ...generationFailureContext,
+      ...(generationResponseCheck ? { generationResponseCheck } : {})
+    }, rejectedClaimCounts ? { claimCounts: rejectedClaimCounts } : undefined);
     const fallbackReason: GamingFallbackReason = "GAMING_PROVIDER_ERROR";
     logger.warn("gaming.fallback.used", {
       ...baseLogContext,
