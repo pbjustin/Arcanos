@@ -554,12 +554,71 @@ describe('citation binding for the broad Ventures overview', () => {
     };
   }
 
-  function submit(prompt = question) {
+  function submit(prompt = question, urls = [url, noteUrl]) {
     return submitArticleCandidates({ game, question: prompt, requestedVersion: '8.0',
       semanticAssistance: { version: 'gaming-semantic-v2', interpretation: 'Explain Ventures in Game Update 8.0',
         topic: 'Ventures', evidenceNeed: 'required',
-        evidenceRequirements: ['Describe Venture mechanics and types', 'Explain progression and rewards'] } }, [url, noteUrl]);
+        evidenceRequirements: ['Describe Venture mechanics and types', 'Explain progression and rewards'] } }, urls);
   }
+
+  function prepareDocumentedOverview() {
+    prepare();
+    // Authored evidence from the selected public passage's factual scope.
+    // The live receipt did not retain the withheld answer draft.
+    const statements = [
+      'Subscribers can create characters specifically for Ventures.',
+      'Players must create a new Venture character to enter Ventures.',
+      'Classic Ventures run on Veteran difficulty.',
+      'Expert Ventures run on Expert difficulty.',
+      'A Venture character cannot switch its difficulty.',
+      'A character that leaves a Venture cannot rejoin it.',
+      'Players can see their Venture progress in the Legacy Window.',
+      'Players can see the current Venture stage and its unfinished objectives in the Legacy Window.',
+      'Rewards from Ventures reflect the character’s Origin Story.'
+    ];
+    scenario.pages[0].body = '<p>Patch: 8.0.</p><p>Classic and Expert Ventures are character challenges in '
+      + game + '. ' + statements.join(' ') + '</p>';
+    scenario.claims = [{ url, draft: statements[2], answerProbe: /Veteran difficulty/u, support: [/Veteran difficulty/u] }];
+    return statements;
+  }
+
+  it('delivers the nine documented overview statements from one acquired passage with its citation and patch notice', async () => {
+    const statements = prepareDocumentedOverview();
+    selectEvidenceClaims = catalog => ({
+      claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))]
+    });
+    const result = await submit(question, [url]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk.mock.calls.at(-1)?.[0].text?.format).toMatchObject({ name: 'gaming_evidence_claims_v1', strict: true });
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
+      effectivePatch: '8.0', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain(statements.join(' ') + ' [1]');
+    expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
+  });
+
+  it.each([
+    ['a free-form block', (_row: EvidenceClaim) => ({ blocks: [{ text: 'Ventures grant gold at midnight.', sourceIds: [] }] })],
+    ['unsupported extra prose', (row: EvidenceClaim) => ({ claims: [{ ...row, value: 'Ventures grant gold at midnight.' }] })],
+    ['unknown evidence', (row: EvidenceClaim) => ({ claims: [{ ...row, evidenceId: 'invented-source-id' }] })],
+    ['the wrong gameplay subject', (row: EvidenceClaim) => ({ claims: [{ ...row, subjectId: 'wrong-subject' }] })]
+  ])('withholds the documented overview if final output names %s', async (_label, propose) => {
+    prepareDocumentedOverview();
+    selectEvidenceClaims = catalog => propose(passageClaim(selectedPassage(catalog, /Veteran difficulty/u)));
+    const result = await submit(question, [url]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ nextAction: 'stop', evidenceSelected: true, coverageSatisfied: true });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('does not present an unrelated sentence from the same acquired paragraph', async () => {
+    const statements = prepareDocumentedOverview();
+    scenario.pages[0].body = scenario.pages[0].body.replace(statements[7], `${statements[7]} ${offTopic}`);
+    selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))] });
+    const result = await submit(question, [url]);
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
+    expect(result.answer?.response).toContain(statements[7]);
+    expect(result.answer?.response).not.toContain(offTopic);
+  });
 
   it('renders the citation from an independently checked association in the final response', async () => {
     prepare();

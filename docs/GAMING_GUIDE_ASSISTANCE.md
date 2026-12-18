@@ -1188,8 +1188,12 @@ Unverified applicability stays visible in `freshnessStatus` and
 For a numbered guide without a live requirement, ARCANOS can verify the
 documented patch using the same exact game, version, platform, region, timing
 and conflict checks used for historical evidence. The selected passages must
-still cover the gameplay question. The answer identifies its version and warns
-that later patches and hotfixes have not been independently verified.
+still cover the gameplay question. For a broad, single-topic overview with one
+documented source, Trinity can select complete relevant passages by evidence ID.
+The backend retains their context and binds citations to the selected revision.
+If the backend cannot build that catalog, the existing prose validation applies.
+The answer identifies its version and warns that later patches and hotfixes have
+not been independently verified.
 `effectivePatch` identifies this scope. `freshnessStatus: unverified` means
 the backend has made no claim that the patch is active. Applicability is
 `partially_verified` for that version. An explicitly

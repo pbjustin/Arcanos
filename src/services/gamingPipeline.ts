@@ -651,6 +651,7 @@ export interface GamingPreparedEvidence {
   /** Backend-only v2 policy retained through admission and delivery. */
   requireRequestCoverage?: boolean;
   evidenceClaimCoverage?: import('@shared/gaming/gamingClearEvidence.js').GamingRequestCoverageAssessment;
+  documentedOverviewCoverage?: GamingPreparedEvidence['evidenceClaimCoverage'];
   /** Bound to this workflow's selected evidence, never serialized into a prompt. */
   reviewGamingClaim?: import('@core/logic/trinityTypes.js').TrinityRunOptions['reviewGamingClaim'];
   gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingEvidenceSelection;
@@ -1344,10 +1345,13 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const ordinaryGuide = !conversation && resolvedParams.mode === 'guide' && evidenceAssessment?.decision === 'accept'
     && !prepared?.gamingGameplaySelection && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection;
   const evidenceClaimCoverage = ordinaryGuide ? prepared?.evidenceClaimCoverage : undefined;
-  const evidenceClaims = evidenceClaimCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, evidenceClaimCoverage,
+  const documentedOverviewCoverage = ordinaryGuide && gamingDocumentedVersion ? prepared?.documentedOverviewCoverage : undefined;
+  const selectionCoverage = evidenceClaimCoverage ?? documentedOverviewCoverage;
+  const evidenceClaims = selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
-    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, allowSourceScopedDelivery) : undefined;
-  const proseCitations = ordinaryGuide && !evidenceClaimCoverage && !allowSourceScopedDelivery
+    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,
+    allowSourceScopedDelivery, documentedOverviewCoverage ? gamingDocumentedVersion : undefined) : undefined;
+  const proseCitations = ordinaryGuide && !evidenceClaims && !evidenceClaimCoverage && !allowSourceScopedDelivery
     ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution, prepared?.requireRequestCoverage === true) : undefined;
   let generationFailureDetails: Pick<LiveValidationStageEvent,
     'generationFailure' | 'integrityFailure' | 'claimCounts' | 'citationResolution'> | undefined;

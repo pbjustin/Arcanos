@@ -131,9 +131,7 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
   const coverage = assessGamingRequestCoverage(input, knowledge);
   if (!coverage.coverageSatisfied) return;
   const requirements = gamingAnswerRequirements(input, knowledge, coverage);
-  const broadOverview = allowBroadOverview && !requirements.length && requestsGamingGuideOverview(input)
-    && !buildGamingRequestRequirements(input).length && buildGamingClaimCoverageTerms(input).length === 1
-    && coverage.requirementSupport.length === 1 && coverage.requirementSupport[0].evidenceIds.length > 0;
+  const broadOverview = allowBroadOverview && !requirements.length && isGamingBroadOverview(input, coverage);
   if ((!broadOverview && !requirements.length) || requirements.some(requirement => requirement.relation === 'patch')) return;
   const selected = selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) return;
@@ -902,6 +900,11 @@ function overviewTopicWord(term: string): string {
   return subjectLabel(term).replace(/(?<=[a-z]{4})s$/u, '');
 }
 
+function hasDifferentOverviewPatch(chunk: NonNullable<GamingStoredKnowledgeContext['evidence']>[number], release: unknown): boolean {
+  const acquired = [...(chunk.headingPath ?? []), chunk.text].join('\n');
+  return [...acquired.matchAll(ANSWER_PATCH_REFERENCE)].some(([, version]) => version !== release);
+}
+
 /** Literal prose support stays on the selected record and its cited source.
  * Leave typed relationships to the existing value and contradiction checks. */
 function checkOverviewProse(statement: string, topic: string, cited: ReadonlySet<number> | undefined,
@@ -922,8 +925,7 @@ function checkOverviewProse(statement: string, topic: string, cited: ReadonlySet
     const source = knowledge.sources[index];
     if (source.freshnessMetadata?.sourcePreview || source.freshnessMetadata?.metadataUnverified) continue;
     const release = input.requestedVersion ?? source.verifiedPatchVersion ?? source.freshnessMetadata?.patch;
-    const acquired = [...(chunk.headingPath ?? []), chunk.text].join('\n');
-    if ([...acquired.matchAll(ANSWER_PATCH_REFERENCE)].some(([, version]) => version !== release)) continue;
+    if (hasDifferentOverviewPatch(chunk, release)) continue;
 
     const sentences = chunk.text.split(/\r?\n+|(?<=[.!?])\s+/u).map(line => line.trim()).filter(Boolean);
     for (const [position, sentence] of sentences.entries()) {
@@ -1014,6 +1016,12 @@ function gamingAnswerRequirements(input: GamingRetrievalPolicyInput, knowledge: 
   return requirements;
 }
 
+
+export function isGamingBroadOverview(input: GamingRetrievalPolicyInput, coverage: GamingRequestCoverageAssessment): boolean {
+  return requestsGamingGuideOverview(input) && !buildGamingRequestRequirements(input).length
+    && buildGamingClaimCoverageTerms(input).length === 1 && coverage.requirementSupport.length === 1
+    && coverage.requirementSupport[0].evidenceIds.length > 0;
+}
 
 /** Select the factual contract from the request and CLEAR, before answer generation. */
 export function requiresGamingEvidenceClaims(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
@@ -1179,13 +1187,15 @@ function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: Gaming
  * those passages and bounded, evidence-bound summaries reach delivery. */
 export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   coverage: GamingRequestCoverageAssessment, requiredSourceIds: readonly string[], observeCitation: CitationObserver,
-  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean, sourceScoped = false): (GamingEvidenceSelection & {
+  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean, sourceScoped = false,
+  documentedVersion?: string): (GamingEvidenceSelection & {
     matchesEvidence: () => boolean; matches: (answer: string) => boolean; readonly delivery: GamingClaimDelivery | 'WITHHELD';
   }) | undefined {
   const named = gamingAnswerRequirements(input, knowledge, coverage);
-  if (!coverage.coverageSatisfied || !sourceScoped && !named.some(item => item.relation === 'subject')) return;
+  const documentedOverview = !sourceScoped && Boolean(documentedVersion) && !named.length && isGamingBroadOverview(input, coverage);
+  if (!coverage.coverageSatisfied || !sourceScoped && !documentedOverview && !named.some(item => item.relation === 'subject')) return;
   const requirements = buildGamingRequestRequirements(input);
-  const broadTopic = sourceScoped && !requirements.length && !named.length;
+  const broadTopic = (sourceScoped || documentedOverview) && !requirements.length && !named.length;
   const obligations: ReturnType<typeof buildGamingRequestRequirements> = broadTopic
     ? coverage.requirementSupport.map(({ requirement }) => ({ requirement, terms: buildGamingClaimCoverageTerms(input) }))
     : requirements.length ? requirements : named;
@@ -1202,6 +1212,14 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       const record = knowledge.evidence?.find(item => item.sourceId === passage.sourceId && item.publicUrl === passage.publicUrl
         && item.recordId === passage.recordId && item.revisionId === passage.revisionId);
       if (!record) return;
+      const source = knowledge.sources[sourceNumber - 1];
+      const patch = source.verifiedPatchVersion ?? source.freshnessMetadata?.patch;
+      // This route quotes documented gameplay within the existing patch notice.
+      // Do not use it to bind unverified, preview, or mixed-version passages.
+      if (documentedOverview && (record.evidenceUnits?.length || patch !== documentedVersion
+        || source.clearSourceAssessment?.gates.compatibility !== 'verified'
+        || source.freshnessMetadata?.sourcePreview || source.freshnessMetadata?.metadataUnverified
+        || hasDifferentOverviewPatch(record, documentedVersion))) continue;
       const unit = passage.unitId ? record.evidenceUnits?.find(item => item.id === passage.unitId) : undefined;
       if (passage.unitId && (!unit || unit.integrity.status !== 'complete')) continue;
       const acquiredText = unit?.text ?? record.text;
@@ -1215,7 +1233,7 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       const owned = requirement.relation === 'subject' && !('subjectValue' in passage && passage.subjectValue)
         ? gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion, record.headingPath)
           .filter(item => gamingSubjectDetailSupportsRequirement(item.detail, requirement))
-        : sourceScoped && !unit
+        : (sourceScoped || documentedOverview) && !unit
           ? text.split(/\n\s*\n/u).map(paragraph => paragraph.trim()).flatMap((body, index, paragraphs) => {
             if (!/[.!]$/u.test(body)) return [];
             const claims = gamingAttributableClaimText(body, input.game, { title: knowledge.sources[sourceNumber - 1].title,
@@ -1237,13 +1255,22 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       for (const item of owned) {
         const body = item.text.trim();
         const rendered = [body, ...(unit?.context.qualifiers?.filter(qualifier => !body.includes(qualifier)) ?? [])].join(' ');
-        if (!safeClaimPassage(rendered) || sourceScoped && qualifiedClaimExceedsScope(rendered)) continue;
+        if (!safeClaimPassage(rendered) || (sourceScoped || documentedOverview) && qualifiedClaimExceedsScope(rendered)) continue;
+        if (documentedOverview) {
+          const attributed = gamingAttributableClaimText(rendered, input.game, { title: source.title, headings: record.headingPath?.at(-1) });
+          const topic = overviewTopicWord(requirement.terms[0]);
+          // A topical sentence cannot vouch for unrelated text in the same record.
+          // Keep dependent limits and tracking details with their antecedent.
+          if (attributed.replace(/\s+/gu, ' ').trim() !== rendered.replace(/\s+/gu, ' ').trim()
+            || !rendered.split(/\r?\n+|(?<=[.!?])\s+/u).every((sentence, index) =>
+              gamingLexicalTokens(sentence).some(word => overviewTopicWord(word) === topic)
+              || index > 0 && (gamingOverviewDependentLimit(sentence, [topic])
+                || /^(?:it (?:is|was) (?:also )?(?:here|there) (?:that|where)|they can do so)\b/iu.test(sentence)))) continue;
+        }
         const id = 'evidence_' + gamingClearHash([binding, requirement.requirement, record.sourceId, record.publicUrl,
           record.revisionId, record.recordId, passage.unitId, rendered]).slice(0, 24);
-        const facts = (requirement.relation === 'subject' || sourceScoped)
+        const facts = (requirement.relation === 'subject' || sourceScoped || documentedOverview)
           ? projectSubjectEvidence(input, knowledge, requirement, [{ ...passage, text: body }]) : [];
-        const source = knowledge.sources[sourceNumber - 1];
-        const patch = source.verifiedPatchVersion ?? source.freshnessMetadata?.patch;
         const version = typeof patch === 'string' ? patch : undefined;
         catalog.set(id, { id, subjectId, sourceNumber, requirement: requirement.requirement, text: rendered, facts, version });
       }
@@ -1382,7 +1409,7 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         reasons.add('COVERAGE_GAP');
         return finish();
       }
-      const projectedOverview = sourceScoped ? undefined : guideOverviewLines(input, knowledge, selected, requiredSourceIds);
+      const projectedOverview = sourceScoped || documentedOverview ? undefined : guideOverviewLines(input, knowledge, selected, requiredSourceIds);
       const passages = projectedOverview ?? [...new Set([...chosen].map(item => item.text + ' [' + item.sourceNumber + ']'))];
       const incompleteExtraction = knowledge.sources.some(isGamingSourcePartiallyExtracted);
       const omittedDetails = counts.unsupported > 0 || counts.contradicted > 0 || counts.indeterminate > 0 || counts.notAssessed > 0;
