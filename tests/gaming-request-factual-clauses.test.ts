@@ -34,6 +34,43 @@ function knowledge(texts: string[], game = 'Elite Dangerous'): GamingStoredKnowl
   })) };
 }
 
+describe('directly executing a named mechanic', () => {
+  const game = 'Elden Ring';
+  const input = request('How do I perform a guard counter in Elden Ring?', { game });
+
+  it.each([
+    ['Elden Ring', 'How do I perform a guard counter in Elden Ring?', ['guard', 'counter']],
+    ['Skyrim', 'Explain how to execute a shield bash.', ['shield', 'bash']]
+  ])('binds the named mechanic to its requested actions in %s', (game, prompt, terms) => {
+    expect(buildGamingRequestRequirements(request(prompt, { game }))).toEqual([
+      { execution: true, requirement: 'requested mechanic instructions', terms }
+    ]);
+  });
+
+  it.each([
+    'In the game Elden Ring, the guard counter tutorial is in the Cave of Knowledge. The guard counter tutorial location is near the beginning of the game.',
+    'To perform a guard counter, open the tutorial near the Cave of Knowledge.',
+    'To perform a guard counter tutorial, press the action button.',
+    'To perform a guard counter, consult the combat guide.',
+    'Start a guard counter with the training guide.',
+    'To perform a parry, block an enemy attack. The guard counter tutorial is in the Cave of Knowledge.'
+  ])('does not count a location, pointer, or different action as coverage', text => {
+    expect(assessGamingRequestCoverage(input, knowledge([text], game))).toMatchObject({
+      coverageSatisfied: false, missingCoverage: ['requested mechanic instructions']
+    });
+  });
+
+  it.each([
+    'To perform a guard counter, block an enemy attack, then immediately use a strong attack.',
+    'Start a guard counter with a block. Use a strong attack immediately afterwards.'
+  ])('credits an explicit same-mechanic instruction', acquired => {
+    const retained = knowledge([acquired], game);
+    expect(assessGamingRequestCoverage(input, retained)).toMatchObject({
+      coverageSatisfied: true, requirementSupport: [{ requirement: 'requested mechanic instructions', evidenceIds: ['factual-passage-0'] }]
+    });
+  });
+});
+
 describe('factual request clauses retain subject, relation and requested count', () => {
   it('covers the first three acquired actions without demanding literal first/three/needed wording', () => {
     const input = request(actionQuestion);

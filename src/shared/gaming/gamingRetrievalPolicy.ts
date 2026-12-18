@@ -1102,6 +1102,8 @@ export interface GamingRequestRequirement {
   /** Internal factual constraints; never public authority or source claims. */
   minimumActions?: number;
   relation?: 'materials' | 'acquisition' | 'function' | 'strategy' | 'location' | 'patch' | 'subject';
+  /** A request for the actions that execute the named mechanic. */
+  execution?: true;
   facet?: string;
   countUnit?: string;
   patchScope?: 'release' | 'balance' | 'topic';
@@ -1120,7 +1122,7 @@ const OPERATION_SETTING_INSTRUCTION = new RegExp(String.raw`^with\s+(${OPERATION
 /** These bounded relationships can supply coverage without shared topic tokens. */
 export function isGamingSemanticCoverageRequirement(requirement: GamingRequestRequirement): boolean {
   return requirement.equipmentUpgrade !== undefined || requirement.disembarkation !== undefined || requirement.completionTitle !== undefined
-    || ['function', 'strategy', 'location', 'patch', 'subject'].includes(requirement.relation ?? '');
+    || requirement.execution === true || ['function', 'strategy', 'location', 'patch', 'subject'].includes(requirement.relation ?? '');
 }
 
 /** Identify closed prerequisite/start wording without asserting source support. */
@@ -1603,6 +1605,27 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
     }
   }
   return claims;
+}
+
+/** Require an actual instruction or prerequisite for the named mechanic.
+ * This coverage check does not turn an execution guide into an effect claim. */
+function supportsNamedExecution(text: string, requirement: GamingRequestRequirement): boolean {
+  const entity = mechanicSubject(requirement);
+  const subject = entity.source;
+  const direct = new RegExp(`^to (?:perform|execute) (?:the |an? )?${subject},\\s+(.+)$`, 'iu');
+  const start = new RegExp(`^(?:start|begin) (?:the |an? )?${subject} with (.+)$`, 'iu');
+  if (gamingMechanicClaims(text, { ...requirement, relation: 'function' })
+    .some(effect => /^(?:require|need):/u.test(effect))) return true;
+  return gamingMechanicSentences(text, requirement).some(sentence => {
+    const line = sentence.trim();
+    if (line.includes('?') || GAMEPLAY_FUTURE_RELEASE.test(line)
+      || /\b(?:tutorials?|instructions?|guides?|walkthroughs?|wiki|articles?|pages?)\b/iu.test(line)) return false;
+    const instructions = direct.exec(line)?.[1];
+    if (instructions) return Boolean(gamingActionInstruction(instructions, false) && mechanicAction(gamingActionBody(instructions), true));
+    const input = start.exec(line)?.[1];
+    return Boolean(input && /^\p{L}[\p{L}\p{N} ’'\-]{1,120}(?:\s*\.)?$/u.test(input)
+      && !/\b(?:unknown|unspecified|something|anything|nothing|not|never|no|instead)\b/iu.test(input));
+  });
 }
 
 const PATCH_STAT = /\b(?:damage|attack power|defen[cs]e|stamina|guard boost|cast(?:ing)? time|hitbox|status build[ -]?up|poise|parry|cooldown|critical hit|attack speed|weapon scaling)\b/iu;
@@ -2348,6 +2371,7 @@ export function gamingRequirementSupported(text: string, requirement: GamingRequ
   if (requirement.relation === 'subject') return Boolean(text) && gamingSubjectPassages(intactText, requirement.terms, game, requestedVersion, headingPath)
     .some(passage => gamingSubjectDetailSupportsRequirement(passage.detail, requirement)
       && gamingTermCoverage(gamingAttributableClaimText(passage.text, game), requirement.terms) === 1);
+  if (requirement.execution) return supportsNamedExecution(text, requirement);
   if (requirement.relation) return gamingMechanicClaims(text, requirement).length > 0;
   if (requirement.equipmentUpgrade !== undefined) return supportsEquipmentUpgrade(text, requirement.equipmentUpgrade);
   if (requirement.disembarkation) return gamingDisembarkationHandoffs(text, requirement.disembarkation, intactText).length > 0;
@@ -2510,6 +2534,11 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
         terms: balance ? ['balance'] : coverageTerms(clause),
         relation: 'patch', patchScope: balance ? 'balance' : 'release' };
       return { requirement: 'requested patch topic', terms: focus, relation: 'patch', patchScope: 'topic' };
+    }
+    const execution = /^(?:please\s+)?(?:explain\s+)?how\s+(?:(?:do|can|should)\s+(?:i|we|you)|to)\s+(?:perform|execute)\s+([^.!?]{1,120})[.!?]?$/iu.exec(clause.trim());
+    if (execution) {
+      const terms = coverageTerms(execution[1]);
+      if (terms.length) return { requirement: 'requested mechanic instructions', terms, execution: true };
     }
     const mechanic = /\b(?:what\s+(?:are|is)\s+(.{1,120}?)\s+(?:used for\b|for(?=\s*[.!?]|$))|what\s+(?:do|does)\s+(.{1,120}?)\s+do\b|how\s+(?:do|does)\s+(?!(?:i|we|you)\b)(.{1,120}?)\s+work\b|why\s+(?:would|should)\s+(?:i|we)\s+use\s+([^.!?]{1,120})|(?:the\s+)?(?:purpose|function)\s+of\s+([^.!?]{1,120}))/iu.exec(clause);
     const strategy = /\bstrategy\s+(?:for|against|to (?:defeat|beat))\s+([^.!?]{1,120})/iu.exec(clause);

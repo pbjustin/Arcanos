@@ -21,6 +21,20 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 
 
 describe('evidence-bound delivery safeguards', () => {
+  it('requires the citation that supplies the condition for an action and its purpose', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'How do I escape the storm with the Moon Gate?' };
+    const claim = 'Enter the Moon Gate to escape the storm only when the beacon is lit.';
+    const data = knowledge([claim, 'The Moon Gate is in the city that borders the storm. The lighthouse keeps the beacon lit.'], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(assessGamingAnswerCoverage(claim + ' [1]', input, data, coverage))
+      .toEqual([expect.objectContaining({ accepted: true, evidenceIds: ['record-0'], reason: 'COVERED' })]);
+    for (const citation of ['[2]', '[1, 2]']) {
+      expect(assessGamingAnswerCoverage(claim + ' ' + citation, input, data, coverage))
+        .toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+    }
+  });
+
   const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Night Circuit.' };
   const text = 'Night Circuit has eight stages. It uses a separate timer for each stage.';
   const overview = [

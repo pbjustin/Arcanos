@@ -880,8 +880,47 @@ function generalClaimSubject(prose: string): string[] | undefined {
   }
 }
 
-/** Broad advice can contain a discrete named count or classification even
- * when the question itself did not request that relationship. */
+const NECESSARY_CONDITION = 'only if|only when|unless|provided that';
+const ACTION_CONDITION = String.raw`(?:${NECESSARY_CONDITION}|even if|even when|if|when|regardless of whether)\s+`;
+const ACTION_LIMIT_BEFORE = new RegExp(`^(${ACTION_CONDITION}[^,.!?;]{1,180}),\\s+(.+)$`, 'iu');
+const ACTION_LIMIT_AFTER = new RegExp(`(?:,\\s*(?:but\\s+)?|\\s+)(${ACTION_CONDITION}[^.!?;]{1,180})$`, 'iu');
+const REQUIRED_ACTION_LIMIT = new RegExp(`\\b(?:${NECESSARY_CONDITION})\\s`, 'iu');
+const ACTION_WITH_PURPOSE = /^(\p{L}{2,24}\s+[^,;:!?]{1,120}?)\s+to\s+(\p{L}{2,24}(?:\s+[^,;:!?]{1,120})?)$/iu;
+
+function limitedAction(prose: string) {
+  const statement = prose.trim().replace(/\.$/u, '');
+  const first = ACTION_LIMIT_BEFORE.exec(statement);
+  const rest = first?.[2] ?? statement;
+  const last = ACTION_LIMIT_AFTER.exec(rest);
+  const conditions = [first?.[1], last?.[1]].filter((value): value is string => Boolean(value));
+  const command = rest.slice(0, last?.index ?? rest.length)
+    .replace(/^(?:you|players)\s+(?:can|may|should|must)\s+/iu, '');
+  const purpose = ACTION_WITH_PURPOSE.exec(command);
+  if (!purpose) return;
+  return { action: gamingClaimWords(purpose[1]), goal: gamingClaimWords(purpose[2]),
+    condition: [...new Set(conditions.map(condition => gamingClaimWords(condition.replace(/\bcan['’]t\b/giu, 'cannot'))))].join('\n'),
+    required: conditions.some(condition => condition.search(REQUIRED_ACTION_LIMIT) === 0) };
+}
+
+/** Keep a documented necessary condition attached to its action and purpose. */
+function selectedActionLimits(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext, evidenceIds: readonly string[]) {
+  return (knowledge.evidence ?? []).flatMap(chunk => {
+    if (!evidenceIds.includes(chunk.recordId) || chunk.evidenceUnits?.length || chunk.recordId.endsWith(':verification')
+      || !REQUIRED_ACTION_LIMIT.test(chunk.text)) return [];
+    const source = knowledge.sources.findIndex(item => item.sourceId === chunk.sourceId && item.url === chunk.publicUrl) + 1;
+    if (!source) return [];
+    const text = gamingAttributableClaimText(chunk.text.replace(MARKDOWN_QUOTED_BLOCK, ' '), input.game, {
+      title: knowledge.sources[source - 1].title, headings: chunk.headingPath?.at(-1), completion: true
+    });
+    return text.split(/\r?\n+|(?<=[.!?;])\s+/u).flatMap(line => {
+      const scoped = subjectStatementInGame(line.trim(), input, knowledge.sources, new Set([source]));
+      const claim = scoped && limitedAction(scoped);
+      return claim && claim.required ? [{ ...claim, source, recordId: chunk.recordId }] : [];
+    });
+  });
+}
+
+/** Bind named facts and material action restrictions even in broad advice. */
 function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   coverage: GamingRequestCoverageAssessment, counts?: GamingClaimCounts): GamingAnswerRequirementDecision[] {
   const requirement = 'factual integrity';
@@ -892,9 +931,28 @@ function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyI
   const candidateIds = [...new Set(support.flatMap(row => row.candidateIds))];
   const selected: GamingRequestCoverageAssessment = { ...coverage, requirementSupport: [{ requirement, evidenceIds, candidateIds }],
     requirementUnitSupport: [{ requirement, evidenceUnitIds }] };
+  const actionLimits = selectedActionLimits(input, knowledge, evidenceIds);
   const decisions: GamingAnswerRequirementDecision[] = [];
   const rows = subjectCitationRows(answer, knowledge);
   for (const { prose, cited } of rows) {
+    const scoped = actionLimits.length ? subjectStatementInGame(prose, input, knowledge.sources, cited) : undefined;
+    const action = scoped ? limitedAction(scoped) : undefined;
+    const matching = action ? actionLimits.filter(limit => action.action === limit.action
+      && (action.goal === limit.goal || action.goal.startsWith(limit.goal + ' '))) : [];
+    if (action && matching.length) {
+      if (decisions.length === MAX_SUBJECT_CLAIMS) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];
+      const sources = new Set(matching.map(limit => limit.source));
+      const supported = matching.every(limit => limit.condition === action.condition && limit.goal === action.goal);
+      const reason = !supported ? action.condition ? 'RESTRICTION_MISMATCH' : 'MISSING_RESTRICTION'
+        : cited?.size && [...cited].every(source => sources.has(source)) ? 'COVERED' : 'CITATION_MISMATCH';
+      if (counts) {
+        if (reason === 'COVERED') counts.supported++;
+        else if (reason === 'CITATION_MISMATCH') counts.citationBindingFailures++;
+        else counts.unsupported++;
+      }
+      decisions.push({ requirement, evidenceIds: [...new Set(matching.map(limit => limit.recordId))], accepted: reason === 'COVERED', reason });
+      continue;
+    }
     const named = generalClaimSubject(prose);
     if (!named) continue;
     if (decisions.length === MAX_SUBJECT_CLAIMS) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_CLAIM' }];

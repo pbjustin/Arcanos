@@ -522,6 +522,81 @@ async function submitArticleCandidates(overrides: Record<string, unknown>, urls:
   return submitted.result;
 }
 
+describe('grounded mechanic guidance regressions from #1630', () => {
+  const guardCounter = {
+    game: 'Elden Ring',
+    question: 'How do I perform a guard counter in Elden Ring?',
+    url: 'https://gaming-behavioral.example/elden-ring/guard-counter-location',
+    title: 'Elden Ring guard counter tutorial location',
+    body: '<p>In the game Elden Ring, the guard counter tutorial is in the Cave of Knowledge. The guard counter tutorial location is near the beginning of the game.</p>'
+  };
+  const payAndSpray = {
+    game: 'Grand Theft Auto IV',
+    question: "How do I lose the cops with Pay 'n' Spray in GTA IV?",
+    url: 'https://gaming-behavioral.example/gta-iv/pay-n-spray',
+    title: "GTA IV Pay 'n' Spray guide",
+    body: "<p>In the game Grand Theft Auto IV, drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter. If police can see the car, keep out of sight before driving into Pay 'n' Spray.</p>",
+    topic: "Pay 'n' Spray"
+  };
+
+  async function submit(fixture: typeof guardCounter & { topic?: string }, proposed: string) {
+    const { game, question, url, title, body, topic } = fixture;
+    scenario = { id: 'unsafe-delivery-regression', game, question, pages: [{ url, title, body }],
+      claims: [{ url, draft: proposed, answerProbe: /\S/u, support: [] }] };
+    return submitArticleCandidates({ mode: 'guide', semanticAssistance: {
+      version: 'gaming-semantic-v2', evidenceNeed: 'required', ...(topic ? { topic } : {})
+    } }, [url]);
+  }
+
+  it('withholds guard counter instructions when the source only locates the tutorial', async () => {
+    const result = await submit(guardCounter, 'Use a light attack to start a guard counter.');
+    expect(documents).toHaveLength(1);
+    expect(result).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    expect(result.answer).toBeUndefined();
+    expect(sdk).not.toHaveBeenCalled();
+  });
+
+  it('delivers the same source when the player asks where the tutorial is', async () => {
+    const result = await submit({ ...guardCounter, question: 'Where is the guard counter tutorial in Elden Ring?' },
+      'The guard counter tutorial is in the Cave of Knowledge.');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expect(result.answer?.response).toMatch(/Cave of Knowledge.*\[1\]/u);
+    expect(result.answer?.sources[0]?.url).toBe(guardCounter.url);
+  });
+
+  it('delivers guard counter instructions supported by the source', async () => {
+    const steps = 'To perform a guard counter, block an enemy attack, then immediately use a strong attack.';
+    const result = await submit({ ...guardCounter, body: `<p>In the game Elden Ring, ${steps}</p>` }, steps);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expect(result.answer?.response).toMatch(/block an enemy attack.*strong attack.*\[1\]/iu);
+    expect(result.answer?.sources[0]?.url).toBe(guardCounter.url);
+  });
+
+  it.each([
+    "Drive into a Pay 'n' Spray to clear your wanted level even when the police see you enter.",
+    "Drive into a Pay 'n' Spray to clear your wanted level.",
+    "Even if the police see you enter, drive into a Pay 'n' Spray to clear your wanted level.",
+    "Only if the police cannot see you enter, drive into a Pay 'n' Spray to clear your wanted level, even if they see you.",
+    "Drive into a Pay 'n' Spray to clear your wanted level only if the police are already chasing you."
+  ])('withholds a changed or missing prerequisite: %s', async proposed => {
+    const result = await submit(payAndSpray, proposed);
+    expect(finalEvidence[0]?.text).toContain('only if the police cannot see you enter. If police can see the car, keep out of sight');
+    expect(finalOutputs).toEqual([`${proposed} [1]`]);
+    expect(result.answer).toBeUndefined();
+  });
+
+  it.each([
+    "Drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.",
+    "Drive into a Pay 'n' Spray to clear your wanted level only if the police can't see you enter.",
+    "Only if the police cannot see you enter, drive into a Pay 'n' Spray to clear the wanted level."
+  ])('delivers the sourced prerequisite with faithful wording: %s', async proposed => {
+    const result = await submit(payAndSpray, proposed);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expect(result.answer?.response).toMatch(/only if the police (?:cannot|can't) see you enter.*\[1\]/iu);
+    expect(result.answer?.sources[0]?.url).toBe(payAndSpray.url);
+  });
+});
+
 describe('documented version through both Trinity reviews', () => {
   const { query, candidateUrls } = JSON.parse(readFileSync(
     new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8')).input;

@@ -134,6 +134,17 @@ A list of recipients stays attached to the command,
 including any restriction. A flattened mechanic heading followed by
 a repeated subject can supply a distinct, independently checked effect.
 
+An explicit question about performing a named mechanic requires an acquired
+action or prerequisite tied to that mechanic. A tutorial's location can
+answer a location question. Matching the tutorial's topic supplies no
+instruction for performing the mechanic.
+
+When ordinary guide prose repeats an action and purpose with a necessary
+condition in selected evidence, the answer must retain the condition and
+cite the source that supplies it. This check accepts normalized wording
+such as contractions and preserves the condition's polarity. Omission and
+reversal are grounds to withhold the instruction even if the citation resolves.
+
 ### Selecting complete gameplay claims
 
 On grounded semantic v2 guides with usable freshness, a request consisting
