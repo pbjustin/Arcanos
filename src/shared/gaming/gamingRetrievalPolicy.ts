@@ -1555,6 +1555,11 @@ export function gamingMechanicSentences(text: string, requirement: GamingRequest
   });
 }
 
+function mechanicVerbKey(text: string): string {
+  const verb = text.toLowerCase().replace('fast-travel', 'fast travel');
+  return /^(?:replenish|refill|recover)$/u.test(verb) ? 'restore' : verb;
+}
+
 /** One independently comparable assertion per effect. Only a consecutive
  * predicate or a coordinated object can inherit the named subject. */
 export function gamingMechanicClaims(text: string, requirement: GamingRequestRequirement, delivery = false): string[] {
@@ -1604,7 +1609,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       if (!action) continue;
       // In "choose <object> to <verb>", the object precedes the action.
       const effect = mechanicAction(action[2].replace(/[.!]$/u, '') + (action[1] ? ' ' + action[1] : ''), true);
-      if (effect) claims.push(effect[1].toLowerCase() + ':' + claimDetail(effect[2] + ' ' + condition));
+      if (effect) claims.push(mechanicVerbKey(effect[1]) + ':' + claimDetail(effect[2] + ' ' + condition));
       continue;
     }
     if (before && !/^(?:(?:at|using|activating|resting at|interact with)\s*)?(?:the|a|an)?$/iu.test(before)) continue;
@@ -1637,8 +1642,7 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
         if (delivery && previous) claims.length = sentenceStart;
         break;
       }
-      const verb = effect[1].toLowerCase().replace('fast-travel', 'fast travel');
-      previous = /^(?:replenish|refill|recover)$/u.test(verb) ? 'restore' : verb;
+      previous = mechanicVerbKey(effect[1]);
       const qualified = /\b(?:where|when|while|but|because|if|which|that|who|using)\b/iu.test(effect[2]);
       // Compare the entire conditional tail, including any coordinated
       // text whose subject is ambiguous.

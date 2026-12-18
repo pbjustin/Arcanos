@@ -281,7 +281,10 @@ model-knowledge policy. Compatibility prose checks still apply where those
 contracts use them. On a citation-bound single-topic overview, the backend can
 also verify a complete gameplay sentence against the selected passage from
 each cited source. Keep its conditions in the sentence and leave out claims
-whose adjacent limits cannot be carried safely.
+whose adjacent limits cannot be carried safely. Claim comparison also accepts
+specific equivalent forms for named counts, recovery actions, and mission
+completion. The subject, amount, unit, outcome, and conditions still need
+support from the associated source.
 
 At delivery the action must belong to the requested objective and its
 credited source. A matching verb inside a quotation, prohibition, condition
@@ -522,7 +525,11 @@ Acquired prose can corroborate a game-labelled article when a complete
 statement connects a registered game name or alias to a playable action and
 its gameplay outcome. The surrounding title or heading supplies context.
 Contradictory gameplay ownership blocks an unsegmented source, and release
-applicability remains an independent acquired-evidence check.
+applicability remains an independent acquired-evidence check. In bounded
+sentence forms, a gameplay predicate following an embedded registered name
+can end the game phrase. The source still needs independent game proof.
+Explicit game declarations and words that may identify a related title
+keep their existing scope checks.
 
 For a reviewed gameplay topic, a visible game label in the selected article's
 own header can corroborate identity with the retained topic heading and an
@@ -956,6 +963,15 @@ keeps missing-context and preference answers from consuming an authorized source
 recovery or storage operation. Gameplay/currentness round limits, admitted URLs,
 acquisition time, actor rate limits and workflow expiry remain unchanged. V1 keeps
 its existing six-operation limit.
+
+A fresh Semantic V2 guide-only request returns
+`GUIDE_GAMEPLAY_QUESTION_REQUIRED` without a workflow ID. After the player
+supplies a gameplay question, send a new Gaming query with that question,
+the original exact guide URL, and a new idempotency key. An existing
+clarification that includes a workflow ID uses that ID and the returned
+revision. The installed Gaming plugin needs a separately approved instruction
+update to distinguish those two responses. The backend contract already
+supports both flows.
 
 The additive authenticated Gaming hybrid Actions reuse stored lexical retrieval,
 the shared document resolver, existing ingestion jobs, source revisions and chunks,

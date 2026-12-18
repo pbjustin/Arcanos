@@ -67,9 +67,24 @@ export interface GamingSourceIdentityAssessment {
   diagnostic: GamingSourceIdentityDiagnostic;
 }
 
+type AcquiredBodySubject = {
+  text: string;
+  index: number;
+  explicitGameScope: boolean;
+  namedGameScope: boolean;
+  embeddedPredicate?: boolean;
+};
+
+/** A complete registered name can end an embedded in-phrase before the
+ * sentence's own predicate. Require a grammatical complement so lowercase
+ * alone cannot turn an unfamiliar family title into its registered parent. */
+function hasEmbeddedGamePredicate(subject: string): boolean {
+  const predicate = /\s+(?=(?:is|are)\s+(?:(?:\p{Ll}{2,24}ly\s+){0,2}(?:similar\s+to|different\s+from)\s+\S|(?:[\p{Ll}-]{1,40}\s+){1,5}(?:which|that)\s+\p{Ll})|(?:has|have)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+[\p{Ll}-]{1,40}\s+per\s+\p{Ll})/u.exec(subject);
+  return Boolean(predicate && detectGamingRegistryAlias(subject.slice(0, predicate.index), true, true));
+}
+
 /** Inspect bounded acquired scope clauses, preserving visibly quoted/reference context. */
-function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; index: number; explicitGameScope: boolean; namedGameScope: boolean }>;
-  unquotedText: string; complete: boolean } {
+function acquiredBodySubjects(prose: string): { subjects: AcquiredBodySubject[]; unquotedText: string; complete: boolean } {
   let complete = true;
   let quotedPassages = 0;
   const quotedNames: Array<{ start: number; end: number }> = [];
@@ -111,7 +126,7 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
       if (preserveName) quotedNames.push({ start: offset + (quote.match(/^[\s"“`'‘]+/u)?.[0].length ?? 0), end: offset + quote.length });
       return preserveName ? quote.replace(/^[\s"“`'‘]+|[\s"”`'’]+$/gu, boundary => ' '.repeat(boundary.length)) : ' '.repeat(quote.length);
     });
-  const subjects: Array<{ text: string; index: number; explicitGameScope: boolean; namedGameScope: boolean }> = [];
+  const subjects: AcquiredBodySubject[] = [];
   let acquiredScopes = 0;
   for (const match of unquoted.matchAll(new RegExp(scopeIntroducer, 'giu'))) {
     if (++acquiredScopes > IDENTITY_SCOPE_SCAN_LIMITS.assertions) { complete = false; break; }
@@ -172,7 +187,9 @@ function acquiredBodySubjects(prose: string): { subjects: Array<{ text: string; 
       || /^(?:contrast|comparison|case|addition|particular)\b/iu.test(subject)) continue;
     if (ambiguousNominalScope) complete = false;
     if (subject) subjects.push({ text: subject, index: match.index, explicitGameScope,
-      namedGameScope: /^in the game\b/iu.test(match[0]) });
+      namedGameScope: /^in the game\b/iu.test(match[0]),
+      embeddedPredicate: !explicitGameScope && !quotedName && prefixComplete && /[\p{L}\p{N}]\s+$/u.test(prefix)
+        && hasEmbeddedGamePredicate(subject) });
   }
   return { subjects, unquotedText: unquoted, complete };
 }
@@ -576,7 +593,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   }
   // Every affirmative acquired subject binds; matching titles and earlier
   // requested-game subjects cannot hide a later different gameplay scope.
-  for (const { text: bodySubject, explicitGameScope, namedGameScope } of bodyScopes.subjects) {
+  for (const { text: bodySubject, explicitGameScope, namedGameScope, embeddedPredicate } of bodyScopes.subjects) {
     // A primary declaration can name content applicability rather than a new
     // game. Registry-owned expansion names and closed generic edition nouns
     // retain their own conflict category; they never prove the source's game.
@@ -646,6 +663,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       if (!distinctScope(qualifier) && !editionQualifier(qualifier) && !expansionQualifier(qualifier)
         && !isGamingAcquiredTopicTitle(`${qualifier.replace(/-/gu, ' ')} guide`)
         && !acquiredTopicSubject(bodySubject)
+        && !embeddedPredicate
         && !/^and-(?:gives|provides|explains|describes)(?:-|$)/u.test(qualifier))
         familyScopeAmbiguous = true;
     }

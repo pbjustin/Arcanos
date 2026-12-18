@@ -1131,3 +1131,65 @@ describe('ordinary gameplay request coverage', () => {
   });
 
 });
+
+describe('provider-free cross-game claim matching matrix', () => {
+  const swtor = 'Star Wars: The Old Republic';
+  const eldenRing = 'Elden Ring';
+  const skyrim = 'The Elder Scrolls V: Skyrim';
+  const gta = 'Grand Theft Auto IV';
+  const stageCount = 'Expert Venture has eight stages.';
+  const competingCount = 'Expert Venture has seven stages.';
+  const siblingCount = 'Classic Venture has five stages.';
+  const flaskEffect = 'Cerulean Flasks restore focus.';
+  const differentFlask = 'Crimson Flasks restore health.';
+  const shoutRequirement = 'Unrelenting Force requires two dragon souls if the stone is active.';
+  const missionStart = 'To finish The Cousins Bellic, drive Roman to Hove Beach by following the yellow GPS route and park in the destination marker.';
+  const missionEnd = 'The mission is complete after the cutscene.';
+  const missionRoute = 'To finish The Cousins Bellic, drive Roman to Hove Beach along the yellow GPS route and park in the destination marker.';
+  const group = {
+    swtor: { game: swtor, prompt: 'How many stages does Expert Venture have?', requestedVersion: '8.0' },
+    eldenRing: { game: eldenRing, prompt: 'What are Cerulean Flasks used for?' },
+    skyrim: { game: skyrim, prompt: 'Explain Unrelenting Force.' },
+    gta: { game: gta, prompt: 'How do I complete the mission The Cousins Bellic?' }
+  };
+  // These are authored passages. Expected outcomes describe the pair's
+  // entailment and citation, independent of live publisher facts.
+  it.each([
+    ['SW1 word and numeric count', group.swtor, [stageCount], 'Expert Venture has 8 stages [1].', true],
+    ['SW2 progression wording', group.swtor, [stageCount], 'Expert Venture progresses through eight stages [1].', true],
+    ['SW3 existential count wording', group.swtor, [stageCount], 'There are eight stages in Expert Venture [1].', true],
+    ['SW4 changed count', group.swtor, [stageCount], 'There are nine stages in Expert Venture [1].', false],
+    ['SW5 changed subject', group.swtor, [stageCount, siblingCount], 'There are eight stages in Classic Venture [1].', false],
+    ['SW6 unverified version', group.swtor, [stageCount], 'In SWTOR 8.1, Expert Venture has eight stages [1].', false],
+    ['SW7 conflicting evidence', group.swtor, [stageCount, competingCount], 'Expert Venture has eight stages [1].', false],
+    ['SW8 negated count', group.swtor, [stageCount], 'There are not eight stages in Expert Venture [1].', false],
+    ['SW9 wrong citation', group.swtor, [stageCount, siblingCount], 'There are eight stages in Expert Venture [2].', false],
+    ['SW10 hypothetical count', group.swtor, [stageCount], 'There might be eight stages in Expert Venture [1].', false],
+    ['SW11 extra prerequisite after count', group.swtor, [stageCount], 'There are eight stages in Expert Venture if you have a silver pass [1].', false],
+    ['ER1 equivalent recovery action', group.eldenRing, [flaskEffect], 'Use Cerulean Flasks to replenish focus [1].', true],
+    ['ER2 equivalent ability frame', group.eldenRing, [flaskEffect], 'Cerulean Flasks let you restore focus [1].', true],
+    ['ER3 changed outcome', group.eldenRing, [flaskEffect, differentFlask], 'Cerulean Flasks restore health [1].', false],
+    ['ER4 wrong citation', group.eldenRing, [flaskEffect, differentFlask], 'Cerulean Flasks restore focus [2].', false],
+    ['ER5 negated action', group.eldenRing, [flaskEffect], 'Cerulean Flasks cannot restore focus [1].', false],
+    ['ER6 extra unsupported effect', group.eldenRing, [flaskEffect], 'Cerulean Flasks restore focus [1]. They grant immunity [1].', false],
+    ['SK1 equivalent conditional prerequisite', group.skyrim, [shoutRequirement], 'If the stone is active, Unrelenting Force needs 2 dragon souls [1].', true],
+    ['SK2 dropped condition', group.skyrim, [shoutRequirement], 'Unrelenting Force needs two dragon souls [1].', false],
+    ['SK3 changed condition', group.skyrim, [shoutRequirement], 'Unrelenting Force needs two dragon souls unless the stone is active [1].', false],
+    ['SK4 negated prerequisite', group.skyrim, [shoutRequirement], 'Unrelenting Force does not require two dragon souls if the stone is active [1].', false],
+    ['SK5 changed prerequisite object', group.skyrim, [shoutRequirement], 'Unrelenting Force requires two gold coins if the stone is active [1].', false],
+    ['GT1 equivalent route wording', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] ' + missionEnd + ' [1]', true],
+    ['GT2 equivalent terminal outcome', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] The mission is completed after the cutscene. [1]', true],
+    ['GT3 invented outcome reward', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] You earn fifty dollars. [1]', false],
+    ['GT4 changed destination', group.gta, [missionStart + ' ' + missionEnd], missionRoute.replace('Hove Beach', 'Algonquin') + ' [1]', false],
+    ['GT5 reversed temporal condition', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] The mission is completed before the cutscene. [1]', false]
+  ] as const)('%s', (_label, request, passages, answer, expected) => {
+    const input = { mode: 'guide' as const, ...request };
+    const evidence = knowledge([...passages], input.game);
+    if ('requestedVersion' in input) for (const source of evidence.sources) source.verifiedPatchVersion = input.requestedVersion;
+    const coverage = assessGamingRequestCoverage(input, evidence);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const valid = !checkGamingAnswerIntegrity({ answer, knowledge: evidence, prompt: input.prompt, advisory: false, requireCitation: true })
+      && retainGamingSubjectClaims(answer, input, evidence, [], undefined, true) === answer;
+    expect(valid).toBe(expected);
+  });
+});

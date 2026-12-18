@@ -524,7 +524,8 @@ async function submitArticleCandidates(overrides: Record<string, unknown>, urls:
 
 describe('citation binding for the broad Ventures overview', () => {
   const game = 'Star Wars: The Old Republic';
-  const question = 'All right, let’s test it. Tell me more about ventures in Star Wars: The Old Republic 8.0';
+  const directQuestion = 'Tell me more about ventures in Star Wars: The Old Republic 8.0';
+  const question = "All right, let's test it. " + directQuestion;
   const url = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
   const noteUrl = 'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/';
   const claim = 'Classic Ventures have five stages.';
@@ -553,8 +554,8 @@ describe('citation binding for the broad Ventures overview', () => {
     };
   }
 
-  function submit() {
-    return submitArticleCandidates({ game, question, requestedVersion: '8.0',
+  function submit(prompt = question) {
+    return submitArticleCandidates({ game, question: prompt, requestedVersion: '8.0',
       semanticAssistance: { version: 'gaming-semantic-v2', interpretation: 'Explain Ventures in Game Update 8.0',
         topic: 'Ventures', evidenceNeed: 'required',
         evidenceRequirements: ['Describe Venture mechanics and types', 'Explain progression and rewards'] } }, [url, noteUrl]);
@@ -573,14 +574,17 @@ describe('citation binding for the broad Ventures overview', () => {
     expect(result.answer?.sources[0]?.url).toBe(url);
   });
 
-  it('delivers authored entry, progression, and rewards with the exact source binding', async () => {
+  it.each([['as asked', question], ['without the conversational opening', directQuestion],
+    ['with a typographic apostrophe', question.replace("let's", 'let’s')]])
+  ('delivers authored entry, progression, and rewards %s with the exact source binding', async (_label, prompt) => {
     prepare();
     selectCitationBlocks = catalog => [claim, join, rewards].map(text => ({ text, sourceIds: [catalog[0].id] }));
-    const result = await submit();
+    const result = await submit(prompt);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalEvidence.some(row => [join, claim, rewards].every(text => row.text.includes(text)))).toBe(true);
     expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
-      effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
+      missingCoverage: [], effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
+    expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
     expect(result.answer?.response).toContain(claim + ' [1]');
     expect(result.answer?.response).toContain(join + ' [1]');
     expect(result.answer?.response).toContain(rewards + ' [1]');

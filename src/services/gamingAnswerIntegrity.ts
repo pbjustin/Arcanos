@@ -654,6 +654,7 @@ type SubjectEvidence = { fact: SubjectFact; source: number; recordId: string; un
 
 const MAX_SUBJECT_CLAIMS = 64;
 const INVERTED_COUNT = /^([\p{L}\p{N}.]+ (?:progression )?\p{L}+) (?:make up|constitute|comprise) (?:the )?(.+?)\.?$/iu;
+const EXISTENTIAL_COUNT = /^there are ([\p{L}\p{N}.]+ (?:progression )?\p{L}+) in (?:the )?(.+?)\.?$/iu;
 const FRONTED_CONDITION = /^((?:only if|if|when|unless) [^,;.!?]{1,100}),\s+([^,;.!?]+)[.!]?$/iu;
 
 /** Only use boundaries supplied by the selected evidence. For an inline
@@ -821,8 +822,9 @@ function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, in
     if (release) statement = statement.replace(release, '');
     statement = statement.replace(FRONTED_CONDITION, '$2 $1');
     if (/^I cannot (?:confirm|verify) whether (?:patch|version) \d+(?:\.\d+)+ is (?:still )?current\.?$/iu.test(statement)) continue;
-    const inversion = INVERTED_COUNT.exec(statement);
-    const inverted = inversion && name.test(inversion[2]) && !inversion[2].replace(name, '').trim();
+    const inversion = INVERTED_COUNT.exec(statement) ?? EXISTENTIAL_COUNT.exec(statement);
+    const inverted = inversion && subjectFact('has ' + inversion[1])?.relation === 'count'
+      && name.test(inversion[2]) && !inversion[2].replace(name, '').trim();
     const explicit = inverted || name.test(statement);
     if (explicit) {
       active = true;
@@ -872,7 +874,7 @@ function subjectAnswerSupported(rows: ReturnType<typeof subjectCitationRows>, in
 function generalClaimSubject(prose: string, singleTopic?: string): string[] | undefined {
   const text = prose.replace(/^(?:#{1,6} +)?(?:the )?/iu, '').replace(FRONTED_CONDITION, '$2 $1');
   if (/^(?:it|this|that|these|those|they|you|we)\b/iu.test(text)) return;
-  const inversion = INVERTED_COUNT.exec(text);
+  const inversion = INVERTED_COUNT.exec(text) ?? EXISTENTIAL_COUNT.exec(text);
   const name = inversion?.[2] ?? text;
   const words = name.split(/ +/u);
   const valid = (subject: string[]) => subject.every(term => /^[\p{L}\p{N}'’-]{1,40}$/u.test(term));
@@ -1558,10 +1560,14 @@ export function assessGamingAnswerCoverage(answer: string, input: GamingRetrieva
         // still have to establish the objective, action and restrictions.
         const outcome = objectives.length === 1 && eligible.length === 1 && eligible[0].outcome;
         if (outcome) {
+          // The completed state and its adjectival form assert the same
+          // terminal result. Compare the whole event, including its timing.
+          const terminal = (text: string) => text.replace(/\.$/u, '')
+            .replace(/^((?:the|this) (?:mission|quest|chapter|level) is complete)d\b/iu, '$1');
           const ending = outcome.split(/(?<=[.!?])\s+/u);
           const tail = steps.slice(-ending.length);
           if (steps.length > ending.length && tail.every((step, i) => step.cited
-            && step.prose.replace(/\.$/u, '') === ending[i].replace(/\.$/u, ''))) steps.length -= ending.length;
+            && terminal(step.prose) === terminal(ending[i]))) steps.length -= ending.length;
         }
         const coveredIndices: number[] | undefined = requireExactCitationBinding ? [] : undefined;
         const outcomeDecision = gamingCompletionAnswerDecision(steps, eligible.map(item => item.command), title, passage.text,
