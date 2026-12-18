@@ -156,12 +156,16 @@ function gamingGuideHandoffNeedsQuestion(question: string): boolean {
 }
 
 function gamingGameDeclarationExcluded(prefix: string): boolean {
-  // Scope first-person exclusions to this declaration. Gameplay constraints such
-  // as "not die" do not negate the game, and earlier exclusions cannot reach a new clause.
+  // Earlier exclusions cannot reach a new clause.
   const clause = prefix.split(/[!?;\n]|\.(?=\s|$)|\b(?:but|however)\b|\b(?:and|or|because|so)\s+(?=(?:i\s+(?:want|need|mean|am\s+asking)|how|what|where|when|why|which|who)\b)/iu)
     .at(-1)?.trim() ?? '';
-  return /\b(?:not|never|rather than|instead of|except|excluding)$/iu.test(clause)
-    || /^(?:(?:i(?:['’]m|\s+am)?|(?:this|that|my question|the question)\s+is)\s+)?(?:not|never|do\s+not|don['’]t)\s+(?:(?:actually|really)\s+)?(?:ask(?:ing)?|mean(?:ing)?|want(?:ing)?|need(?:ing)?|refer(?:ring)?|talk(?:ing)?|interested|about)\b/iu.test(clause);
+  if (/\b(?:not|never|rather than|instead of|except|excluding)$/iu.test(clause)) return true;
+  const denied = /^(?:(?:i(?:['’]m|\s+am)?|(?:this|that|my question|the question)\s+is)\s+)?(?:not|never|do\s+not|don['’]t)\s+(?:(?:actually|really)\s+)?(.+)$/iu.exec(clause)?.[1];
+  if (!denied) return false;
+  if (/^(?:ask(?:ing)?|mean(?:ing)?|refer(?:ring)?|talk(?:ing)?|interested|about)\b/iu.test(denied)) return true;
+  // A denied request for information scopes the question. A denied action or
+  // outcome ("want to die", "need to craft armor") still uses the stated game.
+  return /^(?:want|need)(?:ing)?\s+(?:to\s+(?:discuss|talk\s+about|(?:ask|hear|know|learn|read)\s+(?:about|how|what|where|when|whether|which|who|why))|(?:(?:an?|any|more|some|the)\s+)?(?:advice|answers?|details?|explanations?|guidance|guides?|help|information|tips?))\b/iu.test(denied);
 }
 
 function gamingRequestNeedsSources(question: string): boolean {

@@ -2804,8 +2804,10 @@ Rollback:
    [ingestion status rollback gate](GAMING_GUIDE_ASSISTANCE.md#ingestion-status-during-rollback)
    before changing either role. Keep compatible workers through the drain and a
    compatible reader on every web replica while any v11 job or result is retained.
-   The original v10 web release cannot read those receipts. If the inventory is
-   unknown, keep the compatible release and fix forward.
+   Before downgrading Gaming generation, apply the separate
+   [active evidence rollback gate](GAMING_GUIDE_ASSISTANCE.md#stored-gaming-evidence-during-policy-rollback).
+   Active v11 source revisions can outlast all v11 receipts. If either inventory
+   is unknown, keep the compatible release and fix forward.
 5. In each confirmed target's deployment history, identify the exact approved
    deployment for that recovery decision.
 6. Redeploy only those approved versions, then repeat exact web/worker role,

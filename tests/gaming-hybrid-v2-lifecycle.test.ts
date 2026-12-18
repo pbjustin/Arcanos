@@ -75,6 +75,9 @@ describe('v2 actor-bound recovery lifecycle', () => {
 
   it.each(['How do talismans work in the game Elden Ring?',
     'How do I avoid traps and not die in the game Elden Ring?',
+    'How do I survive? I do not want to die in the game Elden Ring.',
+    'How do I survive? I don’t want another defeat in the game Elden Ring.',
+    'What should I do? I do not need to craft armor in the game Elden Ring.',
     'I am not asking about shouts because I want advice in the game Elden Ring.',
     'I am not asking about shouts. How do talismans work in the game Elden Ring?'])
   ('asks about a conflicting explicit game scope before retrieval or generation for %s', async question => {
@@ -92,7 +95,10 @@ describe('v2 actor-bound recovery lifecycle', () => {
 
   it.each(['How do shouts work? I am not asking about mechanics in the game Elden Ring.',
     'How do shouts work\nI am not asking about armor, crafting or quests in the game Elden Ring.',
-    'How do shouts work? I don’t want advice about armor in the game Elden Ring.'])
+    'How do shouts work? I don’t want advice about armor in the game Elden Ring.',
+    'How do shouts work? I do not want advice about armor in the game Elden Ring.',
+    'How do shouts work? I do not want to know how crafting works in the game Elden Ring.',
+    'How do shouts work? I do not want to discuss armor in the game Elden Ring.'])
   ('honors the exclusion instead of changing games for %s', async question => {
     const retrieve = jest.fn(async () => empty);
     const generate = jest.fn<any>();

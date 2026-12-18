@@ -97,9 +97,30 @@ describe('acquired gameplay ownership in specialist guides', () => {
   it.each([
     'Creating a Diablo IV character starts a new campaign.',
     classicGameplay + ' Creating a Diablo IV character starts a new campaign.',
+    'Creating a SWTOR character starts a new quest. Creating a Diablo IV character starts a new campaign; creating a SWTOR character starts a new quest.',
+    'Creating a SWTOR character starts a new quest; creating a Diablo IV character starts a new campaign.',
   ])('withholds unsegmented foreign gameplay ownership under a matching heading', text => {
     expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
       .toMatchObject({ status: 'conflict', gameIdentityVerified: false, reasonCodes: ['GAME_MISMATCH'] });
+  });
+
+  it('corroborates independently authored same-game ownership clauses', () => {
+    const text = 'Creating a SWTOR character starts a new quest; starting a SWTOR mission unlocks a new campaign.';
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
+      .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+  });
+
+  it.each([
+    'For comparison; creating a SWTOR character starts a new quest.',
+    'If the example is correct; creating a SWTOR character starts a new quest.',
+    'The quote reads “Creating a SWTOR character starts a new quest; starting a SWTOR mission unlocks a new campaign.”',
+    'The quote reads “Creating a SWTOR character starts a new quest; starting a SWTOR mission unlocks a new campaign.',
+    'Creating a SWTOR character starts a quest in the Diablo IV tutorial; this is a reference.',
+    'Creating a SWTOR character starts the introductory quest; in a different mod.',
+    'Creating a SWTOR character starts a new quest;',
+  ])('does not promote reference, quoted or incomplete semicolon prose %s', text => {
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', text))
+      .toMatchObject({ status: 'unknown', gameIdentityVerified: false });
   });
 
   it('does not collapse a recognized related game to its parent', () => {
@@ -137,6 +158,15 @@ describe('acquired gameplay ownership in specialist guides', () => {
     const descriptions = 'The inventory contains supplies' + ' and some more items'.repeat(30) + '.';
     expect(inspect(canonicalName, 'SWTOR Ventures Guide', descriptions + ' ' + target))
       .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+  });
+
+  it('withholds an overlong semicolon sentence with a later ownership start', () => {
+    const target = 'Creating a SWTOR character starts a new quest.';
+    const descriptions = 'The inventory contains supplies' + ' and some more items'.repeat(30)
+      + '; creating a Diablo IV character starts a new campaign.';
+    expect(inspect(canonicalName, 'SWTOR Ventures Guide', target + ' ' + descriptions))
+      .toMatchObject({ status: 'unknown', gameIdentityVerified: false,
+        diagnostic: { ruleId: 'gaming.identity.source_scope_scan_incomplete' } });
   });
 
   it.each([

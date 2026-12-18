@@ -1832,11 +1832,27 @@ restore an incompatible reader after confirming that no producer can enqueue
 v11 approvals and no v11 jobs or results remain under normal retention. If
 that cannot be established, retain the compatible release and fix forward.
 
+#### Stored Gaming evidence during policy rollback
+
+A successful v11 ingestion can replace the active revision for an existing
+source and mark its v10 records superseded, even when the underlying document
+is unchanged. Normal retrieval excludes the superseded records, and a v10
+generation reader cannot validate the active v11 approval. This can outlast
+queue drain and receipt retention.
+
+Before downgrading generation, inventory the affected active source revisions
+and verify that the recovery build can select the required evidence under its
+own policy. Where it cannot, use an approved recovery path to reacquire and
+reassess the source under that policy, preserving active restrictions. A
+failed or unavailable reassessment withholds that source. If the inventory or
+required evidence cannot be verified, keep a compatible generation reader and
+fix forward.
+
 Invalidate reusable decision artifacts or force reassessment under the approved
-policy. Older binaries can recognize historical v1 assessments. A readable
-receipt grants no authority to execute an obsolete approval or to use its
-evidence for generation. Existing workflow IDs, TTLs, idempotency, authentication,
-source authority and release gates remain in force.
+policy. Never reactivate a superseded revision or reuse an obsolete approval
+solely to restore coverage. A readable receipt grants no execution or generation
+authority. Existing workflow IDs, TTLs, idempotency, authentication and source
+authority still apply.
 
 The [universal identity architecture](GAMING_UNIVERSAL_IDENTITY.md) explains the
 registry-independent acquired declaration path, its conservative evidence
