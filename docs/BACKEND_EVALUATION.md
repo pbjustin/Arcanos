@@ -12,6 +12,7 @@ and bounded diagnostics. Runtime admission, active behavioral policy, MCP
 contracts, and service configuration remain owned by their existing components.
 [Evaluation engine](../scripts/evaluation/evaluation.mjs)
 [Rubric](../examples/evaluation/rubric-v1.json)
+[Production-representative behavioral acceptance](BEHAVIORAL_ACCEPTANCE.md)
 
 ## Execution paths and evidence
 
