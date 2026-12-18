@@ -1096,7 +1096,8 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(trinityRequest.input.prompt).toContain('only partially extracted');
     expect(mockAuditCompletion).not.toHaveBeenCalled();
     const result = output.result as GamingSuccessEnvelope;
-    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING}\n\n${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
+    const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
+    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(output.privateAnswer).toMatchObject({ response: result.data.response, subjectHash: gamingClearHash(result.data.response),
       sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });

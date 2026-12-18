@@ -165,6 +165,7 @@ export interface GamingClearAssessmentInput {
   gates: GamingClearGates;
   dimensions: GamingClearDimensions;
   findings?: GamingClearFinding[];
+  allowSourceScopedDelivery?: boolean;
   assessmentMethod?: GamingClearAssessmentMethod;
   assessmentStatus?: GamingClearAssessmentStatus;
   evaluatedAt?: string;
@@ -220,7 +221,13 @@ export function createGamingClearAssessment(input: GamingClearAssessmentInput): 
     if (state === 'conflict') append(`${name.toUpperCase()}_CONFLICT`);
     if (state === 'not_applicable' && (name !== 'freshness' || freshnessRequired)) append(`${name.toUpperCase()}_REQUIRED`);
   }
-  const requiredUnknown = Object.entries(gates).filter(([name, state]) => state === 'unknown' && (name !== 'freshness' || freshnessRequired));
+  const sourceScope = input.allowSourceScopedDelivery === true && input.profile !== 'answer'
+    && gates.identity === 'verified' && gates.claimSupport === 'verified'
+    && gates.provenance === 'verified' && gates.security === 'verified';
+  const requiredUnknown = Object.entries(gates).filter(([name, state]) => state === 'unknown'
+    && (name !== 'freshness' || freshnessRequired) && !(sourceScope && (name === 'compatibility' || name === 'freshness')));
+  if (sourceScope && (gates.compatibility === 'unknown' || gates.freshness === 'unknown'))
+    findings.push({ code: 'SOURCE_SCOPED_APPLICABILITY', severity: 'warning', evidenceRefs: [] });
   for (const [name] of requiredUnknown) append(`${name.toUpperCase()}_UNVERIFIED`);
   const status = identity.assessmentStatus;
   const dimensionScores = status === 'completed' ? projection.dimensions : Object.fromEntries(GAMING_CLEAR_DIMENSIONS.map(name => [name, {
@@ -255,7 +262,7 @@ export function createGamingClearAssessment(input: GamingClearAssessmentInput): 
     subjectHash: identity.subjectHash, contextFingerprint: identity.contextFingerprint,
     assessmentMethod: identity.assessmentMethod, assessmentStatus: status, dimensionScores, gates, overall,
     findings: findings.slice(0, 32), blockingFindings: blockingFindings.slice(0, 32), decision,
-    qualityEligible: input.profile === 'source' && decision === 'accept' && meets(GAMING_CLEAR_THRESHOLDS.durable),
+    qualityEligible: input.profile === 'source' && !sourceScope && decision === 'accept' && meets(GAMING_CLEAR_THRESHOLDS.durable),
     evaluatedAt: identity.evaluatedAt ?? new Date().toISOString()
   };
 }

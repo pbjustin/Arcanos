@@ -532,7 +532,7 @@ export async function evaluateGamingHybridCandidates(
         ? await captureGamingSourceAuthorityRestrictionCount(storageGame, document.canonicalUrl, signal, remainingMs) : undefined;
       const sourceAssessment = assessGamingClearSource(input, document, { subjectId: candidateId, subjectHash: contentHash,
         actorScopeHash: actorHash(context.actorKey), sourcePolicy: policy, freshness, now: now(),
-        onIdentityAssessment: identity => { identityDiagnostic = identity.diagnostic; }, ...(v2 ? { allowPartialCoverage: true } : {}) });
+        onIdentityAssessment: identity => { identityDiagnostic = identity.diagnostic; }, ...(v2 ? { allowPartialCoverage: true, allowSourceScopedDelivery: input.discoveryType !== 'currentness_verification' } : {}) });
       sourceAssessed = true;
       if (sourceAssessment.gates.identity === 'verified') updateGamingSourceEvaluation(evaluation, 'identity', 'passed', 'ACQUIRED_IDENTITY_VERIFIED', {
         identityRuleId: identityDiagnostic?.ruleId, identityCategory: identityDiagnostic?.evidenceCategory,

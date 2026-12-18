@@ -1268,6 +1268,7 @@ async function ingestOneSource(
     const approvalApplicable = (): boolean => {
       const approval = source.hybridApproval;
       if (!approval) return true;
+      if (document.metadata.articlePreview) return false;
       const applicability = approval.applicabilityContext;
       if (applicability && (applicability.contextFingerprint !== approvedAssessment?.contextFingerprint
         || approval.applicabilityBinding !== approvalApplicabilityBinding(applicability, approvedAssessment, approval.authorityRestrictionCount))) return false;
@@ -1499,6 +1500,7 @@ async function ingestOneSource(
       ? 'needs_reassessment' : documentQuality === 'metadata-only' ? 'reference_only'
         : source.retainedApproval || !unapprovedGameIdentityVerified || documentTruncated
           || documentQuality === 'unusable' || applicability.metadataConflict || applicability.metadataUnverified
+          || applicability.sourcePreview
           ? 'stored_unverified' : 'verified';
     const generationEligible = classification === 'verified';
     const classificationReasons = generationEligible ? ['ACQUIRED_SOURCE_VERIFIED']
@@ -1509,6 +1511,7 @@ async function ingestOneSource(
             ...(documentQuality === 'unusable' ? ['INSUFFICIENT_GAMEPLAY_EVIDENCE'] : []),
             ...(applicability.metadataConflict ? ['CONTRADICTORY_SOURCE_METADATA'] : []),
             ...(applicability.metadataUnverified ? ['APPLICABILITY_UNVERIFIED'] : []),
+            ...(applicability.sourcePreview ? ['PRE_RELEASE_SOURCE'] : []),
             ...(source.retainedApproval ? ['RETAINED_WITHOUT_GENERATION_APPROVAL'] : [])].slice(0, 8);
     const acquiredApplicability = {
       extractorVersion: GAMING_STORED_APPLICABILITY_VERSION, contentHash, game: applicability.game,
@@ -1532,6 +1535,7 @@ async function ingestOneSource(
       acquiredApplicabilityVersion: GAMING_STORED_APPLICABILITY_VERSION,
       sourceIdentityPolicyVersion: GAMING_CLEAR_POLICY_VERSION,
       classification, generationEligible,
+      ...(applicability.sourcePreview ? { sourcePreview: true } : {}),
       ...(source.retainedApproval ? { retainedRecordType: recordType } : {}),
       gameRegistryVersion: GAMING_GAME_REGISTRY.version,
       gameRegistryRevision: GAMING_GAME_REGISTRY.revision,

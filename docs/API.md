@@ -157,7 +157,11 @@ An explicit registered game declaration that conflicts with the query game,
 or an explicit instruction excluding a linked guide, can also ask for a fresh,
 unambiguous query. A guide can explain a verified
 numbered version with `freshnessStatus: unverified` and a backend warning about
-later updates. This does not verify the active patch. Requests for the current
+later updates. When applicability remains unknown, a grounded v2 guide can
+report what a cited source documents with source-specific date and compatibility
+qualifications. The response leaves the verified patch, build and verification
+time unset for this delivery. Pre-release sources can establish what was
+documented as planned. Explicit requests for verified compatibility, current
 patch, current meta or live status still require independent proof. Preserve
 the returned answer's qualifications and citations. See
 [documented versions and live currentness](GAMING_GUIDE_ASSISTANCE.md#documented-versions-and-live-currentness).
@@ -181,8 +185,9 @@ Responses separate `sourceKnown`, `evidenceSelected` and `freshnessStatus` from
 the state: `answer_ready`, `clarification_required`, `discovery_required`,
 `temporarily_unavailable`, or `ingestion_pending`. `nextAction` directs the GPT;
 it must not parse prose to decide whether to search. `answer` preserves backend
-citations and request provenance. Structured dates/patch/build and qualifications
-describe verified applicability. `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`
+citations and request provenance. Structured patch, build and verification
+fields describe verified applicability. Source dates in the qualification
+describe publication, last update, or access as labeled. `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`
 identifies a source-bound answer with a visible limitation, for example when
 an optional draft detail was withheld or selected extraction was incomplete.
 Required claims and source bindings still gate delivery. Gameplay discovery is capped at one round and

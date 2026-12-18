@@ -296,6 +296,7 @@ export interface GamingCurrentnessEvidenceShape extends GamingCurrentnessFields 
   verifiedAt?: string;
   metadataConflict?: boolean;
   metadataUnverified?: boolean;
+  sourcePreview?: true;
   currentnessMetadata?: GamingCurrentnessAdapterResult;
 }
 /** Complete only the article required by a reviewed release listing. No arbitrary article set proves latest. */
@@ -308,12 +309,12 @@ export function combineGamingCurrentnessEvidence<T extends GamingCurrentnessEvid
   };
   return evidence.map(index => {
     const metadata = index.currentnessMetadata;
-    if (index.authority !== 'official' || index.currentness !== 'current_index' || !metadata?.requiredArticlePatch
+    if (index.sourcePreview || index.authority !== 'official' || index.currentness !== 'current_index' || !metadata?.requiredArticlePatch
       || metadata.status === 'conflicting' || index.metadataConflict || !fresh(index)
       || index.effectiveFrom && !(Date.parse(index.effectiveFrom) <= now.getTime())
       || index.effectiveUntil && !(Date.parse(index.effectiveUntil) > now.getTime())
       || metadata.adapterVersion !== GAMING_CURRENTNESS_ADAPTER_VERSION) return index;
-    const articles = evidence.filter(article => article.authority === 'official' && article.currentness === 'article'
+    const articles = evidence.filter(article => !article.sourcePreview && article.authority === 'official' && article.currentness === 'article'
       && article.currentnessMetadata?.adapterVersion === GAMING_CURRENTNESS_ADAPTER_VERSION
       && article.currentnessMetadata.releaseActive === true
       && metadata.requiredArticleRuleIds?.includes(article.ruleId ?? '')

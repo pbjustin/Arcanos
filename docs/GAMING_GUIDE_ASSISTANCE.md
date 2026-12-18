@@ -1146,6 +1146,26 @@ verified current release. A version alone still requires research. A source
 without an acquired patch declaration or corroborated release cannot establish
 the requested version through a candidate label or a hint.
 
+When numbered-version compatibility or freshness cannot be established, a
+grounded v2 guide can describe what independently acquired sources document.
+CLEAR still checks game and subject identity, applicable player restrictions,
+passage sufficiency, provenance and contradictions. Explicit requirements for
+verified compatibility, current-state facts, or another specific applicability
+scope still require corresponding proof. An explicitly incompatible guide
+cannot provide applicable instructions. The historical path remains available
+for a verified historical patch.
+
+Trinity uses the existing bounded claim selection and honesty checks for
+source-scoped delivery. The backend renders source-attributed claims with
+the citation bound to each selected passage and supplies the compatibility
+notice. The notice describes the acquired publication or update date when
+established, or labels the access date separately. If the document describes
+a preview or planned feature, the answer identifies its pre-release status.
+A preview cannot verify released compatibility or an active release index.
+Unverified applicability stays visible in `freshnessStatus` and
+`applicabilityStatus`. The source-scoped answer has no verified
+`effectivePatch`, `effectiveBuild`, or `verifiedAsOf`.
+
 For a numbered guide without a live requirement, ARCANOS can verify the
 documented patch using the same exact game, version, platform, region, timing
 and conflict checks used for historical evidence. The selected passages must

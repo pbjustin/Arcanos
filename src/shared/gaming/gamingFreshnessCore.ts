@@ -94,6 +94,11 @@ export function getGamingCurrentnessDiscoverySources(game: string,
   return sources;
 }
 
+export interface GamingAcquiredSourceDates {
+  publishedAt?: string;
+  sourceUpdatedAt?: string;
+}
+
 export interface GamingFreshnessEvidence extends GamingSourcePolicyAssessment {
   id: string;
   url: string;
@@ -103,6 +108,10 @@ export interface GamingFreshnessEvidence extends GamingSourcePolicyAssessment {
   regions?: string[];
   publishedAt?: string;
   sourceUpdatedAt?: string;
+  /** Acquired dates for source attribution, separate from release proof. */
+  sourceDates?: GamingAcquiredSourceDates;
+  /** The acquired article explicitly describes preview or planned content. */
+  sourcePreview?: true;
   fetchedAt: string;
   /** Time at which the backend examined this resource, not its publication date. */
   verifiedAt?: string;
@@ -147,7 +156,9 @@ const dateValue = (value: string | undefined): string | undefined => {
  * Reads only fetched text. Dates from footers, HTTP Last-Modified, and frontend hints
  * cannot establish current applicability. Unsupported page layouts stay unverified.
  */
-export function extractGamingFreshnessMetadata(document: { publicUrl: string; canonicalUrl?: string; text: string; metadata?: { title?: string; headings?: string; applicabilityUnverified?: true }; evidenceUnits?: readonly GamingEvidenceUnit[]; metrics?: { truncated?: boolean; instructionFiltered?: boolean }; currentnessDocument?: GamingCurrentnessDocumentMetadata },
+export function extractGamingFreshnessMetadata(document: { publicUrl: string; canonicalUrl?: string; text: string; metadata?: {
+    title?: string; headings?: string; applicabilityUnverified?: true; articleDates?: GamingAcquiredSourceDates; articlePreview?: true;
+  }; evidenceUnits?: readonly GamingEvidenceUnit[]; metrics?: { truncated?: boolean; instructionFiltered?: boolean }; currentnessDocument?: GamingCurrentnessDocumentMetadata },
   context: GamingEditionRequestContext & { game: string; platform?: string; region?: string }, now = new Date(),
   rules: readonly GamingReviewedSourceRule[] = REVIEWED_GAMING_SOURCE_RULES): GamingFreshnessEvidence {
   context = { ...context, edition: resolveGamingRequestEdition(context) };
@@ -419,10 +430,27 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
   // Prose corroborates applicability only, never index authority or automatic storage.
   if (release && !conflict && !invalidMetadata && !acquiredDocument.metrics?.truncated && !acquiredDocument.metrics?.instructionFiltered
     && gamingRegistrySourceGameMatchesRequest(release.game, context.game)) patch ??= release.patch;
+  const acquiredDate = (assertion: string | undefined, article: string | undefined): string | undefined => {
+    const dates = [assertion, article].filter((value): value is string => value !== undefined);
+    const normalizedDates = dates.map(dateValue);
+    // Display calendar dates only when all acquired assertions agree and are
+    // parseable. The acquisition timestamp supplies a separate access date.
+    if (!normalizedDates.length || normalizedDates.some(value => !value || Date.parse(value) > now.getTime()
+      || value.slice(0, 10) !== normalizedDates[0]?.slice(0, 10))) return;
+    return normalizedDates[0];
+  };
+  const attributionPublishedAt = acquiredDate(rawPublishedAt ?? publishedAt, acquiredDocument.metadata?.articleDates?.publishedAt);
+  const attributionUpdatedAt = acquiredDate(rawSourceUpdatedAt, acquiredDocument.metadata?.articleDates?.sourceUpdatedAt);
+  const sourceDates = !conflict && (attributionPublishedAt || attributionUpdatedAt)
+    && (!attributionPublishedAt || !attributionUpdatedAt || attributionPublishedAt.slice(0, 10) <= attributionUpdatedAt.slice(0, 10))
+    ? { ...(attributionPublishedAt ? { publishedAt: attributionPublishedAt } : {}),
+        ...(attributionUpdatedAt ? { sourceUpdatedAt: attributionUpdatedAt } : {}) } : undefined;
   return { ...policy, autoStoreAllowed, id: document.publicUrl, url: document.publicUrl, game, ...(edition ? { edition } : {}),
     ...(platforms?.length ? { platforms } : {}), ...(regions?.length ? { regions } : {}),
     fetchedAt: now.toISOString(), verifiedAt: now.toISOString(),
     ...(publishedAt ? { publishedAt } : {}), ...(sourceUpdatedAt ? { sourceUpdatedAt } : {}),
+    ...(sourceDates ? { sourceDates } : {}),
+    ...(acquiredDocument.metadata?.articlePreview ? { sourcePreview: true as const } : {}),
     ...(effectiveFrom ? { effectiveFrom } : {}), ...(effectiveUntil ? { effectiveUntil } : {}),
     ...(patch ? { patch } : {}), ...(season ? { season } : {}),
     ...(build ? { build } : {}), ...(currentBuild ? { currentBuild } : {}),
@@ -557,6 +585,7 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
         conflictingOfficialCurrentness = true;
       return false;
     }
+    if (item.sourcePreview) { reasons.add('PRE_RELEASE_SOURCE'); return false; }
     if (item.metadataUnverified) { reasons.add('APPLICABILITY_METADATA_UNVERIFIED'); return false; }
     if (!historical && input.requestedVersion && item.currentness !== 'current_index' && item.patch && !same(item.patch, input.requestedVersion)
       && !item.baselineForPatches?.some(patch => same(patch, input.requestedVersion))) { reasons.add('PATCH_MISMATCH'); return false; }

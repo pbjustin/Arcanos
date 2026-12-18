@@ -5,7 +5,8 @@ import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEv
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingMechanicSentences, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
-  gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, GAMING_SUBJECT_LIMIT,
+  gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, gamingRequirementSupported, gamingTermCoverage,
+  gamingDetachedQualification, GAMING_SUBJECT_LIMIT,
   gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement,
   requestsGamingGuideOverview,
   gamingSubjectAmount as subjectAmount, gamingSubjectLabel as subjectLabel, gamingSubjectClauses as subjectClauses,
@@ -15,7 +16,7 @@ import { assessGamingRequestCoverage, type GamingRequestCoverageAssessment } fro
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
 import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
-import { gamingRegistryLiteralPattern, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
+import { gamingApplicabilityAssertionContext, gamingRegistryLiteralPattern, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { gamingSubjectRowValue } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
@@ -41,6 +42,9 @@ const PLAYER_ANSWER_ATTRIBUTION = /^(?:you\b|your\b|what\s+you\b|(?:the|those)\s
 // Bind explicit release labels, including headings, to the entire version.
 // Bare decimals and other objects' versions (e.g. a driver version) have no game scope.
 const ANSWER_PATCH_REFERENCE = /(?:\b(?:patch|update)|(?:^[ \t]*|[.!?;:\]#>•+-]\s+|\b(?:for|on|in|to|since|from|with|game|current|latest)\s+)(?:version|release))(?:\s+|:\s*)v?(\d+\.\d+\w*(?:[.+-]\w+)*)/gimu;
+const QUALIFIED_COMPATIBILITY_ASSERTION = /\b(?:works?|compatible|valid|verified|confirmed|applicable|supported|tested|updated|available|usable|runs?|appl(?:y|ies))\s+(?:in|on|for|to|with|by)\s+(?:(?:the\s+)?(?:released|live|current|latest|retail|production)\s+(?:patch|build|release|version|update|servers?)\b|(?:(?:game\s+)?(?:patch|version|update|release)\s+)?v?\d+(?:\.\d+){1,3}\b)/iu;
+const QUALIFIED_SOURCE_DATE_ASSERTION = /\b(?:published|posted|updated|accessed|fetched|retrieved)(?:\s+(?:on|in|at))?[: \t]+(?:\d{4}\b|\d{1,2}[-/.]\d{1,2}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*\b)/iu;
+const ACQUIRED_SOURCE_DATE_LABEL = /(?:^|[ \t])(?:published at|source updated at):[ \t]*\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?(?:\.(?=\s|$)|$)/gimu;
 const GUIDE_PATCH_UNCERTAINTY = /(?:^|[.!?](?:\s*\[(?:sources?\s+)?\d+(?:\s*,\s*\d+)*\])?\s+|\r?\n)\s*(?:the|this)\s+guide\s+does\s+not\s+(?:establish|confirm)\s+(?:whether\s+(?:these\s+steps\s+work|(?:the|this)\s+(?:route|strategy|build)\s+works)\s+on|compatibility\s+(?:for|with|on))\s+patch\s+\d+(?:\.\d+){1,2}\.(?=\s|$)/giu;
 
 type GamingSource = GamingStoredKnowledgeContext['sources'][number];
@@ -1031,6 +1035,11 @@ function safeClaimPassage(text: string): boolean {
     && !activeCitationReferences(citationView(text)).length;
 }
 
+function qualifiedClaimExceedsScope(text: string): boolean {
+  return gamingAnswerClaimsVerifiedCurrentness(text) || QUALIFIED_COMPATIBILITY_ASSERTION.test(text)
+    || QUALIFIED_SOURCE_DATE_ASSERTION.test(text);
+}
+
 function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   selected: readonly ClaimEvidence[], requiredSourceIds: readonly string[]): string[] | undefined {
   const terms = gamingGuideOverviewTerms(input);
@@ -1108,15 +1117,19 @@ function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: Gaming
  * those passages and bounded, evidence-bound summaries reach delivery. */
 export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   coverage: GamingRequestCoverageAssessment, requiredSourceIds: readonly string[], observeCitation: CitationObserver,
-  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean): (GamingEvidenceSelection & {
+  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean, sourceScoped = false): (GamingEvidenceSelection & {
     matchesEvidence: () => boolean; matches: (answer: string) => boolean; readonly delivery: GamingClaimDelivery | 'WITHHELD';
   }) | undefined {
   const named = gamingAnswerRequirements(input, knowledge, coverage);
-  if (!coverage.coverageSatisfied || !named.some(item => item.relation === 'subject')) return;
+  if (!coverage.coverageSatisfied || !sourceScoped && !named.some(item => item.relation === 'subject')) return;
   const requirements = buildGamingRequestRequirements(input);
-  const obligations = requirements.length ? requirements : named;
+  const broadTopic = sourceScoped && !requirements.length && !named.length;
+  const obligations: ReturnType<typeof buildGamingRequestRequirements> = broadTopic
+    ? coverage.requirementSupport.map(({ requirement }) => ({ requirement, terms: buildGamingClaimCoverageTerms(input) }))
+    : requirements.length ? requirements : named;
+  if (!obligations.length) return;
   // Include text and applicability, as well as exact revisions and ordered citation metadata.
-  const fingerprint = () => gamingClearHash([input, requiredSourceIds, knowledge.sources, knowledge.evidence]);
+  const fingerprint = () => gamingClearHash([input, requiredSourceIds, knowledge.sources, knowledge.evidence, sourceScoped]);
   const binding = fingerprint();
   const catalog = new Map<string, ClaimEvidence>();
   for (const requirement of obligations) {
@@ -1129,18 +1142,43 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       if (!record) return;
       const unit = passage.unitId ? record.evidenceUnits?.find(item => item.id === passage.unitId) : undefined;
       if (passage.unitId && (!unit || unit.integrity.status !== 'complete')) continue;
-      const text = unit?.text ?? record.text;
+      const acquiredText = unit?.text ?? record.text;
+      // An authored metadata field belongs in the backend notice. Remove
+      // only a complete date label, preserving the acquired gameplay around it.
+      const text = sourceScoped && !unit
+        ? acquiredText.replace(ACQUIRED_SOURCE_DATE_LABEL, (label: string, index: number) => {
+          const local = gamingApplicabilityAssertionContext(acquiredText, index);
+          return local.complete && !local.reference ? ' ' : label;
+        }).trim() : acquiredText;
       const owned = requirement.relation === 'subject' && !('subjectValue' in passage && passage.subjectValue)
         ? gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion, record.headingPath)
           .filter(item => gamingSubjectDetailSupportsRequirement(item.detail, requirement))
+        : sourceScoped && !unit
+          ? text.split(/\n\s*\n/u).map(paragraph => paragraph.trim()).flatMap((body, index, paragraphs) => {
+            if (!/[.!]$/u.test(body)) return [];
+            const claims = gamingAttributableClaimText(body, input.game, { title: knowledge.sources[sourceNumber - 1].title,
+              headings: record.headingPath?.at(-1), completion: Boolean(requirement.completionTitle) });
+            const supportsTopic = broadTopic ? gamingTermCoverage(claims, requirement.terms) >= 0.5
+              : gamingRequirementSupported(claims, requirement, body, input.game, input.requestedVersion, record.headingPath);
+            if (!claims || !supportsTopic) return [];
+            // Keep explicit limits and dependent continuations attached when
+            // selecting prose from an already approved record.
+            let start = index;
+            let end = index + 1;
+            while (start > 0 && gamingDetachedQualification(paragraphs[start - 1], [], { requirement, text: body })) start--;
+            while (end < paragraphs.length && (GAMING_SUBJECT_LIMIT.test(paragraphs[end])
+              || /^(?:it|they|this|that)\s+/iu.test(paragraphs[end])
+              || gamingDetachedQualification(paragraphs[end], [], { requirement, text: body }))) end++;
+            return [{ text: paragraphs.slice(start, end).join(' ') }];
+          })
         : [{ text }];
       for (const item of owned) {
         const body = item.text.trim();
         const rendered = [body, ...(unit?.context.qualifiers?.filter(qualifier => !body.includes(qualifier)) ?? [])].join(' ');
-        if (!safeClaimPassage(rendered)) continue;
+        if (!safeClaimPassage(rendered) || sourceScoped && qualifiedClaimExceedsScope(rendered)) continue;
         const id = 'evidence_' + gamingClearHash([binding, requirement.requirement, record.sourceId, record.publicUrl,
           record.revisionId, record.recordId, passage.unitId, rendered]).slice(0, 24);
-        const facts = requirement.relation === 'subject'
+        const facts = (requirement.relation === 'subject' || sourceScoped)
           ? projectSubjectEvidence(input, knowledge, requirement, [{ ...passage, text: body }]) : [];
         const source = knowledge.sources[sourceNumber - 1];
         const patch = source.verifiedPatchVersion ?? source.freshnessMetadata?.patch;
@@ -1282,8 +1320,8 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         reasons.add('COVERAGE_GAP');
         return finish();
       }
-      const passages = guideOverviewLines(input, knowledge, selected, requiredSourceIds)
-        ?? [...new Set([...chosen].map(item => item.text + ' [' + item.sourceNumber + ']'))];
+      const projectedOverview = sourceScoped ? undefined : guideOverviewLines(input, knowledge, selected, requiredSourceIds);
+      const passages = projectedOverview ?? [...new Set([...chosen].map(item => item.text + ' [' + item.sourceNumber + ']'))];
       const incompleteExtraction = knowledge.sources.some(isGamingSourcePartiallyExtracted);
       const omittedDetails = counts.unsupported > 0 || counts.contradicted > 0 || counts.indeterminate > 0 || counts.notAssessed > 0;
       if (omittedDetails && !incompleteExtraction)
@@ -1590,6 +1628,7 @@ export function gamingAnswerCoversRequest(answer: string, input: GamingRetrieval
 export function checkGamingAnswerIntegrity(input: {
   answer: string; prompt: string; knowledge: GamingStoredKnowledgeContext; advisory: boolean;
   leadingQualifications?: readonly string[];
+  sourceScopedNotice?: string;
   requireCitation?: boolean;
   observeCitationResolution?: CitationObserver;
 }): string | undefined {
@@ -1634,15 +1673,21 @@ export function checkGamingAnswerIntegrity(input: {
   const patches = new Set(knowledge.sources.flatMap(source => [
     source.verifiedPatchVersion, source.freshnessMetadata?.patch, source.freshnessMetadata?.currentPatch
   ]).filter((value): value is string => typeof value === 'string'));
-  if (patches.size) {
+  if (patches.size || input.sourceScopedNotice) {
     // A backend warning can compare different releases. Only its exact leading
     // paragraphs describe the evidence gap. Check every subsequent claim.
     const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
     const start = paragraphs.findIndex(paragraph => !input.leadingQualifications?.includes(paragraph));
     if (start < 0) return 'INVALID_ANSWER_LENGTH';
-    const prose = paragraphs.slice(start).join('\n').normalize('NFKC').replace(/[*_`]/gu, '').replace(GUIDE_PATCH_UNCERTAINTY, '.');
-    for (const [, version] of prose.matchAll(ANSWER_PATCH_REFERENCE)) {
-      if (!patches.has(version)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+    const prose = paragraphs.slice(start).join('\n').normalize('NFKC').replace(/[*_`]/gu, '');
+    if (input.sourceScopedNotice) {
+      if (!paragraphs.slice(0, start).includes(input.sourceScopedNotice)) return 'FRESHNESS_WARNING_REQUIRED';
+      if (qualifiedClaimExceedsScope(prose)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+    }
+    if (patches.size) {
+      for (const [, version] of prose.replace(GUIDE_PATCH_UNCERTAINTY, '.').matchAll(ANSWER_PATCH_REFERENCE)) {
+        if (!patches.has(version)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+      }
     }
   }
 }

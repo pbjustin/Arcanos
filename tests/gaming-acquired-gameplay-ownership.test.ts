@@ -11,7 +11,7 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
 const { assessGamingClearSourceIdentity } = await import('../src/shared/gaming/gamingClearSource.js');
 const { assessGamingSourcePolicy, evaluateGamingFreshness, extractGamingFreshnessMetadata } =
   await import('../src/shared/gaming/gamingFreshnessCore.js');
-const { resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
+const { isResolvedGamingDocumentIdentityVerified, resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
 
 const suppliedUrl = 'https://swtorista.com/articles/swtor-ventures-guide/';
 const canonicalName = 'Star Wars: The Old Republic';
@@ -32,7 +32,10 @@ describe('acquired gameplay ownership in specialist guides', () => {
   ])('checks game ownership and release applicability separately with $scope', async ({ articleScope, patch }) => {
     const releaseProse = patch ? 'Both difficulties are available in this release.'
       : 'Both difficulties are scheduled for release on December 15, 2026.';
-    const html = `<!doctype html><html><head><title>SWTOR Ventures Guide</title></head><body>
+    const html = `<!doctype html><html><head><title>SWTOR Ventures Guide</title>
+      <link rel="canonical" href="${suppliedUrl}">
+      <meta property="article:published_time" content="2026-12-15T01:37:30-08:00">
+      <meta property="article:modified_time" content="2026-12-15T01:56:05-08:00"></head><body>
       <nav><a href="/patch">8.0 patch notes</a><a href="/diablo">In the game Diablo IV, fight demons.</a></nav>
       <main><article><header><h1>SWTOR Ventures Guide</h1></header><section class="entry-content">
       <p>${authoredOpening}</p><p>${releaseProse}</p>${articleScope}
@@ -50,14 +53,53 @@ describe('acquired gameplay ownership in specialist guides', () => {
       .toMatchObject({ status: 'verified', gameIdentityVerified: true });
     const evidence = extractGamingFreshnessMetadata(document, request, now);
     expect(evidence.patch).toBe(patch);
+    expect(evidence.sourceDates).toEqual({
+      publishedAt: '2026-12-15T09:37:30.000Z', sourceUpdatedAt: '2026-12-15T09:56:05.000Z'
+    });
+    expect(isResolvedGamingDocumentIdentityVerified({ ...document, metadata: {
+      ...document.metadata, articleDates: { publishedAt: '2026-12-17' }
+    } }, suppliedUrl)).toBe(false);
+    expect(evidence.publishedAt).toBeUndefined();
+    expect(evidence.sourceUpdatedAt).toBeUndefined();
+    expect(evidence.sourcePreview).toBe(patch ? undefined : true);
     const applicability = evaluateGamingFreshness({ ...request, question: request.prompt, now,
       evidence: [evidence], allowVersionScope: true });
     if (patch) {
       expect(applicability).toMatchObject({ usable: true, status: 'unverified', effectivePatch: patch,
         reasons: ['DOCUMENTED_PATCH_APPLICABILITY_VERIFIED'] });
     } else {
-      expect(applicability).toMatchObject({ usable: false, reasons: ['REQUESTED_PATCH_COVERAGE_MISSING'] });
+      expect(applicability).toMatchObject({ usable: false, reasons: ['PRE_RELEASE_SOURCE'] });
     }
+  });
+
+  it.each([
+    { description: 'unknown publication date', metadata: '', lead: '' },
+    { description: 'wrong canonical URL', canonical: 'https://other.example/guide', metadata:
+      '<meta property="article:published_time" content="2026-12-15">' },
+    { description: 'impossible publication date', metadata: '<meta property="article:published_time" content="2026-02-30">' },
+    { description: 'future publication date', metadata: '<meta property="article:published_time" content="2026-12-19">' },
+    { description: 'duplicate publication tags', metadata: '<meta property="article:published_time" content="2026-12-15">'
+      + '<meta property="article:published_time" content="2026-12-16">' },
+    { description: 'conflicting authored date', metadata: '<meta property="article:published_time" content="2026-12-15">',
+      lead: '<p>Published at: 2026-12-16.</p>' },
+    { description: 'update preceding publication', metadata: '<meta property="article:published_time" content="2026-12-15">'
+      + '<meta property="article:modified_time" content="2026-12-14">' }
+  ])('does not invent or promote an article date for $description', async ({ canonical, metadata, lead }) => {
+    const html = `<!doctype html><html><head><title>SWTOR Ventures Guide</title>
+      <link rel="canonical" href="${canonical ?? specialistUrl}">${metadata}</head><body>
+      <nav><a href="/preview">These activities are planned for release on December 15, 2026.</a>
+      <time datetime="2026-12-11">December 11, 2026</time></nav>
+      <main><article><header><h1>SWTOR Ventures Guide</h1></header><section class="entry-content">
+      ${lead ?? ''}<p>Features are coming in Game Update 8.0.</p>
+      <p>Some players discuss rewards on the public test server.</p><p>${classicGameplay}</p>
+      </section></article></main></body></html>`;
+    fetchGuide.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: html });
+    const document = await resolveGamingDocument(specialistUrl);
+    const now = new Date('2026-12-18T05:40:00Z');
+    const evidence = extractGamingFreshnessMetadata(document, { game: canonicalName }, now);
+    expect(evidence.sourceDates).toBeUndefined();
+    expect(evidence.sourcePreview).toBeUndefined();
+    expect(evidence.fetchedAt).toBe(now.toISOString());
   });
 
   it.each([

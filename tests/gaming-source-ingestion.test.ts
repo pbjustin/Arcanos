@@ -1051,6 +1051,25 @@ describe('gaming source ingestion', () => {
     }));
   });
 
+  it.each([false, true])('retains acquired guide prose with release eligibility (preview=%s)', async preview => {
+    const url = 'https://example.com/guide';
+    const text = 'In Borderlands 4, cross the canyon and activate the tower to open the eastern route. '.repeat(6).trim();
+    const metadata = { title: 'Borderlands 4 progression guide', ...(preview ? { articlePreview: true } : {}) };
+    resolveGamingDocumentMock.mockResolvedValueOnce(resolvedDocument(url, text, { metadata }));
+    ingestGamingBuildResourceMock.mockResolvedValueOnce(genericNormalizedGamingSource(text));
+    const result = await executeQueuedGamingSourceIngestion('019fe3cd-8c01-7f01-8d2d-caa951bc4b9b', {
+      action: 'ingest', schemaVersion: '1', submittedCount: 1, rejectedSources: [],
+      sources: [{ submittedIndex: 0, canonicalUrl: url, game: 'Borderlands 4', gameKey: 'borderlands-4', origin: 'user_supplied' }]
+    });
+    const classification = preview ? 'stored_unverified' : 'verified';
+    expect(result.output.sources[0]).toMatchObject({ status: 'stored', classification, generationEligible: !preview,
+      reasonCodes: preview ? ['PRE_RELEASE_SOURCE'] : ['ACQUIRED_SOURCE_VERIFIED'] });
+    expect(persistGamingSourceRevisionMock).toHaveBeenCalledWith(expect.objectContaining({
+      cleanedContent: text, provenance: expect.objectContaining({ classification, generationEligible: !preview,
+        acquiredApplicability: expect.objectContaining({ ...(preview ? { metadataUnverified: true } : {}) }) })
+    }));
+  });
+
   it('reports a sanitized storage failure separately from acquisition', async () => {
     persistGamingSourceRevisionMock.mockRejectedValueOnce(new Error('postgres://private-credential/source Publisher raw content'));
     const result = await executeQueuedGamingSourceIngestion('019fe3cd-8c01-7f01-8d2d-caa951bc4b9b', {

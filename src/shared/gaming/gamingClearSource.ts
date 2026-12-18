@@ -6,6 +6,7 @@ import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.
 import { classifyGamingDocumentQuality, detectGamingDocumentGame } from './gamingDocumentIngestionCore.js';
 import { normalizeGamingGameIdentity, normalizeGamingEditionIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { buildGamingRetrievalTerms, buildGamingRequestRequirements, hasGamingRelevantGuideContribution, gamingTermCoverage, gamingAttributableClaimText } from './gamingRetrievalPolicy.js';
+import { allowsGamingSourceScopedDelivery } from './gamingQuestionFreshnessPolicy.js';
 import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, extractGamingFreshnessMetadata, evaluateGamingFreshness, type GamingFreshnessEvidence, type GamingSourcePolicyAssessment } from './gamingFreshnessCore.js';
 import type { GamingStoredKnowledgeInput } from './gamingStoredEvidenceCore.js';
 import type { ResolvedGamingDocument } from '@services/gamingDocumentResolution.js';
@@ -903,7 +904,7 @@ export function gamingClearSourceRole(input: Pick<GamingStoredKnowledgeInput, 'm
 /** All values are backend features after hard acquisition checks. No source-selected policy or model call. */
 export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { region?: string }, document: ResolvedGamingDocument,
   options: { subjectId: string; subjectHash: string; actorScopeHash: string; sourcePolicy: GamingSourcePolicyAssessment;
-    freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void }) {
+    freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; allowSourceScopedDelivery?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void }) {
   input = { ...input, edition: resolveGamingRequestEdition(input) };
   const role = gamingClearSourceRole(input, options.sourcePolicy);
   const identity = assessGamingClearSourceIdentity(document, input, options.sourcePolicy, options.allowPartialCoverage);
@@ -973,17 +974,23 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   const wrongRegion = Boolean(input.region && options.freshness.regions?.length
     && !options.freshness.regions.some(region => [input.region!.normalize('NFKC').trim().toLowerCase(), 'all']
       .includes(region.normalize('NFKC').trim().toLowerCase())));
+  const allowSourceScopedDelivery = options.allowSourceScopedDelivery === true && allowsGamingSourceScopedDelivery(input)
+    && (role === 'gameplay_guide' || role === 'community_observation' || role === 'patch_authority')
+    && (options.freshness.sourcePreview || options.freshness.metadataUnverified)
+    && !editionIssue && !invalidInterval
+    && !(options.freshness.metadataUnverified && (input.edition || input.platform || input.region));
   const compatibility = options.freshness.metadataConflict || future || expired || wrongPatch || wrongPlatform || wrongRegion || editionIssue && identity.status === 'conflict' ? 'conflict' as const
-    : options.freshness.metadataUnverified || invalidInterval || editionIssue && identity.status === 'unknown' ? 'unknown' as const : 'verified' as const;
-  const substantiveFreshness = stable || historical || combinedCurrent ? 'verified' as const : role === 'live_status'
+    : options.freshness.sourcePreview || options.freshness.metadataUnverified || invalidInterval || editionIssue && identity.status === 'unknown' ? 'unknown' as const : 'verified' as const;
+  const substantiveFreshness = options.freshness.sourcePreview ? 'unknown' as const : stable || historical || combinedCurrent ? 'verified' as const : role === 'live_status'
     ? evaluateGamingFreshness({ question: input.prompt, game: input.game, evidence: [options.freshness], now: options.now }).usable
       ? 'verified' as const : 'unknown' as const : supporting ? 'not_applicable' as const : 'unknown' as const;
-  const assessment = createGamingClearAssessment({ profile: 'source', questionProfile: classifyGamingClearQuestion(input), sourceRole: role,
+  const assessment = createGamingClearAssessment({ profile: 'source', allowSourceScopedDelivery, questionProfile: classifyGamingClearQuestion(input), sourceRole: role,
     subjectId: options.subjectId, subjectHash: options.subjectHash,
     contextFingerprint: gamingClearContextFingerprint({ actorScopeHash: options.actorScopeHash, game: input.game, edition: input.edition,
       prompt: input.prompt, mode: input.mode, platform: input.platform, region: input.region, requestedVersion: input.requestedVersion,
       currentArea: input.currentArea, lastCompletedObjective: input.lastCompletedObjective, progressPoint: input.progressPoint,
-      constraints: input.constraints, spoilerMode: input.spoilerMode, answerDepth: input.answerDepth, freshness: options.freshness }),
+      constraints: input.constraints, spoilerMode: input.spoilerMode, answerDepth: input.answerDepth, freshness: options.freshness,
+      ...(allowSourceScopedDelivery ? { sourceScopedDelivery: true } : {}) }),
     evidenceRefs: refs,
     gates: { identity: gameIdentity, compatibility, claimSupport: usable && relevant ? 'verified' : 'unknown',
       freshness: substantiveFreshness, provenance: 'verified', security: document.metrics.instructionFiltered ? 'conflict' : 'verified' },
