@@ -175,6 +175,44 @@ function harness(overrides: Partial<GamingHybridDependencies> = {}) {
  * Gaming calls, installed-client acceptance or PostgreSQL persistence proof.
  */
 describe('backend-authoritative Gaming discovery recovery through served MCP', () => {
+  it.each(['', 'All right, let’s test it. '])('selects acquired release coverage for a broad overview (%s)', async prefix => {
+    clock = Date.parse('2026-12-17T18:00:00Z');
+    jest.setSystemTime(clock);
+    const swtor = 'Star Wars: The Old Republic';
+    const url = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
+    const notes = 'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/';
+    const text = 'In the game Star Wars: The Old Republic, Classic Ventures and Expert Ventures are subscriber challenges. '
+      + 'Players join by creating a new Venture character. Classic Ventures span five stages and Expert Ventures span eight. '
+      + 'Players earn Origin Story gear as rewards for completing Venture stages.';
+    addPage(url, text, text, swtor, { html: `<html><title>Game Update 8.0 Features | ${swtor}</title>
+      <body><article><h1>Game Update 8.0 Features</h1><p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>
+      <h2>Classic and Expert Ventures</h2><p>${text}</p></article></body></html>` });
+    const releaseMention = 'In the game Star Wars: The Old Republic, Ventures require a subscription.';
+    addPage(notes, releaseMention, releaseMention, swtor, { html: `<html><title>Game Update 8.0 Masters of the Force | ${swtor}</title>
+      <body><article><h1>Game Update 8.0 Masters of the Force</h1><p>Game: ${swtor}. Game Update 8.0.</p>
+      <h2>Classic and Expert Ventures</h2><p>${releaseMention}</p></article></body></html>` });
+    const run = harness();
+    const initial = await run.query({ game: swtor, question: prefix + 'Tell me more about ventures in Star Wars: The Old Republic 8.0',
+      requestedVersion: '8.0', semanticAssistance: { version: 'gaming-semantic-v2', interpretation: 'Explain Ventures in Game Update 8.0',
+        topic: 'Ventures', evidenceNeed: 'required', evidenceRequirements: ['Describe Venture mechanics and types', 'Explain progression and rewards'] } });
+    const final = await run.submit(initial.result, [url, notes]);
+    expect(final.result.candidates).toEqual([
+      expect.objectContaining({ url, decision: 'accepted_transient' }),
+      expect.objectContaining({ url: notes, decision: 'eligible_for_ingestion' })
+    ]);
+    expect(final.result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true,
+      evidenceSelected: true, effectivePatch: '8.0', missingCoverage: [],
+      requirementSupport: [{ requirement: 'requested topic', evidenceIds: [expect.any(String)] }],
+      answer: { sources: [expect.objectContaining({ url })] } });
+    expect(final.result.answer?.response).toContain('Classic Ventures span five stages and Expert Ventures span eight.');
+    expect(final.result.answer?.response).toContain('Origin Story gear as rewards');
+    expect(initial.result.discovery?.searchQueries).toEqual([
+      '"Star Wars: The Old Republic" 8.0 ventures guide', '"Star Wars: The Old Republic" 8.0 ventures mechanics guide'
+    ]);
+    expect(mockHttp).toHaveBeenCalledTimes(2);
+    expect(mockIngest).not.toHaveBeenCalled();
+  });
+
   it('selects one complete source, without demanding extra candidates or publishers', async () => {
     sources(); const run = harness();
     const initial = await run.query();

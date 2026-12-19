@@ -15,6 +15,7 @@ jest.unstable_mockModule('@services/openai/credentialProvider.js', () => ({
 jest.unstable_mockModule('@services/gamingSourceIngestion.js', () => ({ buildStoredGamingKnowledgeContext: jest.fn() }));
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
 const { ResponseComposerAgent } = await import('../src/services/gamingAgents.js');
+const { logger } = await import('../src/platform/logging/structuredLogging.js');
 
 const text = 'Lantern Vale guide: after restoring the Tide Hall pump, turn the west valve to open the return route. The valve is beside the pump.';
 const answer = '**Open the return route.**\n\nTurn the west valve beside the pump. [Source 1]';
@@ -119,6 +120,31 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(result.data.fallbackReason).toBeDefined();
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
     expect(result.data.response).not.toContain('mailto:');
+  });
+
+  it.each([
+    { draft: 'WITHHELD_RESPONSE_TEXT. [Source 99]', expected: { generationFailure: 'citation_rejected',
+      integrityFailure: 'CITATION_NOT_FOUND', citationResolution: 'UNKNOWN_SOURCE_IDENTIFIER' } },
+    { draft: 'I cannot provide that information.', expected: { generationFailure: 'unusable_response',
+      generationResponseCheck: 'gameplay_content' } }
+  ])('records bounded terminal delivery diagnostics at error level ($expected.generationFailure)', async ({ draft, expected }) => {
+    const errorLog = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      candidateAnswer = draft;
+      const result = await run();
+      const metadata = expected.generationFailure === 'citation_rejected'
+        ? { claimCounts: expect.objectContaining({ citationBindingFailures: 1, substantiveContentSurvived: false }) }
+        : undefined;
+      expect(errorLog).toHaveBeenCalledWith('gaming.provider.error', expect.objectContaining({
+        errorCode: 'GAMING_PROVIDER_UNUSABLE_RESPONSE', ...expected
+      }), metadata);
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(draft);
+      expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+      expect(result.data.response).not.toContain(draft);
+      expect(JSON.stringify(result.data)).not.toContain(expected.generationFailure);
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   it('invalidates presentation attestation if the exact candidate changes after integrity checks', async () => {

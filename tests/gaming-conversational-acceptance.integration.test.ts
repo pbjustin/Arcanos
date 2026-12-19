@@ -903,6 +903,8 @@ describe('explicit Gaming research with semantic assistance', () => {
       answer: { sources: [{ url }] } });
     expect(final.result.answer?.response).toContain(answer);
     expect(final.result.answer?.response).toMatch(/^This answer uses your supplied guide.*latest patch/iu);
+    expect(final.result.answer?.response).toMatch(/Source accessed on \d{4}-\d{2}-\d{2}\. Its publication date could not be verified\./u);
+    expect(final.result.verifiedAsOf).toBeUndefined();
     expect(final.result.qualification).toContain('your supplied guide');
     expect(trinity.mock.calls[0][0].context.runOptions?.trustedPolicyPrompt).toBe(defaultQuestion);
   });
@@ -918,7 +920,8 @@ describe('explicit Gaming research with semantic assistance', () => {
       if (failure !== 'unavailable') pages.set('/required', failure === 'unrelated' ? applicable.replaceAll('Elden Ring', 'Diablo IV')
         : failure === 'unverified' ? applicable.replaceAll('Game: Elden Ring.', '').replaceAll('In Elden Ring, ', '')
         : failure === 'wrong patch' ? applicable.replace('1.12', '1.11') : page);
-      const initial = await run.query({ question: defaultQuestion + ' ' + required, requestedVersion: '1.12',
+      const verifiedScope = failure === 'unversioned' ? ' Only use evidence independently verified for this version.' : '';
+      const initial = await run.query({ question: defaultQuestion + verifiedScope + ' ' + required, requestedVersion: '1.12',
         semanticAssistance: { version: 'gaming-semantic-v2', requiredSourceUrl: other } });
       const { result } = await run.submit(initial.result, [required, other]);
       expect(result.candidates?.[1]?.reasonCodes).toContain('VALIDATED_RELEVANT_CONTENT');

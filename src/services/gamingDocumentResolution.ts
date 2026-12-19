@@ -36,8 +36,9 @@ import { extractGamingDocumentEvidence } from './gamingDocumentEvidence.js';
 import { isGamingArticlePlatformUnit } from './gamingHtmlEvidence.js';
 import { extractGamingCurrentnessDocument } from './gamingCurrentnessDocument.js';
 import type { GamingCurrentnessDocumentMetadata } from '@shared/gaming/gamingCurrentnessAdapters.js';
+import type { GamingAcquiredSourceDates } from '@shared/gaming/gamingFreshnessCore.js';
 
-export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v15";
+export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v16";
 const acquisitionAttestations = new WeakMap<GamingDocumentAcquisition, string>();
 const documentBinding = (document: ResolvedGamingDocument): string => createHash("sha256")
   .update(JSON.stringify({ requestedUrl: document.requestedUrl, canonicalUrl: document.canonicalUrl,
@@ -88,6 +89,8 @@ export interface ResolvedGamingDocument {
   contentType?: string;
   rawDocument?: FetchAndCleanRawDocument;
   metadata: { title?: string; headings?: string; articleScope?: FetchAndCleanExtractionMetrics['articleScope']; applicabilityUnverified?: true;
+    articleDates?: GamingAcquiredSourceDates;
+    articlePreview?: true;
     /** Original article declarations are eligible only for contradiction checks. */
     articleScopeAssertions?: string[];
     localTopicReferences?: Array<{ start: number; length: number; contentHash: string; gameHash: string }> };
@@ -425,6 +428,11 @@ export async function resolveGamingDocument(
     const documentTruncated = projection.truncated || acquired.structure?.diagnostics.truncationStages.includes('extraction') === true;
     const sourceUseRestricted = acquired.structure?.sourceUseRestricted || rawEvidence?.sourceUseRestricted || decodedSourceUseRestricted;
     const earlyProse = projection.text.slice(0, 2_048);
+    // Dates are acquired article attribution. A preview notice must also survive
+    // in selected prose with its full wording and opening boundary intact.
+    const articleMetadata = acquired.finalUrl && !instructionFiltered && !sourceUseRestricted ? acquired.structure : undefined;
+    const previewStart = articleMetadata?.articlePreviewNotice ? earlyProse.indexOf(articleMetadata.articlePreviewNotice) : -1;
+    const articlePreview = previewStart >= 0 && (previewStart === 0 || /\s/u.test(earlyProse[previewStart - 1]));
     const leadStart = articleScope?.lead ? earlyProse.indexOf(articleScope.lead) : -1;
     const leadRetained = leadStart >= 0 && (leadStart === 0 || /\s/u.test(earlyProse[leadStart - 1]));
     // The protected structural scan covers the full accepted body. Only actual
@@ -492,6 +500,8 @@ export async function resolveGamingDocument(
       ...(contentType ? { contentType } : {}),
       ...(boundedRaw ? { rawDocument: boundedRaw } : {}),
       metadata: { ...safeMetadata, ...(retainedArticleScope ? { articleScope: retainedArticleScope } : {}),
+        ...(articleMetadata?.articleDates ? { articleDates: articleMetadata.articleDates } : {}),
+        ...(articlePreview ? { articlePreview: true } : {}),
         ...(retainedArticleAssertions?.length ? { articleScopeAssertions: retainedArticleAssertions } : {}) },
       ...(currentnessDocument ? { currentnessDocument } : {}),
       extraction: safeExtraction,

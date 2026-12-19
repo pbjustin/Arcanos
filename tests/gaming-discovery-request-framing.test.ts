@@ -162,6 +162,21 @@ describe('source discovery language remains retrieval framing', () => {
     expect(scoped).toContain('medium equipment load');
   });
 
+  it('keeps a bounded build recommendation with its sourced actions between explicit topical statements', () => {
+    const input = { game: 'Amber Chasm', mode: 'guide' as const, spoilerMode: 'none' as const,
+      prompt: 'What is a good archer build now?' };
+    const lead = 'In Amber Chasm, a good archer build uses the yew bow and Marksmanship for ranged attacks.';
+    const allocation = 'Allocate vigor for survival and focus for aim.';
+    const execution = 'Use a ranged shot to open combat, then recover stamina before shooting again.';
+    const equipment = 'Upgrade the bow before increasing arrow variety.';
+    const end = 'This archer build favors safe positioning over trading hits.';
+    const facts = [lead, allocation, execution, equipment, end];
+    expect(scopeGamingEvidenceParagraphs(facts.join(' '), input)).toBe(facts.join('\n\n'));
+    expect(scopeGamingEvidenceParagraphs(facts.slice(0, -1).join(' '), input)).not.toContain(allocation);
+    const unrelated = 'Visit the funeral when the ruler reveals the hidden heir.';
+    expect(scopeGamingEvidenceParagraphs([lead, unrelated, end].join(' '), input)).not.toContain(unrelated);
+  });
+
   it.each(['none', 'light'] as const)('%s excludes unrelated Raise-led narrative after a matching build and stat instruction', spoilerMode => {
     const input = { game: 'Elden Ring', mode: 'guide' as const, spoilerMode,
       prompt: 'Find a good early-game Samurai build guide. No major spoilers.' };
@@ -187,6 +202,46 @@ describe('source discovery language remains retrieval framing', () => {
     const qualification = 'This guide does not establish current patch balance or late-game requirements.';
     const scoped = scopeGamingEvidenceParagraphs(`${anchor} ${advice} ${qualification}`, input);
     expect(scoped).toBe(`${anchor}\n\n${advice}\n\n${qualification}`);
+  });
+
+  describe('a sentence that limits the selected instruction', () => {
+    const input = { game: 'Brasswick Vaults', mode: 'guide' as const, spoilerMode: 'none' as const, prompt: 'How do I open the vault?' };
+    const lead = 'The inn stands at the north end of Brasswick.';
+    const instruction = 'Pull the brass lever to open the vault.';
+    const tail = 'The market sells rope and lanterns.';
+    const limits: Array<[string, string]> = [
+      ['a requirement', 'This requires the silver key.'],
+      ['an earlier step', 'You must first light both braziers.'],
+      ['a missing item', 'Without the warding charm the trap fires.'],
+      ['an additional need', 'You will also need ten oak planks.'],
+      ['a labelled warning', 'Warning: the floor collapses unless you step back at once.']
+    ];
+
+    it.each(limits)('keeps %s from a flattened record', (_label, limit) => {
+      expect(scopeGamingEvidenceParagraphs([lead, instruction, limit, tail].join(' '), input)).toBe(`${instruction}\n\n${limit}`);
+    });
+
+    it.each(limits)('keeps %s from its own paragraph', (_label, limit) => {
+      expect(scopeGamingEvidenceParagraphs([lead, instruction, limit, tail].join('\n\n'), input)).toBe(`${instruction}\n\n${limit}`);
+    });
+
+    it.each(['Hard mode This only works after both guards are defeated.',
+      'Common mistakes You cannot do this until both braziers are lit.'
+    ])('keeps a limit that extraction joined to its heading (%s)', limit => {
+      expect(scopeGamingEvidenceParagraphs([lead, instruction, limit, tail].join(' '), input)).toBe(`${instruction}\n\n${limit}`);
+    });
+
+    it.each(['It turns out the innkeeper murdered the king and hid the crown inside.',
+      'They never found the body of the king after the fire.',
+      'The innkeeper must die before the king returns.',
+      'If you want better armor, visit the smith in Ironhold.',
+      'Note: the innkeeper is the murderer.',
+      'This requires the silver key. The innkeeper, who murdered the king, carries it.'
+    ])('does not attach a sentence with its own subject (%s)', sentence => {
+      expect(scopeGamingEvidenceParagraphs([instruction, sentence, tail].join(' '), input).split('\n\n')
+        .filter(unit => /innkeeper|king|armor/u.test(unit))).toEqual([]);
+      expect(scopeGamingEvidenceParagraphs([instruction, sentence, tail].join('\n\n'), input)).toBe(instruction);
+    });
   });
 
   it('retains an explicitly connected Raise instruction outside a build request', () => {

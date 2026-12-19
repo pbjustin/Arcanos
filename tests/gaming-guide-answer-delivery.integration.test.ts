@@ -67,7 +67,7 @@ interface Scenario {
   claimedVerification?: string;
   progressPoint?: string;
   spoilerTolerance?: 'light';
-  pages: Array<{ url: string; title: string; body: string; includeTitleHeading?: boolean; afterArticle?: string }>;
+  pages: Array<{ url: string; title: string; body: string; head?: string; includeTitleHeading?: boolean; afterArticle?: string }>;
   claims: Claim[];
 }
 const frontierGuideUrl = 'https://www.elitedangerous.com/news/system-colonisation-guide';
@@ -295,7 +295,7 @@ beforeEach(() => {
     const page = scenario.pages.find(value => value.url === publicUrl);
     if (!page) return { status: 404, headers: {}, data: 'No authored fixture exists for this URL.' };
     const container = scenario.id === 'patch' ? 'main' : 'article';
-    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><title>${page.title}</title><body><${container}>`
+    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><head><title>${page.title}</title>${page.head ?? ''}</head><body><${container}>`
       + `${page.includeTitleHeading === false ? '' : `<h1>${page.title}</h1>`}${page.body}${sourceSuffix}</${container}>${page.afterArticle ?? ''}`
       + '<nav>Related guides for other games</nav></body></html>' };
   });
@@ -488,7 +488,7 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
     }
     return result;
   }
-  return { query, complete, invoke, payload };
+  return { query, complete, invoke, payload, workflow };
 }
 
 function selectedPassage(catalog: readonly VerifiedClaimEvidence[], probe: RegExp): VerifiedClaimEvidence {
@@ -521,6 +521,537 @@ async function submitArticleCandidates(overrides: Record<string, unknown>, urls:
   if (controlledClaimError) throw controlledClaimError;
   return submitted.result;
 }
+
+describe('citation binding for the broad Ventures overview', () => {
+  const game = 'Star Wars: The Old Republic';
+  const directQuestion = 'Tell me more about ventures in Star Wars: The Old Republic 8.0';
+  const question = "All right, let's test it. " + directQuestion;
+  const url = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
+  const noteUrl = 'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/';
+  const claim = 'Classic Ventures have five stages.';
+  const join = 'Players join Ventures by creating a new Venture character.';
+  const rewards = 'Players earn Origin Story gear for completing Venture stages.';
+  const offTopic = 'Players use the Legacy Window to track Galactic Seasons objectives.';
+
+  function prepare() {
+    scenario = {
+      id: 'broad-ventures-citation',
+      game,
+      question,
+      pages: [
+        { url, title: 'Game Update 8.0 Features | ' + game, body:
+          '<p>Patch: 8.0.</p><p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
+          + '<h2>Classic and Expert Ventures</h2><p>In the game ' + game
+          + ', Classic Ventures and Expert Ventures are subscriber challenges. '
+          + join + ' ' + claim + ' Expert Ventures have eight stages. '
+          + rewards + '</p>'
+          + '<p>Galactic Seasons have four stages. ' + offTopic + '</p>' },
+        { url: noteUrl, title: 'Game Update 8.0 Masters of the Force | ' + game, body:
+          '<p>Game: ' + game + '. Game Update 8.0.</p><h2>Classic and Expert Ventures</h2>'
+          + '<p>In the game ' + game + ', Ventures require a subscription.</p>' }
+      ],
+      claims: [{ url, draft: claim, answerProbe: /five stages/u, support: [/five stages/u] }]
+    };
+  }
+
+  function submit(prompt = question, urls = [url, noteUrl]) {
+    return submitArticleCandidates({ game, question: prompt, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', interpretation: 'Explain Ventures in Game Update 8.0',
+        topic: 'Ventures', evidenceNeed: 'required',
+        evidenceRequirements: ['Describe Venture mechanics and types', 'Explain progression and rewards'] } }, urls);
+  }
+
+  function prepareDocumentedOverview() {
+    prepare();
+    // Authored evidence from the selected public passage's factual scope.
+    // The live receipt did not retain the withheld answer draft.
+    const statements = [
+      'Subscribers can create characters specifically for Ventures.',
+      'Players must create a new Venture character to enter Ventures.',
+      'Classic Ventures run on Veteran difficulty.',
+      'Expert Ventures run on Expert difficulty.',
+      'A Venture character cannot switch its difficulty.',
+      'A character that leaves a Venture cannot rejoin it.',
+      'Players can see their Venture progress in the Legacy Window.',
+      'Players can see the current Venture stage and its unfinished objectives in the Legacy Window.',
+      'Rewards from Ventures reflect the character’s Origin Story.'
+    ];
+    scenario.pages[0].body = '<p>Patch: 8.0.</p><p>Classic and Expert Ventures are character challenges in '
+      + game + '. ' + statements.join(' ') + '</p>';
+    scenario.claims = [{ url, draft: statements[2], answerProbe: /Veteran difficulty/u, support: [/Veteran difficulty/u] }];
+    return statements;
+  }
+
+  it('delivers the nine documented overview statements from one acquired passage with its citation and patch notice', async () => {
+    const statements = prepareDocumentedOverview();
+    selectEvidenceClaims = catalog => ({
+      claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))]
+    });
+    const result = await submit(question, [url]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk.mock.calls.at(-1)?.[0].text?.format).toMatchObject({ name: 'gaming_evidence_claims_v1', strict: true });
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
+      effectivePatch: '8.0', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain(statements.join(' ') + ' [1]');
+    expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
+  });
+
+  it.each([
+    ['a free-form block', (_row: EvidenceClaim) => ({ blocks: [{ text: 'Ventures grant gold at midnight.', sourceIds: [] }] })],
+    ['unsupported extra prose', (row: EvidenceClaim) => ({ claims: [{ ...row, value: 'Ventures grant gold at midnight.' }] })],
+    ['unknown evidence', (row: EvidenceClaim) => ({ claims: [{ ...row, evidenceId: 'invented-source-id' }] })],
+    ['the wrong gameplay subject', (row: EvidenceClaim) => ({ claims: [{ ...row, subjectId: 'wrong-subject' }] })]
+  ])('withholds the documented overview if final output names %s', async (_label, propose) => {
+    prepareDocumentedOverview();
+    selectEvidenceClaims = catalog => propose(passageClaim(selectedPassage(catalog, /Veteran difficulty/u)));
+    const result = await submit(question, [url]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ nextAction: 'stop', evidenceSelected: true, coverageSatisfied: true });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('does not present an unrelated sentence from the same acquired paragraph', async () => {
+    const statements = prepareDocumentedOverview();
+    scenario.pages[0].body = scenario.pages[0].body.replace(statements[7], `${statements[7]} ${offTopic}`);
+    selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))] });
+    const result = await submit(question, [url]);
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
+    expect(result.answer?.response).toContain(statements[7]);
+    expect(result.answer?.response).not.toContain(offTopic);
+  });
+
+  it('renders the citation from an independently checked association in the final response', async () => {
+    prepare();
+    selectCitationBlocks = catalog => [{ text: claim, sourceIds: [catalog[0].id] }];
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk.mock.calls.at(-1)?.[0].text?.format).toMatchObject({ name: 'gaming_prose_citations_v1', strict: true });
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, effectivePatch: '8.0',
+      applicabilityStatus: 'partially_verified' });
+    expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
+    expect(result.answer?.response).toContain(claim + ' [1]');
+    expect(result.answer?.sources[0]?.url).toBe(url);
+  });
+
+  it.each([['as asked', question], ['without the conversational opening', directQuestion],
+    ['with a typographic apostrophe', question.replace("let's", 'let’s')]])
+  ('delivers authored entry, progression, and rewards %s with the exact source binding', async (_label, prompt) => {
+    prepare();
+    selectCitationBlocks = catalog => [claim, join, rewards].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit(prompt);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalEvidence.some(row => [join, claim, rewards].every(text => row.text.includes(text)))).toBe(true);
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
+      missingCoverage: [], effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
+    expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
+    expect(result.answer?.response).toContain(claim + ' [1]');
+    expect(result.answer?.response).toContain(join + ' [1]');
+    expect(result.answer?.response).toContain(rewards + ' [1]');
+    expect(result.answer?.sources[0]?.url).toBe(url);
+  });
+
+  const constrainedJoin = 'Players join Ventures by creating a new Venture character only if they have an active subscription.';
+
+  it('preserves an authored condition on the same sentence as the entry mechanic', async () => {
+    prepare();
+    const [page] = scenario.pages;
+    page.body = page.body.replace(join, constrainedJoin);
+    selectCitationBlocks = catalog => [claim, constrainedJoin].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalEvidence.some(row => row.text.includes(constrainedJoin))).toBe(true);
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
+    expect(result.answer?.response).toContain(constrainedJoin + ' [1]');
+  });
+
+  it.each([
+    ['in the same sentence', constrainedJoin],
+    ['in the adjacent dependent sentence', join + ' They can do so only with an active subscription.'],
+    ['in the adjacent named condition', join + ' Players can join Ventures only with an active subscription.']
+  ])('withholds an entry mechanic that omits its condition %s', async (_label, source) => {
+    prepare();
+    const [page] = scenario.pages;
+    page.body = page.body.replace(join, source);
+    selectCitationBlocks = catalog => [claim, join].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalEvidence.map(row => row.text)).toEqual(expect.arrayContaining([expect.stringContaining(source)]));
+    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: true, nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('withholds an authored entry mechanic when the association names the wrong source URL', async () => {
+    prepare();
+    selectCitationBlocks = catalog => [
+      { text: claim, sourceIds: [catalog[0].id] },
+      { text: join + ' [1](' + noteUrl + ')', sourceIds: [catalog[0].id] }
+    ];
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ evidenceSelected: true, nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('withholds the source entry mechanic if the final draft attributes it to a former version', async () => {
+    prepare();
+    const formerScope = 'In Star Wars: The Old Republic 7.0, ' + join;
+    selectCitationBlocks = catalog => [claim, formerScope].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: true, effectivePatch: '8.0', nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it.each([
+    ['off-topic but source-backed', 'Galactic Seasons have four stages.'],
+    ['off-topic source-backed description', offTopic],
+    ['unsupported entry mechanic', 'Players join Ventures by upgrading an existing Venture character.'],
+    ['inconsistent count', 'Expert Ventures have nine stages.'],
+    ['unassessed additional claim', 'Expert Ventures emit gold light at midnight.'],
+    ['unknown inline reference', 'Expert Ventures have eight stages. [99]']
+  ])('withholds a bound overview containing an %s claim', async (label, unsupported) => {
+    prepare();
+    selectCitationBlocks = catalog => [claim, unsupported].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    if (label.startsWith('off-topic')) expect(finalEvidence.some(row => row.text.includes(unsupported))).toBe(true);
+    expect(result).toMatchObject({ nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('rejects an unknown source association for an otherwise supported claim', async () => {
+    prepare();
+    selectCitationBlocks = () => [{ text: claim, sourceIds: ['source_000000000000000000000000'] }];
+    const result = await submit();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+  });
+
+  it('keeps legacy prose without a visible citation withheld', async () => {
+    prepare();
+    omitFinalCitations = true;
+    const result = await submit();
+    expect(result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE', nextAction: 'stop' });
+    expect(result.answer).toBeUndefined();
+    expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({
+      reason: 'CITATION_NOT_FOUND', citationResolution: 'MISSING_VISIBLE_CITATION'
+    }));
+  });
+
+  it('still accepts supported conventional prose with its own visible citation', async () => {
+    prepare();
+    const result = await submit();
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expect(result.answer?.response).toContain(claim + ' [1]');
+  });
+
+  it.each([
+    ['Elden Ring', 'flasks', 'Cerulean Flasks', 'restore focus', 'six charges', 'Players use Cerulean Flasks to restore focus.'],
+    ['The Elder Scrolls V: Skyrim', 'shouts', 'Dragon Shouts', 'affect combat', 'three words', 'Players use Dragon Shouts to affect combat.'],
+    ['Grand Theft Auto IV', 'races', 'Street Races', 'require a vehicle', 'three checkpoints', 'Players enter Street Races in a vehicle.']
+  ])('binds an authored single-topic overview for %s', async (crossGame, topic, subject, detail, quantity, mechanic) => {
+    const crossQuestion = 'Tell me more about ' + topic + ' in ' + crossGame + '.';
+    const crossSource = 'https://heldout-guides.example/overview/' + topic;
+    const crossClaim = subject + ' have ' + quantity + '.';
+    scenario = {
+      id: 'broad-citation-' + topic, game: crossGame, question: crossQuestion,
+      pages: [{ url: crossSource, title: crossGame + ' ' + topic + ' overview',
+        body: '<p>In the game ' + crossGame + ', ' + subject + ' ' + detail + '.</p><p>' + crossClaim + ' ' + mechanic + '</p>' }],
+      claims: [{ url: crossSource, draft: crossClaim, answerProbe: new RegExp(quantity, 'u'), support: [new RegExp(quantity, 'u')] }]
+    };
+    selectCitationBlocks = catalog => [crossClaim, mechanic].map(text => ({ text, sourceIds: [catalog[0].id] }));
+    const result = await submitArticleCandidates({ game: crossGame, question: crossQuestion,
+      semanticAssistance: { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required' } }, [crossSource]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expect(result.answer?.response).toContain(crossClaim + ' [1]');
+    expect(result.answer?.response).toContain(mechanic + ' [1]');
+    expect(result.answer?.sources[0]?.url).toBe(crossSource);
+  });
+});
+
+describe('exact specialist guide through required-source delivery', () => {
+  const url = 'https://swtorista.com/articles/swtor-ventures-guide/';
+  const game = 'Star Wars: The Old Republic';
+  const question = 'How many stages are in Classic Ventures in Star Wars: The Old Republic 8.0?';
+  const stagesClaim = 'Classic Ventures have five stages.';
+
+  function prepareSpecialistGuide(scoped: boolean, sourceMetadata = '') {
+    scenario = {
+      id: 'exact-ventures-guide', game, question,
+      // Authored publisher bytes retain the ownership sentence shape. Navigation
+      // is irrelevant to the claimed version, even at the required URL.
+      pages: [{ url, title: 'SWTOR Ventures Guide',
+        body: (scoped ? '<p>Patch: 8.0.</p>' : '') + sourceMetadata
+          + '<p>Choose an activity when creating a level-one character. Open the objectives panel after creating the character.</p>'
+          + '<h2>Classic Ventures</h2><p>Creating a SWTOR Classic Venture character starts a sequence of class objectives on Veteran difficulty.</p>'
+          + '<p>' + stagesClaim + ' Complete the objectives in each stage to advance.</p>',
+        afterArticle: '<nav><a href="/8-0">Game Update 8.0</a><a href="/other">Diablo IV</a></nav>' }],
+      claims: [{ url, draft: stagesClaim, answerProbe: /five stages/u, support: [/five stages/u] }]
+    };
+    selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+  }
+
+  it('cites the documented release scope for the independently verified version', async () => {
+    prepareSpecialistGuide(true);
+    const result = await submitArticleCandidates({
+      game, question, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
+        topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] }
+    }, [url]);
+    expect(acquired).toEqual([url]);
+    expect(evaluations.at(-1)?.evaluations[0].stages.identity).toMatchObject({ status: 'passed' });
+    expect(evaluations.at(-1)?.accepted[0]?.freshness.patch).toBe('8.0');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true, effectivePatch: '8.0',
+      freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
+    expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
+    expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it('delivers only the guide-supported preview after an owner-bound source handoff', async () => {
+    prepareSpecialistGuide(false, '<p>These activities are planned for release on December 15, 2026.</p>');
+    const page = scenario.pages[0];
+    // A separate publisher layout reaches the applicability search bound while
+    // the complete article and its independently acquired gameplay claims survive.
+    scenario = { ...scenario, pages: [{ ...page, afterArticle: page.afterArticle
+      + '<div>' + '<span></span>'.repeat(33) + '<ul><li>Related index</li></ul></div>' }] };
+    selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /five stages/u))] });
+    const run = harness(false);
+    const initial = await run.query({ question: 'Tell me more about Ventures in Star Wars: The Old Republic 8.0',
+      requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
+        topic: 'Classic Ventures' } });
+    expect(initial.result).toMatchObject({ nextAction: 'search', discovery: { continuationRequired: true } });
+    expect(stages).toEqual([]);
+    const completed = await run.invoke('arcanos_gaming_submit_candidates', {
+      contractVersion: 'gaming-hybrid-v2', workflowId: initial.result.workflowId, expectedRevision: initial.result.revision,
+      idempotencyKey: 'qualified-ventures-guide', discoveryType: 'gameplay_evidence', candidates: [{ url }]
+    });
+    if (!('result' in completed)) throw new Error('Expected a signed tool response');
+    const { result } = completed;
+    expect(acquired).toEqual([url]);
+    expect(evaluations.at(-1)?.evaluations[0].stages.identity).toMatchObject({ status: 'passed' });
+    const freshness = evaluations.at(-1)?.accepted[0]?.freshness;
+    expect(freshness).toMatchObject({ metadataUnverified: true, sourcePreview: true });
+    expect(freshness?.patch).toBeUndefined();
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
+      freshnessStatus: 'unverified', applicabilityStatus: 'unverified', answer: { sources: [{ url }] } });
+    expect(result.effectivePatch).toBeUndefined();
+    expect(result.answer?.response).toContain('This information comes from pre-release documentation.');
+    expect(result.answer?.response).toContain('Compatibility with game version 8.0 has not been independently verified.');
+    expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+    expect(result.answer?.response).not.toMatch(/published on (?:December 15|2026-12-15)/iu);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it.each([{ value: '', delivered: true }, { value: '7', delivered: false }])
+  ('checks the qualified passage independently of unverified frontend and final quantity hints ($delivered)', async ({ value, delivered }) => {
+    prepareSpecialistGuide(false);
+    selectEvidenceClaims = catalog => ({ claims: [
+      { ...passageClaim(selectedPassage(catalog, /five stages/u)), ...(value ? { value } : {}) }
+    ] });
+    const result = await submitArticleCandidates({ game, question, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
+        interpretation: 'Classic Ventures purportedly have seven stages in the 8.0 release.',
+        topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] } }, [url]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    if (delivered) {
+      expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+      expect(result.answer?.response).not.toMatch(/(?:seven|7) stages?/iu);
+      expect(result.applicabilityStatus).toBe('unverified');
+      expect(result.effectivePatch).toBeUndefined();
+    } else {
+      expect(result.answer).toBeUndefined();
+    }
+  });
+
+  it.each([url, 'What if I present a guide ' + url, `How about [this guide](${url})?`,
+    `Here is ${url}`, `[SWTOR Ventures Guide](${url})`])
+  ('asks for missing gameplay scope before acquiring %s', async handoff => {
+    prepareSpecialistGuide(true);
+    const run = harness(false);
+    const result = await run.query({ question: handoff, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
+        topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] } });
+    expect(result.result).toMatchObject({ state: 'clarification_required', nextAction: 'clarify',
+      reason: 'GUIDE_GAMEPLAY_QUESTION_REQUIRED', evidenceSelected: false });
+    expect(result.result).toMatchObject({ clarification: expect.stringMatching(/gameplay question.*link/iu) });
+    expect(result.result.workflowId).toBeUndefined();
+    expect(result.result.answer).toBeUndefined();
+    expect(acquired).toEqual([]);
+    expect(stages).toEqual([]);
+  });
+
+  it.each([`Here is [SWTOR Ventures Guide](${url}). ${question}`, `[${question}](${url})`,
+    `[Please explain Classic Venture stages](${url})`])
+  ('keeps the gameplay question associated with %s', async requestedQuestion => {
+    prepareSpecialistGuide(true);
+    const run = harness(false);
+    const result = await run.query({ question: requestedQuestion, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url } });
+    expect(result.result).toMatchObject({ workflowId: expect.any(String), nextAction: 'search' });
+    expect(acquired).toEqual([]);
+    expect(stages).toEqual([]);
+  });
+
+  it('retains the established player question when the owner supplies a guide during pending discovery', async () => {
+    prepareSpecialistGuide(true);
+    const run = harness(false);
+    const initial = await run.query({ requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
+    expect(initial.result).toMatchObject({ nextAction: 'search', discovery: { continuationRequired: true } });
+    const candidate = { contractVersion: 'gaming-hybrid-v2', workflowId: initial.result.workflowId,
+      expectedRevision: initial.result.revision, idempotencyKey: 'pending-guide-handoff', candidates: [{ url }] };
+    const foreign = await run.workflow.candidates(candidate, { actorKey: 'foreign-guide-owner' });
+    expect(foreign).toMatchObject({ status: 404, body: { reason: 'WORKFLOW_UNAVAILABLE' } });
+    const stale = await run.invoke('arcanos_gaming_submit_candidates', { ...candidate,
+      expectedRevision: (initial.result.revision ?? 0) + 1 });
+    expect(stale).toMatchObject({ statusCode: 409, result: { reason: 'STALE_WORKFLOW_REVISION' } });
+    const unrelatedQuery = await run.query({ question: url, idempotencyKey: 'new-guide-query',
+      workflowId: initial.result.workflowId, expectedRevision: initial.result.revision, requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url } });
+    expect(unrelatedQuery.result.reason).toBe('CLARIFICATION_NOT_PENDING');
+    expect(acquired).toEqual([]);
+    const completed = await run.invoke('arcanos_gaming_submit_candidates', candidate);
+    if (!('result' in completed)) throw new Error('Expected a signed tool response');
+    if (controlledClaimError) throw controlledClaimError;
+    expect(completed.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
+      evidenceSelected: true, effectivePatch: '8.0', answer: { sources: [{ url }] } });
+    expect(completed.result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+    const closed = await run.invoke('arcanos_gaming_submit_candidates', { ...candidate,
+      idempotencyKey: 'completed-guide-handoff', expectedRevision: completed.result.revision });
+    expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
+    const fresh = await run.query({ question: url, idempotencyKey: 'fresh-after-guide-answer', requestedVersion: '8.0',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url } });
+    expect(fresh.result).toMatchObject({ nextAction: 'clarify', reason: 'GUIDE_GAMEPLAY_QUESTION_REQUIRED' });
+    expect(fresh.result.workflowId).toBeUndefined();
+    expect(acquired).toEqual([url]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+});
+
+describe('qualified source evidence through signed Gaming MCP', () => {
+  const fixtures = [
+    { dateSource: 'authored publication date', game: 'Elden Ring', topic: 'flasks', subject: 'Cerulean Flasks', setup: 'restore focus', quantity: 'six charges',
+      patch: '1.17.2', scope: '<p>Published at: 2023-05-18.</p>', expectedDate: '2023-05-18', dateKind: /published/iu },
+    { dateSource: 'authored update date', game: 'The Elder Scrolls V: Skyrim', topic: 'shouts', subject: 'Dragon Shouts',
+      setup: 'affect combat', quantity: 'three words', patch: '1.6', scope: '<p>Source updated at: 2024-04-15.</p>',
+      expectedDate: '2024-04-15', dateKind: /updated/iu },
+    { dateSource: 'canonical HTML update metadata', game: 'The Elder Scrolls V: Skyrim', topic: 'shouts', subject: 'Dragon Shouts',
+      setup: 'affect combat', quantity: 'three words', patch: '1.6', scope: '', modifiedAt: '2024-04-15',
+      expectedDate: '2024-04-15', dateKind: /updated/iu },
+    { dateSource: 'acquisition time only', game: 'Grand Theft Auto IV', topic: 'races', subject: 'Street Races',
+      setup: 'require a vehicle', quantity: 'three checkpoints',
+      patch: '1.2.0', scope: '', expectedDate: undefined, dateKind: /accessed/iu }
+  ];
+
+  function prepareQualified(fixture: (typeof fixtures)[number], {
+    documentGame = fixture.game, scope = fixture.scope
+  } = {}) {
+    const { game, topic, subject, setup, patch, quantity, modifiedAt } = fixture;
+    const question = 'Tell me more about ' + topic + ' in ' + game + ' ' + patch;
+    const source = 'https://heldout-guides.example/qualified/' + topic;
+    const claim = subject + ' have ' + quantity + '.';
+    scenario = { id: 'qualified-' + topic, game, question,
+      pages: [{ url: source, title: documentGame + ' ' + topic + ' guide',
+        ...(modifiedAt ? { head: `<link rel="canonical" href="${source}"><meta property="article:modified_time" content="${modifiedAt}">` } : {}),
+        body: scope + '<p>In the game ' + documentGame + ', ' + subject + ' ' + setup + '.</p><p>' + claim + '</p>',
+        afterArticle: '<nav>Site guide index updated on 2099-01-01</nav>' }],
+      claims: [{ url: source, draft: claim, answerProbe: new RegExp(quantity, 'u'), support: [new RegExp(quantity, 'u')] }]
+    };
+    selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, new RegExp(quantity, 'u')))] });
+    const input = { game, question, requestedVersion: patch, semanticAssistance: { version: 'gaming-semantic-v2',
+      topic, evidenceNeed: 'specific_source', requiredSourceUrl: source } };
+    return { source, claim, input };
+  }
+
+  it.each(fixtures)('binds the $game guide to its acquired facts with $dateSource', async fixture => {
+    const { source, claim, input } = prepareQualified(fixture);
+    const result = await submitArticleCandidates(input, [source]);
+    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
+      applicabilityStatus: 'unverified', freshnessStatus: 'unverified', answer: { sources: [{ url: source }] } });
+    expect(result.effectivePatch).toBeUndefined();
+    expect(result.answer?.sources[0]?.patchVersion).toBeUndefined();
+    const response = result.answer!.response;
+    expect(response).toContain(claim + ' [1]');
+    expect(response).toMatch(fixture.dateKind);
+    expect(response).toContain(fixture.expectedDate ?? result.answer!.sources[0].fetchedAt!.slice(0, 10));
+    expect(response).toContain(fixture.patch);
+    expect(response).toMatch(/compatibility[\s\S]*(?:unverified|not been (?:independently )?verified|could not be verified)/iu);
+    expect(response).not.toContain('2099');
+    if (!fixture.expectedDate) {
+      expect(response).toMatch(/publication date/iu);
+      expect(response).not.toMatch(/published on \d{4}/iu);
+    }
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk.mock.calls.at(-1)?.[0].text?.format?.name).toBe('gaming_evidence_claims_v1');
+  });
+
+  it.each([
+    { label: 'confirmed other version', documentGame: fixtures[0].game, scope: '<p>Patch: 1.09.</p>' },
+    { label: 'wrong acquired game', documentGame: fixtures[1].game, scope: '' }
+  ])('withholds compatibility for $label', async ({ documentGame, scope }) => {
+    const { source, input } = prepareQualified(fixtures[0], { documentGame, scope });
+    const result = await submitArticleCandidates(input, [source]);
+    expect(result.answer).toBeUndefined();
+    expect(result.evidenceSelected).toBe(false);
+    expect(stages).toEqual([]);
+  });
+
+  it('preserves explicit current-version verification even when a supplied guide supports the mechanic', async () => {
+    const { source, input } = prepareQualified(fixtures[1]);
+    const result = await submitArticleCandidates({ ...input,
+      requestedVersion: undefined, question: 'Verify whether this guide to shouts applies to the current patch of Skyrim.',
+      semanticAssistance: { ...input.semanticAssistance, evidenceNeed: 'current_patch' } }, [source]);
+    expect(acquired).toEqual([source]);
+    expect(result.answer).toBeUndefined();
+    expect(result.effectivePatch).toBeUndefined();
+    expect(result.applicabilityStatus).not.toBe('verified_current');
+    expect(stages).toEqual([]);
+  });
+
+  it('preserves the requirement to verify the specific release before delivering guidance', async () => {
+    const { source, input } = prepareQualified(fixtures[0]);
+    const result = await submitArticleCandidates({ ...input,
+      question: input.question + '. Only use evidence independently verified for this version.' }, [source]);
+    expect(result.answer).toBeUndefined();
+    expect(result.effectivePatch).toBeUndefined();
+    expect(stages).toEqual([]);
+  });
+
+  it('withholds a mechanic when the acquired currentness-unknown guide only gives a location', async () => {
+    const { source, input } = prepareQualified(fixtures[0]);
+    scenario = { ...scenario, pages: [{ ...scenario.pages[0],
+      body: '<p>In the game Elden Ring, Cerulean Flasks are found at the stone tower.</p>' }] };
+    const result = await submitArticleCandidates({ ...input,
+      question: 'How do Cerulean Flasks work in Elden Ring 1.17.2?' }, [source]);
+    expect(result.answer).toBeUndefined();
+    expect(stages).toEqual([]);
+  });
+
+  it.each([
+    { label: 'inaccurate source date', extra: 'Source published on 1999-02-01.' },
+    { label: 'unsupported compatibility assurance', extra: 'This guide is verified for the requested patch.' },
+    { label: 'invented mechanic', extra: 'Cerulean Flasks reset the daily quest.' }
+  ])('withholds free-form final output with $label', async ({ extra }) => {
+    const { source, input, claim } = prepareQualified(fixtures[0]);
+    selectEvidenceClaims = () => claim + ' [1]\n\n' + extra;
+    const result = await submitArticleCandidates(input, [source]);
+    expect(result.answer).toBeUndefined();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalOutputs[0]).toContain(extra);
+  });
+
+  it('withholds a fabricated evidence association in the qualified lane', async () => {
+    const { source, input } = prepareQualified(fixtures[0]);
+    selectEvidenceClaims = catalog => ({ claims: [{ ...passageClaim(catalog[0]), evidenceId: 'invented-source-id' }] });
+    const result = await submitArticleCandidates(input, [source]);
+    expect(result.answer).toBeUndefined();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+});
 
 describe('documented version through both Trinity reviews', () => {
   const { query, candidateUrls } = JSON.parse(readFileSync(
@@ -797,7 +1328,7 @@ describe('claim evidence through final MCP delivery', () => {
         passageClaim(selectedPassage(catalog, /if the silver gate is raised/u))
       ] };
     });
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true, answer: { sources: [{ url }] } });
     expect(result.answer?.response).toMatch(/(?:eight|8) stages/iu);
     expect(result.answer?.response).toMatch(/Rescue and Recon,? and Time Trials/iu);
     expect(result.answer?.response).toMatch(/two keys if the silver gate is raised/iu);
@@ -812,7 +1343,7 @@ describe('claim evidence through final MCP delivery', () => {
     expect(result.answer?.response).toContain('[1]');
   });
 
-  it('retains independently supported guidance while distinguishing incompatible claims and subject association failures', async () => {
+  it('delivers a qualified partial answer when independent unsupported details can be omitted', async () => {
     const result = await explain(catalog => {
       const supported = selectedFact(catalog, countFact);
       const conditional = selectedFact(catalog, fact => /silver gate/u.test(fact.condition));
@@ -820,17 +1351,40 @@ describe('claim evidence through final MCP delivery', () => {
         supported,
         { ...supported, value: '5' },
         { ...supported, unit: 'levels' },
-        { ...supported, subjectId: supported.subjectId + '-wrong' },
+        { ...conditional, value: 'the Moon Dragon crown' },
         { ...conditional, condition: '' }
       ] };
     });
+    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer',
+      reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: true, answer: { sources: [{ url }] } });
     expect(result.answer?.response).toMatch(/(?:eight|8) stages/iu);
-    expect(result.answer?.response).not.toMatch(/five|levels|unknown|-wrong/u);
+    expect(result.answer?.response).toContain('Some details could not be verified from the selected evidence.');
+    expect(result.answer?.response).not.toMatch(/five|levels|unknown|Moon Dragon/u);
     expectClaimDiagnostics('integrity_retained', {
-      supported: 1, contradicted: 1, unsupported: 1, indeterminate: 1, notAssessed: 1, subjectBindingFailures: 1
+      supported: 1, contradicted: 1, unsupported: 2, indeterminate: 1, notAssessed: 0, subjectBindingFailures: 0
     });
     const diagnostic = jest.mocked(logger.info).mock.calls.find(([message]) => message === 'gaming.answer.integrity_retained');
     expect(JSON.stringify(diagnostic)).not.toMatch(/eight stages|levels|silver gate|-wrong/u);
+  });
+
+  it.each(['wrong subject', 'malformed claim'] as const)('withholds the entire answer for a %s beside a supported claim', async failure => {
+    const result = await explain(catalog => {
+      const supported = selectedFact(catalog, countFact);
+      const rejected = failure === 'wrong subject' ? { ...supported, subjectId: supported.subjectId + '-wrong' }
+        : { ...supported, relation: 'unknown' };
+      return { claims: [supported, rejected] };
+    });
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
+    expectClaimDiagnostics('integrity_rejected', { supported: 1, notAssessed: 1 });
+  });
+
+  it('withholds a supported classification when another material fact has competing acquired values', async () => {
+    const result = await explain(catalog => ({ claims: [selectedFact(catalog,
+      fact => fact.relation === 'classification' && fact.attribute === 'primary categories')] }),
+    'Explain Night Circuit.', '<p>Night Circuit has five stages.</p>');
+    expect(result.answer).toBeUndefined();
+    expect(result.nextAction).toBe('stop');
   });
 
   it('rejects a fabricated identifier beside an otherwise valid claim', async () => {

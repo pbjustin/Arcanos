@@ -37,6 +37,8 @@ A client with only `gaming-semantic-v1` can keep using its existing fields.
   one goal only when the context supports that reading. Preserve distinct steps
   and alternatives. Suggest a likely section or search term when useful without
   asserting that it exists or proves a claim.
+  Treat conversational introductions as context. Keep a follow-up asking
+  how many of each ingredient is needed with the recipe in one goal.
 - Separate gameplay goals from instructions to search, cite or format the
   answer. Keep “research” or “live” when part of a gameplay term, such as
   research points or live bait. Compare the proposed hints against the full
@@ -148,8 +150,14 @@ from a hint, source title or evidence identifier. An answer
 marked `model_knowledge` uses conversational knowledge and carries no
 citations. Present its guidance directly with relevant uncertainty. On the
 grounded path, present only the selected backend citations and preserve their
-exact URLs, applicability and freshness. Wait for the backend to grant search
-or currentness calls. On clarification, keep the original question, context,
+exact URLs, applicability and freshness. Preserve any limits on the answer and
+distinguish a source publication or update date from its retrieval date. Wait
+for the backend to grant search or currentness calls.
+
+If clarification returns without a `workflowId`, ask the returned question.
+Use a fresh request after the player replies, retaining the question and any
+exact guide URL the player supplied. When the clarification belongs to an
+existing workflow, keep the original question, context,
 semantic version, topic, evidence requirements, evidence need and required
 source URL. Send the requested reply in the corresponding context field or
 append the player's preference to `constraints`. If all eight constraints

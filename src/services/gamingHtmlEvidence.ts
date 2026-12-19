@@ -4,10 +4,13 @@ import { preservePrimaryContentSidebarLayouts, readGamingArticleOwner, readGamin
   type GamingArticleScope } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import { detectGamingRegistryAlias, gamingApplicabilityAssertionText, normalizeGamingComparableIdentity,
   resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
+import { readGamingAuthoredReleasePreview } from '@shared/gaming/gamingAcquiredIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from '@shared/gaming/gamingGameDeclaration.js';
 import { gamingPrimarySourceDeclarationPattern } from '@shared/gaming/gamingStructuralEvidence.js';
 import { gamingProsePlatformDeclarationPattern } from '@shared/gaming/gamingPlatformIdentity.js';
 import { gamingAttributableClaimText } from '@shared/gaming/gamingRetrievalPolicy.js';
+import type { GamingAcquiredSourceDates } from '@shared/gaming/gamingFreshnessCore.js';
+import { parseGamingCurrentnessDate } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { countGamingHtmlElements, filterGamingDocumentInstructions, hasGamingActionableProse, GAMING_DOCUMENT_FURNITURE_SELECTOR,
   gamingDocumentExtractionProfile, gamingDocumentFetchOptions } from '@services/gamingDocumentExtraction.js';
 import {
@@ -37,6 +40,8 @@ export interface GamingHtmlEvidenceExtractionResult extends GamingEvidenceExtrac
   /** Original accepted HTML with structural candidates removed from the prose fallback. */
   proseBody?: string;
   originalArticleScope?: GamingArticleScope;
+  articleDates?: GamingAcquiredSourceDates;
+  articlePreviewNotice?: string;
   /** Acquired blocks checked for source-wide contradictions only. */
   articleScopeAssertions?: string[];
   articleScopeHeading?: string;
@@ -325,6 +330,55 @@ function articleScopeTextRuns($: CheerioAPI, element: Element, excluded: string)
   return runs;
 }
 
+/** Accept article-specific publisher tags only for the exact acquired article. */
+function readGamingArticleDates($: CheerioAPI, sourceUrl: string): GamingAcquiredSourceDates | undefined {
+  const canonical = $('head > link[rel="canonical"]');
+  if (canonical.length !== 1) return;
+  try {
+    const href = canonical.attr('href');
+    if (!href?.trim() || new URL(href, sourceUrl).href !== sourceUrl) return;
+  } catch { return; }
+  const read = (field: 'published_time' | 'modified_time') => {
+    const tags = $('head > meta[property="article:' + field + '"]');
+    if (tags.length !== 1) return;
+    const value = tags.attr('content')?.trim();
+    if (!value) return;
+    const calendar = /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/u.exec(value)?.[1];
+    if (!calendar || !parseGamingCurrentnessDate(calendar, 'year-month-day')) return;
+    const instant = Date.parse(value);
+    if (!Number.isFinite(instant)) return;
+    return new Date(instant).toISOString();
+  };
+  const publishedAt = read('published_time');
+  const sourceUpdatedAt = read('modified_time');
+  if (publishedAt || sourceUpdatedAt) return { ...(publishedAt ? { publishedAt } : {}), ...(sourceUpdatedAt ? { sourceUpdatedAt } : {}) };
+}
+
+const ARTICLE_PREVIEW_NOTICE = /^(?:(?:update|note):\s*)?(?:this|the) (?:guide|article|walkthrough) (?:covers|describes|is based on) (?:the )?(?:(?:public )?test server|(?:pre-release|preview)(?: build| documentation| gameplay| information| version)?)[.!]?$/iu;
+const ARTICLE_PLANNED_RELEASE = /^(?:(?:update|note):\s*)?[\p{L}\p{N}'’ -]{1,80} (?:is|are) (?:set to release|scheduled for release|planned for release)(?: in [\p{L} -]{1,40})? on (?:\d{4}-\d{2}-\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December) (?:[1-9]|[12]\d|3[01]), \d{4})[.!]?$/iu;
+
+const ARTICLE_DATE_DISPLAY = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'long', timeZone: 'UTC'
+});
+
+/** Keep bare publisher timestamps as attribution and inline dates in their authored prose. */
+function removeDuplicateArticleDateLabels($: CheerioAPI, article: Element, dates: GamingAcquiredSourceDates): void {
+  const siblings = $(article).contents().toArray()
+    .filter(node => node.type !== 'comment' && (node.type !== 'text' || $(node).text().trim()));
+  const isSeparate = (node: typeof siblings[number] | undefined) => !node
+    || $(node).is('time,p,h1,h2,h3,h4,h5,h6,header,section,div');
+  siblings.forEach((node, index) => {
+    if (!$(node).is('time[datetime]') || !isSeparate(siblings[index - 1]) || !isSeparate(siblings[index + 1])) return;
+    const label = $(node);
+    const property = label.attr('itemprop');
+    const verified = property === 'datePublished' ? dates.publishedAt : property === 'dateModified' ? dates.sourceUpdatedAt : undefined;
+    if (!verified || label.children().length) return;
+    const day = verified.slice(0, 10);
+    if (label.attr('datetime') === day && [day, ARTICLE_DATE_DISPLAY.format(new Date(verified))].includes(text(label.text())))
+      label.replaceWith(' ');
+  });
+}
+
 /** A detached related guide must declare its own recognized game in both its heading and lead. */
 function hasSeparateArticleGuideScope($: CheerioAPI, aside: Element, excluded: string): boolean {
   const element = $(aside);
@@ -441,12 +495,14 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
   if (deadlineExpired()) return result;
   const articlePlatforms = new Map<string, { node: Element; platform: string }>();
   const articleScopeAssertions = new Set<string>();
+  let articlePreviewNotice: string | undefined;
   let articleScopeUnverified = false;
   if (articleOwner) {
     // An article-wide restriction still binds the opening when a sibling note
     // is removed or its heading loses the original block boundary in prose.
     const excluded = `blockquote,q,code,pre,[role="menu"],.d-none,.visually-hidden,.sr-only,${GAMING_DOCUMENT_FURNITURE_SELECTOR},${UNRELATED_DISCUSSION}`;
     const { article } = articleOwner;
+    const openingParagraphs = new Set($(article).find('p').slice(0, 8).toArray());
     const detachedGuides = new Set($(article).find('aside').toArray()
       .filter(aside => hasSeparateArticleGuideScope($, aside, excluded)));
     for (const node of [article, ...$(article).find('p,div,section,aside,h2,h3,h4,h5,h6,li').toArray()]) {
@@ -455,6 +511,9 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
       if (element.closest(excluded).length || element.parents('[style]').addBack('[style]').toArray()
         .some(ancestor => hasArticleInlineHidingStyle($, ancestor))) continue;
       for (const { value, intact, platformProseOnly } of articleScopeTextRuns($, node, excluded)) {
+        if (!articlePreviewNotice && intact && !platformProseOnly && openingParagraphs.has(node)
+          && !element.closest('aside').length && (ARTICLE_PREVIEW_NOTICE.test(value) || ARTICLE_PLANNED_RELEASE.test(value) || readGamingAuthoredReleasePreview(value))
+          && !/\b(?:unlike|comparison|contrast|if|would|could|not)\b/iu.test(value)) articlePreviewNotice = value;
         const { statements, complete: gameScopeComplete } = platformProseOnly
           ? { statements: [], complete: true } : readArticleGameAssertions(value);
         const { platforms, complete: platformScopeComplete } = readArticlePlatforms(value, platformProseOnly);
@@ -1117,14 +1176,20 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
     const selected = new Set(primaryPosts.toArray());
     $(node).replaceWith(primaryPosts.filter((__, post) => !$(post).parents().toArray().some(parent => selected.has(parent))));
   });
-  result.proseBody = $.html();
   if (deadlineExpired()) return result;
   if (stream !== 'restored' && articleOwner) {
+    const articleDates = readGamingArticleDates($, input.sourceUrl);
+    if (articleDates) {
+      result.articleDates = articleDates;
+      removeDuplicateArticleDateLabels($, articleOwner.article, articleDates);
+    }
+    if (articlePreviewNotice) result.articlePreviewNotice = articlePreviewNotice;
     if (originalArticleScope) result.originalArticleScope = originalArticleScope.metadata;
     if (articleScopeAssertions.size || articlePlatforms.size || articleScopeUnverified) result.articleScopeHeading = articleOwner.heading;
     if (articleScopeAssertions.size) result.articleScopeAssertions = [...articleScopeAssertions];
     if (articleScopeUnverified) result.articleScopeUnverified = true;
   }
+  result.proseBody = $.html();
   if (!result.units.length) fail('no_supported_structured_records');
   return result;
 }
