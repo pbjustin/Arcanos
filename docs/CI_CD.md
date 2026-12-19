@@ -138,8 +138,9 @@ human review.
 The obsolete `arcanos-deploy.yml` simulation was retired. It did not deploy and
 its success reports were not production evidence. The Railway automatic
 deployment workflow remains the authoritative promotion path, including its
-coordinated rollout hold, exact-commit checks, paired targets, and read-back
-verification. Advisory AI reports do not authorize merge or deployment.
+coordinated rollout hold, Gaming CLEAR policy gate, exact-commit checks,
+paired targets, and read-back verification. Advisory AI reports do not
+authorize merge or deployment.
 
 ## CI execution order and performance monitoring
 
@@ -1087,6 +1088,16 @@ group limits, absence of restartable legacy paths, and paired health/readiness
 have all been verified. The PR introducing this rollout cannot remove its own
 hold.
 
+The same policy job then runs the Gaming CLEAR policy gate. It compares the
+build's `GAMING_CLEAR_POLICY_VERSION` with the reviewed
+`ARCANOS_GAMING_CLEAR_APPROVED_POLICY` marker, currently
+`gaming-clear-policy/v10`. A differing build skips automatic promotion. A
+manual dispatch needs the exact drain evidence record described under
+[Gaming CLEAR policy rollout gate](RAILWAY_DEPLOYMENT.md#gaming-clear-policy-rollout-gate);
+missing, blank or malformed values fail closed. The deployment job requires
+both decisions. The record is operator evidence: the gate does not check the
+queue, the write pause or the replicas.
+
 The manual workflow also supports `operation=inspect` for bounded read-only
 production metadata and catalog collection. That mode excludes the policy and
 deployment jobs, retains the hold, requires the current default-branch tip, and
@@ -1216,6 +1227,10 @@ deployment behavior.
   `automatic_promotion_blocked`: inspect the active coordinated-writer hold and
   follow the Railway deployment and database migration runbooks; do not clear
   the hold merely to make the workflow green.
+- Automatic Railway deploy is skipped by `[railway-gaming-clear-guard]`: the
+  build's Gaming CLEAR policy differs from the approved marker. Follow the
+  Gaming drain procedure and dispatch with its evidence record; do not change
+  the marker merely to make the workflow green.
 - Docs audit fails: run `npm run docs:check` locally.
 - Scheduled link audit fails: run `npm run docs:links`; treat access-restricted
   or transient results as warnings and repair definitive failures.
