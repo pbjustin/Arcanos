@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { reportBehavior, verifyBehavioralCorpus } from './behavioral.mjs';
+import { fileURLToPath } from 'node:url';
+import { reportBehavior, verifyBehavioralCorpus, verifyBehavioralLineage } from './behavioral.mjs';
 import { digest } from './evaluation.mjs';
 import { validationHash } from '../live-validation-bootstrap.mjs';
 
@@ -9,6 +13,8 @@ const checkedIn = file => JSON.parse(readFileSync(new URL('../../examples/evalua
 const baselineRevision = 'a'.repeat(40);
 const candidateRevision = 'b'.repeat(40);
 const safeChecks = { claims: true, citations: true, delivery: true, coverage: true, identity: true };
+const adapter = { digest: 'e'.repeat(64), files: 3 };
+const evaluator = fileURLToPath(new URL('./behavioral.mjs', import.meta.url));
 
 function locked(corpus) {
   return {
@@ -47,7 +53,7 @@ function evidence(corpus, freeze, revision, overrides = {}) {
       checks: { identity: true, coverage: true, unsupportedExcluded: true },
       stages: [{ boundary: 'acquisition', status: 'pass' }, { boundary: 'game_identity', status: 'fail' }] });
   });
-  return { version: 1, revision, tier: 'provider-free', profile: 'signed-gaming-mcp',
+  return { version: 1, revision, tier: 'provider-free', profile: 'signed-gaming-mcp', adapter,
     corpusDigest: freeze.corpusDigest, observations, ...overrides };
 }
 
@@ -309,4 +315,94 @@ test('reports a confirmed first boundary and emits only projected receipt fields
 
   candidate.observations[1].boundary = 'claim_validation';
   assert.throws(() => reportBehavior(corpus, freeze, candidate), /BEHAVIORAL_INVALID_OBSERVATION/);
+});
+
+/** Create a committed base whose later edits are the measured working tree. */
+function temporaryRepository(files) {
+  const root = mkdtempSync(join(tmpdir(), 'behavioral-runtime-'));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Behavioral Test', '-c', 'user.email=behavioral@example.invalid',
+    '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8' });
+  const write = (path, content) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  };
+  git('init', '--quiet');
+  for (const [path, content] of Object.entries(files)) write(path, content);
+  git('add', '--all');
+  git('commit', '--quiet', '--message', 'base');
+  const run = (...args) => JSON.parse(execFileSync(process.execPath, [evaluator, ...args], { cwd: root, encoding: 'utf8' }));
+  return { revision: git('rev-parse', 'HEAD').trim(), write, run, remove: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test('gives one working-tree digest to the same text under either line-ending convention', () => {
+  const repository = temporaryRepository({ 'src/guide.ts': 'export const guide = 1;\n', 'assets/table.bin': Buffer.from([1, 0, 13, 10, 2]) });
+  try {
+    const measure = () => repository.run('--runtime-worktree', repository.revision);
+    repository.write('src/guide.ts', 'export const guide = 2;\nexport const note = "kept";\n');
+    const unix = measure();
+    repository.write('src/guide.ts', 'export const guide = 2;\r\nexport const note = "kept";\r\n');
+    assert.deepEqual(measure(), unix);
+    repository.write('src/guide.ts', 'export const guide = 3;\r\nexport const note = "kept";\r\n');
+    assert.notEqual(measure().digest, unix.digest);
+
+    // A binary file keeps every stored byte in its hash.
+    repository.write('src/guide.ts', 'export const guide = 2;\nexport const note = "kept";\n');
+    repository.write('assets/table.bin', Buffer.from([1, 0, 13, 10, 3]));
+    const stored = measure();
+    repository.write('assets/table.bin', Buffer.from([1, 0, 10, 3]));
+    assert.notEqual(measure().digest, stored.digest);
+  } finally {
+    repository.remove();
+  }
+});
+
+test('identifies the replay code by content and requires it on a provider-free receipt', () => {
+  const sources = { 'scripts/evaluation/behavioral.mjs': 'export const reporter = 1;\n',
+    'scripts/evaluation/evaluation.mjs': 'export const digest = 1;\n',
+    'tests/gaming-guide-answer-delivery.integration.test.ts': 'export const replay = 1;\n' };
+  const repository = temporaryRepository(sources);
+  try {
+    const recorded = repository.run('--adapter');
+    assert.match(recorded.digest, /^[a-f0-9]{64}$/u);
+    assert.equal(recorded.files, 3);
+    repository.write('tests/gaming-guide-answer-delivery.integration.test.ts', 'export const replay = 1;\r\n');
+    assert.deepEqual(repository.run('--adapter'), recorded);
+    repository.write('tests/gaming-guide-answer-delivery.integration.test.ts', 'export const replay = 2;\n');
+    assert.notEqual(repository.run('--adapter').digest, recorded.digest);
+  } finally {
+    repository.remove();
+  }
+
+  const corpus = dataset();
+  const freeze = locked(corpus);
+  const candidate = evidence(corpus, freeze, candidateRevision);
+  assert.deepEqual(reportBehavior(corpus, freeze, candidate).adapter, adapter);
+  const { adapter: _adapter, ...unbound } = candidate;
+  assert.throws(() => reportBehavior(corpus, freeze, unbound), /BEHAVIORAL_RECEIPT_BINDING/);
+  assert.throws(() => reportBehavior(corpus, freeze, { ...candidate, adapter: { digest: 'short', files: 3 } }), /BEHAVIORAL_RECEIPT_BINDING/);
+  const baseline = evidence(corpus, freeze, baselineRevision, { adapter: { digest: 'f'.repeat(64), files: 3 } });
+  assert.throws(() => reportBehavior(corpus, freeze, candidate, baseline), /BEHAVIORAL_ADAPTER_MISMATCH/);
+});
+
+test('compares a successor with every earlier corpus before it is accepted', () => {
+  const corpora = ['gaming-v1.json', 'gaming-v2.json', 'gaming-v3.json', 'gaming-v4.json', 'gaming-v5.json'].map(checkedIn);
+  corpora.slice(1).forEach((corpus, index) => assert.ok(verifyBehavioralLineage(corpora.slice(0, index + 1), corpus).reused > 0));
+
+  const predecessor = dataset();
+  const successor = structuredClone(predecessor);
+  successor.cases = successor.cases.map(row => row.cohort === 'holdout' ? { ...row, cohort: 'regression' } : row);
+  successor.cases.push({ id: 'holdout-new', cohort: 'holdout', tier: 'provider-free', dimensions: ['wording'],
+    question: 'Which ore does the forge need?', expected: { outcome: 'answer' } });
+  assert.deepEqual(verifyBehavioralLineage([predecessor], successor), { reused: 5 });
+
+  const repeated = structuredClone(successor);
+  repeated.cases.at(-1).question = 'WHERE can I find the forge';
+  assert.throws(() => verifyBehavioralLineage([predecessor], repeated), /BEHAVIORAL_HOLDOUT_REUSED/);
+  const kept = structuredClone(successor);
+  kept.cases[2].cohort = 'holdout';
+  assert.throws(() => verifyBehavioralLineage([predecessor], kept), /BEHAVIORAL_HOLDOUT_REUSED/);
+  const revised = structuredClone(successor);
+  revised.cases[1].expected.reason = 'COVERAGE_INSUFFICIENT';
+  assert.throws(() => verifyBehavioralLineage([predecessor], revised), /BEHAVIORAL_PROMOTION_CHANGED/);
+  assert.throws(() => verifyBehavioralLineage([], successor), /BEHAVIORAL_INVALID_LINEAGE/);
 });

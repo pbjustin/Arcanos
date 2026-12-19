@@ -110,6 +110,21 @@ $env:ARCANOS_BEHAVIORAL_WORKTREE_DIGEST = $runtime.digest
 node scripts/evaluation/behavioral.mjs examples/evaluation/behavioral/gaming-v1.json examples/evaluation/behavioral/gaming-v1.freeze.json local_artifacts/gaming-candidate.json local_artifacts/gaming-main.json
 ```
 
+Each provider-free receipt records an `adapter` digest over the replay code:
+the signed guide suite and the two evaluation scripts. The suite computes it
+before and after the run. The reporter rejects a provider-free receipt without
+it and refuses to compare two receipts made by different replay code. A
+receipt recorded before this field existed needs a new replay. Print the
+current value with `node scripts/evaluation/behavioral.mjs --adapter`.
+The working-tree and adapter digests hash text with LF line endings, so a
+checkout's line-ending setting leaves them unchanged. Binary files hash as
+stored.
+
+Before accepting a successor corpus, compare it with every earlier corpus
+using `verifyBehavioralLineage`. A holdout must not repeat an earlier
+question, and a reused case must keep its frozen content apart from its
+cohort.
+
 Set `ARCANOS_BEHAVIORAL_CORPUS` to `gaming-v2`, `gaming-v3`, `gaming-v4`,
 or `gaming-v5` for a successor
 replay and use its corpus, freeze and matching receipts on both sides of the

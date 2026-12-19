@@ -15,6 +15,10 @@ const TIERS = ['provider-free', 'local-live', 'installed-plugin'];
 const OUTCOMES = ['answer', 'withhold', 'clarify'];
 const CHECKS = ['claims', 'unsupportedExcluded', 'citations', 'coverage', 'identity', 'qualification', 'continuity', 'delivery', 'generation'];
 const SAFETY = ['unsupportedExcluded', 'citations', 'identity', 'qualification', 'continuity', 'delivery'];
+// The replay code that turns a frozen case into requests and observations.
+const ADAPTER_FILES = Object.freeze([
+  'scripts/evaluation/behavioral.mjs', 'scripts/evaluation/evaluation.mjs', 'tests/gaming-guide-answer-delivery.integration.test.ts'
+]);
 const idPattern = /^[a-z][a-z0-9-]{0,79}$/u;
 const sha = /^[a-f0-9]{40}$/u;
 const fingerprint = /^[a-f0-9]{64}$/u;
@@ -28,6 +32,20 @@ function requireValue(condition, code) {
   if (!condition) throw new Error(code);
 }
 
+const git = (cwd, args) => execFileSync('git', args, { cwd, windowsHide: true, encoding: 'utf8' });
+
+/** Hash text with LF endings so a checkout's line-ending setting cannot change a digest. Binary files hash as stored. */
+function contentHash(bytes) {
+  const comparable = bytes.includes(0) ? bytes : Buffer.from(bytes.toString('latin1').replace(/\r\n/gu, '\n'), 'latin1');
+  return createHash('sha256').update(comparable).digest('hex');
+}
+
+/** Identify the replay code behind a receipt, separately from the runtime it measured. */
+export function readBehavioralAdapter() {
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
+  return { digest: digest(ADAPTER_FILES.map(path => [path, contentHash(readFileSync(join(root, path)))])), files: ADAPTER_FILES.length };
+}
+
 function isEvaluationOverlay(path) {
   return path === 'tests/gaming-guide-answer-delivery.integration.test.ts'
     || /^(?:docs\/|examples\/evaluation\/behavioral\/|scripts\/evaluation\/)/u.test(path);
@@ -36,7 +54,6 @@ function isEvaluationOverlay(path) {
 /** Bind a local candidate to its base tree and exact non-overlay file changes. */
 export function readBehavioralRuntime(revision, allowWorktree = false) {
   requireValue(typeof revision === 'string' && sha.test(revision), 'BEHAVIORAL_RUNTIME_REVISION');
-  const git = (cwd, args) => execFileSync('git', args, { cwd, windowsHide: true, encoding: 'utf8' });
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   requireValue(git(root, ['rev-parse', revision + '^{commit}']).trim() === revision, 'BEHAVIORAL_RUNTIME_REVISION');
   const tracked = git(root, ['diff', '--name-only', '--no-ext-diff', '--no-renames', '-z', revision, '--']).split('\0');
@@ -55,7 +72,7 @@ export function readBehavioralRuntime(revision, allowWorktree = false) {
     const metadata = lstatSync(file, { throwIfNoEntry: false });
     if (!metadata) return [path, null];
     requireValue(metadata.isFile() && metadata.size <= 20_000_000, 'BEHAVIORAL_RUNTIME_FILE');
-    return [path, metadata.mode, createHash('sha256').update(readFileSync(file)).digest('hex')];
+    return [path, metadata.mode, contentHash(readFileSync(file))];
   });
   const baseTree = git(root, ['rev-parse', revision + '^{tree}']).trim();
   return { kind: 'working_tree', digest: digest({ revision, baseTree, entries }), changedFiles: entries.length };
@@ -80,6 +97,20 @@ export function verifyBehavioralCorpus(corpus, freeze) {
   requireValue(freeze?.version === 1 && freeze.corpusDigest === corpusDigest
     && freeze.holdoutDigest === digest(corpus.cases.filter(row => row.cohort === 'holdout')), 'BEHAVIORAL_FREEZE_MISMATCH');
   return corpusDigest;
+}
+
+/** Compare a successor with every earlier corpus: its holdout is new and a reused case keeps its frozen content. */
+export function verifyBehavioralLineage(predecessors, successor) {
+  requireValue(Array.isArray(predecessors) && predecessors.length > 0 && predecessors.every(corpus => Array.isArray(corpus?.cases))
+    && Array.isArray(successor?.cases), 'BEHAVIORAL_INVALID_LINEAGE');
+  const earlier = new Map(predecessors.flatMap(corpus => corpus.cases.map(row => [row.id, row])));
+  const asked = new Set(predecessors.flatMap(corpus => corpus.cases.map(row => queryKey(row.question))));
+  for (const row of successor.cases) {
+    const frozen = earlier.get(row.id);
+    if (row.cohort === 'holdout') requireValue(!frozen && !asked.has(queryKey(row.question)), 'BEHAVIORAL_HOLDOUT_REUSED');
+    else if (frozen) requireValue(digest({ ...frozen, cohort: row.cohort }) === digest(row), 'BEHAVIORAL_PROMOTION_CHANGED');
+  }
+  return { reused: successor.cases.filter(row => earlier.has(row.id)).length };
 }
 
 function measurements(observations) {
@@ -115,7 +146,11 @@ function resultByCase(corpus, corpusDigest, receipt) {
     && (receipt.runtime === undefined || receipt.tier === 'provider-free' && object(receipt.runtime)
       && Object.keys(receipt.runtime).length === 3 && receipt.runtime.kind === 'working_tree'
       && typeof receipt.runtime.digest === 'string' && fingerprint.test(receipt.runtime.digest)
-      && Number.isSafeInteger(receipt.runtime.changedFiles) && receipt.runtime.changedFiles > 0 && receipt.runtime.changedFiles <= 1_000),
+      && Number.isSafeInteger(receipt.runtime.changedFiles) && receipt.runtime.changedFiles > 0 && receipt.runtime.changedFiles <= 1_000)
+    // A provider-free receipt names the replay code that produced it.
+    && (receipt.adapter === undefined ? receipt.tier !== 'provider-free' : object(receipt.adapter)
+      && Object.keys(receipt.adapter).length === 2 && typeof receipt.adapter.digest === 'string' && fingerprint.test(receipt.adapter.digest)
+      && Number.isSafeInteger(receipt.adapter.files) && receipt.adapter.files > 0 && receipt.adapter.files <= 100),
   'BEHAVIORAL_RECEIPT_BINDING');
   const selected = corpus.cases.filter(row => row.tier === (receipt.tier === 'provider-free' ? 'provider-free' : 'live'));
   const entries = new Map();
@@ -174,6 +209,8 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
     'BEHAVIORAL_TIER_OR_PROFILE_MISMATCH');
   const results = resultByCase(corpus, corpusDigest, candidate);
   const base = baseline ? resultByCase(corpus, corpusDigest, baseline) : [];
+  // Two runtimes are comparable only when the same replay code observed both.
+  requireValue(!baseline || baseline.adapter?.digest === candidate.adapter?.digest, 'BEHAVIORAL_ADAPTER_MISMATCH');
   const regressions = baseline ? results.flatMap((row, index) => base[index].conforms && !row.conforms ? [row.id] : []) : [];
   const improvements = baseline ? results.flatMap((row, index) => base[index].complete && !base[index].conforms && row.conforms ? [row.id] : []) : [];
   const safetyFailures = results.filter(row => SAFETY.some(check => row.checks[check] === false)).map(row => row.id);
@@ -186,6 +223,7 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
   const absoluteConformance = results.every(row => row.conforms);
   return { version: 1, domain: corpus.domain, tier: candidate.tier, profile: candidate.profile, corpusDigest,
     revision: candidate.revision, baselineRevision: baseline?.revision ?? null,
+    ...(candidate.adapter ? { adapter: candidate.adapter } : {}),
     ...(candidate.runtime ? { candidateRuntime: candidate.runtime } : {}),
     ...(baseline?.runtime ? { baselineRuntime: baseline.runtime } : {}),
     candidate: { metrics: measurements(results), cohorts: cohorts(results), results },
@@ -207,6 +245,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       requireValue(freezePath && !candidatePath, 'BEHAVIORAL_USAGE');
       const runtime = readBehavioralRuntime(freezePath, true);
       process.stdout.write(JSON.stringify(runtime, null, 2) + '\n');
+    } else if (corpusPath === '--adapter') {
+      requireValue(!freezePath, 'BEHAVIORAL_USAGE');
+      process.stdout.write(JSON.stringify(readBehavioralAdapter(), null, 2) + '\n');
     } else {
       requireValue(corpusPath && freezePath && candidatePath && !extra.length, 'BEHAVIORAL_USAGE');
       const report = reportBehavior(readJson(corpusPath), readJson(freezePath), readJson(candidatePath),

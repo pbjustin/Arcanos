@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { extractLivePreviewNumericCitations } from '../scripts/live-pr-preview-verifier.mjs';
-import { readBehavioralRuntime, verifyBehavioralCorpus } from '../scripts/evaluation/behavioral.mjs';
+import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus } from '../scripts/evaluation/behavioral.mjs';
 import { digest } from '../scripts/evaluation/evaluation.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
@@ -750,8 +750,10 @@ describe('frozen Gaming behavioral acceptance', () => {
   const corpusDigest = verifyBehavioralCorpus(behavioralCorpus, behavioralFreeze);
   let boundRevision: string | undefined;
   let boundDigest: string | undefined;
+  let boundAdapter: ReturnType<typeof readBehavioralAdapter> | undefined;
   beforeAll(() => {
     if (!behavioralOutput) return;
+    boundAdapter = readBehavioralAdapter();
     boundRevision = process.env.ARCANOS_BEHAVIORAL_RUNTIME_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     boundDigest = process.env.ARCANOS_BEHAVIORAL_WORKTREE_DIGEST;
     const runtime = readBehavioralRuntime(boundRevision, boundDigest !== undefined);
@@ -787,7 +789,8 @@ describe('frozen Gaming behavioral acceptance', () => {
     if (!behavioralOutput || !behavioralObservations.length) return;
     const runtime = readBehavioralRuntime(boundRevision, boundDigest !== undefined);
     if (runtime?.digest !== boundDigest) throw new Error('Behavioral receipt working-tree digest mismatch after replay.');
-    writeFileSync(behavioralOutput, JSON.stringify({ version: 1, revision: boundRevision, ...(runtime ? { runtime } : {}),
+    if (readBehavioralAdapter().digest !== boundAdapter?.digest) throw new Error('Behavioral replay adapter changed during replay.');
+    writeFileSync(behavioralOutput, JSON.stringify({ version: 1, revision: boundRevision, adapter: boundAdapter, ...(runtime ? { runtime } : {}),
       tier: 'provider-free', profile: 'gaming-signed-fixtures',
       corpusDigest, observations: behavioralObservations }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   });
