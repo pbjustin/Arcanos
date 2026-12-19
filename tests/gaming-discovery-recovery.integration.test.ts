@@ -5,6 +5,8 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Readable } from 'node:stream';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { createGamingAcquisitionStages } from './testUtils/gamingAcquisitionStages.js';
+import { deliverDraftedGamingAnswer, gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
+  selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridDependencies } from '../src/services/gamingHybridKnowledge.js';
@@ -18,6 +20,27 @@ type Page = { game: string; text: string; answer?: string; status?: number; cont
   html?: string; wait?: Promise<void> };
 const pages = new Map<string, Page>();
 let clock = Date.parse('2026-10-03T12:00:00Z');
+// What the final stage offered the model and what the server prints for the model's selection.
+let offeredPassages: OfferedGamingPassage[] = [];
+let printedPassages: string[] = [];
+
+/**
+ * What the replaced Trinity run returns for a drafted answer. When the final
+ * stage is offered the closed passage contract, the model's reply is a
+ * selection, so the result is the server's rendering of the offered passages
+ * the draft restates. A rejected selection throws, as it does inside Trinity.
+ */
+function generated(providerRequest: any, draft: string) {
+  const { runOptions } = providerRequest.context;
+  let result = draft;
+  if (runOptions.gamingEvidenceClaims) {
+    const cited = draft.replace(/\[Source (\d+)\]/gu, '[$1]');
+    offeredPassages = readOfferedGamingPassages(runOptions.gamingEvidenceClaims.sourceCatalog);
+    printedPassages = printedGamingPassages(offeredPassages, selectDraftedGamingPassages(offeredPassages, cited));
+    result = deliverDraftedGamingAnswer(runOptions, cited);
+  }
+  return { result, gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+}
 
 // Replace external boundaries only. Admission, pinned transport, extraction,
 // candidate acceptance, compact selection, coverage and answer audit stay real.
@@ -65,6 +88,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await acquisitionStages?.dispose(); acquisitionStages = undefined;
   pages.clear(); jest.clearAllMocks(); resetSafetyRuntimeStateForTests();
+  offeredPassages = []; printedPassages = [];
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   clock = Date.parse('2026-10-03T12:00:00Z');
@@ -94,13 +118,13 @@ beforeEach(async () => {
   });
   mockTrinity.mockImplementation(async (providerRequest: any) => {
     const blocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
-    const result = blocks.flatMap(block => {
+    const draft = blocks.flatMap(block => {
       const number = /^\[Source (\d+)\]/u.exec(block)?.[1];
       const url = /^URL: (.+)$/mu.exec(block)?.[1];
       const answer = url && pages.get(url)?.answer;
       return answer && number ? [`${answer} [Source ${number}]`] : [];
     }).join('\n\n');
-    return { result, gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+    return generated(providerRequest, draft);
   });
 });
 afterEach(async () => {
@@ -170,11 +194,90 @@ function harness(overrides: Partial<GamingHybridDependencies> = {}) {
   return { workflow, retrieve, app, query, submit, invoke, trace };
 }
 
+/** The URL of the source the server cited for the printed passage that carries this acquired text. */
+function citedSource(result: GamingHybridResponse, text: string) {
+  const passage = result.answer!.response.split('\n\n').find(paragraph => paragraph.includes(text));
+  return result.answer!.sources[Number(/ \[(\d+)\]$/u.exec(passage ?? '')?.[1]) - 1]?.url;
+}
+
+/**
+ * Under the closed passage contract the delivered answer is the acquired
+ * passages the server printed with its own citations, after a server-owned
+ * notice where one applies. The drafted wording has no channel and is not
+ * asserted.
+ */
+function expectPrintedPassages(result: GamingHybridResponse, notice?: string) {
+  expect(printedPassages.length).toBeGreaterThan(0);
+  expect(result.reason).toBe('ACCEPTED_EVIDENCE');
+  const paragraphs = result.answer!.response.split('\n\n');
+  if (notice) expect(paragraphs.shift()).toContain(notice);
+  expect(paragraphs).toEqual(printedPassages);
+  for (const passage of printedPassages) expect(citedSource(result, passage)).toBeDefined();
+}
+
 /** Real served dedicated MCP, schema validation, coordinator and final validation.
  * Publisher HTTP/DNS and provider responses are controlled fixtures, not live
  * Gaming calls, installed-client acceptance or PostgreSQL persistence proof.
  */
 describe('backend-authoritative Gaming discovery recovery through served MCP', () => {
+  // The page holds four sentences. The excerpt selected for the model omits the entry sentence.
+  const venturesEntry = 'Players join by creating a new Venture character.';
+  async function venturesOverview(prefix: string, draftsEntry: boolean) {
+    clock = Date.parse('2026-12-17T18:00:00Z');
+    jest.setSystemTime(clock);
+    const swtor = 'Star Wars: The Old Republic';
+    const url = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
+    const notes = 'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/';
+    const text = 'In the game Star Wars: The Old Republic, Classic Ventures and Expert Ventures are subscriber challenges. '
+      + venturesEntry + ' Classic Ventures span five stages and Expert Ventures span eight. '
+      + 'Players earn Origin Story gear as rewards for completing Venture stages.';
+    addPage(url, text, draftsEntry ? text : text.replace(venturesEntry + ' ', ''), swtor, { html: `<html><title>Game Update 8.0 Features | ${swtor}</title>
+      <body><article><h1>Game Update 8.0 Features</h1><p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>
+      <h2>Classic and Expert Ventures</h2><p>${text}</p></article></body></html>` });
+    const releaseMention = 'In the game Star Wars: The Old Republic, Ventures require a subscription.';
+    addPage(notes, releaseMention, releaseMention, swtor, { html: `<html><title>Game Update 8.0 Masters of the Force | ${swtor}</title>
+      <body><article><h1>Game Update 8.0 Masters of the Force</h1><p>Game: ${swtor}. Game Update 8.0.</p>
+      <h2>Classic and Expert Ventures</h2><p>${releaseMention}</p></article></body></html>` });
+    const run = harness();
+    const initial = await run.query({ game: swtor, question: prefix + 'Tell me more about ventures in Star Wars: The Old Republic 8.0',
+      requestedVersion: '8.0', semanticAssistance: { version: 'gaming-semantic-v2', interpretation: 'Explain Ventures in Game Update 8.0',
+        topic: 'Ventures', evidenceNeed: 'required', evidenceRequirements: ['Describe Venture mechanics and types', 'Explain progression and rewards'] } });
+    const final = await run.submit(initial.result, [url, notes]);
+    expect(final.result.candidates).toEqual([
+      expect.objectContaining({ url, decision: 'accepted_transient' }),
+      expect.objectContaining({ url: notes, decision: 'eligible_for_ingestion' })
+    ]);
+    const offered = String((mockTrinity.mock.calls[0][0] as any).input.prompt);
+    expect(offered).toContain('Classic Ventures span five stages and Expert Ventures span eight.');
+    expect(offered).not.toContain(venturesEntry);
+    expect(mockHttp).toHaveBeenCalledTimes(2);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockIngest).not.toHaveBeenCalled();
+    return { initial, final, url };
+  }
+
+  it.each(['', 'All right, let’s test it. '])('selects acquired release coverage for a broad overview (%s)', async prefix => {
+    const { initial, final, url } = await venturesOverview(prefix, false);
+    expect(final.result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true,
+      evidenceSelected: true, effectivePatch: '8.0', missingCoverage: [],
+      requirementSupport: [{ requirement: 'requested topic', evidenceIds: [expect.any(String)] }],
+      answer: { sources: [expect.objectContaining({ url })] } });
+    // No claim pattern reads the stage sentence. It is delivered because the cited excerpt holds it whole.
+    expect(final.result.answer?.response).toContain('Classic Ventures span five stages and Expert Ventures span eight.');
+    expect(final.result.answer?.response).toContain('Origin Story gear as rewards');
+    expect(final.result.answer?.response).not.toContain(venturesEntry);
+    expect(initial.result.discovery?.searchQueries).toEqual([
+      '"Star Wars: The Old Republic" 8.0 ventures guide', '"Star Wars: The Old Republic" 8.0 ventures mechanics guide'
+    ]);
+  });
+
+  it('withholds a broad overview draft that adds a page sentence the selected excerpt does not hold', async () => {
+    const { final } = await venturesOverview('', true);
+    expect(final.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(final.result.answer).toBeUndefined();
+    expect(JSON.stringify(final.result)).not.toContain(venturesEntry);
+  });
+
   it('selects one complete source, without demanding extra candidates or publishers', async () => {
     sources(); const run = harness();
     const initial = await run.query();
@@ -183,6 +286,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       answer: { provenance: 'arcanos-trinity' } });
     expect(answer.result.selectedCandidateIds).toHaveLength(1);
     expect(answer.result.answer!.sources.map(source => source.url)).toEqual([completeUrl]);
+    expectPrintedPassages(answer.result);
+    expect(citedSource(answer.result, `${gateText} ${bridgeText}`)).toBe(completeUrl);
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
   });
@@ -201,7 +306,10 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedEvidenceIds!.some(id => Number(id.split(':').at(-1)) > 20)).toBe(true);
     expect(answer.result.answer!.sources.map(source => source.url)).toEqual([url]);
-    expect(answer.result.answer!.response).toContain('[Source 1]');
+    // The server prints the acquired passage with its own citation. The draft's "[Source 1]" style has no channel.
+    expectPrintedPassages(answer.result);
+    expect(citedSource(answer.result, complete)).toBe(url);
+    expect(answer.result.answer!.response).not.toContain('[Source 1]');
     expect(answer.result.selectedEvidenceIds).toHaveLength(1);
     const generationPrompt = String((mockTrinity.mock.calls[0][0] as any).input.prompt);
     expect(generationPrompt).toContain(gateText);
@@ -236,6 +344,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(answer.result.candidates!.filter(candidate => candidate.candidateId)).toHaveLength(3);
     expect(answer.result.selectedCandidateIds).toHaveLength(1);
     expect(answer.result.answer!.sources.map(source => source.url)).toEqual([completeUrl]);
+    expectPrintedPassages(answer.result);
+    expect(citedSource(answer.result, `${gateText} ${bridgeText}`)).toBe(completeUrl);
     expect(mockHttp).toHaveBeenCalledTimes(3); expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
@@ -247,6 +357,10 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(answer.result.requirementSupport).toHaveLength(2);
     expect(answer.result.requirementSupport!.every(requirement => requirement.evidenceIds.length > 0)).toBe(true);
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([gateUrl, bridgeUrl].sort());
+    // Each printed passage is cited with the source it was acquired from.
+    expectPrintedPassages(answer.result);
+    expect(citedSource(answer.result, gateText)).toBe(gateUrl);
+    expect(citedSource(answer.result, bridgeText)).toBe(bridgeUrl);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
@@ -261,8 +375,13 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(answer.result.selectedCandidateIds).toHaveLength(2);
     expect(answer.result.requirementSupport!.map(requirement => requirement.evidenceIds.length)).toEqual([1, 1]);
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([copper, silver].sort());
-    expect(answer.result.answer!.response).toContain("Copperblade's base weight as 10 points");
-    expect(answer.result.answer!.response).toContain("Silverblade's base weight as 11 points");
+    // The server prints the acquired table rows, each cited with its own source.
+    expectPrintedPassages(answer.result);
+    expect(citedSource(answer.result, 'Item: Copperblade; Stat: weight; Value: 10; Unit: points; Scope: base')).toBe(copper);
+    expect(citedSource(answer.result, 'Item: Silverblade; Stat: weight; Value: 11; Unit: points; Scope: base')).toBe(silver);
+    // The drafted sentence and its model-written caveat have no channel.
+    expect(answer.result.answer!.response).not.toContain('The source reports');
+    expect(answer.result.answer!.response).not.toContain('Current in-game applicability is unverified.');
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
   });
@@ -281,6 +400,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const answer = await run.submit(partial.result, urls.slice(3), 'compact-four-recovery');
     expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedCandidateIds).toHaveLength(4);
+    // Each clause is answered by the passage acquired for it, cited with its own source.
+    expectPrintedPassages(answer.result);
+    clauses.forEach((clause, index) => expect(citedSource(answer.result, `To ${clause}, follow the marked instructions`)).toBe(urls[index]));
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual(urls.sort());
     expect(answer.result.requirementSupport!.every(item => item.evidenceIds.length > 0)).toBe(true);
     expect(answer.result.selectedEvidenceIds!.length).toBeLessThanOrEqual(8);
@@ -410,6 +532,10 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const answer = await run.submit(partial.result, replacementUrls, 'recovery-candidates-002');
     expect(answer.result).toMatchObject({ workflowId: initial.result.workflowId, state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([gateUrl, bridgeUrl].sort());
+    // The retained and the recovered passage are each cited with their own source.
+    expectPrintedPassages(answer.result);
+    expect(citedSource(answer.result, gateText)).toBe(gateUrl);
+    expect(citedSource(answer.result, bridgeText)).toBe(bridgeUrl);
     expect(answer.result.selectedCandidateIds).toContain(partial.result.selectedCandidateIds![0]);
     expect(webSearch).toHaveBeenCalledTimes(2); expect(mockHttp).toHaveBeenCalledTimes(3);
     expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
@@ -496,7 +622,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const concurrent = await run.submit(first.result, [completeUrl], 'concurrent-recovery-other');
     expect(concurrent).toMatchObject({ statusCode: 409, result: { reason: 'SUBMISSION_IN_PROGRESS' } });
     release();
-    expect((await recovery).result.nextAction).toBe('answer');
+    const recovered = (await recovery).result;
+    expect(recovered.nextAction).toBe('answer');
+    expectPrintedPassages(recovered);
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
@@ -592,25 +720,51 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(JSON.stringify(failed)).not.toContain('Private simulated provider timeout');
   });
 
-  it('blocks citation claims outside the selected evidence and never returns the invalid generated answer', async () => {
+  it('blocks a claim bound to evidence outside the offered passages and never returns the invalid generated answer', async () => {
+    const unoffered = 'evidence_000000000000000000000000';
     sources(); mockTrinity.mockImplementation(async (providerRequest: any) => {
-      const result = `${gateText} [Source 99]`;
-      return { result, gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+      // Citations are server-owned under the closed contract, so the reply
+      // names evidence the server never offered. Trinity rejects the selection.
+      const { gamingEvidenceClaims, gamingPresentationPolicy } = providerRequest.context.runOptions;
+      offeredPassages = readOfferedGamingPassages(gamingEvidenceClaims.sourceCatalog);
+      const result = gamingEvidenceClaims.render(JSON.stringify({ claims: [{ ...gamingPassageClaim(offeredPassages[0]), evidenceId: unoffered }] }));
+      return { result, gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
     });
     const run = harness(); const initial = await run.query(); const invalid = await run.submit(initial.result, [completeUrl]);
+    expect(offeredPassages.length).toBeGreaterThan(0);
+    expect(offeredPassages.map(passage => passage.id)).not.toContain(unoffered);
     expect(invalid.result.state).not.toBe('answer_ready'); expect(invalid.result.answer).toBeUndefined();
+    // The answer check withheld this reply, so it is not reported as an outage.
+    expect(invalid.result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
     expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
-  it('rejects a citation URL outside the selected source set after a completed generation', async () => {
+  it('rejects a prose reply citing a URL outside the selected source set after a completed generation', async () => {
     sources(); mockTrinity.mockImplementation(async (providerRequest: any) => {
       const result = `${gateText} ${bridgeText} [Source 1] [Different guide](https://unselected.example.org/other).`;
       return { result, gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
     });
     const run = harness(); const initial = await run.query(); const invalid = await run.submit(initial.result, [completeUrl]);
-    expect(invalid.result).toMatchObject({ reason: 'GENERATION_UNAVAILABLE', nextAction: 'stop' });
+    // The generation returned prose where the server's rendering of a passage selection
+    // was required. The answer check withheld it, so this is not reported as an outage.
+    expect((mockTrinity.mock.calls[0][0] as any).context.runOptions.gamingEvidenceClaims).toBeDefined();
+    expect(invalid.result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
     expect(invalid.result.answer).toBeUndefined(); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(invalid.result)).not.toContain('unselected.example.org');
     expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it('never prints a citation or link the draft invented: the selected passage carries its own source', async () => {
+    // The same drafted content from a model that follows the contract: its
+    // reply is a selection, so nothing it invented can reach the answer.
+    sources(); pages.get(completeUrl)!.answer = `${gateText} ${bridgeText} [Source 99] [Different guide](https://unselected.example.org/other).`;
+    const run = harness(); const initial = await run.query(); const answer = await run.submit(initial.result, [completeUrl]);
+    expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
+    expectPrintedPassages(answer.result);
+    expect(answer.result.answer!.response).not.toMatch(/Source 99|\[99\]|Different guide|unselected\.example\.org/u);
+    expect(answer.result.answer!.response.match(/\[\d+\]/gu)).toEqual(['[1]']);
+    expect(answer.result.answer!.sources.map(source => source.url)).toEqual([completeUrl]);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
   it.each(['actor', 'workflow'] as const)('rechecks acquired evidence %s membership before generation', async binding => {
@@ -627,11 +781,14 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).not.toHaveBeenCalled();
   });
 
-  it('preserves citation URLs when the validated answer and frontend presentation use surrounding punctuation', async () => {
+  it('prints no drafted citation link and keeps backend-owned citation URLs for frontend presentation', async () => {
     sources(); pages.get(completeUrl)!.answer = `${gateText} ${bridgeText} (See [the guide](${completeUrl})).`;
     const run = harness(); const initial = await run.query(); const answer = await run.submit(initial.result, [completeUrl]);
     expect(answer.result.state).toBe('answer_ready');
-    expect(answer.result.answer!.response).toContain(`[the guide](${completeUrl})).`);
+    // A link the model drafted has no channel: the server prints the acquired passage with its own citation.
+    expectPrintedPassages(answer.result);
+    expect(answer.result.answer!.response).not.toContain('the guide');
+    expect(answer.result.answer!.response).not.toContain(completeUrl);
     expect(answer.result.answer!.sources[0].url).toBe(completeUrl);
     // Formatting is purely presentational and uses backend-owned citation URLs.
     const displayed = `${answer.result.answer!.response}\n\n${answer.result.answer!.sources.map(source => `[Guide](${source.url})`).join('\n')}`;
@@ -650,6 +807,10 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const answer = await run.submit(partial.result, [fall], 'farming-recovery-second');
     expect(answer.result).toMatchObject({ nextAction: 'answer', coverageSatisfied: true });
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([spring, fall].sort());
+    // Each bundle is answered by the passage acquired for it, cited with its own source.
+    expectPrintedPassages(answer.result);
+    expect(citedSource(answer.result, 'one parsnip, one green bean, one cauliflower and one potato')).toBe(spring);
+    expect(citedSource(answer.result, 'one corn, one eggplant, one pumpkin and one yam')).toBe(fall);
     expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockIngest).not.toHaveBeenCalled();
   });
 
@@ -700,6 +861,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     ]));
     expect(final.result.answer!.sources.map(source => source.url)).toEqual(expect.arrayContaining([guide, index]));
     expect(final.result.selectedCandidateIds).toHaveLength(2);
+    // The server prints the acquired guide passage and cites the guide, not the official proof.
+    expectPrintedPassages(final.result);
+    expect(citedSource(final.result, gateText)).toBe(guide);
     expect(final.result.answer!.response).not.toContain('may be outdated');
     expect(mockHttp).toHaveBeenCalledTimes(3); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
@@ -762,6 +926,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       expect(result.answer?.response).toContain(gateText);
       expect(result.answer?.response).toContain(bridgeText);
       expect(result.answer?.response.includes('your supplied guide')).toBe(origin !== 'discovery');
+      // The server prints the acquired passage, after its own notice for a supplied guide.
+      expectPrintedPassages(result, origin === 'discovery' ? undefined : 'your supplied guide');
       expect(mockHttp).toHaveBeenCalledTimes(1);
       expect(mockTrinity).toHaveBeenCalledTimes(1);
       expect(mockIngest).not.toHaveBeenCalled();
@@ -835,6 +1001,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       expect(requiredDecision.candidateId).toBeDefined();
       expect(answer.result.selectedCandidateIds).toContain(requiredDecision.candidateId);
       expect(answer.result.answer!.sources.map(source => source.url)).toContain(required);
+      // The server prints the required guide's passage after its own supplied-guide notice.
+      expectPrintedPassages(answer.result, 'your supplied guide');
+      expect(citedSource(answer.result, `${gateText} ${bridgeText}`)).toBe(required);
       expect(answer.result.selectedEvidenceIds!.length).toBeLessThanOrEqual(2);
       expect(answer.result.discovery?.replacementAllowed).not.toBe(true);
       expect(mockHttp).toHaveBeenCalledTimes(3); expect(mockTrinity).toHaveBeenCalledTimes(1);

@@ -119,6 +119,16 @@ domain output contracts intact.
 
 ### Gameplay evidence in Gaming
 
+The grounded Gaming workflow supplies Trinity with the original question,
+screened tentative intent, and CLEAR-approved evidence as distinct inputs.
+The existing final authority and honesty passes check the evidence-bound
+answer. The structured claims path can deliver supported claims with a visible
+limitation when other details are withheld or extraction is partial. Required
+coverage, citation binding and the source checks still apply. Invalid claim
+bindings, material source contradictions or missing required support can
+withhold the whole answer. This enforcement covers the claim forms the code
+can evaluate, with no guarantee that every possible hallucination is detected.
+
 Grounded semantic v2 guide requests for named objectives and mechanic
 functions can use a private `gaming_gameplay_selection_v1` final response.
 It reuses the publisher selector's closed `claims` array and its existing

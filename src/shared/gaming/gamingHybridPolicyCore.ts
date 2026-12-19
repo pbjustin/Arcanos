@@ -166,6 +166,25 @@ export function gamingHybridCitationLinks(answer: string): { url: string; start:
   return links;
 }
 
+/** A Markdown link's hover title is visible text that no source check reads.
+ * Keep the link and its destination, and drop the title. */
+export function withoutGamingMarkdownLinkTitles(answer: string): string {
+  let result = '';
+  let offset = 0;
+  for (const match of answer.matchAll(/\[(?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])*\]\(/gu)) {
+    if (match.index < offset) continue;
+    const start = match.index + match[0].length;
+    const destination = readGamingMarkdownCitationDestination(answer.slice(start));
+    if (!destination) continue;
+    const end = start + destination.end;
+    const inner = answer.slice(start, end - 1);
+    const title = /\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|\([^()\r\n]*\))\s*$/u.exec(inner);
+    result += answer.slice(offset, start) + (title ? inner.slice(0, title.index) : inner) + ')';
+    offset = end;
+  }
+  return result + answer.slice(offset);
+}
+
 export function gamingHybridCitationTargets(answer: string): string[] {
   return [...new Set(gamingHybridCitationLinks(answer).map(link => link.url))];
 }

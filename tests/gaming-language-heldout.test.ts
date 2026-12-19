@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // Unseen synthetic examples, including invented titles. These are not claims
 // about real games. Each positive expects the cited source steps, never the
@@ -224,7 +226,9 @@ const actor = { actorKey: 'synthetic-language-player', requestId: 'synthetic-lan
 const contractVersion = 'gaming-hybrid-v2';
 const url = 'https://player-notes.example/field-log';
 type Nominate = (ids: string[]) => unknown;
-async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims })) {
+type Select = (offered: OfferedGamingPassage[]) => unknown;
+async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }),
+  select: Select = offered => ({ claims: offered.map(gamingPassageClaim) })) {
   const game = entry.sourceGame ?? entry.game;
   const title = game + ' guide to ' + entry.topic;
   acquire.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
@@ -232,6 +236,7 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
       + '<p>In the game ' + game + ', players can explore the region, collect items and inspect their progress in the journal.</p>'
       + '<p>' + entry.source + '</p></article></body></html>' }));
   const stages: string[] = [];
+  let printed: string[] = [];
   generate.mockImplementation(async (payload: any) => {
     const format = payload.text?.format;
     let output: string;
@@ -247,6 +252,17 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
       stages.push('intake');
       const task = 'Check the requested gameplay against source 1 and keep all limitations.';
       output = format?.name === 'gaming_intake_card_v1' ? JSON.stringify({ task_card: task }) : task;
+    } else if (format?.name === 'gaming_evidence_claims_v1') {
+      // The ordinary route has no prose channel: it offers the acquired
+      // passages and prints the ones selected. The mocked draft is a deliberate
+      // paraphrase of the page, so its word overlap cannot identify a passage.
+      // As at the selection stage, the stand-in nominates everything it is
+      // offered unless a test tampers with the selection.
+      stages.push('passages');
+      const offered = readOfferedGamingPassages(payload.input.flatMap((message: any) => typeof message.content === 'string'
+        ? [message.content] : message.content?.map((part: any) => part.text ?? '') ?? []).join('\n'));
+      output = JSON.stringify(select(offered));
+      printed = printedGamingPassages(offered, output);
     } else {
       stages.push('prose');
       output = entry.draft + ' [1]';
@@ -267,21 +283,35 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
   const { body } = await workflow.candidates({ contractVersion, workflowId: initial.workflowId, expectedRevision: 0,
     idempotencyKey: 'language-holdout-submission', discoveryType: 'gameplay_evidence', candidates: [{ url }] }, actor);
   expect(acquire).toHaveBeenCalledTimes(1);
-  return { body, stages };
+  return { body, stages, printed };
+}
+
+/** The ordinary route delivers the selected acquired passage, which holds the
+ * page sentence, under the server's own citation. */
+function expectPrintedPassage({ body, stages, printed }: Awaited<ReturnType<typeof exercise>>, entry: Guide) {
+  expect(stages).toEqual(['intake', 'reasoning', 'passages']);
+  expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
+    nextAction: 'answer', answer: { provenance: 'arcanos-trinity', sources: [{ url }] } });
+  expect(printed).toHaveLength(1);
+  expect(body.answer!.response).toBe(printed[0]);
+  expect(body.answer!.response).toContain(entry.source + ' [1]');
 }
 
 // This floor is per case so newly accepted queries cannot hide a regression.
-// A prose response is not evidence that the verified selector accepted the task.
+// A printed passage is not evidence that the verified selector accepted the task.
 const required = new Set(['delivery', 'route', 'mechanic', 'purpose', 'independent', 'reversed',
   'coordinated', 'modal', 'terminal', 'framed', 'contextual', 'misdirected']);
 test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
-  const { body, stages } = await exercise(entry);
+  const result = await exercise(entry);
+  const { body, stages } = result;
   const verified = body.state === 'answer_ready' && stages.includes('selection');
   if (required.has(id)) expect({ id, verified }).toEqual({ id, verified: true });
   if (!verified) {
     if (['colloquial', 'conversational', 'idiom'].includes(id)) {
-      expect(stages).toEqual(['intake', 'reasoning', 'prose']);
-      expect(body.answer?.response).toContain(entry.draft);
+      // These take the ordinary route, which prints the selected source
+      // passage. The drafted paraphrase has no channel.
+      expectPrintedPassage(result, entry);
+      expect(body.answer!.response).not.toContain(entry.draft);
     } else {
       // These valid forms are still conservatively withheld. They are misses in the report.
       expect(body.answer).toBeUndefined();
@@ -315,22 +345,46 @@ const invalidNominations: Array<[string, Nominate]> = [
 test.each(invalidNominations)('rejects tampered final selection %s', async (_id, nominate) => {
   const { body, stages } = await exercise(harbor, nominate);
   expect(stages).toEqual(['intake', 'reasoning', 'selection']);
-  expect(body).toMatchObject({ nextAction: 'stop', reason: 'GENERATION_UNAVAILABLE' });
+  // The provider answered and the server rejected its selection: a rejected answer, not an outage.
+  expect(body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
   expect(body.answer).toBeUndefined();
 });
 
 test.each(Object.entries(challengeValid))('correct %s', async (id, entry) => {
-  const { body, stages } = await exercise(entry);
+  const result = await exercise(entry);
+  const { body, stages } = result;
   expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
     nextAction: 'answer', answer: { provenance: 'arcanos-trinity', sources: [{ url }] } });
-  if (!['crystal', 'station'].includes(id)) expect(stages).toEqual(['intake', 'reasoning', 'selection']);
+  // These two take the ordinary route, which prints the selected source
+  // passage whole instead of one cited line.
+  if (['crystal', 'station'].includes(id)) return expectPrintedPassage(result, entry);
+  expect(stages).toEqual(['intake', 'reasoning', 'selection']);
   const lines = body.answer!.response.split('\n').filter(line => line.includes('[1]')).map(line => line.replace(/^\d+\. /u, ''));
   expect(lines).toEqual(entry.expected.map(step => step + ' [1]'));
 });
 
-test.each(Object.entries(challengeUnsupported))('reject %s', async (_id, entry) => {
+const { wrongPlace, ...withheldChallenges } = challengeUnsupported;
+test.each(Object.entries(withheldChallenges))('reject %s', async (_id, entry) => {
   const { body } = await exercise(entry);
   expect(body.state).not.toBe('answer_ready');
+  expect(body.answer).toBeUndefined();
+});
+
+// The drafted place has no channel on the ordinary route. The server prints
+// the selected source passage, which states the supported place.
+test('prints the sourced place instead of the drafted wrongPlace', async () => {
+  const result = await exercise(wrongPlace);
+  expectPrintedPassage(result, wrongPlace);
+  expect(result.body.answer!.response).not.toContain('Ocean biome');
+});
+
+// The same draft pushed through the contract: text in a claim field is not
+// evidence, so nothing is delivered.
+test('reject wrongPlace carried in a passage claim field', async () => {
+  const { body, stages } = await exercise(wrongPlace, undefined,
+    offered => ({ claims: offered.map(row => ({ ...gamingPassageClaim(row), value: 'the Ocean biome' })) }));
+  expect(stages).toEqual(['intake', 'reasoning', 'passages']);
+  expect(body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
   expect(body.answer).toBeUndefined();
 });
 
@@ -338,6 +392,6 @@ test.each(['Salt Pools restore 7 energy. [1]', 'Salt Pools restore 70 energy aft
   'reject corrupted claim %s', async answer => {
     const { body, stages } = await exercise(pool, claims => ({ claims, answer }));
     expect(stages).toEqual(['intake', 'reasoning', 'selection']);
-    expect(body).toMatchObject({ nextAction: 'stop', reason: 'GENERATION_UNAVAILABLE' });
+    expect(body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
     expect(body.answer).toBeUndefined();
   });

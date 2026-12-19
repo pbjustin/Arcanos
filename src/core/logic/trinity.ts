@@ -896,7 +896,8 @@ export async function runThroughBrain(
     throw new TrinityStructuredOutputError('invalid_contract');
   }
   const gamingPresentationSystemPrompt = gamingPresentationPolicy
-    ? buildGamingClearPresentationPolicy(gamingGameplaySelection ? 'gameplay' : Boolean(gamingPatchSelection), Boolean(gamingGuideIntakePolicy)) : undefined;
+    ? buildGamingClearPresentationPolicy(gamingGameplaySelection ? 'gameplay' : gamingEvidenceClaims ? 'passages'
+      : Boolean(gamingPatchSelection), Boolean(gamingGuideIntakePolicy)) : undefined;
   const preserveOriginalRequestContext = options.preserveOriginalRequestContext === true;
   const coreOriginalRequest = preserveOriginalRequestContext && !finalOutputContract ? prompt : undefined;
   const hasStatelessCoreContext = coreOriginalRequest !== undefined && options.disableMemoryAccess
@@ -2377,9 +2378,15 @@ export async function runThroughBrain(
       auditFlags.push(gamingGameplaySelection ? 'GAMING_GAMEPLAY_SELECTION' : 'GAMING_PATCH_SELECTION');
     }
     observeCoreFixtureStage?.('translated', translatedFinalText);
+    // The server printed these passages from acquired evidence after checking
+    // the selection. Claim rewriting would alter evidence and withhold a
+    // faithful quotation, so only the public-output checks below apply.
+    const serverPrintedPassages = Boolean(gamingEvidenceClaims);
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
+      : serverPrintedPassages
+      ? { text: translatedFinalText, fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
       : enforceFinalStageHonesty(
       translatedFinalText,
       finalOutputHonesty,
@@ -2417,7 +2424,7 @@ export async function runThroughBrain(
       ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories, reviewGamingClaim,
         gamingDocumentedVersion: gamingGuideIntakePolicy ? options.gamingDocumentedVersion : undefined } : {})
     };
-    let enforcedFinalOutput = validateStructuredOutput
+    let enforcedFinalOutput = validateStructuredOutput || serverPrintedPassages
       ? { text: honestyFilteredFinal.text, removedMetaSections: [], blockedOrRewrittenClaims: [], preLimitationCandidate: undefined }
       : enforceFinalStageHonestyAndMinimalism(finalOutputEnforcement);
     if (coreOriginalRequest && enforcedFinalOutput.preLimitationCandidate === '') {

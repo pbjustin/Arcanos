@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
 
 const fetch = jest.fn();
 const trinity = jest.fn();
@@ -49,7 +50,10 @@ beforeEach(() => {
   });
   trinity.mockImplementation(async (request: any) => {
     const result = `${prose} [Source 1]`;
-    return { result, gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+    // Where passage selection is offered the drafted text is not the reply: the
+    // run returns the server's rendering of the passages the draft restates.
+    return { result: deliverDraftedGamingAnswer(request.context.runOptions, result),
+      gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
 afterEach(() => {
@@ -190,6 +194,8 @@ describe('unrequested benign acquired edition metadata', () => {
     expect(answer.body.answer!.response).toContain('The cited guide reports edition: base-game. Your edition was not specified;');
     if (mode === 'build') expect(answer.body.answer!.response).toContain('Current patch compatibility could not be verified');
     expect(answer.body.answer!.response).toContain('Compatibility with other editions was not independently verified.');
+    // After its own notices the server prints the passage the guide draft selected, with the server's citation.
+    if (mode === 'guide') expect(answer.body.answer!.response.endsWith(`\n\n${prose} [1]`)).toBe(true);
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([input.candidates[0].url]);
     expect(trinity).toHaveBeenCalledTimes(1); expect(audit).not.toHaveBeenCalled();
     expect(trinity.mock.calls[0][0]).toMatchObject({ input: { body: { edition: undefined } } });

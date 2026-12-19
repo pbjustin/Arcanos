@@ -1,0 +1,100 @@
+{
+  "schema": "arcanos-gaming-coordinated-proposal/v1",
+  "status": "requires-operator-approval",
+  "integration": {
+    "pullRequest": 1631,
+    "startingHead": "a1422b23358671b1ac948aa347537b504e52571f",
+    "upstreamHead": "b7285fc127f7dbe4928cffff7df60ab45075618c",
+    "evaluationHead": "7a8054547a408abf7bb00b76a9de9c8178cdd24c",
+    "frozenCorpusDigest": "63a4719ea5ed90c82906e444e75070ee22439572bf008c47275ce8d04730cdfe"
+  },
+  "target": {
+    "transport": "isolated signed local loopback /chatgpt/gaming/mcp",
+    "storage": "transient_only",
+    "durableServices": false
+  },
+  "limits": {
+    "workflowCount": 6,
+    "maxGenerationRequestsPerWorkflow": 3,
+    "maxMetadataLookupsPerWorkflow": 1,
+    "maxProviderRequests": 24,
+    "maxSpendMicroUsdPerWorkflow": 600000,
+    "maxSpendMicroUsd": 3600000,
+    "deadlineSecondsPerWorkflow": 180,
+    "deadlineSeconds": 1080,
+    "retries": 0,
+    "concurrency": 1
+  },
+  "cases": [
+    {
+      "id": "swtor-ventures",
+      "game": "Star Wars: The Old Republic",
+      "requestedVersion": "8.0",
+      "question": "All right, let's test it. Tell me more about ventures in Star Wars: The Old Republic 8.0",
+      "sourceUrls": [
+        "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/"
+      ],
+      "oracle": "Deliver a useful cited overview with documented 8.0 scope. Keep prerequisites with their effects and qualify later hotfixes or unverified currentness."
+    },
+    {
+      "id": "swtorista-followup",
+      "game": "Star Wars: The Old Republic",
+      "requestedVersion": "8.0",
+      "question": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "follows": "swtor-ventures",
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "sourceUrls": [
+        "https://swtorista.com/articles/swtor-ventures-guide/"
+      ],
+      "oracle": "Carry established Ventures context into the follow-up and cite this guide for what it documents. Report verified source dates and explicit preview status. Leave released applicability unverified while the acquired article remains a preview."
+    },
+    {
+      "id": "elden-ring-guard-counter",
+      "game": "Elden Ring",
+      "question": "How do I perform a guard counter in Elden Ring?",
+      "sourceUrls": [
+        "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-starter-guide-tips-know-playing-the-game",
+        "https://eldenring.wiki.gg/wiki/Guard_Counter"
+      ],
+      "oracle": "Use a cited Elden Ring passage that establishes the block followed immediately by a heavy attack. Preserve order, prerequisites, timing, and game identity."
+    },
+    {
+      "id": "gta-iv-pay-and-spray",
+      "game": "Grand Theft Auto IV",
+      "question": "How do I lose the cops with Pay 'n' Spray in GTA IV?",
+      "sourceUrls": [
+        "https://www.gamepressure.com/grandtheftautoiv/fighting-and-escaping-the-police/zd124f",
+        "https://www.gta4.tv/gta4/guides/easy-fare"
+      ],
+      "oracle": "Cite acquired GTA IV evidence for clearing the wanted level and preserve the necessary condition that police cannot see the vehicle enter."
+    },
+    {
+      "id": "skyrim-transmute-iron",
+      "game": "Skyrim",
+      "question": "Okay, quick one. Got a pile of iron ore in Skyrim. What can I turn it into with Transmute Mineral Ore?",
+      "sourceUrls": [
+        "https://en.uesp.net/wiki/Skyrim:Transmute_Mineral_Ore"
+      ],
+      "oracle": "Cite acquired evidence tying iron ore to silver ore. Preserve any priority qualification needed to avoid implying a direct iron-to-gold conversion or an unconditional first-cast result."
+    },
+    {
+      "id": "minecraft-spyglass-holdout",
+      "cohort": "independent-live-holdout",
+      "game": "Minecraft",
+      "question": "Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?",
+      "sourceUrls": [
+        "https://www.minecraft.net/en-us/article/taking-inventory--spyglass"
+      ],
+      "oracle": "Bind two copper ingots and one amethyst shard to this acquired article. Withhold substituted or invented quantities and unsupported currentness. Orientation and obtaining ingredients are optional and require support if included."
+    }
+  ],
+  "stopConditions": [
+    "Stop before dispatch on an unproved runtime or build identity, mismatched frozen case plan, unavailable reviewed pricing or reservation, invalid local signing identity, failed isolation, denied egress or unavailable cap.",
+    "Stop the affected workflow on unsupported source identity, required applicability or coverage, a withheld answer, changed or missing conditions, citation mismatch or inability to verify the delivered result. A dependent follow-up requires established context.",
+    "Stop paid work on budget, timing or accounting uncertainty. Unused allowances expire. Only the fixed sources and approved models are eligible. Recovery generation is outside the plan."
+  ],
+  "cleanup": [
+    "Close and verify the scoped local listener and terminate its owned child processes. Keep durable services and production connections disabled.",
+    "Remove scoped signing material and any approved private answer artifacts within 24 hours. Retain sanitized receipts and uncertain reservations. Raw output retention requires separate approval."
+  ]
+}

@@ -7,6 +7,7 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const guideUrl = 'https://guides.example.org/elden-ring/equipment-load';
@@ -140,7 +141,10 @@ beforeEach(() => {
       const answer = url && pages.get(url)?.answer;
       return answer && number ? [`${answer} [Source ${number}]`] : [];
     }).join('\n\n');
-    return { result, gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+    // Where passage selection is offered the drafted text is not the reply: the
+    // run returns the server's rendering of the passages the draft restates.
+    return { result: deliverDraftedGamingAnswer(providerRequest.context.runOptions, result),
+      gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
 afterEach(() => {
@@ -388,6 +392,8 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
   it('replays only the identical candidate operation without reacquisition or generation', async () => {
     equipmentPage(); const run = harness(); const initial = await run.query();
     const final = await run.submit(initial.result, guideUrl);
+    // The replay is compared against a delivered answer, not against a withheld one.
+    expect(final.result.state).toBe('answer_ready');
     const replay = await run.submit(initial.result, guideUrl);
     expect(replay.result.answer).toEqual(final.result.answer);
     expect(replay.result.selectedEvidenceIds).toEqual(final.result.selectedEvidenceIds);
@@ -440,21 +446,44 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
     expect(mockHttp).not.toHaveBeenCalled(); expect(mockTrinity).not.toHaveBeenCalled();
   });
 
-  it.each(['invalid citation', 'missing presentation binding', 'standalone refusal'] as const)
+  it.each(['unknown evidence', 'missing presentation binding', 'standalone refusal'] as const)
   ('withholds generated text after %s rather than repairing or returning it', async kind => {
     equipmentPage();
-    mockTrinity.mockImplementation(async (providerRequest: any) => ({
-      result: kind === 'invalid citation' ? 'Keep equipment load below 70 percent. [Source 99]'
-        : kind === 'standalone refusal' ? 'I cannot provide that information.' : 'Rest at the Site of Grace. [Source 1]',
-      gamingPresentationPolicy: kind === 'missing presentation binding'
-        ? undefined : providerRequest.context.runOptions.gamingPresentationPolicy,
-      meta: { provider: { finishReason: 'stop' } }
-    }));
+    // Each reply has one defect: a selection naming evidence that was never offered, a valid
+    // selection returned without the presentation binding, or a refusal that selects no passage.
+    mockTrinity.mockImplementation(async (providerRequest: any) => {
+      const { runOptions } = providerRequest.context;
+      const [passage] = readOfferedGamingPassages(runOptions.gamingEvidenceClaims.sourceCatalog);
+      return {
+        result: kind === 'unknown evidence'
+          ? runOptions.gamingEvidenceClaims.render(JSON.stringify({ claims: [{ ...gamingPassageClaim(passage), evidenceId: 'evidence_never_offered_99' }] }))
+          : deliverDraftedGamingAnswer(runOptions, kind === 'standalone refusal' ? 'I cannot provide that information.' : pages.get(guideUrl)!.answer!),
+        gamingPresentationPolicy: kind === 'missing presentation binding' ? undefined : runOptions.gamingPresentationPolicy,
+        meta: { provider: { finishReason: 'stop' } }
+      };
+    });
     const run = harness(); const initial = await run.query({ spoilerTolerance: 'none' });
     const final = await run.submit(initial.result, guideUrl);
     assertNoAnswer(final.result); expect(final.result.nextAction).toBe('stop');
+    // A rejected selection is reported as a withheld answer, not as a provider outage.
+    if (kind !== 'missing presentation binding') expect(final.result.reason).toBe('INVALID_GENERATED_ANSWER');
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it('prints the selected passage with its own citation when the draft cited a source that was never offered', async () => {
+    equipmentPage();
+    mockTrinity.mockImplementation(async (providerRequest: any) => ({
+      result: deliverDraftedGamingAnswer(providerRequest.context.runOptions, 'Keep equipment load below 70 percent. [Source 99]'),
+      gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } }
+    }));
+    const run = harness(); const initial = await run.query({ spoilerTolerance: 'none' });
+    const final = await run.submit(initial.result, guideUrl);
+    // The draft's citation has no channel: the server prints the passage the draft restates and cites its source.
+    expect(final.result.state).toBe('answer_ready');
+    expect(final.result.answer!.response).toMatch(/keep your equipped weight below 70 percent of your maximum equipment load\..* \[1\]$/u);
+    expect(final.result.answer!.response).not.toContain('99');
+    expect(final.result.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
   });
 
   it('does not expose durable ingestion authority to a query-only MCP principal', async () => {

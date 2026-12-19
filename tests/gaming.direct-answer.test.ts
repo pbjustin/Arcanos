@@ -5,6 +5,7 @@ import type { RuntimeBudget } from '../src/platform/resilience/runtimeBudget.js'
 import { createGamingClearAssessment, gamingClearContextFingerprint, gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { FetchAndCleanOptions, FetchAndCleanExtractionMetrics } from '../src/shared/webFetcher.js';
 
 const mockResponsesCreate = jest.fn();
@@ -109,7 +110,10 @@ jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({
   runTrinityWritingPipeline: async (input: { context: { runOptions: TrinityRunOptions } }) => {
     const result = await mockRunTrinityWritingPipeline(input) as { result?: string } | undefined;
     if (!result || typeof result.result !== 'string') return result;
-    return { ...result, gamingPresentationPolicy: input.context.runOptions.gamingPresentationPolicy };
+    // Where passage selection is offered the drafted text is not the reply:
+    // the run returns the server's rendering of the passages the draft restates.
+    return { ...result, result: deliverDraftedGamingAnswer(input.context.runOptions, result.result),
+      gamingPresentationPolicy: input.context.runOptions.gamingPresentationPolicy };
   }
 }));
 
@@ -233,10 +237,12 @@ describe('gaming guide output hardening', () => {
   });
 
   it('routes anti-simulation guide prompts through normal Trinity guide stages', async () => {
-    useControlledStoredGuideEvidence();
+    const passage = 'In Fixture Quest, beat the temple boss by striking after it lowers its guard.';
+    useControlledStoredGuideEvidence(passage);
     mockResponsesCreate.mockResolvedValue({
       choices: [{ message: { content: 'Direct gameplay answer' } }]
     });
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'Strike the temple boss after it lowers its guard.' });
 
     const result = await runGuidePipeline({
       game: 'Fixture Quest',
@@ -250,10 +256,13 @@ describe('gaming guide output hardening', () => {
       route: 'gaming',
       mode: 'guide',
       data: expect.objectContaining({
-        response: 'Direct gameplay answer',
+        // The answer-style directives ask for no gameplay fact, so the temple boss
+        // passage answers the whole request and the server prints it.
+        response: `${passage} [1]`,
         sources: [expect.objectContaining({ sourceId: 'controlled-source' })]
       })
     }));
+    expect(result.data.fallbackReason).toBeUndefined();
     expect(mockResponsesCreate).not.toHaveBeenCalled();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -280,7 +289,7 @@ describe('gaming guide output hardening', () => {
     expect(trinityRequest.input.prompt).not.toContain('Do not simulate');
     expect(trinityRequest.input.prompt).toContain('avoid hypothetical run narration');
     expect(trinityRequest.input.prompt).not.toContain('avoid run narration narration');
-    expect(trinityRequest.input.prompt).toContain('Synthetic guide: turn the canal valve');
+    expect(trinityRequest.input.prompt).toContain(passage);
   });
 
   it.each([
@@ -291,12 +300,14 @@ describe('gaming guide output hardening', () => {
   ])('does not promote or cache incomplete and fallback provider results: %j', async (metadata) => {
     const fact = 'The canal valve opens the door.';
     useControlledStoredGuideEvidence(fact);
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'PRIVATE PARTIAL ANSWER', ...metadata });
+    // The flagged reply selects the same passage as the clean one below, so
+    // only its provider metadata can keep it from being promoted.
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: fact, ...metadata });
     const input = { game: 'Fixture Quest', prompt: 'Explain the canal valve.', guideUrls: [], auditEnabled: false };
     const first = await runGuidePipeline(input);
     expect(first.data.fallbackReason).toBeDefined();
     expect(first.data.grounding?.groundedInSuppliedEvidence).toBe(false);
-    expect(first.data.response).not.toContain('PRIVATE PARTIAL ANSWER');
+    expect(first.data.response).not.toContain(fact);
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: fact + ' [1]' });
     const second = await runGuidePipeline(input);
     expect(second.data.fallbackReason).toBeUndefined();
@@ -322,7 +333,9 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toContain('1. Set your role and discipline.');
+    // The drafted list restates nothing in the selected evidence, so it is not delivered.
+    expect(result.data.response).not.toContain('Set your role and discipline');
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
         context: expect.objectContaining({
@@ -337,14 +350,23 @@ describe('gaming guide output hardening', () => {
   });
 
   it('preserves the original SWTOR guide request as direct guide output without fallback splicing', async () => {
-    const swtorGuide = [
-      '1. Mechanics: face enemies away from the group and learn boss swap tells before they matter.',
-      '2. Threat: open with high-threat tools, tab through packs, and save taunts for swaps or loose enemies.',
-      '3. Mitigation: rotate cooldowns before spikes and keep defensive buffs active instead of panic-stacking everything.',
-      '4. Positioning: hold enemies still, move early out of ground effects, and keep cleaves away from allies.',
-      '5. Group play: communicate swaps, protect healers, mark priority targets, and ask damage dealers for a setup beat.'
-    ].join('\n');
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: swtorGuide });
+    const page = [
+      'Learn the tanking mechanics of each boss before the pull.',
+      'Threat management relies on taunts and high-threat attacks.',
+      'Mitigation relies on rotating defensive cooldowns before damage spikes.',
+      'Positioning matters because bosses cleave anyone standing in front of them.',
+      'Group play tips include marking targets and protecting healers.'
+    ].join(' ');
+    // Room for the whole page beside this long request in the provider context.
+    process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = '1024';
+    mockFetchAndClean.mockResolvedValue(page);
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: [
+      '1. Mechanics: learn the tanking mechanics of each boss before the pull.',
+      '2. Threat: threat management relies on taunts and high-threat attacks.',
+      '3. Mitigation: rotate defensive cooldowns before damage spikes.',
+      '4. Positioning: bosses cleave anyone standing in front of them.',
+      '5. Group play: mark targets and protect healers.'
+    ].join('\n') });
 
     const result = await runGuidePipeline({
       game: 'Star Wars: The Old Republic',
@@ -357,12 +379,14 @@ describe('gaming guide output hardening', () => {
       ok: true,
       mode: 'guide',
       data: expect.objectContaining({
-        response: swtorGuide,
+        // Every requested topic has an acquired sentence. The server prints the page's own text.
+        response: `${page} [1]`,
         sources: [
-          { url: 'https://swtorista.com/articles/', snippet: DEFAULT_GUIDE_SNIPPET }
+          { url: 'https://swtorista.com/articles/', snippet: page }
         ]
       })
     }));
+    expect(result.data.fallbackReason).toBeUndefined();
     expect(result.data.response).not.toContain('bounded fallback response');
     expect(result.data.response).not.toContain('Retry with a narrower scope');
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
@@ -406,7 +430,9 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toBe(swtorGuide);
+    // The fixture page states none of the drafted list, so the list is not delivered.
+    expect(result.data.response).not.toContain('learn swap cues');
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       input: { prompt: string };
       context: {
@@ -451,10 +477,10 @@ describe('gaming guide output hardening', () => {
     expect(result).toEqual(expect.objectContaining({
       ok: true,
       mode: 'guide',
-      data: expect.objectContaining({
-        response: '1. Hold threat. 2. Face enemies away. 3. Use mitigation before spikes.'
-      })
+      // The drafted tips restate nothing in the selected evidence, so they are not delivered.
+      data: expect.objectContaining({ fallbackReason: 'GAMING_ANSWER_REJECTED' })
     }));
+    expect(result.data.response).not.toContain('Hold threat');
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
         context: expect.objectContaining({
@@ -483,7 +509,9 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toBe('Follow the Limgrave route, upgrade one weapon, and delay Stormveil until you are prepared.');
+    // The lookup names no gameplay topic and the fixture page states none of the draft, so it is not delivered.
+    expect(result.data.response).not.toContain('Limgrave');
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
     expect(trinityRequest.input.prompt).toContain('[GAME]\nElden Ring');
@@ -492,7 +520,8 @@ describe('gaming guide output hardening', () => {
   });
 
   it('passes a narrow Elden Ring progression guide through the normal guide path', async () => {
-    mockFetchAndClean.mockResolvedValue('After leaving the tutorial, follow the Elden Ring route to the Church of Elleh and then Gatefront Ruins for the map and Torrent unlock.');
+    const passage = 'After leaving the tutorial, follow the Elden Ring route to the Church of Elleh and then Gatefront Ruins for the map and Torrent unlock.';
+    mockFetchAndClean.mockResolvedValue(passage);
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
       result: 'Go to the Church of Elleh, then Gatefront Ruins for the map and Torrent unlock.',
       activeModel: 'gpt-test',
@@ -506,7 +535,9 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toBe('Go to the Church of Elleh, then Gatefront Ruins for the map and Torrent unlock.');
+    // The draft selects the acquired passage; the server prints that passage with its own citation.
+    expect(result.data.response).toBe(`${passage} [1]`);
+    expect(result.data.fallbackReason).toBeUndefined();
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
     expect(trinityRequest.input.prompt).toContain('Where do I go first in Elden Ring after leaving the tutorial?');
@@ -832,7 +863,8 @@ describe('gaming guide output hardening', () => {
     });
 
     expect(result.data.sources).toHaveLength(2);
-    expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+    // The provider answered; the citation check withheld the answer.
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('for the route');
     expect(result.data.grounding?.groundedInSuppliedEvidence).toBe(false);
     expectInlineSourceRefsToMap(result.data.response, result.data.sources.length);
@@ -1043,7 +1075,7 @@ describe('gaming guide output hardening', () => {
     expect(mockRunTrinityWritingPipeline).not.toHaveBeenCalled();
   });
 
-  it('preserves useful source-backed gameplay guidance that includes a capability limitation', async () => {
+  it('does not treat source-backed gameplay guidance that includes a capability limitation as a refusal', async () => {
     const providerOutput = 'I cannot browse the web, but using the supplied guide, capture Lamball and Cattiva before building a Palbox near wood and stone.';
     mockFetchAndClean.mockResolvedValueOnce(
       'Palworld beginner guide: capture Lamball and Cattiva, then build a Palbox near wood and stone.'
@@ -1062,11 +1094,13 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toBe(providerOutput);
-    expect(result.data.fallbackReason).toBeUndefined();
+    // Unlike a pure refusal, this draft reaches the evidence check. That check withholds it:
+    // the request names no gameplay topic, so no passage was selected for the draft to restate.
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('Lamball');
   });
 
-  it('preserves short gameplay guidance after a standalone capability disclaimer', async () => {
+  it('does not treat short gameplay guidance after a standalone capability disclaimer as a refusal', async () => {
     const providerOutput = 'I cannot browse the web. Start by capturing Lamball and Cattiva, then build a Palbox near wood and stone.';
     mockFetchAndClean.mockResolvedValueOnce(
       'Palworld beginner guide: capture Lamball and Cattiva, then build a Palbox near wood and stone.'
@@ -1085,6 +1119,31 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
+    // Unlike a pure refusal, this draft reaches the evidence check. That check withholds it:
+    // the request names no gameplay topic, so no passage was selected for the draft to restate.
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('Lamball');
+  });
+
+  it.each([
+    'I cannot browse the web, but using the retrieved guide, prioritize Arcane and fast multi-hit weapons for a bleed build.',
+    'I cannot browse the web. Prioritize Arcane and fast multi-hit weapons for a bleed build.'
+  ])('preserves build advice that includes a capability limitation: %s', async (providerOutput) => {
+    mockFetchAndClean.mockResolvedValue('Bleed builds prioritize Arcane, fast multi-hit weapons, blood affinity, and Lord of Blood-style pressure.');
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({
+      result: providerOutput,
+      activeModel: 'gpt-test',
+      meta: { provider: { finishReason: 'stop', emptyOutput: false } }
+    });
+
+    const result = await runBuildPipeline({
+      game: 'Elden Ring',
+      prompt: 'Make me a bleed build for Elden Ring.',
+      guideUrls: [],
+      auditEnabled: false
+    });
+
+    // Build advice is still the model's own prose, so the limitation and the advice are both delivered.
     expect(result.data.response).toBe(providerOutput);
     expect(result.data.fallbackReason).toBeUndefined();
   });
@@ -1339,9 +1398,10 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toBe('Direct gameplay answer');
-    expect(result.data.fallbackReason).toBeUndefined();
+    // The stored evidence is accepted and reaches generation. The placeholder draft restates none of it.
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('Direct gameplay answer');
   });
 
   it('does not trust a stored caller patch claim without verification metadata', async () => {
@@ -1389,9 +1449,10 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toBe('Direct gameplay answer');
-    expect(result.data.fallbackReason).toBeUndefined();
+    // The stored evidence is accepted and reaches generation. The placeholder draft restates none of it.
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('Direct gameplay answer');
   });
 
   it.each([
@@ -1454,8 +1515,9 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    expect(result.data.response).toBe('Direct gameplay answer');
-    expect(result.data.fallbackReason).toBeUndefined();
+    // The stored evidence is accepted and reaches generation. The placeholder draft restates none of it.
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('Direct gameplay answer');
     expect(result.data.grounding).toMatchObject({
       groundingStatus: 'grounded', suppliedEvidenceSourceCount: 0,
       groundedInSuppliedEvidence: false
@@ -2428,13 +2490,17 @@ describe('gaming guide output hardening', () => {
     const composed = ResponseComposerAgent.compose({
       intent: { ...IntentRouterAgent.classify(request), mode: 'guide' }, backendEnvelope,
     });
-    expect(composed.data.response).toBe(answer);
+    // The grounded answer is the selected passage as the server prints it;
+    // the draft's own numbered steps have no channel.
+    const printed = `${evidence} [1]`;
+    expect(composed.data.response).toBe(printed);
+    expect(composed.data.response).not.toContain('Complete the interaction');
     expect(composed.data.grounding).toMatchObject({
       groundingStatus: 'grounded', groundedInSuppliedEvidence: true,
       usableSourceCount: 1, citableSourceCount: 1, selectedChunkCount: 1,
     });
     expect(shapeClientRouteResult(composed)).toMatchObject({
-      data: { response: answer, grounding: composed.data.grounding, sources: composed.data.sources },
+      data: { response: printed, grounding: composed.data.grounding, sources: composed.data.sources },
     });
     const providerRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       input: { prompt: string; body: { game: string } };

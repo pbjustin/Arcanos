@@ -7,6 +7,8 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { gamingArchiveGuideUrl, gamingArchiveStorageHost, gamingArchiveDerivativePath, gamingArchiveMetadata } from './testUtils/gamingArchiveFixtures.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
+import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const acquire = jest.fn();
@@ -86,11 +88,15 @@ const fixtures: Fixture[] = [
 ];
 let active = fixtures[0];
 let invalidCitation = false;
+let inventedEvidence = false;
 let sourceHtml: string | undefined;
 type AcquisitionResponse = { status: number; headers: Record<string, string>; data: string };
 let acquisitionResponse: ((url: URL, headers: Record<string, string>) => AcquisitionResponse) | undefined;
 let acquisitionResponseType: 'stream' | 'text' = 'stream';
 const providerStages: string[] = [];
+// What the final stage offered the model and what the model returned.
+let offeredPassages: OfferedGamingPassage[] = [];
+let passageSelection: string | undefined;
 
 /** Model a publisher's class-based primary body without semantic article/main tags. */
 function classBasedSource(primaryContent: string, layoutClass = 'content-grid has-game-sidebar', furniture = '') {
@@ -108,6 +114,7 @@ beforeEach(() => {
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   sequence = 0; workflowOffsetMs = 0; invalidCitation = false; sourceHtml = undefined; active = fixtures[0]; providerStages.length = 0;
+  inventedEvidence = false; offeredPassages = []; passageSelection = undefined;
   acquisitionResponse = undefined; acquisitionResponseType = 'stream'; clearGamingDiscoveryCache();
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
     jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -142,7 +149,18 @@ beforeEach(() => {
       const { original, evidence } = inspectGamingFinalRequest(payload, GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
       expect(original).toContain(active.question);
       expect(evidence.some(chunk => chunk.text.includes(active.passage))).toBe(true);
-      text = answer;
+      if (payload.text?.format?.name === 'gaming_evidence_claims_v1') {
+        // The closed contract has no prose channel. A model that drafted this
+        // answer returns the offered passages its draft restates.
+        expect(payload.text.format).toMatchObject({ type: 'json_schema', strict: true,
+          schema: { required: expect.arrayContaining(['claims']), additionalProperties: false } });
+        offeredPassages = readOfferedGamingPassages(payload.input.map((message: { content: string | { text?: string }[] }) =>
+          typeof message.content === 'string' ? message.content : message.content.map(part => part.text ?? '').join('')).join('\n'));
+        passageSelection = inventedEvidence
+          ? JSON.stringify({ claims: [{ ...gamingPassageClaim(offeredPassages[0]), evidenceId: 'evidence_000000000000000000000000' }] })
+          : selectDraftedGamingPassages(offeredPassages, answer);
+        text = passageSelection;
+      } else text = answer;
     }
     return { id: `synthetic-sdk-${providerStages.length}`, model: payload.model, status: 'completed', output: [], output_text: text,
       usage: { input_tokens: 100, output_tokens: 40, total_tokens: 140 } };
@@ -212,6 +230,21 @@ async function submit(state: GamingHybridResponse, urls = [active.url], key = 'i
     candidates: urls.map(url => ({ url, discoveryMethod: 'web_search' })) });
   return output.structuredContent as { statusCode: number; result: GamingHybridResponse };
 }
+/**
+ * Under the closed passage contract the model's reply is a selection, so the
+ * delivered answer is the acquired passage the server printed with its own
+ * citation. The drafted wording has no channel and is not asserted.
+ */
+function expectPrintedPassages(result: GamingHybridResponse) {
+  expect(passageSelection).toBeDefined();
+  const printed = printedGamingPassages(offeredPassages, passageSelection!);
+  expect(printed.length).toBeGreaterThan(0);
+  expect(result.reason).toBe('ACCEPTED_EVIDENCE');
+  expect(result.answer?.response).toBe(printed.join('\n\n'));
+  // The printed text carries the acquired gameplay facts and cites a returned source.
+  expect(result.answer?.response).toContain(active.passage);
+  for (const passage of printed) expect(result.answer?.sources[Number(/ \[(\d+)\]$/u.exec(passage)?.[1]) - 1]).toBeDefined();
+}
 
 describe('Intelligent discovery through authenticated loopback Gaming MCP and real Trinity', () => {
   it.each([38_000, 60_000])('preserves successful grounded generation after slow acquisition under a %i ms parent', async timeoutMs => {
@@ -265,7 +298,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       expect(searches).toBe(2);
     }
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', coverageSatisfied: true,
-      answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+      answer: { provenance: 'arcanos-trinity' } } });
+    expectPrintedPassages(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
     if (timeoutMs === 60_000) expect(acquisitionAllowance).toBe(3_500);
@@ -301,7 +335,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       });
       const answered = await query();
       expect(answered).toMatchObject({ statusCode: 200, result: { revision: 1, state: 'answer_ready', coverageSatisfied: true,
-        answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+        answer: { provenance: 'arcanos-trinity' } } });
+      expectPrintedPassages(answered.result);
       expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
       expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
       expect(searches).toHaveLength(2); expect(new Set(searches).size).toBe(2);
@@ -342,6 +377,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     };
     const result = await query();
     expect(result.result).toMatchObject({ revision: 2, state: 'answer_ready', coverageSatisfied: true });
+    expectPrintedPassages(result.result);
     expect(result.result.answer?.sources.map(source => source.url)).toEqual([replacement]);
     expect(acquired).toEqual([active.url, denied, replacement]);
     expect(searches).toBe(4); expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
@@ -383,6 +419,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const result = await query();
     expect(acquired).toEqual([active.url, denied, alias, replacement]);
     expect(result.result).toMatchObject({ revision: 2, state: 'answer_ready', coverageSatisfied: true });
+    expectPrintedPassages(result.result);
     expect(result.result.answer?.sources.map(source => source.url)).toEqual([replacement]);
     expect(result.result.candidates).toEqual([
       expect.objectContaining({ decision: 'rejected', reasonCodes: ['SOURCE_INACCESSIBLE'] }),
@@ -492,7 +529,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       expect(answered.result.candidates).toEqual([expect.objectContaining({ decision: 'eligible_for_ingestion' })]);
       await Promise.all(responsesCreate.mock.results.map(result => result.value));
       expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', coverageSatisfied: true,
-        answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+        answer: { provenance: 'arcanos-trinity' } } });
+      expectPrintedPassages(answered.result);
       expect(answered.result.answer?.sources.map(source => source.url)).toEqual([
         resource === 'admitted same-origin redirect' ? `${active.url}/current` : active.url
       ]);
@@ -517,7 +555,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     // search-provider test. Candidate metadata cannot grant source authority.
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
-      evidenceSelected: true, coverageSatisfied: true, answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+      evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
+    expectPrintedPassages(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(answered.result.selectedEvidenceIds?.length).toBeGreaterThan(0);
     expect(answered.result.candidates).toEqual([expect.objectContaining({ url: active.url, decision: 'eligible_for_ingestion' })]);
@@ -546,12 +585,15 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     await serve(value => { evaluated = value; }); const started = await query();
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
-      evidenceSelected: true, coverageSatisfied: true, answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+      evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
+    expectPrintedPassages(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(evaluated?.knowledge.evidence?.some(chunk => chunk.text.includes(active.passage))).toBe(true);
     if (comparison) {
       expect(evaluated?.knowledge.evidence?.some(chunk => chunk.text.includes(comparison))).toBe(false);
       expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain(comparison);
+      // The server prints acquired text, so the excluded comparison must not be printed either.
+      expect(answered.result.answer?.response).not.toContain(comparison);
     }
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
     expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
@@ -634,7 +676,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     await serve(); const started = await query();
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
-      evidenceSelected: true, coverageSatisfied: true, answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+      evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
+    expectPrintedPassages(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
     expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
@@ -650,7 +693,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     await serve(value => { evaluated = value; }); const started = await query();
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
-      evidenceSelected: true, coverageSatisfied: true, answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+      evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
+    expectPrintedPassages(answered.result);
     expect(evaluated?.knowledge.evidence?.some(chunk => chunk.text.includes(active.passage))).toBe(true);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
@@ -665,7 +709,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     active = { ...fixtures[0], passage };
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, players follow these acquired gameplay instructions.</p><p>${passage}</p>`);
     await serve(); const started = await query(); const answered = await submit(started.result);
-    expect(answered.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { response: active.answer } });
+    expect(answered.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expectPrintedPassages(answered.result);
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
     expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
@@ -737,7 +782,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       expect(outcome.result.candidates).toEqual([expect.objectContaining({ decision: 'accepted_transient' })]);
       expect(evaluated?.knowledge.evidence).toEqual(expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining(active.passage) })]));
       expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
-      expect(outcome.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { response: active.answer } });
+      expect(outcome.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+      expectPrintedPassages(outcome.result);
       expect(outcome.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     }
     expect(acquire).toHaveBeenCalledTimes(1); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
@@ -751,7 +797,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     sourceHtml = `<html><title>Elden Ring first boss guide</title><body><main><h1>Dark Souls III walkthrough</h1>`
       + `<article><div class="page-content"><h2>Elden Ring first boss guide</h2><p>${active.passage}</p></div></article></main></body></html>`;
     await serve(); const started = await query(); const answered = await submit(started.result);
-    expect(answered.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { response: active.answer } });
+    expect(answered.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expectPrintedPassages(answered.result);
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
@@ -769,7 +816,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(retrieve).toHaveBeenCalledTimes(1); expect(responsesCreate).not.toHaveBeenCalled();
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
-      evidenceSelected: true, coverageSatisfied: true, answer: { response: active.answer, provenance: 'arcanos-trinity' } } });
+      evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
+    expectPrintedPassages(answered.result);
     expect(answered.result.selectedEvidenceIds?.length).toBeGreaterThan(0);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(answered.result.candidates).toEqual([expect.objectContaining({ decision: 'eligible_for_ingestion', sourceCategory: 'unreviewed' })]);
@@ -777,6 +825,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       ['gaming.clear.source.completed', expect.objectContaining({ assessmentStatus: 'completed', decision: 'accept' })]
     ]));
     expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain('SIDEBAR_ONLY_FAKE_REWARD');
+    // The server prints acquired text, so sidebar furniture must not be printed either.
+    expect(answered.result.answer?.response).not.toContain('SIDEBAR_ONLY_FAKE_REWARD');
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
     expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
@@ -855,7 +905,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     acquisitionResponse = undefined;
     const alternative = 'https://second.example.org/ocarina/shield-guide';
     const recovered = await submit(blocked.result, [alternative], 'intelligent-http-recovery');
-    expect(recovered.result).toMatchObject({ state: 'answer_ready', answer: { response: active.answer } });
+    expect(recovered.result).toMatchObject({ state: 'answer_ready' });
+    expectPrintedPassages(recovered.result);
     expect(recovered.result.answer?.sources[0].url).toBe(alternative);
     expect(acquire).toHaveBeenCalledTimes(2); expect(responsesCreate).toHaveBeenCalledTimes(3);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
@@ -876,11 +927,31 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(modelsRetrieve).not.toHaveBeenCalled(); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
-  it('rejects an invented citation after real Trinity without another inference attempt', async () => {
-    invalidCitation = true; await serve(); const started = await query();
+  it('withholds an invented evidence binding after real Trinity without another inference attempt', async () => {
+    // Citations are server-owned under the closed contract. The reply that can
+    // still invent a source is a claim bound to evidence the server never offered.
+    inventedEvidence = true; await serve(); const started = await query();
     const invalid = await submit(started.result);
+    expect(offeredPassages.map(row => row.id)).not.toContain(JSON.parse(passageSelection!).claims[0].evidenceId);
     expect(invalid.result.answer).toBeUndefined(); expect(invalid.result.nextAction).toBe('stop');
+    // The answer check withheld this reply, so it is not reported as a provider outage.
+    expect(invalid.result).toMatchObject({ state: 'temporarily_unavailable', reason: 'INVALID_GENERATED_ANSWER' });
     expect(invalid.statusCode).toBe(503);
+    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+    expect(responsesCreate).toHaveBeenCalledTimes(3); expect(ingest).not.toHaveBeenCalled();
+  });
+
+  it('never prints a citation the draft invented: the selected passage carries its own source', async () => {
+    // The drafted answer cites a source that was never acquired. A draft has no
+    // channel to the player, so the server prints the selected passage with [1].
+    invalidCitation = true; await serve(); const started = await query();
+    const answered = await submit(started.result);
+    expect((await responsesCreate.mock.results[1].value).output_text).toContain(active.answer.replace('[1]', '[9]'));
+    expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true } });
+    expectPrintedPassages(answered.result);
+    expect(answered.result.answer?.response).not.toContain('[9]');
+    expect(answered.result.answer?.response.match(/\[\d+\]/gu)).toEqual(['[1]']);
+    expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
     expect(responsesCreate).toHaveBeenCalledTimes(3); expect(ingest).not.toHaveBeenCalled();
   });

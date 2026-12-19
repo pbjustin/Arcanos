@@ -4,6 +4,8 @@ import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingSt
 import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import { hasBoundGamingClearAnswer } from '../src/shared/gaming/gamingClearAnswerBinding.js';
 import { hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
+import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages, type GamingEvidenceClaim,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 const runTrinityWritingPipeline = jest.fn();
 const createSingleChatCompletion = jest.fn();
 jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({ runTrinityWritingPipeline }));
@@ -15,9 +17,12 @@ jest.unstable_mockModule('@services/openai/credentialProvider.js', () => ({
 jest.unstable_mockModule('@services/gamingSourceIngestion.js', () => ({ buildStoredGamingKnowledgeContext: jest.fn() }));
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
 const { ResponseComposerAgent } = await import('../src/services/gamingAgents.js');
+const { logger } = await import('../src/platform/logging/structuredLogging.js');
 
 const text = 'Lantern Vale guide: after restoring the Tide Hall pump, turn the west valve to open the return route. The valve is beside the pump.';
-const answer = '**Open the return route.**\n\nTurn the west valve beside the pump. [Source 1]';
+const answer = 'After restoring the Tide Hall pump, turn the west valve to open the return route. [Source 1]';
+// A guide answer is the acquired passage as the server prints it: the model only selects it.
+const printed = `${text} [1]`;
 const input = { game: 'Lantern Vale', mode: 'guide' as const, prompt: 'How do I open the return route?', guideUrls: [], auditEnabled: false,
   currentArea: 'Tide Hall', lastCompletedObjective: 'restored pump', spoilerMode: 'none' as const, answerDepth: 'concise' as const };
 const knowledge = () => ({ context: `[Source 1]\n${text}`, sourceKnown: true,
@@ -31,6 +36,14 @@ function presented(result: string) {
     dryRun: false, activeModel: 'synthetic', meta: completedProvider };
 }
 let candidateAnswer = answer;
+type TrinityRequest = { context: { runOptions: Parameters<typeof deliverDraftedGamingAnswer>[0] } };
+/** What the Trinity run returns for a drafted answer: the server rendering where a selection is offered. */
+const drafted = (request: TrinityRequest, draft = candidateAnswer) => deliverDraftedGamingAnswer(request.context.runOptions, draft);
+/** What the Trinity run returns for an explicit selection built from the one offered passage. */
+const selected = (request: TrinityRequest, claims: (row: OfferedGamingPassage) => GamingEvidenceClaim[]) => {
+  const contract = request.context.runOptions!.gamingEvidenceClaims!;
+  return contract.render(JSON.stringify({ claims: claims(readOfferedGamingPassages(contract.sourceCatalog)[0]) }));
+};
 const run = (overrides = {}, evidence = knowledge()) => runGameplayPipeline({ ...input, ...overrides }, { knowledge: evidence, current: true, qualification: '' });
 
 describe('Gaming CLEAR presentation and independent pipeline delivery checks', () => {
@@ -39,19 +52,20 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     jest.clearAllMocks();
     candidateAnswer = answer;
     createSingleChatCompletion.mockImplementation(() => { throw new Error('The retired Gaming answer audit was dispatched.'); });
-    runTrinityWritingPipeline.mockImplementation(() => presented(candidateAnswer));
+    runTrinityWritingPipeline.mockImplementation((request: TrinityRequest) => presented(drafted(request)));
   });
 
   it('preserves exact presented citations through the composer without a legacy approval marker', async () => {
     const result = await run();
-    expect(result.data.response).toBe(answer);
+    // The draft's "[Source 1]" has no channel; the presented citation is the server's own.
+    expect(result.data.response).toBe(printed);
     expect(result.data.fallbackReason).toBeUndefined();
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(hasBoundGamingClearAnswer(result.data)).toBe(false);
     expect(JSON.stringify(result)).not.toContain('dimensionScores');
     const composed = ResponseComposerAgent.compose({ intent: { ...input, mode: 'build' } as never, backendEnvelope: result });
-    expect(composed.data.response).toBe(answer);
+    expect(composed.data.response).toBe(printed);
   });
 
   it.each(['EU', 'US', undefined])('retains region %s through the independent applicability gate', async region => {
@@ -62,7 +76,7 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     const result = await runGameplayPipeline({ ...input, prompt: 'Region-specific: How do I open the return route?', ...(region ? { region } : {}) },
       { knowledge: evidence, current: true, qualification: '' });
     if (region === 'EU') {
-      expect(result.data.response).toBe(answer);
+      expect(result.data.response).toBe(printed);
       expect(result.data.fallbackReason).toBeUndefined();
       expect(createSingleChatCompletion).not.toHaveBeenCalled();
       expect(runTrinityWritingPipeline).toHaveBeenCalledWith(expect.objectContaining({
@@ -81,20 +95,22 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
       regions: ['EU'], fetchedAt: evidence.sources[0].fetchedAt, verifiedAt: evidence.sources[0].fetchedAt,
       metadataConfidence: 'content_extracted' };
     const result = await run({}, evidence);
-    expect(result.data.response).toBe(answer);
+    expect(result.data.response).toBe(printed);
     expect(result.data.fallbackReason).toBeUndefined();
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
   });
 
-  it('delivers awkward wording even if a historical result includes a failing quality assessment', async () => {
-    candidateAnswer = 'That west valve beside the pump, turn it for the return route. [Source 1]';
-    runTrinityWritingPipeline.mockImplementationOnce(() => ({
-      ...presented(candidateAnswer),
+  it('delivers the selected passage for an awkward draft even if a historical result includes a failing quality assessment', async () => {
+    candidateAnswer = 'After restoring the Tide Hall pump, turn the WEST VALVE to open the return route. [Source 1]';
+    runTrinityWritingPipeline.mockImplementationOnce((request: TrinityRequest) => ({
+      ...presented(drafted(request)),
       gamingClearAudit: { decision: 'reject', findings: [{ code: 'PROFILE_FLOOR_NOT_MET', severity: 'blocking' }] }
     }));
     const result = await run();
-    expect(result.data.response).toBe(candidateAnswer);
+    // No quality gate decides delivery, and the draft's wording has no channel.
+    expect(result.data.response).toBe(printed);
+    expect(result.data.response).not.toContain('WEST VALVE');
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(hasBoundGamingClearAnswer(result.data)).toBe(false);
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
@@ -102,23 +118,114 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(JSON.stringify(result)).not.toContain('PROFILE_FLOOR_NOT_MET');
   });
 
-  it('withholds completed text lacking server-owned presentation provenance', async () => {
-    runTrinityWritingPipeline.mockResolvedValueOnce({ result: answer, meta: completedProvider });
+  it('delivers the source prerequisite with the instruction when the draft omits it', async () => {
+    candidateAnswer = '**Open the return route.**\\n\\nTurn the west valve beside the pump. [Source 1]'.replaceAll('\\\\n', '\\n');
     const result = await run();
-    expect(result.data.response).not.toContain('Turn the west valve');
+    // The draft selects the acquired passage, and the server prints that passage, prerequisite included.
+    expect(result.data.response).toBe(printed);
+    expect(result.data.response).toContain('after restoring the Tide Hall pump, turn the west valve');
+    // The draft's own shortened instruction and formatting are not delivered.
+    expect(result.data.response).not.toContain('**Open the return route.**');
+    expect(result.data.response).not.toContain('Turn the west valve beside the pump');
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
+    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+  });
+
+  it('withholds completed text lacking server-owned presentation provenance', async () => {
+    // The selection itself is valid here, so the missing provenance is the only defect.
+    runTrinityWritingPipeline.mockImplementationOnce((request: TrinityRequest) => ({ result: drafted(request, answer), meta: completedProvider }));
+    const result = await run();
+    expect(result.data.response).not.toContain('west valve');
     expect(result.data.fallbackReason).toBeDefined();
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
   });
 
-  it.each(['[Other guide](mailto:other@example.com)', '[Other guide][ref]\n\n[ref]: mailto:other@example.com'])(
-    'withholds a non-source Markdown link even when the answer also cites a selected source (%s)', async link => {
+  const links = ['[Other guide](mailto:other@example.com)', '[Other guide][ref]\n\n[ref]: mailto:other@example.com'];
+
+  it.each(links)('delivers the selected passage without a non-source Markdown link the draft added (%s)', async link => {
     candidateAnswer = `${answer} ${link}`;
     const result = await run();
-    expect(result.data.fallbackReason).toBeDefined();
+    // A drafted link has no channel: the answer is the selected passage and the server's citation.
+    expect(result.data.response).toBe(printed);
+    expect(result.data.response).not.toContain('mailto:');
+    expect(result.data.response).not.toContain('Other guide');
+    expect(result.data.fallbackReason).toBeUndefined();
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
+  });
+
+  it.each(links)('withholds a selection that carries a non-source Markdown link in a claim field (%s)', async link => {
+    runTrinityWritingPipeline.mockImplementationOnce((request: TrinityRequest) =>
+      presented(selected(request, row => [{ ...gamingPassageClaim(row), value: link }])));
+    const result = await run();
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
     expect(result.data.response).not.toContain('mailto:');
+    expect(result.data.response).not.toContain('west valve');
+  });
+
+  const advice = () => runGameplayPipeline({ ...input, prompt: 'Which return route strategy should I use?', mode: 'build' },
+    { knowledge: knowledge(), current: false, advisoryFreshnessAllowed: true, qualification: GAMING_UNVERIFIED_GUIDE_WARNING });
+
+  // Build advice is still the model's own cited prose, so its links are checked on that route.
+  it.each(links)('withholds build prose that adds a non-source Markdown link to a cited answer (%s)', async link => {
+    candidateAnswer = `${answer} ${link}`;
+    const result = await advice();
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+    expect(result.data.response).not.toContain('mailto:');
+    expect(result.data.response).not.toContain('west valve');
+  });
+
+  it.each([
+    ['double-quoted', '"Press the red button twice"'], ['single-quoted', "'Press the red button twice'"],
+    ['parenthesised', '(Press the red button twice)']
+  ])('delivers build prose without the %s hover title of a source link', async (_form, title) => {
+    const sentence = 'After restoring the Tide Hall pump, turn the west valve to open the return route.';
+    candidateAnswer = `${sentence} [1](https://example.com/guide ${title})`;
+    const result = await advice();
+    // The link and its source stay. The title is text that no source check reads.
+    expect(result.data.response).toBe(`${GAMING_UNVERIFIED_GUIDE_WARNING}\n\n${sentence} [1](https://example.com/guide)`);
+    expect(result.data.response).not.toContain('red button');
+    expect(result.data.fallbackReason).toBeUndefined();
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
+  });
+
+  it.each([
+    // A selection cannot cite a source by number; naming evidence that was never offered is the same failure.
+    { reply: 'unknown evidence', draft: 'evidence_never_offered_99', fallbackReason: 'GAMING_ANSWER_REJECTED', expected: {
+      generationFailure: 'citation_rejected', integrityFailure: 'CITATION_NOT_FOUND', citationResolution: 'UNKNOWN_EVIDENCE_IDENTIFIER',
+      errorCode: 'GAMING_SELECTION_REJECTED' } },
+    // A draft that restates no offered passage selects nothing, which the answer check rejects.
+    { reply: 'unsupported draft', draft: 'WITHHELD_RESPONSE_TEXT. [Source 99]', fallbackReason: 'GAMING_ANSWER_REJECTED', expected: {
+      generationFailure: 'citation_rejected', integrityFailure: 'CITATION_NOT_FOUND', citationResolution: 'MISSING_EVIDENCE_ASSOCIATION',
+      errorCode: 'GAMING_SELECTION_REJECTED' } },
+    // A prose refusal can only come back where no selection is offered, so this row asks in build mode.
+    { reply: 'prose refusal', draft: 'I cannot provide that information.', fallbackReason: 'GAMING_PROVIDER_ERROR', expected: {
+      generationFailure: 'unusable_response', generationResponseCheck: 'gameplay_content', errorCode: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' } }
+  ])('records bounded terminal delivery diagnostics at error level ($reply: $expected.generationFailure)', async ({ reply, draft, fallbackReason, expected }) => {
+    const errorLog = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      candidateAnswer = draft;
+      if (reply === 'unknown evidence') {
+        runTrinityWritingPipeline.mockImplementationOnce((request: TrinityRequest) =>
+          presented(selected(request, row => [{ ...gamingPassageClaim(row), evidenceId: draft }])));
+      }
+      const result = reply !== 'prose refusal' ? await run()
+        : await runGameplayPipeline({ ...input, prompt: 'Which return route strategy should I use?', mode: 'build' },
+          { knowledge: knowledge(), current: false, advisoryFreshnessAllowed: true, qualification: GAMING_UNVERIFIED_GUIDE_WARNING });
+      const metadata = expected.generationFailure === 'citation_rejected'
+        ? { claimCounts: expect.objectContaining({ citationBindingFailures: 1, substantiveContentSurvived: false }) }
+        : undefined;
+      expect(errorLog).toHaveBeenCalledWith('gaming.provider.error', expect.objectContaining(expected), metadata);
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(draft);
+      expect(result.data.fallbackReason).toBe(fallbackReason);
+      expect(result.data.response).not.toContain(draft);
+      expect(JSON.stringify(result.data)).not.toContain(expected.generationFailure);
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   it('invalidates presentation attestation if the exact candidate changes after integrity checks', async () => {
@@ -149,6 +256,27 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     const result = await run();
     expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
+  });
+
+  it('keeps a provider failure after an accepted selection separate from a rejected answer', async () => {
+    const errorLog = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      runTrinityWritingPipeline.mockImplementationOnce((request: TrinityRequest) => {
+        // The server accepts this selection. The run then fails for a reason of its own.
+        expect(drafted(request)).toBe(printed);
+        throw Object.assign(new Error('synthetic provider failure'), { code: 'SYNTHETIC_PROVIDER_FAILURE' });
+      });
+      const result = await run();
+      // Only a selection the server rejected is a rejected answer.
+      expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+      expect(result.data.response).not.toContain('west valve');
+      expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+      const [, context] = errorLog.mock.calls.find(([message]) => message === 'gaming.provider.error')!;
+      expect(context).toMatchObject({ errorCode: 'SYNTHETIC_PROVIDER_FAILURE' });
+      expect(context).not.toHaveProperty('integrityFailure');
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   it('admits grounded early stat guidance in build mode without an advisory grant or current-patch claim', async () => {
@@ -224,9 +352,9 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
         authority: 'official', category: 'official_updates', currentness: 'current_index', currentPatch: '1.0' } });
     evidence.evidence!.push({ ...evidence.evidence![0], sourceId: 'index-1', revisionId: 'index-revision',
       recordId: 'index-1:verification', publicUrl: 'https://example.com/current', text: 'Current patch: 1.0.' });
-    runTrinityWritingPipeline.mockImplementation(() => {
+    runTrinityWritingPipeline.mockImplementation((request: TrinityRequest) => {
       jest.setSystemTime(new Date(now.getTime() + 10));
-      return presented(candidateAnswer);
+      return presented(drafted(request));
     });
     const result = await runGameplayPipeline({ ...input, prompt: 'On the current patch, how do I open the return route?' },
       { knowledge: evidence, current: true, qualification: '' });

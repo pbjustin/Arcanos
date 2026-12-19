@@ -1,6 +1,7 @@
 import { GAMING_SOURCE_POLICY_VERSION,
   type GamingFreshnessEvidence, type GamingFreshnessEvaluation } from './gamingFreshnessCore.js';
-import { isGamingGameplayFreshnessEvidence } from './gamingGuideApplicability.js';
+import { gamingApplicabilityScopeRequired, isGamingGameplayFreshnessEvidence } from './gamingGuideApplicability.js';
+import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
 import { normalizeGamingGameIdentity } from './gamingGameIdentity.js';
 
 export { resolveGamingFreshnessDisposition, type GamingFreshnessDisposition } from './gamingQuestionFreshnessPolicy.js';
@@ -19,6 +20,63 @@ export function gamingGuideScopeNotice(input: { supplied: boolean; historical: b
   const version = /^\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$/u.test(input.version) ? 'version ' + input.version : 'the requested version';
   return 'This answer uses ' + basis + ' for ' + (input.historical ? 'historical ' : '') + version
     + ' only. ' + (input.expired ? 'The documented period of applicability has ended. ' : '') + GAMING_VERSION_WARNING;
+}
+
+/** Source-scoped delivery relaxes only unknown freshness or requested-patch compatibility. */
+export function gamingSourceScopedEvidenceEligible(item: GamingFreshnessEvidence, input: {
+  prompt: string; platform?: string; region?: string; edition?: string; requestedVersion?: string;
+}, now: Date): boolean {
+  const time = now.getTime();
+  const from = Date.parse(item.effectiveFrom ?? '');
+  const until = Date.parse(item.effectiveUntil ?? '');
+  return Number.isFinite(time) && item.policyVersion === GAMING_SOURCE_POLICY_VERSION
+    && !['current_index', 'live_status'].includes(item.currentness) && item.category !== 'official_status'
+    && !item.metadataConflict && item.currentnessMetadata?.status !== 'conflicting'
+    && ![item.effectiveFrom, item.effectiveUntil, item.publishedAt].some(value => value && !Number.isFinite(Date.parse(value)))
+    && !(from > time) && !(until <= time) && !(Date.parse(item.publishedAt ?? '') > time)
+    && (!input.requestedVersion || !item.patch || item.patch === input.requestedVersion
+      || item.baselineForPatches?.includes(input.requestedVersion) === true)
+    && (!input.platform || gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform))
+    && (!input.region || item.regions?.some(region => ['all', input.region!.toLowerCase()].includes(region.toLowerCase())) === true)
+    && (!gamingApplicabilityScopeRequired(input, 'platform') || !!input.platform)
+    && (!gamingApplicabilityScopeRequired(input, 'region') || !!input.region)
+    && !(item.metadataUnverified && (input.edition || input.platform || input.region));
+}
+
+function gamingSourceDate(value: string | undefined, now: Date): string | undefined {
+  if (!value || !/^\d{4}-\d{2}-\d{2}(?:T|$)/u.test(value)) return;
+  const parsed = Date.parse(value);
+  if (Number.isFinite(parsed) && parsed <= now.getTime()
+    && new Date(parsed).toISOString().slice(0, 10) === value.slice(0, 10)) return value.slice(0, 10);
+}
+
+/** Render one server-owned notice per selected source set, with explicit date provenance. */
+export function gamingSourceScopedGuideNotice(sources: readonly GamingFreshnessEvidence[], requestedVersion: string | undefined,
+  now: Date, suppliedStableGuide = false): string {
+  const byNotice = new Map<string, number[]>();
+  sources.forEach((source, index) => {
+    const updated = gamingSourceDate(source.sourceDates?.sourceUpdatedAt, now);
+    const published = gamingSourceDate(source.sourceDates?.publishedAt, now);
+    const accessed = gamingSourceDate(source.fetchedAt, now);
+    const dateNotice = updated && published && updated === published ? 'published and last updated on ' + updated + '.'
+      : updated ? 'last updated on ' + updated + '.'
+        : published ? 'published on ' + published + '.'
+          : accessed ? 'accessed on ' + accessed + '. Its publication date could not be verified.'
+            : 'publication date could not be verified.';
+    const notice = dateNotice + (source.sourcePreview
+      ? ' This information comes from pre-release documentation. Features, requirements, and rewards may differ in the released version.' : '');
+    byNotice.set(notice, [...(byNotice.get(notice) ?? []), index + 1]);
+  });
+  const dates = [...byNotice].map(([notice, indices]) => {
+    const label = sources.length === 1 ? 'Source' : indices.length === 1 ? 'Source ' + indices[0] : 'Sources ' + indices.join(', ');
+    return label + ' ' + notice;
+  });
+  if (suppliedStableGuide) return [GAMING_SUPPLIED_GUIDE_WARNING, ...dates].join(' ');
+  const compatibility = requestedVersion && /^\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$/u.test(requestedVersion)
+    ? 'Compatibility with game version ' + requestedVersion + ' has not been independently verified.'
+    : 'Current gameplay compatibility has not been independently verified.';
+  return [...dates, compatibility,
+    'The details below reflect what the cited sources document. Some gameplay details may have changed.'].join(' ');
 }
 
 // A denial governs only its immediate version predicate. Check every sibling.
@@ -58,7 +116,7 @@ export function selectGamingAdvisoryGameplayEvidence(input: {
   evidence: readonly GamingFreshnessEvidence[];
   now: Date;
 }): { selectedEvidenceIds: string[]; status: 'unverified' | 'stale'; qualification: string; conflict: boolean } {
-  const gameplay = input.evidence.filter(item => isGamingGameplayFreshnessEvidence(item)
+  const gameplay = input.evidence.filter(item => !item.sourcePreview && isGamingGameplayFreshnessEvidence(item)
     && item.policyVersion === GAMING_SOURCE_POLICY_VERSION
     && normalizeGamingGameIdentity(item.game) === normalizeGamingGameIdentity(input.game));
   const claims = new Map<string, string>();
