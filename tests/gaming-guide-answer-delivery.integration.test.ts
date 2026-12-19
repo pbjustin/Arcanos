@@ -7,6 +7,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { extractLivePreviewNumericCitations } from '../scripts/live-pr-preview-verifier.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
+import { readOfferedGamingParts, selectDraftedGamingPassages, type OfferedGamingPart } from './testUtils/gamingEvidenceSelectionModel.js';
 import {
   colonisationReasoningTasks, colonisationRequest, installedColonisationAnswer, isolatedColonisationAnswer,
   latestLiveColonisationAnswer, malformedColonisationCapabilityParagraph, numberedLiveColonisationAnswer
@@ -180,7 +181,7 @@ let selectCitationBlocks: ((catalog: readonly CitationBinding[]) => readonly Cit
 interface EvidenceFact { relation: string; attribute: string; value: string; unit: string; condition: string }
 interface VerifiedClaimEvidence { id: string; subjectId: string; sourceNumber: number; text: string; facts: EvidenceFact[] }
 interface EvidenceClaim extends EvidenceFact { evidenceId: string; subjectId: string }
-let selectEvidenceClaims: ((catalog: readonly VerifiedClaimEvidence[]) => unknown) | undefined;
+let selectEvidenceClaims: ((catalog: readonly VerifiedClaimEvidence[], parts: readonly OfferedGamingPart[]) => unknown) | undefined;
 let controlledClaimError: unknown;
 const finalClaimEvidence: VerifiedClaimEvidence[] = [];
 
@@ -381,7 +382,7 @@ beforeEach(() => {
         output = selectPatchFacts(ids);
       } else if (payload.text?.format?.name === 'gaming_evidence_claims_v1') {
         expect(payload.text.format).toMatchObject({ type: 'json_schema', strict: true,
-          schema: { required: ['claims'], additionalProperties: false } });
+          schema: { required: expect.arrayContaining(['claims']), additionalProperties: false } });
         const catalogLine = input.split('\n').find((line, index, lines) => lines[index - 1] === 'Verified claim evidence:');
         expect(catalogLine).toBeDefined();
         const catalog = JSON.parse(catalogLine!) as VerifiedClaimEvidence[];
@@ -391,12 +392,16 @@ beforeEach(() => {
         finalClaimEvidence.push(...catalog);
         if (selectEvidenceClaims) {
           try {
-            const proposed = selectEvidenceClaims(catalog);
+            const proposed = selectEvidenceClaims(catalog, readOfferedGamingParts(input));
             output = typeof proposed === 'string' ? proposed : JSON.stringify(proposed);
           } catch (error) {
             controlledClaimError = error;
             throw error;
           }
+        } else {
+          // The contract has no prose channel. A model that drafted this
+          // answer returns the offered passages its draft restates.
+          output = selectDraftedGamingPassages(catalog, output, undefined, readOfferedGamingParts(input));
         }
       } else if (selectCitationBlocks) {
         expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_prose_citations_v1', strict: true });
@@ -501,6 +506,36 @@ function selectedFact(catalog: readonly VerifiedClaimEvidence[], probe: (fact: E
   const row = catalog.find(candidate => candidate.facts.some(probe));
   expect(row).toBeDefined();
   return evidenceClaim(row!, row!.facts.find(probe)!);
+}
+
+/** Under the closed evidence contract the final reply is a selection, so the
+ * delivered body is the offered passages the server printed with citations. */
+function expectSelectedPassages(response: string | undefined, probes: ReadonlyArray<string | RegExp> = []): string[] {
+  expect(sdk.mock.calls.at(-1)?.[0].text?.format).toMatchObject({ name: 'gaming_evidence_claims_v1', strict: true });
+  const selection = JSON.parse(finalOutputs.at(-1)!) as { claims: EvidenceClaim[] };
+  const printed = [...new Set(selection.claims.map(claim => {
+    const row = finalClaimEvidence.find(candidate => candidate.id === claim.evidenceId);
+    expect(row).toBeDefined();
+    return row!.text + ' [' + row!.sourceNumber + ']';
+  }))];
+  expect(printed.length).toBeGreaterThan(0);
+  for (const passage of printed) expect(response).toContain(passage);
+  for (const probe of probes) {
+    if (typeof probe === 'string') expect(printed.join('\n\n')).toContain(probe);
+    else expect(printed.join('\n\n')).toMatch(probe);
+  }
+  return printed;
+}
+
+/** Find the printed passage that states each authored claim and resolve the
+ * citation the server attached to that passage. */
+function printedClaimSources(response: string | undefined, sources: ReadonlyArray<{ url: string }> | undefined, claims: readonly Claim[]) {
+  const passages = response?.split('\n\n') ?? [];
+  return claims.filter(claim => claim.support.length).map(claim => {
+    const passage = passages.find(value => claim.support.every(probe => probe.test(value)));
+    const index = Number(/\[(\d+)\]$/u.exec(passage ?? '')?.[1]);
+    return { claim, passage, index, url: index ? sources?.[index - 1]?.url : undefined };
+  });
 }
 
 function expectClaimDiagnostics(message: 'integrity_rejected' | 'integrity_retained', counts: Record<string, number>) {
@@ -732,7 +767,8 @@ describe('citation binding for the broad Ventures overview', () => {
     prepare();
     omitFinalCitations = true;
     const result = await submit();
-    expect(result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE', nextAction: 'stop' });
+    // The answer check withheld this reply, so it is not reported as an outage.
+    expect(result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
     expect(result.answer).toBeUndefined();
     expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({
       reason: 'CITATION_NOT_FOUND', citationResolution: 'MISSING_VISIBLE_CITATION'
@@ -760,13 +796,14 @@ describe('citation binding for the broad Ventures overview', () => {
         body: '<p>In the game ' + crossGame + ', ' + subject + ' ' + detail + '.</p><p>' + crossClaim + ' ' + mechanic + '</p>' }],
       claims: [{ url: crossSource, draft: crossClaim, answerProbe: new RegExp(quantity, 'u'), support: [new RegExp(quantity, 'u')] }]
     };
-    selectCitationBlocks = catalog => [crossClaim, mechanic].map(text => ({ text, sourceIds: [catalog[0].id] }));
     const result = await submitArticleCandidates({ game: crossGame, question: crossQuestion,
       semanticAssistance: { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required' } }, [crossSource]);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    expect(result.answer?.response).toContain(crossClaim + ' [1]');
-    expect(result.answer?.response).toContain(mechanic + ' [1]');
+    // An ordinary overview now selects the acquired passage. The server prints
+    // it whole with its citation instead of comparing the model's sentences.
+    const [passage] = expectSelectedPassages(result.answer?.response, [crossClaim, mechanic]);
+    expect(passage.endsWith(' [1]')).toBe(true);
     expect(result.answer?.sources[0]?.url).toBe(crossSource);
   });
 });
@@ -790,7 +827,11 @@ describe('exact specialist guide through required-source delivery', () => {
         afterArticle: '<nav><a href="/8-0">Game Update 8.0</a><a href="/other">Diablo IV</a></nav>' }],
       claims: [{ url, draft: stagesClaim, answerProbe: /five stages/u, support: [/five stages/u] }]
     };
-    selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+    // A typed stage count is offered only where the server extracted one.
+    // Otherwise the model selects the acquired passage that states it.
+    const stageCount = (fact: EvidenceFact) => fact.relation === 'count' && fact.unit === 'stage';
+    selectEvidenceClaims = catalog => ({ claims: [catalog.some(row => row.facts.some(stageCount))
+      ? selectedFact(catalog, stageCount) : passageClaim(selectedPassage(catalog, /five stages/u))] });
   }
 
   it('cites the documented release scope for the independently verified version', async () => {
@@ -1597,7 +1638,9 @@ describe('authority-bound citations for separate gameplay sources', () => {
     { url: 'https://heldout-guides.example/elden-ring/flasks', draft: 'Golden Seeds increase flask charges.' }
   ];
 
-  function prepare(select: (blocks: CitationBlock[]) => readonly CitationBlock[]) {
+  // The model selects offered passages. Each passage carries its own source,
+  // so no reply can attach one source's citation to the other's statement.
+  function prepare(select: (rows: VerifiedClaimEvidence[]) => unknown) {
     scenario = {
       id: 'multi-source-citations', game: 'Elden Ring', question: 'How do Sites of Grace and Golden Seeds work?',
       pages: records.map(({ url, draft }) => ({ url, title: 'Elden Ring guide',
@@ -1605,11 +1648,11 @@ describe('authority-bound citations for separate gameplay sources', () => {
       claims: records.map(({ url, draft }) => ({ url, draft, answerProbe: /restore health|increase flask charges/u,
         support: [/restore health|increase flask charges/u] }))
     };
-    selectCitationBlocks = catalog => select(records.map(({ url, draft }) => {
-      const index = finalEvidence.find(source => source.url === url)?.sourceIndex;
-      const binding = catalog.find(row => row.sourceNumber === index);
-      expect(binding).toBeDefined();
-      return { text: draft, sourceIds: [binding!.id] };
+    selectEvidenceClaims = catalog => select(records.map(({ url, draft }) => {
+      const row = catalog.find(candidate => candidate.text === draft);
+      expect(row).toBeDefined();
+      expect(finalEvidence.find(source => source.url === url)?.sourceIndex).toBe(row!.sourceNumber);
+      return row!;
     }));
   }
 
@@ -1617,57 +1660,70 @@ describe('authority-bound citations for separate gameplay sources', () => {
     const { result } = await harness(false).complete();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalOutputs).toHaveLength(1);
+    expect(sdk.mock.calls.at(-1)?.[0].text?.format).toMatchObject({ name: 'gaming_evidence_claims_v1', strict: true });
     return result;
   }
 
-  it('renders each claim with the number of its own CLEAR source', async () => {
-    prepare(blocks => blocks);
-    const result = await deliver();
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    const answer = result.answer!;
+  function expectOwnCitations(answer: NonNullable<GamingHybridResponse['answer']>) {
     expect(answer.sources).toHaveLength(2);
     for (const record of records) {
       const sourceNumber = answer.sources.findIndex(source => source.url === record.url) + 1;
       expect(sourceNumber).toBeGreaterThan(0);
       expect(answer.response).toContain(record.draft + ' [' + sourceNumber + ']');
     }
-    expect(answer.response).not.toContain('"sourceIds"');
+  }
+
+  it('renders each claim with the number of its own CLEAR source', async () => {
+    prepare(rows => ({ claims: rows.map(passageClaim) }));
+    const result = await deliver();
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+    expectOwnCitations(result.answer!);
+    expect(result.answer!.response).not.toContain('"evidenceId"');
   });
 
-  it.each(['swapped', 'extra'] as const)('withholds %s unrelated source IDs even when both citation IDs are known', async kind => {
-    prepare(([first, second]) => kind === 'swapped'
-      ? [{ ...first, sourceIds: second.sourceIds }, { ...second, sourceIds: first.sourceIds }]
-      : [{ ...first, sourceIds: [...first.sourceIds, ...second.sourceIds] }, second]);
+  it('keeps each citation with its own passage when the selection order is reversed', async () => {
+    prepare(([first, second]) => ({ claims: [passageClaim(second), passageClaim(first)] }));
     const result = await deliver();
-    expect(result.answer).toBeUndefined();
-    expect(result.nextAction).toBe('stop');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expectOwnCitations(result.answer!);
+    expect(result.answer!.response.indexOf(records[1].draft)).toBeLessThan(result.answer!.response.indexOf(records[0].draft));
   });
 
-  it('withholds a third unrelated claim that reuses a valid source association', async () => {
-    const text = 'Amber Key grants invincibility.';
-    prepare(([first, second]) => [first, second, { text, sourceIds: first.sourceIds }]);
+  it.each([
+    ['an evidence ID the server never offered', (first: VerifiedClaimEvidence) => ({ ...passageClaim(first), evidenceId: 'evidence_000000000000000000000000' })],
+    ['a subject the passage was not offered for', (first: VerifiedClaimEvidence) => ({ ...passageClaim(first), subjectId: 'subject_0000000000000000' })]
+  ])('withholds both statements when one claim names %s', async (_label, forge) => {
+    prepare(([first, second]) => ({ claims: [forge(first), passageClaim(second)] }));
     const result = await deliver();
-    expect(JSON.parse(finalOutputs[0]).blocks[2].text).toBe(text);
     expect(result.answer).toBeUndefined();
-    expect(result.nextAction).toBe('stop');
+    expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
   });
 
-  it.each(['number', 'link', 'nested label', 'URL label'] as const)('withholds an explicit conflicting %s on an otherwise valid binding', async kind => {
-    prepare(([first, second]) => {
-      const own = finalEvidence.find(source => source.url === records[0].url)!;
-      const competing = finalEvidence.find(source => source.url === records[1].url)!;
-      const number = '[' + competing.sourceIndex + ']';
-      const markers = {
-        number,
-        link: number + '(' + competing.url + ')',
-        'nested label': '[guide ' + number + '](' + own.url + ')',
-        'URL label': '[' + competing.url + '](' + own.url + ')'
-      };
-      return [{ ...first, text: first.text + ' ' + markers[kind] }, second];
-    });
+  it('withholds a selection that leaves one requested subject without a passage', async () => {
+    prepare(([first]) => ({ claims: [passageClaim(first)] }));
     const result = await deliver();
     expect(result.answer).toBeUndefined();
-    expect(result.nextAction).toBe('stop');
+    expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expectClaimDiagnostics('integrity_rejected', { supported: 1, coverageGaps: 1 });
+  });
+
+  it.each([
+    ['an unrelated statement', 'Amber Key grants invincibility.'],
+    ['a competing citation number', '[2]'],
+    ['a competing citation link', '[2](https://heldout-guides.example/elden-ring/flasks)'],
+    ['a labelled link', '[guide [2]](https://heldout-guides.example/elden-ring/rest)'],
+    ['a URL label', '[https://heldout-guides.example/elden-ring/flasks](https://heldout-guides.example/elden-ring/rest)']
+  ])('never prints %s carried in a claim field', async (_label, text) => {
+    // A claim has no free-text channel. Text placed in a typed field of a
+    // passage claim is unsupported, so the server drops that claim.
+    prepare(([first, second]) => ({ claims: [passageClaim(first), passageClaim(second), { ...passageClaim(first), value: text }] }));
+    const result = await deliver();
+    expect(JSON.parse(finalOutputs[0]).claims[2].value).toBe(text);
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
+    expectOwnCitations(result.answer!);
+    // Only the second passage's own citation may read [2].
+    expect(result.answer!.response.split(text)).toHaveLength(text === '[2]' ? 2 : 1);
+    expect(result.answer!.response).toContain('Some details could not be verified from the selected evidence.');
   });
 });
 
@@ -2036,13 +2092,12 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
     const started = performance.now();
     const result = await app.complete();
     const response = result.result.answer;
-    const citationChecks = fixture.claims.map(claim => {
-      const line = response?.response.split('\n').find(value => claim.answerProbe.test(value));
-      const index = Number(/\[(\d+)\]/u.exec(line ?? '')?.[1]);
-      return Boolean(index && response?.sources[index - 1]?.url === claim.url
+    // The model selects passages, so each authored claim is checked in the
+    // passage the server printed for it, not in the model's own wording.
+    const citationChecks = printedClaimSources(response?.response, response?.sources, fixture.claims).map(({ claim, index, url }) =>
+      Boolean(index && url === claim.url
         && finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === claim.url
-          && claim.support.every(probe => probe.test(chunk.text))));
-    });
+          && claim.support.every(probe => probe.test(chunk.text)))));
     fixtureMeasurements.push({ scenario: fixture.id, acquiredSources: documents.filter(document => document.acquisition).length,
       attemptedSources: acquired.length, acceptedSources: evaluations.flatMap(value => value.accepted).length,
       selectedSources: result.result.selectedCandidateIds?.length ?? 0, selectedPassages: result.result.selectedEvidenceIds?.length ?? 0,
@@ -2058,19 +2113,16 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
     expect(result).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer', revision: 1,
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
     const answer = result.result.answer!;
-    for (const claim of fixture.claims) {
-      expect(answer.response).toMatch(claim.answerProbe);
-      const line = answer.response.split('\n').find(value => claim.answerProbe.test(value))!;
-      const index = Number(/\[(\d+)\]/u.exec(line)?.[1]);
-      expect(answer.sources[index - 1]?.url).toBe(claim.url);
+    for (const { claim, passage, index, url } of printedClaimSources(answer.response, answer.sources, fixture.claims)) {
+      expect(passage).toBeDefined();
+      expect(url).toBe(claim.url);
       expect(finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === claim.url
         && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
     }
     expect(answer.response).not.toMatch(/9999|SPOILER_SENTINEL|currently optimal|verified current/iu);
-    // The synthetic provider supplies the qualification. This checks delivery
-    // preserves it; a real model's judgment remains a separate live gate.
-    if (fixture.id === 'B' || fixture.id === 'C')
-      expect(answer.response).toMatch(/current patch compatibility could not be verified/iu);
+    // A selection carries no caveat written by the model. A compatibility
+    // limit reaches the player when the selected source states it.
+    if (fixture.id === 'C') expect(answer.response).toMatch(/does not verify current-patch compatibility/iu);
     expect(answer.sources.every(source => fixture.pages.some(page => page.url === source.url) && source.fetchedAt)).toBe(true);
     expect(documents.every(document => document.acquisition && document.metrics.instructionFiltered === false)).toBe(true);
     expect(evaluations.every(value => value.accepted.every(candidate => candidate.sourceAssessment.gates.identity === 'verified'
@@ -2087,7 +2139,7 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
       expect(finalRequest).toContain('none');
       expect(finalRequest).toContain(fixture.question);
     }
-    expect(answer.response).toContain(finalOutputs[0]);
+    expectSelectedPassages(answer.response);
     expect(result.result.requirementSupport!.length).toBeGreaterThan(0);
     expect(result.result.requirementSupport!.every(link => link.evidenceIds.every(id => result.result.selectedEvidenceIds!.includes(id)))).toBe(true);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
@@ -2099,12 +2151,13 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
     expect(sdk).toHaveBeenCalledTimes(callCount); expect(searches).toHaveLength(expectedSearches);
   });
 
-  it('delivers awkward but eligible wording without requesting a quality verdict', async () => {
+  it('delivers the acquired passage for an awkwardly worded draft without requesting a quality verdict', async () => {
     awkwardAnswer = true;
     const result = await harness(backend).complete();
     expect(result.result.state).toBe('answer_ready');
-    expect(result.result.answer?.response).toBe(finalOutputs[0]);
-    expect(finalOutputs[0]).toContain('40 Rupees');
+    // The draft's wording decides nothing. The passage it restates is printed.
+    expectSelectedPassages(result.result.answer?.response, ['40 Rupees']);
+    expect(result.result.answer?.response).not.toContain('is where, and');
     expect(sdk).toHaveBeenCalledTimes(3);
   });
 
@@ -2119,7 +2172,10 @@ it.each([capabilityRefusal, 'I cannot help with this request.', 'I am unable to 
     sourceTextLimit = 900;
     sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
     const result = await harness(false).complete();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
+    // The provider answered and its selection named no passage. The answer
+    // check withheld it, so the reason is a rejected answer, not an outage.
+    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
     expect(result.result.answer).toBeUndefined();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(sdk).toHaveBeenCalledTimes(3);
@@ -2135,7 +2191,9 @@ it.each([
     sourceTextLimit = 900;
     sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
     const result = await harness(false).complete();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
+    // A notice is not a passage: the selection is empty and the answer check withholds it.
+    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
     expect(result.result.answer).toBeUndefined();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(sdk).toHaveBeenCalledTimes(3);
@@ -2151,7 +2209,9 @@ it.each(['echoed_warning', 'warning_only'] as const)(
     sourceTextLimit = 900;
     sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
     const result = await harness(false).complete();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
+    // A citation in the draft has no channel and cannot make a notice a passage.
+    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
     expect(result.result.answer).toBeUndefined();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
   }
@@ -2166,7 +2226,9 @@ it.each(['only', 'warning_only', 'echoed_warning'] as const)(
     sourceTextLimit = 900;
     sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
     const result = await harness(false).complete();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
+    // Task metadata adds no passage either: the empty selection is withheld by the answer check.
+    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
     expect(result.result.answer).toBeUndefined();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(sdk).toHaveBeenCalledTimes(3);
@@ -2174,7 +2236,7 @@ it.each(['only', 'warning_only', 'echoed_warning'] as const)(
 );
 
 it.each([capabilityRefusal, 'I cannot answer this question in full.'])(
-  'delivers substantive cited guidance with its capability and extraction qualifications (%s)', async limitation => {
+  'delivers the selected guidance with the server extraction qualification when the draft also states a capability limit (%s)', async limitation => {
     scenario = scenarios[4];
     finalCapabilityRefusal = 'with_guidance';
     finalRefusalText = limitation;
@@ -2183,9 +2245,11 @@ it.each([capabilityRefusal, 'I cannot answer this question in full.'])(
     const result = await harness(false).complete();
     expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result.result.answer?.response).toBe(partialExtractionWarning + '\n\n' + finalOutputs[0]);
-    expect(finalOutputs[0]).toContain(limitation);
-    expect(result.result.answer?.response).toMatch(scenario.claims[0].answerProbe);
+    // The server owns the extraction qualification. A capability statement
+    // written by the model has no channel, so the guidance is not lost with it.
+    const [passage] = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
+    expect(result.result.answer?.response).toBe(partialExtractionWarning + '\n\n' + passage);
+    expect(result.result.answer?.response).not.toContain(limitation);
 });
 
 it.each([
@@ -2193,19 +2257,21 @@ it.each([
   ['a Markdown quote', `> ${partialExtractionWarning}`, true],
   ['a fenced quotation', `\`\`\`text\n\n${partialExtractionWarning}\n\n\`\`\``, true],
   ['a leading standalone paragraph', partialExtractionWarning, false]
-] as const)('requires a standalone server qualification when the final draft contains %s', async (_label, presentation, needsPrefix) => {
+] as const)('prints one standalone server qualification when the final draft contains %s', async (_label, presentation) => {
     scenario = scenarios[4];
     finalQualificationPresentation = presentation;
     sourceTextLimit = 900;
     sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
     const result = await harness(false).complete();
     expect(result.result.state).toBe('answer_ready');
-    const prefix = needsPrefix ? `${partialExtractionWarning}\n\n${presentation}` : presentation;
-    expect(result.result.answer?.response.startsWith(`${prefix}\n\nAt the Amber Locks`)).toBe(true);
-    expect(result.result.answer?.response).toContain(finalOutputs[0]);
+    // However the draft presents the notice, the server prints its own once,
+    // on its own line, before the selected passage.
+    const [passage] = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
+    expect(result.result.answer?.response).toBe(partialExtractionWarning + '\n\n' + passage);
+    expect(passage).not.toContain(partialExtractionWarning);
   });
 
-it.each(['\n\n', '\n\n\n'] as const)('retains one leading extraction notice across separator %j', async separator => {
+it.each(['\n\n', '\n\n\n'] as const)('prints one leading extraction notice when the draft repeats it across separator %j', async separator => {
   scenario = scenarios[4];
   sourceTextLimit = 900;
   sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
@@ -2213,22 +2279,28 @@ it.each(['\n\n', '\n\n\n'] as const)('retains one leading extraction notice acro
   finalQualificationPresentation = [partialExtractionWarning, partialExtractionWarning, distinctLimitation].join(separator);
   const result = await harness(false).complete();
   expect(result.result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: scenario.pages[0].url }] } });
-  expect(result.result.answer?.response).toBe(finalOutputs[0].slice(partialExtractionWarning.length + separator.length));
+  const response = result.result.answer!.response;
+  const [passage] = expectSelectedPassages(response, scenario.claims[0].support);
+  expect(response).toBe(partialExtractionWarning + '\n\n' + passage);
+  expect(response.split(partialExtractionWarning)).toHaveLength(2);
+  // A limitation the model wrote is not acquired evidence and is not printed.
+  expect(response).not.toContain(distinctLimitation);
   expect(sdk).toHaveBeenCalledTimes(3);
 });
 
-it('models an ordered presentation rewrite in the final call without changing the authored facts', async () => {
+it('prints the acquired passages when the final draft reorders the procedure as numbered steps', async () => {
   scenario = scenarios[2];
   presentSteps = true;
   const result = await harness(false).complete();
   const reasoning = await sdk.mock.results[1].value as { output_text: string };
   const draftAnswer = JSON.parse(reasoning.output_text).final_answer;
-  const steps = scenario.claims[0].draft.split(/ (?=[23]\. )/gu);
   expect(draftAnswer.match(/obtain the required colonisation claim/gu)).toHaveLength(2);
   expect(result.result.state).toBe('answer_ready');
-  expect(result.result.answer?.response).toContain(steps.join('\n'));
-  expect(finalOutputs[0].match(/obtain the required colonisation claim/gu)).toHaveLength(1);
-  expect(finalOutputs[0].split(/\n\n/u)[0].replace(/ \[\d+\]$/u, '')).toBe(steps.join('\n'));
+  // A selection carries no layout. The steps reach the player in the order
+  // and wording of the acquired guide, each passage with its own citation.
+  const passages = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
+  expect(result.result.answer?.response).toBe(passages.join('\n\n'));
+  expect(result.result.answer?.response).not.toMatch(/^\d\. /mu);
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
 });
 
@@ -2246,116 +2318,57 @@ it.each(['observed', 'structured'] as const)('delivers the original colonisation
   const answer = result.result.answer!.response;
   expect(answer).not.toContain(malformedColonisationCapabilityParagraph);
   expect(answer).not.toMatch(/I can help with Explain|but I can't Establish|Cite source \[1\] and distinguish/u);
-  expect(answer.startsWith(finalOutputs[0])).toBe(true);
-  const steps = scenario.claims[0].draft.split(/ (?=[23]\. )/gu);
+  // Task metadata and headings written by the model have no channel: the
+  // answer is the acquired passages, both requested parts, each cited.
+  const passages = expectSelectedPassages(answer, scenario.claims[0].support);
+  expect(passages).toHaveLength(2);
+  expect(answer).toBe(passages.join('\n\n'));
+  expect(answer).not.toMatch(/^#{2,3} /mu);
   if (replay === 'structured') {
-    expect(answer.split('\n').filter(line => /^\d\. /u.test(line))).toEqual(steps.map(step => step + ' [1]'));
-    expect(answer.split(colonisationSourceLimit)).toHaveLength(2);
-    expect(answer).toContain('within 15 light-years.');
-    expect(answer).toContain('reserves the system for 24 hours. [1]');
+    expect(answer).toContain('within 15 light-years');
+    expect(answer).toContain('reserves the system for 24 hours.');
     expect(answer).not.toMatch(/construction commodities|exact fees of|\d+ credits/u);
-  } else {
-    expect(answer.split('\n\n')[0]).toBe(steps.join('\n') + ' [1]');
+    // A source limit the model wrote is not acquired evidence.
+    expect(answer).not.toContain(colonisationSourceLimit);
   }
-  expect(answer).toMatch(/current patch compatibility could not be verified/iu);
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
   expect(sdk).toHaveBeenCalledTimes(3);
 });
 
-it('preserves the reconnected installed replay without borrowing the source limitation citation', async () => {
+// Recorded live answers for this request. Their wording, layout and citation
+// placement once decided delivery. A model that would draft any of them now
+// returns the offered passages, and the acquired text is what the player reads.
+it.each([
+  ['the reconnected installed replay', installedColonisationAnswer, 'none'],
+  ['the isolated replay with a paragraph-level citation', isolatedColonisationAnswer, 'none'],
+  ['the latest live replay', latestLiveColonisationAnswer, 'none'],
+  ['the latest live replay with an adjacent procedure citation',
+    latestLiveColonisationAnswer.replace('registration cost. This reserves', 'registration cost. [1] This reserves'), 'none'],
+  ['the numbered live replay', numberedLiveColonisationAnswer, 'none'],
+  ['the numbered live replay without its closing caveat',
+    numberedLiveColonisationAnswer.slice(0, -"\n\nI can't verify live game state here.".length), 'live-verification'],
+  ['the numbered live replay with a blocked live-state task', numberedLiveColonisationAnswer, 'live-verification']
+] as const)('delivers the acquired passages for a model that drafted %s', async (_label, recorded, tasks) => {
   scenario = frontierStartingFixture;
-  replayColonisationAnswer = installedColonisationAnswer;
+  replayColonisationTasks = tasks;
+  replayColonisationAnswer = recorded;
   const result = await harness(false).complete();
-
   expect(result.result.state === 'answer_ready' ? undefined : {
     reason: result.result.reason, accepted: evaluations.flatMap(value => value.accepted).length,
     missing: result.result.missingCoverage, stages
   }).toBeUndefined();
-  expect(finalOutputs).toEqual([installedColonisationAnswer]);
   expect(result.result).toMatchObject({
     state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: frontierGuideUrl }] }
   });
   expect(result.result.selectedEvidenceIds).toHaveLength(2);
   expect(finalEvidence.some(evidence => evidence.sourceIndex === 1 && evidence.url === frontierGuideUrl)).toBe(true);
   const answer = result.result.answer!.response;
-  expect(answer.startsWith(partialExtractionWarning + '\n\n')).toBe(true);
-  expect(answer.split(partialExtractionWarning)).toHaveLength(2);
-
-  expect(answer).toBe(installedColonisationAnswer);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
-});
-
-it('preserves the exact isolated replay with a paragraph-level citation', async () => {
-  scenario = frontierStartingFixture;
-  replayColonisationAnswer = isolatedColonisationAnswer;
-  const result = await harness(false).complete();
-  expect(finalOutputs).toEqual([isolatedColonisationAnswer]);
-  expect(result.result).toMatchObject({
-    state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: frontierGuideUrl }] }
-  });
-  expect(result.result.answer?.response).toBe(isolatedColonisationAnswer);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-});
-
-it('preserves the latest exact live replay when splitting could narrow citation scope', async () => {
-  scenario = frontierStartingFixture;
-  replayColonisationAnswer = latestLiveColonisationAnswer;
-  const result = await harness(false).complete();
-  expect(finalOutputs).toEqual([latestLiveColonisationAnswer]);
-  expect(result.result).toMatchObject({
-    state: 'answer_ready', coverageSatisfied: true,
-    answer: {
-      sources: [{ url: frontierGuideUrl }],
-      response: latestLiveColonisationAnswer
-    }
-  });
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
-});
-
-it('numbers the colonisation replay when the procedure has an explicit adjacent citation', async () => {
-  scenario = frontierStartingFixture;
-  const [notice, guide, ...tail] = latestLiveColonisationAnswer.split('\n\n');
-  replayColonisationAnswer = latestLiveColonisationAnswer.replace('registration cost. This reserves', 'registration cost. [1] This reserves');
-  const result = await harness(false).complete();
-  expect(finalOutputs).toEqual([replayColonisationAnswer]);
-  expect(result.result).toMatchObject({
-    state: 'answer_ready', coverageSatisfied: true,
-    answer: {
-      response: [
-        notice,
-        'To start system colonisation in **Elite Dangerous**:',
-        '1. Use the **System Colonisation Contact** at a starport to select an unpopulated system within **15 ly**.\n'
-          + '2. Choose your initial starport or orbital outpost.\n3. Pay the registration cost. [1]',
-        guide.slice(guide.indexOf('This reserves')),
-        ...tail
-      ].join('\n\n'),
-      sources: [{ url: frontierGuideUrl }]
-    }
-  });
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
-});
-
-it.each([
-  ['appends a required caveat', 'live-verification', false],
-  ['receives both caveats from the provider', 'live-verification', true],
-  ['receives both caveats with no blocked tasks', 'none', true]
-] as const)('retains the exact numbered live replay with one live-game caveat when Trinity %s', async (_label, tasks, complete) => {
-  scenario = frontierStartingFixture;
-  replayColonisationTasks = tasks;
-  replayColonisationAnswer = complete
-    ? numberedLiveColonisationAnswer
-    : numberedLiveColonisationAnswer.slice(0, -"\n\nI can't verify live game state here.".length);
-  const expected = numberedLiveColonisationAnswer.replace(
-    '; current live-game changes have not been checked.\n\n', '. ');
-  const result = await harness(false).complete();
-  expect(finalOutputs).toEqual([replayColonisationAnswer]);
-  expect(result.result).toMatchObject({
-    state: 'answer_ready', coverageSatisfied: true,
-    answer: { response: expected, sources: [{ url: frontierGuideUrl }] }
-  });
+  const passages = expectSelectedPassages(answer, [/within 15 light-years/u, /reserves the system for 24 hours/u]);
+  expect(answer).toBe(passages.join('\n\n'));
+  // The recorded drafts state facts and notices these acquired bytes do not
+  // contain. None of that wording is delivered.
+  expect(answer).not.toMatch(/System Architect|temporary construction hub|\*\*|Source:|supplied excerpts|live game state/u);
+  expect(answer).not.toContain(partialExtractionWarning);
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
   expect(sdk).toHaveBeenCalledTimes(3);
 });
@@ -2373,19 +2386,27 @@ it('retains a material source prerequisite in the presented answer', async () =>
 });
 
 it.each(['out_of_range', 'mismatched_url', 'unknown_url'] as const)(
-  'withholds a completed guide with a structurally invalid citation (%s)', async citation => {
+  'prints the server citation for each selected passage whatever citation the draft carried (%s)', async citation => {
     scenario = scenarios[3];
     wrongCitation = citation;
     const result = await harness(false).complete();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
-    expect(result.result.answer).toBeUndefined();
+    // The model selects passages and writes no citation. Each passage is
+    // printed with the number of the source it was acquired from.
+    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+    const response = result.result.answer!.response;
+    expect(response).toBe(expectSelectedPassages(response).join('\n\n'));
+    for (const { passage, url, claim } of printedClaimSources(response, result.result.answer!.sources, scenario.claims)) {
+      expect(passage).toBeDefined();
+      expect(url).toBe(claim.url);
+    }
+    expect(response).not.toMatch(/\[99\]|not-selected\.example|\]\(/u);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalOutputs).toHaveLength(1);
     expect(sdk).toHaveBeenCalledTimes(3);
   }
 );
 
-it('delivers a presented guide with a numbered Markdown citation to a URL containing parentheses', async () => {
+it('cites a source whose URL contains parentheses by number and lists the URL intact', async () => {
   const url = 'https://heldout-guides.example/oot/Deku_Shield_(Item)';
   const original = scenarios[0];
   scenario = { ...original, pages: original.pages.map(page => ({ ...page, url })),
@@ -2393,7 +2414,12 @@ it('delivers a presented guide with a numbered Markdown citation to a URL contai
   useNumberedLink = true;
   const result = await harness(false).complete();
   expect(result.result.state).toBe('answer_ready');
-  expect(result.result.answer?.response).toContain(`[1](${url})`);
+  // The server prints the number. The URL is delivered in the source list,
+  // so no Markdown link has to be parsed back out of the answer.
+  const response = result.result.answer!.response;
+  expect(response).toBe(expectSelectedPassages(response, ['40 Rupees']).join('\n\n'));
+  expect(response).not.toContain('](');
+  expect(result.result.answer!.sources).toMatchObject([{ url }]);
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
 });
 
@@ -2409,55 +2435,64 @@ function completeClaimProvenanceScenario() {
   return { ...original, claims: original.claims.map((claim, index) => ({ ...claim, draft: completeDrafts[index] })) };
 }
 
-it('resolves each descriptive link to the source selected for its own claim', async () => {
+/** Each claim's passage is printed with the number of its own source. */
+function expectOwnSourceCitations(result: { result: GamingHybridResponse }) {
+  expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true });
+  const answer = result.result.answer!;
+  expect(answer.response).toBe(expectSelectedPassages(answer.response).join('\n\n'));
+  for (const { passage, index, url, claim } of printedClaimSources(answer.response, answer.sources, scenario.claims)) {
+    expect(passage).toBeDefined();
+    expect(url).toBe(claim.url);
+    expect(extractLivePreviewNumericCitations(passage!)).toEqual([index]);
+  }
+  // A link or label written by the model has no channel.
+  expect(answer.response).not.toMatch(/\]\(|Chapter \d guide\]/u);
+  expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  expect(sdk).toHaveBeenCalledTimes(3);
+}
+
+it('cites each selected passage with its own source when the draft used descriptive links', async () => {
   scenario = completeClaimProvenanceScenario();
   finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
   const result = await harness(false).complete();
-  expectPresentedProcedure(result);
+  expectOwnSourceCitations(result);
   expect(result.result.answer?.sources).toHaveLength(2);
-  for (const claim of scenario.claims) {
-    const line = result.result.answer?.response.split('\n').find(value => claim.answerProbe.test(value));
-    expect(line).toContain(finalCitationOverride(0, claim.url));
-    const indices = extractLivePreviewNumericCitations(line ?? '');
-    expect(indices.map(index => result.result.answer?.sources[index - 1]?.url)).toEqual([claim.url]);
-  }
-  expect(sdk).toHaveBeenCalledTimes(3);
 });
 
-it('withholds the descriptive-link draft when it drops acquired action limitations', async () => {
+it('delivers the acquired action limitations a draft dropped', async () => {
   scenario = scenarios[3];
   finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
   const result = await harness(false).complete();
-  expect(result.result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'stop' });
-  expect(result.result.answer).toBeUndefined();
-  expect(finalOutputs[0]).toContain('collect healing potions when health is low');
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
+  // The draft shortened both procedures. The printed passages are the
+  // acquired text, so every limitation the guides state is delivered.
+  expectOwnSourceCitations(result);
+  expect(result.result.answer?.response).toContain('This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.');
+  expect(result.result.answer?.response).toContain('Collect dropped healing potions when party health is low.');
 });
 
-it.each(['wrong source', 'unsupported label'])('withholds a descriptive link with %s', async error => {
+it.each(['wrong source', 'unsupported label'])('never prints a descriptive link with %s from the draft', async error => {
   scenario = completeClaimProvenanceScenario();
   finalCitationOverride = (_source, url) => {
     if (error === 'wrong source') return ` [Chapter 2 guide](${scenario.claims.find(claim => claim.url !== url)!.url})`;
     return ` [Chapter 9 guide](${url})`;
   };
   const result = await harness(false).complete();
-  expect(result.result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'stop' });
-  expect(result.result.answer).toBeUndefined();
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
+  expectOwnSourceCitations(result);
+  expect(result.result.answer?.response).not.toContain('Chapter 9');
 });
 
-it('withholds a complete Elite Dangerous guide missing its explicitly requested citations at structural citation validation', async () => {
+it('prints the requested citations when the draft omitted every one', async () => {
   scenario = scenarios[2];
   omitFinalCitations = true;
   const result = await harness(false).complete();
-  expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
-  expect(result.result.answer).toBeUndefined();
+  // Citations are server output. A draft without them loses nothing.
+  expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+  const response = result.result.answer!.response;
+  const passages = expectSelectedPassages(response, scenario.claims[0].support);
+  expect(response).toBe(passages.join('\n\n'));
+  for (const passage of passages) expect(passage).toMatch(/ \[1\]$/u);
+  expect(result.result.answer!.sources).toMatchObject([{ url: frontierGuideUrl }]);
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  const response = await sdk.mock.results.at(-1)!.value as { output_text: string };
-  for (const claim of scenario.claims) expect(response.output_text).toMatch(claim.answerProbe);
-  expect(response.output_text).not.toMatch(/\[\d+\]/u);
 });
 
 it.each(['truncation', 'refusal', 'tool_output'] as const)(
@@ -2479,7 +2514,8 @@ it.each([
   scenario = { ...scenarios[2], question };
   const result = await harness(false).complete();
   expect(result.result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
-  expect(result.result.answer?.response).toMatch(scenario.claims[0].answerProbe);
+  // The steps are delivered in the acquired guide's own wording and order.
+  expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
   expect(finalEvidence.length).toBeGreaterThan(0);
 });
@@ -2515,52 +2551,63 @@ describe('GTA IV opening mission controls', () => {
 
   const missionQuestion = 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV? Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.';
   const interpretation = 'Complete the opening mission The Cousins Bellic';
+  const terminalAction = 'To finish The Cousins Bellic, park in the destination marker.';
+  // No draft wording decides this delivery. Whatever the model would have
+  // written about the terminal action, the player reads the acquired passage
+  // and never the draft's own statement.
   it.each([
-    ['Park in the destination marker to finish the mission. [1]', true],
-    ['To complete The Cousins Bellic, park in the destination marker. [1]', true],
-    ['For The Cousins Bellic, park in the destination marker. [1]', true],
-    ['For Another Fare, park in the destination marker. [1]', false],
-    ['It is wrong to park in the destination marker. [1]', false],
-    ['To complete the mission Another Fare, park in the destination marker. [1]', false],
-    ['Do anything except park in the destination marker. [1]', false]
-  ] as const)('checks the cited terminal action through the signed workflow: %s', async (finalAnswer, valid) => {
+    'Park in the destination marker to finish the mission. [1]',
+    'To complete The Cousins Bellic, park in the destination marker. [1]',
+    'For The Cousins Bellic, park in the destination marker. [1]',
+    'For Another Fare, park in the destination marker. [1]',
+    'It is wrong to park in the destination marker. [1]',
+    'To complete the mission Another Fare, park in the destination marker. [1]',
+    'Do anything except park in the destination marker. [1]'
+  ])('prints the acquired terminal action whatever the draft said about it: %s', async finalAnswer => {
     scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
-      ...storyArticle, body: storyArticle.body.replace('</p>', ' To finish The Cousins Bellic, park in the destination marker.</p>')
+      ...storyArticle, body: storyArticle.body.replace('</p>', ' ' + terminalAction + '</p>')
     }] };
     const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    if (valid) expect(result.answer?.response).toBe(finalAnswer);
-    else expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', answer: { sources: [{ url: storyArticle.url }] } });
+    const response = result.answer!.response;
+    expect(response).toBe(expectSelectedPassages(response, [terminalAction]).join('\n\n'));
+    expect(response).not.toMatch(/Another Fare|It is wrong|Do anything except/u);
   });
   it.each([
-    ['To complete The Cousins Bellic, park in the destination marker.', true],
+    ['', true],
     ['To complete The Cousins Bellic, abandon the car in the river.', false]
-  ] as const)('checks an evidence-bound mission procedure through the signed workflow: %s', async (text, supported) => {
+  ] as const)('checks a selection that carries its own procedure text through the signed workflow: "%s"', async (text, supported) => {
     scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
-      ...storyArticle, body: storyArticle.body.replace('</p>', ' To finish The Cousins Bellic, park in the destination marker.</p>')
+      ...storyArticle, body: storyArticle.body.replace('</p>', ' ' + terminalAction + '</p>')
     }] };
-    selectCitationBlocks = ([source]) => [{ text, sourceIds: [source.id] }];
+    selectEvidenceClaims = catalog => ({ claims: [{ ...passageClaim(catalog[0]), value: text }] });
     const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalOutputs).toHaveLength(1);
-    if (supported) expect(result.answer).toMatchObject({ response: text + ' [1]', sources: [{ url: storyArticle.url }] });
-    else {
+    if (supported) {
+      const response = result.answer!.response;
+      expect(response).toBe(expectSelectedPassages(response, [terminalAction]).join('\n\n'));
+      expect(result.answer).toMatchObject({ sources: [{ url: storyArticle.url }] });
+    } else {
+      // The only claim tried to carry a statement, so nothing is left to print.
       expect(result.answer).toBeUndefined();
-      expect(result.nextAction).toBe('stop');
+      expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+      expect(JSON.stringify(result)).not.toContain('abandon the car');
     }
   });
-  it.each([
-    ['Hove Beach', true], ['Star Junction', false]
-  ] as const)('checks an explanation beside a cited legacy prose command (%s)', async (destination, supported) => {
+  it.each(['Hove Beach', 'Star Junction'])('prints the acquired destination whatever the draft explained (%s)', async destination => {
     const finalAnswer = 'Park in the destination marker. [1]\nThe destination is ' + destination + '. [1]';
     scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
       ...storyArticle, body: storyArticle.body.replace('</p>',
-        ' To finish The Cousins Bellic, park in the destination marker. The destination is Hove Beach.</p>')
+        ' ' + terminalAction + ' The destination is Hove Beach.</p>')
     }] };
     const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    if (supported) expect(result.answer?.response).toBe(finalAnswer);
-    else expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
+    const response = result.answer!.response;
+    expect(response).toBe(expectSelectedPassages(response, [terminalAction, 'The destination is Hove Beach.']).join('\n\n'));
+    expect(response).not.toContain('Star Junction');
   });
   it.each([
     { version: 'gaming-semantic-v1', evidenceNeed: 'required' },
@@ -2651,8 +2698,11 @@ describe('GTA IV opening mission controls', () => {
     scenario = walkthrough;
     const { result } = await submit({ semanticAssistance });
     expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
-      coverageSatisfied: true, missingCoverage: [], answer: { response: semanticAssistance === semanticV2 ? selectedRoute : scenario.claims[0].draft + ' [1]',
-        provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+      coverageSatisfied: true, missingCoverage: [], answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+    // Both contracts print server-owned text: selected route facts for the
+    // v2 proposal, selected acquired passages otherwise.
+    if (semanticAssistance === semanticV2) expect(result.answer!.response).toBe(selectedRoute);
+    else expect(result.answer!.response).toBe(expectSelectedPassages(result.answer!.response, scenario.claims[0].support).join('\n\n'));
     const intakeFormat = sdk.mock.calls[0][0].text?.format;
     if (semanticAssistance === semanticV2) expect(intakeFormat).toMatchObject({ name: 'gaming_intake_card_v1', strict: true });
     else expect(intakeFormat?.name).toBeUndefined();
@@ -2665,7 +2715,8 @@ describe('GTA IV opening mission controls', () => {
     scenario = walkthrough;
     wrongCitation = citation;
     const { result } = await submit({ semanticAssistance: semanticV2 });
-    expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, reason: 'GENERATION_UNAVAILABLE' });
+    // The provider answered and the server rejected its selection: a rejected answer, not an outage.
+    expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, reason: 'INVALID_GENERATED_ANSWER' });
     expect(result.answer).toBeUndefined();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
   });
@@ -2802,7 +2853,7 @@ describe('GTA IV opening mission controls', () => {
     { label: 'full checkpoint and source label', progressPoint: openingProgress, citation: (source: number) => ` [Source ${source}]` },
     { label: 'full checkpoint and descriptive link', progressPoint: openingProgress, citation: (_source: number, url: string) => ` [Opening walkthrough](${url})` },
     { label: 'full checkpoint and bare source URL', progressPoint: openingProgress, citation: (_source: number, url: string) => ` ${url}` }
-  ])('delivers a cited next step with $label from the adjoining route section', async ({ progressPoint, citation }) => {
+  ])('delivers the next step from the adjoining route section with a server citation when the draft used $label', async ({ progressPoint, citation }) => {
     scenario = adjacentOpeningScenario(progressPoint);
     finalCitationOverride = citation;
     const result = await submit();
@@ -2812,9 +2863,15 @@ describe('GTA IV opening mission controls', () => {
       answer: { provenance: 'arcanos-trinity', sources: [{ url: claim.url }] } });
     expect(result.result.selectedEvidenceIds).toHaveLength(1);
     const answer = result.result.answer!;
-    const answerLine = answer.response.split('\n').find(line => claim.answerProbe.test(line));
-    const [sourceIndex] = extractLivePreviewNumericCitations(answerLine ?? '');
-    expect(answerLine).toContain(citation(1, claim.url));
+    // The citation style of the draft has no channel. After the server's
+    // supplied-guide notice, the acquired passage is printed once with the
+    // number of its source.
+    const [notice, ...printed] = answer.response.split('\n\n');
+    expect(notice).toMatch(/^This answer uses your supplied guide\. /u);
+    expect(printed).toEqual(expectSelectedPassages(answer.response, claim.support));
+    const [{ passage, index: sourceIndex }] = printedClaimSources(answer.response, answer.sources, [claim]);
+    expect(extractLivePreviewNumericCitations(passage ?? '')).toEqual([sourceIndex]);
+    expect(answer.response).not.toMatch(/\[Source \d+\]|Opening walkthrough|https?:/u);
     expect(answer.sources[sourceIndex - 1]?.url).toBe(claim.url);
     expect(finalEvidence.some(chunk => chunk.sourceIndex === sourceIndex && chunk.url === claim.url
       && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
@@ -2835,14 +2892,22 @@ describe('GTA IV opening mission controls', () => {
     { label: 'too many references', citation: () => ' [1]'.repeat(129) },
     { label: 'a URL label for a different document', citation: (_source: number, url: string) =>
       ` [https://www.gta4.tv/gta4/guides/other-mission](${url})` }
-  ])('withholds the exact opening answer with $label as its only citation', async ({ citation }) => {
+  ])('prints the server citation for the opening passage when the draft had $label as its only citation', async ({ citation }) => {
     scenario = adjacentOpeningScenario(openingProgress);
     finalCitationOverride = citation;
     const result = await submit();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, reason: 'GENERATION_UNAVAILABLE' });
-    expect(result.result.answer).toBeUndefined();
+    // A draft citation the server could not have used no longer costs the
+    // player the answer: the selected passage carries the server's own number.
+    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true, reason: 'ACCEPTED_EVIDENCE' });
     const claim = scenario.claims[0];
-    expect(finalOutputs).toEqual([claim.draft + citation(1, claim.url)]);
+    const answer = result.result.answer!;
+    const [notice, ...printed] = answer.response.split('\n\n');
+    expect(notice).toMatch(/^This answer uses your supplied guide\. /u);
+    expect(printed).toEqual(expectSelectedPassages(answer.response, claim.support));
+    expect(extractLivePreviewNumericCitations(answer.response)).toEqual([1]);
+    expect(answer.sources).toMatchObject([{ url: claim.url }]);
+    expect(answer.response).not.toMatch(/Reference|!\[Map\]|<a href|other-mission|\\\[1\]|https?:/u);
+    expect(finalOutputs).toHaveLength(1);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(sdk).toHaveBeenCalledTimes(3);
   });
@@ -3169,7 +3234,9 @@ describe('scoped article corroboration across games through authenticated MCP', 
     expect(result.result.selectedEvidenceIds).toHaveLength(1);
     expect(result.result.missingCoverage).toEqual([]);
     const answer = result.result.answer!;
-    expect(answer.response).toMatch(guide.probe);
+    // The acquired lead is delivered in its own wording, not the draft's.
+    expect(answer.response).toContain(guide.lead + ' [1]');
+    expectSelectedPassages(answer.response, guide.support);
     const sourceNumber = Number(/\[(\d+)\]/u.exec(answer.response)?.[1]);
     expect(answer.sources[sourceNumber - 1]?.url).toBe(url);
     const cited = finalEvidence.find(chunk => chunk.sourceIndex === sourceNumber && chunk.url === url);
@@ -3261,10 +3328,12 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
       claim.url === chunk.url && claim.support.every(probe => probe.test(chunk.text));
     const expectedClaims = fixture.expected ? scenario.claims : [];
     const delivered = body.state === 'answer_ready';
+    // A claim counts as delivered when a printed passage states it and
+    // carries the citation of the claim's own source.
     const cited = expectedClaims.filter(claim => {
-      const line = body.answer?.response.split('\n').find(value => claim.answerProbe.test(value)
+      const line = body.answer?.response.split('\n\n').find(value => claim.support.every(probe => probe.test(value))
         || claim === scanner && value === verifiedScannerRendering);
-      const index = Number(/\[(\d+)\]/u.exec(line ?? '')?.[1]);
+      const index = Number(/\[(\d+)\]$/u.exec(line ?? '')?.[1]);
       return Number.isInteger(index) && index > 0 && body.answer?.sources[index - 1]?.url === claim.url
         && finalEvidence.some(chunk => chunk.sourceIndex === index && supports(claim, chunk));
     }).length;
@@ -3349,9 +3418,10 @@ function expectPresentedProcedure(result: { statusCode: number; result: GamingHy
   expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true });
   expect(evaluations.flatMap(value => value.accepted).length).toBeGreaterThan(0);
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  for (const claim of scenario.claims) {
-    const line = result.result.answer!.response.split('\n').find(value => claim.answerProbe.test(value));
-    const citation = Number(/\[(\d+)\]/u.exec(line ?? '')?.[1]);
+  // Each authored claim is found in the passage the server printed for it.
+  for (const { passage, index: citation, claim } of printedClaimSources(result.result.answer!.response,
+    result.result.answer!.sources, scenario.claims)) {
+    expect(passage).toBeDefined();
     expect(citation).toBeGreaterThan(0);
     expect(result.result.answer!.sources[citation - 1]?.url).toBe(claim.url);
     expect(finalEvidence.some(chunk => chunk.sourceIndex === citation && chunk.url === claim.url

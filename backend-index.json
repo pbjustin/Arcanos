@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T00:38:48.066Z",
+  "generatedAt": "2026-12-19T12:44:19.702Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -6500,6 +6500,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingArchiveFixtures.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingEvidenceSelectionModel.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingGeneralizationFixtures.ts"

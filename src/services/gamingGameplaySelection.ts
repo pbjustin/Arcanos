@@ -9,7 +9,7 @@ import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEv
 import { checkGamingAnswerIntegrity, GAMING_COVERAGE_DISCLAIMER, gamingAnswerQualifications, gamingRequirementPassages,
   renderGamingEffect, renderGamingProcedure } from './gamingAnswerIntegrity.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
-import { gamingSelectionFormat, MAX_CATALOG_CHARS, MAX_FACTS, readGamingSelection } from './gamingEvidenceSelection.js';
+import { gamingSelectionFormat, gamingSelectionRejection, MAX_CATALOG_CHARS, MAX_FACTS, readGamingSelection } from './gamingEvidenceSelection.js';
 
 export interface GamingGameplaySelection extends GamingEvidenceSelection {
   matches(answer: string): boolean;
@@ -158,7 +158,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
         const count = chosen.filter(fact => fact.requirement === item.requirement).length;
         return item.completionTitle || item.execution ? count !== 1 : count === 0;
       }) || checkGamingAnswerIntegrity({ answer, knowledge, prompt: input.prompt, advisory: false })) {
-        throw new Error('Invalid Gaming gameplay selection');
+        throw gamingSelectionRejection('Invalid Gaming gameplay selection');
       }
       approved = answer;
       return answer;
@@ -167,7 +167,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
     matchesDelivery,
     present(answer, honesty) {
       delivered = undefined;
-      if (!matches(answer) || honesty?.responseMode === 'refusal') throw new Error('Unbound Gaming gameplay answer');
+      if (!matches(answer) || honesty?.responseMode === 'refusal') throw gamingSelectionRejection('Unbound Gaming gameplay answer');
       const notice = honesty && gamingSelectionNotice(honesty);
       const presentation = notice ? answer + '\n\n' + notice : answer;
       delivered = [...gamingAnswerQualifications(input, knowledge, undefined, scopedNotice), presentation].join('\n\n');

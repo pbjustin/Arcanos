@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { assessGamingAnswerCoverage, permitsGamingAnswerDelivery } from '../src/services/gamingAnswerIntegrity.js';
+import { assessGamingAnswerCoverage, hasGamingAnswerClaimCoverage } from '../src/services/gamingAnswerIntegrity.js';
 import { filterGamingDocumentInstructions } from '../src/services/gamingDocumentExtraction.js';
 import { selectGamingHybridEvidence } from '../src/services/gamingHybridCandidates.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
@@ -44,7 +44,7 @@ describe('cited opening routes', () => {
     const evidence = knowledge(sources);
     evidence.sources.push({ ...evidence.sources[0], sourceId: 'unrelated', url: 'https://guides.example.org/unrelated' });
     const coverage = assessGamingRequestCoverage(input, evidence);
-    return permitsGamingAnswerDelivery(assessGamingAnswerCoverage(answer, input, evidence, coverage));
+    return hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(answer, input, evidence, coverage));
   }
 
   it.each([
@@ -92,7 +92,7 @@ describe('cited crafting-tool recipe claims', () => {
   }
 
   it('preserves the tool, target and complete ingredient tuple across word order and numeral changes', () => {
-    expect(permitsGamingAnswerDelivery(decisions(supported.replace('one Titanium', '1 Titanium')))).toBe(true);
+    expect(hasGamingAnswerClaimCoverage(decisions(supported.replace('one Titanium', '1 Titanium')))).toBe(true);
   });
 
   it.each([
@@ -102,7 +102,7 @@ describe('cited crafting-tool recipe claims', () => {
     supported.replace(' and one Battery', ''),
     supported.replace(' and one Battery', ' and one Battery; then jump')
   ])('withholds a tool, target, ingredient or action change: %s', answer => {
-    expect(permitsGamingAnswerDelivery(decisions(answer))).toBe(false);
+    expect(hasGamingAnswerClaimCoverage(decisions(answer))).toBe(false);
   });
 
   it('does not let an admitted recipe excuse a citation to another source', () => {
@@ -114,8 +114,8 @@ describe('cited crafting-tool recipe claims', () => {
     'Use the Fabricator to make the Scanner only after turning on backup power.',
     'Do not use the Fabricator to make the Scanner.'
   ])('withholds rather than discarding a contradiction or condition: %s', limit => {
-    expect(permitsGamingAnswerDelivery(decisions(supported, [source + ' ' + limit]))).toBe(false);
-    expect(permitsGamingAnswerDelivery(decisions(source.replace(/^In Subnautica, /u, ''), [source + ' ' + limit]))).toBe(false);
+    expect(hasGamingAnswerClaimCoverage(decisions(supported, [source + ' ' + limit]))).toBe(false);
+    expect(hasGamingAnswerClaimCoverage(decisions(source.replace(/^In Subnautica, /u, ''), [source + ' ' + limit]))).toBe(false);
   });
 });
 

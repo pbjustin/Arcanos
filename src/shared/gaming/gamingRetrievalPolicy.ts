@@ -3102,6 +3102,27 @@ export interface GamingCoverageIntent {
   requirements: readonly GamingRequestRequirement[];
   overview?: boolean;
   conditionalOutcome?: { owner: string[]; outcome: string[] };
+  /** The frontend named the subject of a question whose wording was not recognised. */
+  hintedSubject?: boolean;
+}
+
+/** Plain words of bounded length. They can carry no markup, link or citation. */
+export function gamingBoundedWords(terms: readonly string[]): string {
+  return terms.slice(0, 8).reduce((words, term) => words.length + term.length < 80 ? (words + ' ' + term).trim() : words, '');
+}
+
+/** The parts of a question whose subject the frontend named, as the server
+ * reads them from the player's own words. The hint decides only whether the
+ * sources are about the question. No word comparison ties these parts to a
+ * passage and they admit no evidence. The final selection reports which of
+ * them the selected sources do not state. */
+export function gamingHintedRequestParts(input: GamingRetrievalPolicyInput): GamingRequestRequirement[] {
+  return boundGamingCoverageIntent(input)?.hintedSubject ? buildGamingRequestRequirements({ ...input, coverageIntent: undefined }) : [];
+}
+
+/** A subject the frontend named must appear in full. Other topics keep the half-match rule. */
+export function gamingCoverageTermThreshold(input: GamingRetrievalPolicyInput): number {
+  return boundGamingCoverageIntent(input)?.hintedSubject ? 1 : 0.5;
 }
 
 function boundGamingCoverageIntent(input: GamingRetrievalPolicyInput): GamingCoverageIntent | undefined {
@@ -3188,6 +3209,24 @@ export function resolveGamingCoverageIntent(input: GamingRetrievalPolicyInput, t
   const requested = buildGamingRequestRequirements(input);
   const requestedTerms = terms(input.prompt);
   const proposedTerms = terms(proposed.prompt);
+  // Unfamiliar wording: no part of the question parsed as a recognised
+  // request, so each part would need its every word in a source. The frontend
+  // names the subject instead, in at least two words the player wrote, and
+  // that subject must appear in full. What the player writes after naming it
+  // must mention it too: a later sentence about something else may be another
+  // request, and a hint cannot set that aside. The hint decides only whether
+  // the sources are about the question. Its parts stay the server's reading
+  // of the player's words, and the final selection reports which of them the
+  // passages do not state.
+  const subject = topicTerms.filter(term => requestedTerms.includes(term));
+  if (input.mode === 'guide' && subject.length >= 2 && requested.length > 0
+    && requested.every(requirement => Object.keys(requirement).every(key => key === 'requirement' || key === 'terms'))) {
+    const sentences = input.prompt.split(/(?<=[.?!])\s+/u).map(sentence => gamingLexicalTokens(sentence));
+    const named = sentences.findIndex(words => subject.every(term => words.includes(term)));
+    if (named >= 0 && sentences.slice(named + 1).every(words => !words.length || subject.some(term => words.includes(term)))) {
+      return { ...bound, requirements: [], focusTerms: subject, hintedSubject: true };
+    }
+  }
   if (topic && (!topicTerms.length || topicTerms.some(term => !requestedTerms.includes(term) || !proposedTerms.includes(term)))) return;
   const typed = requested.length > 0 && requested.every(requirement => requirement.relation || requirement.procedure
     || isGamingSemanticCoverageRequirement(requirement) || requirement.operationSetting);

@@ -7,6 +7,7 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
 import { normalizeGamingEditionIdentity } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -141,7 +142,13 @@ beforeEach(() => {
       const answer = url && pages.get(url)?.answer;
       return answer && number ? [`${answer} [Source ${number}]`] : [];
     }).join('\n\n');
-    return { result, gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+    // Offered the closed evidence contract, a model that drafted this answer
+    // returns the offered passages its draft restates and Trinity returns the
+    // server's rendering of them. Without the contract the draft is the answer.
+    const runOptions = providerRequest.context.runOptions;
+    return { result: runOptions.gamingEvidenceClaims
+      ? deliverDraftedGamingAnswer(runOptions, result.replace(/\[Source (\d+)\]/gu, '[$1]')) : result,
+      gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
 afterEach(() => {
@@ -201,6 +208,7 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       title: 'Elden Ring Church of Elleh preparation',
       text: 'Church of Elleh is a location in Elden Ring. Before moving on, rest at the Site of Grace at Church of Elleh and speak to the merchant Kale. Buy the Crafting Kit if you have enough runes. These immediate preparation steps can be done without fighting another enemy or leaving the church.',
       answer: 'Before moving on from Church of Elleh, rest at its Site of Grace.',
+      acquired: 'rest at the Site of Grace at Church of Elleh',
       searchTerms: ['church', 'elleh']
     },
     {
@@ -209,6 +217,7 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       title: 'Elden Ring heavy rolling and equipment load',
       text: 'In Elden Ring, heavy rolling depends on equipment load. Avoid a heavy roll by keeping your equipped weight below 70 percent of your maximum equipment load. Unequip a heavy weapon or armor piece to lower the load. Inventory items that are not equipped do not add to equipped weight. Check the equipment screen after changing gear.',
       answer: 'Keep your equipped weight below 70 percent of your maximum equipment load to avoid heavy rolling.',
+      acquired: 'keeping your equipped weight below 70 percent of your maximum equipment load',
       searchTerms: ['heavy', 'rolling']
     },
     {
@@ -225,6 +234,7 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       title: 'Elden Ring Church of Elleh preparation',
       text: 'Church of Elleh is a location in Elden Ring. Rest at the Site of Grace inside Church of Elleh to replenish your health and flask charges. The grace is inside the ruined building next to the merchant. You can reach it without fighting the mounted enemy patrolling the nearby road. Activate it as a nearby place to return after exploring Limgrave.',
       answer: 'Rest at the Site of Grace inside Church of Elleh to replenish health and flask charges before continuing.',
+      acquired: 'Rest at the Site of Grace inside Church of Elleh to replenish your health and flask charges',
       searchTerms: ['church', 'elleh', 'preparation']
     }
   ])('answers $name only after acquiring and selecting cited evidence', async fixture => {
@@ -244,8 +254,20 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
     expect(mockTrinity).not.toHaveBeenCalled();
     const final = await run.submit(initial.result, url);
     expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
-    expect(final.result.answer!.response).toContain(fixture.answer);
-    expect(final.result.answer!.response).toContain('[Source 1]');
+    if (fixture.mode === 'guide') {
+      // The model selects the acquired passage its draft restates and the server
+      // prints that passage with its own source number. The draft's sentence and
+      // its marker are not delivered.
+      expect(fixture.text).toContain(fixture.acquired);
+      expect(final.result.answer!.response).toContain(fixture.acquired);
+      expect(final.result.answer!.response).toMatch(/ \[1\]$/u);
+      expect(final.result.answer!.response).not.toContain(fixture.answer);
+      expect(final.result.answer!.response).not.toContain('[Source 1]');
+    } else {
+      // A build request is not offered the closed evidence contract: the draft is the answer.
+      expect(final.result.answer!.response).toContain(fixture.answer);
+      expect(final.result.answer!.response).toContain('[Source 1]');
+    }
     expect(final.result.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(final.result.selectedCandidateIds).toHaveLength(1);
     expect(mockHttp).toHaveBeenCalledTimes(1);
@@ -542,8 +564,12 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result.candidates![0].decision).not.toBe('rejected');
     expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url })]);
     expect((mockTrinity.mock.calls[0][0] as any).input.body.game).toBe(game);
-    expect(final.result.answer!.response).toContain(prose);
-    expect(final.result.answer!.response).toContain('[Source 1]');
+    // The server prints the acquired sentences that were selected as evidence,
+    // with their source number. The excerpt selected for this request holds the
+    // first and last sentence of the paragraph, so the middle one is not printed.
+    const selected = `In the game ${game}, this beginner guide describes a safe route. Return to a safe area when equipment or supplies run low.`;
+    expect(String((mockTrinity.mock.calls[0][0] as any).input.prompt)).toContain(`Passage: 1\n${selected}\n`);
+    expect(final.result.answer!.response).toBe(selected + ' [1]');
     expect(publisherRequests).toEqual([{ path: `/${game.toLowerCase()}/beginner`, host: 'guides.example.org', method: 'GET' }]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
@@ -587,8 +613,13 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       } else {
         expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer',
           coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } });
-        expect(final.result.answer!.response).toContain(answer);
-        expect(final.result.answer!.response).toContain('[Source 1]');
+        // The server prints the acquired record as extracted, with its own source
+        // number. The model's sentence about the record is not delivered.
+        const fields = Object.entries(record).map(([key, value]) => `${key}: ${value}`);
+        const title = 'Elden Ring Samurai Uchigatana guide';
+        const printed = representation === 'json' ? [title, ...fields.sort()].join(' | ') : [title, ...fields].join('; ');
+        expect(final.result.answer!.response).toBe(printed + ' [1]');
+        expect(final.result.answer!.response).not.toContain(answer);
         expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url: guideUrl,
           sourceId: final.result.candidates![0].candidateId })]);
         expect(mockTrinity).toHaveBeenCalledTimes(1);

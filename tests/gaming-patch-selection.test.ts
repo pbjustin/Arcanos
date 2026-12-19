@@ -35,7 +35,10 @@ function fixture(workflowId = 'loft-request', prompt = 'What did the latest patc
   const knowledge: GamingStoredKnowledgeContext = { context: texts.join('\n'),
     sources: [index, details].map((source, i) => ({ game, sourceId: source.id, url: source.url, snippet: texts[i],
       fetchedAt, sourceType: 'official_updates', freshnessMetadata: { ...source },
-      clearSourceAssessment: { decision: 'accept', sourceRole: i ? 'patch_authority' : 'currentness_index' } as GamingClearAssessment })),
+      // Every real source assessment carries its findings, and the rendered
+      // answer reads them to decide on the partial-extraction notice.
+      clearSourceAssessment: { decision: 'accept', sourceRole: i ? 'patch_authority' : 'currentness_index',
+        findings: [] as GamingClearAssessment['findings'] } as GamingClearAssessment })),
     evidence: [index, details].map((source, i) => ({ text: texts[i], sourceId: source.id, publicUrl: source.url,
       revisionId: evidenceRefs[i].contentHash, recordId: 'chunk-' + i, recordType: 'guide',
       lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt } })) };

@@ -1,6 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
+import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 
 const responsesCreate = jest.fn();
 const runStructuredReasoning = jest.fn();
@@ -212,8 +214,18 @@ describe('public Gaming player context to selected evidence and normal Trinity r
       record(fixture),
       record(fixture, fixture.excludedFuture ?? 'An unrelated distant chapter reveals the ending and final identity.', 'future-unrelated')
     ]);
+    // The final stage is offered the closed evidence contract, which has no
+    // prose channel. A model that drafted the reference answer returns the
+    // offered passages that draft restates.
+    let catalog: OfferedGamingPassage[] = [];
+    let selection = '';
     responsesCreate.mockResolvedValueOnce(completion('Question and player constraints retained; verify source [1].'))
-      .mockResolvedValueOnce(completion(fixture.referenceAnswer, false, authorityModel));
+      .mockImplementationOnce(async (payload: { input: Array<{ content: string | Array<{ text?: string }> }> }) => {
+        catalog = readOfferedGamingPassages(payload.input.map(message => typeof message.content === 'string' ? message.content
+          : message.content.map(part => part.text ?? '').join('\n')).join('\n'));
+        selection = selectDraftedGamingPassages(catalog, fixture.referenceAnswer);
+        return completion(selection, false, authorityModel);
+      });
     runStructuredReasoning.mockResolvedValue({
       reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [], chosen_path_justification: '',
       response_mode: 'answer', achievable_subtasks: ['answer the requested gameplay question'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [],
@@ -229,7 +241,12 @@ describe('public Gaming player context to selected evidence and normal Trinity r
       expect(responsesCreate).not.toHaveBeenCalled();
       return;
     }
-    expect(result.data.response).toBe(fixture.referenceAnswer);
+    // The server prints the selected acquired passage with its citation. The
+    // draft's rewording, inferences and caveats are not delivered.
+    const acquiredPassage = `In the game ${fixture.request.game}, ${fixture.evidence} [1]`;
+    expect(printedGamingPassages(catalog, selection)).toEqual([acquiredPassage]);
+    expect(result.data.response).toBe(acquiredPassage);
+    expect(result.data.response).not.toContain(fixture.referenceAnswer);
     expect(result.data.sources).toEqual([expect.objectContaining({ url: 'https://example.com/guide' })]);
     expect(result.data.grounding).toMatchObject({ groundingStatus: 'grounded', selectedChunkCount: 1 });
     expect(result.data.fallbackReason).toBeUndefined();
@@ -253,6 +270,7 @@ describe('public Gaming player context to selected evidence and normal Trinity r
     }
     expect(createGPT5Reasoning).not.toHaveBeenCalled();
     const finalRequest = responsesCreate.mock.calls[1]?.[0];
+    expect(finalRequest.text.format).toMatchObject({ type: 'json_schema', name: 'gaming_evidence_claims_v1', strict: true });
     expect(JSON.stringify(finalRequest)).toContain(fixture.evidence);
     expect(JSON.stringify(finalRequest)).toContain('gaming-clear-presentation/v1');
     expect(responsesCreate.mock.calls[1]?.[1]).toMatchObject({ maxRetries: 0 });

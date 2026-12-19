@@ -1,6 +1,6 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
-  permitsGamingAnswerDelivery, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
+  retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingGuideOverviewFacts, gamingTermCoverage, resolveGamingCoverageIntent, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
@@ -363,16 +363,16 @@ describe('subject ownership in a single verified guide', () => {
   const good = 'Expert Venture has eight stages [1]. Its primary categories are Exploration, Heroic Missions and High Value Targets [1].';
   const entries = 'Exploration, Heroic Missions and High Value Targets';
 
-  it('does not deliver guidance whose factual support could not be assessed', () => {
+  it('does not deliver guidance whose factual support could not be assessed on either route', () => {
     const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Any low-spoiler advice before entering?' };
     const data = knowledge(['Follow the lanterns into the courtyard.'], request.game);
-    const decisions = assessGamingAnswerCoverage('Follow the lanterns into the courtyard. [1]', request, data,
-      assessGamingRequestCoverage(request, data));
+    const draft = 'Follow the lanterns into the courtyard. [1]';
+    const decisions = assessGamingAnswerCoverage(draft, request, data, assessGamingRequestCoverage(request, data));
     expect(decisions).toEqual([expect.objectContaining({ accepted: false, reason: 'NOT_ASSESSED' })]);
     expect(hasGamingAnswerClaimCoverage(decisions)).toBe(false);
-    expect(permitsGamingAnswerDelivery(decisions)).toBe(false);
     expect(hasGamingAnswerClaimCoverage([])).toBe(false);
-    expect(permitsGamingAnswerDelivery([])).toBe(false);
+    // One rule serves the older direct route and the hybrid route.
+    for (const hybrid of [false, true]) expect(retainGamingSubjectClaims(draft, request, data, [], undefined, hybrid)).toBeUndefined();
   });
 
   it.each([
