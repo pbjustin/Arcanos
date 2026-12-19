@@ -225,6 +225,7 @@ describe('Railway coordinated writer rollout policy', () => {
     expect(deployJob.env?.DEPLOY_REF).toBe('${{ github.sha }}');
     expect(deployJob.if).toBe(
       "needs.rollout-policy.outputs.should_deploy == 'true' "
+      + "&& needs.rollout-policy.outputs.gaming_clear_should_deploy == 'true' "
       + `&& (${TRUSTED_PROMOTION_PROVENANCE}) `
       + "&& (github.event.inputs.operation || 'deploy') == 'deploy'",
     );
