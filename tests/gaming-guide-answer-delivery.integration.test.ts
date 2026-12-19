@@ -178,6 +178,8 @@ const searches: string[] = [];
 const acquired: string[] = [];
 const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
+const finalFormats: Array<string | undefined> = [];
+const finalFactIds: string[] = [];
 let selectPatchFacts: ((ids: string[]) => string) | undefined;
 let selectGameplayFacts: ((ids: string[]) => string) | undefined;
 interface CitationBinding { id: string; sourceNumber: number }
@@ -287,7 +289,7 @@ beforeEach(() => {
   replayColonisationAnswer = undefined;
   partialRefusalWithSourceGap = false;
   omitFinalCitations = false;
-  stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
+  stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalFormats.length = 0; finalFactIds.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
   selectPatchFacts = undefined;
   selectGameplayFacts = undefined;
   selectCitationBlocks = undefined;
@@ -377,6 +379,7 @@ beforeEach(() => {
         expect(format).toMatchObject({ type: 'json_schema', strict: true,
           schema: { additionalProperties: false, required: ['claims'] } });
         const ids = format.schema.properties.claims.items.enum as string[];
+        finalFactIds.splice(0, finalFactIds.length, ...ids);
         expect(trustedPrompt).toContain('Interpret equivalent wording in context');
         expect(input).toContain('The server adds capability notices separately.');
         expect(input).toContain('Return empty claims if a requested gameplay fact or restriction lacks support.');
@@ -391,6 +394,7 @@ beforeEach(() => {
         expect(format).toMatchObject({ type: 'json_schema', name: 'gaming_patch_selection_v1', strict: true,
           schema: { additionalProperties: false, required: ['claims'] } });
         const ids = format.schema.properties.claims.items.enum;
+        finalFactIds.splice(0, finalFactIds.length, ...ids);
         expect(ids).toHaveLength(1);
         expect(input).toContain(ids[0]);
         expect(trustedPrompt).not.toContain(ids[0]);
@@ -425,6 +429,7 @@ beforeEach(() => {
         output = JSON.stringify({ blocks: selectCitationBlocks(catalog) });
       }
       finalOutputs.push(output);
+      finalFormats.push(payload.text?.format?.name);
       if (finalInterruption !== 'none') {
         return { id: 'heldout-interrupted-final', model: payload.model,
           status: finalInterruption === 'truncation' ? 'incomplete' : 'completed',
@@ -575,6 +580,28 @@ const behavioralObservations: unknown[] = [];
 const successfulBehavioralWorkflows = new Set<string>();
 const comparableText = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
 const includesClaim = (body: string, claim: string) => comparableText(body).includes(comparableText(claim));
+
+/** Classify what this replay submitted to the final check, from the submitted payload itself. */
+function behavioralCandidateShape(): string {
+  const output = finalOutputs.at(-1);
+  if (output === undefined) return 'none';
+  const format = finalFormats.at(-1);
+  if (format !== 'gaming_evidence_claims_v1' && format !== 'gaming_gameplay_selection_v1' && format !== 'gaming_patch_selection_v1') return 'prose';
+  let claims: unknown;
+  try {
+    claims = (JSON.parse(output) as { claims?: unknown }).claims;
+  } catch {
+    return 'prose';
+  }
+  if (!Array.isArray(claims)) return 'malformed_claim';
+  if (!claims.length) return 'empty_selection';
+  if (format !== 'gaming_evidence_claims_v1') return claims.every(id => finalFactIds.includes(id)) ? 'fact_selection' : 'unknown_evidence';
+  const rows = claims as Array<Partial<EvidenceClaim> | null>;
+  if (rows.some(row => !finalClaimEvidence.some(entry => entry.id === row?.evidenceId))) return 'unknown_evidence';
+  // Text in a passage claim's fields is dropped whether or not it is true.
+  if (rows.some(row => row?.relation === 'passage' && (row.attribute || row.value || row.unit || row.condition))) return 'malformed_claim';
+  return rows.every(row => row?.relation === 'passage') ? 'passage_selection' : 'typed_claims';
+}
 
 function closedGameplayNegative(fixture: BehavioralFixture) {
   if (fixture.expected.outcome !== 'withhold' || fixture.expected.finalCandidate !== true || !fixture.draft) return;
@@ -739,7 +766,7 @@ function observeBehavioralCase(fixture: BehavioralFixture, result: GamingHybridR
     ...(response ? ['final_honesty'] : [])
   ];
   behavioralObservations.push({ id: fixture.id, outcome, checks, boundary, reason: result.reason, elapsedMs: Math.round(elapsedMs),
-    providerSpendingMicroUsd: 0, finalCandidateObserved: finalOutputs.length > 0,
+    providerSpendingMicroUsd: 0, finalCandidateObserved: finalOutputs.length > 0, candidateShape: behavioralCandidateShape(),
     fingerprints: { request: requestFingerprint(result.requestId), ...(result.workflowId ? { workflow: requestFingerprint(result.workflowId) } : {}),
       ...(finalEvidence.length ? { evidence: digest(finalEvidence.map(({ url, text }) => [url, text])) } : {}) },
     stages: [...observed.filter(stage => stage !== boundary).map(stage => ({ boundary: stage, status: 'pass' })),

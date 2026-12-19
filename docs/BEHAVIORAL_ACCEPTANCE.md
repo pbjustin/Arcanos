@@ -53,6 +53,28 @@ at 2026-12-18 21:49 UTC before evaluating the coverage repair. Four new
 controls pair supported paraphrases with either swapped or invented quantities
 and ingredients.
 
+### Corpus history
+
+The five corpora hold 78 provider-free rows. They are 49 distinct cases: a
+case promoted from holdout to regression is the same case with a new cohort.
+Read every total across corpora beside these two figures and beside the score
+each new holdout earned the first time it ran, before any fix it motivated.
+
+| Corpus | Provider-free rows | New cases | New supported holdout rows | Delivered on first run | Basis |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v1 | 12 | 12 | 4 | 2 | [Baseline report](GAMING_BEHAVIORAL_BASELINE.md), same on `main` and the #1629 comparator |
+| v2 | 27 | 20 | 3 | 0 | Recorded by the independent review from the earliest saved candidate receipt |
+| v3 | 20 | 7 | 3 | 0 | Recorded as for v2 |
+| v4 | 12 | 6 | 3 | 0 | Recorded as for v2 |
+| v5 | 7 | 4 | 2 | 0 | Recorded as for v2 |
+
+The v2 to v5 first-run receipts were kept outside the repository, so those
+four figures are recorded statements. A later total over the same rows mostly
+shows that diagnosed cases were fixed. The v2 to v5 corpora and freezes were
+committed together, so git history cannot show that each freeze preceded its
+replay. The times above are the author's record. Commit a new successor and
+its freeze on their own before the first replay that reads them.
+
 | Dimension | Executable evidence in this pass | Additional gate evidence |
 | --- | --- | --- |
 | Language | Direct and informal Skyrim Transmute questions with one shared oracle. Elden Ring apostrophe and GTA IV alias cases. | Installed parsing of incomplete and misspelled requests, conversational filler and follow-ups. |
@@ -120,10 +142,41 @@ The working-tree and adapter digests hash text with LF line endings, so a
 checkout's line-ending setting leaves them unchanged. Binary files hash as
 stored.
 
-Before accepting a successor corpus, compare it with every earlier corpus
-using `verifyBehavioralLineage`. A holdout must not repeat an earlier
-question, and a reused case must keep its frozen content apart from its
-cohort.
+Each observation also records the shape of the candidate that the replay
+submitted to the final check, read from the submitted payload: none, prose, a
+passage selection, typed claims, a fact selection, an empty selection, a
+malformed claim, or an unknown evidence identifier. The reporter tallies where
+unsupported cases stopped, in which shape they arrived, and how many cases
+passed each observed stage. A successor case that expects a withheld answer
+can name a `control`: a supported case that submits the same shape. The
+negative counts as a tested fact check only when that control was delivered
+in the same shape. A negative sent in a shape that also refuses correct
+statements shows that the shape was refused. It gives no evidence about facts.
+A corpus that declares a pair stays incomplete until both sides are observed
+in the declared shape.
+
+For a table across corpora, list each corpus, freeze, candidate receipt and
+first-run holdout result in one manifest. A first-run result is either the
+first receipt or a recorded figure with its source and this corpus's own
+denominator.
+
+```json
+{ "runs": [
+  { "name": "gaming-v1", "corpus": "examples/evaluation/behavioral/gaming-v1.json",
+    "freeze": "examples/evaluation/behavioral/gaming-v1.freeze.json",
+    "candidate": "local_artifacts/candidate/gaming-v1.json",
+    "firstRun": { "recorded": { "passed": 2, "observed": 4 }, "source": "Baseline report, first paired replay." } }
+] }
+```
+
+```powershell
+node scripts/evaluation/behavioral.mjs --summary local_artifacts/gaming-summary.json
+```
+
+The command checks every successor against all earlier corpora. A holdout
+must not repeat an earlier question, and a reused case must keep its frozen
+content apart from its cohort. It prints the rows, the distinct cases and each
+corpus's first-run holdout score, and it refuses a table without them.
 
 Set `ARCANOS_BEHAVIORAL_CORPUS` to `gaming-v2`, `gaming-v3`, `gaming-v4`,
 or `gaming-v5` for a successor

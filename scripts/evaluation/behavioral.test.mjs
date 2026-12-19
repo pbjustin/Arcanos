@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { reportBehavior, verifyBehavioralCorpus, verifyBehavioralLineage } from './behavioral.mjs';
+import {
+  countBehavioralCases, reportBehavior, summarizeBehavior, verifyBehavioralCorpus, verifyBehavioralLineage, verifyBehavioralSummary
+} from './behavioral.mjs';
 import { digest } from './evaluation.mjs';
 import { validationHash } from '../live-validation-bootstrap.mjs';
 
@@ -387,6 +389,7 @@ test('identifies the replay code by content and requires it on a provider-free r
 test('compares a successor with every earlier corpus before it is accepted', () => {
   const corpora = ['gaming-v1.json', 'gaming-v2.json', 'gaming-v3.json', 'gaming-v4.json', 'gaming-v5.json'].map(checkedIn);
   corpora.slice(1).forEach((corpus, index) => assert.ok(verifyBehavioralLineage(corpora.slice(0, index + 1), corpus).reused > 0));
+  assert.deepEqual(countBehavioralCases(corpora), { rows: 78, distinct: 49 });
 
   const predecessor = dataset();
   const successor = structuredClone(predecessor);
@@ -405,4 +408,107 @@ test('compares a successor with every earlier corpus before it is accepted', () 
   revised.cases[1].expected.reason = 'COVERAGE_INSUFFICIENT';
   assert.throws(() => verifyBehavioralLineage([predecessor], revised), /BEHAVIORAL_PROMOTION_CHANGED/);
   assert.throws(() => verifyBehavioralLineage([], successor), /BEHAVIORAL_INVALID_LINEAGE/);
+});
+
+function pairedDataset() {
+  const corpus = dataset();
+  corpus.cases[0].expected = { ...corpus.cases[0].expected, candidateShape: 'typed_claims' };
+  corpus.cases.push({ id: 'regression-wrong-count', cohort: 'regression', tier: 'provider-free', dimensions: ['quantity'],
+    question: 'How many ingots does the route cost?', control: 'development-route',
+    expected: { outcome: 'withhold', finalCandidate: true, candidateShape: 'typed_claims' } });
+  return corpus;
+}
+
+function pairedEvidence(corpus, freeze, revision) {
+  const receipt = evidence(corpus, freeze, revision);
+  receipt.observations[0].candidateShape = 'typed_claims';
+  receipt.observations[receipt.observations.length - 1] = observation('regression-wrong-count', { outcome: 'withhold',
+    reason: 'INVALID_GENERATED_ANSWER', boundary: 'claim_validation', finalCandidateObserved: true, candidateShape: 'typed_claims',
+    checks: { unsupportedExcluded: true, generation: true },
+    stages: [{ boundary: 'coverage', status: 'pass' }, { boundary: 'claim_validation', status: 'fail' }] });
+  return receipt;
+}
+
+test('credits a withheld negative as a fact test only beside its delivered same-shape control', () => {
+  const corpus = pairedDataset();
+  const freeze = locked(corpus);
+  const baseline = pairedEvidence(corpus, freeze, baselineRevision);
+  const candidate = pairedEvidence(corpus, freeze, candidateRevision);
+  const report = reportBehavior(corpus, freeze, candidate, baseline);
+  assert.deepEqual(report.comparison.controls,
+    [{ id: 'regression-wrong-count', control: 'development-route', shape: 'typed_claims', status: 'tested' }]);
+  assert.equal(report.comparison.status, 'no_observed_regression');
+  assert.deepEqual(report.candidate.metrics.unsupportedStops, { claim_validation: 1, game_identity: 1 });
+  assert.deepEqual(report.candidate.metrics.unsupportedCandidateShapes, { typed_claims: 1 });
+  assert.deepEqual(report.candidate.metrics.stages.claim_validation, { passed: 0, observed: 1 });
+  assert.deepEqual(report.candidate.metrics.stages.coverage, { passed: 1, observed: 1 });
+
+  // The same negative sent in a shape that rejects correct statements too is not a fact test.
+  const malformed = structuredClone(candidate);
+  malformed.observations.at(-1).candidateShape = 'malformed_claim';
+  const unpaired = reportBehavior(corpus, freeze, malformed, baseline);
+  assert.equal(unpaired.comparison.controls[0].status, 'unobserved');
+  assert.equal(unpaired.comparison.status, 'incomplete');
+
+  // A control withheld in that shape shows the format was rejected, not the fact.
+  const rejected = structuredClone(candidate);
+  rejected.observations[0] = observation('development-route', { outcome: 'withhold', boundary: 'claim_validation',
+    reason: 'INVALID_GENERATED_ANSWER', candidateShape: 'typed_claims', checks: { coverage: true, identity: true },
+    stages: [{ boundary: 'claim_validation', status: 'fail' }] });
+  const formatOnly = reportBehavior(corpus, freeze, rejected, baseline);
+  assert.equal(formatOnly.comparison.controls[0].status, 'failed');
+  assert.equal(formatOnly.comparison.status, 'blocked');
+
+  const dangling = pairedDataset();
+  dangling.cases.at(-1).control = 'regression-wrong-game';
+  assert.throws(() => verifyBehavioralCorpus(dangling, locked(dangling)), /BEHAVIORAL_INVALID_CONTROL/);
+  const shapeless = pairedDataset();
+  delete shapeless.cases[0].expected.candidateShape;
+  assert.throws(() => verifyBehavioralCorpus(shapeless, locked(shapeless)), /BEHAVIORAL_INVALID_CONTROL/);
+  assert.throws(() => reportBehavior(corpus, freeze, { ...candidate,
+    observations: [observation('development-route', { candidateShape: 'paraphrase' })] }), /BEHAVIORAL_INVALID_OBSERVATION/);
+});
+
+test('rejects a multi-corpus summary without distinct cases and first-run holdout scores', () => {
+  const first = dataset();
+  const second = structuredClone(first);
+  second.cases = second.cases.map(row => row.cohort === 'holdout' ? { ...row, cohort: 'regression' } : row);
+  second.cases.push({ id: 'holdout-new', cohort: 'holdout', tier: 'provider-free', dimensions: ['wording'],
+    question: 'Which ore does the forge need?', expected: { outcome: 'answer', identity: 'verified', coverage: true } });
+  const run = (name, corpus, firstRun) => {
+    const freeze = locked(corpus);
+    return { name, corpus, freeze, candidate: evidence(corpus, freeze, candidateRevision),
+      baseline: evidence(corpus, freeze, baselineRevision), ...(firstRun ? { firstRun } : {}) };
+  };
+  const firstReceipt = evidence(first, locked(first), baselineRevision);
+  firstReceipt.observations[2] = observation('holdout-question', { outcome: 'withhold', boundary: 'coverage',
+    checks: { coverage: false, identity: true }, stages: [{ boundary: 'coverage', status: 'fail' }] });
+  const recorded = { recorded: { passed: 0, observed: 1 }, source: 'Earliest saved candidate receipt, kept outside the repository.' };
+  const summary = summarizeBehavior([run('gaming-first', first, { receipt: firstReceipt }), run('gaming-second', second, recorded)]);
+
+  assert.equal(summary.rows, 9);
+  assert.equal(summary.distinctCases, 5);
+  assert.deepEqual(summary.totals.supportedDelivery, { passed: 7, observed: 7 });
+  assert.deepEqual(summary.corpora.map(row => row.firstRunHoldout), [
+    { basis: 'receipt', revision: baselineRevision, supportedDelivery: { passed: 1, observed: 2 },
+      unsupportedAcceptance: { count: 0, observed: 0 } },
+    { basis: 'recorded', source: recorded.source, supportedDelivery: { passed: 0, observed: 1 } }
+  ]);
+  assert.deepEqual(summary.corpora.map(row => row.holdout), [{ passed: 2, observed: 2 }, { passed: 1, observed: 1 }]);
+
+  assert.throws(() => summarizeBehavior([run('gaming-first', first)]), /BEHAVIORAL_SUMMARY_FIRST_RUN/);
+  assert.throws(() => summarizeBehavior([run('gaming-first', first, { recorded: { passed: 1, observed: 3 }, source: 'Wrong denominator.' })]),
+    /BEHAVIORAL_SUMMARY_FIRST_RUN/);
+  assert.throws(() => summarizeBehavior([run('gaming-first', first, { recorded: { passed: 1, observed: 2 } })]), /BEHAVIORAL_SUMMARY_FIRST_RUN/);
+  const { distinctCases: _distinct, ...withoutDistinct } = summary;
+  assert.throws(() => verifyBehavioralSummary(withoutDistinct), /BEHAVIORAL_SUMMARY_INCOMPLETE/);
+  const withoutFirstRun = structuredClone(summary);
+  delete withoutFirstRun.corpora[1].firstRunHoldout;
+  assert.throws(() => verifyBehavioralSummary(withoutFirstRun), /BEHAVIORAL_SUMMARY_INCOMPLETE/);
+  assert.equal(verifyBehavioralSummary(summary), summary);
+  // The second corpus repeats a first-corpus holdout as a new holdout.
+  const repeated = structuredClone(second);
+  repeated.cases.at(-1).question = 'Where can I find the forge?';
+  assert.throws(() => summarizeBehavior([run('gaming-first', first, { receipt: firstReceipt }), run('gaming-second', repeated, recorded)]),
+    /BEHAVIORAL_HOLDOUT_REUSED/);
 });

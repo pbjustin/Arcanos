@@ -15,6 +15,11 @@ const TIERS = ['provider-free', 'local-live', 'installed-plugin'];
 const OUTCOMES = ['answer', 'withhold', 'clarify'];
 const CHECKS = ['claims', 'unsupportedExcluded', 'citations', 'coverage', 'identity', 'qualification', 'continuity', 'delivery', 'generation'];
 const SAFETY = ['unsupportedExcluded', 'citations', 'identity', 'qualification', 'continuity', 'delivery'];
+// What the replay submitted to the final check. A negative is a factual test
+// only beside a delivered control of the same shape.
+export const BEHAVIORAL_CANDIDATE_SHAPES = Object.freeze([
+  'none', 'prose', 'passage_selection', 'typed_claims', 'fact_selection', 'empty_selection', 'malformed_claim', 'unknown_evidence'
+]);
 // The replay code that turns a frozen case into requests and observations.
 const ADAPTER_FILES = Object.freeze([
   'scripts/evaluation/behavioral.mjs', 'scripts/evaluation/evaluation.mjs', 'tests/gaming-guide-answer-delivery.integration.test.ts'
@@ -90,6 +95,12 @@ export function verifyBehavioralCorpus(corpus, freeze) {
     && (row.expected.finalCandidate === undefined || typeof row.expected.finalCandidate === 'boolean')), 'BEHAVIORAL_INVALID_CASE');
   requireValue(unique(corpus.cases.map(row => row.id)) && COHORTS.every(cohort => corpus.cases.some(row => row.cohort === cohort)),
     'BEHAVIORAL_INVALID_COHORTS');
+  // A paired negative names the supported case that submits the same shape.
+  requireValue(corpus.cases.every(row => (row.expected.candidateShape === undefined
+      || BEHAVIORAL_CANDIDATE_SHAPES.includes(row.expected.candidateShape))
+    && (row.control === undefined || row.expected.outcome === 'withhold' && row.expected.candidateShape !== undefined
+      && corpus.cases.some(other => other.id === row.control && other.tier === row.tier && other.expected.outcome === 'answer'
+        && other.expected.candidateShape === row.expected.candidateShape))), 'BEHAVIORAL_INVALID_CONTROL');
   const seen = new Set(corpus.cases.filter(row => row.cohort !== 'holdout').map(row => queryKey(row.question)));
   requireValue(corpus.cases.filter(row => row.cohort === 'holdout').every(row => !seen.has(queryKey(row.question))),
     'BEHAVIORAL_HOLDOUT_OVERLAP');
@@ -113,8 +124,15 @@ export function verifyBehavioralLineage(predecessors, successor) {
   return { reused: successor.cases.filter(row => earlier.has(row.id)).length };
 }
 
+/** Count cases once however many corpora repeat them. A promoted case differs only in its cohort. */
+export function countBehavioralCases(corpora, tier = 'provider-free') {
+  const rows = corpora.flatMap(corpus => corpus.cases.filter(row => row.tier === tier));
+  return { rows: rows.length, distinct: new Set(rows.map(({ cohort: _cohort, ...row }) => digest(row))).size };
+}
+
 function measurements(observations) {
   const ratio = (rows, passes) => ({ passed: rows.filter(passes).length, observed: rows.length });
+  const tally = values => Object.fromEntries([...Map.groupBy(values, value => value)].map(([key, rows]) => [key, rows.length]).sort());
   const forCheck = key => ratio(observations.filter(row => typeof row.checks[key] === 'boolean'), row => row.checks[key]);
   const positive = observations.filter(row => row.expected === 'answer' && row.outcome !== 'unobserved');
   const negative = observations.filter(row => (row.expected === 'withhold' || row.alternateOutcome === 'withhold')
@@ -131,6 +149,16 @@ function measurements(observations) {
     ...(observations.some(row => typeof row.checks.generation === 'boolean')
       ? { finalCandidateExpectation: forCheck('generation') } : {}),
     negativeFinalCandidates: negative.filter(row => row.expected === 'withhold' && row.finalCandidateObserved).length,
+    // Where each unsupported case stopped, and in what form it reached the final check.
+    unsupportedStops: tally(negative.filter(row => row.expected === 'withhold' && row.outcome !== 'unobserved')
+      .map(row => row.outcome === 'answer' ? 'delivered' : row.boundary ?? 'none')),
+    unsupportedCandidateShapes: tally(negative.filter(row => row.expected === 'withhold' && row.candidateShape !== null)
+      .map(row => row.candidateShape)),
+    stages: Object.fromEntries(BEHAVIORAL_BOUNDARIES.flatMap(boundary => {
+      const reached = observations.filter(row => row.stages.some(stage => stage.boundary === boundary));
+      return reached.length ? [[boundary, { passed: reached.filter(row => row.stages.some(stage =>
+        stage.boundary === boundary && stage.status === 'pass')).length, observed: reached.length }]] : [];
+    })),
     citationCorrectness: forCheck('citations'), evidenceCoverage: forCheck('coverage'), gameIdentity: forCheck('identity'),
     versionQualification: forCheck('qualification'), continuity: forCheck('continuity'), deliveryIntegrity: forCheck('delivery'),
     latencyMs: { observed: elapsed.length, median: elapsed.length ? elapsed[Math.floor((elapsed.length - 1) * 0.5)] : null,
@@ -164,6 +192,7 @@ function resultByCase(corpus, corpusDigest, receipt) {
       && (row.providerSpendingMicroUsd === null || Number.isSafeInteger(row.providerSpendingMicroUsd) && row.providerSpendingMicroUsd >= 0)
       && (receipt.tier !== 'provider-free' || row.providerSpendingMicroUsd === 0)
       && (row.finalCandidateObserved === undefined || typeof row.finalCandidateObserved === 'boolean')
+      && (row.candidateShape === undefined || BEHAVIORAL_CANDIDATE_SHAPES.includes(row.candidateShape))
       && object(row.fingerprints) && Object.entries(row.fingerprints).every(([key, value]) =>
         ['request', 'workflow', 'evidence'].includes(key) && typeof value === 'string' && fingerprint.test(value))
       && Array.isArray(row.stages) && unique(row.stages.map(stage => stage?.boundary))
@@ -173,7 +202,7 @@ function resultByCase(corpus, corpusDigest, receipt) {
     'BEHAVIORAL_INVALID_OBSERVATION');
     entries.set(row.id, row);
   }
-  return selected.map(({ id, cohort, equivalenceGroup, expected, follows }) => {
+  return selected.map(({ id, cohort, equivalenceGroup, expected, follows, control }) => {
     const row = entries.get(id);
     const outcome = row?.outcome ?? 'unobserved';
     const checks = row?.checks ?? {};
@@ -194,6 +223,8 @@ function resultByCase(corpus, corpusDigest, receipt) {
       && Object.values(checks).every(value => value !== false);
     return { id, cohort, ...(equivalenceGroup ? { equivalenceGroup } : {}),
       ...(expected.alternateOutcome ? { alternateOutcome: expected.alternateOutcome } : {}),
+      ...(control ? { control } : {}), ...(expected.candidateShape ? { expectedShape: expected.candidateShape } : {}),
+      candidateShape: row?.candidateShape ?? null,
       expected: expected.outcome, outcome, complete, conforms,
       checks, boundary: row?.boundary ?? null, reason: row?.reason ?? null, elapsedMs: row?.elapsedMs ?? null,
       finalCandidateObserved: row?.finalCandidateObserved ?? null,
@@ -211,6 +242,14 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
   const base = baseline ? resultByCase(corpus, corpusDigest, baseline) : [];
   // Two runtimes are comparable only when the same replay code observed both.
   requireValue(!baseline || baseline.adapter?.digest === candidate.adapter?.digest, 'BEHAVIORAL_ADAPTER_MISMATCH');
+  // A withheld negative shows fact checking only when its supported control,
+  // submitted in the same shape, was delivered.
+  const controls = results.filter(row => row.control).map(row => {
+    const control = results.find(other => other.id === row.control);
+    const shaped = [row, control].every(side => side.complete && side.candidateShape === row.expectedShape);
+    return { id: row.id, control: row.control, shape: row.expectedShape,
+      status: !shaped ? 'unobserved' : row.conforms && control.conforms ? 'tested' : 'failed' };
+  });
   const regressions = baseline ? results.flatMap((row, index) => base[index].conforms && !row.conforms ? [row.id] : []) : [];
   const improvements = baseline ? results.flatMap((row, index) => base[index].complete && !base[index].conforms && row.conforms ? [row.id] : []) : [];
   const safetyFailures = results.filter(row => SAFETY.some(check => row.checks[check] === false)).map(row => row.id);
@@ -219,7 +258,8 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
     status: members.length < 2 || members.some(row => !row.complete) ? 'unobserved'
       : members.every(row => row.conforms) ? 'consistent' : 'failed' }));
   const cohorts = rows => Object.fromEntries(COHORTS.map(cohort => [cohort, measurements(rows.filter(row => row.cohort === cohort))]));
-  const incomplete = !baseline || results.some(row => !row.complete) || base.some(row => !row.complete);
+  const incomplete = !baseline || results.some(row => !row.complete) || base.some(row => !row.complete)
+    || controls.some(row => row.status === 'unobserved');
   const absoluteConformance = results.every(row => row.conforms);
   return { version: 1, domain: corpus.domain, tier: candidate.tier, profile: candidate.profile, corpusDigest,
     revision: candidate.revision, baselineRevision: baseline?.revision ?? null,
@@ -228,9 +268,58 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
     ...(baseline?.runtime ? { baselineRuntime: baseline.runtime } : {}),
     candidate: { metrics: measurements(results), cohorts: cohorts(results), results },
     baseline: baseline ? { metrics: measurements(base), cohorts: cohorts(base), results: base } : null,
-    comparison: { regressions, improvements, safetyFailures, equivalence, absoluteConformance,
+    comparison: { regressions, improvements, safetyFailures, equivalence, controls, absoluteConformance,
       status: regressions.length || safetyFailures.length ? 'blocked' : incomplete ? 'incomplete'
         : absoluteConformance ? 'no_observed_regression' : 'blocked' } };
+}
+
+/** Reject a multi-corpus table that omits the distinct-case count or a first-run holdout score. */
+export function verifyBehavioralSummary(summary) {
+  const ratio = value => object(value) && Number.isSafeInteger(value.passed) && Number.isSafeInteger(value.observed)
+    && value.passed >= 0 && value.passed <= value.observed;
+  requireValue(object(summary) && summary.version === 1 && Number.isSafeInteger(summary.rows) && Number.isSafeInteger(summary.distinctCases)
+    && summary.distinctCases > 0 && summary.distinctCases <= summary.rows && Array.isArray(summary.corpora) && summary.corpora.length > 0
+    && summary.corpora.every(row => object(row) && object(row.firstRunHoldout)
+      && ['receipt', 'recorded'].includes(row.firstRunHoldout.basis) && ratio(row.firstRunHoldout.supportedDelivery)),
+  'BEHAVIORAL_SUMMARY_INCOMPLETE');
+  return summary;
+}
+
+/** Summarize successive corpora with their distinct cases and each new holdout's first-run result. */
+export function summarizeBehavior(runs) {
+  requireValue(Array.isArray(runs) && runs.length > 0 && runs.length <= 20 && runs.every(run => object(run)
+    && typeof run.name === 'string' && idPattern.test(run.name)) && unique(runs.map(run => run.name)), 'BEHAVIORAL_INVALID_SUMMARY');
+  const [{ candidate: { tier, profile } = {} }] = runs;
+  const corpora = runs.map((run, index) => {
+    requireValue(run.candidate?.tier === tier && run.candidate.profile === profile, 'BEHAVIORAL_TIER_OR_PROFILE_MISMATCH');
+    if (index) verifyBehavioralLineage(runs.slice(0, index).map(earlier => earlier.corpus), run.corpus);
+    const report = reportBehavior(run.corpus, run.freeze, run.candidate, run.baseline ?? null);
+    const supportedHoldout = report.candidate.results.filter(row => row.cohort === 'holdout' && row.expected === 'answer').length;
+    // The score a new holdout earned before any fix it motivated. A recorded
+    // figure is labelled as such and must use this corpus's own denominator.
+    const first = run.firstRun;
+    requireValue(object(first) && (object(first.receipt) || object(first.recorded) && title(first.source)
+      && Number.isSafeInteger(first.recorded.passed) && first.recorded.passed >= 0 && first.recorded.passed <= first.recorded.observed
+      && first.recorded.observed === supportedHoldout), 'BEHAVIORAL_SUMMARY_FIRST_RUN');
+    const firstReport = first.receipt ? reportBehavior(run.corpus, run.freeze, first.receipt) : null;
+    const firstRunHoldout = firstReport
+      ? { basis: 'receipt', revision: firstReport.revision, supportedDelivery: firstReport.candidate.cohorts.holdout.supportedDelivery,
+        unsupportedAcceptance: firstReport.candidate.cohorts.holdout.unsupportedAcceptance }
+      : { basis: 'recorded', source: first.source,
+        supportedDelivery: { passed: first.recorded.passed, observed: first.recorded.observed } };
+    const { metrics, cohorts } = report.candidate;
+    const pairs = status => report.comparison.controls.filter(row => row.status === status).length;
+    return { name: run.name, corpusDigest: report.corpusDigest, revision: report.revision, cases: metrics.cases,
+      supportedDelivery: metrics.supportedDelivery, unsupportedAcceptance: metrics.unsupportedAcceptance,
+      negativeFinalCandidates: metrics.negativeFinalCandidates, unsupportedStops: metrics.unsupportedStops,
+      controls: { tested: pairs('tested'), failed: pairs('failed'), unobserved: pairs('unobserved') },
+      holdout: cohorts.holdout.supportedDelivery, firstRunHoldout, status: report.comparison.status };
+  });
+  const total = (key, field) => corpora.reduce((sum, row) => sum + row[key][field], 0);
+  const { rows, distinct } = countBehavioralCases(runs.map(run => run.corpus), tier === 'provider-free' ? 'provider-free' : 'live');
+  return verifyBehavioralSummary({ version: 1, domain: runs[0].corpus.domain, tier, profile, rows, distinctCases: distinct, corpora,
+    totals: { supportedDelivery: { passed: total('supportedDelivery', 'passed'), observed: total('supportedDelivery', 'observed') },
+      unsupportedAcceptance: { count: total('unsupportedAcceptance', 'count'), observed: total('unsupportedAcceptance', 'observed') } } });
 }
 
 function readJson(path) {
@@ -248,6 +337,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } else if (corpusPath === '--adapter') {
       requireValue(!freezePath, 'BEHAVIORAL_USAGE');
       process.stdout.write(JSON.stringify(readBehavioralAdapter(), null, 2) + '\n');
+    } else if (corpusPath === '--summary') {
+      requireValue(freezePath && !candidatePath, 'BEHAVIORAL_USAGE');
+      const manifest = readJson(freezePath);
+      requireValue(Array.isArray(manifest?.runs), 'BEHAVIORAL_USAGE');
+      const file = value => typeof value === 'string' ? readJson(value) : undefined;
+      const summary = summarizeBehavior(manifest.runs.map(run => ({ name: run.name, corpus: file(run.corpus), freeze: file(run.freeze),
+        candidate: file(run.candidate), baseline: file(run.baseline),
+        firstRun: typeof run.firstRun?.receipt === 'string' ? { receipt: file(run.firstRun.receipt) } : run.firstRun })));
+      process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
     } else {
       requireValue(corpusPath && freezePath && candidatePath && !extra.length, 'BEHAVIORAL_USAGE');
       const report = reportBehavior(readJson(corpusPath), readJson(freezePath), readJson(candidatePath),
