@@ -1044,10 +1044,12 @@ function checkSelectedProse(statement: string, topic: string | undefined, cited:
   const proposed = paragraph ?? [statement];
   // A role attributed to the guide can pass only as a complete acquired sentence.
   const guideAttribution = /^this (?:(?:chapter|section|part) \d{1,4} )?(?:guide|article|walkthrough)\b/iu.test(proposed[0]);
+  // So can a line that no claim pattern reads. The acquired sentence supports it, whatever its wording.
+  let unread = false;
   if ((dependsOnPrevious.test(proposed[0]) && !guideAttribution) || proposed.some((line, index) => {
     if (!safeClaimPassage(line) || qualifiedClaimExceedsScope(line)) return true;
     const qualification = index > 0 && gamingDetachedQualification(line);
-    if (!qualification && !(index === 0 && guideAttribution) && !gamingAttributableClaimText(line, input.game)) return true;
+    if (!qualification && !(index === 0 && guideAttribution) && !gamingAttributableClaimText(line, input.game)) unread = true;
     return topicWord && !gamingLexicalTokens(line).some(word => overviewTopicWord(word) === topicWord)
       && !qualification && (index === 0 || !gamingOverviewDependentLimit(line, terms));
   })) return 'NOT_ASSESSED';
@@ -1128,7 +1130,7 @@ function checkSelectedProse(statement: string, topic: string | undefined, cited:
         const acquired = acquiredClaims[position + offset];
         return acquired !== undefined && normalize(acquired) === line;
       })) {
-        if (guideAttribution) continue;
+        if (guideAttribution || unread) continue;
         const route = acquired && requestedStart ? gamingStartingActionText(acquired, requestedStart.terms) : undefined;
         const sameStartAction = startAction && route && normalize(startAction) === normalize(route);
         if (!recipeMatch && !sameStartAction && (!actionSequence || !acquired || !actionSequence.includes(normalize(route ?? acquired)))) continue;
@@ -1148,7 +1150,9 @@ function checkSelectedProse(statement: string, topic: string | undefined, cited:
     for (const source of recipeCitations) covered.add(source);
   }
   if (!covered.size) return 'NOT_ASSESSED';
-  return cited?.size && [...cited].every(index => covered.has(index)) ? 'COVERED' : 'CITATION_MISMATCH';
+  if (cited?.size && [...cited].every(index => covered.has(index))) return 'COVERED';
+  // An unread line gains support only from the source it cites. Otherwise it stays unassessed.
+  return unread ? 'NOT_ASSESSED' : 'CITATION_MISMATCH';
 }
 
 /** A numbered opening must preserve a single acquired route and the citations on its actions. */
@@ -1225,22 +1229,34 @@ function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyI
   const singleTopicOverview = requireExactCitationBinding && topic && !otherTopic
     && support.length === 1 && requestsGamingGuideOverview(input);
   const scopeStatement = (prose: string, cited: ReadonlySet<number> | undefined) => subjectStatementInGame(prose, input, knowledge.sources, cited);
-  for (const { prose, cited, paragraphIndex } of rows) {
+  for (const current of rows) {
+    const { prose, cited, paragraphIndex } = current;
     const scoped = scopeStatement(prose, cited);
     if (scoped === undefined) return [{ requirement, evidenceIds: [], accepted: false, reason: 'UNSUPPORTED_PATCH' }];
     const paragraph = rows.filter(row => row.paragraphIndex === paragraphIndex);
-    const paragraphRows = paragraph.length > 1 && cited?.size && paragraph.every(row => row.cited?.size === cited.size
-      && [...cited].every(source => row.cited?.has(source))) ? paragraph.map(row => scopeStatement(row.prose, row.cited)) : [];
-    const complete = paragraphRows.length && paragraphRows.every((line): line is string => line !== undefined)
-      ? paragraphRows : undefined;
+    const sharedRows = (group: typeof rows) => {
+      const lines = group.length > 1 && cited?.size && group.every(row => row.cited?.size === cited.size
+        && [...cited].every(source => row.cited?.has(source))) ? group.map(row => scopeStatement(row.prose, row.cited)) : [];
+      return lines.length && lines.every((line): line is string => line !== undefined) ? lines : undefined;
+    };
+    const complete = sharedRows(paragraph);
+    // Citation parsing splits a sentence at semicolons. Its clauses are still
+    // one acquired sentence, wherever the paragraph around it came from.
+    let first = paragraph.indexOf(current);
+    let last = first;
+    while (first > 0 && paragraph[first - 1].prose.endsWith(';')) first--;
+    while (last < paragraph.length - 1 && paragraph[last].prose.endsWith(';')) last++;
+    const sentence = last - first + 1 < paragraph.length ? sharedRows(paragraph.slice(first, last + 1)) : undefined;
     const action = actionLimits.length ? limitedAction(scoped, input) : undefined;
     const matching = action ? actionLimits.filter(limit => action.action === limit.action
       && (action.goal === limit.goal || action.goal.startsWith(limit.goal + ' '))) : [];
     if (action && matching.length) {
       const sources = new Set(matching.map(limit => limit.source));
+      // A restriction in another clause of the action's own sentence is beside it.
+      const verbatim = (lines: readonly string[] | undefined) => lines && checkSelectedProse(lines[0], undefined, cited, input, knowledge,
+        matching.map(limit => limit.recordId), lines) === 'COVERED';
       const supported = !strictConditions?.conflicting && (matching.every(limit => limit.condition === action.condition && limit.goal === action.goal
-        && (!strictConditions || limit.passage === limit.statement)) || complete && checkSelectedProse(scoped, undefined, cited, input, knowledge,
-        matching.map(limit => limit.recordId), complete) === 'COVERED');
+        && (!strictConditions || limit.passage === limit.statement)) || verbatim(complete) || verbatim(sentence));
       const reason = !supported ? action.condition ? 'RESTRICTION_MISMATCH' : 'MISSING_RESTRICTION'
         : cited?.size && [...cited].every(source => sources.has(source)) ? 'COVERED' : 'CITATION_MISMATCH';
       conditionMatched ||= reason === 'COVERED';
@@ -1255,9 +1271,12 @@ function assessGeneralGamingAnswer(answer: string, input: GamingRetrievalPolicyI
     const named = generalClaimSubject(scoped, otherTopic ? undefined : topic);
     if (!named) {
       const overviewTopic = singleTopicOverview ? topic : undefined;
-      const completeReason = complete && checkSelectedProse(scoped, overviewTopic, cited, input, knowledge, evidenceIds, complete);
-      const reason = completeReason && completeReason !== 'NOT_ASSESSED' ? completeReason
-        : checkSelectedProse(scoped, overviewTopic, cited, input, knowledge, evidenceIds);
+      // Compare the whole paragraph, then the row's own sentence, then the row.
+      let reason: GamingAnswerRequirementDecision['reason'] = 'NOT_ASSESSED';
+      for (const lines of [complete, sentence, [scoped]]) {
+        if (lines && reason === 'NOT_ASSESSED') reason = checkSelectedProse(scoped, overviewTopic, cited, input, knowledge, evidenceIds,
+          lines.length > 1 ? lines : undefined);
+      }
       if (reason === 'NOT_ASSESSED') continue;
       const accepted = reason === 'COVERED';
       if (counts) {

@@ -220,16 +220,18 @@ function expectPrintedPassages(result: GamingHybridResponse, notice?: string) {
  * Gaming calls, installed-client acceptance or PostgreSQL persistence proof.
  */
 describe('backend-authoritative Gaming discovery recovery through served MCP', () => {
-  it.each(['', 'All right, let’s test it. '])('selects acquired release coverage for a broad overview (%s)', async prefix => {
+  // The page holds four sentences. The excerpt selected for the model omits the entry sentence.
+  const venturesEntry = 'Players join by creating a new Venture character.';
+  async function venturesOverview(prefix: string, draftsEntry: boolean) {
     clock = Date.parse('2026-12-17T18:00:00Z');
     jest.setSystemTime(clock);
     const swtor = 'Star Wars: The Old Republic';
     const url = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
     const notes = 'https://www.swtor.com/patchnotes/game-update-8-0-masters-of-the-force/';
     const text = 'In the game Star Wars: The Old Republic, Classic Ventures and Expert Ventures are subscriber challenges. '
-      + 'Players join by creating a new Venture character. Classic Ventures span five stages and Expert Ventures span eight. '
+      + venturesEntry + ' Classic Ventures span five stages and Expert Ventures span eight. '
       + 'Players earn Origin Story gear as rewards for completing Venture stages.';
-    addPage(url, text, text, swtor, { html: `<html><title>Game Update 8.0 Features | ${swtor}</title>
+    addPage(url, text, draftsEntry ? text : text.replace(venturesEntry + ' ', ''), swtor, { html: `<html><title>Game Update 8.0 Features | ${swtor}</title>
       <body><article><h1>Game Update 8.0 Features</h1><p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>
       <h2>Classic and Expert Ventures</h2><p>${text}</p></article></body></html>` });
     const releaseMention = 'In the game Star Wars: The Old Republic, Ventures require a subscription.';
@@ -245,17 +247,35 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       expect.objectContaining({ url, decision: 'accepted_transient' }),
       expect.objectContaining({ url: notes, decision: 'eligible_for_ingestion' })
     ]);
+    const offered = String((mockTrinity.mock.calls[0][0] as any).input.prompt);
+    expect(offered).toContain('Classic Ventures span five stages and Expert Ventures span eight.');
+    expect(offered).not.toContain(venturesEntry);
+    expect(mockHttp).toHaveBeenCalledTimes(2);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockIngest).not.toHaveBeenCalled();
+    return { initial, final, url };
+  }
+
+  it.each(['', 'All right, let’s test it. '])('selects acquired release coverage for a broad overview (%s)', async prefix => {
+    const { initial, final, url } = await venturesOverview(prefix, false);
     expect(final.result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true,
       evidenceSelected: true, effectivePatch: '8.0', missingCoverage: [],
       requirementSupport: [{ requirement: 'requested topic', evidenceIds: [expect.any(String)] }],
       answer: { sources: [expect.objectContaining({ url })] } });
+    // No claim pattern reads the stage sentence. It is delivered because the cited excerpt holds it whole.
     expect(final.result.answer?.response).toContain('Classic Ventures span five stages and Expert Ventures span eight.');
     expect(final.result.answer?.response).toContain('Origin Story gear as rewards');
+    expect(final.result.answer?.response).not.toContain(venturesEntry);
     expect(initial.result.discovery?.searchQueries).toEqual([
       '"Star Wars: The Old Republic" 8.0 ventures guide', '"Star Wars: The Old Republic" 8.0 ventures mechanics guide'
     ]);
-    expect(mockHttp).toHaveBeenCalledTimes(2);
-    expect(mockIngest).not.toHaveBeenCalled();
+  });
+
+  it('withholds a broad overview draft that adds a page sentence the selected excerpt does not hold', async () => {
+    const { final } = await venturesOverview('', true);
+    expect(final.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(final.result.answer).toBeUndefined();
+    expect(JSON.stringify(final.result)).not.toContain(venturesEntry);
   });
 
   it('selects one complete source, without demanding extra candidates or publishers', async () => {
