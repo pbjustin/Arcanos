@@ -18,7 +18,7 @@ const { ResponseComposerAgent } = await import('../src/services/gamingAgents.js'
 const { logger } = await import('../src/platform/logging/structuredLogging.js');
 
 const text = 'Lantern Vale guide: after restoring the Tide Hall pump, turn the west valve to open the return route. The valve is beside the pump.';
-const answer = '**Open the return route.**\n\nTurn the west valve beside the pump. [Source 1]';
+const answer = 'After restoring the Tide Hall pump, turn the west valve to open the return route. [Source 1]';
 const input = { game: 'Lantern Vale', mode: 'guide' as const, prompt: 'How do I open the return route?', guideUrls: [], auditEnabled: false,
   currentArea: 'Tide Hall', lastCompletedObjective: 'restored pump', spoilerMode: 'none' as const, answerDepth: 'concise' as const };
 const knowledge = () => ({ context: `[Source 1]\n${text}`, sourceKnown: true,
@@ -89,7 +89,7 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
   });
 
   it('delivers awkward wording even if a historical result includes a failing quality assessment', async () => {
-    candidateAnswer = 'That west valve beside the pump, turn it for the return route. [Source 1]';
+    candidateAnswer = 'After restoring the Tide Hall pump, turn the WEST VALVE to open the return route. [Source 1]';
     runTrinityWritingPipeline.mockImplementationOnce(() => ({
       ...presented(candidateAnswer),
       gamingClearAudit: { decision: 'reject', findings: [{ code: 'PROFILE_FLOOR_NOT_MET', severity: 'blocking' }] }
@@ -101,6 +101,14 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain('PROFILE_FLOOR_NOT_MET');
+  });
+
+  it('withholds the instruction when the source prerequisite is omitted', async () => {
+    candidateAnswer = '**Open the return route.**\\n\\nTurn the west valve beside the pump. [Source 1]'.replaceAll('\\\\n', '\\n');
+    const result = await run();
+    expect(result.data.response).not.toContain('Turn the west valve');
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+    expect(createSingleChatCompletion).not.toHaveBeenCalled();
   });
 
   it('withholds completed text lacking server-owned presentation provenance', async () => {

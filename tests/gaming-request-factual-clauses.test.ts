@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { assessGamingAnswerCoverage, permitsGamingAnswerDelivery } from '../src/services/gamingAnswerIntegrity.js';
 import { filterGamingDocumentInstructions } from '../src/services/gamingDocumentExtraction.js';
 import { selectGamingHybridEvidence } from '../src/services/gamingHybridCandidates.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
@@ -33,6 +34,50 @@ function knowledge(texts: string[], game = 'Elite Dangerous'): GamingStoredKnowl
     publicUrl: source.url, text, lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt }
   })) };
 }
+
+describe('cited crafting-tool recipe claims', () => {
+  const game = 'Subnautica';
+  const input = request('How do I make the Scanner in the Fabricator?', { game });
+  const source = 'In Subnautica, use the Fabricator to craft the Scanner with one Battery and one Titanium.';
+  const supported = 'Use the Fabricator with one Titanium and one Battery to make the Scanner.';
+
+  function decisions(answer: string, texts = [source], citation = 1) {
+    const evidence = knowledge(texts, game);
+    if (citation === 2) {
+      evidence.sources.push({ ...evidence.sources[0], sourceId: 'other-guide', url: 'https://guides.example.org/other' });
+    }
+    const coverage = assessGamingRequestCoverage(input, evidence);
+    expect(coverage.coverageSatisfied).toBe(true);
+    return assessGamingAnswerCoverage(answer + ' [' + citation + ']', input, evidence, coverage, undefined, undefined, [], undefined, true);
+  }
+
+  it('preserves the tool, target and complete ingredient tuple across word order and numeral changes', () => {
+    expect(permitsGamingAnswerDelivery(decisions(supported.replace('one Titanium', '1 Titanium')))).toBe(true);
+  });
+
+  it.each([
+    supported.replace('Fabricator', 'Habitat Builder'),
+    supported.replace('Scanner', 'Repair Tool'),
+    supported.replace('one Battery', 'two Batteries'),
+    supported.replace(' and one Battery', ''),
+    supported.replace(' and one Battery', ' and one Battery; then jump')
+  ])('withholds a tool, target, ingredient or action change: %s', answer => {
+    expect(permitsGamingAnswerDelivery(decisions(answer))).toBe(false);
+  });
+
+  it('does not let an admitted recipe excuse a citation to another source', () => {
+    expect(decisions(supported, [source], 2)).toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+  });
+
+  it.each([
+    'Making the Scanner requires two Batteries and one Titanium.',
+    'Use the Fabricator to make the Scanner only after turning on backup power.',
+    'Do not use the Fabricator to make the Scanner.'
+  ])('withholds rather than discarding a contradiction or condition: %s', limit => {
+    expect(permitsGamingAnswerDelivery(decisions(supported, [source + ' ' + limit]))).toBe(false);
+    expect(permitsGamingAnswerDelivery(decisions(source.replace(/^In Subnautica, /u, ''), [source + ' ' + limit]))).toBe(false);
+  });
+});
 
 describe('directly executing a named mechanic', () => {
   const game = 'Elden Ring';

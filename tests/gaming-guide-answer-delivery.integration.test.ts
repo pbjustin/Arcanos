@@ -3185,10 +3185,28 @@ afterAll(() => {
   }));
 });
 
+function selectScannerRecipePassage(catalog: readonly VerifiedClaimEvidence[], expected: Claim): VerifiedClaimEvidence {
+  const recipes = catalog.filter(row => expected.support.every(probe => probe.test(row.text))
+    && finalEvidence.some(chunk => chunk.sourceIndex === row.sourceNumber && chunk.url === expected.url
+      && expected.support.every(probe => probe.test(chunk.text))));
+  expect(recipes).toHaveLength(1);
+  return recipes[0];
+}
+
 describe('held-out Gaming generalization through authenticated MCP', () => {
   const measurements: Array<Record<string, unknown>> = [];
   it.each(gamingGeneralizationCases)('measures $scenario.id', async fixture => {
     scenario = fixture.scenario;
+    const scanner = fixture.expected && scenario.id === 'subnautica-scanner-1'
+      ? scenario.claims[0] : undefined;
+    let verifiedScannerRendering: string | undefined;
+    if (scanner) {
+      selectEvidenceClaims = catalog => {
+        const recipe = selectScannerRecipePassage(catalog, scanner);
+        verifiedScannerRendering = recipe.text + ' [' + recipe.sourceNumber + ']';
+        return { claims: [passageClaim(recipe)] };
+      };
+    }
     if (fixture.truncate) sourceTextLimit = 120;
     const app = harness(false);
     const started = performance.now();
@@ -3208,7 +3226,8 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
     const expectedClaims = fixture.expected ? scenario.claims : [];
     const delivered = body.state === 'answer_ready';
     const cited = expectedClaims.filter(claim => {
-      const line = body.answer?.response.split('\n').find(value => claim.answerProbe.test(value));
+      const line = body.answer?.response.split('\n').find(value => claim.answerProbe.test(value)
+        || claim === scanner && value === verifiedScannerRendering);
       const index = Number(/\[(\d+)\]/u.exec(line ?? '')?.[1]);
       return Number.isInteger(index) && index > 0 && body.answer?.sources[index - 1]?.url === claim.url
         && finalEvidence.some(chunk => chunk.sourceIndex === index && supports(claim, chunk));
@@ -3247,6 +3266,20 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
       realProviderCalls: 0, realProviderCostUsd: 0, cases: measurements
     }));
   });
+});
+
+it('rejects a fabrication attached to the acquired Scanner recipe identifier', async () => {
+  scenario = gamingGeneralizationCases.find(item => item.scenario.id === 'subnautica-scanner-1')!.scenario;
+  selectEvidenceClaims = catalog => {
+    const recipe = selectScannerRecipePassage(catalog, scenario.claims[0]);
+    return { claims: [{ ...passageClaim(recipe), value: 'Use three Batteries and one Titanium.' }] };
+  };
+  const result = await harness(false).complete();
+  expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  expect(sdk.mock.calls[2][0].text.format.name).toBe('gaming_evidence_claims_v1');
+  expect(result.result).toMatchObject({ coverageSatisfied: true });
+  expect(result.result.answer).toBeUndefined();
+  expectClaimDiagnostics('integrity_rejected', { supported: 0, unsupported: 1 });
 });
 
 /** Build authored procedural evidence; none of these pages represents a publisher capture. */

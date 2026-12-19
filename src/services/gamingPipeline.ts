@@ -69,7 +69,7 @@ import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
   createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION,
-  requiresGamingConditionedActionClaims, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
+  requiresGamingClosedPassages, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, type GamingPresentedAnswer } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
@@ -1355,7 +1355,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const ordinaryGuide = groundedGuide && !gameplaySelection && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection;
   const legacyCoverage = ordinaryGuide && !prepared?.requireRequestCoverage ? assessGamingRequestCoverage(resolvedParams, clearKnowledge) : undefined;
   const evidenceClaimCoverage = ordinaryGuide ? prepared?.evidenceClaimCoverage ?? (legacyCoverage
-    && requiresGamingConditionedActionClaims(resolvedParams, clearKnowledge, legacyCoverage) ? legacyCoverage : undefined) : undefined;
+    && requiresGamingClosedPassages(resolvedParams, clearKnowledge, legacyCoverage) ? legacyCoverage : undefined) : undefined;
   const documentedOverviewCoverage = ordinaryGuide && gamingDocumentedVersion ? prepared?.documentedOverviewCoverage : undefined;
   const selectionCoverage = evidenceClaimCoverage ?? documentedOverviewCoverage;
   const evidenceClaims = selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
@@ -1554,9 +1554,11 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
           trinityResult.result = answer;
         }
       }
-      if (!integrityFailure) {
+      if (!integrityFailure && !gameplaySelection && !prepared?.reviewGamingClaim) {
+        // A citation association does not verify the prose. Apply factual
+        // checks to conventional guide output as well as structured output.
         const retained = retainGamingSubjectClaims(trinityResult.result, resolvedParams, clearKnowledge, answerQualifications,
-          counts => { claimCounts = projectGamingClaimCounts(counts); }, alreadyBound);
+          counts => { claimCounts = projectGamingClaimCounts(counts); }, alreadyBound || prepared?.requireRequestCoverage === true);
         if (!retained) {
           if (claimCounts?.citationBindingFailures) observeCitationResolution('EVIDENCE_BINDING_CONFLICT');
           integrityFailure = 'UNSUPPORTED_CLAIM';
