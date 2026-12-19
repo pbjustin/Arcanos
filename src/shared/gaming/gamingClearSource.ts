@@ -18,7 +18,8 @@ import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.j
 import { gamingAcquiredGameDeclarationPattern, withoutGamingAcquiredGameDeclarations } from './gamingGameDeclaration.js';
 import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations, readGamingAcquiredRelease,
   resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingGameplayOwnership,
-  readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
+  readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, gamingTitledGameBeforeAdjunct,
+  GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
 import { gamingArticleContinuationIsRetained } from './gamingDocumentTextNormalization.js';
 
@@ -84,7 +85,7 @@ function hasEmbeddedGamePredicate(subject: string): boolean {
 }
 
 /** Inspect bounded acquired scope clauses, preserving visibly quoted/reference context. */
-function acquiredBodySubjects(prose: string): { subjects: AcquiredBodySubject[]; unquotedText: string; complete: boolean } {
+function acquiredBodySubjects(prose: string, titledNames: readonly string[] = []): { subjects: AcquiredBodySubject[]; unquotedText: string; complete: boolean } {
   let complete = true;
   let quotedPassages = 0;
   const quotedNames: Array<{ start: number; end: number }> = [];
@@ -149,7 +150,8 @@ function acquiredBodySubjects(prose: string): { subjects: AcquiredBodySubject[];
     const subjectClause = subjectWindow.slice(0, boundary?.index ?? subjectWindow.length).trim();
     let ambiguousNominalScope = false;
     const nominalScope = (value: string, commaDelimited = false): string => {
-      const subject = gamingAcquiredNominalScope(value, commaDelimited, /^in the game\b/iu.test(match[0]), prefix);
+      const subject = gamingTitledGameBeforeAdjunct(value, titledNames)
+        ?? gamingAcquiredNominalScope(value, commaDelimited, /^in the game\b/iu.test(match[0]), prefix);
       if (subject === undefined) ambiguousNominalScope = true;
       return subject ?? '';
     };
@@ -334,7 +336,11 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   if (units.some(unit => unit.fields.some(field => /^game$/iu.test(field.label.split(/\s+\/\s+/u).at(-1)!)
     && !sourceGameMatches(field.value))))
     return result('conflict', 'GAME_MISMATCH', 'gaming.identity.structured_game_conflict', 'structured_field');
-  const bodyScopes = acquiredBodySubjects(document.text);
+  // The acquired title is a signal separate from the body. Only a name it
+  // supplies can end before a following adjunct in an acquired body scope.
+  const titledNames = [input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : [])]
+    .filter(name => !gamingIdentityNeedsExplicitContext(name) && containsIdentity(document.metadata.title ?? '', name));
+  const bodyScopes = acquiredBodySubjects(document.text, titledNames);
   const rawArticleScopeAssertions = document.metadata.articleScopeAssertions;
   const articleScopeAssertionsValid = rawArticleScopeAssertions === undefined
     || Array.isArray(rawArticleScopeAssertions) && rawArticleScopeAssertions.length <= 128
@@ -490,7 +496,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     // framing only here, preserving a literal title and all owner qualifiers.
     const label = definition[2].trim();
     const owner = sourceGameMatches(label) || resolveGamingRegistryGame(label)
-      ? label : label.replace(/^the game\s+/iu, '');
+      ? label : gamingTitledGameBeforeAdjunct(label, titledNames) ?? label.replace(/^the game\s+/iu, '');
     // A coordinated predicate can describe the same topic after its owner.
     // Never shorten an unknown title or strip an edition or second owner.
     const predicate = /\s+and\s+(?:introduces|features|begins|starts|ends|opens|takes place)\s+/iu.exec(owner);
@@ -776,7 +782,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     return declaredGame || acquiredGlobalGame || acquiredCaption || acquiredRecordHeading;
   });
   const primaryProse = withoutGamingAcquiredGameDeclarations(document.text.slice(0, PRIMARY_IDENTITY_SCOPE_CHARS));
-  const primarySubjects = [...acquiredBodySubjects(primaryProse).subjects,
+  const primarySubjects = [...acquiredBodySubjects(primaryProse, titledNames).subjects,
     ...(primaryDefinitionScope && primaryDefinitionScope.index < PRIMARY_IDENTITY_SCOPE_CHARS ? [primaryDefinitionScope] : [])];
   const independentBodyScope = primarySubjects.some(subject => sourceGameMatches(subject.text)
     && (resolveGamingAcquiredIdentity({ sourceGame: subject.text, requestedGame: expected.has(normalizeGamingGameIdentity(subject.text))

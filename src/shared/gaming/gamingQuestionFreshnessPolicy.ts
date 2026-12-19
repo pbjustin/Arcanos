@@ -140,11 +140,22 @@ export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest)
   return classification === 'stable' ? 'NOT_REQUIRED' : 'ADVISORY';
 }
 
+// The words that name a release also describe ordinary play: "release the
+// captive", "update my map", "live bait". A demand for verified compatibility
+// must name the release itself: a numbered release, or a release noun that ends
+// its own phrase ("the released version", "this patch", "the live game").
+const RELEASE_STATE = '(?:current|latest|newest|live|released)';
+const RELEASE_PHRASE_END = "(?![\\p{L}\\p{N}'’-])(?!\\s+(?!(?:for|in|on|at|is|are|was|and|or|only|too|before|after|when|please|notes|of\\s+(?:the|this)\\s+(?:game|guide))\\b)\\p{L})";
+const VERIFIED_RELEASE_DEMAND = new RegExp('\\b(?:only|must|require[sd]?|verify|verifiably|confirmed|verified|confirm|prove|check|validate)\\b[^?!.;\\n]{0,80}'
+  + '(?:\\b(?:compatib\\w*|currentness)\\b'
+  + '|\\b(?:patch|version|update|release)\\s+v?\\d'
+  + `|\\b(?:(?:the|this|that)\\s+(?:${RELEASE_STATE}\\s+)?|${RELEASE_STATE}\\s+)(?:game\\s+)?(?:patch|version|update|release)${RELEASE_PHRASE_END}`
+  + `|\\b(?:live|released)\\s+(?:game|build|client|servers?)${RELEASE_PHRASE_END})`, 'iu');
 
 function requiresIndependentGuideCompatibility(input: GamingFreshnessRequest): boolean {
   if (input.mode !== 'guide') return false;
   const prompt = [input.prompt, ...(input.constraints ?? [])].join('\n').replace(/https?:\/\/\S+/giu, ' ');
-  return /\b(?:only|must|require[sd]?|verify|verifiably|confirmed|verified|confirm|prove|check|validate)\b[^?!.;\n]{0,80}\b(?:compatib\w*|released|live|patch|version|update|release|currentness)\b/iu.test(prompt)
+  return VERIFIED_RELEASE_DEMAND.test(prompt)
     || /\b(?:works?|applies?|compatible|valid|accurate|supported)\s+(?:with|in|on|for|to)\s+(?:(?:game\s+)?(?:patch|update|version|release)\s+)?v?\d+(?:\.\d+){1,3}\b/iu.test(prompt);
 }
 

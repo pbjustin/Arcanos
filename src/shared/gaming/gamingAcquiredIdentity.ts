@@ -13,6 +13,17 @@ export function isGamingAcquiredGameSurface(value: string): boolean {
   return /^(?:shop|world|menu)(?:$|\s+(?:in|on|at|near|inside|outside|to|for)\b)/u.test(value);
 }
 
+/** The acquired title already names this game. A relative or prepositional
+ * adjunct after the same name in the body is then the rest of its sentence
+ * ("in Stardew Valley at the Fish Shop"), not a longer unfamiliar title. A
+ * capitalised or finite continuation keeps its ambiguity. */
+export function gamingTitledGameBeforeAdjunct(value: string, titledNames: readonly string[]): string | undefined {
+  for (const name of titledNames) {
+    const named = new RegExp(`^${gamingRegistryLiteralPattern(name)}(?=\\s)`, 'iu').exec(value)?.[0];
+    if (named && /^\s+(?:at|by|for|from|near|on|with|that|which|where|when)\s+[\p{Ll}\d]/u.test(value.slice(named.length))) return named;
+  }
+}
+
 /** A prepositional scope ends before its independent gameplay subject/predicate.
  * Without a nominal prefix, "in the game" refers to the established article game;
  * the following player instructions are not a newly named title. Keep case and

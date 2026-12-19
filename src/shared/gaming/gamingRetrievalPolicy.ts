@@ -1183,8 +1183,12 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
     // Retain an explicit detached limit with its topical passage, including
     // when extraction preserved the original paragraph break.
     if (broadOverview && gamingOverviewDependentLimit(units[index + 1] ?? '', focusTerms)) included.add(index + 1);
-    // A paragraph is otherwise a complete source unit.
-    if (paragraphs.length > 1) continue;
+    // A paragraph is otherwise a complete source unit, except a single
+    // sentence that only limits the instruction before it.
+    if (paragraphs.length > 1) {
+      if (gamingDependentLimit(units[index + 1] ?? '')) included.add(index + 1);
+      continue;
+    }
     // A flattened build recommendation may repeat its named subject at the
     // end of the author's instructions. Keep that bounded contiguous span so
     // a later factual check can assess the whole build as acquired.
@@ -1228,7 +1232,7 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
         && /\b(?:equipment|stats?|attributes?|requirements?)\b/iu.test(units[next]);
       const dependentOrAction = /^(?:(?:then|otherwise)\s+)?(?:do not|don't|cross|step|back away|open|close|turn|pull|push|wait|dodge|block|attack|equip|bring|check|inspect|follow|climb|return|keep|avoid|prioritize)\b/iu.test(units[next]) || buildAllocation;
       const evidenceLimit = /^(?:this|the|our|that) (?:guide|source|article|page|evidence|document|section|passage) (?:does not|doesn't|cannot|can't|will not|won't)\b/iu.test(units[next]);
-      if (!connected && !dependentOrAction && !evidenceLimit) break;
+      if (!connected && !dependentOrAction && !evidenceLimit && !gamingDependentLimit(units[next])) break;
       included.add(next);
     }
   }
@@ -2103,6 +2107,16 @@ export function gamingDetachedQualification(line: string, others: readonly Gamin
   }
   return !others.some(other => other.relation === 'function' && gamingMechanicClaims(line, other).length
     || other.completionTitle && gamingCompletionActions(line, other.completionTitle).length);
+}
+// The opening refers back to the instruction, addresses the player with a
+// requirement, or is the restriction itself. A flattened heading may precede it.
+const DEPENDENT_LIMIT_OPENING = /^(?:\p{Lu}[\p{L}\p{N}'’-]*(?: [\p{L}\p{N}'’-]+){0,3} (?=\p{Lu}))?(?:(?:It|They|This|That|These|Those|Doing so|You(?:['’]ll)?)\b[^.!?;,:]{0,12}?\b(?:must|cannot|can['’]t|requires?|required|needs?|only|unless|until|without|first)\b|(?:Without|Unless|Until|Only)\b|(?:Warning|Caution|Note)\b\s*[:!—-])/u;
+/** One sentence that limits the instruction selected before it. A sentence
+ * with its own subject is left to the topical rules, so excerpt selection
+ * cannot attach unrelated story to an answer. */
+function gamingDependentLimit(text: string): boolean {
+  const line = text.trim();
+  return line.length <= 320 && !/[.!?]\s+\S/u.test(line) && DEPENDENT_LIMIT_OPENING.test(line) && gamingDetachedQualification(line);
 }
 /** A topical overview cannot present a sentence without its explicit dependent limit. */
 export function gamingOverviewDependentLimit(text: string, topics: readonly string[]): boolean {
