@@ -86,15 +86,22 @@ separate check.
 
 ## Merge order
 
-The integrated line has the #1629 and #1630 heads above as merge parents.
-Merging #1629 and then #1630 with merge commits, after their own gates and
-approvals, leaves #1631 with only its own changes to review. A squash merge of
-either replaces that ancestry. #1631 then needs a reconciliation merge with
-the new `main`, a refreshed native preview pin if guarded source changed, and
-a rerun of the Gaming suites and the six replays on the refreshed head.
-Because #1631 contains both other heads, merging it alone also delivers them;
-the other two would then close as included. The choice of order belongs to
-the reviewers.
+Do not merge #1629 on its own or ahead of #1631. On its own, #1629 still
+delivers statements that no check assessed, as `main` does. In the
+independent review its head `e46ceb19` delivered 11 of the 37 frozen
+unsupported answers, against 7 for `main`. #1631 is the change that withholds
+them, so the two land as one unit. The simplest way is to merge #1631, which
+has the #1629 and #1630 heads above as merge parents, and to close #1629 and
+#1630 as included. If the reviewers want separate merges, keep Gaming
+deployment paused from the #1629 merge until #1631 is merged. #1630 changes
+only the evaluation, so its position does not change any answer.
+
+A squash merge of #1631 delivers the same tree without that ancestry, and the
+other two then close by hand. If either of the other two is squash-merged
+first, #1631 needs a reconciliation merge with the new `main`, a refreshed
+native preview pin if guarded source changed, and a rerun of the Gaming suites
+and the six replays on the refreshed head. The method belongs to the
+reviewers. The constraint on #1629 holds whichever they choose.
 
 The [CLEAR v11 rollout and rollback procedure](GAMING_GUIDE_ASSISTANCE.md)
 continues to govern any eventual deployment. Plan the Gaming write pause,
