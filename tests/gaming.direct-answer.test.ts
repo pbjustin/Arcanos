@@ -237,10 +237,12 @@ describe('gaming guide output hardening', () => {
   });
 
   it('routes anti-simulation guide prompts through normal Trinity guide stages', async () => {
-    useControlledStoredGuideEvidence();
+    const passage = 'In Fixture Quest, beat the temple boss by striking after it lowers its guard.';
+    useControlledStoredGuideEvidence(passage);
     mockResponsesCreate.mockResolvedValue({
       choices: [{ message: { content: 'Direct gameplay answer' } }]
     });
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'Strike the temple boss after it lowers its guard.' });
 
     const result = await runGuidePipeline({
       game: 'Fixture Quest',
@@ -254,10 +256,13 @@ describe('gaming guide output hardening', () => {
       route: 'gaming',
       mode: 'guide',
       data: expect.objectContaining({
-        response: 'Direct gameplay answer',
+        // The answer-style directives ask for no gameplay fact, so the temple boss
+        // passage answers the whole request and the server prints it.
+        response: `${passage} [1]`,
         sources: [expect.objectContaining({ sourceId: 'controlled-source' })]
       })
     }));
+    expect(result.data.fallbackReason).toBeUndefined();
     expect(mockResponsesCreate).not.toHaveBeenCalled();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -284,7 +289,7 @@ describe('gaming guide output hardening', () => {
     expect(trinityRequest.input.prompt).not.toContain('Do not simulate');
     expect(trinityRequest.input.prompt).toContain('avoid hypothetical run narration');
     expect(trinityRequest.input.prompt).not.toContain('avoid run narration narration');
-    expect(trinityRequest.input.prompt).toContain('Synthetic guide: turn the canal valve');
+    expect(trinityRequest.input.prompt).toContain(passage);
   });
 
   it.each([

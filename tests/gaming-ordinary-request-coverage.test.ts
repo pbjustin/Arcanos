@@ -1254,3 +1254,47 @@ describe('provider-free cross-game claim matching matrix', () => {
     expect(valid).toBe(expected);
   });
 });
+
+describe('answer-style directives in a gameplay request', () => {
+  const quest = 'Fixture Quest';
+  const question = 'How do I beat the temple boss?';
+  const boss = 'In Fixture Quest, beat the temple boss by striking after it lowers its guard. Turn the canal valve to open the door.';
+  const read = (prompt: string, texts = [boss]) => {
+    const input = { game: quest, mode: 'guide' as const, prompt };
+    const data = knowledge(texts, quest);
+    return { requirements: buildGamingRequestRequirements(input), requestTerms: buildGamingRetrievalTerms(input).requestTerms,
+      covered: assessGamingRequestCoverage(input, data).coverageSatisfied,
+      decision: assessGamingClearEvidence(input, data, { requireRequestCoverage: true }).decision };
+  };
+
+  it.each([
+    'Answer directly. Do not simulate, no role-play, no hypothetical runs. ' + question,
+    'Please answer directly and do not simulate. ' + question,
+    'Don’t role-play! ' + question,
+    'Answer directly: how do I beat the temple boss?',
+    question + ' Just answer.',
+    'How do I beat the temple boss without simulation?',
+    'How do I beat the temple boss, no role-play, no hypothetical runs?',
+    'All right, let’s test it. Answer directly. ' + question
+  ])('reads "%s" as the gameplay question alone', prompt => {
+    // The directive says how to answer. It names nothing the evidence has to cover.
+    expect(read(prompt)).toEqual(read(question));
+    expect(read(prompt)).toEqual({ requirements: [], requestTerms: ['temple'], covered: true, decision: 'accept' });
+  });
+
+  it('still requires every gameplay topic asked beside a directive', () => {
+    const gate = 'Answer directly. How do I beat the temple boss and repair the moon gate?';
+    expect(read(gate).requirements.map(requirement => requirement.terms)).toEqual(read(gate.replace('Answer directly. ', ''))
+      .requirements.map(requirement => requirement.terms));
+    expect(read(gate)).toMatchObject({ covered: false, decision: 'reject' });
+  });
+
+  it.each([
+    ['a quoted name', 'How do I beat the boss in the quest "Answer directly."?', 'directly'],
+    ['a topic that uses the same words', 'Are there no role-play servers near the temple boss?', 'servers']
+  ])('keeps %s as part of the request', (_name, prompt, term) => {
+    expect(read(prompt).requestTerms).toContain(term);
+    expect(read(prompt).requestTerms).not.toEqual(['temple']);
+  });
+});
+

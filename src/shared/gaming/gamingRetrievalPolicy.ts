@@ -349,8 +349,18 @@ function gamingAcquisitionObjectRequest(prompt: string): boolean {
   return /^\s*(?:where|which|how)\b[^.!?\n]{0,80}\b(?:obtain|find|buy|acquire|locate)\b/iu.test(prompt);
 }
 
+// The prompt builder turns these answer-style directives into presentation
+// guidance. Standing alone, or opening or closing a sentence, they ask for no
+// gameplay fact. A directive inside a quoted name stays.
+const ANSWER_STYLE_DIRECTIVE = String.raw`(?:(?:answer|respond|reply)\s+directly|just\s+answer|(?:do\s+not|don['’]t)\s+simulate|(?:no|without)\s+simulation|(?:do\s+not|don['’]t|no|without)\s+(?:role-?play|pretend)|no\s+hypothetical(?:\s+runs?)?)`;
+const ANSWER_STYLE_DIRECTIVES = String.raw`(?:please\s+)?${ANSWER_STYLE_DIRECTIVE}(?:(?:,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)${ANSWER_STYLE_DIRECTIVE})*`;
+const ANSWER_STYLE_CLAUSE = new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’`
+  + String.raw`|(?<=^\s*|[.!?]\s+)(${ANSWER_STYLE_DIRECTIVES}\s*(?:[.!]+\s*|[,;:]\s*|$))`
+  + String.raw`|(?<![.!?])(\s*[,;]?\s*(?:(?:and|but)\s+)?${ANSWER_STYLE_DIRECTIVES})(?=\s*(?:[.!?]|$))`, 'giu');
+
 /** Retrieval-only normalization; the original request retains every answer constraint. */
 function gamingTopicalRequest(prompt: string, preserveProcedure = false): string {
+  prompt = prompt.replace(ANSWER_STYLE_CLAUSE, (value, opening, closing) => opening === undefined && closing === undefined ? value : '');
   // Closed presentation clauses do not assert a second gameplay fact. Keep
   // named objects, player restrictions and the original generation request.
   prompt = prompt.replace(/^\s*(?:(?:all right|alright|ok(?:ay)?|sure|thanks)[,.!]\s+){0,2}(?:let['’]s\s+(?:test|try)\s+(?:it|this)[,.!]\s+)?(?=(?:please\s+)?(?:tell|explain|describe|show|list|what|which|where|why|how|can|could|should|do|does|did|is|are)\b)/iu, '')
