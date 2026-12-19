@@ -7,14 +7,27 @@ import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js
 import { gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 
 export const GAMING_RETRIEVAL_POLICY_VERSION = 'gaming-player-retrieval/v2';
-const STOP_WORDS = new Set('a an and are as at be by can do does for from how i in is it me my of on or should that the this to was what when where which who why with you about after before finishing completing completed finished defeated get go help please tell use using want would guide next now then need proceed continue current objective checkpoint step steps walkthrough explain detailed detail concise briefly spoiler spoilers spoilerfree beat defeat boss strategy game look up newly released beginner route supplied source opening simple summary summarize overview linked guides direct answer both am im m supposed stuck has have user major first'.split(' '));
+const STOP_WORDS = new Set('a an and are as at be by can do does for from how i in is it me my of on or should that the this to was what when where which who why with you about after before finishing completing completed finished defeated get go help please tell use using want would guide next now then need proceed continue current objective checkpoint step steps walkthrough explain detailed detail concise briefly spoiler spoilers spoilerfree beat defeat boss strategy game look up newly released beginner route supplied source opening simple summary summarize overview linked guides direct answer both am im m supposed stuck has have user major first actually really'.split(' '));
 const GENERIC_RELATIONSHIP_HEADS = String.raw`effects?|mechanics?|benefits?|locations?|stats?|attributes?|strengths?|weakness(?:es)?|resistances?|requirements?|costs?|propert(?:y|ies)`;
-const GAMEPLAY_ACTIONS = new Set('activate access align allocate attack avoid block buy choose collect compare complete confirm craft cross defeat deploy dodge enter equip exit explore find finish focus follow gather heal improve inspect insert jump keep leave move open place plan plant practice prepare preserve press prioritize purchase raise reach read reduce register remove repair restore return rotate save select spend take trade travel turn unlock upgrade use visit wait'.split(' '));
-const SOURCE_RELATION = /\b(?:is|are|was|were|has|have|uses?|costs?|requires?|needs?|opens?|unlocks?|grants?|blocks?|protects?|deflects?|reflects?|absorbs?|inflicts?|deals?|reduces?|restores?|increases?|changes?|stuns?|sells?|spawns?|drops?|equals?|provides?|supports?|contains?|includes?|prevents?|allows?|follows?|begins?|starts?|ends?|waits?|leaves?|progress(?:es)?|prioritizes?|retains?|favors?|combines?|improves?|determines?|depends?|gives?|causes?|offers?|halves?|staggers?|weighs?)\s+\S/iu;
+const GAMEPLAY_ACTIONS = new Set('activate access align allocate attack avoid block buy choose collect compare complete confirm craft cross defeat deploy dodge enter equip exit explore find finish focus follow gather heal improve inspect insert jump keep leave move open close place plan plant practice prepare preserve press prioritize purchase raise reach read reduce register remove repair restore return rotate save select spend take trade travel turn unlock upgrade use visit wait'.split(' '));
+const SOURCE_RELATION = /\b(?:is|are|was|were|has|have|uses?|costs?|requires?|needs?|opens?|closes?|unlocks?|grants?|blocks?|protects?|deflects?|reflects?|absorbs?|inflicts?|deals?|reduces?|restores?|increases?|changes?|stuns?|sells?|spawns?|drops?|equals?|provides?|supports?|contains?|includes?|prevents?|allows?|follows?|begins?|starts?|ends?|waits?|leaves?|progress(?:es)?|prioritizes?|retains?|favors?|combines?|improves?|determines?|depends?|gives?|causes?|offers?|halves?|staggers?|weighs?)\s+\S/iu;
 // Productive finite verbs bind an object without relying on game vocabulary.
 // An arbitrary plural noun ending in "s" is not by itself a predicate.
 const FINITE_RELATION = /\b[\p{L}][\p{L}'’-]*(?:ates|ifies|izes|ises|ects|uces|ores|ows|cks|ches|shes|rms|rns|nks|lds|nts)\s+(?!(?:and|or|plus|as|is|are|was|were|has|have|can|could|must|should|may|will|would)\b)\S/iu;
-const ATTRIBUTABLE_IMPERATIVE = /(?:^|[,:])\s*(?:(?:first|next|then)[,:]?\s+)?(?!(?:about|above|below|under|over|at|in|on|of|with|without|for|from|as|through|during|after|before|unless|because|while|where|when|if|that|this|the|an?|and|or|plus|but|its|their|these|those|your|our|my|we|you|they|he|she|is|are|was|were|has|does)\b)[\p{L}][\p{L}'’-]*\s+(?:the|a|an|your|our|their|its|this|that)\s+\p{L}/iu;
+const IMPERATIVE_NON_VERBS = String.raw`about|above|below|under|over|at|in|on|of|with|without|for|from|as|through|during|after|before|unless|because|while|where|when|if|that|this|the|an?|and|or|plus|but|its|their|these|those|your|our|my|we|you|they|he|she|is|are|was|were|has|does`;
+const ATTRIBUTABLE_IMPERATIVE = new RegExp(String.raw`(?:^|[,:])\s*(?:(?:first|next|then)[,:]?\s+)?(?!(?:${IMPERATIVE_NON_VERBS})\b)[\p{L}][\p{L}'’-]*\s+(?:the|a|an|your|our|their|its|this|that)\s+\p{L}`, 'iu');
+const IMPERATIVE_NON_VERB = new RegExp(`^(?:${IMPERATIVE_NON_VERBS})$`, 'iu');
+
+/** "Bring two fuel drums": a lowercase count before a lowercase noun completes
+ * a clause-initial imperative as an article does. Matched case-sensitively, so
+ * digits and capitalised title words ("Portal 2 offers", "It Takes Two") never
+ * read as a count. */
+function countedImperative(clause: string): boolean {
+  for (const match of clause.matchAll(/(?:^|[,:])\s*(?:(?:[Ff]irst|[Nn]ext|[Tt]hen)[,:]?\s+)?([\p{L}][\p{L}'’-]*)\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)\s+\p{Ll}/gu)) {
+    if (!IMPERATIVE_NON_VERB.test(match[1])) return true;
+  }
+  return false;
+}
 const CLAIM_CONTINUATION = /,\s*(?:(?:and|while|but|whereas)\s+)?|\s+(?:while|but|whereas)\s+/iu;
 const NEGATED_SELECTION = /\b(?:no|not|never|except|unless|unlike|without)\b/iu;
 const ACTION_COUNTS: Readonly<Record<string, number>> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -689,7 +702,7 @@ export function gamingAttributableClaimText(text: string, game?: string, metadat
     const browsingOnly = referenceObject.test(clause) && !mechanicalResult;
     const instruction = /^(?:(?:first|next|then)[,:]?\s+)?(?:to\s+)?([\p{L}][\p{L}'’-]*)\s+\S/iu.exec(actionClause);
     const localInstruction = /(?:^|[,:])\s*(?:(?:first|next|then)[,:]?\s+|[1-8][.)]\s+)?(?:to\s+)?([\p{L}][\p{L}'’-]*)\s+\S/giu;
-    const imperative = ATTRIBUTABLE_IMPERATIVE.test(actionClause);
+    const imperative = ATTRIBUTABLE_IMPERATIVE.test(actionClause) || countedImperative(actionClause);
     if (!browsingOnly && (imperative || instruction && action.test(instruction[1])
       || [...actionClause.matchAll(localInstruction)].some(match => action.test(match[1])))) return claimText;
     const modal = /\b(?:can|could|must|should|may|will|would)\s+[\p{L}][\p{L}'’-]*\s+\S/giu;
@@ -1808,7 +1821,9 @@ export function gamingMechanicClaims(text: string, requirement: GamingRequestReq
       if (effect) claims.push(mechanicVerbKey(effect[1]) + ':' + claimDetail(effect[2] + ' ' + condition));
       continue;
     }
-    if (before && !/^(?:(?:at|using|activating|resting at|interact with)\s*)?(?:the|a|an)?$/iu.test(before)) continue;
+    // "Raising the storm flag closes the docks": a sentence-initial gerund
+    // acting on the named subject states its effect; -ing prepositions do not.
+    if (before && !/^(?:(?:at|using|activating|resting at|interact with|(?!(?:during|including|regarding|concerning|following|according|excluding|considering|pending|barring)\b)\p{L}+ing)\s*)?(?:the|a|an)?$/iu.test(before)) continue;
     // A trailing restriction on coordinated objects applies to the shared
     // predicate. Never project the first effect as unconditional.
     const separator = /,\s+(?:and\s+)?|\s+and\s+/iu;

@@ -2124,6 +2124,18 @@ bounded grammar accepts purpose clauses with a comma or colon and imperative
 “start [topic] by [action]” instructions. Negative gameplay advice remains
 available as evidence without proving an affirmative starting procedure.
 
+Filler words in a question, "actually" and "really", are not request terms.
+For "what does [object] do", a stated effect counts when the object is the
+sentence's subject ("The storm flag closes the outer docks.") or the object of
+a sentence-initial gerund ("Raising the storm flag closes the outer docks.").
+A location, another subject, a hedged claim, a question or an "-ing"
+preposition such as "during" or "regarding" does not. An instruction whose
+verb is followed by a count ("bring two fuel drums") is acquired gameplay,
+like one followed by an article. These readings still depend on closed verb
+lists: an effect or step whose verb the lists do not contain is withheld, not
+delivered. That is a recorded limitation of the wording rules, not a gap in
+the delivery checks.
+
 Explicit first-N-action requests retain their count (one through eight). Ordered
 actions must share an acquired starting anchor; separate paragraphs and
 alternative routes cannot pool their counts. A later sentence needs a clear
