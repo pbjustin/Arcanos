@@ -39,12 +39,32 @@ const authoredEliteGuideHtml = '<html><title>Elite Dangerous system colonisation
   + 'and deliver the construction commodities requested by the project. Complete the requested deliveries before the project deadline.</p>'
   + '<p>Check the project requirements before committing the claim because commodity quantities depend on the selected project. '
   + 'This authored walkthrough does not verify current-patch compatibility.</p></article></body></html>';
-const authoredEliteAnswer = '1. Select an uninhabited candidate system and obtain the required colonisation claim from a colonisation contact.\n'
-  + '2. Travel to the selected system and deploy the colonisation ship.\n'
-  + '3. Check the project requirements and deliver the requested construction commodities before the deadline.';
+const authoredEliteAnswer = 'In the game Elite Dangerous, before beginning system colonisation, you must obtain a colonisation claim from a colonisation contact. '
+  + 'System colonisation begins by selecting an uninhabited candidate system and purchasing the claim. '
+  + 'Travel to the selected system with the claim, deploy the system colonisation ship, and deliver the construction commodities requested by the project. '
+  + 'Complete the requested deliveries before the project deadline. '
+  + 'Check the project requirements before committing the claim because commodity quantities depend on the selected project.';
 const partialExtractionWarning = 'Some selected source material was only partially extracted. This answer is limited to the intact passages available for review.';
 const question = "I'm at the beginning of Elden Ring. I'm a Samurai. I just got out of the tutorial area. I want a Samurai blade build.";
-const groundedAnswer = 'Keep the starting Uchigatana as your Samurai blade and retain Unsheathe. Prioritize Vigor toward 20, then Endurance if stamina or equipment load limits you. Add Dexterity toward 20 later. Collect ordinary Smithing Stones in Limgrave and upgrade this katana before pursuing another blade. Keep a medium equipment load and attack after an enemy misses.';
+const samuraiStatAdvice = [
+  'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it.',
+  'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you.'
+];
+const groundedAnswer = [...samuraiStatAdvice, 'Put later points into Dexterity toward 20 as you continue a katana build.'].join(' ');
+const samuraiCombatAdvice = 'Keep the Uchigatana as the main blade for this early-game build. '
+  + 'Its starting Unsheathe skill provides a quick katana attack; use it after an enemy misses, then recover stamina before attacking again.';
+// The clarification workflow retains the controls and playstyle record rather
+// than the opening stat record. Base the draft on that selected passage.
+const clarifiedSamuraiAnswer = [
+  'Check the input settings for your actual keybindings, since controls can be remapped.',
+  'This guide does not certify a default key assignment.',
+  'Practice the katana skill and dodge inputs against a single early enemy.',
+  'For a pure Dexterity, single katana, defensive approach, keep one upgraded Uchigatana, invest in early Vigor before later Dexterity, preserve a medium dodge, and attack after an enemy misses.',
+  'Recover stamina before the next exchange.',
+  'This starting build does not require a second katana or added Arcane investment.'
+].join(' ');
+const previousSamuraiDraft = 'Keep the starting Uchigatana as your Samurai blade and retain Unsheathe. Prioritize Vigor toward 20, then Endurance if stamina or equipment load limits you. Add Dexterity toward 20 later. Collect ordinary Smithing Stones in Limgrave and upgrade this katana before pursuing another blade. Keep a medium equipment load and attack after an enemy misses.';
+const previousCompactSamuraiDraft = 'Start Uchigatana. Unsheathe stays. Vigor first, then Endurance if needed. Upgrade with Smithing Stones.';
 const deliveredAnswer = `${GAMING_UNVERIFIED_GUIDE_WARNING}\n\n${groundedAnswer} [Source 1]`;
 const scopedClient = {} as OpenAI;
 const mockHttp = jest.fn();
@@ -905,6 +925,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   ])('resolves material context and three choices in one retained-evidence workflow over %s before bound presentation delivery', async (_label, sourceUrl, contentType) => {
     sourceHtml = clarificationGuideHtml;
     sourceContentType = contentType;
+    generatedAnswer = clarifiedSamuraiAnswer;
     const preferences = ['pure Dexterity', 'single katana', 'defensive'];
     const replies = [{ platform: 'PC' }, ...preferences.map((_preference, index) => ({ constraints: preferences.slice(0, index + 1) }))];
     const run = harness();
@@ -937,7 +958,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     const prepared = run.execute.mock.calls[0][1];
     expect(prepared?.knowledge.evidence?.map(chunk => chunk.recordId)).toEqual(acquired.selectedEvidenceIds);
     const finalResult = output.result as GamingSuccessEnvelope;
-    expect(finalResult.data.response).toContain(groundedAnswer);
+    expect(finalResult.data.response).toContain(clarifiedSamuraiAnswer);
     expect(hasBoundGamingPresentedAnswer(finalResult.data)).toBe(true);
     expect(run.adapter.getLastObservation()?.clarification).toEqual({ version: 1, submittedCount: 4, completedCount: 4,
       postAcquisitionCount: 3, sameWorkflow: true, revisionsAdvanced: true, retainedEvidence: true, budgetsPreserved: true, acquisitionCount: 1 });
@@ -961,6 +982,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   it.each(fixtureProfiles)('preserves the authored Samurai $id fixture profile over plaintext transport', async profile => {
     sourceHtml = profile.expected.outcome === 'accepted' ? clarificationGuideHtml : wrongGameHtml;
     sourceContentType = 'text/plain; charset=utf-8';
+    generatedAnswer = clarifiedSamuraiAnswer;
     const run = harness(); const input = run.adapter.validateInput(profile.input);
     expect(input.ok).toBe(true); if (!input.ok) throw new Error('Expected valid canonical preview input.');
     const output = await run.adapter.execute(input.input, run.observer);
@@ -1076,6 +1098,23 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       expect(output).not.toHaveProperty('privateAnswer');
       expect(run.execute).not.toHaveBeenCalled(); expect(mockTrinity).not.toHaveBeenCalled(); expect(mockAuditCompletion).not.toHaveBeenCalled();
     }
+  });
+
+  it('withholds the Elite guide when the quoted project check follows claim commitment', async () => {
+    const profile = canonicalProfiles.find(entry => entry.expected.outcome === 'accepted')!;
+    sourceHtml = authoredEliteGuideHtml;
+    generatedAnswer = '1. Select an uninhabited candidate system and obtain the required colonisation claim from a colonisation contact.\n'
+      + '2. Travel to the selected system and deploy the colonisation ship.\n'
+      + '3. Check the project requirements and deliver the requested construction commodities before the deadline.';
+    const run = harness();
+    const input = run.adapter.validateInput(profile.input);
+    if (!input.ok) throw new Error('Expected valid canonical Elite input.');
+    const output = await run.adapter.execute(input.input, run.observer);
+    expect(output.accepted).toBe(false);
+    expect(output.privateAnswer).toBeUndefined();
+    expect(run.adapter.getLastObservation()).toMatchObject({ coverage: { satisfied: true },
+      stages: { generation: { status: 'failed', failureKind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM' } } });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
   it('keeps partial extraction visible and binds the exact delivered guide', async () => {
@@ -1205,12 +1244,38 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
-  it('delivers awkward but otherwise eligible guidance without a subjective quality audit', async () => {
-    generatedAnswer = 'Start Uchigatana. Unsheathe stays. Vigor first, then Endurance if needed. Upgrade with Smithing Stones.';
+  it('delivers compact sourced guidance without a subjective quality audit', async () => {
+    generatedAnswer = samuraiStatAdvice.join('\n');
     const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(true);
     expect(output.presentation?.boundToFinalAnswer).toBe(true);
     expect(output.privateAnswer?.response).toContain(generatedAnswer);
+    expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it('preserves the complete Unsheathe instruction and its recovery sequence under one citation', async () => {
+    generatedAnswer = samuraiCombatAdvice;
+    const run = harness(); const output = await run.run();
+    expect(output.accepted).toBe(true);
+    expect(output.presentation?.boundToFinalAnswer).toBe(true);
+    expect(output.privateAnswer?.response).toContain(`${samuraiCombatAdvice} [Source 1]`);
+    expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the previous build draft with unselected upgrade evidence', previousSamuraiDraft],
+    ['the previous compact draft with a broadened Endurance condition', previousCompactSamuraiDraft],
+    ['the combat instruction without its recovery sequence', samuraiCombatAdvice.replace(', then recover stamina before attacking again', '')],
+    ['the combat instruction with a reversed trigger', samuraiCombatAdvice.replace('after an enemy misses', 'before an enemy misses')],
+    ['the stat advice with an incorrect weapon requirement', groundedAnswer.replace('requires 11 Strength', 'requires 12 Strength')],
+    ['the stat advice with an unconditional Endurance instruction', groundedAnswer.replace(' if stamina or equipment load limits you', '')]
+  ])('withholds %s even when its citation exists', async (_description, draft) => {
+    generatedAnswer = draft;
+    const run = harness(); const output = await run.run();
+    expect(output.accepted).toBe(false);
+    expect(output).not.toHaveProperty('privateAnswer');
+    expect(candidateHandoffs[0].result.body).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 

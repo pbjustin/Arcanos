@@ -35,6 +35,46 @@ function knowledge(texts: string[], game = 'Elite Dangerous'): GamingStoredKnowl
   })) };
 }
 
+describe('cited opening routes', () => {
+  const opening = '1. Visit the colonisation contact. 2. Select an uninhabited system. '
+    + '3. Register the system colonisation claim using credits.';
+
+  function verify(answer: string, sources = [firstThree]) {
+    const input = request(actionQuestion);
+    const evidence = knowledge(sources);
+    evidence.sources.push({ ...evidence.sources[0], sourceId: 'unrelated', url: 'https://guides.example.org/unrelated' });
+    const coverage = assessGamingRequestCoverage(input, evidence);
+    return permitsGamingAnswerDelivery(assessGamingAnswerCoverage(answer, input, evidence, coverage));
+  }
+
+  it.each([
+    opening,
+    opening.replace('Select an uninhabited system.', 'Select an uninhabited system on the colonisation map.'),
+    opening.replace(/ (?=[23]\. )/gu, '\n')
+  ])('binds each unchanged action to one acquired sequence: %s', answer => {
+    expect(verify(answer + ' [1]')).toBe(true);
+  });
+
+  it.each([
+    opening.replace(/^1\./u, '2.'),
+    '1. Select an uninhabited system. 2. Visit the colonisation contact. 3. Register the system colonisation claim using credits.',
+    opening.replace('uninhabited', 'inhabited'),
+    opening.replace('uninhabited system.', 'uninhabited system on the trading map.'),
+    opening.replace(' using credits', ''),
+    opening + ' Teleport to the new system.',
+    opening.replace('colonisation contact.', 'colonisation contact. [2]')
+  ])('rejects a changed sequence, target, method, action, or citation: %s', answer => {
+    expect(verify(answer + ' [1]')).toBe(false);
+  });
+
+  it('does not borrow an action from one route to contradict an acquired restriction', () => {
+    expect(verify(opening + ' [1]', ['Obtain a survey permit before visiting the colonisation contact. ' + firstThree])).toBe(false);
+    expect(verify(opening + ' [1]', [firstThree + ' Never register the claim before receiving an inspection.'])).toBe(false);
+    expect(verify(opening + ' [1]', [firstThree + ' To start system colonisation, activate a permit instead.'])).toBe(false);
+    expect(verify(opening + ' [2]')).toBe(false);
+  });
+});
+
 describe('cited crafting-tool recipe claims', () => {
   const game = 'Subnautica';
   const input = request('How do I make the Scanner in the Fabricator?', { game });

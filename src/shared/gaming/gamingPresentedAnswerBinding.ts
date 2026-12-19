@@ -15,6 +15,7 @@ export interface GamingPresentedAnswer {
   evidenceSubjectHash: string;
   factualIntegrity?: 'evidence_claims_v1';
   claimDelivery?: GamingClaimDelivery;
+  typedCoverageDeferred?: true;
 }
 export type GamingPresentedAnswerCarrier = { [GAMING_PRESENTED_ANSWER]?: GamingPresentedAnswer };
 export function hasBoundGamingPresentedAnswer(data: GamingPresentedAnswerCarrier & { response: string }): boolean {

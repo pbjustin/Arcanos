@@ -1343,6 +1343,23 @@ function gamingActionObjectCompletesTopic(objectTerms: readonly string[], suffix
     && terms.every(term => objectTerms.includes(term) || contextTerms.includes(term));
 }
 
+/** Compare an ordered action without dropping its technique, target or restrictions. */
+export function gamingStartingActionMatches(proposed: string, acquired: string, terms: readonly string[]): boolean {
+  const normalize = (line: string) => line.trim().replace(/^(?:first|next|then)[,:]?\s+/iu, '').normalize('NFKC')
+    .replace(/\s+/gu, ' ').replace(/\.$/u, '').toLowerCase();
+  const expected = normalize(acquired);
+  const actual = normalize(proposed);
+  const action = gamingActionInstruction(expected, false);
+  if (!action || !gamingActionInstruction(actual, false)) return false;
+  if (actual === expected) return true;
+  const { terms: object, suffix } = gamingActionObject(action);
+  // A same-topic interface labels the context of an already complete action.
+  // Require the entire acquired suffix to be just that label.
+  return expected === action && /^(?:on|in) /u.test(suffix)
+    && gamingActionObjectCompletesTopic(object, suffix, terms)
+    && actual === expected.slice(0, -(suffix.length + 1));
+}
+
 const STARTING_PURPOSE = /\bto\s+(?:begin|start)\s+([^.!?;\n,:]{1,180})[,:]\s*(.+)/iu;
 
 /** Keep the complete action text after an exact requested start purpose. */

@@ -1051,6 +1051,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
       interpretation: workflow.researchInterpretation,
       current: freshness.usable && !scopedNotice, allowSourceScopedDelivery: sourceScopedDelivery, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
+      ...(ordinaryCoverage && { verifyTypedCoverageAtDelivery: true }),
       ...(v2 ? { requireRequestCoverage: true, suppliedGuides: projectGamingHybridSuppliedGuides({ requiredUrls: workflow.pipeline.guideUrls ?? [],
         accepted: acceptedCandidates, knowledge: usable, actorScopeHash: createHash('sha256').update(context.actorKey, 'utf8').digest('hex'),
         workflowId: workflow.id, now: deps.now() }) } : {}) };
@@ -1091,7 +1092,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const requiresClaimBinding = evidenceClaimCoverage || documentedOverviewCoverage && evidenceClaimsUsed;
       const decisions = !gamingGameplaySelection && !requiresClaimBinding && finalCoverage
         ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article,
-          gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice)) : undefined;
+          gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice),
+          undefined, binding.typedCoverageDeferred === true) : undefined;
       if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
         : requiresClaimBinding ? !claimsBound : !permitsGamingAnswerDelivery(decisions ?? [])) {
         if (decisions) deps.onCoverageRejected?.(decisions);

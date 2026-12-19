@@ -653,6 +653,8 @@ export interface GamingPreparedEvidence {
   clearEvidenceAssessment?: GamingClearAssessment;
   /** Backend-only v2 policy retained through admission and delivery. */
   requireRequestCoverage?: boolean;
+  /** The hybrid delivery gate verifies typed prose against its selected evidence. */
+  verifyTypedCoverageAtDelivery?: boolean;
   evidenceClaimCoverage?: import('@shared/gaming/gamingClearEvidence.js').GamingRequestCoverageAssessment;
   documentedOverviewCoverage?: GamingPreparedEvidence['evidenceClaimCoverage'];
   /** Bound to this workflow's selected evidence, never serialized into a prompt. */
@@ -1340,6 +1342,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       chunk.sourceId === source.sourceId && chunk.publicUrl === source.url && chunk.text.trim())) ? requestedVersion : undefined;
   let trinityResult: Awaited<ReturnType<typeof runTrinityWritingPipeline>>;
   let claimCounts: GamingClaimCounts | undefined;
+  let typedCoverageDeferred = false;
   let citationResolution: GamingCitationResolution | undefined;
   let integrityFailureReported = false;
   const observeCitationResolution = (outcome: GamingCitationResolution) => {
@@ -1558,7 +1561,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         // A citation association does not verify the prose. Apply factual
         // checks to conventional guide output as well as structured output.
         const retained = retainGamingSubjectClaims(trinityResult.result, resolvedParams, clearKnowledge, answerQualifications,
-          counts => { claimCounts = projectGamingClaimCounts(counts); }, alreadyBound || prepared?.requireRequestCoverage === true);
+          counts => { claimCounts = projectGamingClaimCounts(counts); }, alreadyBound || prepared?.requireRequestCoverage === true,
+          prepared?.verifyTypedCoverageAtDelivery ? () => { typedCoverageDeferred = true; } : undefined);
         if (!retained) {
           if (claimCounts?.citationBindingFailures) observeCitationResolution('EVIDENCE_BINDING_CONFLICT');
           integrityFailure = 'UNSUPPORTED_CLAIM';
@@ -1861,7 +1865,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       subjectHash: gamingClearHash(trinityResult.result), contextFingerprint: finalEvidenceAssessment.contextFingerprint,
       evidenceSubjectHash: finalEvidenceAssessment.subjectHash,
       ...(evidenceClaims && evidenceClaims.delivery !== 'WITHHELD'
-        ? { factualIntegrity: 'evidence_claims_v1' as const, claimDelivery: evidenceClaims.delivery } : {}) },
+        ? { factualIntegrity: 'evidence_claims_v1' as const, claimDelivery: evidenceClaims.delivery } : {}),
+      ...(typedCoverageDeferred ? { typedCoverageDeferred: true } : {}) },
     sources,
     logContext: baseLogContext,
     requestStartedAt,
