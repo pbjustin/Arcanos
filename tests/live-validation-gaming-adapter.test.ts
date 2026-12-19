@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
+  selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
 import type { TrinityStageObservation } from '../src/core/logic/trinityTypes.js';
 import type { GamingSuccessEnvelope } from '../src/services/gamingModes.js';
@@ -83,6 +85,9 @@ let sourceTextLimit: number | undefined;
 let generatedAnswer = groundedAnswer;
 let selectedGameplayAnswer: string | undefined;
 let generateClaims: ((evidence: ClaimEvidence[]) => unknown) | undefined;
+// A model offered the passage catalog that answers in it: it selects the
+// offered passages its draft restates, and the server prints them.
+let answersCatalog = false;
 let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
 let emitProviderStages = true;
@@ -128,6 +133,10 @@ const selection = await import('../src/services/gamingGameplaySelection.js');
 const requiresSelection = jest.fn(selection.requiresGamingGameplaySelection);
 jest.unstable_mockModule('../src/services/gamingGameplaySelection.js', () => ({ ...selection,
   requiresGamingGameplaySelection: requiresSelection }));
+const integrity = await import('../src/services/gamingAnswerIntegrity.js');
+const createEvidenceClaims = jest.fn(integrity.createGamingEvidenceClaims);
+jest.unstable_mockModule('../src/services/gamingAnswerIntegrity.js', () => ({ ...integrity,
+  createGamingEvidenceClaims: createEvidenceClaims }));
 const hybrid = await import('../src/services/gamingHybridKnowledge.js');
 const queryHandoffs: Array<{ payload: any; actorKey: string; result: GamingHybridResult; generationCalls: number }> = [];
 const candidateHandoffs: Array<{ payload: any; actorKey: string; result: GamingHybridResult; generationCalls: number }> = [];
@@ -176,6 +185,12 @@ const gtaConversationalInput = {
 };
 const gtaConversationalAnswer = 'If you are still at the opening docks with Roman, follow the GPS and drive him to his apartment.';
 const advance = (ms: number) => { clock += ms; jest.setSystemTime(clock); };
+/** The passages the server prints for the selection a drafted answer makes from the offered catalog. */
+function printedDraftedPassages(request: TrinityWritingPipelineRequest, draft: string): string {
+  const catalog = request.context.runOptions!.gamingEvidenceClaims!.sourceCatalog;
+  const passages = readOfferedGamingPassages(catalog);
+  return printedGamingPassages(passages, selectDraftedGamingPassages(passages, draft, undefined, readOfferedGamingParts(catalog))).join('\n\n');
+}
 
 beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); sourceHtml = guideHtml; sourceContentType = 'text/html';
@@ -183,7 +198,9 @@ beforeEach(() => {
   generatedAnswer = groundedAnswer; emitProviderStages = true;
   selectedGameplayAnswer = undefined;
   generateClaims = undefined;
+  answersCatalog = false;
   requiresSelection.mockReset().mockImplementation(selection.requiresGamingGameplaySelection);
+  createEvidenceClaims.mockReset().mockImplementation(integrity.createGamingEvidenceClaims);
   diagnosticDraft = undefined;
   queryHandoffs.length = 0; candidateHandoffs.length = 0;
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
@@ -227,6 +244,8 @@ beforeEach(() => {
       expect(evidenceClaims?.format).toMatchObject({ json_schema: { name: 'gaming_evidence_claims_v1' } });
       const evidence = JSON.parse(evidenceClaims!.sourceCatalog.slice('Verified claim evidence:\n'.length)) as ClaimEvidence[];
       evidenceAnswer = evidenceClaims!.render(JSON.stringify(generateClaims(evidence)));
+    } else if (answersCatalog && evidenceClaims) {
+      evidenceAnswer = deliverDraftedGamingAnswer(request.context.runOptions, generatedAnswer);
     }
     const result = evidenceAnswer ?? selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
       ? generatedAnswer : `${generatedAnswer} [Source 1]`);
@@ -403,8 +422,14 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     if (answer !== undefined) {
       generatedAnswer = answer;
       // Explicit prose fixtures replay the historical coverage gate and screened
-      // checkpoints. Remove only the selector before generation for these replays.
-      if (index !== 3) requiresSelection.mockReturnValueOnce(false);
+      // checkpoints. Remove only the selectors before generation for these
+      // replays: the gameplay selection, and the passage catalog a guide answer
+      // gets by default when no gameplay selection applies. Without a catalog
+      // the cited-prose check decides, as it does in production.
+      if (index !== 3 && !answersCatalog) {
+        requiresSelection.mockReturnValueOnce(false);
+        createEvidenceClaims.mockReturnValueOnce(undefined);
+      } else if (index !== 3) requiresSelection.mockReturnValueOnce(false);
     }
     const { adapter, observer } = harness();
     const validated = adapter.validateInput(profile.input);
@@ -1017,6 +1042,9 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     sourceHtml = positive ? authoredEliteGuideHtml : wrongGameHtml;
     sourceContentType = positive ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
     generatedAnswer = authoredEliteAnswer;
+    // The guide question is offered the passage catalog, and the simulated
+    // model answers in it. The server prints the passages the draft restates.
+    answersCatalog = true;
     expect(profile.input.query).toMatchObject({ game: 'Elite Dangerous', mode: 'guide', storagePolicy: 'transient_only' });
     expect(profile.input.clarificationReplies).toBeUndefined();
     const run = harness(); const input = run.adapter.validateInput(profile.input);
@@ -1071,11 +1099,22 @@ describe('private Gaming live-validation adapter through the real transient v2 w
         expect(observation.stages[stage].elapsedMs).not.toBeNull();
       }
       const result = output.result as GamingSuccessEnvelope;
-      expect(result.data.response).toContain(authoredEliteAnswer);
+      const printed = printedDraftedPassages(mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest, authoredEliteAnswer);
+      expect(printed).toMatch(/ \[1\]$/u);
+      // The answer is the backend notices and the printed passage, and
+      // nothing else from the source.
+      const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
+      expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${printed}`);
+      // Known limitation (review finding R8): extraction joins the page
+      // heading, the fixture's introduction and the section heading to the
+      // first paragraph, so the printed passage begins with them. Keeping
+      // headings and paragraphs as separate units would leave them out of the
+      // answer; until that change, this expectation records the behavior.
+      expect(printed).toMatch(/^Elite Dangerous system colonisation This independently authored synthetic fixture exercises deterministic validation\. Requirements and getting started In the game Elite Dangerous,/u);
       expect(result.data.response).toContain(GAMING_SUPPLIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(partialExtractionWarning);
-      expect(result.data.response).toContain('[Source 1]');
+      expect(result.data.response).not.toContain('[Source 1]');
       expect(result.data.sources.map(source => source.url)).toEqual(profile.input.candidateUrls);
       expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
       expect(output.presentation?.boundToFinalAnswer).toBe(true);
@@ -1083,11 +1122,15 @@ describe('private Gaming live-validation adapter through the real transient v2 w
         subjectHash: gamingClearHash(result.data.response),
         contextFingerprint: Object.getOwnPropertyDescriptor(result.data, GAMING_PRESENTED_ANSWER)?.value.contextFingerprint,
         sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });
-      // The private artifact is a closed answer projection, without evidence
-      // snippets, source bodies, workflow identifiers or record identifiers.
+      // The private artifact is a closed answer projection. Apart from the
+      // delivered answer it carries no evidence snippets, source bodies,
+      // workflow identifiers or record identifiers.
       expect(Object.keys(output.privateAnswer!).sort()).toEqual(['contextFingerprint', 'policyVersion', 'response', 'sources', 'subjectHash', 'version']);
       expect(Object.keys(output.privateAnswer!.sources[0]).sort()).toEqual(['index', 'url']);
-      expect(JSON.stringify(output.privateAnswer)).not.toContain('independently authored synthetic fixture');
+      const { response: privateResponse, ...projection } = output.privateAnswer!;
+      expect(privateResponse).toBe(result.data.response);
+      expect(JSON.stringify(projection)).not.toContain('independently authored synthetic fixture');
+      expect(JSON.stringify(projection)).not.toContain('colonisation contact');
       for (const privateValue of [candidateHandoffs[0].actorKey, candidateHandoffs[0].result.body.workflowId!,
         ...candidateHandoffs[0].result.body.selectedEvidenceIds!]) expect(JSON.stringify(output.privateAnswer)).not.toContain(privateValue);
       expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
@@ -1122,6 +1165,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     sourceTextLimit = 900;
     sourceHtml = authoredEliteGuideHtml.replace('</article>', `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p></article>`);
     generatedAnswer = authoredEliteAnswer;
+    answersCatalog = true;
     const run = harness();
     const input = run.adapter.validateInput(profile.input);
     expect(input.ok).toBe(true); if (!input.ok) throw new Error('Expected valid canonical Elite input.');
@@ -1136,7 +1180,9 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(mockAuditCompletion).not.toHaveBeenCalled();
     const result = output.result as GamingSuccessEnvelope;
     const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
-    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
+    // The server prints the intact passages the draft restates, after the notices.
+    const printed = printedDraftedPassages(trinityRequest, generatedAnswer);
+    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${partialExtractionWarning}\n\n${printed}`);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(output.privateAnswer).toMatchObject({ response: result.data.response, subjectHash: gamingClearHash(result.data.response),
       sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });
