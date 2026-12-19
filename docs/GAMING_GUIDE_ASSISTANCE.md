@@ -233,6 +233,15 @@ replays its acceptance controls. Citations and the final answer hash
 cover the complete presentation.
 There is no second generation or audit call.
 
+Excerpt selection keeps a sentence that limits the instruction selected
+before it, so the model sees "This requires the silver key." together with
+"Pull the brass lever to open the vault." The sentence must depend on that
+instruction: it refers back to it, addresses the player with a requirement,
+or is the restriction itself. A one-sentence paragraph is kept the same way,
+and so is a limit that extraction joined to its heading. A sentence with its
+own subject stays under the topical rules. This keeps unrelated story out of
+an answer and is excerpt selection, not a verified progression classifier.
+
 This is a bounded delivery guarantee. Source and question recognition
 still depend on the existing English parsers. A frontend topic alone
 cannot make a location request into a question about an item's function.
@@ -1192,7 +1201,11 @@ CLEAR still checks game and subject identity, applicable player restrictions,
 passage sufficiency, provenance and contradictions. Explicit requirements for
 verified compatibility, current-state facts, or another specific applicability
 scope still require corresponding proof. An explicitly incompatible guide
-cannot provide applicable instructions. The historical path remains available
+cannot provide applicable instructions. A demand for verified compatibility
+must name the release itself: a numbered release, a compatibility word, or a
+release noun that ends its own phrase, such as "the released version". The
+same words in ordinary play ("release the captive", "update my map", "live
+bait") leave a question ordinary. The historical path remains available
 for a verified historical patch.
 
 Trinity uses the existing bounded claim selection and honesty checks for
@@ -1760,6 +1773,15 @@ identity or edition applicability. Unknown games can satisfy the same acquired
 title/body evidence rules; request names, URLs and registry aliases alone are
 insufficient proof. Missing anchors remain unverified.
 
+An acquired title that names the game is a signal separate from the body.
+With it, a body scope can name the game before the rest of its sentence:
+"Willy sells bait in Stardew Valley at the Fish Shop." counts under a Stardew
+Valley title, because a relative or prepositional adjunct after the name is
+not a longer title. A capitalised, numbered or finite continuation can be
+another title in the family and stays unverified. Without the matching title
+the same sentence proves nothing, a passing mention of the game is still not
+ownership, and every contradiction check still applies.
+
 The **requested game** comes from the structured `game` field. ARCANOS
 compares whole reviewed aliases without replacing the question or inferring
 a different title from a transcription error. Explicit
@@ -1853,6 +1875,12 @@ fixtures record their committed producer and blob identities in
 not exported production rows or PostgreSQL acceptance evidence.
 
 #### Drain Gaming writes before CLEAR v11 promotion
+
+No workflow enforces the steps below. A deployment that starts outside the
+guarded Railway workflow, for example a platform deploy that follows a merge,
+skips the hold and gives no evidence about the Gaming queue. Before promotion,
+an operator confirms the pause, the drained queue and the worker-first order by
+hand and records the evidence. Merging does not depend on this; deploying does.
 
 A CLEAR v11 worker rejects queued v10 source approvals before processing
 sources. The job fails without a retry. A compatible status reader preserves
