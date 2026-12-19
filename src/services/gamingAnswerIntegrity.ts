@@ -2242,14 +2242,6 @@ export function hasGamingAnswerClaimCoverage(decisions: readonly GamingAnswerReq
   return decisions.length > 0 && decisions.every(row => row.accepted);
 }
 
-/** Build and meta advice is written by the model from several sources and has
- * no passage selection. Text outside independent claim assessment may be
- * delivered there, and it carries no claim verification credit. A guide
- * answer selects passages, so its prose must pass every assessment. */
-export function permitsGamingAdviceDelivery(decisions: readonly GamingAnswerRequirementDecision[]): boolean {
-  return decisions.length > 0 && decisions.every(row => row.accepted || row.reason === 'NOT_ASSESSED');
-}
-
 export function gamingAnswerCoversRequest(answer: string, input: GamingRetrievalPolicyInput,
   knowledge: GamingStoredKnowledgeContext, coverage: GamingRequestCoverageAssessment,
   index?: GamingFreshnessEvidence, article?: GamingHybridAcceptedCandidate): boolean {

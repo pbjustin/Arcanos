@@ -1,6 +1,6 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
-  permitsGamingAdviceDelivery, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
+  retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingGuideOverviewFacts, gamingTermCoverage, resolveGamingCoverageIntent, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
@@ -1521,18 +1521,13 @@ describe('delivery rule for checked prose', () => {
   const unread = { requirement: 'factual integrity', evidenceIds: [], accepted: false, reason: 'NOT_ASSESSED' as const };
   const mismatch = { requirement: 'factual integrity', evidenceIds: [], accepted: false, reason: 'CITATION_MISMATCH' as const };
 
-  it('delivers guide prose only when every assessment accepts it', () => {
+  // Guide, build and meta prose share one rule. A statement that no check
+  // could assess withholds the answer, because nothing verified it.
+  it('delivers checked prose in any mode only when every assessment accepts it', () => {
     expect(hasGamingAnswerClaimCoverage([accepted])).toBe(true);
     expect(hasGamingAnswerClaimCoverage([accepted, unread])).toBe(false);
     expect(hasGamingAnswerClaimCoverage([accepted, mismatch])).toBe(false);
+    expect(hasGamingAnswerClaimCoverage([{ ...accepted, accepted: false, reason: 'UNSUPPORTED_CLAIM' as const }])).toBe(false);
     expect(hasGamingAnswerClaimCoverage([])).toBe(false);
-  });
-
-  it('lets build and meta advice keep text outside claim assessment, never a rejected claim', () => {
-    expect(permitsGamingAdviceDelivery([accepted])).toBe(true);
-    expect(permitsGamingAdviceDelivery([accepted, unread])).toBe(true);
-    expect(permitsGamingAdviceDelivery([accepted, mismatch])).toBe(false);
-    expect(permitsGamingAdviceDelivery([{ ...accepted, accepted: false, reason: 'UNSUPPORTED_CLAIM' as const }])).toBe(false);
-    expect(permitsGamingAdviceDelivery([])).toBe(false);
   });
 });

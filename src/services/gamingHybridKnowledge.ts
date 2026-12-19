@@ -46,7 +46,7 @@ import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGa
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
   gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, hasGamingAnswerClaimCoverage, isGamingBroadOverview,
-  permitsGamingAdviceDelivery, requiresGamingEvidenceClaims,
+  requiresGamingEvidenceClaims,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
@@ -1106,7 +1106,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           undefined, binding.typedCoverageDeferred === true) : undefined;
       if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
         : requiresClaimBinding ? !claimsBound
-        : !(workflow.pipeline.mode === 'guide' ? hasGamingAnswerClaimCoverage : permitsGamingAdviceDelivery)(decisions ?? [])) {
+        : !hasGamingAnswerClaimCoverage(decisions ?? [])) {
         if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       }

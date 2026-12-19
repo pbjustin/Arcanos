@@ -1097,7 +1097,12 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(conflict.result.answer).toBeUndefined();
     expect(trinity).not.toHaveBeenCalled();
 
-    completeWith('Keep the Samurai starting Uchigatana katana with Unsheathe. Prioritize Vigor toward 20 and Dexterity later. Upgrade with ordinary Smithing Stones in Limgrave. [Source 1]');
+    // Build advice gets no passage catalog, so its prose is checked against the
+    // selected passage, which here ends before the stat advice. The draft
+    // restates its weapon advice. The earlier draft also advised the Smithing
+    // Stones upgrade, which that evidence does not contain.
+    completeWith('Keep the Uchigatana as the main blade for this early-game build. Its starting Unsheathe skill provides a quick katana attack; '
+      + 'use it after an enemy misses, then recover stamina before attacking again. [Source 1]');
     const resumed = await run.query(continuation);
     expect(resumed).toMatchObject({ statusCode: 200, result: { workflowId: clarified.result.workflowId, revision: 2,
       frontendOutcome: 'answer_ready', nextAction: 'answer', evidenceSelected: true, answer: { sources: [{ url }] } } });

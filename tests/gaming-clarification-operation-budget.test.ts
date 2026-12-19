@@ -52,7 +52,12 @@ beforeEach(() => {
     }) } }], usage: { prompt_tokens: 400, completion_tokens: 150, total_tokens: 550 } };
   });
   mockTrinity.mockImplementation(async (request: any) => {
-    const result = 'Keep the Samurai starting Uchigatana katana with Unsheathe. Prioritize Vigor toward 20 and Dexterity later. Upgrade with ordinary Smithing Stones in Limgrave. [Source 1]';
+    // Build advice gets no passage catalog, so its prose is checked against the
+    // selected passage. With the added PC controls that passage ends after the
+    // Vigor advice, so the draft restates only what it contains. The earlier
+    // draft also advised the Smithing Stones upgrade, which it does not contain.
+    const result = 'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it. '
+      + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. [Source 1]';
     return { result, gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });

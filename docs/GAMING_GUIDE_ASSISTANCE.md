@@ -306,9 +306,11 @@ exception remains on the direct route: when the question parsed as a typed
 request other than a named subject and no catalog could be built, the answer
 passes the citation and integrity checks without the claim comparison. The
 hybrid workflow applies the full check to the same answer. Build and meta
-advice is still written by the model from several sources. Text outside
-claim assessment can be delivered there, a rejected claim cannot, and that
-text earns no verification credit. Named overviews, typed relationships,
+advice is still written by the model from several sources, and no catalog
+is offered for it. Its prose gets the same full check: every assessment must
+accept it, so a statement that no check can assess withholds the answer.
+A reworded build answer that the check cannot match to a selected sentence
+is therefore withheld. Named overviews, typed relationships,
 recipes, checked locations, conditioned actions, gameplay procedures and
 patch reports keep the dedicated contracts described in this document.
 
