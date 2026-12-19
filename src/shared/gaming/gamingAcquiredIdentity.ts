@@ -141,6 +141,24 @@ export function readGamingAuthoredReleasePreview(text: string): RegExpExecArray 
   return /^\s*this\s+([^()\r\n]{1,120}?)\s+(?:\(([^()\r\n]{1,40})\)\s+)?(?:guide|article|walkthrough)\s+is a preview (?:of|for)\s+(?:game update|update|patch|version)\s+\d{1,4}(?:\.\d{1,4}){1,3}(?=\.(?:\s|$)|[!;,\s]|$)/iu.exec(text);
 }
 
+/** A guide's own welcome line names the game it is written for: "Welcome to
+ * our Clockwork Harbor starter guide." Only lowercase topic words may stand
+ * between the name and "guide", and the sentence must end there. A capitalised
+ * or numbered continuation may be a longer title, and an edition word names a
+ * distinct scope, so neither matches. The caller still requires the acquired
+ * title as the other anchor; this line alone proves nothing. */
+function hasGamingGuideWelcomeLine(unquotedText: string, game: string, name: string): boolean {
+  const frame = new RegExp(`(?:^|[.!?;\\n])\\s*welcome\\s+to\\s+(?:our|the|this)\\s+${gamingRegistryLiteralPattern(name)}\\s+((?:\\S+\\s+){0,4})(?:guide|walkthrough)\\s*[.!](?=\\s|$)`, 'giu');
+  for (const match of unquotedText.matchAll(frame)) {
+    const topic = match[1].trim();
+    if (topic && !/^(?:\p{Ll}[\p{Ll}'’-]*)(?:\s+\p{Ll}[\p{Ll}'’-]*)*$/u.test(topic)) continue;
+    if (/\b(?:edition|remaster(?:ed)?|remake|dlc|expansion|expanded|enhanced|deluxe|ultimate|complete|anniversary|legendary|goty|reloaded|redux|reforged|classic|sequel|mod|demo|beta|definitive|vs|versus)\b/u.test(topic)) continue;
+    if (topic && gamingRegistryDistinctScopeQualifier(game, normalizeGamingComparableIdentity(topic))) continue;
+    return true;
+  }
+  return false;
+}
+
 /** A full game name owning an affirmative sentence is separate acquired prose.
  * Negated, requested, compared and whole-quoted mentions never match this form. */
 export function hasGamingAffirmativeIdentityProse(unquotedText: string, game: string, explicitGameDeclared = false): boolean {
@@ -150,7 +168,8 @@ export function hasGamingAffirmativeIdentityProse(unquotedText: string, game: st
   return names.some(name => {
     const title = gamingRegistryLiteralPattern(name);
     const affirmativePredicate = '(?!(?:not|never|no|nothing|neither)\\b)(?!(?:only|merely|solely|just)\\s+(?:(?:as|in)\\s+)?(?:a\\s+)?(?:comparison|reference|quote|quotation|request)\\b)';
-    return new RegExp(`(?:^|[.!?;\\n])\\s*${title}\\s+(?:has|uses|offers|features|releases|starts|begins|requires|supports|includes)\\s+${affirmativePredicate}[^.!?;\\n\\s]`, 'iu').test(unquotedText)
+    return hasGamingGuideWelcomeLine(unquotedText, game, name)
+      || new RegExp(`(?:^|[.!?;\\n])\\s*${title}\\s+(?:has|uses|offers|features|releases|starts|begins|requires|supports|includes)\\s+${affirmativePredicate}[^.!?;\\n\\s]`, 'iu').test(unquotedText)
       || new RegExp(`(?:^|[.!?;\\n])\\s*${title}\\s+is\\s+(?:played\\s+(?:with|by|on|in)|set\\s+in|built\\s+around|focused\\s+on)\\s+${affirmativePredicate}[^.!?;\\n\\s]`, 'iu').test(unquotedText)
       || new RegExp(`(?:^|[.!?;\\n])\\s*this\\s+${title}\\s+(?:guide|article|build|walkthrough|source|page|document)\\s+(?:is\\s+(?:for|about)|covers|explains|describes|shows|documents|provides)\\b`, 'iu').test(unquotedText)
       || new RegExp(`(?:^|[.!?;\\n])\\s*this\\s+(?:guide|article|walkthrough)\\s+(?:explains|describes|documents|provides)\\s+(?![^.!?;\\n]{0,120}\\b(?:not|never|without|unlike|compared?)\\b)[^.!?;\\n]{0,120}?\\bin\\s+${title}(?=\\s+and\\s+(?:gives|provides|explains|describes)\\b|[,;.!?]|$)`, 'iu').test(unquotedText)

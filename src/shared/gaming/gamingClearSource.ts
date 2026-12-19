@@ -76,6 +76,18 @@ type AcquiredBodySubject = {
   embeddedPredicate?: boolean;
 };
 
+/** "This guide covers the basics of fishing" or "is about the first week"
+ * describes what the page covers; it does not declare a game called "the basics
+ * of fishing". Only a wholly lowercase phrase led by a definite or possessive
+ * determiner, without digits or a registry name, is read this way. It never
+ * supplies identity proof. Sentence-like lowercase titles ("it takes two"),
+ * articles that can begin a title ("a way out"), capitalised, numbered and
+ * registered subjects keep their conflict checks. */
+function isLowercaseCoverageTopic(subject: string): boolean {
+  return /^(?:the|our|your|its|every|all|some)\s+\p{Ll}/u.test(subject) && !/[\p{Lu}\p{N}]/u.test(subject)
+    && !detectGamingRegistryAlias(subject);
+}
+
 /** A complete registered name can end an embedded in-phrase before the
  * sentence's own predicate. Require a grammatical complement so lowercase
  * alone cannot turn an unfamiliar family title into its registered parent. */
@@ -692,6 +704,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     }
     if (detected.game && detected.confidence >= 0.8 && !sourceGameMatches(detected.game)
       && !(detected.source !== 'alias' && !namedGameScope && acquiredTopicSubject(bodySubject))
+      && !(explicitGameScope && !namedGameScope && isLowercaseCoverageTopic(bodySubject))
       && !(leading.game ? expectedSubject : [...expected].some(game => containsIdentity(bodySubject, game))))
       return result('conflict', 'GAME_MISMATCH', 'gaming.identity.affirmative_body_scope_conflict', 'body_scope');
     if ([...expected].some(game => {

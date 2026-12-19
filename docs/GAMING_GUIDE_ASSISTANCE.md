@@ -1782,6 +1782,23 @@ another title in the family and stays unverified. Without the matching title
 the same sentence proves nothing, a passing mention of the game is still not
 ownership, and every contradiction check still applies.
 
+Under the same title, a guide's own welcome line is the body signal too:
+"Welcome to our Clockwork Harbor starter guide." Only lowercase topic words may
+stand between the name and "guide" or "walkthrough", and the sentence must end
+there. A capitalised or numbered continuation, an edition or mod word such as
+"remastered" or "expanded", a different game, or a sentence that continues
+("…for players coming from …") stays unverified.
+
+A page that says what it covers does not name another game when the phrase
+is lowercase, has no digits or registry name, and starts with "the", "our",
+"your", "its", "every", "all" or "some": "This guide covers the basics of
+fishing." Such a sentence is never itself an identity signal. A capitalised,
+numbered, registered or sentence-shaped subject ("This guide covers it takes
+two.") still declares another game. Two common forms still produce
+`GAME_MISMATCH`: a bare lowercase topic list ("This page covers ferry routes
+and harbor upgrades.") and an audience ("This guide is for new players.").
+They are recorded as limitations, not handled by further word rules.
+
 The **requested game** comes from the structured `game` field. ARCANOS
 compares whole reviewed aliases without replacing the question or inferring
 a different title from a transcription error. Explicit
