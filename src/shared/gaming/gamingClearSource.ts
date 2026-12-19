@@ -18,7 +18,7 @@ import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.j
 import { gamingAcquiredGameDeclarationPattern, withoutGamingAcquiredGameDeclarations } from './gamingGameDeclaration.js';
 import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations, readGamingAcquiredRelease,
   resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingGameplayOwnership,
-  readGamingPrimaryGameDefinition, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
+  readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
 import { gamingArticleContinuationIsRetained } from './gamingDocumentTextNormalization.js';
 
@@ -464,6 +464,15 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   const topicProse = acquiredHeadingStart(bodyScopes.unquotedText.trimStart(), leadingHeading);
   const topicDefinitions = leadingHeading && topicProse.startsWith(leadingHeading) ? topicProse.slice(leadingHeading.length) : topicProse;
   const topicOffset = bodyScopes.unquotedText.length - topicDefinitions.length;
+  const acquiredTitle = document.metadata.title;
+  const acquiredArticle = bodyScopes.unquotedText.trimStart();
+  const previewProse = acquiredTitle && acquiredArticle.startsWith(acquiredTitle)
+    && /\s/u.test(acquiredArticle[acquiredTitle.length] ?? '')
+    ? acquiredArticle.slice(acquiredTitle.length) : topicDefinitions;
+  const authoredPreview = readGamingAuthoredReleasePreview(previewProse);
+  if (authoredPreview && (!sourceGameMatches(authoredPreview[1]) || authoredPreview[2] && !sourceGameMatches(authoredPreview[2])))
+    return result('conflict', 'GAME_MISMATCH', 'gaming.identity.authored_preview_owner_conflict', 'body_scope');
+
   const acquiredTopicScopes = new Map<string, Array<{ game: string; index: number }>>();
   const coordinatedOwners = new Set<string>();
   const acquiredHeadingNames = document.metadata.headings?.split(/\s+\|\s+/u)
@@ -547,8 +556,16 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     // normalization is only for contradiction checks; full acquired names still
     // supply the independent positive anchors below.
     const identity = normalizeGamingGameIdentity(value).replace(/^(?:the-)?best-/u, '');
+    const releaseLabel = /^([^|\r\n]{1,120}?)\s+(\d{1,4}(?:\.\d{1,4}){1,3})(?=[:\s]|$)/u.exec(value);
+    // Normalizing punctuation makes a release label look like an integer sequel.
+    // Require a matching literal release reference in intact acquired prose.
+    const acquiredReleaseLabel = releaseLabel && literalSourceGameMatches(releaseLabel[1])
+      && !/\b(?:sequel|remaster(?:ed)?|remake|edition|dlc|expansion)\b/iu.test(value.slice(releaseLabel[0].length).split('|', 1)[0])
+      && topicDefinitions.slice(0, 2_000).split(/[!?;\n]|\.(?=\s|$)/u).some(sentence => !NON_AFFIRMING_GUIDE_CLAIM.test(sentence)
+        && [...sentence.matchAll(/\b(?:game update|update|patch|version)\s+(\d{1,4}(?:\.\d{1,4}){1,3})(?=[:\s,]|$)/giu)]
+          .some(([, version]) => version === releaseLabel[2]));
     // Explicit sequel/edition qualifiers cannot be erased by a broad franchise alias.
-    if ([...expected].some(game => identity.startsWith(`${game}-`) && distinctScope(identity.slice(game.length + 1))
+    if (!acquiredReleaseLabel && [...expected].some(game => identity.startsWith(`${game}-`) && distinctScope(identity.slice(game.length + 1))
       && ![...expected].some(full => full !== game && (identity === full || identity.startsWith(`${full}-`))))) {
       if (expansionQualifier(identity.slice(normalizeGamingGameIdentity(input.game).length + 1)))
         editionScopeConflict = true;
@@ -772,7 +789,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     && unit.text.includes(unit.context.caption) && unit.fields.some(field => /^(?:patch|build)$/iu.test(field.label))
     && sourceGameMatches(unit.context.caption.replace(/\s+(?:update|patch notes|release notes)$/iu, '')));
   const proseAnchor = localRecordAnchor || independentBodyScope || supportingCaptionAnchor || Boolean(release?.patch)
-    || corroboratingGameplayOwnership
+    || corroboratingGameplayOwnership || Boolean(authoredPreview)
     || [input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : [])]
       .some(game => hasGamingAffirmativeIdentityProse(withoutGamingAcquiredGameDeclarations(intactAssertionProse), game, acquiredGlobalGame))
     || [...acquiredTopicScopes.values()].some(scopes => scopes.some(scope => scope.index < PRIMARY_IDENTITY_SCOPE_CHARS)

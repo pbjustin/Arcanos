@@ -1,7 +1,7 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
   permitsGamingAnswerDelivery, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingGuideOverviewFacts, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingGuideOverviewFacts, gamingTermCoverage, resolveGamingCoverageIntent, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import type { GamingClaimCounts } from '../src/shared/gaming/liveValidationObservation.js';
@@ -738,6 +738,53 @@ describe('subject ownership in a single verified guide', () => {
 });
 
 describe('ordinary gameplay request coverage', () => {
+  test('binds a location relationship to the named subject rather than a neighboring object', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'I just got past the Overseer fight. Whereabouts is the Lantern Lift?' };
+    const coverageIntent = resolveGamingCoverageIntent(input, 'Lantern Lift', ['where Lantern Lift is located']);
+    expect(coverageIntent).toBeDefined();
+    const request = { ...input, coverageIntent };
+    const matched = 'The Lantern Lift is below the Overseer arena.';
+    expect(assessGamingRequestCoverage(request, knowledge([matched], input.game)).coverageSatisfied).toBe(true);
+    for (const wrong of ['The Harbor Lift is below the Overseer arena.',
+      'The marker beside Lantern Lift is below the Overseer arena.',
+      'Walk to Lantern Lift below the Overseer arena and turn north.']) {
+      expect(assessGamingRequestCoverage(request, knowledge([wrong], input.game))).toMatchObject({
+        coverageSatisfied: false, missingCoverage: ['requested location']
+      });
+    }
+  });
+  test('requires an amount for the requested ingredient in the acquired recipe', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'How much copper goes into a craftable chest in Tidal Archive?' };
+    const source = 'Crafting a chest requires 12 copper and resin.';
+    expect(assessGamingRequestCoverage(input, knowledge([source], input.game))).toMatchObject({ coverageSatisfied: true });
+    for (const wrong of [source.replace('12 copper', 'copper'), source.replace('12 copper', '12 iron'),
+      source.replace('a chest', 'a crate')]) {
+      expect(assessGamingRequestCoverage(input, knowledge([wrong], input.game))).toMatchObject({
+        coverageSatisfied: false, missingCoverage: ['required ingredient quantity']
+      });
+    }
+  });
+  test.each([
+    ['Minecraft', 'spyglass', 'In Minecraft, crafting a spyglass requires two copper ingots and one amethyst shard.'],
+    ['Minecraft', 'spyglass', 'To craft a spyglass, you’ll need two copper ingots and an amethyst shard.'],
+    ['Lantern Voyage', 'marsh lamp', 'A marsh lamp is crafted from 4 reeds and 1 lamp wick.']
+  ])('uses complete subject-bound amounts in %s with compat request parsing', (requestedGame, item, passage) => {
+    const input = { game: requestedGame, mode: 'guide' as const,
+      prompt: 'Quick ' + requestedGame + ' question: what goes into crafting a ' + item + ', and how many of each do I need?' };
+    expect(assessGamingRequestCoverage(input, knowledge([passage], requestedGame))).toMatchObject({
+      coverageSatisfied: true, missingCoverage: [], requirementSupport: [{ requirement: 'required ingredients and quantities' }]
+    });
+    expect(assessGamingRequestCoverage(input, knowledge([passage.replace(/(?:two|4) /u, '')], requestedGame)))
+      .toMatchObject({ coverageSatisfied: false, missingCoverage: ['required ingredients and quantities'] });
+    const unrelated = passage.replace(item, 'wooden stool') + ' This guide also mentions the ' + item + '.';
+    expect(assessGamingRequestCoverage(input, knowledge([unrelated], requestedGame))).toMatchObject({ coverageSatisfied: false });
+    const conflicting = passage.replace(/(?:two|4) /u, '3 ');
+    const conflict = knowledge([passage, conflicting], requestedGame);
+    expect(assessGamingRequestCoverage(input, conflict)).toMatchObject({ coverageSatisfied: false, materialConflict: true });
+    expect(assessGamingClearEvidence(input, conflict).blockingFindings.map(finding => finding.code)).toContain('CONTRADICTORY_EVIDENCE');
+  });
   test('requires the starting procedure without making a matched patch label part of its subject', () => {
     const input = { game: 'Tidal Archive', mode: 'guide' as const, requestedVersion: '8.0',
       prompt: 'How do I start Expert Venture in patch 8.0?' };

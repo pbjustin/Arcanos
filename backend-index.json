@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T03:27:17.775Z",
+  "generatedAt": "2026-12-19T00:36:37.958Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4763,6 +4763,9 @@
         },
         {
           "relativePath": "tests/gaming-execution-budget.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-execution-spans.test.ts"
         },
         {
           "relativePath": "tests/gaming-failed-redirect-discovery.test.ts"

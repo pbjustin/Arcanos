@@ -162,6 +162,21 @@ describe('source discovery language remains retrieval framing', () => {
     expect(scoped).toContain('medium equipment load');
   });
 
+  it('keeps a bounded build recommendation with its sourced actions between explicit topical statements', () => {
+    const input = { game: 'Amber Chasm', mode: 'guide' as const, spoilerMode: 'none' as const,
+      prompt: 'What is a good archer build now?' };
+    const lead = 'In Amber Chasm, a good archer build uses the yew bow and Marksmanship for ranged attacks.';
+    const allocation = 'Allocate vigor for survival and focus for aim.';
+    const execution = 'Use a ranged shot to open combat, then recover stamina before shooting again.';
+    const equipment = 'Upgrade the bow before increasing arrow variety.';
+    const end = 'This archer build favors safe positioning over trading hits.';
+    const facts = [lead, allocation, execution, equipment, end];
+    expect(scopeGamingEvidenceParagraphs(facts.join(' '), input)).toBe(facts.join('\n\n'));
+    expect(scopeGamingEvidenceParagraphs(facts.slice(0, -1).join(' '), input)).not.toContain(allocation);
+    const unrelated = 'Visit the funeral when the ruler reveals the hidden heir.';
+    expect(scopeGamingEvidenceParagraphs([lead, unrelated, end].join(' '), input)).not.toContain(unrelated);
+  });
+
   it.each(['none', 'light'] as const)('%s excludes unrelated Raise-led narrative after a matching build and stat instruction', spoilerMode => {
     const input = { game: 'Elden Ring', mode: 'guide' as const, spoilerMode,
       prompt: 'Find a good early-game Samurai build guide. No major spoilers.' };

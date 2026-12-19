@@ -3,7 +3,7 @@ import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
 import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
-import type { GamingRequestRequirement } from './gamingRetrievalPolicy.js';
+import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
 import type { GamingClearAssessment } from './gamingClearPolicy.js';
 import type { GamingClaimCorroborationSummary } from './gamingClaimCorroboration.js';
@@ -65,6 +65,7 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   hybridRetrieval?: boolean;
   semanticTerms?: readonly string[];
   procedureFocus?: string;
+  coverageIntent?: GamingCoverageIntent;
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;
   /** Server-only preservation of explicitly required supplied sources. */
@@ -149,6 +150,7 @@ export type GamingStoredEvidenceCandidate = { evidence: GamingStoredEvidenceChun
 /** A pure policy callback keeps selection independent of its CLEAR consumer. */
 export type GamingCoverageEvidenceAssessor = (input: GamingStoredKnowledgeInput, knowledge: GamingStoredKnowledgeContext) => {
   coverageSatisfied: boolean;
+  materialConflict?: boolean;
   gapAssessmentStatus: 'assessed' | 'unknown' | 'not_assessed';
   requirementSupport: Array<{ evidenceIds: string[] }>;
 };
@@ -483,12 +485,13 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   const pool = [...unique.values()];
   if (requiredIds.some(id => !pool.some(candidate => candidate.source.sourceId === id))) return [];
   const requirements = buildGamingRequestRequirements(input);
-  // A bare checkpoint can match different routes across the eligible pool.
-  // Choosing one candidate first would hide the need for player clarification.
-  if (requirements.some(requirement => requirement.disembarkation)) {
+  // Inspect whole acquired relationships before a subset can hide conflicting
+  // recipes or the need to clarify which checkpoint the player meant.
+  if (requirements.some(requirement => requirement.disembarkation || requirement.ingredientQuantities !== undefined)) {
     const sourcesByIdentity = new Map(pool.map(({ source }) => [`${source.sourceId}\u0000${source.url}`, source]));
-    if (assessCoverage(input, { context: '', sources: [...sourcesByIdentity.values()],
-      evidence: pool.map(candidate => candidate.evidence) }).gapAssessmentStatus === 'not_assessed') return [];
+    const fullCoverage = assessCoverage(input, { context: '', sources: [...sourcesByIdentity.values()],
+      evidence: pool.map(candidate => candidate.evidence) });
+    if (fullCoverage.gapAssessmentStatus === 'not_assessed' || fullCoverage.materialConflict) return [];
   }
   // Clarification gates depend on the request, so no subset can bypass them.
   const requestAssessable = assessCoverage(input, { context: '', sources: [] }).gapAssessmentStatus !== 'not_assessed';
