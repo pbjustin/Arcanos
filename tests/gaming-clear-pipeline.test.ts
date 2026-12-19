@@ -258,6 +258,27 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
   });
 
+  it('keeps a provider failure after an accepted selection separate from a rejected answer', async () => {
+    const errorLog = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      runTrinityWritingPipeline.mockImplementationOnce((request: TrinityRequest) => {
+        // The server accepts this selection. The run then fails for a reason of its own.
+        expect(drafted(request)).toBe(printed);
+        throw Object.assign(new Error('synthetic provider failure'), { code: 'SYNTHETIC_PROVIDER_FAILURE' });
+      });
+      const result = await run();
+      // Only a selection the server rejected is a rejected answer.
+      expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+      expect(result.data.response).not.toContain('west valve');
+      expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+      const [, context] = errorLog.mock.calls.find(([message]) => message === 'gaming.provider.error')!;
+      expect(context).toMatchObject({ errorCode: 'SYNTHETIC_PROVIDER_FAILURE' });
+      expect(context).not.toHaveProperty('integrityFailure');
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
   it('admits grounded early stat guidance in build mode without an advisory grant or current-patch claim', async () => {
     const passage = 'Lantern Vale starting Sentinel stat guidance: raise the Endurance attribute first for a larger stamina reserve. This initial stat allocation supports blocking while learning the starting area.';
     const evidence = knowledge();

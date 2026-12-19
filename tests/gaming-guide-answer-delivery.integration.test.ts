@@ -53,6 +53,8 @@ const { readGamingAuthConfiguration } = await import('../src/chatgpt/gamingAuth.
 const { GAMING_MCP_PATH, GAMING_QUERY_SCOPE, isGamingMcpOutput } = await import('../src/shared/chatgpt/gamingMcpContract.js');
 const { logger, aiLogger } = await import('../src/platform/logging/structuredLogging.js');
 const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety/runtimeState.js');
+const { createDefaultTrinityReasoningHonesty, deriveTrinityCapabilityFlags, deriveTrinityOutputControls,
+  enforceFinalStageHonestyAndMinimalism } = await import('../src/core/logic/trinityHonesty.js');
 
 interface Claim {
   url: string;
@@ -1640,20 +1642,21 @@ describe('authority-bound citations for separate gameplay sources', () => {
 
   // The model selects offered passages. Each passage carries its own source,
   // so no reply can attach one source's citation to the other's statement.
-  function prepare(select: (rows: VerifiedClaimEvidence[]) => unknown) {
+  function prepare(select: (rows: VerifiedClaimEvidence[], parts: readonly OfferedGamingPart[]) => unknown,
+    pages: ReadonlyArray<typeof records[number]> = records) {
     scenario = {
       id: 'multi-source-citations', game: 'Elden Ring', question: 'How do Sites of Grace and Golden Seeds work?',
-      pages: records.map(({ url, draft }) => ({ url, title: 'Elden Ring guide',
+      pages: pages.map(({ url, draft }) => ({ url, title: 'Elden Ring guide',
         body: '<p>Game: Elden Ring. In the game Elden Ring, the map can be used to reach new areas.</p><p>' + draft + '</p>' })),
-      claims: records.map(({ url, draft }) => ({ url, draft, answerProbe: /restore health|increase flask charges/u,
+      claims: pages.map(({ url, draft }) => ({ url, draft, answerProbe: /restore health|increase flask charges/u,
         support: [/restore health|increase flask charges/u] }))
     };
-    selectEvidenceClaims = catalog => select(records.map(({ url, draft }) => {
+    selectEvidenceClaims = (catalog, parts) => select(pages.map(({ url, draft }) => {
       const row = catalog.find(candidate => candidate.text === draft);
       expect(row).toBeDefined();
       expect(finalEvidence.find(source => source.url === url)?.sourceIndex).toBe(row!.sourceNumber);
       return row!;
-    }));
+    }), parts);
   }
 
   async function deliver() {
@@ -1664,9 +1667,9 @@ describe('authority-bound citations for separate gameplay sources', () => {
     return result;
   }
 
-  function expectOwnCitations(answer: NonNullable<GamingHybridResponse['answer']>) {
+  function expectOwnCitations(answer: NonNullable<GamingHybridResponse['answer']>, pages: ReadonlyArray<typeof records[number]> = records) {
     expect(answer.sources).toHaveLength(2);
-    for (const record of records) {
+    for (const record of pages) {
       const sourceNumber = answer.sources.findIndex(source => source.url === record.url) + 1;
       expect(sourceNumber).toBeGreaterThan(0);
       expect(answer.response).toContain(record.draft + ' [' + sourceNumber + ']');
@@ -1724,6 +1727,74 @@ describe('authority-bound citations for separate gameplay sources', () => {
     // Only the second passage's own citation may read [2].
     expect(result.answer!.response.split(text)).toHaveLength(text === '[2]' ? 2 : 1);
     expect(result.answer!.response).toContain('Some details could not be verified from the selected evidence.');
+  });
+
+  // Ordinary guide wording that the claim review for model-written prose reads as a claim about this service.
+  const reviewedWording = [
+    { url: records[0].url, draft: 'Sites of Grace restore health, and you can verify the refill in the status menu.' },
+    { url: records[1].url, draft: 'Golden Seeds increase flask charges after the game checks your save file and updates the flask.' }
+  ];
+
+  it('delivers acquired sentences that the claim review would rewrite if the model had written them', async () => {
+    const question = 'How do Sites of Grace and Golden Seeds work?';
+    for (const { draft } of reviewedWording) {
+      // The same sentence returned as model prose is replaced by a limitation.
+      const asModelProse = enforceFinalStageHonestyAndMinimalism({ text: draft + ' [1]', userPrompt: question,
+        capabilityFlags: deriveTrinityCapabilityFlags(), reasoningHonesty: createDefaultTrinityReasoningHonesty(),
+        outputControls: deriveTrinityOutputControls(question, {}), preservePresentation: true, gamingClaimBlocks: [] });
+      expect(asModelProse.blockedOrRewrittenClaims).toEqual([draft + ' [1]']);
+      expect(asModelProse.text).not.toContain(draft);
+    }
+    prepare(rows => ({ claims: rows.map(passageClaim) }), reviewedWording);
+    const result = await deliver();
+    // The server printed these passages from acquired evidence, so they are delivered as acquired.
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+    expectOwnCitations(result.answer!, reviewedWording);
+    expect(result.answer!.response).not.toMatch(/I can['’]t verify|I haven['’]t saved/u);
+  });
+
+  it('still withholds a printed passage that fails the public-output check', async () => {
+    // A source that quotes the internal presentation marker. Selecting it is a valid selection.
+    const draft = 'Golden Seeds increase flask charges under gaming-clear-presentation/v1.';
+    prepare(rows => ({ claims: rows.map(passageClaim) }), [records[0], { url: records[1].url, draft }]);
+    const result = await deliver();
+    // Skipping the claim review does not skip the public-output checks. The selection was accepted, so the
+    // failure keeps its own cause and is not reported as an answer the evidence check rejected.
+    expect(result.answer).toBeUndefined();
+    expect(result).toMatchObject({ state: 'temporarily_unavailable', reason: 'GENERATION_UNAVAILABLE' });
+    expect(JSON.stringify(result)).not.toContain('Golden Seeds increase flask charges');
+  });
+
+  it('answers the stated part and names the part a selection reports as not stated', async () => {
+    let offeredParts: readonly OfferedGamingPart[] = [];
+    prepare(([first], parts) => {
+      offeredParts = parts;
+      return { claims: [passageClaim(first)], notStated: [parts[1].part] };
+    });
+    const result = await deliver();
+    // The parts are the server's reading of the question, named in the player's own words.
+    expect(offeredParts).toEqual([{ part: 'requested topic 1', words: 'sites grace' }, { part: 'requested topic 2', words: 'golden seeds' }]);
+    const notice = 'The selected sources do not state this part of your question: golden seeds.';
+    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
+      coverageSatisfied: false, missingCoverage: ['requested topic 2'], gapAssessmentStatus: 'assessed' });
+    // The notice leads the qualification and closes the answer. The unselected passage is not printed.
+    expect(result.qualification?.startsWith(notice + ' ')).toBe(true);
+    const sourceNumber = result.answer!.sources.findIndex(source => source.url === records[0].url) + 1;
+    expect(result.answer!.response).toBe(`${records[0].draft} [${sourceNumber}]\n\n${notice}`);
+  });
+
+  it('reports every part as missing coverage when a selection finds none of them stated', async () => {
+    let offeredParts: readonly OfferedGamingPart[] = [];
+    prepare((_rows, parts) => {
+      offeredParts = parts;
+      return { claims: [], notStated: parts.map(({ part }) => part) };
+    });
+    const result = await deliver();
+    expect(result.answer).toBeUndefined();
+    // Nothing is delivered. The gap is reported like any other missing coverage, not as an invalid answer.
+    expect(result).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+      gapAssessmentStatus: 'assessed', missingCoverage: offeredParts.map(({ part }) => part) });
+    expect(result.reason).not.toBe('INVALID_GENERATED_ANSWER');
   });
 });
 
