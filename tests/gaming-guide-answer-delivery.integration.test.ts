@@ -2397,8 +2397,20 @@ it('delivers a presented guide with a numbered Markdown citation to a URL contai
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
 });
 
+function completeClaimProvenanceScenario() {
+  const original = scenarios[3];
+  const completeDrafts = [
+    'This Chapter 2 guide uses Rex as DPS. Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts, '
+      + 'and cancel an auto-attack into an Art when the timing ring appears. Position Rex to use the damage bonus stated on the equipped Art. '
+      + 'This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.',
+    'The Chapter 2 party can use Nia as healer. Keep Dromarch equipped on Nia for healing, prioritize accessories that improve her healing role, '
+      + 'and let Nia recharge healing Arts with auto-attacks. Collect dropped healing potions when party health is low.',
+  ];
+  return { ...original, claims: original.claims.map((claim, index) => ({ ...claim, draft: completeDrafts[index] })) };
+}
+
 it('resolves each descriptive link to the source selected for its own claim', async () => {
-  scenario = scenarios[3];
+  scenario = completeClaimProvenanceScenario();
   finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
   const result = await harness(false).complete();
   expectPresentedProcedure(result);
@@ -2409,6 +2421,30 @@ it('resolves each descriptive link to the source selected for its own claim', as
     const indices = extractLivePreviewNumericCitations(line ?? '');
     expect(indices.map(index => result.result.answer?.sources[index - 1]?.url)).toEqual([claim.url]);
   }
+  expect(sdk).toHaveBeenCalledTimes(3);
+});
+
+it('withholds the descriptive-link draft when it drops acquired action limitations', async () => {
+  scenario = scenarios[3];
+  finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
+  const result = await harness(false).complete();
+  expect(result.result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'stop' });
+  expect(result.result.answer).toBeUndefined();
+  expect(finalOutputs[0]).toContain('collect healing potions when health is low');
+  expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  expect(sdk).toHaveBeenCalledTimes(3);
+});
+
+it.each(['wrong source', 'unsupported label'])('withholds a descriptive link with %s', async error => {
+  scenario = completeClaimProvenanceScenario();
+  finalCitationOverride = (_source, url) => {
+    if (error === 'wrong source') return ` [Chapter 2 guide](${scenario.claims.find(claim => claim.url !== url)!.url})`;
+    return ` [Chapter 9 guide](${url})`;
+  };
+  const result = await harness(false).complete();
+  expect(result.result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'stop' });
+  expect(result.result.answer).toBeUndefined();
+  expect(stages).toEqual(['intake', 'reasoning', 'final']);
   expect(sdk).toHaveBeenCalledTimes(3);
 });
 

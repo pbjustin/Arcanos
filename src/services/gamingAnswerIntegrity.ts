@@ -326,20 +326,31 @@ export function gamingUnquotedText(text: string): string {
     .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/gu, ' ');
 }
 
+function isSelectedCitationLabel(label: string, source: GamingSource): boolean {
+  const locator = /^(?:chapter|section|part) \d{1,4} (?:guide|walkthrough|source|reference)$/iu.test(label);
+  return locator && new RegExp('\\b' + gamingRegistryLiteralPattern(label) + '\\b', 'iu').test(source.snippet);
+}
+
 /** Keep links beside their claims, including a citation just after a full stop.
  * A sole citation may cover a paragraph or list. Never pool distinct citations. */
 function citedStatements(answer: string, knowledge: GamingStoredKnowledgeContext, keepLabels = false, inheritTrailingGroup = false) {
   let text = keepLabels ? answer : gamingUnquotedText(answer);
   const view = citationView(text);
+  const selected = selectedCitationIndices(knowledge);
   for (const link of activeCitationLinks(view).reverse()) {
     const markup = text[link.start] === '[' ? text.slice(link.start, link.end).match(MARKDOWN_LINK)?.[0] : undefined;
     // Keep linked subject names. A citation number is metadata, never a claim amount.
     const numberedLabel = markup && NUMBERED_CITATION_LABEL.exec(markup)?.[1];
-    const label = markup && !numberedLabel ? markup.slice(1, -2) : '';
+    let label = markup && !numberedLabel ? markup.slice(1, -2) : '';
     const sources = knowledge.sources.flatMap((source, index) => source.url === link.url ? [index + 1] : []);
     // URL-only references cannot choose between two distinct source identities.
     const explicit = text.slice(link.end).match(/^\s*\[(\d+)\]/u)?.[1];
     const number = sources.length === 1 ? sources[0] : explicit && sources.includes(Number(explicit)) ? Number(explicit) : 0;
+    // Preserve inline linked prose. Only detach a trailing, evidenced source locator.
+    if (number && selected.has(number) && label
+      && /[.!?](?:[ \t]*\[\d+\])*[ \t]+$/u.test(text.slice(0, link.start))
+      && /^[\s.!?,;:]*(?:\[\d+\][\s.!?,;:]*)*$/u.test(text.slice(link.end).split(/\r?\n[ \t]*\r?\n/u, 1)[0])
+      && isSelectedCitationLabel(label, knowledge.sources[number - 1])) label = '';
     text = text.slice(0, link.start) + label + ' [' + (numberedLabel || number) + ']' + text.slice(link.end);
   }
   const active = new Set(activeCitationReferences(citationView(text)).map(match => match.index));
@@ -1026,10 +1037,12 @@ function checkSelectedProse(statement: string, topic: string | undefined, cited:
   const terms = topic && topicWord ? [topic, topicWord] : [];
   const dependsOnPrevious = /^(?:it|its|they|their|this|that|these|those|then|otherwise|also)\b/iu;
   const proposed = paragraph ?? [statement];
-  if (dependsOnPrevious.test(proposed[0]) || proposed.some((line, index) => {
+  // A role attributed to the guide can pass only as a complete acquired sentence.
+  const guideAttribution = /^this (?:(?:chapter|section|part) \d{1,4} )?(?:guide|article|walkthrough)\b/iu.test(proposed[0]);
+  if ((dependsOnPrevious.test(proposed[0]) && !guideAttribution) || proposed.some((line, index) => {
     if (!safeClaimPassage(line) || qualifiedClaimExceedsScope(line)) return true;
     const qualification = index > 0 && gamingDetachedQualification(line);
-    if (!qualification && !gamingAttributableClaimText(line, input.game)) return true;
+    if (!qualification && !(index === 0 && guideAttribution) && !gamingAttributableClaimText(line, input.game)) return true;
     return topicWord && !gamingLexicalTokens(line).some(word => overviewTopicWord(word) === topicWord)
       && !qualification && (index === 0 || !gamingOverviewDependentLimit(line, terms));
   })) return 'NOT_ASSESSED';
@@ -1110,6 +1123,7 @@ function checkSelectedProse(statement: string, topic: string | undefined, cited:
         const acquired = acquiredClaims[position + offset];
         return acquired !== undefined && normalize(acquired) === line;
       })) {
+        if (guideAttribution) continue;
         const route = acquired && requestedStart ? gamingStartingActionText(acquired, requestedStart.terms) : undefined;
         const sameStartAction = startAction && route && normalize(startAction) === normalize(route);
         if (!recipeMatch && !sameStartAction && (!actionSequence || !acquired || !actionSequence.includes(normalize(route ?? acquired)))) continue;
