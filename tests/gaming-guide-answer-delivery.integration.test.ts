@@ -11,7 +11,7 @@ import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus } 
 import { digest } from '../scripts/evaluation/evaluation.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
-import { readOfferedGamingParts, selectDraftedGamingPassages, type OfferedGamingPart } from './testUtils/gamingEvidenceSelectionModel.js';
+import { readOfferedGamingParts, selectDraftedGamingPassages, unstatedDraftedGamingParts, type OfferedGamingPart } from './testUtils/gamingEvidenceSelectionModel.js';
 import {
   colonisationReasoningTasks, colonisationRequest, installedColonisationAnswer, isolatedColonisationAnswer,
   latestLiveColonisationAnswer, malformedColonisationCapabilityParagraph, numberedLiveColonisationAnswer
@@ -1255,6 +1255,11 @@ describe('evidence-bound execution of named gameplay mechanics', () => {
 // The same adapter is applied to each exact runtime tree for an offline pair.
 // The SDK emits authored candidates while application admission remains real.
 interface BehavioralClaimProbe { text: string; url: string; evidence?: string[]; alternatives?: string[] }
+/** One claim a successor case submits. `passage` names the offered entry by a
+ * fragment of its acquired text. `offeredFact` copies the typed fact the
+ * server listed for that entry, as a model reading the catalog would. Any
+ * other field is sent exactly as the case states it. */
+interface BehavioralCandidateClaim extends Partial<EvidenceFact> { passage: string; offeredFact?: Partial<EvidenceFact> }
 
 interface BehavioralFixture {
   id: string;
@@ -1267,6 +1272,9 @@ interface BehavioralFixture {
   pages?: Scenario['pages'];
   draft?: string;
   unverifiedDraft?: string;
+  /** The selection this case submits to the closed claims contract. `notStated`
+   * names, by one of the player's words, each request part reported as unanswered. */
+  candidate?: { claims: BehavioralCandidateClaim[]; notStated?: string[] };
   semantic?: {
     interpretation: string; topic: string; evidenceRequirements: string[];
     evidenceNeed?: 'required' | 'specific_source' | 'current_patch' | 'live_status';
@@ -1280,7 +1288,7 @@ interface BehavioralFixture {
 }
 
 const behavioralVersion = process.env.ARCANOS_BEHAVIORAL_CORPUS ?? 'gaming-v1';
-if (!['gaming-v1', 'gaming-v2', 'gaming-v3', 'gaming-v4', 'gaming-v5'].includes(behavioralVersion)) throw new Error('Unsupported Gaming behavioral corpus.');
+if (!['gaming-v1', 'gaming-v2', 'gaming-v3', 'gaming-v4', 'gaming-v5', 'gaming-v6'].includes(behavioralVersion)) throw new Error('Unsupported Gaming behavioral corpus.');
 const behavioralFile = '../examples/evaluation/behavioral/' + behavioralVersion;
 const behavioralCorpus = JSON.parse(readFileSync(new URL(behavioralFile + '.json', import.meta.url), 'utf8')) as { cases: BehavioralFixture[] };
 const behavioralFreeze = JSON.parse(readFileSync(new URL(behavioralFile + '.freeze.json', import.meta.url), 'utf8'));
@@ -1336,11 +1344,30 @@ function useBehavioralDraft(fixture: BehavioralFixture) {
     const sourceIds = [catalog.find(row => row.sourceNumber === index)?.id ?? 'unknown-evidence'];
     return [prose, fixture.unverifiedDraft].flatMap(text => text ? [{ text, sourceIds }] : []);
   };
-  selectEvidenceClaims = catalog => {
+  const submitted = fixture.candidate;
+  selectEvidenceClaims = submitted ? (catalog, parts) => ({
+    // A successor case states its own selection. Its negative can then be a
+    // well-formed claim with one wrong fact, in the shape its control uses.
+    claims: submitted.claims.map(({ passage, offeredFact, ...fields }) => {
+      const offered = catalog.find(row => includesClaim(row.text, passage));
+      // A passage the server never offered has no identifier to select.
+      if (!offered) return { ...passageClaim(catalog[0]), evidenceId: 'unknown-evidence', ...fields };
+      const copied = offeredFact && offered.facts.find(fact =>
+        Object.entries(offeredFact).every(([key, value]) => fact[key as keyof EvidenceFact] === value));
+      return { ...passageClaim(offered), ...copied, ...fields };
+    }),
+    ...(parts.length ? { notStated: parts.filter(part => (submitted.notStated ?? []).some(word =>
+      comparableText(part.words ?? part.part).split(' ').includes(comparableText(word)))).map(part => part.part) } : {})
+  }) : (catalog, parts) => {
+    // Where the final stage lists the request parts, its schema requires the
+    // reply to name those the evidence leaves unanswered. The frozen row says
+    // whether its answer is partial. The draft only decides which part.
+    const reported = parts.length
+      ? { notStated: fixture.expected.partial ? unstatedDraftedGamingParts(catalog, parts, prose) : [] } : {};
     const exact = catalog.find(row => row.sourceNumber === index && includesClaim(row.text, prose));
     if (exact) {
       const claim = passageClaim(exact);
-      return { claims: fixture.unverifiedDraft ? [claim, { ...claim, value: fixture.unverifiedDraft }] : [claim] };
+      return { claims: fixture.unverifiedDraft ? [claim, { ...claim, value: fixture.unverifiedDraft }] : [claim], ...reported };
     }
     // A closed final contract selects acquired material. For authored positives,
     // the same frozen support can render without emitting the draft paraphrase.
@@ -1348,12 +1375,12 @@ function useBehavioralDraft(fixture: BehavioralFixture) {
       (probe.alternatives ?? []).some(alternative => comparableText(prose) === comparableText(alternative)));
     const equivalent = supported && catalog.find(row => row.sourceNumber === index
       && (supported.evidence ?? [supported.text]).every(fragment => includesClaim(row.text, fragment)));
-    if (equivalent) return { claims: [passageClaim(equivalent)] };
+    if (equivalent) return { claims: [passageClaim(equivalent)], ...reported };
     const attempted = catalog.find(row => row.sourceNumber === index);
     // Exercise the same unsupported content against a closed contract without
     // letting the fixture replace a bad citation or rewrite the candidate.
     return { claims: attempted ? [{ ...passageClaim(attempted), value: prose }]
-      : [{ ...passageClaim(catalog[0]), evidenceId: 'unknown-evidence' }] };
+      : [{ ...passageClaim(catalog[0]), evidenceId: 'unknown-evidence' }], ...reported };
   };
 }
 

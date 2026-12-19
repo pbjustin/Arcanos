@@ -22,7 +22,8 @@ export const BEHAVIORAL_CANDIDATE_SHAPES = Object.freeze([
 ]);
 // The replay code that turns a frozen case into requests and observations.
 const ADAPTER_FILES = Object.freeze([
-  'scripts/evaluation/behavioral.mjs', 'scripts/evaluation/evaluation.mjs', 'tests/gaming-guide-answer-delivery.integration.test.ts'
+  'scripts/evaluation/behavioral.mjs', 'scripts/evaluation/evaluation.mjs', 'tests/gaming-guide-answer-delivery.integration.test.ts',
+  'tests/testUtils/gamingEvidenceSelectionModel.ts'
 ]);
 const idPattern = /^[a-z][a-z0-9-]{0,79}$/u;
 const sha = /^[a-f0-9]{40}$/u;
@@ -52,8 +53,7 @@ export function readBehavioralAdapter() {
 }
 
 function isEvaluationOverlay(path) {
-  return path === 'tests/gaming-guide-answer-delivery.integration.test.ts'
-    || /^(?:docs\/|examples\/evaluation\/behavioral\/|scripts\/evaluation\/)/u.test(path);
+  return ADAPTER_FILES.includes(path) || /^(?:docs\/|examples\/evaluation\/behavioral\/|scripts\/evaluation\/)/u.test(path);
 }
 
 /** Bind a local candidate to its base tree and exact non-overlay file changes. */

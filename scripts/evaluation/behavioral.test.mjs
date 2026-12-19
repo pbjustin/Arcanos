@@ -361,16 +361,28 @@ test('gives one working-tree digest to the same text under either line-ending co
 test('identifies the replay code by content and requires it on a provider-free receipt', () => {
   const sources = { 'scripts/evaluation/behavioral.mjs': 'export const reporter = 1;\n',
     'scripts/evaluation/evaluation.mjs': 'export const digest = 1;\n',
-    'tests/gaming-guide-answer-delivery.integration.test.ts': 'export const replay = 1;\n' };
+    'tests/gaming-guide-answer-delivery.integration.test.ts': 'export const replay = 1;\n',
+    'tests/testUtils/gamingEvidenceSelectionModel.ts': 'export const model = 1;\n', 'src/guide.ts': 'export const guide = 1;\n' };
   const repository = temporaryRepository(sources);
   try {
     const recorded = repository.run('--adapter');
     assert.match(recorded.digest, /^[a-f0-9]{64}$/u);
-    assert.equal(recorded.files, 3);
+    assert.equal(recorded.files, 4);
     repository.write('tests/gaming-guide-answer-delivery.integration.test.ts', 'export const replay = 1;\r\n');
     assert.deepEqual(repository.run('--adapter'), recorded);
     repository.write('tests/gaming-guide-answer-delivery.integration.test.ts', 'export const replay = 2;\n');
-    assert.notEqual(repository.run('--adapter').digest, recorded.digest);
+    const replayed = repository.run('--adapter');
+    assert.notEqual(replayed.digest, recorded.digest);
+    // The model that stands in for the provider decides what a case submits.
+    repository.write('tests/testUtils/gamingEvidenceSelectionModel.ts', 'export const model = 2;\n');
+    assert.notEqual(repository.run('--adapter').digest, replayed.digest);
+
+    // Replay code is measured by the adapter digest and is no part of the runtime under test.
+    repository.write('src/guide.ts', 'export const guide = 2;\n');
+    const runtime = repository.run('--runtime-worktree', repository.revision);
+    assert.equal(runtime.changedFiles, 1);
+    repository.write('tests/testUtils/gamingEvidenceSelectionModel.ts', 'export const model = 3;\n');
+    assert.deepEqual(repository.run('--runtime-worktree', repository.revision), runtime);
   } finally {
     repository.remove();
   }
