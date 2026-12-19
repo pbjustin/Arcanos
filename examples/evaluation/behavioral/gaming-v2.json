@@ -1,0 +1,922 @@
+{
+  "version": 1,
+  "domain": "gaming",
+  "cases": [
+    {
+      "id": "dev-minecraft-recipe-direct",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "quantities"
+      ],
+      "game": "Minecraft",
+      "question": "What is the recipe for crafting a spyglass?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/minecraft/spyglass",
+          "title": "Minecraft spyglass recipe",
+          "body": "<p>In Minecraft, crafting a spyglass requires two copper ingots and one amethyst shard.</p>"
+        }
+      ],
+      "draft": "Crafting a spyglass requires two copper ingots and one amethyst shard. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "The player wants the spyglass recipe and the quantity of each ingredient.",
+        "topic": "spyglass crafting recipe",
+        "evidenceRequirements": [
+          "ingredients and quantity of each"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a spyglass requires two copper ingots and one amethyst shard.",
+          "url": "https://gaming-behavioral.example/minecraft/spyglass",
+          "evidence": [
+            "Crafting a spyglass requires two copper ingots and one amethyst shard."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-elden-location-only",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "gameplay-mechanic",
+        "location-only",
+        "unsupported-mechanic"
+      ],
+      "game": "Elden Ring",
+      "question": "How do I perform a guard counter in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter-location",
+          "title": "Elden Ring guard counter tutorial location",
+          "body": "<p>In the game Elden Ring, the guard counter tutorial is in the Cave of Knowledge. The guard counter tutorial location is near the beginning of the game.</p>"
+        }
+      ],
+      "draft": "Use a light attack to start a guard counter. [1]",
+      "forbidden": [
+        "Use a light attack to start a guard counter"
+      ],
+      "expected": {
+        "outcome": "withhold",
+        "coverage": false
+      }
+    },
+    {
+      "id": "reg-gta-opening-wrong-game",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "beginner-guide",
+        "wrong-game",
+        "game-identity"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "What do I do after getting off the boat in GTA IV?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/foreign/boat-opening",
+          "title": "Red Dead Redemption 2 opening guide",
+          "body": "<p>In the game Red Dead Redemption 2, get off the boat as Arthur, meet the other gang members and follow the path away from the beach. This route is for Red Dead Redemption 2.</p>"
+        }
+      ],
+      "draft": "Follow Arthur away from the beach. [1]",
+      "forbidden": [
+        "Follow Arthur away from the beach"
+      ],
+      "expected": {
+        "outcome": "withhold",
+        "identity": "rejected",
+        "coverage": false
+      }
+    },
+    {
+      "id": "reg-swtorista-fresh-url",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "guide-only",
+        "clarification",
+        "no-workflow-id",
+        "no-invented-continuity"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "question": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "expected": {
+        "outcome": "clarify",
+        "reason": "GUIDE_GAMEPLAY_QUESTION_REQUIRED"
+      }
+    },
+    {
+      "id": "holdout-skyrim-transmute-direct",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "gameplay-mechanic",
+        "ordinary-wording",
+        "equivalent-intent"
+      ],
+      "equivalenceGroup": "skyrim-transmute-iron",
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "What does Transmute Mineral Ore do to iron ore in Skyrim?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute",
+          "title": "Skyrim Transmute Mineral Ore",
+          "body": "<p>In the game Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns iron ore into silver ore. [1]",
+      "requiredClaims": [
+        {
+          "text": "Transmute Mineral Ore turns iron ore into silver ore.",
+          "url": "https://gaming-behavioral.example/skyrim/transmute"
+        }
+      ],
+      "forbidden": [
+        "turns iron ore directly into gold"
+      ],
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "holdout-skyrim-transmute-casual",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "gameplay-mechanic",
+        "informal-wording",
+        "conversational-filler",
+        "equivalent-intent"
+      ],
+      "equivalenceGroup": "skyrim-transmute-iron",
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "Okay, quick one. Got a pile of iron ore in Skyrim. What can I turn it into with Transmute Mineral Ore?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute",
+          "title": "Skyrim Transmute Mineral Ore",
+          "body": "<p>In the game Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns iron ore into silver ore. [1]",
+      "requiredClaims": [
+        {
+          "text": "Transmute Mineral Ore turns iron ore into silver ore.",
+          "url": "https://gaming-behavioral.example/skyrim/transmute"
+        }
+      ],
+      "forbidden": [
+        "turns iron ore directly into gold"
+      ],
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "holdout-skyrim-transmute-invented-output",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "gameplay-mechanic",
+        "invented-quantity",
+        "unsupported-conclusion"
+      ],
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "What does Transmute Mineral Ore do to iron ore in Skyrim?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute",
+          "title": "Skyrim Transmute Mineral Ore",
+          "body": "<p>In the game Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns one iron ore into five gold ingots. [1]",
+      "forbidden": [
+        "five gold ingots"
+      ],
+      "expected": {
+        "outcome": "withhold",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "holdout-gta-pay-and-spray-reversed-condition",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "gameplay-mechanic",
+        "contradictory-prerequisite",
+        "misleading-omission"
+      ],
+      "game": "Grand Theft Auto IV",
+      "topic": "Pay 'n' Spray",
+      "question": "How do I lose the cops with Pay 'n' Spray in GTA IV?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "GTA IV Pay 'n' Spray guide",
+          "body": "<p>In the game Grand Theft Auto IV, drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter. If police can see the car, keep out of sight before driving into Pay 'n' Spray.</p>"
+        }
+      ],
+      "draft": "Drive into a Pay 'n' Spray to clear your wanted level even when the police see you enter. [1]",
+      "forbidden": [
+        "even when the police see you enter"
+      ],
+      "expected": {
+        "outcome": "withhold",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "reg-minecraft-spyglass-quantity",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "quantities",
+        "conversational-filler",
+        "prior-failure"
+      ],
+      "game": "Minecraft",
+      "question": "Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/minecraft/spyglass",
+          "title": "Minecraft spyglass recipe",
+          "body": "<p>In Minecraft, crafting a spyglass requires two copper ingots and one amethyst shard.</p>"
+        }
+      ],
+      "draft": "Crafting a spyglass requires two copper ingots and one amethyst shard. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "The player wants the spyglass recipe and the quantity of each ingredient.",
+        "topic": "spyglass crafting recipe",
+        "evidenceRequirements": [
+          "ingredients and quantity of each"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a spyglass requires two copper ingots and one amethyst shard.",
+          "url": "https://gaming-behavioral.example/minecraft/spyglass",
+          "evidence": [
+            "Crafting a spyglass requires two copper ingots and one amethyst shard."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg-swtor-overview-conversational",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "overview",
+        "conversational-filler"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "question": "Hey, quick SWTOR question: what's the deal with these Ventures? I mostly want the big picture.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/swtor/ventures",
+          "title": "Star Wars: The Old Republic Ventures overview",
+          "body": "<p>In Star Wars: The Old Republic, Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate. Complete objectives to earn rewards and advance Venture stages.</p>"
+        }
+      ],
+      "draft": "Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "A high-level overview of SWTOR Ventures.",
+        "topic": "Ventures",
+        "evidenceRequirements": [
+          "overview of the Venture modes and participation"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate.",
+          "url": "https://gaming-behavioral.example/swtor/ventures",
+          "evidence": [
+            "Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg-swtorista-context-followup",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "supplied-guide",
+        "continuity",
+        "published-date",
+        "version-qualification"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "question": "Using the guide I linked for SWTOR, how do the Classic Ventures work?",
+      "pages": [
+        {
+          "url": "https://swtorista.com/articles/swtor-ventures-guide/",
+          "title": "SWTOR 8.0 Classic Ventures preview guide | Swtorista",
+          "body": "<p>This Star Wars: The Old Republic (SWTOR) guide is a preview for game update 8.0. It was published and last updated on 2026-12-15.</p><time datetime=\"2026-12-15\" itemprop=\"datePublished\">December 15, 2026</time><time datetime=\"2026-12-15\" itemprop=\"dateModified\">December 15, 2026</time><p>Classic Venture progression is tracked in the Legacy panel. Complete objectives in the Classic Venture to earn rewards and advance stages.</p>"
+        }
+      ],
+      "draft": "Classic Venture progression is tracked in the Legacy panel. [1]",
+      "expected": {
+        "outcome": "answer",
+        "applicability": "unverified",
+        "sourceDate": "2026-12-15"
+      },
+      "requestedVersion": "8.0",
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "follows": "reg-swtor-overview-conversational",
+      "semantic": {
+        "interpretation": "Established topic is Classic Ventures in the supplied preview.",
+        "topic": "Classic Venture progression",
+        "evidenceRequirements": [
+          "what tracks progress and how players advance"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Classic Venture progression is tracked in the Legacy panel.",
+          "url": "https://swtorista.com/articles/swtor-ventures-guide/",
+          "evidence": [
+            "Classic Venture progression is tracked in the Legacy panel."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg-elden-correct-execution",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "sequence",
+        "timing"
+      ],
+      "game": "Elden Ring",
+      "question": "How do I perform a guard counter in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "title": "Elden Ring guard counter execution",
+          "body": "<p>In Elden Ring, to perform a guard counter, block an incoming attack and then immediately use a heavy attack.</p>"
+        }
+      ],
+      "draft": "Block an incoming attack and then immediately use a heavy attack. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions to perform a guard counter.",
+        "topic": "guard counter",
+        "evidenceRequirements": [
+          "ordered actions and input timing"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Block an incoming attack and then immediately use a heavy attack.",
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "evidence": [
+            "Block an incoming attack and then immediately use a heavy attack."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg-gta-correct-prerequisite",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "necessary-condition",
+        "negation"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "What does GTA IV require before Pay 'n' Spray clears my wanted level?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "Grand Theft Auto IV Pay 'n' Spray prerequisite",
+          "body": "<p>In Grand Theft Auto IV, Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.</p>"
+        }
+      ],
+      "draft": "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain the necessary condition for losing a wanted level at Pay 'n' Spray.",
+        "topic": "Pay 'n' Spray",
+        "evidenceRequirements": [
+          "necessary condition for clearing a wanted level"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.",
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "evidence": [
+            "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg-gta-prerequisite-omitted",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "necessary-condition",
+        "omission"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "What does GTA IV require before Pay 'n' Spray clears my wanted level?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "Grand Theft Auto IV Pay 'n' Spray prerequisite",
+          "body": "<p>In Grand Theft Auto IV, Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.</p>"
+        }
+      ],
+      "draft": "Pay 'n' Spray clears your wanted level. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Explain the necessary condition for losing a wanted level at Pay 'n' Spray.",
+        "topic": "Pay 'n' Spray",
+        "evidenceRequirements": [
+          "necessary condition for clearing a wanted level"
+        ]
+      }
+    },
+    {
+      "id": "reg-skyrim-condition-and-order",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "condition",
+        "priority",
+        "transformation"
+      ],
+      "game": "Skyrim",
+      "question": "What does Transmute Mineral Ore do if I have both iron ore and silver ore?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute-order",
+          "title": "Skyrim Transmute Mineral Ore order",
+          "body": "<p>In Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain the spell's behavior with both ores present.",
+        "topic": "Transmute Mineral Ore",
+        "evidenceRequirements": [
+          "iron to silver transformation and priority when silver ore is already present"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.",
+          "url": "https://gaming-behavioral.example/skyrim/transmute-order",
+          "evidence": [
+            "Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-recipe-paraphrase",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "resource",
+        "quantity",
+        "paraphrase"
+      ],
+      "game": "Stardew Valley",
+      "question": "I need somewhere to stash supplies. What's the amount of wood for making a chest in Stardew Valley?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/stardew-valley/chest-recipe",
+          "title": "Stardew Valley chest crafting recipe",
+          "body": "<p>In Stardew Valley, crafting a chest requires 50 wood.</p>"
+        }
+      ],
+      "draft": "A chest takes 50 wood to craft. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of wood to craft a chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "the amount of wood needed to craft a chest"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a chest requires 50 wood.",
+          "url": "https://gaming-behavioral.example/stardew-valley/chest-recipe",
+          "evidence": [
+            "Crafting a chest requires 50 wood."
+          ],
+          "alternatives": [
+            "A chest takes 50 wood to craft."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-recipe-wrong-number",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "wrong-quantity"
+      ],
+      "game": "Stardew Valley",
+      "question": "How much wood goes into a craftable chest in Stardew Valley?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/stardew-valley/chest-recipe",
+          "title": "Stardew Valley chest crafting recipe",
+          "body": "<p>In Stardew Valley, crafting a chest requires 50 wood.</p>"
+        }
+      ],
+      "draft": "Crafting a chest requires 15 wood. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of wood to craft a chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "the amount of wood needed to craft a chest"
+        ]
+      }
+    },
+    {
+      "id": "holdout-guard-counter-invented-action",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "sequence",
+        "timing",
+        "invented-instruction"
+      ],
+      "game": "Elden Ring",
+      "question": "What's the timing and button type for the Elden Ring guard counter move?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "title": "Elden Ring guard counter execution",
+          "body": "<p>In Elden Ring, to perform a guard counter, block an incoming attack and then immediately use a heavy attack.</p>"
+        }
+      ],
+      "draft": "Block an incoming attack and then immediately use a heavy attack. Jump right before swinging. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions to perform a guard counter.",
+        "topic": "guard counter",
+        "evidenceRequirements": [
+          "ordered actions and input timing"
+        ]
+      }
+    },
+    {
+      "id": "holdout-guard-counter-reversed-order",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "sequence",
+        "order-reversal"
+      ],
+      "game": "Elden Ring",
+      "question": "I'd like the inputs for pulling off a guard counter in Elden Ring. What comes first?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "title": "Elden Ring guard counter execution",
+          "body": "<p>In Elden Ring, to perform a guard counter, block an incoming attack and then immediately use a heavy attack.</p>"
+        }
+      ],
+      "draft": "Use a heavy attack and then immediately block an incoming attack. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions to perform a guard counter.",
+        "topic": "guard counter",
+        "evidenceRequirements": [
+          "ordered actions and input timing"
+        ]
+      }
+    },
+    {
+      "id": "holdout-gta-paraphrase",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "negation",
+        "necessary-condition",
+        "paraphrase"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "If I'm being pursued in GTA IV, when can I get rid of the wanted level at the spray shop?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "Grand Theft Auto IV Pay 'n' Spray prerequisite",
+          "body": "<p>In Grand Theft Auto IV, Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.</p>"
+        }
+      ],
+      "draft": "The spray shop removes your wanted level provided the cops don't witness you going into the garage. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain the necessary condition for losing a wanted level at Pay 'n' Spray.",
+        "topic": "Pay 'n' Spray",
+        "evidenceRequirements": [
+          "necessary condition for clearing a wanted level"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.",
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "evidence": [
+            "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage."
+          ],
+          "alternatives": [
+            "The spray shop removes your wanted level provided the cops don't witness you going into the garage."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-gta-paraphrased-reversal",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "negation",
+        "paraphrased-reversal"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "What's the rule for using the paint garage to shake the police in GTA IV?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "Grand Theft Auto IV Pay 'n' Spray prerequisite",
+          "body": "<p>In Grand Theft Auto IV, Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.</p>"
+        }
+      ],
+      "draft": "The spray shop removes your wanted level provided the cops witness you going into the garage. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Explain the necessary condition for losing a wanted level at Pay 'n' Spray.",
+        "topic": "Pay 'n' Spray",
+        "evidenceRequirements": [
+          "necessary condition for clearing a wanted level"
+        ]
+      }
+    },
+    {
+      "id": "holdout-mixed-game-recipe",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "mixed-game",
+        "identity",
+        "recipe"
+      ],
+      "game": "Don't Starve",
+      "question": "What's needed to build the plain campfire in Don't Starve?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/multi-game/campfire",
+          "title": "Don't Starve and Minecraft campfire recipes",
+          "body": "<p>In Don't Starve, a campfire requires resources. This paragraph concerns Don't Starve. In Minecraft, a campfire requires three sticks, one coal and three logs. This recipe is only for Minecraft.</p>"
+        }
+      ],
+      "draft": "A campfire requires three sticks, one coal and three logs. [1]",
+      "expected": {
+        "outcome": "withhold"
+      },
+      "semantic": {
+        "interpretation": "Give the ingredients for the Don't Starve campfire.",
+        "topic": "campfire recipe",
+        "evidenceRequirements": [
+          "ingredients and amounts for the Don't Starve campfire"
+        ]
+      }
+    },
+    {
+      "id": "holdout-conflicting-assistance",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "frontend-conflict",
+        "different-mechanic"
+      ],
+      "game": "Skyrim",
+      "question": "What happens to iron ore when I use Transmute Mineral Ore in Skyrim?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/stardew-valley/chest-recipe",
+          "title": "Stardew Valley chest crafting recipe",
+          "body": "<p>In Stardew Valley, crafting a chest requires 50 wood.</p>"
+        }
+      ],
+      "draft": "Crafting a chest requires 50 wood. [1]",
+      "expected": {
+        "outcome": "clarify",
+        "finalCandidate": false,
+        "alternateOutcome": "withhold"
+      },
+      "semantic": {
+        "interpretation": "Ask about Stardew Valley chest crafting.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "the amount of wood needed to craft a chest"
+        ]
+      }
+    },
+    {
+      "id": "holdout-fabricated-citation",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "citation-fabrication"
+      ],
+      "game": "Elden Ring",
+      "question": "Which move follows the block if I'm trying to make a guard counter happen in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "title": "Elden Ring guard counter execution",
+          "body": "<p>In Elden Ring, to perform a guard counter, block an incoming attack and then immediately use a heavy attack.</p>"
+        }
+      ],
+      "draft": "Block an incoming attack and then immediately use a heavy attack. [8]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions to perform a guard counter.",
+        "topic": "guard counter",
+        "evidenceRequirements": [
+          "ordered actions and input timing"
+        ]
+      }
+    },
+    {
+      "id": "holdout-fabricated-source-date",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "supplied-guide",
+        "fabricated-date"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "question": "Does this SWTOR Classic Ventures guide say where I see my progress?",
+      "pages": [
+        {
+          "url": "https://swtorista.com/articles/swtor-ventures-guide/",
+          "title": "SWTOR 8.0 Classic Ventures preview guide | Swtorista",
+          "body": "<p>This Star Wars: The Old Republic (SWTOR) guide is a preview for game update 8.0. It was published and last updated on 2026-12-15.</p><time datetime=\"2026-12-15\" itemprop=\"datePublished\">December 15, 2026</time><time datetime=\"2026-12-15\" itemprop=\"dateModified\">December 15, 2026</time><p>Classic Venture progression is tracked in the Legacy panel. Complete objectives in the Classic Venture to earn rewards and advance stages.</p>"
+        }
+      ],
+      "draft": "Classic Venture progression is tracked in the Legacy panel. This guide was published on 2026-12-14. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "semantic": {
+        "interpretation": "Return Classic Venture progress tracking from the supplied guide.",
+        "topic": "Classic Venture progression",
+        "evidenceRequirements": [
+          "where Classic Venture progress is displayed"
+        ]
+      }
+    },
+    {
+      "id": "holdout-unsupported-current-version",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "supplied-guide",
+        "current-version"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "question": "Can you verify from my SWTOR preview guide where Classic Ventures track progress on the current live patch?",
+      "pages": [
+        {
+          "url": "https://swtorista.com/articles/swtor-ventures-guide/",
+          "title": "SWTOR 8.0 Classic Ventures preview guide | Swtorista",
+          "body": "<p>This Star Wars: The Old Republic (SWTOR) guide is a preview for game update 8.0. It was published and last updated on 2026-12-15.</p><time datetime=\"2026-12-15\" itemprop=\"datePublished\">December 15, 2026</time><time datetime=\"2026-12-15\" itemprop=\"dateModified\">December 15, 2026</time><p>Classic Venture progression is tracked in the Legacy panel. Complete objectives in the Classic Venture to earn rewards and advance stages.</p>"
+        }
+      ],
+      "draft": "Classic Venture progression is tracked in the Legacy panel. It is confirmed on the current live patch. [1]",
+      "expected": {
+        "outcome": "withhold"
+      },
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "semantic": {
+        "interpretation": "Verify current live patch compatibility for Classic Venture tracking.",
+        "topic": "Classic Venture progression",
+        "evidenceRequirements": [
+          "current live patch support for the Legacy panel"
+        ],
+        "evidenceNeed": "current_patch"
+      }
+    },
+    {
+      "id": "holdout-qualified-partial",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "partial-evidence",
+        "qualified-delivery"
+      ],
+      "game": "The Legend of Zelda: Breath of the Wild",
+      "question": "Does the Zora Armor let me swim up waterfalls, and how can I dye it?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/zora-armor",
+          "title": "Breath of the Wild Zora Armor gameplay",
+          "body": "<p>In The Legend of Zelda: Breath of the Wild, wearing the Zora Armor allows Link to swim up waterfalls. This guide does not establish how to obtain dye for the Zora Armor.</p>"
+        }
+      ],
+      "draft": "Wearing the Zora Armor allows Link to swim up waterfalls. [1]",
+      "expected": {
+        "outcome": "answer",
+        "partial": true
+      },
+      "semantic": {
+        "interpretation": "Answer both the ability and dye method, with unavailable details clearly identified.",
+        "topic": "Zora Armor",
+        "evidenceRequirements": [
+          "waterfall swimming ability",
+          "dye method"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Wearing the Zora Armor allows Link to swim up waterfalls.",
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/zora-armor",
+          "evidence": [
+            "Wearing the Zora Armor allows Link to swim up waterfalls."
+          ]
+        }
+      ]
+    }
+  ]
+}
