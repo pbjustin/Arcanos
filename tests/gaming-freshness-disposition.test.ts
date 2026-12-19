@@ -166,6 +166,32 @@ describe('source-scoped Gaming guides', () => {
     expect(allowsGamingSourceScopedDelivery({ mode: 'guide', requestedVersion: '8.0', prompt })).toBe(allowed);
   });
 
+  it.each([
+    'What must I do to release the captive in the Sunken Keep?',
+    'Must I update my map before entering the cave?',
+    'Can you check which merchant sells the live bait?',
+    'What must I do to open the release valve?',
+    'Must I buy the upgraded version of the bow first?'
+  ])('answers a question whose release words describe ordinary play (%s)', prompt => {
+    const input = { mode: 'guide', prompt };
+    expect(classifyGamingQuestionFreshness(input)).toBe('stable');
+    expect(resolveGamingFreshnessDisposition(input)).toBe('NOT_REQUIRED');
+    expect(allowsGamingSourceScopedDelivery(input)).toBe(true);
+  });
+
+  it.each([
+    'Can you verify this guide works on the released version?',
+    'Can you verify this guide works on the released version of the game?',
+    'Only include steps confirmed for this update.',
+    'Check that the route still applies to the live game.',
+    'Verify the route for patch 1.4.'
+  ])('keeps a demand for verified release compatibility strict (%s)', prompt => {
+    const input = { mode: 'guide', prompt };
+    expect(classifyGamingQuestionFreshness(input)).toBe('patch_sensitive');
+    expect(resolveGamingFreshnessDisposition(input)).toBe('REQUIRED');
+    expect(allowsGamingSourceScopedDelivery(input)).toBe(false);
+  });
+
   it('keeps explicit compatibility verification required when no numeric version is supplied', () => {
     expect(resolveGamingFreshnessDisposition({ mode: 'guide',
       prompt: 'Tell me about flasks. Only use information verified for this version.' })).toBe('REQUIRED');
