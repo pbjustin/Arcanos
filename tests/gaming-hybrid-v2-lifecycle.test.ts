@@ -4,7 +4,8 @@ import { createGamingHybridWorkflow } from '../src/services/gamingHybridKnowledg
 import { evaluateGamingHybridCandidates } from '../src/services/gamingHybridCandidates.js';
 import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION as contractVersion,
   GAMING_HYBRID_V2_LIMITS } from '../src/shared/gaming/gamingHybridContract.js';
-import { gamingHybridCitationTargets, projectGamingHybridSuppliedGuides } from '../src/shared/gaming/gamingHybridPolicyCore.js';
+import { gamingHybridCitationTargets, projectGamingHybridSuppliedGuides,
+  withoutGamingMarkdownLinkTitles } from '../src/shared/gaming/gamingHybridPolicyCore.js';
 import type { GamingStoredKnowledgeContext } from '../src/services/gamingStoredKnowledge.js';
 
 const start = Date.parse('2026-10-03T12:00:00.000Z');
@@ -386,5 +387,17 @@ describe('v2 actor-bound recovery lifecycle', () => {
       + 'Also (https://fixture.example/Item_(Bow)).'
     )).toEqual(['https://fixture.example/Item_(Sword_(Rare))', 'https://fixture.example/Item_(Shield)',
       'https://fixture.example/Item_(Bow)']);
+  });
+
+  it('drops Markdown link hover titles and keeps each link, its destination and the surrounding text', () => {
+    expect(withoutGamingMarkdownLinkTitles(
+      'Read [1](https://fixture.example/Item_(Sword_(Rare)) "Press the red button twice"). '
+      + 'See [Guide](<https://fixture.example/Item_(Shield)> (Guide title)) and [2](https://fixture.example/b \'Sell it\'). '
+      + 'Also [3](https://fixture.example/c), (https://fixture.example/Item_(Bow)) and "a quoted phrase".'
+    )).toBe('Read [1](https://fixture.example/Item_(Sword_(Rare))). '
+      + 'See [Guide](<https://fixture.example/Item_(Shield)>) and [2](https://fixture.example/b). '
+      + 'Also [3](https://fixture.example/c), (https://fixture.example/Item_(Bow)) and "a quoted phrase".');
+    const untitled = 'Turn the valve. [1](https://fixture.example/guide)\n\n"Quoted" text (in parentheses) stays.';
+    expect(withoutGamingMarkdownLinkTitles(untitled)).toBe(untitled);
   });
 });

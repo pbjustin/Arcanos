@@ -62,7 +62,7 @@ import { formatStoredGamingEvidence } from "@services/gamingStoredKnowledge.js";
 import { normalizeGamingVersionContext, pickGamingPlayerContext, resolveGamingPlayerContext, type GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
 import { resolveGamingAnswerPolicy } from "@shared/gaming/gamingAnswerPolicy.js";
 import { GAMING_HYBRID_INTAKE } from '@shared/gaming/gamingGuideIntakeCore.js';
-import { readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
+import { readGamingMarkdownCitationDestination, withoutGamingMarkdownLinkTitles } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution } from './gamingGameplaySelection.js';
 import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
@@ -1520,6 +1520,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       throw Object.assign(new Error("Gaming provider returned a refusal instead of gameplay guidance."), {
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
+    }
+    if (!evidenceClaims && !gameplaySelection && !prepared?.gamingPatchSelection) {
+      // The model wrote this text. No source check reads a link's hover title, so it is not delivered.
+      trinityResult.result = withoutGamingMarkdownLinkTitles(trinityResult.result);
     }
     if (evidenceClaims && !evidenceClaims.matches(trinityResult.result)) {
       reportIntegrityFailure('UNSUPPORTED_CLAIM');
