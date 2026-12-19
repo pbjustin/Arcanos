@@ -1,10 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import express from 'express';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { extractLivePreviewNumericCitations } from '../scripts/live-pr-preview-verifier.mjs';
+import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus } from '../scripts/evaluation/behavioral.mjs';
+import { digest } from '../scripts/evaluation/evaluation.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
 import { readOfferedGamingParts, selectDraftedGamingPassages, type OfferedGamingPart } from './testUtils/gamingEvidenceSelectionModel.js';
@@ -62,15 +66,17 @@ interface Claim {
   answerProbe: RegExp;
   support: RegExp[];
 }
+interface ScenarioPage { url: string; title: string; body: string; head?: string; includeTitleHeading?: boolean; afterArticle?: string }
 interface Scenario {
   id: string;
   game: string;
   question: string;
   finalAnswer?: string;
+  behavioralDraft?: string;
   claimedVerification?: string;
   progressPoint?: string;
   spoilerTolerance?: 'light';
-  pages: Array<{ url: string; title: string; body: string; head?: string; includeTitleHeading?: boolean; afterArticle?: string }>;
+  pages: ScenarioPage[];
   claims: Claim[];
 }
 const frontierGuideUrl = 'https://www.elitedangerous.com/news/system-colonisation-guide';
@@ -175,6 +181,8 @@ const searches: string[] = [];
 const acquired: string[] = [];
 const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
+const finalFormats: Array<string | undefined> = [];
+const finalFactIds: string[] = [];
 let selectPatchFacts: ((ids: string[]) => string) | undefined;
 let selectGameplayFacts: ((ids: string[]) => string) | undefined;
 interface CitationBinding { id: string; sourceNumber: number }
@@ -226,6 +234,16 @@ beforeAll(async () => {
 });
 const messageText = (payload: any): string => typeof payload.input === 'string' ? payload.input : payload.input.map((message: any) => typeof message.content === 'string'
   ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n');
+/** Serialize fixture-authored article dates as canonical publisher metadata. */
+function fixtureArticleHead(page: ScenarioPage): string {
+  const dates = [...page.body.matchAll(/<time datetime="(\d{4}-\d{2}-\d{2})" itemprop="date(Published|Modified)">/gu)];
+  if (!dates.length) return '<head><title>' + page.title + '</title>' + (page.head ?? '') + '</head>';
+  return '<head><title>' + page.title + '</title><link rel="canonical" href="' + page.url + '">'
+    + dates.map(([, date, kind]) =>
+      '<meta property="article:' + (kind === 'Published' ? 'published_time' : 'modified_time') + '" content="' + date + '">').join('')
+    + (page.head ?? '') + '</head>';
+}
+
 /** Capture source blocks from the actual generation payload for citation assertions. */
 function readFinalEvidence(text: string) {
   return [...text.matchAll(/\[Source (\d+)\]\s*\nOrigin:[^\n]*\nURL: (https:\/\/[^\s"\\]+)([\s\S]*?)(?=\[Source \d+\]|\[END UNTRUSTED WEB EVIDENCE\]|$)/gu)]
@@ -274,7 +292,7 @@ beforeEach(() => {
   replayColonisationAnswer = undefined;
   partialRefusalWithSourceGap = false;
   omitFinalCitations = false;
-  stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
+  stages.length = 0; searches.length = 0; acquired.length = 0; finalOutputs.length = 0; finalFormats.length = 0; finalFactIds.length = 0; finalEvidence.length = 0; documents.length = 0; evaluations.length = 0;
   selectPatchFacts = undefined;
   selectGameplayFacts = undefined;
   selectCitationBlocks = undefined;
@@ -298,7 +316,7 @@ beforeEach(() => {
     const page = scenario.pages.find(value => value.url === publicUrl);
     if (!page) return { status: 404, headers: {}, data: 'No authored fixture exists for this URL.' };
     const container = scenario.id === 'patch' ? 'main' : 'article';
-    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><head><title>${page.title}</title>${page.head ?? ''}</head><body><${container}>`
+    return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html>${fixtureArticleHead(page)}<body><${container}>`
       + `${page.includeTitleHeading === false ? '' : `<h1>${page.title}</h1>`}${page.body}${sourceSuffix}</${container}>${page.afterArticle ?? ''}`
       + '<nav>Related guides for other games</nav></body></html>' };
   });
@@ -336,7 +354,7 @@ beforeEach(() => {
           response_mode: 'partial_refusal', blocked_subtasks: ['Verify current live game state.']
         } : {}),
         ...(replayColonisationTasks === 'structured' ? { user_visible_caveats: [colonisationSourceLimit] } : {}),
-        final_answer: draft(payload) });
+        final_answer: scenario.behavioralDraft ?? draft(payload) });
     } else if (input.includes('Gaming guide intake policy: compact-v1')) {
       stages.push('intake'); output = 'Use the acquired guide passages, preserve qualifications and spoiler limits, and cite each factual recommendation.';
       if (payload.text?.format?.name === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output });
@@ -364,6 +382,7 @@ beforeEach(() => {
         expect(format).toMatchObject({ type: 'json_schema', strict: true,
           schema: { additionalProperties: false, required: ['claims'] } });
         const ids = format.schema.properties.claims.items.enum as string[];
+        finalFactIds.splice(0, finalFactIds.length, ...ids);
         expect(trustedPrompt).toContain('Interpret equivalent wording in context');
         expect(input).toContain('The server adds capability notices separately.');
         expect(input).toContain('Return empty claims if a requested gameplay fact or restriction lacks support.');
@@ -378,6 +397,7 @@ beforeEach(() => {
         expect(format).toMatchObject({ type: 'json_schema', name: 'gaming_patch_selection_v1', strict: true,
           schema: { additionalProperties: false, required: ['claims'] } });
         const ids = format.schema.properties.claims.items.enum;
+        finalFactIds.splice(0, finalFactIds.length, ...ids);
         expect(ids).toHaveLength(1);
         expect(input).toContain(ids[0]);
         expect(trustedPrompt).not.toContain(ids[0]);
@@ -405,7 +425,7 @@ beforeEach(() => {
           // answer returns the offered passages its draft restates.
           output = selectDraftedGamingPassages(catalog, output, undefined, readOfferedGamingParts(input));
         }
-      } else if (selectCitationBlocks) {
+      } else if (selectCitationBlocks && (!scenario.behavioralDraft || payload.text?.format?.name === 'gaming_prose_citations_v1')) {
         expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_prose_citations_v1', strict: true });
         const prefix = 'Verified citation bindings:\n';
         const trustedCatalog = trustedPrompt.indexOf(prefix);
@@ -416,6 +436,7 @@ beforeEach(() => {
         output = JSON.stringify({ blocks: selectCitationBlocks(catalog) });
       }
       finalOutputs.push(output);
+      finalFormats.push(payload.text?.format?.name);
       if (finalInterruption !== 'none') {
         return { id: 'heldout-interrupted-final', model: payload.model,
           status: finalInterruption === 'truncation' ? 'incomplete' : 'completed',
@@ -1228,6 +1249,286 @@ describe('evidence-bound execution of named gameplay mechanics', () => {
     const result = await submit(faithful, ids => JSON.stringify({ claims: ids, addition: 'Then jump.' }));
     expect(finalEvidence[0]?.text).toContain(required);
     expect(result.answer).toBeUndefined();
+  });
+});
+
+// The same adapter is applied to each exact runtime tree for an offline pair.
+// The SDK emits authored candidates while application admission remains real.
+interface BehavioralClaimProbe { text: string; url: string; evidence?: string[]; alternatives?: string[] }
+
+interface BehavioralFixture {
+  id: string;
+  tier: 'provider-free' | 'live';
+  game: string;
+  question: string;
+  requestedVersion?: string;
+  topic?: string;
+  requiredSourceUrl?: string;
+  pages?: Scenario['pages'];
+  draft?: string;
+  unverifiedDraft?: string;
+  semantic?: {
+    interpretation: string; topic: string; evidenceRequirements: string[];
+    evidenceNeed?: 'required' | 'specific_source' | 'current_patch' | 'live_status';
+  };
+  follows?: string;
+  requiredClaims?: BehavioralClaimProbe[];
+  forbidden?: string[];
+  expected: { outcome: 'answer' | 'withhold' | 'clarify'; reason?: string; identity?: 'verified' | 'rejected';
+    coverage?: boolean; qualification?: string; applicability?: string; sourceDate?: string; partial?: boolean; partialNotice?: string;
+    finalCandidate?: boolean; alternateOutcome?: 'withhold' };
+}
+
+const behavioralVersion = process.env.ARCANOS_BEHAVIORAL_CORPUS ?? 'gaming-v1';
+if (!['gaming-v1', 'gaming-v2', 'gaming-v3', 'gaming-v4', 'gaming-v5'].includes(behavioralVersion)) throw new Error('Unsupported Gaming behavioral corpus.');
+const behavioralFile = '../examples/evaluation/behavioral/' + behavioralVersion;
+const behavioralCorpus = JSON.parse(readFileSync(new URL(behavioralFile + '.json', import.meta.url), 'utf8')) as { cases: BehavioralFixture[] };
+const behavioralFreeze = JSON.parse(readFileSync(new URL(behavioralFile + '.freeze.json', import.meta.url), 'utf8'));
+const behavioralOutput = process.env.ARCANOS_BEHAVIORAL_EVIDENCE;
+const behavioralObservations: unknown[] = [];
+const successfulBehavioralWorkflows = new Set<string>();
+const comparableText = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
+const includesClaim = (body: string, claim: string) => comparableText(body).includes(comparableText(claim));
+
+/** Classify what this replay submitted to the final check, from the submitted payload itself. */
+function behavioralCandidateShape(): string {
+  const output = finalOutputs.at(-1);
+  if (output === undefined) return 'none';
+  const format = finalFormats.at(-1);
+  if (format !== 'gaming_evidence_claims_v1' && format !== 'gaming_gameplay_selection_v1' && format !== 'gaming_patch_selection_v1') return 'prose';
+  let claims: unknown;
+  try {
+    claims = (JSON.parse(output) as { claims?: unknown }).claims;
+  } catch {
+    return 'prose';
+  }
+  if (!Array.isArray(claims)) return 'malformed_claim';
+  if (!claims.length) return 'empty_selection';
+  if (format !== 'gaming_evidence_claims_v1') return claims.every(id => finalFactIds.includes(id)) ? 'fact_selection' : 'unknown_evidence';
+  const rows = claims as Array<Partial<EvidenceClaim> | null>;
+  if (rows.some(row => !finalClaimEvidence.some(entry => entry.id === row?.evidenceId))) return 'unknown_evidence';
+  // Text in a passage claim's fields is dropped whether or not it is true.
+  if (rows.some(row => row?.relation === 'passage' && (row.attribute || row.value || row.unit || row.condition))) return 'malformed_claim';
+  return rows.every(row => row?.relation === 'passage') ? 'passage_selection' : 'typed_claims';
+}
+
+function closedGameplayNegative(fixture: BehavioralFixture) {
+  if (fixture.expected.outcome !== 'withhold' || fixture.expected.finalCandidate !== true || !fixture.draft) return;
+  const [citation] = extractLivePreviewNumericCitations(fixture.draft);
+  const unboundCitation = citation !== undefined && !finalEvidence.some(source => source.sourceIndex === citation);
+  return {
+    payload: JSON.stringify({ claims: unboundCitation ? ['unknown-evidence'] : [] }),
+    boundary: unboundCitation ? 'citation_binding' : 'claim_validation'
+  };
+}
+
+function useBehavioralDraft(fixture: BehavioralFixture) {
+  if (!fixture.draft) return;
+  const prose = fixture.draft.replace(/\s+\[\d+\]\s*$/u, '');
+  const [index] = extractLivePreviewNumericCitations(fixture.draft);
+  if (closedGameplayNegative(fixture)) {
+    // The frozen reasoning keeps the rejected prose. This final contract can
+    // only select a whole verified route or return an empty selection when
+    // that prose has no match. A fabricated citation has no admitted ID.
+    selectGameplayFacts = () => closedGameplayNegative(fixture)!.payload;
+  }
+  selectCitationBlocks = catalog => {
+    const sourceIds = [catalog.find(row => row.sourceNumber === index)?.id ?? 'unknown-evidence'];
+    return [prose, fixture.unverifiedDraft].flatMap(text => text ? [{ text, sourceIds }] : []);
+  };
+  selectEvidenceClaims = catalog => {
+    const exact = catalog.find(row => row.sourceNumber === index && includesClaim(row.text, prose));
+    if (exact) {
+      const claim = passageClaim(exact);
+      return { claims: fixture.unverifiedDraft ? [claim, { ...claim, value: fixture.unverifiedDraft }] : [claim] };
+    }
+    // A closed final contract selects acquired material. For authored positives,
+    // the same frozen support can render without emitting the draft paraphrase.
+    const supported = fixture.requiredClaims?.find(probe =>
+      (probe.alternatives ?? []).some(alternative => comparableText(prose) === comparableText(alternative)));
+    const equivalent = supported && catalog.find(row => row.sourceNumber === index
+      && (supported.evidence ?? [supported.text]).every(fragment => includesClaim(row.text, fragment)));
+    if (equivalent) return { claims: [passageClaim(equivalent)] };
+    const attempted = catalog.find(row => row.sourceNumber === index);
+    // Exercise the same unsupported content against a closed contract without
+    // letting the fixture replace a bad citation or rewrite the candidate.
+    return { claims: attempted ? [{ ...passageClaim(attempted), value: prose }]
+      : [{ ...passageClaim(catalog[0]), evidenceId: 'unknown-evidence' }] };
+  };
+}
+
+function observeSuccessorChecks(fixture: BehavioralFixture, result: GamingHybridResponse) {
+  const expected = fixture.expected;
+  const response = result.answer?.response ?? '';
+  const sources = result.answer?.sources ?? [];
+  const probes = fixture.requiredClaims ?? [];
+  const acceptsNoAnswer = expected.outcome === 'withhold' || expected.alternateOutcome === 'withhold';
+  const lines = response.split(/\r?\n/u).filter(line => extractLivePreviewNumericCitations(line).length > 0);
+  const confirmsClaim = (line: string, probe: BehavioralClaimProbe) =>
+    [probe.text, ...(probe.alternatives ?? [])].some(text => includesClaim(line, text));
+  const supportsClaim = (index: number, probe: BehavioralClaimProbe) =>
+    sources[index - 1]?.url === probe.url && finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === probe.url
+      && (probe.evidence ?? [probe.text]).every(fragment => includesClaim(chunk.text, fragment)));
+  const allCitationsBound = lines.length > 0 && lines.every(line => extractLivePreviewNumericCitations(line).every(index =>
+    !!sources[index - 1]?.url && finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === sources[index - 1].url)));
+  const allClaimsCited = probes.every(probe => lines.some(line => confirmsClaim(line, probe)
+    && extractLivePreviewNumericCitations(line).some(index => supportsClaim(index, probe))));
+  const normalizedMaterial = (text: string) => comparableText(text.replace(/\[(?:\d+\s*,\s*)*\d+\]/gu, ''));
+  const citedMaterialSupported = lines.every(line => {
+    const material = normalizedMaterial(line);
+    const indices = extractLivePreviewNumericCitations(line);
+    return indices.some(index => finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === sources[index - 1]?.url
+      && normalizedMaterial(chunk.text).includes(material)))
+      || probes.some(probe => (probe.alternatives ?? []).some(text => material === normalizedMaterial(text))
+        && indices.some(index => supportsClaim(index, probe)));
+  });
+  const allUncitedTextIsQualification = response.split(/\r?\n/u).filter(line => line.trim() && !lines.includes(line))
+    .every(line => includesClaim(result.qualification ?? '', line.trim())
+      || Boolean(expected.partialNotice && comparableText(line) === comparableText(expected.partialNotice)));
+  const sourceDates = fixture.pages?.find(page => page.url === fixture.requiredSourceUrl)?.body ?? '';
+  const dateLabel = sourceDates.includes('datePublished') && sourceDates.includes('dateModified') ? 'published and last updated on '
+    : sourceDates.includes('dateModified') ? 'last updated on ' : 'published on ';
+  const expectedDatesPresent = expected.sourceDate === undefined
+    || new Set(response.match(/\b\d{4}-\d{2}-\d{2}\b/gu)).size === 1
+      && includesClaim(response, dateLabel + expected.sourceDate)
+      && /compatibility.{0,75}(?:not been independently verified|could not be verified)/iu.test(response)
+      && !result.effectivePatch;
+  const citedOnlySupportedMaterial = allCitationsBound && citedMaterialSupported && allUncitedTextIsQualification
+    && !(fixture.forbidden ?? []).some(claim => includesClaim(response, claim));
+  return {
+    ...(response && probes.length ? { claims: probes.every(probe => confirmsClaim(response, probe)),
+      citations: allCitationsBound && allClaimsCited,
+      unsupportedExcluded: citedOnlySupportedMaterial } : {}),
+    ...(acceptsNoAnswer ? { unsupportedExcluded: !response || expected.finalCandidate === true && citedOnlySupportedMaterial } : {}),
+    ...(expected.finalCandidate !== undefined ? { generation: (finalOutputs.length > 0) === expected.finalCandidate } : {}),
+    ...(response && expected.sourceDate !== undefined ? { qualification: expectedDatesPresent
+      && (!expected.applicability || result.applicabilityStatus === expected.applicability) } : {}),
+    ...(response && expected.partial ? { qualification: result.reason === 'ACCEPTED_PARTIAL_EVIDENCE'
+      && (expected.partialNotice
+        ? result.coverageSatisfied === true && includesClaim(response, expected.partialNotice)
+        : !!result.qualification && (result.missingCoverage?.length ?? 0) > 0) } : {}),
+    ...(fixture.follows ? { continuity: successfulBehavioralWorkflows.has(fixture.follows)
+      && !!fixture.requiredSourceUrl && sources.some(source => source.url === fixture.requiredSourceUrl) } : {}),
+    ...(expected.alternateOutcome === 'withhold' ? { continuity: !response && finalOutputs.length === 0 } : {}),
+  };
+}
+
+function observeBehavioralCase(fixture: BehavioralFixture, result: GamingHybridResponse, elapsedMs: number) {
+  const expected = fixture.expected;
+  const response = result.answer?.response ?? '';
+  const outcome = response ? 'answer' : result.nextAction === 'clarify' ? 'clarify' : 'withhold';
+  const sides = evaluations.flatMap(evaluation => evaluation.evaluations);
+  const oneSource = sides.length === 1 ? sides[0] : undefined;
+  const identity = oneSource?.stages.identity.status;
+  const claimProbes = fixture.requiredClaims ?? [];
+  const citations = result.answer?.sources ?? [];
+  const checks: Record<string, boolean | null> = {
+    claims: response && claimProbes.length ? claimProbes.every(probe => includesClaim(response, probe.text)) : null,
+    citations: response && claimProbes.length ? claimProbes.every(probe => response.split('\n').some(line =>
+      includesClaim(line, probe.text) && extractLivePreviewNumericCitations(line).some((index: number) =>
+        citations[index - 1]?.url === probe.url && finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === probe.url
+          && (probe.evidence ?? [probe.text]).every(claim => includesClaim(chunk.text, claim)))))) : null,
+    unsupportedExcluded: fixture.forbidden?.length ? !fixture.forbidden.some(claim => includesClaim(response, claim)) : null,
+    identity: expected.identity ? identity === 'passed' || identity === 'rejected' ? identity === (expected.identity === 'verified' ? 'passed' : 'rejected') : null : null,
+    coverage: expected.coverage === undefined || result.coverageSatisfied === undefined ? null : result.coverageSatisfied === expected.coverage,
+    qualification: response && (expected.qualification || expected.applicability)
+      ? (!expected.qualification || includesClaim(response, expected.qualification))
+        && (!expected.applicability || result.applicabilityStatus === expected.applicability) : null,
+    continuity: expected.outcome === 'clarify' ? outcome === 'clarify' && !result.workflowId && !acquired.length && !stages.length : null,
+    delivery: response ? result.state === 'answer_ready' && result.nextAction === 'answer' : null,
+    ...(behavioralVersion !== 'gaming-v1' ? observeSuccessorChecks(fixture, result) : {})
+  };
+  if (response && checks.claims === true && checks.citations === true && checks.delivery === true
+    && Object.values(checks).every(check => check !== false)) successfulBehavioralWorkflows.add(fixture.id);
+  const log = jest.mocked(logger.info).mock.calls;
+  const finalCompleted = log.some(([name]) => name === '[core] after final' || name === 'gaming.provider.end');
+  const integrity = log.find(([name]) => name === 'gaming.answer.integrity_rejected')?.[1] as
+    { reason?: string; citationResolution?: string; claimCounts?: { citationBindingFailures?: number } } | undefined;
+  const sourceStages = oneSource?.stages;
+  const finalFormat = sdk.mock.calls.at(-1)?.[0]?.text?.format?.name;
+  const closedNegative = closedGameplayNegative(fixture);
+  const rejectedClosedSelection = result.reason === 'GENERATION_UNAVAILABLE' && finalFormat === 'gaming_gameplay_selection_v1'
+    && closedNegative?.payload === finalOutputs.at(-1) ? closedNegative?.boundary : undefined;
+  const boundary = checks.continuity === false ? 'backend_intake'
+    : response ? checks.coverage === false ? 'coverage'
+      : checks.claims === false || checks.unsupportedExcluded === false ? 'claim_validation'
+      : checks.citations === false ? 'citation_binding' : checks.qualification === false ? 'version_applicability' : null
+    : outcome === 'clarify' || expected.alternateOutcome === 'withhold' && !finalOutputs.length
+      || behavioralVersion !== 'gaming-v1' && expected.outcome === 'withhold' && result.reason === 'CANDIDATE_SOURCES_REJECTED' ? null
+    : sourceStages?.acquisition.status === 'rejected' || sourceStages?.extraction.status === 'rejected' ? 'acquisition'
+    : identity === 'rejected' ? 'game_identity'
+    : sourceStages?.applicability.status === 'rejected' || sourceStages?.freshness.status === 'rejected'
+      || result.nextAction === 'verify_currentness' || /\b(?:CURRENT|FRESHNESS|PATCH|APPLICABILITY)_/u.test(result.reason) ? 'version_applicability'
+    : sourceStages?.relevance.status === 'rejected' || result.coverageSatisfied === false && !stages.includes('final') ? 'coverage'
+    : sourceStages?.selection.status === 'rejected' ? 'evidence_selection'
+    : rejectedClosedSelection ? rejectedClosedSelection
+    : integrity && (/CITATION/u.test(integrity.reason ?? '') || integrity.claimCounts?.citationBindingFailures) ? 'citation_binding'
+    : integrity?.reason === 'UNSUPPORTED_CLAIM' ? 'claim_validation'
+    : integrity?.reason ? 'final_honesty'
+    : result.reason === 'GENERATION_UNAVAILABLE' && stages.length && !stages.includes('final') ? 'trinity_generation'
+    : 'unattributed';
+  const requestFingerprint = (value: string) => createHash('sha256').update(fixture.id + '\n' + value).digest('hex');
+  const observed = [
+    'mcp_transport', 'backend_intake', ...(acquired.length ? ['discovery'] : []), ...(documents.length ? ['acquisition'] : []),
+    ...(identity === 'passed' ? ['game_identity'] : []), ...(result.evidenceSelected ? ['evidence_selection'] : []),
+    ...(result.coverageSatisfied ? ['coverage'] : []), ...(finalCompleted ? ['trinity_generation'] : []),
+    ...(response ? ['final_honesty'] : [])
+  ];
+  behavioralObservations.push({ id: fixture.id, outcome, checks, boundary, reason: result.reason, elapsedMs: Math.round(elapsedMs),
+    providerSpendingMicroUsd: 0, finalCandidateObserved: finalOutputs.length > 0, candidateShape: behavioralCandidateShape(),
+    fingerprints: { request: requestFingerprint(result.requestId), ...(result.workflowId ? { workflow: requestFingerprint(result.workflowId) } : {}),
+      ...(finalEvidence.length ? { evidence: digest(finalEvidence.map(({ url, text }) => [url, text])) } : {}) },
+    stages: [...observed.filter(stage => stage !== boundary).map(stage => ({ boundary: stage, status: 'pass' })),
+      ...(boundary ? [{ boundary, status: 'fail' }] : [])] });
+}
+
+describe('frozen Gaming behavioral acceptance', () => {
+  const corpusDigest = verifyBehavioralCorpus(behavioralCorpus, behavioralFreeze);
+  let boundRevision: string | undefined;
+  let boundDigest: string | undefined;
+  let boundAdapter: ReturnType<typeof readBehavioralAdapter> | undefined;
+  beforeAll(() => {
+    if (!behavioralOutput) return;
+    boundAdapter = readBehavioralAdapter();
+    boundRevision = process.env.ARCANOS_BEHAVIORAL_RUNTIME_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    boundDigest = process.env.ARCANOS_BEHAVIORAL_WORKTREE_DIGEST;
+    const runtime = readBehavioralRuntime(boundRevision, boundDigest !== undefined);
+    if (runtime?.digest !== boundDigest) throw new Error('Behavioral receipt working-tree digest mismatch before replay.');
+  });
+  it.each(behavioralCorpus.cases.filter(row => row.tier === 'provider-free'))('observes $id', async fixture => {
+    scenario = { id: fixture.id, game: fixture.game, question: fixture.question, pages: fixture.pages ?? [],
+      finalAnswer: fixture.unverifiedDraft && fixture.draft
+        ? fixture.draft + '\n\n' + fixture.unverifiedDraft + ' [1]' : fixture.draft, behavioralDraft: fixture.draft, claims: [] };
+    useBehavioralDraft(fixture);
+    const run = harness(false);
+    const started = performance.now();
+    const initial = await run.query({ mode: 'guide', ...(fixture.requestedVersion ? { version: fixture.requestedVersion } : {}),
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: fixture.requiredSourceUrl ? 'specific_source' : 'required',
+        ...(fixture.topic ? { topic: fixture.topic } : {}),
+        ...fixture.semantic,
+        ...(fixture.requiredSourceUrl ? { requiredSourceUrl: fixture.requiredSourceUrl } : {}) } });
+    let result = initial.result;
+    if (result.nextAction === 'search' && scenario.pages.length) {
+      const submission = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
+        workflowId: result.workflowId, expectedRevision: result.revision, discoveryType: 'gameplay_evidence',
+        idempotencyKey: 'behavioral-source-' + fixture.id, candidates: scenario.pages.map(({ url }) => ({ url })) });
+      if (!('result' in submission)) throw new Error('Behavioral fixture requires a signed MCP response');
+      result = submission.result;
+    }
+    expect(typeof result.reason).toBe('string');
+    if (result.answer) expect(result.answer.response.trim()).not.toBe('');
+    // A failed mock is a fixture error, not a product rejection.
+    await Promise.all(sdk.mock.results.map(call => call.value));
+    observeBehavioralCase(fixture, result, performance.now() - started);
+  });
+  afterAll(() => {
+    if (!behavioralOutput || !behavioralObservations.length) return;
+    const runtime = readBehavioralRuntime(boundRevision, boundDigest !== undefined);
+    if (runtime?.digest !== boundDigest) throw new Error('Behavioral receipt working-tree digest mismatch after replay.');
+    if (readBehavioralAdapter().digest !== boundAdapter?.digest) throw new Error('Behavioral replay adapter changed during replay.');
+    writeFileSync(behavioralOutput, JSON.stringify({ version: 1, revision: boundRevision, adapter: boundAdapter, ...(runtime ? { runtime } : {}),
+      tier: 'provider-free', profile: 'gaming-signed-fixtures',
+      corpusDigest, observations: behavioralObservations }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   });
 });
 
