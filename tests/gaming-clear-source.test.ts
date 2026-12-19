@@ -24,6 +24,48 @@ function assess(doc: ResolvedGamingDocument, overrides: Partial<GamingStoredKnow
     actorScopeHash: gamingClearHash('synthetic-caller'), sourcePolicy, freshness, now });
 }
 
+describe('a page introduction that names the game its title names', () => {
+  const rest = ' Bait is consumed each time a fish bites. Attach bait to a Fiberglass Rod by picking it up and right-clicking the rod.';
+  const page = (title: string, introduction: string) => document('Bait', title, `Bait ${introduction}${rest}`);
+  const identity = (doc: ResolvedGamingDocument) => assessGamingClearSourceIdentity(doc,
+    { game: 'Stardew Valley', mode: 'guide', prompt: 'Where do I buy bait?' },
+    assessGamingSourcePolicy(doc.publicUrl, 'Stardew Valley')).status;
+  const forms: Array<[string, (game: string) => string]> = [
+    ['a place after the game', game => `Willy sells bait in ${game} at the Fish Shop.`],
+    ['a definition with a clause', game => `Bait is an item in ${game} that makes fish bite faster.`],
+    ['a price after the game', game => `Bait can be bought from Willy's Fish Shop in ${game} for 5g each.`]
+  ];
+
+  it.each(forms)('accepts the title and an agreeing body scope: %s', (_label, form) => {
+    expect(identity(page('Bait - Stardew Valley Wiki', form('Stardew Valley')))).toBe('verified');
+  });
+
+  it.each(forms)('still refuses a page about another game: %s', (_label, form) => {
+    for (const other of ['Portal 2', 'Coral Island', 'Stardew Valley Expanded', 'Stardew Valley 2'])
+      expect(identity(page('Bait - Stardew Valley Wiki', form(other)))).not.toBe('verified');
+    expect(identity(page('Bait - Coral Island Wiki', form('Stardew Valley')))).not.toBe('verified');
+  });
+
+  it.each(forms)('needs the title as well as the sentence: %s', (_label, form) => {
+    expect(identity(page('Bait', form('Stardew Valley')))).not.toBe('verified');
+  });
+
+  it.each(['Unlike Stardew Valley, Coral Island sells bait at the Fish Shop.',
+    'This page is not about Stardew Valley bait.',
+    'Fans of games like Stardew Valley will know the Fish Shop.',
+    'Welcome to our Stardew Valley fishing guide.',
+    'Stardew Valley players can buy bait from Willy at the Fish Shop.',
+    'Willy sells bait in Stardew Valley is surprisingly similar to earlier farms.'
+  ])('does not read a comparison, a passing mention or a longer title as the body signal: %s', introduction => {
+    expect(identity(page('Bait - Stardew Valley Wiki', introduction))).not.toBe('verified');
+  });
+
+  it('does not count the title repeated in the body as a second signal', () => {
+    const title = 'Stardew Valley fishing guide';
+    expect(identity(document(title, title, `${title}${rest}`))).not.toBe('verified');
+  });
+});
+
 describe('Gaming CLEAR acquired source assessment', () => {
   it.each(['Elden Ring Mage Build: Intelligence, Staves, and Spell Choices', 'Understanding Intelligence and spell choices in Elden Ring',
     'Elden Ring: choosing staves for your spells'])('accepts relevant acquired identity without a narrow title suffix: %s', title => {
