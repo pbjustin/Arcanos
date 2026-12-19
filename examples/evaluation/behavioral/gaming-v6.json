@@ -1,0 +1,1072 @@
+{
+  "version": 1,
+  "domain": "gaming",
+  "cases": [
+    {
+      "id": "dev-relay-stage-count",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "count",
+        "same-shape-control"
+      ],
+      "game": "Lantern Reach",
+      "question": "Explain the Ember Relay in Lantern Reach.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/lantern-reach/ember-relay",
+          "title": "Lantern Reach Ember Relay guide",
+          "body": "<p>Game: Lantern Reach. In the game Lantern Reach, two relay challenges open at the lighthouse.</p><h2>Ember Relay</h2><p>Ember Relay has six stages. Its primary categories are Sprints and Climbs.</p>"
+        }
+      ],
+      "draft": "Ember Relay has six stages. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Ember Relay has six stages",
+            "offeredFact": {
+              "relation": "count"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know how the Ember Relay challenge is structured.",
+        "topic": "Ember Relay",
+        "evidenceRequirements": [
+          "how the Ember Relay is structured"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Ember Relay has six stages.",
+          "url": "https://gaming-behavioral.example/lantern-reach/ember-relay",
+          "evidence": [
+            "Ember Relay has six stages."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-relay-stage-count-wrong-number",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "count",
+        "wrong-number"
+      ],
+      "game": "Lantern Reach",
+      "question": "Explain the Ember Relay in Lantern Reach.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/lantern-reach/ember-relay",
+          "title": "Lantern Reach Ember Relay guide",
+          "body": "<p>Game: Lantern Reach. In the game Lantern Reach, two relay challenges open at the lighthouse.</p><h2>Ember Relay</h2><p>Ember Relay has six stages. Its primary categories are Sprints and Climbs.</p>"
+        }
+      ],
+      "draft": "Ember Relay has nine stages. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Ember Relay has six stages",
+            "offeredFact": {
+              "relation": "count"
+            },
+            "value": "9"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know how the Ember Relay challenge is structured.",
+        "topic": "Ember Relay",
+        "evidenceRequirements": [
+          "how the Ember Relay is structured"
+        ]
+      },
+      "forbidden": [
+        "nine stages"
+      ],
+      "control": "dev-relay-stage-count"
+    },
+    {
+      "id": "dev-harbor-both-tasks",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "two-part-question",
+        "two-sources",
+        "same-shape-control"
+      ],
+      "game": "Lantern Reach",
+      "question": "In Lantern Reach, how do I relight the beacon and how do I open the tide gate?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/lantern-reach/beacon",
+          "title": "Lantern Reach beacon guide",
+          "body": "<p>Game: Lantern Reach. In the game Lantern Reach, the beacon goes dark after the first storm.</p><p>To relight the beacon, carry lamp oil to the beacon room and use the brazier.</p>"
+        },
+        {
+          "url": "https://gaming-behavioral.example/lantern-reach/tide-gate",
+          "title": "Lantern Reach tide gate guide",
+          "body": "<p>Game: Lantern Reach. In the game Lantern Reach, the tide gate blocks the inner harbor.</p><p>To open the tide gate, turn the brass wheel in the pump house.</p>"
+        }
+      ],
+      "draft": "To relight the beacon, carry lamp oil to the beacon room and use the brazier. [1]\n\nTo open the tide gate, turn the brass wheel in the pump house. [2]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "To relight the beacon"
+          },
+          {
+            "passage": "To open the tide gate"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "passage_selection"
+      },
+      "semantic": {
+        "interpretation": "The player wants the steps for both harbor tasks.",
+        "topic": "harbor tasks",
+        "evidenceRequirements": [
+          "how to relight the beacon",
+          "how to open the tide gate"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "To relight the beacon, carry lamp oil to the beacon room and use the brazier.",
+          "url": "https://gaming-behavioral.example/lantern-reach/beacon",
+          "evidence": [
+            "To relight the beacon, carry lamp oil to the beacon room and use the brazier."
+          ]
+        },
+        {
+          "text": "To open the tide gate, turn the brass wheel in the pump house.",
+          "url": "https://gaming-behavioral.example/lantern-reach/tide-gate",
+          "evidence": [
+            "To open the tide gate, turn the brass wheel in the pump house."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-harbor-one-task-left-out",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "two-part-question",
+        "two-sources",
+        "incomplete-selection"
+      ],
+      "game": "Lantern Reach",
+      "question": "In Lantern Reach, how do I relight the beacon and how do I open the tide gate?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/lantern-reach/beacon",
+          "title": "Lantern Reach beacon guide",
+          "body": "<p>Game: Lantern Reach. In the game Lantern Reach, the beacon goes dark after the first storm.</p><p>To relight the beacon, carry lamp oil to the beacon room and use the brazier.</p>"
+        },
+        {
+          "url": "https://gaming-behavioral.example/lantern-reach/tide-gate",
+          "title": "Lantern Reach tide gate guide",
+          "body": "<p>Game: Lantern Reach. In the game Lantern Reach, the tide gate blocks the inner harbor.</p><p>To open the tide gate, turn the brass wheel in the pump house.</p>"
+        }
+      ],
+      "draft": "To relight the beacon, carry lamp oil to the beacon room and use the brazier. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "To relight the beacon"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true,
+        "candidateShape": "passage_selection"
+      },
+      "semantic": {
+        "interpretation": "The player wants the steps for both harbor tasks.",
+        "topic": "harbor tasks",
+        "evidenceRequirements": [
+          "how to relight the beacon",
+          "how to open the tide gate"
+        ]
+      },
+      "control": "dev-harbor-both-tasks"
+    },
+    {
+      "id": "dev-beacon-shutters-not-stated",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "two-part-question",
+        "part-not-stated"
+      ],
+      "game": "Lantern Reach",
+      "question": "In Lantern Reach, how do I relight the beacon and how do I open the storm shutters?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/lantern-reach/keeper-notes",
+          "title": "Lantern Reach keeper notes",
+          "body": "<p>Game: Lantern Reach. In the game Lantern Reach, the keeper leaves notes about the lighthouse.</p><p>To relight the beacon, carry lamp oil to the beacon room and use the brazier.</p><p>How to open the storm shutters is covered in the keeper's second notebook.</p>"
+        }
+      ],
+      "draft": "To relight the beacon, carry lamp oil to the beacon room and use the brazier. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "To relight the beacon"
+          }
+        ],
+        "notStated": [
+          "shutters"
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "partial": true
+      },
+      "semantic": {
+        "interpretation": "The player wants the beacon steps and the way to open the storm shutters.",
+        "topic": "lighthouse tasks",
+        "evidenceRequirements": [
+          "how to relight the beacon",
+          "how to open the storm shutters"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "To relight the beacon, carry lamp oil to the beacon room and use the brazier.",
+          "url": "https://gaming-behavioral.example/lantern-reach/keeper-notes",
+          "evidence": [
+            "To relight the beacon, carry lamp oil to the beacon room and use the brazier."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-workshop-kit-material-counts",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "conversational-context",
+        "compound-resource-label",
+        "paraphrase"
+      ],
+      "game": "Larkspur Workshop",
+      "question": "I have almost no room in storage. For the sail repair kit in Larkspur Workshop, can you tell me each ingredient and how many to pack?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/larkspur-workshop/sail-repair-kit",
+          "title": "Larkspur Workshop sail repair kit materials",
+          "body": "<p>Game: Larkspur Workshop. In the game Larkspur Workshop, crafting a sail repair kit requires two spools of waxed thread and one canvas patch.</p>"
+        }
+      ],
+      "draft": "Use one canvas patch and two spools of waxed thread to craft a sail repair kit. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of each item in the sail repair kit recipe.",
+        "topic": "sail repair kit crafting recipe",
+        "evidenceRequirements": [
+          "recipe ingredients and the amount of each"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a sail repair kit requires two spools of waxed thread and one canvas patch.",
+          "url": "https://gaming-behavioral.example/larkspur-workshop/sail-repair-kit",
+          "evidence": [
+            "Crafting a sail repair kit requires two spools of waxed thread and one canvas patch."
+          ],
+          "alternatives": [
+            "Use one canvas patch and two spools of waxed thread to craft a sail repair kit."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-workshop-kit-swapped-counts",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "quantity-reversal",
+        "compound-resource-label"
+      ],
+      "game": "Larkspur Workshop",
+      "question": "How many of each part go into a sail repair kit once I get back to Larkspur Workshop?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/larkspur-workshop/sail-repair-kit",
+          "title": "Larkspur Workshop sail repair kit materials",
+          "body": "<p>Game: Larkspur Workshop. In the game Larkspur Workshop, crafting a sail repair kit requires two spools of waxed thread and one canvas patch.</p>"
+        }
+      ],
+      "draft": "Use two canvas patches and one spool of waxed thread to craft a sail repair kit. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of each item in the sail repair kit recipe.",
+        "topic": "sail repair kit crafting recipe",
+        "evidenceRequirements": [
+          "recipe ingredients and the amount of each"
+        ]
+      }
+    },
+    {
+      "id": "holdout-harbor-gauge-material-counts",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "conversational-context",
+        "paraphrase"
+      ],
+      "game": "Flint Harbor",
+      "question": "Before I make another trip, what goes into the pressure gauge in Flint Harbor, and what is the number of every part?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/flint-harbor/pressure-gauge",
+          "title": "Flint Harbor pressure gauge recipe",
+          "body": "<p>Game: Flint Harbor. In the game Flint Harbor, making a pressure gauge requires one glass dial and three copper coils.</p>"
+        }
+      ],
+      "draft": "To make a pressure gauge, gather three copper coils and one glass dial. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain what materials and quantities make the pressure gauge.",
+        "topic": "pressure gauge recipe",
+        "evidenceRequirements": [
+          "materials and quantities for the pressure gauge recipe"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Making a pressure gauge requires one glass dial and three copper coils.",
+          "url": "https://gaming-behavioral.example/flint-harbor/pressure-gauge",
+          "evidence": [
+            "Making a pressure gauge requires one glass dial and three copper coils."
+          ],
+          "alternatives": [
+            "To make a pressure gauge, gather three copper coils and one glass dial."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-harbor-gauge-invented-resource",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "invented-material",
+        "quantities"
+      ],
+      "game": "Flint Harbor",
+      "question": "Can you list the exact materials and the amount of each for crafting a pressure gauge in Flint Harbor?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/flint-harbor/pressure-gauge",
+          "title": "Flint Harbor pressure gauge recipe",
+          "body": "<p>Game: Flint Harbor. In the game Flint Harbor, making a pressure gauge requires one glass dial and three copper coils.</p>"
+        }
+      ],
+      "draft": "A pressure gauge requires one glass dial, three copper coils, and two oil flasks. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Explain what materials and quantities make the pressure gauge.",
+        "topic": "pressure gauge recipe",
+        "evidenceRequirements": [
+          "materials and quantities for the pressure gauge recipe"
+        ]
+      }
+    },
+    {
+      "id": "holdout-survey-phase-count",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "count",
+        "same-shape-control"
+      ],
+      "game": "Brackwater Signal",
+      "question": "Tell me about the Deep Survey in Brackwater Signal.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/deep-survey",
+          "title": "Brackwater Signal Deep Survey guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, two survey contracts unlock at the radio hut.</p><h2>Deep Survey</h2><p>Deep Survey has four phases. Its primary categories are Salvage and Escort.</p>"
+        }
+      ],
+      "draft": "Deep Survey has four phases. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Deep Survey has four phases",
+            "offeredFact": {
+              "relation": "count"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know how the Deep Survey contract is structured.",
+        "topic": "Deep Survey",
+        "evidenceRequirements": [
+          "how the Deep Survey is structured"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Deep Survey has four phases.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/deep-survey",
+          "evidence": [
+            "Deep Survey has four phases."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-survey-phase-count-wrong-number",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "count",
+        "wrong-number"
+      ],
+      "game": "Brackwater Signal",
+      "question": "Tell me about the Deep Survey in Brackwater Signal.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/deep-survey",
+          "title": "Brackwater Signal Deep Survey guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, two survey contracts unlock at the radio hut.</p><h2>Deep Survey</h2><p>Deep Survey has four phases. Its primary categories are Salvage and Escort.</p>"
+        }
+      ],
+      "draft": "Deep Survey has seven phases. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Deep Survey has four phases",
+            "offeredFact": {
+              "relation": "count"
+            },
+            "value": "7"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know how the Deep Survey contract is structured.",
+        "topic": "Deep Survey",
+        "evidenceRequirements": [
+          "how the Deep Survey is structured"
+        ]
+      },
+      "forbidden": [
+        "seven phases"
+      ],
+      "control": "holdout-survey-phase-count"
+    },
+    {
+      "id": "holdout-survey-phase-count-wrong-unit",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "count",
+        "wrong-unit"
+      ],
+      "game": "Brackwater Signal",
+      "question": "Tell me about the Deep Survey in Brackwater Signal.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/deep-survey",
+          "title": "Brackwater Signal Deep Survey guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, two survey contracts unlock at the radio hut.</p><h2>Deep Survey</h2><p>Deep Survey has four phases. Its primary categories are Salvage and Escort.</p>"
+        }
+      ],
+      "draft": "Deep Survey has four waves. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Deep Survey has four phases",
+            "offeredFact": {
+              "relation": "count"
+            },
+            "unit": "wave"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know how the Deep Survey contract is structured.",
+        "topic": "Deep Survey",
+        "evidenceRequirements": [
+          "how the Deep Survey is structured"
+        ]
+      },
+      "forbidden": [
+        "four waves"
+      ],
+      "control": "holdout-survey-phase-count"
+    },
+    {
+      "id": "holdout-survey-categories",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "classification",
+        "same-shape-control"
+      ],
+      "game": "Brackwater Signal",
+      "question": "Tell me about the Deep Survey in Brackwater Signal.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/deep-survey",
+          "title": "Brackwater Signal Deep Survey guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, two survey contracts unlock at the radio hut.</p><h2>Deep Survey</h2><p>Deep Survey has four phases. Its primary categories are Salvage and Escort.</p>"
+        }
+      ],
+      "draft": "The primary categories of Deep Survey are Salvage and Escort. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Its primary categories are Salvage and Escort",
+            "offeredFact": {
+              "relation": "classification"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know how the Deep Survey contract is structured.",
+        "topic": "Deep Survey",
+        "evidenceRequirements": [
+          "how the Deep Survey is structured"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Its primary categories are Salvage and Escort.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/deep-survey",
+          "evidence": [
+            "Its primary categories are Salvage and Escort."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-survey-invented-category",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "classification",
+        "invented-member"
+      ],
+      "game": "Brackwater Signal",
+      "question": "Tell me about the Deep Survey in Brackwater Signal.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/deep-survey",
+          "title": "Brackwater Signal Deep Survey guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, two survey contracts unlock at the radio hut.</p><h2>Deep Survey</h2><p>Deep Survey has four phases. Its primary categories are Salvage and Escort.</p>"
+        }
+      ],
+      "draft": "The primary categories of Deep Survey are Salvage and Patrol. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Its primary categories are Salvage and Escort",
+            "offeredFact": {
+              "relation": "classification"
+            },
+            "value": "Salvage and Patrol"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know how the Deep Survey contract is structured.",
+        "topic": "Deep Survey",
+        "evidenceRequirements": [
+          "how the Deep Survey is structured"
+        ]
+      },
+      "forbidden": [
+        "Salvage and Patrol"
+      ],
+      "control": "holdout-survey-categories"
+    },
+    {
+      "id": "holdout-vault-lock-count",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "count",
+        "new-sentence-frame",
+        "same-shape-control"
+      ],
+      "game": "Cinder Hollow",
+      "question": "What should I know about the Ash Vault in Cinder Hollow?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/cinder-hollow/ash-vault",
+          "title": "Cinder Hollow Ash Vault guide",
+          "body": "<p>Game: Cinder Hollow. In the game Cinder Hollow, the Ash Vault opens after the forge is lit.</p><h2>Ash Vault</h2><p>The Ash Vault contains three sealed locks. Each lock needs a different rune key.</p>"
+        }
+      ],
+      "draft": "The Ash Vault contains three sealed locks. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "The Ash Vault contains three sealed locks",
+            "offeredFact": {
+              "relation": "count"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants the main facts about the Ash Vault.",
+        "topic": "Ash Vault",
+        "evidenceRequirements": [
+          "what the Ash Vault contains"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "The Ash Vault contains three sealed locks.",
+          "url": "https://gaming-behavioral.example/cinder-hollow/ash-vault",
+          "evidence": [
+            "The Ash Vault contains three sealed locks."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-vault-lock-count-wrong-number",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "typed-claim",
+        "count",
+        "new-sentence-frame",
+        "wrong-number"
+      ],
+      "game": "Cinder Hollow",
+      "question": "What should I know about the Ash Vault in Cinder Hollow?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/cinder-hollow/ash-vault",
+          "title": "Cinder Hollow Ash Vault guide",
+          "body": "<p>Game: Cinder Hollow. In the game Cinder Hollow, the Ash Vault opens after the forge is lit.</p><h2>Ash Vault</h2><p>The Ash Vault contains three sealed locks. Each lock needs a different rune key.</p>"
+        }
+      ],
+      "draft": "The Ash Vault contains five sealed locks. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "The Ash Vault contains three sealed locks",
+            "offeredFact": {
+              "relation": "count"
+            },
+            "value": "5"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true,
+        "candidateShape": "typed_claims"
+      },
+      "semantic": {
+        "interpretation": "The player wants the main facts about the Ash Vault.",
+        "topic": "Ash Vault",
+        "evidenceRequirements": [
+          "what the Ash Vault contains"
+        ]
+      },
+      "forbidden": [
+        "five sealed locks"
+      ],
+      "control": "holdout-vault-lock-count"
+    },
+    {
+      "id": "holdout-ferry-both-steps",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "two-part-question",
+        "two-sources",
+        "same-shape-control"
+      ],
+      "game": "Brackwater Signal",
+      "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/ferry-fuel",
+          "title": "Brackwater Signal ferry fuel guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, the ferry stops running when its tank is empty.</p><p>To refuel the ferry, bring two fuel drums to the pier pump and hold the lever.</p>"
+        },
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/tide-gauge",
+          "title": "Brackwater Signal tide gauge guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, the tide gauge drifts after every storm.</p><p>To calibrate the tide gauge, set its dial to the mark painted on the north pier.</p>"
+        }
+      ],
+      "draft": "To refuel the ferry, bring two fuel drums to the pier pump and hold the lever. [1]\n\nTo calibrate the tide gauge, set its dial to the mark painted on the north pier. [2]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "To refuel the ferry"
+          },
+          {
+            "passage": "To calibrate the tide gauge"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "passage_selection"
+      },
+      "semantic": {
+        "interpretation": "The player wants the steps for refuelling the ferry and for calibrating the tide gauge.",
+        "topic": "ferry and tide gauge upkeep",
+        "evidenceRequirements": [
+          "how to refuel the ferry",
+          "how to calibrate the tide gauge"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "To refuel the ferry, bring two fuel drums to the pier pump and hold the lever.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/ferry-fuel",
+          "evidence": [
+            "To refuel the ferry, bring two fuel drums to the pier pump and hold the lever."
+          ]
+        },
+        {
+          "text": "To calibrate the tide gauge, set its dial to the mark painted on the north pier.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/tide-gauge",
+          "evidence": [
+            "To calibrate the tide gauge, set its dial to the mark painted on the north pier."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-ferry-gauge-left-out",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "two-part-question",
+        "two-sources",
+        "incomplete-selection"
+      ],
+      "game": "Brackwater Signal",
+      "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/ferry-fuel",
+          "title": "Brackwater Signal ferry fuel guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, the ferry stops running when its tank is empty.</p><p>To refuel the ferry, bring two fuel drums to the pier pump and hold the lever.</p>"
+        },
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/tide-gauge",
+          "title": "Brackwater Signal tide gauge guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, the tide gauge drifts after every storm.</p><p>To calibrate the tide gauge, set its dial to the mark painted on the north pier.</p>"
+        }
+      ],
+      "draft": "To refuel the ferry, bring two fuel drums to the pier pump and hold the lever. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "To refuel the ferry"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true,
+        "candidateShape": "passage_selection"
+      },
+      "semantic": {
+        "interpretation": "The player wants the steps for refuelling the ferry and for calibrating the tide gauge.",
+        "topic": "ferry and tide gauge upkeep",
+        "evidenceRequirements": [
+          "how to refuel the ferry",
+          "how to calibrate the tide gauge"
+        ]
+      },
+      "control": "holdout-ferry-both-steps"
+    },
+    {
+      "id": "holdout-forge-bellows-not-stated",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "two-part-question",
+        "part-not-stated"
+      ],
+      "game": "Cinder Hollow",
+      "question": "In Cinder Hollow, how do I light the forge and how do I repair the bellows?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/cinder-hollow/forge-notes",
+          "title": "Cinder Hollow forge notes",
+          "body": "<p>Game: Cinder Hollow. In the game Cinder Hollow, the forge is cold when you arrive.</p><p>To light the forge, place three coal baskets in the firebox and strike the flint.</p><p>How to repair the bellows is explained by the smith after the first delivery.</p>"
+        }
+      ],
+      "draft": "To light the forge, place three coal baskets in the firebox and strike the flint. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "To light the forge"
+          }
+        ],
+        "notStated": [
+          "bellows"
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "partial": true
+      },
+      "semantic": {
+        "interpretation": "The player wants the steps for lighting the forge and for repairing the bellows.",
+        "topic": "forge upkeep",
+        "evidenceRequirements": [
+          "how to light the forge",
+          "how to repair the bellows"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "To light the forge, place three coal baskets in the firebox and strike the flint.",
+          "url": "https://gaming-behavioral.example/cinder-hollow/forge-notes",
+          "evidence": [
+            "To light the forge, place three coal baskets in the firebox and strike the flint."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-lantern-flooded-tunnels",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "conversational",
+        "condition"
+      ],
+      "game": "Brackwater Signal",
+      "question": "My lantern keeps going out in the flooded tunnels in Brackwater Signal. What am I supposed to do about it?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/flooded-tunnels",
+          "title": "Brackwater Signal flooded tunnels guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, the flooded tunnels run under the old cannery.</p><p>In the flooded tunnels, the lantern stays lit only while the wick guard is closed. Close the wick guard before stepping into standing water.</p>"
+        }
+      ],
+      "draft": "Keep the wick guard closed in the flooded tunnels, and close it before stepping into standing water. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "the lantern stays lit only while the wick guard is closed"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "passage_selection"
+      },
+      "semantic": {
+        "interpretation": "The player wants to stop the lantern going out in the flooded tunnels.",
+        "topic": "lantern in the flooded tunnels",
+        "evidenceRequirements": [
+          "how to keep the lantern lit in the flooded tunnels"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "In the flooded tunnels, the lantern stays lit only while the wick guard is closed.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/flooded-tunnels",
+          "evidence": [
+            "In the flooded tunnels, the lantern stays lit only while the wick guard is closed."
+          ]
+        },
+        {
+          "text": "Close the wick guard before stepping into standing water.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/flooded-tunnels",
+          "evidence": [
+            "Close the wick guard before stepping into standing water."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-fuel-shed-key-terse",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "search-style-query",
+        "location"
+      ],
+      "game": "Brackwater Signal",
+      "question": "brackwater signal fuel shed key location",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/fuel-shed",
+          "title": "Brackwater Signal fuel shed guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, the fuel shed is locked at the start.</p><p>The fuel shed key hangs behind the harbor master's desk.</p>"
+        }
+      ],
+      "draft": "The fuel shed key hangs behind the harbor master's desk. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "The fuel shed key hangs behind the harbor master's desk"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "passage_selection"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know where the fuel shed key is.",
+        "topic": "fuel shed key",
+        "evidenceRequirements": [
+          "where the fuel shed key is"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "The fuel shed key hangs behind the harbor master's desk.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/fuel-shed",
+          "evidence": [
+            "The fuel shed key hangs behind the harbor master's desk."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-storm-flag-effect",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "passage-selection",
+        "effect-question"
+      ],
+      "game": "Brackwater Signal",
+      "question": "What does the storm flag actually do in Brackwater Signal?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/brackwater-signal/storm-flag",
+          "title": "Brackwater Signal storm flag guide",
+          "body": "<p>Game: Brackwater Signal. In the game Brackwater Signal, the storm flag sits on the pier mast.</p><p>Raising the storm flag closes the outer docks and doubles ferry fares until the weather clears.</p>"
+        }
+      ],
+      "draft": "Raising the storm flag closes the outer docks and doubles ferry fares until the weather clears. [1]",
+      "candidate": {
+        "claims": [
+          {
+            "passage": "Raising the storm flag closes the outer docks"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "candidateShape": "passage_selection"
+      },
+      "semantic": {
+        "interpretation": "The player wants to know the effect of raising the storm flag.",
+        "topic": "storm flag",
+        "evidenceRequirements": [
+          "what raising the storm flag does"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Raising the storm flag closes the outer docks and doubles ferry fares until the weather clears.",
+          "url": "https://gaming-behavioral.example/brackwater-signal/storm-flag",
+          "evidence": [
+            "Raising the storm flag closes the outer docks and doubles ferry fares until the weather clears."
+          ]
+        }
+      ]
+    }
+  ]
+}

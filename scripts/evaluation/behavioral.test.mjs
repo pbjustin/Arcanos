@@ -153,6 +153,26 @@ test('preserves the fourth-corpus contextual recipe and quantity oracles', () =>
   assert.ok(corpus.cases.filter(row => row.cohort === 'holdout').every(row => !prior.has(row.question)));
 });
 
+test('pairs each sixth-corpus negative with a supported case that shares its request, pages and shape', () => {
+  const earlier = ['gaming-v1.json', 'gaming-v2.json', 'gaming-v3.json', 'gaming-v4.json', 'gaming-v5.json'].map(checkedIn);
+  const corpus = checkedIn('gaming-v6.json');
+  const freeze = checkedIn('gaming-v6.freeze.json');
+  assert.equal(verifyBehavioralCorpus(corpus, freeze), freeze.corpusDigest);
+  assert.deepEqual(verifyBehavioralLineage(earlier, corpus), { reused: 4 });
+  const promoted = earlier.at(-1).cases.filter(row => row.cohort === 'holdout').map(row => ({ ...row, cohort: 'regression' }));
+  assert.deepEqual(corpus.cases.filter(row => row.cohort === 'regression'), promoted);
+  const paired = corpus.cases.filter(row => row.control);
+  assert.equal(paired.filter(row => row.cohort === 'holdout').length, 5);
+  for (const row of paired) {
+    const control = corpus.cases.find(other => other.id === row.control);
+    // One request and one set of pages. Only the submitted claims differ.
+    assert.deepEqual([control.cohort, control.game, control.question, control.pages, control.semantic],
+      [row.cohort, row.game, row.question, row.pages, row.semantic]);
+    assert.notDeepEqual(control.candidate, row.candidate);
+    assert.ok(['passage_selection', 'typed_claims'].includes(row.expected.candidateShape));
+  }
+});
+
 test('distinguishes withheld final controls from controls that never challenged final validation', () => {
   const corpus = dataset();
   corpus.cases[1].expected.finalCandidate = true;
