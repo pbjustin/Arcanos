@@ -4,7 +4,7 @@
 
 The proposed runtime pair is verified `main`
 `de37526a4bc0728013062e47f728c5f6eb285f9d` and the integrated Gaming runtime
-`4657f14fe13cc0ca393727026390535e1285cc5b`. That commit combines
+`456a9929f791a3088cddec8d69c232a648ce7fdc`. That commit combines
 [draft PR #1629](https://github.com/pbjustin/Arcanos/pull/1629), this
 evaluation and [draft PR #1631](https://github.com/pbjustin/Arcanos/pull/1631).
 Later commits on its line change only documentation and evaluation overlays.
@@ -85,7 +85,7 @@ The [paired proposal](../examples/evaluation/behavioral/gaming-live-proposal-v1.
 records both runtime revisions, the evaluator freeze commit and manifest hash,
 case order and exact inputs, ordered URL allowlists, expected dispositions,
 retry policy and the envelope above. Its proposal digest is
-`81fe3f08fee544a9a8147256e726a7eee8c90921f72dcaca2228f352e1c35c85`.
+`dd53c508966606863f5eec51c711768ded8710886979d70887322a09670c0a1e`.
 The proposal has not been executed.
 [`validationHash`](../scripts/live-validation-bootstrap.mjs) computes the
 SHA-256 of the canonical plan object. Publish the digest alongside the plan

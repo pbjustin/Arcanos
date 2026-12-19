@@ -9,9 +9,11 @@ integrated line starts from #1631 at
 `650738250f49ce79ebcb548b012f637a6409494c`. It merges #1629 at
 `b7285fc127f7dbe4928cffff7df60ab45075618c` and #1630 at
 `7a8054547a408abf7bb00b76a9de9c8178cdd24c`. Its last runtime change is
-`4657f14fe13cc0ca393727026390535e1285cc5b`; later commits change only
-documentation and evaluation overlays. The Gaming retrieval policy's native
-preview semantic digest was recalculated for this combination.
+`3f69f9c4a1a5af2584b707183b5c53d4068f76db`, which withholds unassessed build
+and meta statements. `456a9929f791a3088cddec8d69c232a648ce7fdc` converts one
+more test suite; later commits change only documentation and evaluation
+overlays. The Gaming retrieval policy's native preview semantic digest was
+recalculated for this combination.
 
 ## Evidence and answer validation
 
@@ -40,7 +42,7 @@ resulting presentation and authority checks.
 
 Six frozen corpora were replayed provider-free with one replay adapter,
 digest `6ca8336cbcd26d6aafe02b8d5bafcdd9ab64a2512f8a4b3181334543564a95b4`
-over four files. The candidate is the integrated runtime `4657f14`. The
+over four files. The candidate is the integrated runtime `456a992`. The
 baseline is `main` `de37526a4bc0728013062e47f728c5f6eb285f9d` with the same
 adapter and corpora laid over its runtime. Each receipt names its runtime
 commit and adapter digest, and the reporter refuses to compare receipts made
@@ -79,7 +81,7 @@ promotes diagnosed cases without editing the frozen archive. The
 [coordinated live proposal](../examples/live-validation/gaming-coordinated-1631.proposal.json)
 adds a separately selected Minecraft holdout and names the heads above. The
 [paired live proposal](BEHAVIORAL_ACCEPTANCE_LIVE.md) is bound to `main` and
-`4657f14`. Neither proposal has been executed. Paid execution requires a
+`456a992`. Neither proposal has been executed. Paid execution requires a
 runtime-specific digest, a reviewed executor using the existing admission and
 spending safeguards, and operator approval. Installed-plugin acceptance is a
 separate check.

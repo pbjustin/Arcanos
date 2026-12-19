@@ -2,7 +2,7 @@
   "version": 1,
   "status": "proposal-only",
   "baselineSha": "de37526a4bc0728013062e47f728c5f6eb285f9d",
-  "candidateSha": "4657f14fe13cc0ca393727026390535e1285cc5b",
+  "candidateSha": "456a9929f791a3088cddec8d69c232a648ce7fdc",
   "freezeCommit": "5bdd21313ccc016e477484056519266a36f70a1e",
   "corpusDigest": "63a4719ea5ed90c82906e444e75070ee22439572bf008c47275ce8d04730cdfe",
   "holdoutDigest": "c982163e22203b20a770e29d0cfdfba9cb612495bdcb8c32e7b130c0f0471574",
@@ -135,5 +135,5 @@
     "Keep sanitized receipts and uncertain reservations; remove any separately approved private answer artifacts within 24 hours."
   ],
   "executionApproval": "Requires a reviewed signed-local adapter, successful provider-free rehearsal, and a new exact executable-plan approval.",
-  "planDigest": "81fe3f08fee544a9a8147256e726a7eee8c90921f72dcaca2228f352e1c35c85"
+  "planDigest": "dd53c508966606863f5eec51c711768ded8710886979d70887322a09670c0a1e"
 }
