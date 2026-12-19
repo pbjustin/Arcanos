@@ -21,4 +21,11 @@ describe('selectable named execution passages', () => {
     const location = 'The moon sidestep tutorial is in Shade Valley.';
     expect(gamingNamedExecutionSpans(location, location, requirement, game)).toEqual([]);
   });
+
+  test('keeps an affirmative trigger with the next action and timing condition', () => {
+    const recipe = 'Dodge an incoming strike at the last moment to trigger a moon sidestep prompt. Then press the attack button while the prompt is visible.';
+    expect(gamingNamedExecutionSpans(recipe, recipe, requirement, game)).toEqual([recipe]);
+    const wrong = recipe.replace('moon sidestep', 'sun roll');
+    expect(gamingNamedExecutionSpans(wrong, wrong, requirement, game)).toEqual([]);
+  });
 });

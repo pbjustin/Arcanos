@@ -25,6 +25,27 @@ function inspect(game: string, title: string, text: string) {
 }
 
 describe('acquired gameplay ownership in specialist guides', () => {
+  it('retains canonical date attribution without attaching bare timestamps to guide passages', async () => {
+    const html = `<!doctype html><html><head><title>SWTOR Ventures Guide</title>
+      <link rel="canonical" href="${suppliedUrl}">
+      <meta property="article:published_time" content="2026-12-15">
+      <meta property="article:modified_time" content="2026-12-16"></head><body><article>
+      <h1>SWTOR Ventures Guide</h1>
+      <time datetime="2026-12-15" itemprop="datePublished">December 15, 2026</time>
+      <time datetime="2026-12-16" itemprop="dateModified">December 16, 2026</time>
+      <p>${classicGameplay} The event ends on <time datetime="2026-12-19">December 19, 2026</time>.</p>
+      <time datetime="2026-12-16" itemprop="dateModified">December 16, 2026 only on the preview server</time>
+      </article></body></html>`;
+    fetchGuide.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: html });
+    const document = await resolveGamingDocument(suppliedUrl);
+    expect(document.text).toContain(classicGameplay + ' The event ends on December 19, 2026.');
+    expect(document.text).toContain('only on the preview server');
+    expect(document.text).not.toContain('December 15, 2026');
+    expect(document.metadata.articleDates).toEqual({
+      publishedAt: '2026-12-15T00:00:00.000Z', sourceUpdatedAt: '2026-12-16T00:00:00.000Z'
+    });
+  });
+
   it.each([
     { scope: 'site navigation and a release date', articleScope: '', patch: undefined },
     { scope: 'an unbound release reference', articleScope: '<p>See the <a href="/update">8.0 release notes</a> for other changes.</p>', patch: undefined },

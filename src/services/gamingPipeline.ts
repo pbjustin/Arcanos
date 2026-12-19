@@ -65,6 +65,7 @@ import { GAMING_HYBRID_INTAKE } from '@shared/gaming/gamingGuideIntakeCore.js';
 import { readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution } from './gamingGameplaySelection.js';
+import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
   createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION,
@@ -88,6 +89,7 @@ export type GamingPipelineInput = Pick<
   semanticTerms?: readonly string[];
   /** Request-derived title for preferring a verified ordered section. */
   procedureFocus?: string;
+  coverageIntent?: GamingCoverageIntent;
   /** Server-selected before retrieval. An empty object still selects conversation. */
   conversation?: GamingPromptInput['conversation'] & { clarified?: boolean };
 };

@@ -86,6 +86,20 @@ and uses the screened reading for retrieval and as a separate, escaped block
 alongside the verbatim question in Trinity. They stay outside the evidence.
 An unrecognized title still needs independently acquired game identity.
 
+Complete goals can supply the request's internal coverage requirements when
+their subjects and material constraints agree with the player question.
+The backend reuses that checked interpretation in evidence selection and
+delivery verification. Missing, incompatible, or unrecognized goals use the
+original-question compatibility path. Both paths preserve all independently
+requested facts and can ask for clarification when scope is unresolved.
+
+An execution goal can group the inputs, timing and order for the same named
+mechanic. The selected evidence still needs to establish the mechanic's
+action sequence and preserve attached conditions. A recent source context
+can identify a supplied guide and its named topic when the player refers
+back to the guide. The requested source and applicability checks still gate
+that answer.
+
 Before retrieval, the backend separates introductory acknowledgements and
 whole research, citation and formatting instructions from gameplay clauses.
 An exact game-and-version reference can be carried by the applicability check
@@ -95,6 +109,13 @@ evidence. “How do I collect research points?” concerns a mechanic. Quoted
 titles can contain conjunctions. Independent gameplay requests retain their
 own coverage checks. The original request continues to govern version, live
 status, player context, progression, spoilers, presentation and citations.
+An attached per-ingredient quantity question stays with the requested recipe.
+Coverage requires a complete ingredient list with amounts bound to the
+requested item when the player asks for every quantity. A question about
+one ingredient's amount requires the named ingredient and its quantity
+in the acquired recipe. Evidence references,
+source applicability and each delivered quantity still require independent
+verification.
 
 Ranking hints can promote terms already in the sanitized search request.
 The backend keeps additional terms local to rank eligible passages, and
@@ -1191,6 +1212,8 @@ the citation bound to each selected passage and supplies the compatibility
 notice. The notice describes the acquired publication or update date when
 established, or labels the access date separately. If the document describes
 a preview or planned feature, the answer identifies its pre-release status.
+Bare date labels that repeat canonical article metadata stay in the attribution.
+Dates embedded in gameplay passages remain part of the evidence.
 A preview cannot verify released compatibility or an active release index.
 Unverified applicability stays visible in `freshnessStatus` and
 `applicabilityStatus`. The source-scoped answer has no verified

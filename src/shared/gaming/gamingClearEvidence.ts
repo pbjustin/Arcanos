@@ -5,7 +5,7 @@ import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearCo
   type GamingClearAssessment } from './gamingClearPolicy.js';
 import { gamingEditionIdentitiesMatch, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { assessGamingProgressionRequest } from './gamingProgressionPolicy.js';
-import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
+import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingRecipeIdentity, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, gamingCoverageContainsRequiredCondition, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
 import { allowsGamingSourceScopedDelivery, type GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
@@ -177,7 +177,7 @@ export function assessGamingClearEvidence(
   // Identical or syndicated text never earns independent-corroboration credit.
   const duplicate = uniqueText.size < selected.length;
   const claims = new Map<string, string>();
-  let contradictory = fullStructuralConflict === true;
+  let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true;
   for (const item of relevantMetadata) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
     if (claims.has(key) && claims.get(key) !== value) contradictory = true;
     claims.set(key, value);
@@ -245,6 +245,7 @@ export interface GamingRequestCoverageAssessment {
   gapAssessmentStatus: 'assessed' | 'unknown' | 'not_assessed';
   requirementSupport: Array<{ requirement: string; candidateIds: string[]; evidenceIds: string[] }>;
   clarification?: string;
+  materialConflict?: boolean;
   /** Internal exact tuple relationships; never copied into public diagnostics. */
   requirementUnitSupport?: Array<{ requirement: string; evidenceUnitIds: string[] }>;
 }
@@ -296,15 +297,22 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const independentProse = !structural.hasRelevantClaimUnit && structural.hasIndependentProseAnchors
     && coverageProseText.length >= 120 && gamingTermCoverage(coverageProseText, focusTerms) >= 0.5;
   const requirements = buildGamingRequestRequirements(input);
-  const topicSupport = chunks.length > 0 && focusTerms.length > 0
+  const topicSupport = chunks.length > 0 && focusTerms.length > 0 && gamingCoverageContainsRequiredCondition(input, coverageProseText)
     && (structuredClaim && !requirements.length ? structural.claimSupported || independentProse
       : gamingTermCoverage([coverageProseText, ...coverageUnitText].join('\n'), focusTerms) >= 0.5)
     && !structural.materialConflict;
   const requirementUnitSupport: Array<{ requirement: string; evidenceUnitIds: string[] }> = [];
   let ambiguousDisembarkation = false;
+  let conflictingRecipes = false;
   const support = requirements.map(requirement => {
     const handoffs = new Set<string>();
+    const recipes = new Set<string>();
     const supportsRequirement = (claims: string, intactProse = '', headingPath?: readonly string[]) => {
+      if (requirement.ingredientQuantities !== undefined) {
+        const recipe = gamingRecipeIdentity(claims, requirement, input.game);
+        if (recipe && recipes.size < 2) recipes.add(recipe);
+        return recipe !== undefined;
+      }
       if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims,
         input.game, input.requestedVersion, headingPath);
       const matching = gamingDisembarkationHandoffs(claims, requirement.disembarkation, intactProse);
@@ -364,6 +372,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
       return supportingUnits.length ? [{ ...chunk, evidenceUnits: supportingUnits }] : [];
     });
     if (handoffs.size > 1) ambiguousDisembarkation = true;
+    if (recipes.size > 1) conflictingRecipes = true;
     requirementUnitSupport.push({ requirement: requirement.requirement,
       evidenceUnitIds: [...new Set(supported.flatMap(chunk => chunk.evidenceUnits?.map(unit => unit.id) ?? []))] });
     return { requirement: requirement.requirement,
@@ -372,6 +381,8 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   });
   if (ambiguousDisembarkation) return { coverageSatisfied: false, missingCoverage: [], gapAssessmentStatus: 'not_assessed',
     requirementSupport: [], clarification: 'Where did you get off the boat?' };
+  if (conflictingRecipes) return { coverageSatisfied: false, missingCoverage: [], gapAssessmentStatus: 'assessed',
+    requirementSupport: [], materialConflict: true };
   const missingCoverage = support.filter(item => item.evidenceIds.length === 0).map(item => item.requirement);
   const explicitSemanticSupport = !structural.materialConflict && requirements.some((requirement, index) =>
     isGamingSemanticCoverageRequirement(requirement) && support[index].evidenceIds.length > 0);

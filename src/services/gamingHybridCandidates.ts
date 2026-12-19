@@ -608,6 +608,7 @@ export async function evaluateGamingHybridCandidates(
       const sourceContext = { ...pickGamingPlayerContext(input), game: input.game, prompt: input.prompt, mode: input.mode,
         // Membership reprojects the exact same independently owned passage.
         ...(input.procedureFocus ? { procedureFocus: input.procedureFocus } : {}),
+        ...(input.coverageIntent ? { coverageIntent: input.coverageIntent } : {}),
         requestedVersion: input.requestedVersion, region: input.region,
         ...(input.freshnessRequirement ? { freshnessRequirement: input.freshnessRequirement } : {}) };
       const artifact: GamingHybridAcceptedCandidate = { candidateId, actorScopeHash: actorHash(context.actorKey),
