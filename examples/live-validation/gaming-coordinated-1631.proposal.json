@@ -3,9 +3,9 @@
   "status": "requires-operator-approval",
   "integration": {
     "pullRequest": 1631,
-    "startingHead": "849390e321c6bffb355c8e2f0f428f98e2bac92b",
-    "upstreamHead": "650738250f49ce79ebcb548b012f637a6409494c",
-    "evaluationHead": "3a428c362657d2bccd1ec37891dac1c6292d839c",
+    "startingHead": "a1422b23358671b1ac948aa347537b504e52571f",
+    "upstreamHead": "b7285fc127f7dbe4928cffff7df60ab45075618c",
+    "evaluationHead": "7a8054547a408abf7bb00b76a9de9c8178cdd24c",
     "frozenCorpusDigest": "63a4719ea5ed90c82906e444e75070ee22439572bf008c47275ce8d04730cdfe"
   },
   "target": {

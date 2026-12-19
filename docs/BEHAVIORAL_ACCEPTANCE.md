@@ -53,9 +53,41 @@ at 2026-12-18 21:49 UTC before evaluating the coverage repair. Four new
 controls pair supported paraphrases with either swapped or invented quantities
 and ingredients.
 
+The [sixth corpus](../examples/evaluation/behavioral/gaming-v6.json) keeps
+the four v5 holdout rows unchanged as regression and adds 18 cases. Each of
+its seven new negatives names a `control` with the same request, pages and
+candidate shape, so the pair differs only in the stated fact: a typed count,
+its unit, a classification, a lock count, or a requested part left out. Two
+supported rows ask about a part that their page mentions without answering,
+and three supported holdout rows use unfamiliar wording. Its
+[freeze](../examples/evaluation/behavioral/gaming-v6.freeze.json) was
+committed on its own in `6752a4d410c72c693da1c34babdd9f4c0d03adf0` at
+2026-12-19 13:30 UTC, before any holdout row was replayed. The
+[first-run receipt](../examples/evaluation/behavioral/gaming-v6.first-run.json)
+names that commit as its revision. The author of the runtime changes under
+test also wrote these cases. The holdout is unseen only in that no holdout
+row ran before the freeze, and the receipt cannot rule out an unrecorded
+earlier run.
+
+On its first run the integrated runtime delivered 6 of the 8 new supported
+holdout rows and withheld all five new holdout negatives. Two pairs remain
+unobserved, so this corpus reports `incomplete`. The general route offers no
+typed facts, so the lock-count control was delivered as a passage selection
+and its negative arrived as a malformed claim. The two-part ferry control was
+withheld. Its diagnosis showed that a frontend topic naming both parts had
+been read as one subject: only one part's passage was offered, and a probe
+selecting that passage alone was delivered as complete. Commit
+`4657f14fe13cc0ca393727026390535e1285cc5b` keeps each part's evidence
+obligation in that case. The ferry pair motivated that fix, so the next
+successor must promote it to regression. After the fix both ferry rows stop
+at coverage, because the evidence filter does not offer the refuelling
+sentence. The storm-flag question is withheld because its filler word
+"actually" becomes a required request term. Both limits behave the same on
+`main` and remain open.
+
 ### Corpus history
 
-The five corpora hold 78 provider-free rows. They are 49 distinct cases: a
+The six corpora hold 100 provider-free rows. They are 67 distinct cases: a
 case promoted from holdout to regression is the same case with a new cohort.
 Read every total across corpora beside these two figures and beside the score
 each new holdout earned the first time it ran, before any fix it motivated.
@@ -67,13 +99,15 @@ each new holdout earned the first time it ran, before any fix it motivated.
 | v3 | 20 | 7 | 3 | 0 | Recorded as for v2 |
 | v4 | 12 | 6 | 3 | 0 | Recorded as for v2 |
 | v5 | 7 | 4 | 2 | 0 | Recorded as for v2 |
+| v6 | 22 | 18 | 8 | 6 | [First-run receipt](../examples/evaluation/behavioral/gaming-v6.first-run.json) at the freeze commit |
 
 The v2 to v5 first-run receipts were kept outside the repository, so those
 four figures are recorded statements. A later total over the same rows mostly
 shows that diagnosed cases were fixed. The v2 to v5 corpora and freezes were
 committed together, so git history cannot show that each freeze preceded its
 replay. The times above are the author's record. Commit a new successor and
-its freeze on their own before the first replay that reads them.
+its freeze on their own before the first replay that reads them. The sixth
+corpus followed that order, and its first-run receipt is committed.
 
 | Dimension | Executable evidence in this pass | Additional gate evidence |
 | --- | --- | --- |
@@ -133,7 +167,8 @@ node scripts/evaluation/behavioral.mjs examples/evaluation/behavioral/gaming-v1.
 ```
 
 Each provider-free receipt records an `adapter` digest over the replay code:
-the signed guide suite and the two evaluation scripts. The suite computes it
+the signed guide suite, its evidence-selection model helper and the two
+evaluation scripts. The suite computes it
 before and after the run. The reporter rejects a provider-free receipt without
 it and refuses to compare two receipts made by different replay code. A
 receipt recorded before this field existed needs a new replay. Print the
@@ -141,6 +176,16 @@ current value with `node scripts/evaluation/behavioral.mjs --adapter`.
 The working-tree and adapter digests hash text with LF line endings, so a
 checkout's line-ending setting leaves them unchanged. Binary files hash as
 stored.
+
+The replay submits each row's candidate to the final check through the
+same closed contract as the model. A row can state that candidate:
+`candidate.claims` lists the passages it selects, each with optional typed
+fields, and `offeredFact` copies a typed fact from the offered catalog.
+`candidate.notStated` names request parts the candidate reports as not
+stated. Without `candidate`, the replay derives a selection from the row's
+draft and reports a part as not stated only in a row that declares
+`expected.partial`. Either way the replay simulates the model, so a real
+model's use of these fields needs the live tiers.
 
 Each observation also records the shape of the candidate that the replay
 submitted to the final check, read from the submitted payload: none, prose, a
@@ -150,7 +195,8 @@ unsupported cases stopped, in which shape they arrived, and how many cases
 passed each observed stage. A successor case that expects a withheld answer
 can name a `control`: a supported case that submits the same shape. The
 negative counts as a tested fact check only when that control was delivered
-in the same shape. A negative sent in a shape that also refuses correct
+in the same shape. Give the pair the same request and pages, so that only
+the stated fact differs. A negative sent in a shape that also refuses correct
 statements shows that the shape was refused. It gives no evidence about facts.
 A corpus that declares a pair stays incomplete until both sides are observed
 in the declared shape.
@@ -165,7 +211,11 @@ denominator.
   { "name": "gaming-v1", "corpus": "examples/evaluation/behavioral/gaming-v1.json",
     "freeze": "examples/evaluation/behavioral/gaming-v1.freeze.json",
     "candidate": "local_artifacts/candidate/gaming-v1.json",
-    "firstRun": { "recorded": { "passed": 2, "observed": 4 }, "source": "Baseline report, first paired replay." } }
+    "firstRun": { "recorded": { "passed": 2, "observed": 4 }, "source": "Baseline report, first paired replay." } },
+  { "name": "gaming-v6", "corpus": "examples/evaluation/behavioral/gaming-v6.json",
+    "freeze": "examples/evaluation/behavioral/gaming-v6.freeze.json",
+    "candidate": "local_artifacts/candidate/gaming-v6.json",
+    "firstRun": { "receipt": "examples/evaluation/behavioral/gaming-v6.first-run.json" } }
 ] }
 ```
 
@@ -179,7 +229,7 @@ content apart from its cohort. It prints the rows, the distinct cases and each
 corpus's first-run holdout score, and it refuses a table without them.
 
 Set `ARCANOS_BEHAVIORAL_CORPUS` to `gaming-v2`, `gaming-v3`, `gaming-v4`,
-or `gaming-v5` for a successor
+`gaming-v5` or `gaming-v6` for a successor
 replay and use its corpus, freeze and matching receipts on both sides of the
 reporting command. The second corpus's follow-up builds on the preceding
 successful signed overview.

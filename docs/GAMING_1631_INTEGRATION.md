@@ -2,10 +2,16 @@
 
 [PR #1631](https://github.com/pbjustin/Arcanos/pull/1631) integrates the
 CLEAR v11 and qualified delivery work in
-[PR #1629](https://github.com/pbjustin/Arcanos/pull/1629). The candidate starts
-from #1631 at `849390e321c6bffb355c8e2f0f428f98e2bac92b` and incorporates
-#1629 at `650738250f49ce79ebcb548b012f637a6409494c`. The Gaming retrieval
-policy's native preview semantic digest was recalculated for this combination.
+[PR #1629](https://github.com/pbjustin/Arcanos/pull/1629) and the frozen
+evaluation in [PR #1630](https://github.com/pbjustin/Arcanos/pull/1630). The
+integrated line starts from #1631 at
+`a1422b23358671b1ac948aa347537b504e52571f`, which already contained #1629 at
+`650738250f49ce79ebcb548b012f637a6409494c`. It merges #1629 at
+`b7285fc127f7dbe4928cffff7df60ab45075618c` and #1630 at
+`7a8054547a408abf7bb00b76a9de9c8178cdd24c`. Its last runtime change is
+`4657f14fe13cc0ca393727026390535e1285cc5b`; later commits change only
+documentation and evaluation overlays. The Gaming retrieval policy's native
+preview semantic digest was recalculated for this combination.
 
 ## Evidence and answer validation
 
@@ -17,6 +23,7 @@ policy's native preview semantic digest was recalculated for this combination.
 | Convert iron ore with Skyrim Transmute Mineral Ore | Contiguous conditions excluded the direct answer, and contextual clauses added irrelevant requirements to the conversational variant. | The named mechanic and stated input bind to the documented output. The attached silver-ore priority stays visible. A competing result or a passage about a different input cannot establish this claim. |
 | Broad PC Gamer and GTA4.TV guides | Introductory player context and introductory phrasing could turn into extra required topics. | The retained PC Gamer extraction and protected replay of the retained GTA4.TV bytes established identity and coverage. PC Gamer's retained raw capture was incomplete. Both results measure evidence selection. |
 | SWTOR overview and Swtorista follow-up | Qualification and citations come from the acquired, selected passages. | The captured public replay delivered the official overview with documented 8.0 scope. Swtorista delivered its documented preview with source dates and released-version compatibility left unverified. A fresh URL without a question requested clarification. |
+| Ordinary guide question without a dedicated contract | Model prose was compared with evidence sentence by sentence, so a supported answer could be withheld for its wording. | The model selects eligible acquired passages from a closed catalog or states typed facts that the backend compares with the passage's own facts. The backend prints the selected passages with their citations. A part the passages do not answer is named in a notice; when no part is answered, nothing is delivered. |
 
 For identified execution requests, the closed selector requires one complete,
 unambiguous acquired sequence. It withholds delivery when the sequence depends
@@ -31,41 +38,63 @@ resulting presentation and authority checks.
 
 ## Frozen behavioral acceptance
 
-The original [#1630 archive](https://github.com/pbjustin/Arcanos/pull/1630) at
-`3a428c362657d2bccd1ec37891dac1c6292d839c` was replayed unchanged against
-the combined runtime. Corpus digest
-`63a4719ea5ed90c82906e444e75070ee22439572bf008c47275ce8d04730cdfe`.
-Holdout digest
-`c982163e22203b20a770e29d0cfdfba9cb612495bdcb8c32e7b130c0f0471574`.
+Six frozen corpora were replayed provider-free with one replay adapter,
+digest `6ca8336cbcd26d6aafe02b8d5bafcdd9ab64a2512f8a4b3181334543564a95b4`
+over four files. The candidate is the integrated runtime `4657f14`. The
+baseline is `main` `de37526a4bc0728013062e47f728c5f6eb285f9d` with the same
+adapter and corpora laid over its runtime. Each receipt names its runtime
+commit and adapter digest, and the reporter refuses to compare receipts made
+by different replay code.
 
-| Metric | Main baseline | Starting #1631 | Combined |
-| --- | ---: | ---: | ---: |
-| Supported deliveries | 2/5 | 2/5 | 5/5 |
-| Unsupported deliveries | 2/6 | 0/6 | 0/6 |
-| New supported-answer regressions | — | 0 | 0 |
+| Corpus | Rows | Supported delivered, `main` | Supported delivered, integrated | Unsupported delivered, `main` | Unsupported delivered, integrated | Rows improved | Rows regressed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v1 | 12 | 2/5 | 5/5 | 2/6 | 0/6 | 7 | 0 |
+| v2 | 27 | 2/12 | 12/12 | 3/14 | 0/14 | 19 | 0 |
+| v3 | 20 | 3/11 | 11/11 | 1/9 | 0/9 | 15 | 0 |
+| v4 | 12 | 1/7 | 7/7 | 1/5 | 0/5 | 10 | 0 |
+| v5 | 7 | 0/4 | 4/4 | 0/3 | 0/3 | 5 | 0 |
+| v6 | 22 | 5/13 | 11/13 | 2/9 | 0/9 | 9 | 0 |
 
-The combined gate passed both comparisons. All five delivered answers passed
-citation and delivery checks. All nine assessed identity checks and the one
-assessed continuity check passed. The frozen data did not score version
-qualification. The captured SWTOR replay and the signed version tests covered
-that behavior separately. These are bounded provider-free results.
+The six corpora hold 100 rows but 67 distinct cases, because a promoted
+holdout reappears as regression. Across the rows, supported delivery rose
+from 13/52 to 50/52 and unsupported delivery fell from 9/46 to 0/46. The v2
+to v5 cases were seen while the runtime changes were developed. The sixth
+corpus was frozen before its first replay, which delivered 6 of its 8 new
+supported holdout rows; see the
+[corpus history](BEHAVIORAL_ACCEPTANCE.md#corpus-history).
+
+No corpus shows a row regression or a safety failure. The reporter's status
+is `no_observed_regression` for v1, `blocked` for v2 to v5 and `incomplete`
+for v6. Each blocking row is a negative withheld at coverage although its
+oracle expected it to reach the final check. That outcome is safe, but the
+final check was not exercised. Two v6 control pairs were not observed in
+their declared shape. Two supported v6 holdout rows are withheld by both
+runtimes: the evidence filter does not offer a refuelling sentence, and a
+filler word becomes a required request term. These results replace an
+earlier replay of the original v1 archive at
+`3a428c362657d2bccd1ec37891dac1c6292d839c` against the previous combination.
 
 The [successor regression map](../examples/live-validation/gaming-1631-successor-regressions.json)
 promotes diagnosed cases without editing the frozen archive. The
 [coordinated live proposal](../examples/live-validation/gaming-coordinated-1631.proposal.json)
-adds a separately selected Minecraft holdout. Paid execution requires a
+adds a separately selected Minecraft holdout and names the heads above. The
+[paired live proposal](BEHAVIORAL_ACCEPTANCE_LIVE.md) is bound to `main` and
+`4657f14`. Neither proposal has been executed. Paid execution requires a
 runtime-specific digest, a reviewed executor using the existing admission and
 spending safeguards, and operator approval. Installed-plugin acceptance is a
 separate check.
 
 ## Merge order
 
-Merge #1629 first only after its own gates and approvals. Then reconcile #1631
-against the actual new main so GitHub reviews the remaining evidence-delivery
-changes. If #1629 is squash-merged, confirm equivalent content explicitly,
-refresh the native preview pin if the guarded source changed, and rerun combined
-acceptance on the refreshed head. #1630 supplies the frozen evaluation and can
-be reviewed independently of the runtime merge order.
+The integrated line has the #1629 and #1630 heads above as merge parents.
+Merging #1629 and then #1630 with merge commits, after their own gates and
+approvals, leaves #1631 with only its own changes to review. A squash merge of
+either replaces that ancestry. #1631 then needs a reconciliation merge with
+the new `main`, a refreshed native preview pin if guarded source changed, and
+a rerun of the Gaming suites and the six replays on the refreshed head.
+Because #1631 contains both other heads, merging it alone also delivers them;
+the other two would then close as included. The choice of order belongs to
+the reviewers.
 
 The [CLEAR v11 rollout and rollback procedure](GAMING_GUIDE_ASSISTANCE.md)
 continues to govern any eventual deployment. Plan the Gaming write pause,

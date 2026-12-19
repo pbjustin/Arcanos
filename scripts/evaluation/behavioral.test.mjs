@@ -173,6 +173,21 @@ test('pairs each sixth-corpus negative with a supported case that shares its req
   }
 });
 
+test('reads the sixth corpus first-run holdout score from its committed receipt', () => {
+  const corpus = checkedIn('gaming-v6.json');
+  const freeze = checkedIn('gaming-v6.freeze.json');
+  const first = checkedIn('gaming-v6.first-run.json');
+  // The receipt names the commit that froze the corpus, so the score predates any fix it motivated.
+  const report = reportBehavior(corpus, freeze, first);
+  assert.equal(report.revision, '6752a4d410c72c693da1c34babdd9f4c0d03adf0');
+  assert.deepEqual(report.candidate.cohorts.holdout.supportedDelivery, { passed: 6, observed: 8 });
+  assert.deepEqual(report.candidate.cohorts.holdout.unsupportedAcceptance, { count: 0, observed: 5 });
+  assert.deepEqual(report.candidate.metrics.unsupportedAcceptance, { count: 0, observed: 9 });
+  const [row] = summarizeBehavior([{ name: 'gaming-v6', corpus, freeze, candidate: first, firstRun: { receipt: first } }]).corpora;
+  assert.equal(row.firstRunHoldout.basis, 'receipt');
+  assert.deepEqual(row.firstRunHoldout.supportedDelivery, { passed: 6, observed: 8 });
+});
+
 test('distinguishes withheld final controls from controls that never challenged final validation', () => {
   const corpus = dataset();
   corpus.cases[1].expected.finalCandidate = true;
