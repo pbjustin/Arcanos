@@ -204,6 +204,46 @@ describe('source discovery language remains retrieval framing', () => {
     expect(scoped).toBe(`${anchor}\n\n${advice}\n\n${qualification}`);
   });
 
+  describe('a sentence that limits the selected instruction', () => {
+    const input = { game: 'Brasswick Vaults', mode: 'guide' as const, spoilerMode: 'none' as const, prompt: 'How do I open the vault?' };
+    const lead = 'The inn stands at the north end of Brasswick.';
+    const instruction = 'Pull the brass lever to open the vault.';
+    const tail = 'The market sells rope and lanterns.';
+    const limits: Array<[string, string]> = [
+      ['a requirement', 'This requires the silver key.'],
+      ['an earlier step', 'You must first light both braziers.'],
+      ['a missing item', 'Without the warding charm the trap fires.'],
+      ['an additional need', 'You will also need ten oak planks.'],
+      ['a labelled warning', 'Warning: the floor collapses unless you step back at once.']
+    ];
+
+    it.each(limits)('keeps %s from a flattened record', (_label, limit) => {
+      expect(scopeGamingEvidenceParagraphs([lead, instruction, limit, tail].join(' '), input)).toBe(`${instruction}\n\n${limit}`);
+    });
+
+    it.each(limits)('keeps %s from its own paragraph', (_label, limit) => {
+      expect(scopeGamingEvidenceParagraphs([lead, instruction, limit, tail].join('\n\n'), input)).toBe(`${instruction}\n\n${limit}`);
+    });
+
+    it.each(['Hard mode This only works after both guards are defeated.',
+      'Common mistakes You cannot do this until both braziers are lit.'
+    ])('keeps a limit that extraction joined to its heading (%s)', limit => {
+      expect(scopeGamingEvidenceParagraphs([lead, instruction, limit, tail].join(' '), input)).toBe(`${instruction}\n\n${limit}`);
+    });
+
+    it.each(['It turns out the innkeeper murdered the king and hid the crown inside.',
+      'They never found the body of the king after the fire.',
+      'The innkeeper must die before the king returns.',
+      'If you want better armor, visit the smith in Ironhold.',
+      'Note: the innkeeper is the murderer.',
+      'This requires the silver key. The innkeeper, who murdered the king, carries it.'
+    ])('does not attach a sentence with its own subject (%s)', sentence => {
+      expect(scopeGamingEvidenceParagraphs([instruction, sentence, tail].join(' '), input).split('\n\n')
+        .filter(unit => /innkeeper|king|armor/u.test(unit))).toEqual([]);
+      expect(scopeGamingEvidenceParagraphs([instruction, sentence, tail].join('\n\n'), input)).toBe(instruction);
+    });
+  });
+
   it('retains an explicitly connected Raise instruction outside a build request', () => {
     const input = { mode: 'guide' as const, spoilerMode: 'none' as const, prompt: 'How do I use the amber shield?' };
     const anchor = 'The amber shield blocks the guardian beam.';
