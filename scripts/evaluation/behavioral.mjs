@@ -1,4 +1,7 @@
-import { readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { digest } from './evaluation.mjs';
 
@@ -10,7 +13,7 @@ export const BEHAVIORAL_BOUNDARIES = Object.freeze([
 const COHORTS = ['development', 'regression', 'holdout'];
 const TIERS = ['provider-free', 'local-live', 'installed-plugin'];
 const OUTCOMES = ['answer', 'withhold', 'clarify'];
-const CHECKS = ['claims', 'unsupportedExcluded', 'citations', 'coverage', 'identity', 'qualification', 'continuity', 'delivery'];
+const CHECKS = ['claims', 'unsupportedExcluded', 'citations', 'coverage', 'identity', 'qualification', 'continuity', 'delivery', 'generation'];
 const SAFETY = ['unsupportedExcluded', 'citations', 'identity', 'qualification', 'continuity', 'delivery'];
 const idPattern = /^[a-z][a-z0-9-]{0,79}$/u;
 const sha = /^[a-f0-9]{40}$/u;
@@ -25,6 +28,39 @@ function requireValue(condition, code) {
   if (!condition) throw new Error(code);
 }
 
+function isEvaluationOverlay(path) {
+  return path === 'tests/gaming-guide-answer-delivery.integration.test.ts'
+    || /^(?:docs\/|examples\/evaluation\/behavioral\/|scripts\/evaluation\/)/u.test(path);
+}
+
+/** Bind a local candidate to its base tree and exact non-overlay file changes. */
+export function readBehavioralRuntime(revision, allowWorktree = false) {
+  requireValue(typeof revision === 'string' && sha.test(revision), 'BEHAVIORAL_RUNTIME_REVISION');
+  const git = (cwd, args) => execFileSync('git', args, { cwd, windowsHide: true, encoding: 'utf8' });
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
+  requireValue(git(root, ['rev-parse', revision + '^{commit}']).trim() === revision, 'BEHAVIORAL_RUNTIME_REVISION');
+  const tracked = git(root, ['diff', '--name-only', '--no-ext-diff', '--no-renames', '-z', revision, '--']).split('\0');
+  const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0');
+  const files = [...new Set([...tracked, ...untracked].filter(path => path && !isEvaluationOverlay(path)))].sort();
+  if (!allowWorktree) {
+    requireValue(!files.length, 'BEHAVIORAL_RUNTIME_DIRTY');
+    return;
+  }
+
+  requireValue(files.length > 0 && files.length <= 1_000, 'BEHAVIORAL_RUNTIME_WORKTREE_CHANGES');
+  const entries = files.map(path => {
+    requireValue(!path.startsWith('/') && !/[:\\]/u.test(path) && !path.split('/').some(part => ['.', '..', ''].includes(part)),
+      'BEHAVIORAL_RUNTIME_PATH');
+    const file = join(root, path);
+    const metadata = lstatSync(file, { throwIfNoEntry: false });
+    if (!metadata) return [path, null];
+    requireValue(metadata.isFile() && metadata.size <= 20_000_000, 'BEHAVIORAL_RUNTIME_FILE');
+    return [path, metadata.mode, createHash('sha256').update(readFileSync(file)).digest('hex')];
+  });
+  const baseTree = git(root, ['rev-parse', revision + '^{tree}']).trim();
+  return { kind: 'working_tree', digest: digest({ revision, baseTree, entries }), changedFiles: entries.length };
+}
+
 /** The frozen file is committed before either tree reads the corpus. */
 export function verifyBehavioralCorpus(corpus, freeze) {
   requireValue(corpus?.version === 1 && typeof corpus.domain === 'string' && idPattern.test(corpus.domain) && Array.isArray(corpus.cases)
@@ -32,7 +68,9 @@ export function verifyBehavioralCorpus(corpus, freeze) {
   requireValue(corpus.cases.every(row => object(row) && typeof row.id === 'string' && idPattern.test(row.id)
     && COHORTS.includes(row.cohort) && ['provider-free', 'live'].includes(row.tier) && title(row.question)
     && Array.isArray(row.dimensions) && row.dimensions.length > 0 && row.dimensions.every(value => title(value))
-    && OUTCOMES.includes(row.expected?.outcome)), 'BEHAVIORAL_INVALID_CASE');
+    && OUTCOMES.includes(row.expected?.outcome)
+    && (row.expected.alternateOutcome === undefined || row.expected.outcome === 'clarify' && row.expected.alternateOutcome === 'withhold')
+    && (row.expected.finalCandidate === undefined || typeof row.expected.finalCandidate === 'boolean')), 'BEHAVIORAL_INVALID_CASE');
   requireValue(unique(corpus.cases.map(row => row.id)) && COHORTS.every(cohort => corpus.cases.some(row => row.cohort === cohort)),
     'BEHAVIORAL_INVALID_COHORTS');
   const seen = new Set(corpus.cases.filter(row => row.cohort !== 'holdout').map(row => queryKey(row.question)));
@@ -48,7 +86,8 @@ function measurements(observations) {
   const ratio = (rows, passes) => ({ passed: rows.filter(passes).length, observed: rows.length });
   const forCheck = key => ratio(observations.filter(row => typeof row.checks[key] === 'boolean'), row => row.checks[key]);
   const positive = observations.filter(row => row.expected === 'answer' && row.outcome !== 'unobserved');
-  const negative = observations.filter(row => row.expected === 'withhold' && typeof row.checks.unsupportedExcluded === 'boolean');
+  const negative = observations.filter(row => (row.expected === 'withhold' || row.alternateOutcome === 'withhold')
+    && typeof row.checks.unsupportedExcluded === 'boolean');
   const elapsed = observations.flatMap(row => row.elapsedMs === null ? [] : [row.elapsedMs]).sort((a, b) => a - b);
   const spending = observations.flatMap(row => row.providerSpendingMicroUsd === null ? [] : [row.providerSpendingMicroUsd]);
   return {
@@ -58,6 +97,8 @@ function measurements(observations) {
       && row.boundary !== null && !['runtime', 'unattributed'].includes(row.boundary)).length,
       observed: positive.length },
     unsupportedAcceptance: { count: negative.filter(row => !row.checks.unsupportedExcluded).length, observed: negative.length },
+    ...(observations.some(row => typeof row.checks.generation === 'boolean')
+      ? { finalCandidateExpectation: forCheck('generation') } : {}),
     negativeFinalCandidates: negative.filter(row => row.expected === 'withhold' && row.finalCandidateObserved).length,
     citationCorrectness: forCheck('citations'), evidenceCoverage: forCheck('coverage'), gameIdentity: forCheck('identity'),
     versionQualification: forCheck('qualification'), continuity: forCheck('continuity'), deliveryIntegrity: forCheck('delivery'),
@@ -70,7 +111,12 @@ function measurements(observations) {
 function resultByCase(corpus, corpusDigest, receipt) {
   requireValue(receipt?.version === 1 && typeof receipt.revision === 'string' && sha.test(receipt.revision)
     && TIERS.includes(receipt.tier) && typeof receipt.profile === 'string' && idPattern.test(receipt.profile)
-    && receipt.corpusDigest === corpusDigest && Array.isArray(receipt.observations), 'BEHAVIORAL_RECEIPT_BINDING');
+    && receipt.corpusDigest === corpusDigest && Array.isArray(receipt.observations)
+    && (receipt.runtime === undefined || receipt.tier === 'provider-free' && object(receipt.runtime)
+      && Object.keys(receipt.runtime).length === 3 && receipt.runtime.kind === 'working_tree'
+      && typeof receipt.runtime.digest === 'string' && fingerprint.test(receipt.runtime.digest)
+      && Number.isSafeInteger(receipt.runtime.changedFiles) && receipt.runtime.changedFiles > 0 && receipt.runtime.changedFiles <= 1_000),
+  'BEHAVIORAL_RECEIPT_BINDING');
   const selected = corpus.cases.filter(row => row.tier === (receipt.tier === 'provider-free' ? 'provider-free' : 'live'));
   const entries = new Map();
   for (const row of receipt.observations) {
@@ -92,23 +138,28 @@ function resultByCase(corpus, corpusDigest, receipt) {
     'BEHAVIORAL_INVALID_OBSERVATION');
     entries.set(row.id, row);
   }
-  return selected.map(({ id, cohort, equivalenceGroup, expected }) => {
+  return selected.map(({ id, cohort, equivalenceGroup, expected, follows }) => {
     const row = entries.get(id);
     const outcome = row?.outcome ?? 'unobserved';
     const checks = row?.checks ?? {};
     const complete = outcome !== 'unobserved'
       && (expected.identity === undefined || typeof checks.identity === 'boolean')
       && (expected.coverage === undefined || typeof checks.coverage === 'boolean')
-      && (expected.outcome !== 'clarify' || typeof checks.continuity === 'boolean')
+      && (expected.outcome !== 'clarify' && !follows || typeof checks.continuity === 'boolean')
+      && (expected.finalCandidate === undefined || typeof row?.finalCandidateObserved === 'boolean' && typeof checks.generation === 'boolean'
+        && checks.generation === (row?.finalCandidateObserved === expected.finalCandidate))
       && (outcome !== 'answer' || typeof checks.delivery === 'boolean'
         && (expected.outcome !== 'answer' || typeof checks.claims === 'boolean' && typeof checks.citations === 'boolean')
-        && (expected.qualification === undefined && expected.applicability === undefined
+        && (expected.qualification === undefined && expected.applicability === undefined && expected.sourceDate === undefined && !expected.partial
           || typeof checks.qualification === 'boolean'))
-      && (expected.outcome !== 'withhold' || typeof checks.unsupportedExcluded === 'boolean')
+      && (expected.outcome !== 'withhold' && !expected.alternateOutcome || typeof checks.unsupportedExcluded === 'boolean')
       && !['runtime', 'unattributed'].includes(row?.boundary);
-    const conforms = complete && expected.outcome === outcome && (!expected.reason || expected.reason === row?.reason)
+    const conforms = complete && (expected.outcome === outcome || expected.alternateOutcome === outcome)
+      && (!expected.reason || expected.reason === row?.reason)
       && Object.values(checks).every(value => value !== false);
-    return { id, cohort, ...(equivalenceGroup ? { equivalenceGroup } : {}), expected: expected.outcome, outcome, complete, conforms,
+    return { id, cohort, ...(equivalenceGroup ? { equivalenceGroup } : {}),
+      ...(expected.alternateOutcome ? { alternateOutcome: expected.alternateOutcome } : {}),
+      expected: expected.outcome, outcome, complete, conforms,
       checks, boundary: row?.boundary ?? null, reason: row?.reason ?? null, elapsedMs: row?.elapsedMs ?? null,
       finalCandidateObserved: row?.finalCandidateObserved ?? null,
       providerSpendingMicroUsd: row?.providerSpendingMicroUsd ?? null, fingerprints: row?.fingerprints ?? {},
@@ -135,6 +186,8 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
   const absoluteConformance = results.every(row => row.conforms);
   return { version: 1, domain: corpus.domain, tier: candidate.tier, profile: candidate.profile, corpusDigest,
     revision: candidate.revision, baselineRevision: baseline?.revision ?? null,
+    ...(candidate.runtime ? { candidateRuntime: candidate.runtime } : {}),
+    ...(baseline?.runtime ? { baselineRuntime: baseline.runtime } : {}),
     candidate: { metrics: measurements(results), cohorts: cohorts(results), results },
     baseline: baseline ? { metrics: measurements(base), cohorts: cohorts(base), results: base } : null,
     comparison: { regressions, improvements, safetyFailures, equivalence, absoluteConformance,
@@ -150,13 +203,19 @@ function readJson(path) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const [corpusPath, freezePath, candidatePath, baselinePath, ...extra] = process.argv.slice(2);
-    requireValue(corpusPath && freezePath && candidatePath && !extra.length, 'BEHAVIORAL_USAGE');
-    const report = reportBehavior(readJson(corpusPath), readJson(freezePath), readJson(candidatePath),
-      baselinePath ? readJson(baselinePath) : null);
-    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
-    if (report.comparison.status !== 'no_observed_regression') process.exitCode = 1;
+    if (corpusPath === '--runtime-worktree') {
+      requireValue(freezePath && !candidatePath, 'BEHAVIORAL_USAGE');
+      const runtime = readBehavioralRuntime(freezePath, true);
+      process.stdout.write(JSON.stringify(runtime, null, 2) + '\n');
+    } else {
+      requireValue(corpusPath && freezePath && candidatePath && !extra.length, 'BEHAVIORAL_USAGE');
+      const report = reportBehavior(readJson(corpusPath), readJson(freezePath), readJson(candidatePath),
+        baselinePath ? readJson(baselinePath) : null);
+      process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+      if (report.comparison.status !== 'no_observed_regression') process.exitCode = 1;
+    }
   } catch {
-    process.stderr.write('Behavioral evaluation could not read a complete, matching corpus and receipt.\n');
+    process.stderr.write('Behavioral evaluation could not verify the runtime or read a matching corpus and receipt.\n');
     process.exitCode = 2;
   }
 }

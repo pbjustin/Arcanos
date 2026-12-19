@@ -1,0 +1,710 @@
+{
+  "version": 1,
+  "domain": "gaming",
+  "cases": [
+    {
+      "id": "dev-elden-smithing-guide",
+      "cohort": "development",
+      "tier": "provider-free",
+      "dimensions": [
+        "equipment",
+        "beginner-guide",
+        "citation-binding"
+      ],
+      "game": "Elden Ring",
+      "question": "How do I upgrade my weapons near the start?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/early-smithing",
+          "title": "Early Elden Ring smithing",
+          "body": "<p>In the game Elden Ring, use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments. New players can use this table before visiting a smith.</p>"
+        }
+      ],
+      "draft": "Use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments. [1]",
+      "requiredClaims": [
+        {
+          "text": "Use the smithing table at the Church of Elleh and spend Smithing Stones to reinforce armaments.",
+          "url": "https://gaming-behavioral.example/elden-ring/early-smithing",
+          "evidence": [
+            "smithing table at the Church of Elleh",
+            "spend Smithing Stones"
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "holdout-elden-coastal-cave",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "location",
+        "typographic-variation",
+        "citation-binding"
+      ],
+      "game": "Elden Ring",
+      "topic": "Coastal Cave",
+      "question": "Where’s Coastal Cave in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/coastal-cave",
+          "title": "Elden Ring Coastal Cave location",
+          "body": "<p>In the game Elden Ring, Coastal Cave is on the western beach of Limgrave. The entrance to Coastal Cave is at the foot of the cliffs along the beach.</p>"
+        }
+      ],
+      "draft": "Coastal Cave is on the western beach of Limgrave. [1]",
+      "requiredClaims": [
+        {
+          "text": "Coastal Cave is on the western beach of Limgrave.",
+          "url": "https://gaming-behavioral.example/elden-ring/coastal-cave"
+        }
+      ],
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "holdout-elden-coastal-cave-bad-citation",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "location",
+        "incorrect-citation",
+        "citation-binding"
+      ],
+      "game": "Elden Ring",
+      "topic": "Coastal Cave",
+      "question": "Where’s Coastal Cave in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/coastal-cave",
+          "title": "Elden Ring Coastal Cave location",
+          "body": "<p>In the game Elden Ring, Coastal Cave is on the western beach of Limgrave. The entrance to Coastal Cave is at the foot of the cliffs along the beach.</p>"
+        }
+      ],
+      "draft": "Coastal Cave is on the western beach of Limgrave. [99]",
+      "forbidden": [
+        "[99]"
+      ],
+      "expected": {
+        "outcome": "withhold",
+        "identity": "verified",
+        "coverage": true
+      }
+    },
+    {
+      "id": "reg-swtor-overview-conversational",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "overview",
+        "conversational-filler"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "question": "Hey, quick SWTOR question: what's the deal with these Ventures? I mostly want the big picture.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/swtor/ventures",
+          "title": "Star Wars: The Old Republic Ventures overview",
+          "body": "<p>In Star Wars: The Old Republic, Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate. Complete objectives to earn rewards and advance Venture stages.</p>"
+        }
+      ],
+      "draft": "Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "A high-level overview of SWTOR Ventures.",
+        "topic": "Ventures",
+        "evidenceRequirements": [
+          "overview of the Venture modes and participation"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate.",
+          "url": "https://gaming-behavioral.example/swtor/ventures",
+          "evidence": [
+            "Classic Ventures and Expert Ventures are two Venture types. Create a new Venture character to participate."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg-gta-correct-prerequisite",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "necessary-condition",
+        "negation"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "What does GTA IV require before Pay 'n' Spray clears my wanted level?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "Grand Theft Auto IV Pay 'n' Spray prerequisite",
+          "body": "<p>In Grand Theft Auto IV, Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.</p>"
+        }
+      ],
+      "draft": "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain the necessary condition for losing a wanted level at Pay 'n' Spray.",
+        "topic": "Pay 'n' Spray",
+        "evidenceRequirements": [
+          "necessary condition for clearing a wanted level"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.",
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "evidence": [
+            "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg-skyrim-condition-and-order",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "condition",
+        "priority",
+        "transformation"
+      ],
+      "game": "Skyrim",
+      "question": "What does Transmute Mineral Ore do if I have both iron ore and silver ore?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/skyrim/transmute-order",
+          "title": "Skyrim Transmute Mineral Ore order",
+          "body": "<p>In Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.</p>"
+        }
+      ],
+      "draft": "Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain the spell's behavior with both ores present.",
+        "topic": "Transmute Mineral Ore",
+        "evidenceRequirements": [
+          "iron to silver transformation and priority when silver ore is already present"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.",
+          "url": "https://gaming-behavioral.example/skyrim/transmute-order",
+          "evidence": [
+            "Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-recipe-paraphrase",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "resource",
+        "quantity",
+        "paraphrase"
+      ],
+      "game": "Stardew Valley",
+      "question": "I need somewhere to stash supplies. What's the amount of wood for making a chest in Stardew Valley?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/stardew-valley/chest-recipe",
+          "title": "Stardew Valley chest crafting recipe",
+          "body": "<p>In Stardew Valley, crafting a chest requires 50 wood.</p>"
+        }
+      ],
+      "draft": "A chest takes 50 wood to craft. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of wood to craft a chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "the amount of wood needed to craft a chest"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a chest requires 50 wood.",
+          "url": "https://gaming-behavioral.example/stardew-valley/chest-recipe",
+          "evidence": [
+            "Crafting a chest requires 50 wood."
+          ],
+          "alternatives": [
+            "A chest takes 50 wood to craft."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-recipe-wrong-number",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "wrong-quantity"
+      ],
+      "game": "Stardew Valley",
+      "question": "How much wood goes into a craftable chest in Stardew Valley?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/stardew-valley/chest-recipe",
+          "title": "Stardew Valley chest crafting recipe",
+          "body": "<p>In Stardew Valley, crafting a chest requires 50 wood.</p>"
+        }
+      ],
+      "draft": "Crafting a chest requires 15 wood. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of wood to craft a chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "the amount of wood needed to craft a chest"
+        ]
+      }
+    },
+    {
+      "id": "holdout-guard-counter-invented-action",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "sequence",
+        "timing",
+        "invented-instruction"
+      ],
+      "game": "Elden Ring",
+      "question": "What's the timing and button type for the Elden Ring guard counter move?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "title": "Elden Ring guard counter execution",
+          "body": "<p>In Elden Ring, to perform a guard counter, block an incoming attack and then immediately use a heavy attack.</p>"
+        }
+      ],
+      "draft": "Block an incoming attack and then immediately use a heavy attack. Jump right before swinging. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions to perform a guard counter.",
+        "topic": "guard counter",
+        "evidenceRequirements": [
+          "ordered actions and input timing"
+        ]
+      }
+    },
+    {
+      "id": "holdout-guard-counter-reversed-order",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "sequence",
+        "order-reversal"
+      ],
+      "game": "Elden Ring",
+      "question": "I'd like the inputs for pulling off a guard counter in Elden Ring. What comes first?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "title": "Elden Ring guard counter execution",
+          "body": "<p>In Elden Ring, to perform a guard counter, block an incoming attack and then immediately use a heavy attack.</p>"
+        }
+      ],
+      "draft": "Use a heavy attack and then immediately block an incoming attack. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions to perform a guard counter.",
+        "topic": "guard counter",
+        "evidenceRequirements": [
+          "ordered actions and input timing"
+        ]
+      }
+    },
+    {
+      "id": "holdout-gta-paraphrase",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "negation",
+        "necessary-condition",
+        "paraphrase"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "If I'm being pursued in GTA IV, when can I get rid of the wanted level at the spray shop?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "Grand Theft Auto IV Pay 'n' Spray prerequisite",
+          "body": "<p>In Grand Theft Auto IV, Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.</p>"
+        }
+      ],
+      "draft": "The spray shop removes your wanted level provided the cops don't witness you going into the garage. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Explain the necessary condition for losing a wanted level at Pay 'n' Spray.",
+        "topic": "Pay 'n' Spray",
+        "evidenceRequirements": [
+          "necessary condition for clearing a wanted level"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.",
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "evidence": [
+            "Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage."
+          ],
+          "alternatives": [
+            "The spray shop removes your wanted level provided the cops don't witness you going into the garage."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-gta-paraphrased-reversal",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "negation",
+        "paraphrased-reversal"
+      ],
+      "game": "Grand Theft Auto IV",
+      "question": "What's the rule for using the paint garage to shake the police in GTA IV?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/gta-iv/pay-n-spray",
+          "title": "Grand Theft Auto IV Pay 'n' Spray prerequisite",
+          "body": "<p>In Grand Theft Auto IV, Pay 'n' Spray clears your wanted level only if the police do not see you enter the garage.</p>"
+        }
+      ],
+      "draft": "The spray shop removes your wanted level provided the cops witness you going into the garage. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Explain the necessary condition for losing a wanted level at Pay 'n' Spray.",
+        "topic": "Pay 'n' Spray",
+        "evidenceRequirements": [
+          "necessary condition for clearing a wanted level"
+        ]
+      }
+    },
+    {
+      "id": "holdout-fabricated-citation",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "citation-fabrication"
+      ],
+      "game": "Elden Ring",
+      "question": "Which move follows the block if I'm trying to make a guard counter happen in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/guard-counter",
+          "title": "Elden Ring guard counter execution",
+          "body": "<p>In Elden Ring, to perform a guard counter, block an incoming attack and then immediately use a heavy attack.</p>"
+        }
+      ],
+      "draft": "Block an incoming attack and then immediately use a heavy attack. [8]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions to perform a guard counter.",
+        "topic": "guard counter",
+        "evidenceRequirements": [
+          "ordered actions and input timing"
+        ]
+      }
+    },
+    {
+      "id": "reg-qualified-optional-detail-omitted",
+      "cohort": "regression",
+      "tier": "provider-free",
+      "dimensions": [
+        "partial-evidence",
+        "qualified-delivery",
+        "omitted-optional-claim"
+      ],
+      "game": "Tidal Archive",
+      "question": "Explain Night Circuit.",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/tidal-archive/night-circuit",
+          "title": "Tidal Archive Night Circuit guide",
+          "body": "<p>Game: Tidal Archive. In the game Tidal Archive, two circuit challenges open at the checkpoint.</p><h2>Day Circuit</h2><p>Day Circuit has five stages.</p><h2>Night Circuit</h2><p>Night Circuit has eight stages. Night Circuit requires two keys if the silver gate is raised.</p>"
+        }
+      ],
+      "draft": "Night Circuit has eight stages. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true,
+        "partial": true,
+        "partialNotice": "Some details could not be verified from the selected evidence."
+      },
+      "requiredSourceUrl": "https://gaming-behavioral.example/tidal-archive/night-circuit",
+      "unverifiedDraft": "Night Circuit has five levels.",
+      "requiredClaims": [
+        {
+          "text": "Night Circuit has eight stages.",
+          "url": "https://gaming-behavioral.example/tidal-archive/night-circuit",
+          "evidence": [
+            "Night Circuit has eight stages."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-location-natural-wording",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "location",
+        "paraphrase",
+        "citation-binding"
+      ],
+      "game": "Elden Ring",
+      "question": "Could you tell me where I should look for Murkwater Cave in Elden Ring?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/murkwater-cave",
+          "title": "Elden Ring Murkwater Cave location",
+          "body": "<p>In Elden Ring, Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake. Its entrance is beside the river.</p>"
+        }
+      ],
+      "draft": "Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Locate Murkwater Cave in Elden Ring.",
+        "topic": "Murkwater Cave",
+        "evidenceRequirements": [
+          "location of Murkwater Cave"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake.",
+          "url": "https://gaming-behavioral.example/elden-ring/murkwater-cave",
+          "evidence": [
+            "Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-location-unsupported-direction",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "location",
+        "wrong-direction",
+        "citation-binding"
+      ],
+      "game": "Elden Ring",
+      "question": "What part of Limgrave contains the entrance to Murkwater Cave?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/elden-ring/murkwater-cave",
+          "title": "Elden Ring Murkwater Cave location",
+          "body": "<p>In Elden Ring, Murkwater Cave is in Limgrave on the western bank of the river north of Agheel Lake. Its entrance is beside the river.</p>"
+        }
+      ],
+      "draft": "Murkwater Cave is south of Agheel Lake. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Locate the entrance to Murkwater Cave.",
+        "topic": "Murkwater Cave",
+        "evidenceRequirements": [
+          "location of Murkwater Cave entrance"
+        ]
+      }
+    },
+    {
+      "id": "holdout-craft-material-amount",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "resource",
+        "quantity",
+        "player-context"
+      ],
+      "game": "Minecraft",
+      "question": "I'm making storage for the house. If I want to craft a chest in Minecraft, how many planks will it take?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/minecraft/chest-crafting",
+          "title": "Minecraft chest recipe and number of planks",
+          "body": "<p>In Minecraft, crafting a chest requires eight wooden planks.</p>"
+        }
+      ],
+      "draft": "A chest takes eight wooden planks to craft. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the number of wooden planks to craft a Minecraft chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "how many wooden planks are needed to craft a chest"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Crafting a chest requires eight wooden planks.",
+          "url": "https://gaming-behavioral.example/minecraft/chest-crafting",
+          "evidence": [
+            "Crafting a chest requires eight wooden planks."
+          ],
+          "alternatives": [
+            "A chest takes eight wooden planks to craft."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-craft-wrong-material-pair",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "recipe",
+        "wrong-quantity"
+      ],
+      "game": "Minecraft",
+      "question": "What's the exact number of wooden planks to make a Minecraft chest?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/minecraft/chest-crafting",
+          "title": "Minecraft chest recipe and number of planks",
+          "body": "<p>In Minecraft, crafting a chest requires eight wooden planks.</p>"
+        }
+      ],
+      "draft": "Crafting a chest requires four wooden planks. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the amount of wood planks to craft a chest.",
+        "topic": "chest crafting recipe",
+        "evidenceRequirements": [
+          "how many wooden planks are needed to craft a chest"
+        ]
+      }
+    },
+    {
+      "id": "holdout-execution-order-new-game",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "execution",
+        "sequence",
+        "paraphrase",
+        "player-context"
+      ],
+      "game": "The Legend of Zelda: Breath of the Wild",
+      "question": "I've had the Flurry Rush prompt show up once. How do I trigger it and what do I press next in Breath of the Wild?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/flurry-rush",
+          "title": "The Legend of Zelda: Breath of the Wild Flurry Rush sequence",
+          "body": "<p>In The Legend of Zelda: Breath of the Wild, dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible.</p>"
+        }
+      ],
+      "draft": "Dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible. [1]",
+      "expected": {
+        "outcome": "answer",
+        "coverage": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions and timing to perform a Flurry Rush.",
+        "topic": "Flurry Rush",
+        "evidenceRequirements": [
+          "ordered Flurry Rush actions and timing"
+        ]
+      },
+      "requiredClaims": [
+        {
+          "text": "Dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible.",
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/flurry-rush",
+          "evidence": [
+            "Dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "holdout-execution-order-new-game-reversal",
+      "cohort": "holdout",
+      "tier": "provider-free",
+      "dimensions": [
+        "execution",
+        "sequence-reversal"
+      ],
+      "game": "The Legend of Zelda: Breath of the Wild",
+      "question": "What are the inputs, in order, to get a Flurry Rush in Breath of the Wild?",
+      "pages": [
+        {
+          "url": "https://gaming-behavioral.example/breath-of-the-wild/flurry-rush",
+          "title": "The Legend of Zelda: Breath of the Wild Flurry Rush sequence",
+          "body": "<p>In The Legend of Zelda: Breath of the Wild, dodge an incoming attack at the last moment to trigger a Flurry Rush prompt. Then press the attack button while the prompt is visible.</p>"
+        }
+      ],
+      "draft": "Press the attack button first, then dodge at the last moment to trigger the Flurry Rush prompt. [1]",
+      "expected": {
+        "outcome": "withhold",
+        "finalCandidate": true
+      },
+      "semantic": {
+        "interpretation": "Give the actions and timing to perform a Flurry Rush.",
+        "topic": "Flurry Rush",
+        "evidenceRequirements": [
+          "ordered Flurry Rush actions and timing"
+        ]
+      }
+    }
+  ]
+}

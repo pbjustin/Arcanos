@@ -85,6 +85,85 @@ test('binds the proposed live cases to the same freeze and existing plan digest 
   assert.equal(plan.limits.retries, 0);
 });
 
+test('preserves prior holdout oracles when promoting them into the successor corpus', () => {
+  const predecessor = checkedIn('gaming-v1.json');
+  const successor = checkedIn('gaming-v2.json');
+  const freeze = checkedIn('gaming-v2.freeze.json');
+  assert.equal(verifyBehavioralCorpus(successor, freeze), freeze.corpusDigest);
+  const promoted = successor.cases.filter(row => row.cohort === 'regression' && row.id.startsWith('holdout-'));
+  assert.ok(promoted.length >= 3);
+  for (const row of promoted) {
+    const historical = predecessor.cases.find(previous => previous.id === row.id);
+    assert.equal(historical?.cohort, 'holdout');
+    assert.deepEqual(row, { ...historical, cohort: 'regression' });
+  }
+  const priorPrompts = new Set(predecessor.cases.map(row => row.question));
+  assert.ok(successor.cases.filter(row => row.cohort === 'holdout').every(row => !priorPrompts.has(row.question)));
+});
+
+test('freezes a new holdout after the Coastal Cave and successor coverage failures', () => {
+  const prior = [...checkedIn('gaming-v1.json').cases, ...checkedIn('gaming-v2.json').cases];
+  const corpus = checkedIn('gaming-v3.json');
+  const freeze = checkedIn('gaming-v3.freeze.json');
+  assert.equal(verifyBehavioralCorpus(corpus, freeze), freeze.corpusDigest);
+  const previouslyFrozen = new Map(prior.map(row => [row.id, row]));
+  const regressions = corpus.cases.filter(row => row.cohort === 'regression' && previouslyFrozen.has(row.id));
+  assert.ok(regressions.some(row => row.id === 'holdout-elden-coastal-cave'));
+  for (const row of regressions) assert.deepEqual(row, { ...previouslyFrozen.get(row.id), cohort: 'regression' });
+  const priorPrompts = new Set(prior.map(row => row.question));
+  assert.ok(corpus.cases.filter(row => row.cohort === 'holdout').every(row => !priorPrompts.has(row.question)));
+});
+
+test('promotes the failed third-corpus holdout while freezing new inputs', () => {
+  const previous = checkedIn('gaming-v3.json');
+  const historicalQuestions = new Set(['gaming-v1.json', 'gaming-v2.json', 'gaming-v3.json']
+    .flatMap(file => checkedIn(file).cases.map(row => row.question)));
+  const corpus = checkedIn('gaming-v4.json');
+  const freeze = checkedIn('gaming-v4.freeze.json');
+  assert.equal(verifyBehavioralCorpus(corpus, freeze), freeze.corpusDigest);
+  const regressions = corpus.cases.filter(row => row.cohort === 'regression');
+  assert.equal(regressions.length, 5);
+  for (const row of regressions) {
+    const earlier = previous.cases.find(item => item.id === row.id);
+    assert.equal(earlier?.cohort, 'holdout');
+    assert.deepEqual(row, { ...earlier, cohort: 'regression' });
+  }
+  assert.ok(corpus.cases.filter(row => row.cohort === 'holdout').every(row => !historicalQuestions.has(row.question)));
+});
+
+test('preserves the fourth-corpus contextual recipe and quantity oracles', () => {
+  const previous = checkedIn('gaming-v4.json');
+  const corpus = checkedIn('gaming-v5.json');
+  const freeze = checkedIn('gaming-v5.freeze.json');
+  assert.equal(verifyBehavioralCorpus(corpus, freeze), freeze.corpusDigest);
+  const promoted = previous.cases.filter(row => row.id.startsWith('holdout-context-recipe-'))
+    .map(row => ({ ...row, cohort: 'regression' }));
+  assert.equal(promoted.length, 2);
+  assert.deepEqual(corpus.cases.filter(row => row.cohort === 'regression'), promoted);
+  const prior = new Set(['gaming-v1.json', 'gaming-v2.json', 'gaming-v3.json', 'gaming-v4.json']
+    .flatMap(file => checkedIn(file).cases.map(row => row.question)));
+  assert.ok(corpus.cases.filter(row => row.cohort === 'holdout').every(row => !prior.has(row.question)));
+});
+
+test('distinguishes withheld final controls from controls that never challenged final validation', () => {
+  const corpus = dataset();
+  corpus.cases[1].expected.finalCandidate = true;
+  const freeze = locked(corpus);
+  const baseline = evidence(corpus, freeze, baselineRevision);
+  baseline.observations[1].finalCandidateObserved = true;
+  baseline.observations[1].checks.generation = true;
+  const candidate = structuredClone({ ...baseline, revision: candidateRevision });
+  candidate.observations[1].finalCandidateObserved = false;
+  candidate.observations[1].checks.generation = false;
+  const report = reportBehavior(corpus, freeze, candidate, baseline);
+  assert.deepEqual(report.candidate.metrics.unsupportedAcceptance, { count: 0, observed: 1 });
+  assert.deepEqual(report.candidate.metrics.finalCandidateExpectation, { passed: 0, observed: 1 });
+  assert.deepEqual(report.comparison.regressions, ['regression-wrong-game']);
+  assert.equal(report.comparison.status, 'blocked');
+  delete candidate.observations[1].finalCandidateObserved;
+  assert.equal(reportBehavior(corpus, freeze, candidate, baseline).candidate.results[1].complete, false);
+});
+
 test('reports measured denominators and keeps a legitimate evidence rejection among conforming cases', () => {
   const corpus = dataset();
   const freeze = locked(corpus);
@@ -195,6 +274,20 @@ test('refuses a comparison across tiers, profiles, or provider-free spending bou
     /BEHAVIORAL_INVALID_OBSERVATION/);
   assert.throws(() => reportBehavior(corpus, freeze, { ...candidate,
     observations: [observation('holdout-question', { providerSpendingMicroUsd: 1 })] }), /BEHAVIORAL_INVALID_OBSERVATION/);
+});
+
+test('labels a provider-free working tree separately from its base revision', () => {
+  const corpus = dataset();
+  const freeze = locked(corpus);
+  const baseline = evidence(corpus, freeze, baselineRevision);
+  const runtime = { kind: 'working_tree', digest: 'c'.repeat(64), changedFiles: 3 };
+  const candidate = evidence(corpus, freeze, candidateRevision, { runtime });
+  const report = reportBehavior(corpus, freeze, candidate, baseline);
+  assert.equal(report.revision, candidateRevision);
+  assert.deepEqual(report.candidateRuntime, runtime);
+  assert.equal(report.baselineRuntime, undefined);
+  assert.throws(() => reportBehavior(corpus, freeze, { ...candidate, runtime: { ...runtime, digest: [runtime.digest] } }),
+    /BEHAVIORAL_RECEIPT_BINDING/);
 });
 
 test('reports a confirmed first boundary and emits only projected receipt fields', () => {

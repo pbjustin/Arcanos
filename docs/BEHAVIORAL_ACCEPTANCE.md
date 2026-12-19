@@ -21,6 +21,38 @@ existing [private holdout protocol](BACKEND_EVALUATION.md#datasets-and-eligibili
 If a holdout motivates a fix, promote it to regression and freeze a successor.
 Reclassifying or replacing cases gives a new digest and requires remeasurement.
 
+The [Gaming successor corpus](../examples/evaluation/behavioral/gaming-v2.json)
+promotes the diagnosed Skyrim and GTA IV holdout cases to regression and adds
+the previously failed Minecraft spyglass request. The first corpus, its freeze
+and its measured baseline retain their original cases and results. The
+[successor freeze](../examples/evaluation/behavioral/gaming-v2.freeze.json)
+was recorded at 2026-12-18 21:03 UTC before evaluating the remediation. Its
+holdout examines a second recipe, phrasing changes, execution order, omitted
+and reversed conditions, mixed sources, frontend conflicts, citation and date
+fabrication, unknown currentness, and qualified partial delivery.
+
+The [third corpus](../examples/evaluation/behavioral/gaming-v3.json) promotes
+the Coastal Cave and second-corpus coverage findings without revising either
+prior verdict. Its [freeze](../examples/evaluation/behavioral/gaming-v3.freeze.json)
+was recorded at 2026-12-18 21:18 UTC before evaluating further remediation.
+The new holdout varies location, recipe quantity and execution wording. A
+separate regression verifies that a fully covered request can return a
+qualified answer after the backend drops an unsupported optional detail.
+
+The [fourth corpus](../examples/evaluation/behavioral/gaming-v4.json) promotes
+the third-corpus location, recipe and execution misses. Its
+[freeze](../examples/evaluation/behavioral/gaming-v4.freeze.json) was recorded
+at 2026-12-18 21:38 UTC before evaluating the new cases. The holdout adds
+material-to-quantity swaps, reversed necessary conditions and a citation to
+an unrelated subject. The v1 through v3 criteria and verdicts remain fixed.
+
+The [recipe successor](../examples/evaluation/behavioral/gaming-v5.json)
+promotes the fourth corpus's contextual quantities pair. Its
+[freeze](../examples/evaluation/behavioral/gaming-v5.freeze.json) was recorded
+at 2026-12-18 21:49 UTC before evaluating the coverage repair. Four new
+controls pair supported paraphrases with either swapped or invented quantities
+and ingredients.
+
 | Dimension | Executable evidence in this pass | Additional gate evidence |
 | --- | --- | --- |
 | Language | Direct and informal Skyrim Transmute questions with one shared oracle. Elden Ring apostrophe and GTA IV alias cases. | Installed parsing of incomplete and misspelled requests, conversational filler and follow-ups. |
@@ -61,9 +93,31 @@ to the evaluation overlay. Set an isolated fixture environment, including a
 loopback-only dummy SDK endpoint, with deployed dependencies disabled. The
 tests use signed route and SDK mocks even when the output path is absent.
 
+For an uncommitted provider-free candidate, run the following in the isolated
+candidate worktree. The digest binds the pinned base tree and the bytes and
+paths of tracked and untracked runtime changes. Evaluation overlays and
+git-ignored files are excluded. The replay verifies the digest before and
+after the run. The receipt lists the base revision and working-tree digest
+separately. Use committed runtime evidence for a published head.
+
+```powershell
+$env:ARCANOS_BEHAVIORAL_RUNTIME_SHA = '<full base SHA>'
+$runtime = node scripts/evaluation/behavioral.mjs --runtime-worktree $env:ARCANOS_BEHAVIORAL_RUNTIME_SHA | ConvertFrom-Json
+$env:ARCANOS_BEHAVIORAL_WORKTREE_DIGEST = $runtime.digest
+```
+
 ```powershell
 node scripts/evaluation/behavioral.mjs examples/evaluation/behavioral/gaming-v1.json examples/evaluation/behavioral/gaming-v1.freeze.json local_artifacts/gaming-candidate.json local_artifacts/gaming-main.json
 ```
+
+Set `ARCANOS_BEHAVIORAL_CORPUS` to `gaming-v2`, `gaming-v3`, `gaming-v4`,
+or `gaming-v5` for a successor
+replay and use its corpus, freeze and matching receipts on both sides of the
+reporting command. The second corpus's follow-up builds on the preceding
+successful signed overview.
+The fixture client supplies conversational context and keeps the guide URL in
+its own signed query. The installed product still needs an observed ChatGPT
+conversation from the first turn through the rendered follow-up.
 
 The comparison exits nonzero for blocked or incomplete evidence. A test
 suite that successfully records a bad outcome establishes a measurement.
@@ -81,7 +135,12 @@ The runner reports supported delivery and confirmed withholdings over
 expected-answer cases. Unsupported acceptance is counted over targeted
 negative controls. The number of negative candidates reaching final
 generation shows how much of that set actually exercises post-generation
-prevention. Checks for claims, citations, coverage, identity, qualification,
+prevention. A successor control requiring a submitted final candidate fails
+its generation expectation when the workflow stops earlier, even if the
+terminal response excluded the unsupported content. For those controls, an
+unexpected answer still fails the terminal outcome check. If every delivered
+claim is bound to its supporting passage, it does not increase the unsupported
+acceptance count. Checks for claims, citations, coverage, identity, qualification,
 continuity and serialization use their own observed denominators. Latency is
 wall time through the harness and spending is provider accounting for the
 isolation tier used. Never pool provider-free, paid-local and installed results.
