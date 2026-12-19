@@ -268,6 +268,119 @@ The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
 simulate drafts and final choices. They test enforcement and rendering.
 Live semantic accuracy requires separate validation.
 
+### Selecting acquired passages for ordinary guide questions
+
+An ordinary grounded guide question is answered with the source's own words.
+After identity, applicability, coverage and CLEAR, the backend builds a
+catalog of the approved passages for the question. Each entry carries an
+opaque identifier, its subject, its source number, the acquired text and the
+parts of the question it was admitted for. The final Trinity stage returns
+only a `gaming_evidence_claims_v1` selection. The backend then prints the
+selected passages in the selected order, each followed by its own citation.
+The reasoning draft may use any wording, because no wording comparison
+decides delivery on this path. This applies to both the hybrid workflow and
+the direct `guide` route.
+
+| Step | Who decides | What can go wrong |
+| --- | --- | --- |
+| Which passages are eligible | Backend, from selected evidence and the player's exact question | A part of the question has no approved passage, so no catalog is offered |
+| Which passages answer the question | Final Trinity stage, by identifier | Unknown identifier, wrong subject, extra fields or prose invalidate the whole reply |
+| What the player reads | Backend renderer | Nothing the model wrote reaches the answer |
+
+A selection is complete only when every part of the question has a selected
+passage. One passage can cover several parts and is offered once. The backend
+withholds an incomplete selection, a reply that is not a selection, an
+identifier it never offered, a passage bound to another subject, and any
+claim with added or repeated fields. Text placed in a typed field of a
+passage claim is an unsupported detail. When the rest of the selection is
+complete, the backend omits that detail and adds "Some details could not be
+verified from the selected evidence." The catalog is bound to the request,
+required sources and evidence revisions. A change to any of them after the
+catalog was offered withholds the answer.
+
+The backend offers no catalog when coverage is unsatisfied, when a part of
+the question or a required guide has no eligible passage, or when the catalog
+would exceed its size limit. Guide prose is then checked sentence by sentence
+against the cited evidence, and every assessment must accept it. One earlier
+exception remains on the direct route: when the question parsed as a typed
+request other than a named subject and no catalog could be built, the answer
+passes the citation and integrity checks without the claim comparison. The
+hybrid workflow applies the full check to the same answer. Build and meta
+advice is still written by the model from several sources. Text outside
+claim assessment can be delivered there, a rejected claim cannot, and that
+text earns no verification credit. Named overviews, typed relationships,
+recipes, checked locations, conditioned actions, gameplay procedures and
+patch reports keep the dedicated contracts described in this document.
+
+#### Parts the selected sources do not state
+
+For a general question the catalog also lists `Request parts`. These are the
+backend's reading of the player's words, each named by a label and a few of
+the player's own words. The final stage may report a part in `notStated`
+when the offered passages do not answer it. A report can only reduce what is
+delivered:
+
+- Some parts reported. The backend prints the passages for the other parts
+  and ends the answer with "The selected sources do not state this part of
+  your question: …", naming the part in the player's words. A passage offered
+  only for a reported part is not printed. The hybrid result is
+  `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`, `coverageSatisfied: false`,
+  the reported labels in `missingCoverage`, `gapAssessmentStatus: assessed`,
+  and the same notice at the start of `qualification`.
+- Every part reported. Nothing is delivered. The hybrid workflow reports the
+  gap like any other missing coverage, with `QUESTION_COVERAGE_INSUFFICIENT`
+  and the labels in `missingCoverage`, and grants discovery only within the
+  existing recovery limits.
+- A label that was not listed, a repeated label, a malformed report, or a
+  report where no parts were listed is not a selection and is withheld.
+
+Whether a real model uses `notStated` reliably is not established by the
+provider-free tests. They prove what the backend does with each reply.
+
+A frontend topic can settle unfamiliar wording in one narrow case. The
+request is a `guide`, the question splits into several parts, none of them
+parsed as a recognized request, and the topic repeats at least two words the
+player wrote in one sentence. Later sentences must stay on that subject. The
+backend then requires the whole subject in a source before it accepts the
+source as on topic. The hint decides nothing else. Restrictions, versions, conditions and required guides
+still come from the player's exact question, the listed parts remain the
+backend's reading of that question, and a hinted part excuses no passage of
+its subject from selection.
+
+#### Reasons and review of printed passages
+
+A withheld answer is reported with its real cause. When the provider answered
+and the backend rejected the selection or the prose, the pipeline records
+`GAMING_ANSWER_REJECTED` and hybrid v2 returns `INVALID_GENERATED_ANSWER`
+with `nextAction: stop`. Provider failures, incomplete or filtered provider
+output, and timeouts keep `GENERATION_UNAVAILABLE` or their timeout reason. A
+failure after the backend accepted a selection keeps its own cause. The
+legacy v1 workflow has no rejected-answer reason and keeps
+`GENERATION_UNAVAILABLE`.
+
+Trinity's claim review rewrites model-written sentences that read as claims
+about this service, such as "you can verify this" or "the game checks your
+save file". Passages the backend printed from a validated selection are
+acquired evidence, so that review does not rewrite them. The public-output
+checks still run on the printed answer and withhold it if they fail. Model
+prose on the other paths keeps both honesty passes.
+
+A Markdown link in delivered model prose keeps its label and source URL. Its
+hover title is dropped, because no evidence check reads it.
+
+Limits of this path:
+
+- The answer is source text. It can read less naturally than a written
+  summary, and a heading that extraction joined to a sentence is printed with
+  it. Caveats the model writes are not delivered. Backend notices and
+  qualifications are.
+- Eligibility still depends on the existing English request and evidence
+  parsers. A sentence the evidence classifier does not recognize as a
+  gameplay statement is not offered, and instruction words in a question can
+  be read as topics.
+- The provider-free suites simulate the final stage. Real model selection
+  quality needs the separately authorized live acceptance.
+
 ### Validating evidence-bound answers
 
 For a named guide overview, the backend derives the subject from the original
@@ -309,7 +422,8 @@ remaining claims independently answer the request, they can be delivered
 with their own citations and qualifications. Backend applicability and
 currentness qualifications remain mandatory. Trinity's honesty checks
 continue to enforce claims about actions, capabilities, persistence and
-verification.
+verification in model-written prose. Passages the backend prints from a
+validated selection keep the public-output checks and are not rewritten.
 
 Only validated facts or complete eligible source text can enter the rendered
 guide. Free-form draft prose supplies neither facts nor presentation text for
