@@ -3229,8 +3229,12 @@ export function resolveGamingCoverageIntent(input: GamingRetrievalPolicyInput, t
   // of the player's words, and the final selection reports which of them the
   // passages do not state.
   const subject = topicTerms.filter(term => requestedTerms.includes(term));
+  // One subject is named whole inside one part of the question. A topic whose
+  // words are spread over several parts labels several subjects, and each of
+  // those parts stays a request the sources must answer on its own.
   if (input.mode === 'guide' && subject.length >= 2 && requested.length > 0
-    && requested.every(requirement => Object.keys(requirement).every(key => key === 'requirement' || key === 'terms'))) {
+    && requested.every(requirement => Object.keys(requirement).every(key => key === 'requirement' || key === 'terms'))
+    && requested.some(requirement => subject.every(term => requirement.terms.includes(term)))) {
     const sentences = input.prompt.split(/(?<=[.?!])\s+/u).map(sentence => gamingLexicalTokens(sentence));
     const named = sentences.findIndex(words => subject.every(term => words.includes(term)));
     if (named >= 0 && sentences.slice(named + 1).every(words => !words.length || subject.some(term => words.includes(term)))) {

@@ -67,6 +67,19 @@ describe('frontend goal coverage at hybrid intake', () => {
       .toBeUndefined();
   });
 
+  test('reads a topic label that spans several parts of the question part by part', () => {
+    const tasks = { game: 'Lantern Reach', mode: 'guide' as const,
+      prompt: 'In Lantern Reach, how do I relight the beacon and how do I open the tide gate?' };
+    const goals = ['how to relight the beacon', 'how to open the tide gate'];
+    // The label names two subjects. Neither part holds all of its words, so
+    // each part keeps its own evidence obligation.
+    expect(retrieval.resolveGamingCoverageIntent(tasks, 'beacon and tide gate tasks', goals)).toBeUndefined();
+    expect(retrieval.buildGamingRequestRequirements(tasks).map(part => part.terms)).toEqual([['relight', 'beacon'], ['open', 'tide', 'gate']]);
+    // A subject named whole in one part still stands in for the wording around it.
+    expect(retrieval.resolveGamingCoverageIntent(tasks, 'tide gate', goals))
+      .toMatchObject({ requirements: [], focusTerms: ['tide', 'gate'], hintedSubject: true });
+  });
+
   test('keeps a single unrecognised question on its own words', () => {
     const request = { game: 'Larkspur Workshop', mode: 'guide' as const,
       prompt: 'How many of each part go into a sail repair kit once I get back to Larkspur Workshop?' };

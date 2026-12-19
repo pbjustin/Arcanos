@@ -340,12 +340,20 @@ provider-free tests. They prove what the backend does with each reply.
 A frontend topic can settle unfamiliar wording in one narrow case. The
 request is a `guide`, the question splits into several parts, none of them
 parsed as a recognized request, and the topic repeats at least two words the
-player wrote in one sentence. Later sentences must stay on that subject. The
+player wrote in one sentence. One part of the question must hold all of those
+words. A topic whose words are spread over several parts labels several
+subjects, so each part stays a request that needs its own passage. Later
+sentences must stay on that subject. The
 backend then requires the whole subject in a source before it accepts the
 source as on topic. The hint decides nothing else. Restrictions, versions, conditions and required guides
 still come from the player's exact question, the listed parts remain the
 backend's reading of that question, and a hinted part excuses no passage of
 its subject from selection.
+
+Under a hint the backend offers passages about the named subject only. A part
+of the question that names something else has no passage of its own there, so
+a complete answer to it depends on the model reporting that part as not
+stated.
 
 #### Reasons and review of printed passages
 
