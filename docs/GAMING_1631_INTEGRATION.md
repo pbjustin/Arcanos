@@ -105,6 +105,10 @@ native preview pin if guarded source changed, and a rerun of the Gaming suites
 and the six replays on the refreshed head. The method belongs to the
 reviewers. The constraint on #1629 holds whichever they choose.
 
+The [implementation and acceptance report](audits/gaming/2026-12-19/review-implementation/arcanos-claude-implementation-and-acceptance-report.md)
+traces each finding of the independent review to its commits and tests, and
+records the validation performed and what remains open.
+
 The [CLEAR v11 rollout and rollback procedure](GAMING_GUIDE_ASSISTANCE.md)
 continues to govern any eventual deployment. Plan the Gaming write pause,
 queue drain and compatible rollback reader separately. This integration does
