@@ -2257,11 +2257,22 @@ what the passage states?
   player's question (request terms, the answer-style directive list
   `ANSWER_STYLE_DIRECTIVE`) is not evidence judging and is out of the judge's
   scope.
-- **Needs a decision.** The title and body phrase readers in source identity
-  (`gamingAcquiredIdentity.ts`, `gamingClearSource.ts`, including the welcome
-  line and coverage-topic readings) are wording rules, but they guard against
-  wrong-game pages rather than judge support. Whether a second narrow check
-  replaces them, or they stay as a safety gate, is not settled.
+- **Identity safeguards.** The wrong-game checks in source identity
+  (`gamingAcquiredIdentity.ts`, `gamingClearSource.ts`), including their
+  title and body phrase readers, stay in code as independent safeguards and
+  are not replaced by the judge. The judge never overrides confirmed
+  wrong-game evidence, conflicting ownership or a failed provenance check: a
+  passage from a source whose identity gate reports a conflict or an
+  unverified game, or whose provenance is not verified, is not judged and
+  cannot be admitted. Identity also must not depend only on exact
+  introductory phrases when other independently verified evidence
+  establishes the game. Today the body anchor can come from a structured
+  Game field, a record heading or caption, an acquired release or gameplay
+  ownership statement, an in-game scope or definition, a reviewed publisher
+  association, or the welcome-line and coverage readings; a page whose only
+  evidence fits none of them stays unverified. Any new anchor must be
+  independently verified acquired evidence. Neither a judge verdict nor a
+  title alone can verify identity.
 
 Explicit first-N-action requests retain their count (one through eight). Ordered
 actions must share an acquired starting anchor; separate paragraphs and

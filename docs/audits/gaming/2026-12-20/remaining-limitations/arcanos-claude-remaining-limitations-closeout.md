@@ -92,8 +92,9 @@ not done). On the merged tree the six-corpus replay showed:
 No unsupported row was delivered. Before merging, the #1631 catalog must offer
 and print sentence passages without heading lines and bind the printed
 selection to the sentence rather than the block; then the two R8 pins flip and
-the six corpora are replayed again. `rebuild/1629-extraction` exists only in
-this session's container until a push of it is authorized.
+the six corpora are replayed again. `rebuild/1629-extraction` is pushed as
+its own branch with no PR; the user asked for it to be prepared for
+integration into #1629 and the combined #1631 after isolated validation.
 
 ### A.2 Direct-route build and meta answers
 
@@ -162,9 +163,12 @@ paired with negatives. The v6 ones were added after the user's request to stop
 adding such rules was sent but before it arrived. A second message from the
 user (sent 23:50 UTC) asks that the evidence-judging wording rules be removed,
 not left in place, once the judge takes over that job, with safety rules kept
-in code; these rules stay until then and go with the rest. The Gaming guide's
-design note lists the rule groups to delete, the safety rules that stay, and
-the identity phrase readers that still need a decision. The evidence judge
+in code; these rules stay until then and go with the rest. The user then
+decided that the wrong-game identity checks, including their phrase readers,
+stay as independent safeguards that no judge overrides, and that identity
+must not depend only on exact introductory phrases when other independently
+verified evidence establishes the game. The Gaming guide's design note
+records both, the rule groups to delete and the safety rules that stay. The evidence judge
 is the path to removing rules: once a model is approved, score it on the eval
 set and the recorded items, place it before the passage catalog, and remove a
 rule group only when the judge admits no "no" passage and the rule comparison
@@ -224,7 +228,8 @@ approval of the exact plan. Their limits and stop conditions are unchanged.
 - Branch map: `rebuild/1629` (identity, CLEAR gate), `rebuild/1630` (reporter),
   `rebuild/1631-eval` (stage tests), all merged into
   `claude/moved-session-87fcmm`; `rebuild/1629-extraction` (R8, section A.1)
-  is not merged and not pushed. Per the user, the PR branches are not
+  is pushed as its own branch, with no PR, for preservation and isolated
+  validation, and is not merged. Per the user, the PR branches are not
   updated with this work. After #1631 merges, open the follow-up PR from
   `claude/moved-session-87fcmm` against `main`; if #1631 is squash-merged,
   first merge the new `main` into that branch (no force-push), then rerun the
