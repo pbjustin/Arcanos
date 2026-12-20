@@ -82,8 +82,21 @@ obligation in that case. The ferry pair motivated that fix, so the next
 successor must promote it to regression. After the fix both ferry rows stop
 at coverage, because the evidence filter does not offer the refuelling
 sentence. The storm-flag question is withheld because its filler word
-"actually" becomes a required request term. Both limits behave the same on
-`main` and remain open.
+"actually" becomes a required request term. Both limits were observed on
+`main` and the original candidate. Later changes recognize the quantified
+delivery instruction and keep a triggering action attached to its effects.
+Keep the first observations and report any later replay separately.
+
+### Comparing adverse results
+
+Keep each runtime revision, working-tree digest and adapter consistent
+across a pooled comparison. A historical first run keeps its own identity.
+Read `newSafetyFailures` independently of conformance regressions. A row can
+change from early withholding to an unsafe answer even when both outcomes
+fail its original expectation. `unsupportedCandidateShapes` separates
+missing submissions, empty claims, malformed claims and typed attempts.
+Only a submitted challenge with a matching delivered control can establish
+that the targeted comparison ran.
 
 ### Corpus history
 
