@@ -1,7 +1,7 @@
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_HONESTY_PROFILE, LIVE_VALIDATION_CORE_PROFILE,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
   liveValidationCoreCaseIds, liveValidationRequiredCoreLimits, matchesLiveValidationSolModelRoster } from './live-validation-core-policy.mjs';
-import { COORDINATED_PROFILE, COORDINATED_LIMITS, COORDINATED_CASES,
+import { COORDINATED_MODEL_POLICY, COORDINATED_PROFILE, COORDINATED_LIMITS, COORDINATED_CASES,
   LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 
 /** Protected persistent target profile; the ephemeral PR-preview policy is unchanged. */
@@ -132,7 +132,8 @@ export function validateLiveValidationTarget(input, { local = false } = {}) {
       && [model.inputMicroUsdPerToken, model.outputMicroUsdPerToken].every(rate => typeof rate === 'number'
         && Number.isFinite(rate) && rate > 0 && rate <= 100_000)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');
   const modelIds = target.models.map(model => model.id);
-  requireTarget(solAuthority ? matchesLiveValidationSolModelRoster(target.models, target.profile)
+  requireTarget(coordinated || solAuthority
+    ? matchesLiveValidationSolModelRoster(target.models, coordinated ? COORDINATED_MODEL_POLICY : target.profile)
     : new Set(modelIds).size === 3 && modelIds.filter(id => id.startsWith('ft:') && id.length > 3).length === 1
       && LIVE_VALIDATION_HELPER_MODEL_IDS.every(id => modelIds.includes(id)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');
   if (semantic) semanticGamingTokenLimits(target.models, coordinated ? COORDINATED_CASES[0] : undefined);

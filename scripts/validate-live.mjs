@@ -13,7 +13,7 @@ import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { isLiveValidationDaemonProfile } from './live-validation-core-policy.mjs';
 import { resolveLiveValidationDaemonDriver } from './live-validation-daemon-client.mjs';
-import { COORDINATED_CASES, COORDINATED_LIMITS, COORDINATED_PROFILE, COORDINATED_SLOT, COORDINATED_STAGES,
+import { coordinatedStageModels, COORDINATED_CASES, COORDINATED_LIMITS, COORDINATED_PROFILE, COORDINATED_SLOT, COORDINATED_STAGES,
   LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_CONVERSATIONAL_CASE,
   gamingClaimSlot, SELECTABLE_GAMING_CASES, VERSION_CASE, semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 import { gamingHostKeyDigest, verifyGamingDelivery } from './live-validation-gaming-delivery.mjs';
@@ -901,7 +901,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     const profileHash = validationHash(scopedLiveValidationSuite(readLiveValidationProfiles(root, job.profile), args.gamingCase));
     return { ...job, requirements: [...job.requirements, 'clean-candidate-build', 'dedicated-key-stdin'],
       ...(job.profile === COORDINATED_PROFILE ? { caseIds: COORDINATED_CASES, caseLimits: COORDINATED_SLOT,
-        generationStages: COORDINATED_STAGES, metadataPerWorkflow: 1, retries: 0, concurrency: 1,
+        generationStages: COORDINATED_STAGES.map(stage => ({ ...stage, model: coordinatedStageModels(target.models)[stage.stage] })),
+        processKind: 'web', metadataPerWorkflow: 1, retries: 0, concurrency: 1,
         transport: 'signed-loopback-gaming-mcp', signer: 'ephemeral-RS256', storage: 'transient_only',
         tokenLimits: semanticGamingTokenLimits(target.models, COORDINATED_CASES[0]) } : {}),
       ...(job.profile === LIVE_VALIDATION_SEMANTIC_PROFILE ? {

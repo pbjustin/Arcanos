@@ -62,13 +62,15 @@ export async function simulatedGamingProvider(url, init) {
   if (model === 'gpt-6-luna') {
     const task = 'Use the supplied evidence to answer the question and preserve conditions, order and attribution.';
     output = format?.name === 'gaming_intake_card_v1' ? JSON.stringify({ task_card: task }) : task;
-  } else if (model === 'gpt-6.1-sol') {
-    output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
-      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer with acquired facts'],
+  } else if (model === 'gpt-6.2-sol') {
+    const extended = format?.name === 'trinity_structured_reasoning' ? {
+      reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [], chosen_path_justification: ''
+    } : {};
+    output = JSON.stringify({ ...extended, response_mode: 'answer', achievable_subtasks: ['answer with acquired facts'],
       blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: 'Use the documented procedure with its citation. [1]' });
-  } else if (format?.name === 'gaming_gameplay_selection_v1') {
+  } else if (model === 'gpt-6.1-sol' && format?.name === 'gaming_gameplay_selection_v1') {
     output = JSON.stringify({ claims: format.schema.properties.claims.items.enum.slice(0, 1) });
-  } else if (format?.name === 'gaming_evidence_claims_v1') {
+  } else if (model === 'gpt-6.1-sol' && format?.name === 'gaming_evidence_claims_v1') {
     const rows = JSON.parse(prompt.split('Verified claim evidence:\n')[1].split('\n')[0]);
     output = JSON.stringify({ claims: rows.map(row => ({ evidenceId: row.id, subjectId: row.subjectId,
       relation: 'passage', attribute: '', value: '', unit: '', condition: '' })),

@@ -54,7 +54,9 @@ case selection and raw failure capture for this profile.
 Prepare the candidate as above, including the exact build reference.
 Use a protected external copy of [the target template](../infra/live-validation/target.example.json)
 with reviewed non-production coordinates, `writes` false, the profile name,
-and a reviewed priced roster. The target limits are `maxSpendMicroUsd`
+and the exact three-model roster in `LIVE_VALIDATION_CORE_REGRESSION_MODELS`.
+This profile shares the reviewed Standard prices and model roles with Core.
+Its workflows, limits and one-shot allocation remain independent. The target limits are `maxSpendMicroUsd`
 3600000, `maxRequests` 24, `maxWorkflows` 6 and `durationMs` 1080000.
 The target identifies the isolated configuration. The listener binds only to
 loopback. No Railway deployment is used. Substitute the approved absolute target
@@ -82,10 +84,16 @@ publisher reachability nor live model behavior.
 The six slots run serially. Each allows at most one intake-model metadata
 lookup and three generations, no retry, audit or recovery request. Intake
 uses `gpt-6-luna` with effort `none` and at most 500 output tokens.
-Reasoning uses `gpt-6.1-sol` with effort `low` and at most 4,096.
-Final selection uses the reviewed fine-tuned authority without an effort
-override and at most 1,000. Existing price-dependent token limits can be
-tighter. Each slot has an independent USD 0.60 and 180-second cap. The
+Reasoning uses `gpt-6.2-sol` with effort `low` and at most 4,096.
+Final selection uses `gpt-6.1-sol` with effort `low` and at most 1,000.
+Only final selection carries `arcanos-behavior/v1` with the backend's web
+service instructions. The controller checks the profile and instructions
+before stripping metadata for transport. The plan binds all three models,
+the profile, effort levels and price-dependent token limits. It rejects a
+fine-tuned authority. The [Standard price ceilings](https://developers.openai.com/api/docs/pricing)
+in USD per million tokens include the short-context 12-hour cache-write
+rate for every input token. Luna reserves 0.25 input and 0.50 output.
+Both Sol models reserve 5 input and 10 output. Each slot has an independent USD 0.60 and 180-second cap. The
 outer limit is USD 3.60, 24 requests and 1,080 seconds, reserving the last
 25 seconds for shutdown. Unused allowances expire.
 

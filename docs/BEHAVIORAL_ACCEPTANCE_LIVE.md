@@ -19,7 +19,11 @@ questions, Semantic V2 input, allowed sources and evaluation criteria.
 | Skyrim | Bind iron to silver and retain the existing silver ore priority. |
 | Minecraft | Bind two copper ingots and one amethyst shard to the spyglass recipe. |
 
-These are six serial workflows on one runtime. The runner uses an ephemeral
+These are six serial workflows on one runtime. The local web process uses
+Luna for intake, GPT-6.2 Sol for structured reasoning and GPT-6.1 Sol with
+`arcanos-behavior/v1` for final selection. Recheck the production role
+configuration before approval. A change to any model, instruction profile
+or rate requires a new rehearsal. The runner uses an ephemeral
 signing key, the normal Gaming MCP router and rate limiter, transient
 workflow state, protected acquisition, and the existing pre-dispatch budget.
 An isolated credential-free child simulates DNS, publisher bytes and model

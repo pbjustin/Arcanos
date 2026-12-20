@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD,
-  COORDINATED_PROFILE, COORDINATED_STAGES, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
+  COORDINATED_MODEL_POLICY, COORDINATED_PROFILE, COORDINATED_STAGES, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
 import { isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
   LIVE_VALIDATION_CORE_REGRESSION_PROFILE, liveValidationCoreCaseBounds, liveValidationCoreCaseIds,
   matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
@@ -110,7 +110,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
     && coreAuthorityOutputFormat.name === 'core_authority_output_v1' && coreAuthorityOutputFormat.strict === true
     && coreAuthorityOutputFormat.schema?.type === 'object'
     : coreAuthorityOutputFormat === undefined, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
-  requireProvider(solAuthority ? typeof replacementProfileInstructions === 'string'
+  const coordinated = target?.profile === COORDINATED_PROFILE;
+  requireProvider(solAuthority || coordinated ? typeof replacementProfileInstructions === 'string'
     && replacementProfileInstructions.length <= 8_192
     && replacementProfileInstructions.startsWith(REPLACEMENT_PROFILE_HEADER + '\n')
     : replacementProfileInstructions === undefined, 'LIVE_VALIDATION_CORE_REQUEST_PROFILE_INVALID');
@@ -238,14 +239,22 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
         requireProvider(stage !== 'answer_audit' || workflow.generationCompleted > 0, 'LIVE_VALIDATION_AUDIT_ORDER_INVALID');
       }
       const content = stage === 'metadata' ? { inputTokens: 0, outputTokens: 0 } : contentRequest(request.body);
-      if (target.profile === COORDINATED_PROFILE && stage === 'generation') {
+      if (coordinated && stage === 'generation') {
         const expected = COORDINATED_STAGES[workflow.generationCompleted];
-        const format = request.body.text?.format?.name;
-        requireProvider(expected && (request.body.reasoning?.effort ?? null) === expected.effort
+        const { instructions, metadata, text, input } = request.body;
+        const format = text?.format;
+        const strict = format?.type === 'json_schema' && format.strict === true;
+        // Inspect the original SDK body before stripping local profile metadata for transport.
+        const profileMatches = expected?.behavioralProfile
+          ? metadata?.arcanos_behavioral_profile === expected.behavioralProfile && metadata.arcanos_service === 'web'
+            && (instructions === replacementProfileInstructions || instructions?.startsWith(replacementProfileInstructions + '\n\n'))
+          : metadata?.arcanos_behavioral_profile === undefined && !instructions?.includes(REPLACEMENT_PROFILE_HEADER)
+            && !containsInputText(input, REPLACEMENT_PROFILE_HEADER, ['system', 'developer']);
+        requireProvider(expected && profileMatches && request.body.reasoning?.effort === expected.effort
           && request.body.max_output_tokens <= expected.maxOutputTokens
-          && (expected.stage === 'intake' ? !format || format === 'gaming_intake_card_v1'
-            : expected.stage === 'reasoning' ? STRUCTURED_REASONING_SCHEMAS.includes(format)
-              : ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'].includes(format)),
+          && (expected.stage === 'intake' ? !format || format.type === 'text' || strict && format.name === 'gaming_intake_card_v1'
+            : strict && (expected.stage === 'reasoning' ? request.body.service_tier === 'default' && STRUCTURED_REASONING_SCHEMAS.includes(format.name)
+              : ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'].includes(format.name))),
         'LIVE_VALIDATION_COORDINATED_STAGE_INVALID');
       }
       if (semantic && stage === 'generation') {
@@ -308,7 +317,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
         catch { throw new LiveValidationProviderError('LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH'); }
         requireProvider(typeof actualModel === 'string' && MODEL.test(actualModel) && typeof body.model === 'string'
           && actualModel === body.model.trim()
-          && (!solAuthority || matchesLiveValidationCoreProviderModel(request.model, actualModel, target.profile)),
+          && (!(solAuthority || coordinated) || matchesLiveValidationCoreProviderModel(request.model, actualModel,
+            coordinated ? COORDINATED_MODEL_POLICY : target.profile)),
         'LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH');
         requireProvider(body.usage && integer(body.usage.input_tokens) && integer(body.usage.output_tokens)
           && integer(body.usage.total_tokens) && body.usage.total_tokens === body.usage.input_tokens + body.usage.output_tokens,

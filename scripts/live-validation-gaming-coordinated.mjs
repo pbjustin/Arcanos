@@ -4,11 +4,11 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
 import { requireValidation, validationHash } from './live-validation-bootstrap.mjs';
-import { COORDINATED_CASES, COORDINATED_LIMITS, COORDINATED_PROFILE, COORDINATED_SLOT } from './live-validation-budget.mjs';
+import { coordinatedStageModels, COORDINATED_MODEL_POLICY, COORDINATED_BEHAVIOR, COORDINATED_CASES, COORDINATED_LIMITS, COORDINATED_PROFILE, COORDINATED_SLOT } from './live-validation-budget.mjs';
 import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
-import { configureLiveValidationModelRuntime, resolveLiveValidationModels } from './start-live-validation-runtime.mjs';
+import { configureLiveValidationModelRuntime } from './start-live-validation-runtime.mjs';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
 
 const QUERY = 'arcanos_gaming_hybrid_query';
@@ -123,10 +123,12 @@ async function openSignedRouter(signal, execute) {
 
 async function runtime(target, fixture, suite) {
   if (fixture) fixture.installGamingRehearsal(suite);
-  const { APPLICATION_CONSTANTS } = await import('../dist/shared/constants.js');
+  const { ARCANOS_BEHAVIORAL_PROFILE: behavior } = await import('../dist/shared/gpt/arcanosBehavioralProfile.js');
   const { writeRuntimeEnv } = await import('../dist/platform/runtime/env.js');
-  configureLiveValidationModelRuntime(resolveLiveValidationModels(target.models, APPLICATION_CONSTANTS), writeRuntimeEnv);
-  for (const [name, value] of Object.entries({ RUN_WORKERS: 'false', ALLOW_MOCK_OPENAI: 'false',
+  requireValidation(behavior.id === COORDINATED_BEHAVIOR, 'LIVE_VALIDATION_COORDINATED_INVALID');
+  configureLiveValidationModelRuntime(coordinatedStageModels(target.models).final, writeRuntimeEnv, behavior.id,
+    COORDINATED_MODEL_POLICY);
+  for (const [name, value] of Object.entries({ ARCANOS_PROCESS_KIND: 'web', RUN_WORKERS: 'false', ALLOW_MOCK_OPENAI: 'false',
     ARCANOS_GAMING_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false',
     ARCANOS_GAMING_RAG_ENABLED: 'false', LOG_LEVEL: 'error' })) writeRuntimeEnv(name, value);
   const { createOpenAIAdapter } = await import('../dist/core/adapters/openai.adapter.js');
@@ -144,6 +146,7 @@ async function runtime(target, fixture, suite) {
     const { query, candidateUrls } = entry.input;
     const provider = createLiveValidationProvider({ ...options, target, generationOnly: true, gamingCase: entry.id,
       responseModelIdentity: assertGenerativeModelResponseIdentity, getRemainingMs: getRequestRemainingMs,
+      replacementProfileInstructions: behavior.instructions,
       ...(fixture ? { fetchImplementation: fixture.simulatedGamingProvider } : {}) });
     const client = createOpenAIAdapter({ apiKey: 'validation-provider-placeholder', maxRetries: 0, timeout: 120_000,
       fetch: provider.fetch }).getClient();

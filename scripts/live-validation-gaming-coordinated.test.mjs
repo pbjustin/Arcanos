@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from './live-validation-core-policy.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { COORDINATED_CASES as ids, COORDINATED_LIMITS as limits, COORDINATED_PROFILE as profile,
   COORDINATED_SLOT as slot, createLiveValidationBudget } from './live-validation-budget.mjs';
@@ -24,8 +25,8 @@ const head = 'a'.repeat(40);
 const target = { version: LIVE_VALIDATION_TARGET_VERSION, repository: 'pbjustin/Arcanos', projectId: LIVE_VALIDATION_PROJECT_ID,
   environmentId: randomUUID(), environmentName: 'live-validation', runtimeServiceId: randomUUID(), writes: false,
   publicOrigin: 'https://offline-fixture.up.railway.app', profile, limits,
-  models: ['ft:gpt-4.1:synthetic:heldout-gaming', 'gpt-6-luna', 'gpt-6.1-sol']
-    .map(id => ({ id, inputMicroUsdPerToken: 1, outputMicroUsdPerToken: 2 })) };
+  models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
+const behavior = 'ARCANOS Behavioral Profile arcanos-behavior/v1\nFixture instructions';
 const suite = readLiveValidationProfiles(root, profile);
 
 if (process.argv[2] === '--fixture-child' && process.send) {
@@ -65,6 +66,18 @@ test('six-case Gaming admission is explicit, isolated and fixed to the reviewed 
     { code: 'LIVE_VALIDATION_COORDINATED_INVALID' });
 });
 
+test('the coordinated target rejects legacy authorities, duplicate roles and pricing drift', () => {
+  const good = validateLiveValidationTarget(target, { local: true });
+  assert.deepEqual(good.models.map(m => m.id).sort(), ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.2-sol']);
+  for (const change of [{ id: 'ft:legacy' }, { id: 'gpt-6.1-sol' }, { outputMicroUsdPerToken: 1 }]) {
+    const models = target.models.map(m => m.id === 'gpt-6.2-sol' ? { ...m, ...change } : m);
+    assert.throws(() => validateLiveValidationTarget({ ...target, models }, { local: true }),
+      { code: 'LIVE_VALIDATION_TARGET_MODELS_INVALID' });
+    assert.throws(() => createLiveValidationBudget({ ...target, models, gamingCase: ids[0] }),
+      { code: 'LIVE_VALIDATION_BUDGET_MODELS_INVALID' });
+  }
+});
+
 test('a slot cannot borrow money, time, requests or authorization from a neighboring workflow', () => {
   assert.deepEqual(limits, { maxSpendMicroUsd: 3_600_000, maxRequests: 24, maxWorkflows: 6, durationMs: 1_080_000 });
   assert.deepEqual(slot, { maxSpendMicroUsd: 600_000, maxRequests: 4, maxWorkflows: 1, durationMs: 180_000 });
@@ -85,7 +98,7 @@ test('a slot cannot borrow money, time, requests or authorization from a neighbo
   interrupted.reserve({ ...meta, stage: 'generation', inputTokens: 100, outputTokens: 20 });
   now += slot.durationMs;
   assert.throws(() => interrupted.remainingMs(), { code: 'LIVE_VALIDATION_BUDGET_EXPIRED' });
-  assert.equal(interrupted.snapshot().usage.reservedSpendMicroUsd, 140);
+  assert.equal(interrupted.snapshot().usage.reservedSpendMicroUsd, 35);
   assert.equal(interrupted.snapshot().counts.pendingRequests, 1);
 });
 
@@ -120,9 +133,10 @@ test('the guarded SDK denies unreviewed models, effort, output bounds and retrie
   const identity = { sourceCommit: head, deploymentId: randomUUID() };
   let calls = 0;
   for (const [change, headers] of [[{ model: 'gpt-6.1-sol' }], [{ reasoning: { effort: 'high' } }],
+    [{ metadata: { arcanos_behavioral_profile: 'arcanos-behavior/v1' }, instructions: behavior }],
     [{ max_output_tokens: 501 }], [{}, { 'x-stainless-retry-count': '1' }]]) {
     const provider = createLiveValidationProvider({ target, identity, gamingCase: ids[0], generationOnly: true,
-      apiKey: 'sk-unit-test-fixture-' + 'x'.repeat(40), fetchImplementation: async () => { calls++; throw new Error(); } });
+      replacementProfileInstructions: behavior, apiKey: 'sk-unit-test-fixture-' + 'x'.repeat(40), fetchImplementation: async () => { calls++; throw new Error(); } });
     provider.beginWorkflow(ids[0]);
     const body = JSON.stringify({ input: 'fixture', model: 'gpt-6-luna', reasoning: { effort: 'none' },
       max_output_tokens: 500, ...change });
@@ -131,6 +145,32 @@ test('the guarded SDK denies unreviewed models, effort, output bounds and retrie
     assert.equal(provider.snapshot().usage.requests, 0);
   }
   assert.equal(calls, 0);
+});
+
+test('only the reviewed web profile and low effort can authorize the final Sol request', async () => {
+  const identity = { sourceCommit: head, deploymentId: randomUUID() };
+  const metadata = { arcanos_behavioral_profile: 'arcanos-behavior/v1', arcanos_service: 'web' };
+  const schema = name => ({ format: { name, type: 'json_schema', strict: true, schema: { type: 'object' } } });
+  for (const change of [{ metadata: undefined }, { metadata: { ...metadata, arcanos_service: 'worker' } },
+    { instructions: behavior + ' changed' }, { reasoning: { effort: 'medium' } }, { model: 'gpt-6.2-sol' }]) {
+    const sent = [];
+    const provider = createLiveValidationProvider({ target, identity, gamingCase: ids[0], generationOnly: true,
+      apiKey: 'sk-unit-test-fixture-' + 'x'.repeat(40), replacementProfileInstructions: behavior,
+      fetchImplementation: async (_url, init) => {
+        const { model } = JSON.parse(init.body);
+        sent.push(model);
+        return Response.json({ model, status: 'completed', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } });
+      } });
+    const send = body => provider.fetch(LIVE_VALIDATION_RESPONSES_URL, { method: 'POST',
+      body: JSON.stringify({ input: 'fixture', max_output_tokens: 100, service_tier: 'default', ...body }) });
+    provider.beginWorkflow(ids[0]);
+    await send({ model: 'gpt-6-luna', reasoning: { effort: 'none' } });
+    await send({ model: 'gpt-6.2-sol', reasoning: { effort: 'low' }, text: schema('trinity_structured_reasoning_compact') });
+    await assert.rejects(send({ model: 'gpt-6.1-sol', reasoning: { effort: 'low' }, text: schema('gaming_evidence_claims_v1'),
+      instructions: behavior, metadata, ...change }));
+    assert.deepEqual(sent, ['gpt-6-luna', 'gpt-6.2-sol']);
+    assert.equal(provider.snapshot().closed, true);
+  }
 });
 
 test('the controller withholds unproved plans and consumes a coordinated allocation permanently on interruption', async t => {
@@ -165,7 +205,14 @@ test('the controller withholds unproved plans and consumes a coordinated allocat
   assert.equal((await run(offline)).report.planSha256, null);
   assert.equal(reads, 0);
   driver = true;
-  const hash = (await run(offline)).report.planSha256;
+  const { report } = await run(offline);
+  const hash = report.planSha256;
+  const job = report.executions.find(entry => entry.profile === profile);
+  assert.equal(job.processKind, 'web');
+  assert.deepEqual(job.generationStages.map(s => [s.model, s.effort, s.maxOutputTokens, s.behavioralProfile]), [
+    ['gpt-6-luna', 'none', 500, undefined], ['gpt-6.2-sol', 'low', 4096, undefined],
+    ['gpt-6.1-sol', 'low', 1000, 'arcanos-behavior/v1']
+  ]);
   assert.match(hash, /^[0-9a-f]{64}$/u);
   const authorize = ['--authorize-plan', hash, '--max-provider-requests', '24', '--max-spend-micro-usd', '3600000', '--local-key-stdin'];
   assert.equal((await run(authorize)).report.executions[0].status, 'BLOCKED');
@@ -205,6 +252,8 @@ for (const cancelled of [false, true]) test(cancelled ? 'cancelled rehearsal gra
     for (const item of receipt.cases) {
       assert.equal(item.status, 'PASS');
       assert.equal(item.usage.generationCalls, 3);
+      assert.deepEqual(item.providerStages.filter(s => s.stage === 'generation').map(s => s.actualModel),
+        ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol']);
       assert.equal(item.usage.auditCalls, 0);
       assert.ok(item.usage.metadataRequests <= 1 && item.usage.reservedSpendMicroUsd <= slot.maxSpendMicroUsd);
       assert.ok(item.elapsedMs <= slot.durationMs);
