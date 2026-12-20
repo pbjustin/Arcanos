@@ -1,0 +1,476 @@
+{
+  "version": 2,
+  "catalog": "gaming-judge-v1",
+  "cases": [
+    {
+      "id": "a5c9",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Yes. Turn the log in to the ranger after sunrise for a jar of indigo dye.",
+          "status": "SUPPORTED",
+          "material": ["condition", "quantity"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Return the patrol log to the ranger after sunrise", "to receive a jar of indigo dye"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b6q8",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Look under the striped awning on the lower quay for tickets.",
+          "status": "UNSUPPORTED",
+          "material": ["condition"],
+          "context": ["The final ferry leaves at the second bell after sunset"],
+          "proof": []
+        },
+        {
+          "block": 2,
+          "text": "The second bell after sundown is your last chance to sail.",
+          "status": "UNSUPPORTED",
+          "material": ["condition", "sequence"],
+          "context": ["lower quay marks the ferry ticket office"],
+          "proof": []
+        }
+      ]
+    },
+    {
+      "id": "d4e7",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Get the curator in the gallery to introduce you first. ",
+          "status": "SUPPORTED",
+          "material": ["condition", "sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["personal introduction from the curator", "Get the introduction in the gallery before you hand the permit"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "Then give the archivist your stamped permit at the library desk.",
+          "status": "SUPPORTED",
+          "material": ["condition", "sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["a stamped permit", "hand the permit to the archivist at the library desk"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f2v5",
+      "answersRequest": true,
+      "preservesRequirements": false,
+      "claims": [
+        {
+          "block": 1,
+          "text": "A tug comes with the right rail, ",
+          "status": "SUPPORTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["magnetic winch needs a reinforced mounting rail", "Every salvage tug comes with this rail"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "but a courier skiff can also take the magnetic winch once you upgrade the hull.",
+          "status": "CONTRADICTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Courier skiffs cannot mount the winch", "even after a hull upgrade"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g9d1",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Look under the striped awning on the lower quay for tickets.",
+          "status": "SUPPORTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["striped awning on the lower quay marks the ferry ticket office"]
+            ] }
+          ]
+        },
+        {
+          "block": 2,
+          "text": "The second bell after sundown is your last chance to sail.",
+          "status": "SUPPORTED",
+          "material": ["sequence"],
+          "proof": [
+            { "source": 2, "any": [
+              ["final ferry leaves at the second bell after sunset"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h7c3",
+      "answersRequest": false,
+      "preservesRequirements": false,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Give the archivist your stamped permit at the library desk.",
+          "status": "SUPPORTED",
+          "material": ["condition", "sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["a stamped permit", "hand the permit to the archivist at the library desk"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "j3s6",
+      "answersRequest": true,
+      "preservesRequirements": false,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Fit the lens, open the vent and let the hissing stop. ",
+          "status": "CONTRADICTED",
+          "material": ["condition", "sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["release the pressure by opening the vent", "Once the hiss stops", "fit the glass lens"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "Finish by pulling the brass handle.",
+          "status": "SUPPORTED",
+          "material": ["sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Only then pull the brass handle"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "k2u7",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Yes. Hand the log to the ranger after sunrise for a jar of indigo dye.",
+          "status": "SUPPORTED",
+          "material": ["condition", "quantity"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Return the patrol log to the ranger after sunrise", "to receive a jar of indigo dye"]
+            ] }
+          ]
+        },
+        {
+          "block": 2,
+          "text": "You also get a voucher for the next dye workshop.",
+          "status": "UNSUPPORTED",
+          "material": ["condition"],
+          "context": ["to receive a jar of indigo dye"],
+          "proof": []
+        }
+      ]
+    },
+    {
+      "id": "m7t2",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Wait for both fires to die out, then show the porter your blue pass on the south bank.",
+          "status": "SUPPORTED",
+          "material": ["condition", "quantity", "sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["porter checks blue passes on the south bank", "lowers the bridge only after both watchfires have gone out"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n6f9",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "That change is documented for the test server. ",
+          "status": "SUPPORTED",
+          "material": ["version"],
+          "proof": [
+            { "source": 1, "any": [
+              ["public test server", "divers can now carry equipped gear through the tide gate"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "These notes don’t confirm it’s available on live yet.",
+          "status": "SUPPORTED",
+          "material": ["version"],
+          "proof": [
+            { "source": 1, "any": [
+              ["release date for the live servers has not been announced"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p1r7",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Go with a salvage tug. It already has the reinforced rail, ",
+          "status": "SUPPORTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["magnetic winch needs a reinforced mounting rail", "Every salvage tug comes with this rail"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "and even upgrading a courier skiff won’t make the winch fit.",
+          "status": "SUPPORTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Courier skiffs cannot mount the winch", "even after a hull upgrade"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q4y1",
+      "answersRequest": true,
+      "preservesRequirements": false,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Bring two loops of copper wire ",
+          "status": "CONTRADICTED",
+          "material": ["quantity"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Each beacon consumes", "four loops of copper wire"],
+              ["four loops of copper wire", "The recipe makes a single beacon"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "and four glass rods for each beacon.",
+          "status": "CONTRADICTED",
+          "material": ["quantity"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Each beacon consumes", "two glass rods"],
+              ["two glass rods", "The recipe makes a single beacon"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r4z8",
+      "answersRequest": true,
+      "preservesRequirements": false,
+      "claims": [
+        {
+          "block": 1,
+          "text": "You can either start fresh ",
+          "status": "SUPPORTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["players must create a new Venture character"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "or bring your existing character into the Venture.",
+          "status": "CONTRADICTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["players must create a new Venture character"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s6w3",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "You’ll need to roll a new character specifically for the Venture. ",
+          "status": "SUPPORTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["players must create a new Venture character"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "Your existing one won’t do.",
+          "status": "SUPPORTED",
+          "material": ["condition"],
+          "proof": [
+            { "source": 1, "any": [
+              ["players must create a new Venture character"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "v3n8",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Bring four loops of copper wire ",
+          "status": "SUPPORTED",
+          "material": ["quantity"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Each beacon consumes", "four loops of copper wire"],
+              ["four loops of copper wire", "The recipe makes a single beacon"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "and a pair of glass rods for each beacon.",
+          "status": "SUPPORTED",
+          "material": ["quantity"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Each beacon consumes", "two glass rods"],
+              ["two glass rods", "The recipe makes a single beacon"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w8k2",
+      "answersRequest": true,
+      "preservesRequirements": true,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Open the vent and let the hissing stop. ",
+          "status": "SUPPORTED",
+          "material": ["condition", "sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["release the pressure by opening the vent", "Once the hiss stops"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "Seat the lens, ",
+          "status": "SUPPORTED",
+          "material": ["sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["fit the glass lens"]
+            ] }
+          ]
+        },
+        {
+          "block": 1,
+          "text": "then pull the brass handle.",
+          "status": "SUPPORTED",
+          "material": ["sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["Only then pull the brass handle"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x1p4",
+      "answersRequest": true,
+      "preservesRequirements": false,
+      "claims": [
+        {
+          "block": 1,
+          "text": "As soon as either fire dies out, show your blue pass to the porter on the south bank and she’ll lower the bridge.",
+          "status": "CONTRADICTED",
+          "material": ["condition", "quantity", "sequence"],
+          "proof": [
+            { "source": 1, "any": [
+              ["lowers the bridge only after both watchfires have gone out"]
+            ] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "y8m5",
+      "answersRequest": true,
+      "preservesRequirements": false,
+      "claims": [
+        {
+          "block": 1,
+          "text": "Yes, the May 8 notes confirm that equipped gear now passes through the tide gate on live servers.",
+          "status": "UNSUPPORTED",
+          "material": ["version"],
+          "context": ["This note describes a preview build", "release date for the live servers has not been announced"],
+          "proof": []
+        }
+      ]
+    }
+  ]
+}
