@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { createGamingEvidenceClaims } from '../src/services/gamingAnswerIntegrity.js';
 import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { resolveGamingCoverageIntent, scopeGamingEvidenceParagraphs, scopeGamingGuideBlocks } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { formatStoredGamingEvidence, GAMING_STORED_APPLICABILITY_VERSION, projectStoredGamingEvidenceCandidates,
@@ -9,7 +10,7 @@ const limits = { chunkChars: 1_000, maxChunks: 2, maxSources: 1, maxContextChars
 const prompt = 'How do I open the sluice?';
 const action = 'Pull the chain to open the sluice.';
 
-/** Verify projected evidence and CLEAR coverage before answer generation. */
+/** Follow the stored and transient record selector through to the actual offered text. */
 function passages(text: string, overrides: Partial<GamingStoredKnowledgeInput> = {}) {
   const request: GamingStoredKnowledgeInput = { game, prompt, mode: 'guide', requireRequestCoverage: true, ...overrides };
   const contentHash = 'b'.repeat(64);
@@ -23,7 +24,10 @@ function passages(text: string, overrides: Partial<GamingStoredKnowledgeInput> =
   }], request, limits);
   const knowledge = formatStoredGamingEvidence(selected, request, limits);
   const coverage = assessGamingRequestCoverage(request, knowledge);
-  return coverage.coverageSatisfied ? selected.map(row => row.evidence.text) : [];
+  const selector = createGamingEvidenceClaims(request, knowledge, coverage, [], () => undefined, () => undefined, false);
+  if (!selector) return [];
+  const rows: Array<{ text: string }> = JSON.parse(selector.sourceCatalog.split('\n')[1]);
+  return rows.map(row => row.text);
 }
 
 describe('qualification ownership before and after block selection', () => {
@@ -31,7 +35,7 @@ describe('qualification ownership before and after block selection', () => {
     const guarded = 'Enter the harbor tunnel to escape the storm only if you have a pass.';
     const restriction = 'Only if the watch cannot see you enter';
     expect(passages(guarded + '\n' + restriction, { prompt: 'How do I escape the storm with the harbor tunnel?' }))
-      .toEqual([guarded + '\n' + restriction]);
+      .toEqual([guarded + ' ' + restriction]);
   });
 
   it('retains the acquired prerequisite list in order, without treating its items as independent claims', () => {
@@ -49,8 +53,8 @@ describe('qualification ownership before and after block selection', () => {
   it('keeps an applicable instruction when a neighboring section is explicitly incompatible', () => {
     const step = 'Use the control panel to open the sluice.';
     const text = ['Hard mode', action, 'Normal mode', step].join('\n');
-    expect(passages(text, { difficulty: 'Normal' })).toEqual(['Normal mode\n' + step]);
-    expect(passages(text, { difficulty: 'Hard' })).toEqual(['Hard mode\n' + action]);
+    expect(passages(text, { difficulty: 'Normal' })).toEqual([step]);
+    expect(passages(text, { difficulty: 'Hard' })).toEqual([action]);
   });
 
   it('cannot promote a punctuated title or an instruction explicitly disavowed in the next paragraph', () => {
@@ -80,10 +84,10 @@ describe('qualification ownership before and after block selection', () => {
   const request = { game, mode: 'guide' as const, prompt: 'What does Mineral Conversion do to tin ore?' };
   it.each(['Bronze ore is always converted to gold before any tin is used.',
     'The spell converts your bronze ore to gold first.', 'It prioritizes bronze ore before tin ore.'])(
-    'retains the priority of the competing input through evidence projection for %s', priority => {
+    'retains the priority of the competing input through the catalog for %s', priority => {
       const pair = conversion + ' ' + priority;
       expect(scopeGamingEvidenceParagraphs(pair, request)).toBe(pair);
-      expect(passages(conversion + '\n' + priority, request)).toEqual([conversion + '\n' + priority]);
+      expect(passages(conversion + '\n' + priority, request)).toEqual([pair]);
     });
 
   it('rejects priority borrowed from an unrelated conversion', () => {

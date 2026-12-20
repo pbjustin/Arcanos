@@ -10,7 +10,6 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
 } }));
 const { buildGamingRagContext, clearGamingRagCache } = await import('../src/services/gamingWebContext.js');
 const { assessGamingClearEvidence } = await import('../src/shared/gaming/gamingClearEvidence.js');
-const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
 
 const sourceUrl = 'https://guides.example.org/samurai-uchigatana';
 const envKeys = ['ARCANOS_GAMING_RAG_CHUNK_CHARS', 'ARCANOS_GAMING_RAG_ENABLED', 'ARCANOS_GAMING_CURATED_SOURCES_JSON'] as const;
@@ -57,10 +56,6 @@ describe('ordinary live retrieval with acquired edition-scoped records', () => {
     expect(result.clearKnowledge!.sources[0].clearSourceAssessment!.subjectHash)
       .toBe(result.clearKnowledge!.evidence![0].revisionId.slice('live:'.length));
     expect(assessGamingClearEvidence(input, result.clearKnowledge!).decision).toBe('accept');
-    const passages = buildGamingJudgeEvidence(result.clearKnowledge!);
-    const row = result.clearKnowledge!.evidence![0].evidenceUnits![0];
-    expect(passages).toMatchObject([{ sourceNumber: 1, unitId: row.id, locator: row.provenance.locator, unit: row, text: row.text }]);
-    expect(JSON.stringify(passages)).not.toMatch(/DLC_ONLY_SENTINEL|UNSCOPED_SENTINEL/u);
     const cached = await buildGamingRagContext(input);
     expect(cached.cacheHit).toBe(true);
     expect(cached.context).toBe(result.context);

@@ -4,7 +4,7 @@ import {
   enforceFinalStageHonestyAndMinimalism
 } from '../src/core/logic/trinityHonesty.js';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, gamingAnswerQualifications,
-  PARTIAL_EXTRACTION_QUALIFICATION, permitsGamingAnswerDelivery }
+  hasGamingAnswerClaimCoverage, PARTIAL_EXTRACTION_QUALIFICATION }
   from '../src/services/gamingAnswerIntegrity.js';
 import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import type { GamingHybridQuery, GamingSemanticAssistance } from '../src/shared/gaming/gamingHybridContract.js';
@@ -192,9 +192,9 @@ describe('evidence validation remediation safeguards', () => {
     const knowledge = selectedPassages(input.game, [supported]);
     const coverage = assessGamingRequestCoverage(input, knowledge);
     expect(coverage.coverageSatisfied).toBe(true);
-    expect(permitsGamingAnswerDelivery(assessGamingAnswerCoverage(scope + supported + ' [1]', input, knowledge, coverage))).toBe(true);
-    expect(permitsGamingAnswerDelivery(assessGamingAnswerCoverage(scope + 'Ventures have 90 stages. [1]', input, knowledge, coverage))).toBe(false);
-    expect(permitsGamingAnswerDelivery(assessGamingAnswerCoverage('In SWTOR 9.0, ' + supported + ' [1]',
+    expect(hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(scope + supported + ' [1]', input, knowledge, coverage))).toBe(true);
+    expect(hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(scope + 'Ventures have 90 stages. [1]', input, knowledge, coverage))).toBe(false);
+    expect(hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage('In SWTOR 9.0, ' + supported + ' [1]',
       input, knowledge, coverage))).toBe(false);
   });
 

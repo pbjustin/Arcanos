@@ -133,6 +133,41 @@ function isArticleShareBlock($: ReturnType<typeof load>, node: cheerio.Element):
     && normalizeArticleLead(element.text()) === 'Share';
 }
 
+/** The destination of a lead whose last sentence affirms an approach to it. */
+function articleRouteDestination(lead: string): string | undefined {
+  const lastSentence = /(?:^|[.!?]\s+)([^.!?]{1,220}\.)$/u.exec(lead)?.[1];
+  if (!lastSentence || ARTICLE_ROUTE_NON_AFFIRMING.test(lastSentence)) return undefined;
+  return ARTICLE_ROUTE_APPROACH.exec(lastSentence)?.[1];
+}
+
+function articleRouteHeadingNames(heading: string, destination: string): boolean {
+  return heading.length <= 120 && ARTICLE_ROUTE_HEADING.exec(heading)?.[1]?.toLowerCase() === destination.toLowerCase();
+}
+
+/** The retained route: an affirmed route action and an optional detail,
+ * unless a later sentence qualifies the route itself. */
+function articleRouteText(prose: string): string | undefined {
+  const normalized = normalizeArticleLead(prose);
+  const first = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(normalized)?.[0];
+  if (!first || !ARTICLE_ROUTE_ACTION.test(first) || ARTICLE_ROUTE_NON_AFFIRMING.test(first)) return undefined;
+  const rest = normalized.slice(first.length).trimStart();
+  // Inspect all later sentences for qualifications of the route itself.
+  if (rest.match(/[^.!?]+[.!?]?/gu)?.some(sentence => ARTICLE_ROUTE_LATER_INVALIDATION.test(sentence)
+    || ARTICLE_ROUTE_LATER_GUIDANCE.test(sentence) && ARTICLE_ROUTE_NON_AFFIRMING.test(sentence))) return undefined;
+  const detail = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(rest)?.[0];
+  return detail && ARTICLE_ROUTE_DETAIL.test(detail) && !ARTICLE_ROUTE_NON_AFFIRMING.test(detail)
+    ? first + ' ' + detail : first;
+}
+
+/** The route text that the article scope keeps as the continuation of a lead:
+ * the lead's last sentence affirms an approach to a destination, the section
+ * heading names it, and the section's prose begins with an affirmed route
+ * action. The same rules decide the acquired article scope. */
+export function gamingArticleRouteContinuation(lead: string, heading: string, prose: string): string | undefined {
+  const destination = articleRouteDestination(normalizeArticleLead(lead));
+  return destination && articleRouteHeadingNames(normalizeArticleLead(heading), destination) ? articleRouteText(prose) : undefined;
+}
+
 /** Retain only literal contiguous text from the authored opening and its route section. */
 export function gamingArticleContinuationIsRetained(scope: GamingArticleScope, text: string): boolean {
   const { lead, continuation } = scope;
@@ -173,9 +208,7 @@ function readArticleLead($: ReturnType<typeof load>, article: cheerio.Element, h
   const readContinuation = (nodes: cheerio.Element[], start: number, introHeading: cheerio.Element | undefined,
     lead: string): GamingArticleScope['continuation'] => {
     if (!introHeading) return undefined;
-    const lastSentence = /(?:^|[.!?]\s+)([^.!?]{1,220}\.)$/u.exec(lead)?.[1];
-    if (!lastSentence || ARTICLE_ROUTE_NON_AFFIRMING.test(lastSentence)) return undefined;
-    const destination = ARTICLE_ROUTE_APPROACH.exec(lastSentence)?.[1];
+    const destination = articleRouteDestination(lead);
     if (!destination) return undefined;
     let next = start;
     while (next < nodes.length && ++visited <= 96 && insignificant(nodes[next])) next++;
@@ -183,8 +216,7 @@ function readArticleLead($: ReturnType<typeof load>, article: cheerio.Element, h
     if (visited > 96 || !sectionHeading || sectionHeading.parent !== introHeading.parent
       || !$(sectionHeading).is($(introHeading).is('h2') ? 'h2' : 'h3')) return undefined;
     const routeHeading = normalizeArticleLead(proseElementText(sectionHeading) ?? '');
-    if (routeHeading.length > 120 || ARTICLE_ROUTE_HEADING.exec(routeHeading)?.[1]?.toLowerCase() !== destination.toLowerCase())
-      return undefined;
+    if (!articleRouteHeadingNames(routeHeading, destination)) return undefined;
     let prose = '';
     for (; next < nodes.length && ++visited <= 96; next++) {
       const part = nodes[next];
@@ -200,17 +232,8 @@ function readArticleLead($: ReturnType<typeof load>, article: cheerio.Element, h
       if (prose.length > ARTICLE_LEAD_MAX_CHARS * 2) return undefined;
     }
     if (visited > 96 || prose.length > ARTICLE_LEAD_MAX_CHARS * 2) return undefined;
-    const normalized = normalizeArticleLead(prose);
-    const first = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(normalized)?.[0];
-    if (!first || !ARTICLE_ROUTE_ACTION.test(first) || ARTICLE_ROUTE_NON_AFFIRMING.test(first)) return undefined;
-    const rest = normalized.slice(first.length).trimStart();
-    // Inspect all later sentences for qualifications of the route itself.
-    if (rest.match(/[^.!?]+[.!?]?/gu)?.some(sentence => ARTICLE_ROUTE_LATER_INVALIDATION.test(sentence)
-      || ARTICLE_ROUTE_LATER_GUIDANCE.test(sentence) && ARTICLE_ROUTE_NON_AFFIRMING.test(sentence))) return undefined;
-    const detail = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(rest)?.[0];
-    const route = detail && ARTICLE_ROUTE_DETAIL.test(detail) && !ARTICLE_ROUTE_NON_AFFIRMING.test(detail)
-      ? first + ' ' + detail : first;
-    return { heading: routeHeading, text: route };
+    const route = articleRouteText(prose);
+    return route ? { heading: routeHeading, text: route } : undefined;
   };
   const withContinuation = (lead: string, leadAnchor: cheerio.Element, nodes: cheerio.Element[], start: number,
     introHeading?: cheerio.Element): GamingArticleOpening => {

@@ -18,7 +18,7 @@ import {
 } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
+import { recoverGamingEvidenceContext } from '@shared/gaming/gamingEvidenceContext.js';
 import { describeGamingDocumentSource, resolveGamingDocument, isResolvedGamingDocumentIdentityVerified, projectGamingDocumentPublicUrl,
   GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, type ResolvedGamingDocument } from './gamingDocumentResolution.js';
 import { chunkGamingDocument, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
@@ -681,7 +681,7 @@ export async function evaluateGamingHybridCandidates(
   const selected = (dependencies.selectEvidence ?? selectStoredGamingEvidence)(allRecords, v2 ? { ...selectionInput,
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) } : selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
-  retainHybridJudgeSpans(knowledge, accepted);
+  retainHybridEvidenceContext(knowledge, accepted);
   knowledge.context = knowledge.context.replaceAll('Origin: stored gaming knowledge;', 'Origin: backend-validated transient Gaming evidence;');
   const selectedIds = new Set(knowledge.sources.map(source => source.sourceId));
   for (const evaluation of evaluations) {
@@ -762,13 +762,13 @@ function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate)
 
 /** Retain governing context from the same assessed acquisition, including
  * neighbors without query hits. Neither submitted labels nor snippets qualify. */
-function retainHybridJudgeSpans(knowledge: GamingStoredKnowledgeContext, accepted: readonly GamingHybridAcceptedCandidate[]) {
+function retainHybridEvidenceContext(knowledge: GamingStoredKnowledgeContext, accepted: readonly GamingHybridAcceptedCandidate[]) {
   for (const candidate of accepted) {
     const selected = knowledge.evidence?.filter(chunk => chunk.sourceId === candidate.candidateId
       && chunk.publicUrl === candidate.publicUrl && chunk.revisionId === candidate.contentHash && !chunk.evidenceUnits?.length);
     if (!selected?.length) continue;
     const { prose } = gamingHybridRecordTextBinding(candidate);
-    for (const chunk of selected) chunk.judgeSpan = gamingJudgeSpan(chunk, prose ?? '', candidate.sourceContext);
+    for (const chunk of selected) chunk.contextSpan = recoverGamingEvidenceContext(chunk, prose ?? '', candidate.sourceContext);
   }
 }
 
@@ -820,7 +820,7 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
   const selected = selectStoredGamingEvidence(records, { ...input, requireRequestCoverage: true,
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) }, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
-  retainHybridJudgeSpans(knowledge, accepted);
+  retainHybridEvidenceContext(knowledge, accepted);
   knowledge.materialConflict = hasGamingMaterialConflict(fullAssessment);
   knowledge.structuralConflictAssessmentUnavailable = fullAssessment.blockingFindings
     .some(finding => finding.code === 'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');
@@ -917,7 +917,7 @@ function isGamingHybridChunkBound(chunk: GamingStoredEvidenceChunk, candidate: G
   const projected = projectStoredGamingEvidenceCandidates([record], { ...candidate.sourceContext, requireRequestCoverage: true }, hybridEvidenceLimits())[0]?.evidence;
   if (!projected || projected.text !== chunk.text
     || gamingClearHash(projected.evidenceUnits ?? []) !== gamingClearHash(chunk.evidenceUnits ?? [])) return false;
-  return gamingClearHash([chunk.judgeSpan]) === gamingClearHash([gamingJudgeSpan(projected, binding.prose ?? '', candidate.sourceContext)]);
+  return gamingClearHash([chunk.contextSpan]) === gamingClearHash([recoverGamingEvidenceContext(projected, binding.prose ?? '', candidate.sourceContext)]);
 }
 
 /** Defense in depth at both generation and citation return boundaries. */

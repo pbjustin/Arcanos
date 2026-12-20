@@ -23,11 +23,69 @@ describe('frontend goal coverage at hybrid intake', () => {
       question: request.prompt, requirements: [{ relation: 'location', terms: ['lantern', 'lift'] }]
     });
     expect(retrieval.resolveGamingCoverageIntent(request, 'Amber Lift', goals)).toBeUndefined();
-    for (const prompt of ['I just got past the Overseer fight. Which way do I go to reach the Lantern Lift?',
-      'Whereabouts is the Lantern Lift after the bridge closes?',
+    for (const prompt of ['Whereabouts is the Lantern Lift after the bridge closes?',
       'I just got past the Overseer fight. Whereabouts is the Lantern Lift? Which exit is open?']) {
       expect(retrieval.resolveGamingCoverageIntent({ ...request, prompt }, 'Lantern Lift', goals)).toBeUndefined();
     }
+    // A route question is not the location the frontend described, so no
+    // location is projected. Its wording is unrecognised and it ends on the
+    // named subject, so that subject may still show the sources are on topic.
+    expect(retrieval.resolveGamingCoverageIntent({ ...request,
+      prompt: 'I just got past the Overseer fight. Which way do I go to reach the Lantern Lift?' }, 'Lantern Lift', goals))
+      .toEqual({ question: 'I just got past the Overseer fight. Which way do I go to reach the Lantern Lift?', game: 'Amber Chasm',
+        requestedVersion: undefined, mode: 'guide', requirements: [], focusTerms: ['lantern', 'lift'], hintedSubject: true });
+  });
+
+  test('lets a named subject stand in for unrecognised wording only while the player stays on that subject', () => {
+    const request = { game: 'Larkspur Workshop', mode: 'guide' as const,
+      prompt: 'I have almost no room in storage. For the sail repair kit in Larkspur Workshop, can you tell me each ingredient and how many to pack?' };
+    const goals = ['recipe ingredients and the amount of each'];
+    const hinted = { requirements: [], focusTerms: ['sail', 'repair', 'kit'], hintedSubject: true };
+    expect(retrieval.resolveGamingCoverageIntent(request, 'sail repair kit crafting recipe', goals)).toMatchObject(hinted);
+    // The parts of the question remain the server's reading of the player's words.
+    const intent = retrieval.resolveGamingCoverageIntent(request, 'sail repair kit crafting recipe', goals);
+    expect(retrieval.gamingHintedRequestParts({ ...request, coverageIntent: intent }).map(part => part.terms)).toEqual([
+      ['almost', 'no', 'room', 'storage', 'sail', 'repair', 'kit', 'each', 'ingredient'], ['many', 'pack']]);
+    expect(retrieval.gamingHintedRequestParts(request)).toEqual([]);
+    expect(retrieval.gamingCoverageTermThreshold({ ...request, coverageIntent: intent })).toBe(1);
+    expect(retrieval.gamingCoverageTermThreshold(request)).toBe(0.5);
+    // One word the player shares with the topic names no subject.
+    expect(retrieval.resolveGamingCoverageIntent(request, 'repair bench', goals)).toBeUndefined();
+    // A later sentence that leaves the subject may be a request of its own.
+    for (const later of ['Also tell me how to open the gate.', 'Where can I buy armor?']) {
+      expect(retrieval.resolveGamingCoverageIntent({ ...request, prompt: request.prompt + ' ' + later },
+        'sail repair kit crafting recipe', goals)).toBeUndefined();
+    }
+    // A later sentence that stays on the subject keeps the hint.
+    expect(retrieval.resolveGamingCoverageIntent({ ...request, prompt: request.prompt + ' Is the kit worth carrying?' },
+      'sail repair kit crafting recipe', goals)).toMatchObject(hinted);
+    // The subject must be named in one sentence, in the player's own words.
+    expect(retrieval.resolveGamingCoverageIntent({ ...request,
+      prompt: 'My sail is torn. Which kit should I pack, and how do I do the repair?' }, 'sail repair kit', goals)).toBeUndefined();
+    // Build and meta advice keep their own parsing.
+    expect(retrieval.resolveGamingCoverageIntent({ ...request, mode: 'build' as const }, 'sail repair kit crafting recipe', goals))
+      .toBeUndefined();
+  });
+
+  test('reads a topic label that spans several parts of the question part by part', () => {
+    const tasks = { game: 'Lantern Reach', mode: 'guide' as const,
+      prompt: 'In Lantern Reach, how do I relight the beacon and how do I open the tide gate?' };
+    const goals = ['how to relight the beacon', 'how to open the tide gate'];
+    // The label names two subjects. Neither part holds all of its words, so
+    // each part keeps its own evidence obligation.
+    expect(retrieval.resolveGamingCoverageIntent(tasks, 'beacon and tide gate tasks', goals)).toBeUndefined();
+    expect(retrieval.buildGamingRequestRequirements(tasks).map(part => part.terms)).toEqual([['relight', 'beacon'], ['open', 'tide', 'gate']]);
+    // A subject named whole in one part still stands in for the wording around it.
+    expect(retrieval.resolveGamingCoverageIntent(tasks, 'tide gate', goals))
+      .toMatchObject({ requirements: [], focusTerms: ['tide', 'gate'], hintedSubject: true });
+  });
+
+  test('keeps a single unrecognised question on its own words', () => {
+    const request = { game: 'Larkspur Workshop', mode: 'guide' as const,
+      prompt: 'How many of each part go into a sail repair kit once I get back to Larkspur Workshop?' };
+    expect(retrieval.buildGamingRequestRequirements(request)).toEqual([]);
+    expect(retrieval.resolveGamingCoverageIntent(request, 'sail repair kit crafting recipe', ['recipe ingredients and the amount of each']))
+      .toBeUndefined();
   });
 
   test('scopes a recipe and its attached quantity question to a single subject', () => {

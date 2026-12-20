@@ -20,7 +20,7 @@ import { buildGamingRetrievalTerms, GAMING_RETRIEVAL_POLICY_VERSION } from '@sha
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { GAMING_CLEAR_POLICY_VERSION, parseGamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { gamingSourceHasAuthorityRestriction } from '@shared/gaming/gamingSourceAuthority.js';
-import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
+import { recoverGamingEvidenceContext } from '@shared/gaming/gamingEvidenceContext.js';
 import { selectGamingGameScopedDocument, selectGamingSourceEditionScopedEvidence } from '@shared/gaming/gamingStructuralEvidence.js';
 
 export { buildStoredGamingLexicalQuery } from '@shared/gaming/gamingStoredEvidenceCore.js';
@@ -78,8 +78,8 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
       && !gamingSourceHasAuthorityRestriction(record.provenance));
     const original = records.find(record => record.recordId === evidence.recordId);
     // A lexical search string can include the title, keywords and game name.
-    // It is never substituted for the acquired text when judging an answer.
-    evidence.judgeSpan = null;
+    // It is never substituted for the acquired text when checking for conflicts.
+    evidence.contextSpan = null;
     if (!original || typeof original.normalized?.text !== 'string') continue;
     let text = original.normalized.text;
     let start = evidence.startChar ?? 0;
@@ -112,12 +112,12 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
     const scope = selectGamingSourceEditionScopedEvidence(document, input, source.edition);
     if (scope.status === 'conflict' || scope.status === 'unverified' && scope.reasonCodes.length
       || scope.status === 'verified' && scope.text !== text) continue;
-    const span = gamingJudgeSpan(evidence, text, input, start);
+    const span = recoverGamingEvidenceContext(evidence, text, input, start);
     const metadata = original.normalized.chunk as { totalChunks: number } | undefined;
     if (span && metadata && (span.startChar === start + text.length - text.trimStart().length && start > 0
       || span.endChar === start + text.trimEnd().length && start + text.length === end
         && evidence.ordinal! + 1 < metadata.totalChunks)) continue;
-    evidence.judgeSpan = span;
+    evidence.contextSpan = span;
   }
   return selected;
 }

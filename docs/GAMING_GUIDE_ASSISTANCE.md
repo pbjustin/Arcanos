@@ -177,6 +177,17 @@ A list of recipients stays attached to the command,
 including any restriction. A flattened mechanic heading followed by
 a repeated subject can supply a distinct, independently checked effect.
 
+An explicit question about performing a named mechanic requires an acquired
+action or prerequisite tied to that mechanic. A tutorial's location can
+answer a location question. Matching the tutorial's topic supplies no
+instruction for performing the mechanic.
+
+When ordinary guide prose repeats an action and purpose with a necessary
+condition in selected evidence, the answer must retain the condition and
+cite the source that supplies it. This check accepts normalized wording
+such as contractions and preserves the condition's polarity. Omission and
+reversal are grounds to withhold the instruction even if the citation resolves.
+
 ### Selecting complete gameplay claims
 
 On grounded semantic v2 guides with usable freshness, a request consisting
@@ -257,15 +268,173 @@ The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
 simulate drafts and final choices. They test enforcement and rendering.
 Live semantic accuracy requires separate validation.
 
+### Selecting acquired passages for ordinary guide questions
+
+An ordinary grounded guide question is answered with the source's own words.
+After identity, applicability, coverage and CLEAR, the backend builds a
+catalog of the approved passages for the question. Each entry carries an
+opaque identifier, its subject, its source number, the acquired text and the
+parts of the question it was admitted for. The final Trinity stage returns
+only a `gaming_evidence_claims_v1` selection. The backend then prints the
+selected passages in the selected order, each followed by its own citation.
+The reasoning draft may use any wording, because no wording comparison
+decides delivery on this path. This applies to both the hybrid workflow and
+the direct `guide` route.
+
+| Step | Who decides | What can go wrong |
+| --- | --- | --- |
+| Which passages are eligible | Backend, from selected evidence and the player's exact question | A part of the question has no approved passage, so no catalog is offered |
+| Which passages answer the question | Final Trinity stage, by identifier | Unknown identifier, wrong subject, extra fields or prose invalidate the whole reply |
+| What the player reads | Backend renderer | Nothing the model wrote reaches the answer |
+
+A selection is complete only when every part of the question has a selected
+passage. One passage can cover several parts and is offered once. The backend
+withholds an incomplete selection, a reply that is not a selection, an
+identifier it never offered, a passage bound to another subject, and any
+claim with added or repeated fields. Text placed in a typed field of a
+passage claim is an unsupported detail. When the rest of the selection is
+complete, the backend omits that detail and adds "Some details could not be
+verified from the selected evidence." The catalog is bound to the request,
+required sources and evidence revisions. A change to any of them after the
+catalog was offered withholds the answer.
+
+The backend offers no catalog when coverage is unsatisfied, when a part of
+the question or a required guide has no eligible passage, or when the catalog
+would exceed its size limit. Guide prose is then checked sentence by sentence
+against the cited evidence, and every assessment must accept it. The direct route also checks typed
+requests when a provider sends conventional prose instead of structured
+citations. Direct and hybrid v1 build and meta recommendations must pass
+the factual check in the pipeline. Hybrid v2 checks them at final delivery
+against the same selected sources. A citation cannot authorize an
+unassessed statement. Patch notes alone cannot establish strategy.
+A reworded build answer that the check cannot match to a selected sentence
+is therefore withheld. Named overviews, typed relationships,
+recipes, checked locations, conditioned actions, gameplay procedures and
+patch reports keep the dedicated contracts described in this document.
+
+#### Parts the selected sources do not state
+
+For a general question the catalog also lists `Request parts`. These are the
+backend's reading of the player's words, each named by a label and a few of
+the player's own words. The final stage may report a part in `notStated`
+when the offered passages do not answer it. A report can only reduce what is
+delivered:
+
+- Some parts reported. The backend prints the passages for the other parts
+  and identifies the part the answer does not cover. This describes the
+  answer's limits without implying that the source lacks information.
+  A selection that also claims the disclaimed part is withheld. A required
+  guide must contribute to the printed passages. The hybrid result is
+  `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`, `coverageSatisfied: false`,
+  the reported labels in `missingCoverage`, `gapAssessmentStatus: assessed`,
+  and the same notice at the start of `qualification`.
+- Every part reported. Nothing is delivered. The hybrid workflow reports the
+  gap like any other missing coverage, with `QUESTION_COVERAGE_INSUFFICIENT`
+  and the labels in `missingCoverage`, and grants discovery only within the
+  existing recovery limits.
+- A label that was not listed, a repeated label, a malformed report, or a
+  report where no parts were listed is not a selection and is withheld.
+
+Whether a real model uses `notStated` reliably is not established by the
+provider-free tests. They prove what the backend does with each reply.
+
+A frontend topic can settle unfamiliar wording in one narrow case. The
+request is a `guide`, the question splits into several parts, none of them
+parsed as a recognized request, and the topic repeats at least two words the
+player wrote in one sentence. One part of the question must hold all of those
+words. A topic whose words are spread over several parts labels several
+subjects, so each part stays a request that needs its own passage. Later
+sentences must stay on that subject. The
+backend then requires the whole subject in a source before it accepts the
+source as on topic. The hint decides nothing else. Restrictions, versions, conditions and required guides
+still come from the player's exact question, the listed parts remain the
+backend's reading of that question, and a hinted part excuses no passage of
+its subject from selection.
+
+Under a hint the backend offers passages about the named subject only. A part
+of the question that names something else has no passage of its own there, so
+a complete answer to it depends on the model reporting that part as not
+stated.
+
+#### Reasons and review of printed passages
+
+A withheld answer is reported with its real cause. When the provider answered
+and the backend rejected the selection or the prose, the pipeline records
+`GAMING_ANSWER_REJECTED` and hybrid v2 returns `INVALID_GENERATED_ANSWER`
+with `nextAction: stop`. Provider failures, incomplete or filtered provider
+output, and timeouts keep `GENERATION_UNAVAILABLE` or their timeout reason. A
+failure after the backend accepted a selection keeps its own cause. The
+legacy v1 workflow has no rejected-answer reason and keeps
+`GENERATION_UNAVAILABLE`.
+
+Trinity preserves the exact checked passage text. Game mechanics such as
+the game reading a save and instructions for the player to check a menu can
+be valid. A publisher has no authority to say this service inspected an
+account or took an action for the player. Trinity rejects the entire
+rendering when it detects such an assertion. Public-output and response
+binding checks still apply. Model prose keeps both ordinary honesty passes.
+A publication date or preview warning cannot authorize claims of current
+availability. Source selection checks for incompatible amounts and recipes
+before reducing the evidence pool. Each displayed fact must retain the
+correct subject, item, conditions, game and citation.
+
+A Markdown link in delivered model prose keeps its label and source URL. Its
+hover title is dropped, because no evidence check reads it.
+
+Limits of this path:
+
+- The answer is source text. It can read less naturally than a written
+  summary. Caveats the model writes are not delivered. Backend notices and
+  qualifications are.
+- Eligibility still depends on the existing English request and evidence
+  parsers. A sentence the evidence classifier does not recognize as a
+  gameplay statement is not offered, and instruction words in a question can
+  be read as topics.
+- The provider-free suites simulate the final stage. Real model selection
+  quality needs the separately authorized live acceptance.
+
 Acquired HTML keeps each heading, paragraph and list item on its own line
 through filtering, projection, durable chunks and storage. Evidence selected
 from acquired or stored records keeps those lines, so a heading is no longer
 glued to the sentence after it and a verbatim sentence matches its evidence
-line. Source identity, the CLEAR source assessment and stored passage
-selection still read prose blocks as one run of text, so their decisions are
-unchanged. The older web-context route still builds flat chunks. The
+line. Resolver v18 distinguishes sentence-like HTML headings from
+instructions. A label or a command in a heading cannot supply a step.
+If a heading contains a paragraph of independently attributed declarative
+sentences, that prose goes through the same checks as body text.
+The selector checks the acquired blocks for contradictory
+scope, applicable difficulty, corrections and disavowals before topical
+pruning. The resolver change affects revision identity on refresh.
+Stored historical data may lack block structure. The older web-context
+route still builds flat chunks. The
 [structured evidence guide](GAMING_STRUCTURED_EVIDENCE.md) describes the
 normalization and the resolver and chunk policy versions.
+
+The catalog reads selected prose by those lines. A passage is one paragraph
+or list item that ends a complete sentence and answers a part of the
+question, printed together with the source blocks that depend on it:
+
+- an explicit limit or dependent continuation beside it, as before;
+- a following block that limits it, answers no part of the question on its
+  own and continues its topic, such as a check that must come before an
+  action in the passage;
+- the next block when only the two together answer a part of the question,
+  such as a list of materials followed by where to buy "them";
+- the route section that the article scope keeps as the continuation of the
+  passage's last sentence. Its heading must name the destination that
+  sentence approaches, by the same rules that decide the acquired article
+  scope.
+
+An unpunctuated label cannot independently state a gameplay fact. A
+restriction or required list can still govern the adjacent instruction.
+The catalog keeps these dependencies in source order and can cross a
+heading when a verified route continues there. It withholds an unverified
+variant or an instruction identified as a mistake. These checks depend on
+the scope retained in the selected record. When a passage of a
+paragraph group cannot be printed, for example because it asserts
+compatibility with a patch, the group offers none of its passages, so the
+remaining blocks of that group cannot stand in for the answer the source
+gives. If a part of the question is then left without a passage, no catalog
+is offered and the existing prose validation applies.
 
 ### Validating evidence-bound answers
 
@@ -308,7 +477,8 @@ remaining claims independently answer the request, they can be delivered
 with their own citations and qualifications. Backend applicability and
 currentness qualifications remain mandatory. Trinity's honesty checks
 continue to enforce claims about actions, capabilities, persistence and
-verification.
+verification in model-written prose. Passages the backend prints from a
+validated selection keep the public-output checks and are not rewritten.
 
 Only validated facts or complete eligible source text can enter the rendered
 guide. Free-form draft prose supplies neither facts nor presentation text for
@@ -1618,12 +1788,28 @@ and official patch reports with specialized selectors continue using their
 source-bound fact catalogs. Broad advice outside the deterministic checks
 keeps the existing prose path and earns no additional verification credit.
 
+For an explicit request to execute a named gameplay mechanic, the existing
+closed Gameplay selector binds the intact acquired sequence, including its
+prerequisites and timing, to the selected record. For a grounded action whose
+outcome depends on a necessary condition, the evidence-claim selector keeps
+that condition bound to the action and citation. These paths withhold an
+unbound instruction or a material conflict. Model-generated paraphrases
+cannot replace the validated action span.
+
 For a broad named guide, the backend can retain extra passages that separately
 document difficulty, entry requirements, progress tracking and completion
 rewards within the existing evidence budget. When those facts and progression
 details are supported, the player receives a short explanation in the
 backend's own wording. Each statement cites its supporting document, and
 version qualifications remain visible.
+
+A single-topic overview can include a second passage from the same source and
+revision when it adds distinct attributable claims and still fits the existing
+coverage and source limits. During CLEAR assessment, a bounded contiguous
+excerpt can preserve governing conditions from the same acquired scope. Stored
+retrieval can recover that context from matching adjacent records with verified
+offsets and overlap. The context and evidence units remain bound to the selected
+source and revision when eligibility is checked again.
 
 | Dimension | Generation instruction |
 | --- | --- |
@@ -1632,28 +1818,6 @@ version qualifications remain visible.
 | Efficiency | Match the requested depth. State each material limitation once in player-facing language and keep internal task summaries private. |
 | Alignment | Preserve the game, progression, platform, edition, difficulty, spoiler limits and requested format. |
 | Resilience | Keep material qualifications and citations visible. State uncertainty or ask a relevant clarification when needed. |
-
-For a broad overview of a single topic, selection may include a second
-independently relevant record from the same guide and revision. It must add
-distinct statements, preserve required coverage and fit the existing context
-and source limits. The shorter passage alone may omit entry conditions or
-other important details.
-
-The backend can project selected evidence for answer review with
-[`buildGamingJudgeEvidence`](../src/shared/gaming/gamingJudgeEvidence.ts).
-The projection keeps source order, one-based citation numbers and the
-identities of the source, revision and selected record. Prose offsets in UTF-16
-code units identify the contiguous passage in the scoped acquisition. Record
-offsets separately identify the chunk used for ranking. Headings describe
-scope. Structured rows retain their fields, qualifications and original locator.
-The projection excludes search snippets, discovery labels and currentness
-indexes. It grants no authority and makes no model call.
-
-Adjacent conditions must come from the same approved scope. Stored retrieval
-can use matching neighboring records already present in the bounded lookup,
-with matching overlap and revision. If the backend cannot establish an intact
-passage, the projection is unavailable. The caller still needs a current CLEAR
-assessment and an exact binding between the answer and its evidence.
 
 Trinity is responsible for generating guidance grounded in the admitted
 evidence. Presentation preserves gameplay claims, quantities, action order,
@@ -1749,14 +1913,6 @@ URL identity and permits bounded, explicitly approved HTTPS redirects before
 CLEAR. Unapproved redirects and failed acquisition still remain unassessed.
 
 ### Structured source records
-
-Guide retrieval checks the acquired section and any explicit refutation
-before ranking prose excerpts. It retains applicable limits on instructions
-and conversion priority. Before reducing the candidate pool it checks for
-conflicting charges and recipes across sources. CLEAR also checks the
-selected material against the requested relationship. A mention of an item
-alone cannot establish its price or where it is sold. These checks depend on
-the scope available in each acquired record.
 
 The shared resolver also preserves supported tables, lists, definition lists and
 inert JSON records before prose cleanup. Short intact records can establish a

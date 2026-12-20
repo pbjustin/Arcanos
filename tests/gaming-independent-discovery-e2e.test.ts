@@ -3,6 +3,8 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
+  type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // Held-out, authored SYNTHETIC material. These fixtures make no claim that the
@@ -115,6 +117,11 @@ const searches: string[] = [];
 const acquired: string[] = [];
 let finalText = '';
 let finalInput = '';
+// The final stage selects offered passages. `finalText` stays the answer the
+// simulated model drafted and `finalSelection` is the JSON it returned.
+let finalCatalog: OfferedGamingPassage[] = [];
+let finalSelection = '';
+let selectEvidenceClaims: ((catalog: OfferedGamingPassage[]) => { claims: GamingEvidenceClaim[] }) | undefined;
 let finalEvidence: Array<{ sourceIndex: number; url: string; text: string }> = [];
 const documents: Awaited<ReturnType<typeof resolveGamingDocument>>[] = [];
 const evaluations: Awaited<ReturnType<typeof evaluateGamingHybridCandidates>>[] = [];
@@ -156,7 +163,7 @@ beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); clearGamingDiscoveryCache();
   scenario = scenarios[0]; adversarialFinal = 'none'; sourceSuffix = ''; searchUnavailable = false;
   stages.length = 0; searches.length = 0; acquired.length = 0; documents.length = 0; evaluations.length = 0;
-  finalText = ''; finalInput = ''; finalEvidence = [];
+  finalText = ''; finalInput = ''; finalEvidence = []; finalCatalog = []; finalSelection = ''; selectEvidenceClaims = undefined;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
@@ -206,7 +213,13 @@ beforeEach(() => {
       finalEvidence = [...input.matchAll(/\[Source (\d+)\]\s*\nOrigin:[^\n]*\nURL: (https:\/\/[^\s"\\]+)([\s\S]*?)(?=\[Source \d+\]|\[END UNTRUSTED WEB EVIDENCE\]|$)/gu)]
         .map(match => ({ sourceIndex: Number(match[1]), url: match[2], text: match[3] }));
       finalText = draft(payload, true);
-      output = finalText;
+      // The closed contract has no prose channel. A model that drafted this
+      // answer returns the offered passages its draft restates.
+      expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_evidence_claims_v1', strict: true });
+      finalCatalog = readOfferedGamingPassages(input);
+      finalSelection = selectEvidenceClaims ? JSON.stringify(selectEvidenceClaims(finalCatalog))
+        : selectDraftedGamingPassages(finalCatalog, finalText);
+      output = finalSelection;
     }
     return { id: `heldout-sdk-${stages.length}`, model: payload.model, status: 'completed', output: [], output_text: output,
       usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 } };
@@ -276,10 +289,20 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(result).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer', revision: 1,
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
     const answer = result.result.answer!;
+    // The model selects passages and the server prints them, so each authored
+    // claim is checked in the acquired passage printed for it.
+    const printed = printedGamingPassages(finalCatalog, finalSelection);
+    expect(printed.length).toBeGreaterThan(0);
+    for (const passage of printed) expect(answer.response).toContain(passage);
     for (const claim of fixture.claims) {
-      expect(answer.response).toMatch(claim.answerProbe);
-      const line = answer.response.split('\n').find(value => claim.answerProbe.test(value))!;
-      const index = Number(/\[(\d+)\]/u.exec(line)?.[1]);
+      if (!claim.support.length) {
+        // A caveat written by the model is not acquired evidence and has no channel.
+        expect(answer.response).not.toMatch(claim.answerProbe);
+        continue;
+      }
+      const passage = printed.find(value => claim.support.every(probe => probe.test(value)))!;
+      expect(passage).toBeDefined();
+      const index = Number(/\[(\d+)\]$/u.exec(passage)?.[1]);
       expect(answer.sources[index - 1]?.url).toBe(claim.url);
       expect(finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === claim.url
         && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
@@ -309,7 +332,6 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
       expect(finalEvidence.some(chunk => chunk.url === candidate?.publicUrl
         && chunk.text.split('\n').includes('Passage: ' + (ordinal + 1)))).toBe(true);
     }
-    expect(answer.response).toContain(finalText);
     if (fixture.id === 'B' || fixture.id === 'D') expect(finalInput).toContain('Spoilers: none');
     expect(result.result.requirementSupport!.length).toBeGreaterThan(0);
     expect(result.result.requirementSupport!.every(link => link.evidenceIds.every(id => result.result.selectedEvidenceIds!.includes(id)))).toBe(true);
@@ -321,24 +343,58 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(sdk).toHaveBeenCalledTimes(callCount); expect(searches).toHaveLength(2);
   });
 
-  it('leaves factual generation responsibility with Trinity even when an unsupported quantity has a structurally valid citation', async () => {
+  it('never delivers an unsupported quantity from the draft, even with a structurally valid citation', async () => {
     adversarialFinal = 'unsupported_quantity';
     const result = await harness(backend).complete();
-    expect(result.result.state).toBe('answer_ready');
-    expect(result.result.answer?.response).toContain('The Deku Shield costs 9999 Rupees. [1]');
+    // The draft's supported statement selects the acquired passage. Its extra
+    // quantity matches no passage, and draft prose is never printed.
+    expect(finalText).toContain('The Deku Shield costs 9999 Rupees. [1]');
+    expect(result.result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
+    const printed = printedGamingPassages(finalCatalog, finalSelection);
+    expect(result.result.answer?.response).toBe(printed.join('\n\n'));
+    expect(result.result.answer?.response).toContain('40 Rupees');
+    expect(result.result.answer?.response).not.toContain('9999');
     expect(finalEvidence).not.toHaveLength(0);
     expect(finalEvidence.every(chunk => !chunk.text.includes('9999'))).toBe(true);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(sdk).toHaveBeenCalledTimes(3);
   });
 
-  it('rejects a numbered citation linking to another independently accepted source', async () => {
+  it('prints each passage with its own source when the draft linked a citation to another accepted source', async () => {
     scenario = scenarios[3];
     adversarialFinal = 'wrong_citation_url';
     const result = await harness(backend).complete();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
-    expect(result.result.answer).toBeUndefined();
+    // A link written by the model has no channel. The server prints the
+    // number of the source each selected passage was acquired from.
     expect(finalText).toContain('](' + scenario.pages[1].url + ')');
+    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+    const answer = result.result.answer!;
+    const printed = printedGamingPassages(finalCatalog, finalSelection);
+    // The server's own compatibility notice precedes the printed passages.
+    const [notice, ...passages] = answer.response.split('\n\n');
+    expect(notice).toContain('Current patch compatibility could not be verified');
+    expect(passages).toEqual(printed);
+    expect(answer.response).not.toContain('](');
+    for (const claim of scenario.claims) {
+      const passage = printed.find(value => claim.support.every(probe => probe.test(value)))!;
+      expect(passage).toBeDefined();
+      expect(answer.sources[Number(/\[(\d+)\]$/u.exec(passage)?.[1]) - 1]?.url).toBe(claim.url);
+    }
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects a selection that binds one accepted source\'s passage to the other source\'s subject', async () => {
+    scenario = scenarios[3];
+    selectEvidenceClaims = catalog => {
+      const [first, second] = [1, 2].map(number => catalog.find(row => row.sourceNumber === number)!);
+      expect(first.subjectId).not.toBe(second.subjectId);
+      return { claims: [{ ...gamingPassageClaim(first), subjectId: second.subjectId }, gamingPassageClaim(second)] };
+    };
+    const result = await harness(backend).complete();
+    // The provider answered and the answer check rejected the binding: not an outage.
+    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+    expect(result.result.answer).toBeUndefined();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(sdk).toHaveBeenCalledTimes(3);
   });

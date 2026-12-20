@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
+  selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
 import type { TrinityStageObservation } from '../src/core/logic/trinityTypes.js';
 import type { GamingSuccessEnvelope } from '../src/services/gamingModes.js';
@@ -39,12 +41,32 @@ const authoredEliteGuideHtml = '<html><title>Elite Dangerous system colonisation
   + 'and deliver the construction commodities requested by the project. Complete the requested deliveries before the project deadline.</p>'
   + '<p>Check the project requirements before committing the claim because commodity quantities depend on the selected project. '
   + 'This authored walkthrough does not verify current-patch compatibility.</p></article></body></html>';
-const authoredEliteAnswer = '1. Select an uninhabited candidate system and obtain the required colonisation claim from a colonisation contact.\n'
-  + '2. Travel to the selected system and deploy the colonisation ship.\n'
-  + '3. Check the project requirements and deliver the requested construction commodities before the deadline.';
+const authoredEliteAnswer = 'In the game Elite Dangerous, before beginning system colonisation, you must obtain a colonisation claim from a colonisation contact. '
+  + 'System colonisation begins by selecting an uninhabited candidate system and purchasing the claim. '
+  + 'Travel to the selected system with the claim, deploy the system colonisation ship, and deliver the construction commodities requested by the project. '
+  + 'Complete the requested deliveries before the project deadline. '
+  + 'Check the project requirements before committing the claim because commodity quantities depend on the selected project.';
 const partialExtractionWarning = 'Some selected source material was only partially extracted. This answer is limited to the intact passages available for review.';
 const question = "I'm at the beginning of Elden Ring. I'm a Samurai. I just got out of the tutorial area. I want a Samurai blade build.";
-const groundedAnswer = 'Keep the starting Uchigatana as your Samurai blade and retain Unsheathe. Prioritize Vigor toward 20, then Endurance if stamina or equipment load limits you. Add Dexterity toward 20 later. Collect ordinary Smithing Stones in Limgrave and upgrade this katana before pursuing another blade. Keep a medium equipment load and attack after an enemy misses.';
+const samuraiStatAdvice = [
+  'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it.',
+  'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you.'
+];
+const groundedAnswer = [...samuraiStatAdvice, 'Put later points into Dexterity toward 20 as you continue a katana build.'].join(' ');
+const samuraiCombatAdvice = 'Keep the Uchigatana as the main blade for this early-game build. '
+  + 'Its starting Unsheathe skill provides a quick katana attack; use it after an enemy misses, then recover stamina before attacking again.';
+// The clarification workflow retains the controls and playstyle record rather
+// than the opening stat record. Base the draft on that selected passage.
+const clarifiedSamuraiAnswer = [
+  'Check the input settings for your actual keybindings, since controls can be remapped.',
+  'This guide does not certify a default key assignment.',
+  'Practice the katana skill and dodge inputs against a single early enemy.',
+  'For a pure Dexterity, single katana, defensive approach, keep one upgraded Uchigatana, invest in early Vigor before later Dexterity, preserve a medium dodge, and attack after an enemy misses.',
+  'Recover stamina before the next exchange.',
+  'This starting build does not require a second katana or added Arcane investment.'
+].join(' ');
+const previousSamuraiDraft = 'Keep the starting Uchigatana as your Samurai blade and retain Unsheathe. Prioritize Vigor toward 20, then Endurance if stamina or equipment load limits you. Add Dexterity toward 20 later. Collect ordinary Smithing Stones in Limgrave and upgrade this katana before pursuing another blade. Keep a medium equipment load and attack after an enemy misses.';
+const previousCompactSamuraiDraft = 'Start Uchigatana. Unsheathe stays. Vigor first, then Endurance if needed. Upgrade with Smithing Stones.';
 const deliveredAnswer = `${GAMING_UNVERIFIED_GUIDE_WARNING}\n\n${groundedAnswer} [Source 1]`;
 const scopedClient = {} as OpenAI;
 const mockHttp = jest.fn();
@@ -63,6 +85,9 @@ let sourceTextLimit: number | undefined;
 let generatedAnswer = groundedAnswer;
 let selectedGameplayAnswer: string | undefined;
 let generateClaims: ((evidence: ClaimEvidence[]) => unknown) | undefined;
+// A model offered the passage catalog that answers in it: it selects the
+// offered passages its draft restates, and the server prints them.
+let answersCatalog = false;
 let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
 let emitProviderStages = true;
@@ -108,6 +133,10 @@ const selection = await import('../src/services/gamingGameplaySelection.js');
 const requiresSelection = jest.fn(selection.requiresGamingGameplaySelection);
 jest.unstable_mockModule('../src/services/gamingGameplaySelection.js', () => ({ ...selection,
   requiresGamingGameplaySelection: requiresSelection }));
+const integrity = await import('../src/services/gamingAnswerIntegrity.js');
+const createEvidenceClaims = jest.fn(integrity.createGamingEvidenceClaims);
+jest.unstable_mockModule('../src/services/gamingAnswerIntegrity.js', () => ({ ...integrity,
+  createGamingEvidenceClaims: createEvidenceClaims }));
 const hybrid = await import('../src/services/gamingHybridKnowledge.js');
 const queryHandoffs: Array<{ payload: any; actorKey: string; result: GamingHybridResult; generationCalls: number }> = [];
 const candidateHandoffs: Array<{ payload: any; actorKey: string; result: GamingHybridResult; generationCalls: number }> = [];
@@ -156,6 +185,12 @@ const gtaConversationalInput = {
 };
 const gtaConversationalAnswer = 'If you are still at the opening docks with Roman, follow the GPS and drive him to his apartment.';
 const advance = (ms: number) => { clock += ms; jest.setSystemTime(clock); };
+/** The passages the server prints for the selection a drafted answer makes from the offered catalog. */
+function printedDraftedPassages(request: TrinityWritingPipelineRequest, draft: string): string {
+  const catalog = request.context.runOptions!.gamingEvidenceClaims!.sourceCatalog;
+  const passages = readOfferedGamingPassages(catalog);
+  return printedGamingPassages(passages, selectDraftedGamingPassages(passages, draft, undefined, readOfferedGamingParts(catalog))).join('\n\n');
+}
 
 beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); sourceHtml = guideHtml; sourceContentType = 'text/html';
@@ -163,7 +198,9 @@ beforeEach(() => {
   generatedAnswer = groundedAnswer; emitProviderStages = true;
   selectedGameplayAnswer = undefined;
   generateClaims = undefined;
+  answersCatalog = false;
   requiresSelection.mockReset().mockImplementation(selection.requiresGamingGameplaySelection);
+  createEvidenceClaims.mockReset().mockImplementation(integrity.createGamingEvidenceClaims);
   diagnosticDraft = undefined;
   queryHandoffs.length = 0; candidateHandoffs.length = 0;
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
@@ -207,6 +244,8 @@ beforeEach(() => {
       expect(evidenceClaims?.format).toMatchObject({ json_schema: { name: 'gaming_evidence_claims_v1' } });
       const evidence = JSON.parse(evidenceClaims!.sourceCatalog.slice('Verified claim evidence:\n'.length)) as ClaimEvidence[];
       evidenceAnswer = evidenceClaims!.render(JSON.stringify(generateClaims(evidence)));
+    } else if (answersCatalog && evidenceClaims) {
+      evidenceAnswer = deliverDraftedGamingAnswer(request.context.runOptions, generatedAnswer);
     }
     const result = evidenceAnswer ?? selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
       ? generatedAnswer : `${generatedAnswer} [Source 1]`);
@@ -383,8 +422,14 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     if (answer !== undefined) {
       generatedAnswer = answer;
       // Explicit prose fixtures replay the historical coverage gate and screened
-      // checkpoints. Remove only the selector before generation for these replays.
-      if (index !== 3) requiresSelection.mockReturnValueOnce(false);
+      // checkpoints. Remove only the selectors before generation for these
+      // replays: the gameplay selection, and the passage catalog a guide answer
+      // gets by default when no gameplay selection applies. Without a catalog
+      // the cited-prose check decides, as it does in production.
+      if (index !== 3 && !answersCatalog) {
+        requiresSelection.mockReturnValueOnce(false);
+        createEvidenceClaims.mockReturnValueOnce(undefined);
+      } else if (index !== 3) requiresSelection.mockReturnValueOnce(false);
     }
     const { adapter, observer } = harness();
     const validated = adapter.validateInput(profile.input);
@@ -906,6 +951,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   ])('resolves material context and three choices in one retained-evidence workflow over %s before bound presentation delivery', async (_label, sourceUrl, contentType) => {
     sourceHtml = clarificationGuideHtml;
     sourceContentType = contentType;
+    generatedAnswer = clarifiedSamuraiAnswer;
     const preferences = ['pure Dexterity', 'single katana', 'defensive'];
     const replies = [{ platform: 'PC' }, ...preferences.map((_preference, index) => ({ constraints: preferences.slice(0, index + 1) }))];
     const run = harness();
@@ -938,7 +984,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     const prepared = run.execute.mock.calls[0][1];
     expect(prepared?.knowledge.evidence?.map(chunk => chunk.recordId)).toEqual(acquired.selectedEvidenceIds);
     const finalResult = output.result as GamingSuccessEnvelope;
-    expect(finalResult.data.response).toContain(groundedAnswer);
+    expect(finalResult.data.response).toContain(clarifiedSamuraiAnswer);
     expect(hasBoundGamingPresentedAnswer(finalResult.data)).toBe(true);
     expect(run.adapter.getLastObservation()?.clarification).toEqual({ version: 1, submittedCount: 4, completedCount: 4,
       postAcquisitionCount: 3, sameWorkflow: true, revisionsAdvanced: true, retainedEvidence: true, budgetsPreserved: true, acquisitionCount: 1 });
@@ -962,6 +1008,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   it.each(fixtureProfiles)('preserves the authored Samurai $id fixture profile over plaintext transport', async profile => {
     sourceHtml = profile.expected.outcome === 'accepted' ? clarificationGuideHtml : wrongGameHtml;
     sourceContentType = 'text/plain; charset=utf-8';
+    generatedAnswer = clarifiedSamuraiAnswer;
     const run = harness(); const input = run.adapter.validateInput(profile.input);
     expect(input.ok).toBe(true); if (!input.ok) throw new Error('Expected valid canonical preview input.');
     const output = await run.adapter.execute(input.input, run.observer);
@@ -996,6 +1043,9 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     sourceHtml = positive ? authoredEliteGuideHtml : wrongGameHtml;
     sourceContentType = positive ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
     generatedAnswer = authoredEliteAnswer;
+    // The guide question is offered the passage catalog, and the simulated
+    // model answers in it. The server prints the passages the draft restates.
+    answersCatalog = true;
     expect(profile.input.query).toMatchObject({ game: 'Elite Dangerous', mode: 'guide', storagePolicy: 'transient_only' });
     expect(profile.input.clarificationReplies).toBeUndefined();
     const run = harness(); const input = run.adapter.validateInput(profile.input);
@@ -1050,11 +1100,26 @@ describe('private Gaming live-validation adapter through the real transient v2 w
         expect(observation.stages[stage].elapsedMs).not.toBeNull();
       }
       const result = output.result as GamingSuccessEnvelope;
-      expect(result.data.response).toContain(authoredEliteAnswer);
+      const printed = printedDraftedPassages(mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest, authoredEliteAnswer);
+      expect(printed).toMatch(/ \[1\]$/u);
+      // The answer is the backend notices and the printed passage, and
+      // nothing else from the source.
+      const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
+      expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${printed}`);
+      // Review finding R8: extraction used to join the page heading, the
+      // fixture's introduction and the section heading to the first
+      // paragraph, and the printed passage began with them. Each heading,
+      // paragraph and list item now keeps its own line, and no heading or
+      // unrelated introduction is printed. The passage is every authored
+      // gameplay statement in source order: the getting-started paragraph and
+      // the following project check, which limits committing the claim and
+      // stays with it. One citation follows it.
+      expect(printed).toBe(`${authoredEliteAnswer} [1]`);
+      expect(result.data.response).not.toMatch(/Elite Dangerous system colonisation|Requirements and getting started|synthetic fixture/u);
       expect(result.data.response).toContain(GAMING_SUPPLIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(partialExtractionWarning);
-      expect(result.data.response).toContain('[Source 1]');
+      expect(result.data.response).not.toContain('[Source 1]');
       expect(result.data.sources.map(source => source.url)).toEqual(profile.input.candidateUrls);
       expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
       expect(output.presentation?.boundToFinalAnswer).toBe(true);
@@ -1062,11 +1127,15 @@ describe('private Gaming live-validation adapter through the real transient v2 w
         subjectHash: gamingClearHash(result.data.response),
         contextFingerprint: Object.getOwnPropertyDescriptor(result.data, GAMING_PRESENTED_ANSWER)?.value.contextFingerprint,
         sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });
-      // The private artifact is a closed answer projection, without evidence
-      // snippets, source bodies, workflow identifiers or record identifiers.
+      // The private artifact is a closed answer projection. Apart from the
+      // delivered answer it carries no evidence snippets, source bodies,
+      // workflow identifiers or record identifiers.
       expect(Object.keys(output.privateAnswer!).sort()).toEqual(['contextFingerprint', 'policyVersion', 'response', 'sources', 'subjectHash', 'version']);
       expect(Object.keys(output.privateAnswer!.sources[0]).sort()).toEqual(['index', 'url']);
-      expect(JSON.stringify(output.privateAnswer)).not.toContain('independently authored synthetic fixture');
+      const { response: privateResponse, ...projection } = output.privateAnswer!;
+      expect(privateResponse).toBe(result.data.response);
+      expect(JSON.stringify(projection)).not.toContain('independently authored synthetic fixture');
+      expect(JSON.stringify(projection)).not.toContain('colonisation contact');
       for (const privateValue of [candidateHandoffs[0].actorKey, candidateHandoffs[0].result.body.workflowId!,
         ...candidateHandoffs[0].result.body.selectedEvidenceIds!]) expect(JSON.stringify(output.privateAnswer)).not.toContain(privateValue);
       expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
@@ -1079,11 +1148,29 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     }
   });
 
+  it('withholds the Elite guide when the quoted project check follows claim commitment', async () => {
+    const profile = canonicalProfiles.find(entry => entry.expected.outcome === 'accepted')!;
+    sourceHtml = authoredEliteGuideHtml;
+    generatedAnswer = '1. Select an uninhabited candidate system and obtain the required colonisation claim from a colonisation contact.\n'
+      + '2. Travel to the selected system and deploy the colonisation ship.\n'
+      + '3. Check the project requirements and deliver the requested construction commodities before the deadline.';
+    const run = harness();
+    const input = run.adapter.validateInput(profile.input);
+    if (!input.ok) throw new Error('Expected valid canonical Elite input.');
+    const output = await run.adapter.execute(input.input, run.observer);
+    expect(output.accepted).toBe(false);
+    expect(output.privateAnswer).toBeUndefined();
+    expect(run.adapter.getLastObservation()).toMatchObject({ coverage: { satisfied: true },
+      stages: { generation: { status: 'failed', failureKind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM' } } });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps partial extraction visible and binds the exact delivered guide', async () => {
     const profile = canonicalProfiles.find(entry => entry.expected.outcome === 'accepted')!;
     sourceTextLimit = 900;
     sourceHtml = authoredEliteGuideHtml.replace('</article>', `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p></article>`);
     generatedAnswer = authoredEliteAnswer;
+    answersCatalog = true;
     const run = harness();
     const input = run.adapter.validateInput(profile.input);
     expect(input.ok).toBe(true); if (!input.ok) throw new Error('Expected valid canonical Elite input.');
@@ -1098,7 +1185,9 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(mockAuditCompletion).not.toHaveBeenCalled();
     const result = output.result as GamingSuccessEnvelope;
     const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
-    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
+    // The server prints the intact passages the draft restates, after the notices.
+    const printed = printedDraftedPassages(trinityRequest, generatedAnswer);
+    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${partialExtractionWarning}\n\n${printed}`);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(output.privateAnswer).toMatchObject({ response: result.data.response, subjectHash: gamingClearHash(result.data.response),
       sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });
@@ -1206,12 +1295,38 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
-  it('delivers awkward but otherwise eligible guidance without a subjective quality audit', async () => {
-    generatedAnswer = 'Start Uchigatana. Unsheathe stays. Vigor first, then Endurance if needed. Upgrade with Smithing Stones.';
+  it('delivers compact sourced guidance without a subjective quality audit', async () => {
+    generatedAnswer = samuraiStatAdvice.join('\n');
     const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(true);
     expect(output.presentation?.boundToFinalAnswer).toBe(true);
     expect(output.privateAnswer?.response).toContain(generatedAnswer);
+    expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it('preserves the complete Unsheathe instruction and its recovery sequence under one citation', async () => {
+    generatedAnswer = samuraiCombatAdvice;
+    const run = harness(); const output = await run.run();
+    expect(output.accepted).toBe(true);
+    expect(output.presentation?.boundToFinalAnswer).toBe(true);
+    expect(output.privateAnswer?.response).toContain(`${samuraiCombatAdvice} [Source 1]`);
+    expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the previous build draft with unselected upgrade evidence', previousSamuraiDraft],
+    ['the previous compact draft with a broadened Endurance condition', previousCompactSamuraiDraft],
+    ['the combat instruction without its recovery sequence', samuraiCombatAdvice.replace(', then recover stamina before attacking again', '')],
+    ['the combat instruction with a reversed trigger', samuraiCombatAdvice.replace('after an enemy misses', 'before an enemy misses')],
+    ['the stat advice with an incorrect weapon requirement', groundedAnswer.replace('requires 11 Strength', 'requires 12 Strength')],
+    ['the stat advice with an unconditional Endurance instruction', groundedAnswer.replace(' if stamina or equipment load limits you', '')]
+  ])('withholds %s even when its citation exists', async (_description, draft) => {
+    generatedAnswer = draft;
+    const run = harness(); const output = await run.run();
+    expect(output.accepted).toBe(false);
+    expect(output).not.toHaveProperty('privateAnswer');
+    expect(candidateHandoffs[0].result.body).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 

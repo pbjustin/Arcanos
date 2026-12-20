@@ -108,7 +108,6 @@ const {
   ingestGamingBuildResource
 } = await import('../src/services/gamingBuildResources.js');
 const { detectGamingGame } = await import('../src/services/gamingGameDetection.js');
-const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
 
 const TEST_ENV_KEYS = [
   'ARCANOS_GAMING_CURATED_SOURCES_JSON',
@@ -273,9 +272,8 @@ describe('gaming RAG snippet quality', () => {
       expect(result.clearKnowledge?.sources[0].freshnessMetadata?.partialExtraction).toBe(true);
       expect(result.clearKnowledge?.evidence?.[0].text).toBe(first);
       expect(result.context).not.toContain('Only attempt');
-      // Here acquisition itself clipped the governing condition. The
-      // remaining complete sentence cannot authorize the judge's answer.
-      expect(buildGamingJudgeEvidence(result.clearKnowledge!)).toBeUndefined();
+      // Acquisition clipped the governing condition, leaving no intact span.
+      expect(result.clearKnowledge?.evidence?.[0].contextSpan).toBeNull();
     }
     expect(mockFetchAndClean).toHaveBeenCalledTimes(1);
   });
@@ -289,7 +287,7 @@ describe('gaming RAG snippet quality', () => {
     const result = await buildGamingRagContext({ game: 'Lantern Vale', mode: 'guide', prompt: 'How do I open the return route?',
       guideUrl: 'https://example.com/lantern-guide', guideUrls: [] });
     expect(result.clearKnowledge?.evidence?.[0].text).toBe(first);
-    expect(buildGamingJudgeEvidence(result.clearKnowledge!)).toMatchObject([{ text: first + ' ' + condition }]);
+    expect(result.clearKnowledge?.evidence?.[0].contextSpan?.text).toBe(first + ' ' + condition);
   });
 
   it('uses player checkpoints in live acquisition terms and excludes unrelated future passages', async () => {
@@ -305,8 +303,8 @@ describe('gaming RAG snippet quality', () => {
     expect(a.context).not.toContain('Violet Ridge');
     expect(b.context).toContain(ridge);
     expect(b.context).not.toContain('Copper Quay');
-    expect(buildGamingJudgeEvidence(a.clearKnowledge!)?.[0].text).toBe(quay);
-    expect(buildGamingJudgeEvidence(b.clearKnowledge!)?.[0].text).toBe(ridge);
+    expect(a.clearKnowledge?.evidence?.[0].contextSpan?.text).toBe(quay);
+    expect(b.clearKnowledge?.evidence?.[0].contextSpan?.text).toBe(ridge);
     expect(a.context).not.toContain('navigator betrayal');
     expect(a.selectedChunkCount).toBe(1);
     expect(b.selectedChunkCount).toBe(1);
@@ -323,7 +321,7 @@ describe('gaming RAG snippet quality', () => {
     expect(conservative.cacheHit).toBe(true);
     expect(conservative.context).toContain('Glass Warden');
     expect(conservative.context).not.toMatch(/navigator|capital|ending/u);
-    expect(buildGamingJudgeEvidence(conservative.clearKnowledge!)?.[0].text).toBe(safe);
+    expect(conservative.clearKnowledge?.evidence?.[0].contextSpan?.text).toBe(safe);
     expect(JSON.stringify(conservative.sources)).not.toMatch(/navigator|capital|ending/u);
     expect(mockFetchAndClean).toHaveBeenCalledTimes(1);
   });

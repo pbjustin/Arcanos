@@ -9,6 +9,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
+import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 
 const http = jest.fn();
 const provider = jest.fn();
@@ -16,6 +17,8 @@ const forbiddenWrite = jest.fn(async () => { throw new Error('Transient guides c
 const forbiddenDatabase = jest.fn(async () => { throw new Error('Database access is forbidden in this fixture.'); });
 const stages: string[] = [];
 const finalRequests: ReturnType<typeof inspectGamingFinalRequest>[] = [];
+// The passages the server prints for the synthetic model's latest selection.
+let printed: string[] = [];
 let html = '';
 let httpStatus = 200;
 let clock = Date.parse('2026-10-30T03:00:00Z');
@@ -82,7 +85,7 @@ function providerText(payload: any): string {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0; httpStatus = 200;
+  jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0; printed = []; httpStatus = 200;
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
   previousEnvironment = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
@@ -104,7 +107,9 @@ beforeEach(() => {
     const input = providerText(payload);
     const answer = `${sentences.join(' ')} [Source 1]`;
     let text: string;
-    if (payload.text?.format?.type === 'json_schema') {
+    // The final stage's passage selection is a JSON schema too.
+    const selection = payload.text?.format?.name === 'gaming_evidence_claims_v1';
+    if (payload.text?.format?.type === 'json_schema' && !selection) {
       stages.push('reasoning');
       expect(input).toContain(question);
       for (const sentence of sentences) expect(input).toContain(sentence);
@@ -122,7 +127,13 @@ beforeEach(() => {
       }
       stages.push('final'); expect(input).toContain(question);
       for (const sentence of sentences) expect(input).toContain(sentence);
-      text = answer;
+      // The contract has no prose channel. A model that drafted this answer
+      // returns the offered passages its draft restates.
+      if (selection) {
+        const offered = readOfferedGamingPassages(input);
+        text = selectDraftedGamingPassages(offered, answer);
+        printed = printedGamingPassages(offered, text);
+      } else text = answer;
     }
     return { id: `synthetic-colonisation-${stages.at(-1)}`, model: payload.model, status: 'completed', output_text: text,
       output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
@@ -220,7 +231,13 @@ describe('synthetic system colonisation through acquired evidence and real Trini
       expect(final.selectedCandidateIds).toHaveLength(1);
       expect(final.selectedEvidenceIds!.length).toBeGreaterThan(0);
       expect(final.answer!.sources).toEqual([expect.objectContaining({ url: sourceUrl, sourceId: final.selectedCandidateIds![0] })]);
-      expect(final.answer!.response).toBe(`${sentences.join(' ')} [Source 1]`);
+      // The server prints the selected passage under its own citation. The
+      // drafted wording and citation style have no channel.
+      expect(printed).toHaveLength(1);
+      expect(final.answer!.response).toBe(printed[0]);
+      expect(final.answer!.response).toMatch(/ \[1\]$/u);
+      expect(final.answer!.response).not.toContain('[Source 1]');
+      for (const sentence of sentences) expect(final.answer!.response).toContain(sentence);
       expect(stages).toEqual(['intake', 'reasoning', 'final']);
       expect(finalRequests[0].evidence.every(chunk => final.answer!.sources.some(source => source.url === chunk.url))).toBe(true);
       const evaluation = (logger.info as jest.Mock).mock.calls.find(call => call[0] === 'gaming.source.evaluation')![1];
@@ -250,7 +267,7 @@ describe('synthetic system colonisation through acquired evidence and real Trini
   it.each([
     ['Elite Dangerous System Colonisation guide', `This guide covers Elite Dangerous System Colonisation. ${definition} ${gameplay}`],
     ['System Colonisation guide', `In the game Elite Dangerous, commanders plan a system colonisation project. ${gameplay}`]
-  ])('selects independently owned content under %s and grounds the generated answer', async (title, prose) => {
+  ])('selects independently owned content under %s and grounds the delivered answer', async (title, prose) => {
     html = article(title, prose);
     const run = harness(); const initial = await run.start();
     expect(initial.body).toMatchObject({ nextAction: 'search', evidenceSelected: false });
@@ -261,7 +278,12 @@ describe('synthetic system colonisation through acquired evidence and real Trini
     expect(result.body.selectedCandidateIds).toHaveLength(1);
     expect(result.body.selectedEvidenceIds!.length).toBeGreaterThan(0);
     expect(result.body.answer!.sources).toEqual([expect.objectContaining({ url: sourceUrl, sourceId: result.body.selectedCandidateIds![0] })]);
-    expect(result.body.answer!.response).toContain('[Source 1]');
+    // The server prints the selected passage under its own citation. The
+    // drafted citation style has no channel.
+    expect(printed).toHaveLength(1);
+    expect(result.body.answer!.response).toBe(printed[0]);
+    expect(result.body.answer!.response).toMatch(/ \[1\]$/u);
+    expect(result.body.answer!.response).not.toContain('[Source 1]');
     for (const sentence of sentences) expect(result.body.answer!.response).toContain(sentence);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalRequests[0].evidence.every(chunk => result.body.answer!.sources.some(source => source.url === chunk.url))).toBe(true);

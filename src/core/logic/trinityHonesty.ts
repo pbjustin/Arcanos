@@ -1902,6 +1902,20 @@ function containsAffirmativeVerificationVerb(text: string): boolean {
       text.replace(/\b(?:has|have|had) not been\b/giu, ''));
 }
 
+// A publisher can document gameplay, but cannot attest to this service's
+// activity or to the contents of the caller's account. Check these assertions
+// without interpreting player instructions as actions taken by the assistant.
+const PUBLISHED_ACTION = new RegExp(EFFECT_ACTOR
+  + '(?:(?:can|could) )?(?:see|saw|checked|verified|confirmed|reviewed|validated|looked up|tested|accessed|inspected|read|scanned|retrieved|queried|loaded|found)\\b', 'iu');
+const PRIVATE_STATE_REPORT = /\b(?:according to|based on|from|in)\s+your\s+(?:saved? (?:data|file)|account (?:history|data)|profile data)\b|\byour (?:saved? (?:data|file)|account|inventory|profile) (?:shows?|confirms?|indicates?|says?|reports?)\b/iu;
+
+export function gamingPassageClaimsServiceActivity(text: string): boolean {
+  const visible = actionClaimText(text.normalize('NFKC').replace(/[*_\x60\p{Cf}]/gu, '')).replace(/\s+/gu, ' ');
+  return PUBLISHED_ACTION.test(visible) || PRIVATE_STATE_REPORT.test(visible)
+    || EXECUTION_ASSERTION.test(visible) || COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(visible)
+    || MODIFICATION_ASSERTION.test(visible) || impliesSystemOwnedSaveClaim(visible) || impliesFirstPersonSaveClaim(visible);
+}
+
 function containsAffirmativeCurrentStateAssertion(text: string): boolean {
   return /\b(?:is|are|was|were|appears?|looks?|remains?)\s+(?:now\s+)?(?:healthy|stable|consistent|available|current|latest|live|running|active|complete|online|offline|up|down)\b/iu.test(text)
     || /\b(?:latest|current|live) (?:patch|version|build|release|price|status) (?:is|remains?) (?!unknown|unverified|unconfirmed|unavailable|not\b)/iu.test(text);

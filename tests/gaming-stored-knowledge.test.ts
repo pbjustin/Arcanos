@@ -11,7 +11,6 @@ jest.unstable_mockModule('@platform/logging/structuredLogging.js', () => ({ logg
 const { buildStoredGamingLexicalQuery, selectStoredGamingEvidence, formatStoredGamingEvidence, retrieveStoredGamingKnowledge } =
   await import('../src/services/gamingStoredKnowledge.js');
 const storedEvidenceCore = await import('../src/shared/gaming/gamingStoredEvidenceCore.js');
-const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
 const { GAMING_STORED_APPLICABILITY_VERSION } = storedEvidenceCore;
 
 const input = { game: 'Synthetic Quest', prompt: 'Where is the Zephyrglass Compass?', mode: 'guide' as const };
@@ -81,13 +80,13 @@ describe('bounded stored Gaming chunk evidence', () => {
     const project = (neighbor: GamingKnowledgeProvenanceRecord) => {
       const selected = selectStoredGamingEvidence([neighbor, middle, first], input);
       expect(selected.map(item => item.evidence.recordId)).toEqual([middle.recordId]);
-      return buildGamingJudgeEvidence(formatStoredGamingEvidence(selected, {}));
+      return formatStoredGamingEvidence(selected, {}).evidence?.[0].contextSpan;
     };
-    expect(project(last)).toMatchObject([{ text: before + step + after, recordId: middle.recordId,
-      startChar: 0, endChar: before.length + step.length + after.length }]);
-    expect(project({ ...last, authorityReassessmentRequired: true })).toBeUndefined();
-    expect(project({ ...last, revisionId: 'older' })).toBeUndefined();
-    expect(project({ ...last, sourceId: 'unrelated' })).toBeUndefined();
+    expect(project(last)).toMatchObject({ text: before + step + after,
+      startChar: 0, endChar: before.length + step.length + after.length });
+    expect(project({ ...last, authorityReassessmentRequired: true })).toBeNull();
+    expect(project({ ...last, revisionId: 'older' })).toBeNull();
+    expect(project({ ...last, sourceId: 'unrelated' })).toBeNull();
   });
 
   test('uses explicit core budgets independently from disabled runtime retrieval settings', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { buildGamingJudgeEvidence, gamingJudgeSpan } from '../src/shared/gaming/gamingJudgeEvidence.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
+import { recoverGamingEvidenceContext } from '../src/shared/gaming/gamingEvidenceContext.js';
 import { selectGamingCoverageEvidence } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingStoredEvidenceChunk, GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
@@ -16,7 +16,7 @@ const record = (text: string): GamingStoredEvidenceChunk => ({
 const knowledge = (chunk: GamingStoredEvidenceChunk): GamingStoredKnowledgeContext =>
   ({ sources: [source], evidence: [chunk], context: 'Suggestions do not establish facts.' });
 
-describe('server-owned judge evidence', () => {
+describe('bound Gaming evidence context', () => {
   it('retains a complementary overview passage from the same guide and revision under the existing budget', () => {
     const request = { ...input, prompt: 'Tell me about beacons.', requireRequestCoverage: true };
     const limits = { maxChunks: 6, maxSources: 3, chunkChars: 900, maxContextChars: 5000, structuredEvidenceChars: 8000 };
@@ -36,56 +36,22 @@ describe('server-owned judge evidence', () => {
     const steps = [step, 'Only while the watchtower is empty.', tail].join('\n');
     const article = '## Crossing\n' + steps + '\n## Other endings\nDo not use the dial.';
     const chunk = record(step + ' ' + tail);
-    chunk.judgeSpan = gamingJudgeSpan(chunk, article, input);
+    chunk.contextSpan = recoverGamingEvidenceContext(chunk, article, input);
+    const span = chunk.contextSpan!;
+    expect(span).toMatchObject({ headingPath: ['Crossing'], text: steps, startChar: 12, endChar: 12 + steps.length });
+    expect(article.slice(span.startChar, span.endChar)).toBe(steps);
+    expect(JSON.stringify(span)).not.toMatch(/Other endings|Suggestions|summary/u);
     const candidate = knowledge(chunk);
-    const passages = buildGamingJudgeEvidence(candidate);
-    expect(passages).toMatchObject([{ sourceNumber: 1, sourceId: source.sourceId, revisionId: chunk.revisionId,
-      recordId: chunk.recordId, headingPath: ['Crossing'], text: steps, startChar: 12, endChar: 12 + steps.length }]);
-    expect(article.slice(passages![0].startChar, passages![0].endChar)).toBe(steps);
-    expect(JSON.stringify(passages)).not.toMatch(/Other endings|Suggestions|summary/u);
     const assessment = assessGamingClearEvidence(input, candidate);
-    chunk.judgeSpan!.text = step;
+    span.text = step;
     expect(assessGamingClearEvidence(input, candidate).subjectHash).not.toBe(assessment.subjectHash);
-    expect(buildGamingJudgeEvidence(candidate)).toBeUndefined();
-  });
-
-  it('does not treat changes of source, revision, identity or selected wording as equivalent', () => {
-    const chunk = record(step);
-    chunk.judgeSpan = gamingJudgeSpan(chunk, step, input);
-    const original = knowledge(chunk);
-    expect(buildGamingJudgeEvidence(original)).toHaveLength(1);
-    for (const change of [{ sourceId: 'other' }, { revisionId: 'old' }, { recordId: 'other' },
-      { publicUrl: 'https://guide.example.com/other' }, { text: step + ' It is free.' }])
-      expect(buildGamingJudgeEvidence(knowledge({ ...chunk, ...change }))).toBeUndefined();
-    expect(buildGamingJudgeEvidence({ ...original, materialConflict: true })).toBeUndefined();
-    expect(buildGamingJudgeEvidence({ ...original, structuralConflictAssessmentUnavailable: true })).toBeUndefined();
-    expect(buildGamingJudgeEvidence({ ...original, evidence: [] })).toBeUndefined();
-    expect(buildGamingJudgeEvidence(knowledge({ ...chunk, recordId: 'source-a:verification' }))).toBeUndefined();
   });
 
   it('rejects ambiguous, unbounded, disallowed and unanchored witnesses', () => {
     const chunk = record(step);
     for (const text of [step + '\n' + step, '## Mistakes\n' + step, 'No usable text.',
       step + '\nIt requires ' + 'a'.repeat(8_000) + '.']) {
-      expect(gamingJudgeSpan(chunk, text, input)).toBeNull();
+      expect(recoverGamingEvidenceContext(chunk, text, input)).toBeNull();
     }
-    expect(buildGamingJudgeEvidence(knowledge({ ...chunk, startChar: 0, endChar: step.length + 50 }))).toBeUndefined();
-  });
-
-  it('keeps a structured tuple indivisible, with qualifiers and the original locator', () => {
-    const text = 'Item: Brass key; Price: 3 coins; Requires rank 4';
-    const chunk = record(text);
-    chunk.evidenceUnits = [{ id: 'row-3', kind: 'table_row', text,
-      fields: [{ label: 'Item', value: 'Brass key' }, { label: 'Price', value: '3 coins' }],
-      context: { scope: 'market', qualifiers: ['Requires rank 4'] },
-      provenance: { sourceUrl: source.url, strategy: 'html_table', representation: 'html_dom',
-        locator: 'table:row:3', policyVersion: 'gaming-evidence-units/v1' },
-      integrity: { status: 'complete', reasons: [] } }];
-    const candidate = knowledge(chunk);
-    const passages = buildGamingJudgeEvidence(candidate);
-    expect(passages).toMatchObject([{ text, unitId: 'row-3', locator: 'table:row:3', unit: chunk.evidenceUnits[0] }]);
-    chunk.evidenceUnits[0].integrity.status = 'partial';
-    expect(buildGamingJudgeEvidence(candidate)).toBeUndefined();
-    expect(passages![0].unit!.integrity.status).toBe('complete');
   });
 });

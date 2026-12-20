@@ -27,7 +27,8 @@ import { resolveGamingHybridCandidateAttempt, resolveGamingHybridCurrentnessReas
   gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome, gamingGuideSearchHint } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorroboration.js';
-import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswerCarrier } from '@shared/gaming/gamingPresentedAnswerBinding.js';
+import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresentedAnswer,
+  type GamingPresentedAnswerCarrier, type GamingUnstatedPartsCarrier } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { gamingSourceAuthorityGameKeys } from '@shared/gaming/gamingSourceAuthority.js';
 import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
@@ -41,11 +42,11 @@ import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from '.
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
 import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
-import { createGamingGameplaySelection, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
+import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
-  gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, isGamingBroadOverview,
-  permitsGamingAnswerDelivery, requiresGamingEvidenceClaims,
+  gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, hasGamingAnswerClaimCoverage, isGamingBroadOverview,
+  requiresGamingEvidenceClaims,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
@@ -309,7 +310,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         for (const chunk of references) {
           if ((current.evidence ?? []).some(record => record.sourceId === chunk.sourceId && record.revisionId === chunk.revisionId
             && record.recordId === chunk.recordId && record.publicUrl === chunk.publicUrl && record.text === chunk.text
-            && gamingClearHash([record.evidenceUnits, record.judgeSpan]) === gamingClearHash([chunk.evidenceUnits, chunk.judgeSpan]))) continue;
+            && gamingClearHash([record.evidenceUnits, record.contextSpan]) === gamingClearHash([chunk.evidenceUnits, chunk.contextSpan]))) continue;
           // An applicability-only index record is reconstructed from a still-bound
           // stored guide attestation. It is not an independently stored gameplay row.
           const verification = current.sources.map(source => storedIndexVerification(source, workflow))
@@ -1032,8 +1033,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         Math.min(workflow.evidenceExpiresAt, article.expiresAt, index.expiresAt), deps.now) : undefined;
     const gamingPatchSelection = reviewGamingClaim && releaseIndex && article && finalCoverage
       ? createGamingPatchSelection(workflow.pipeline, usable, finalCoverage, releaseIndex, article, reviewGamingClaim) : undefined;
-    const requireGameplay = v2 && input.semanticAssistance?.version === 'gaming-semantic-v2' && !patchReport
-      && !sourceScopedDelivery && freshness.usable && requiresGamingGameplaySelection(workflow.pipeline);
+    const requireGameplay = v2 && !patchReport && !sourceScopedDelivery && (requiresGamingBoundExecution(workflow.pipeline)
+      || freshness.usable && input.semanticAssistance?.version === 'gaming-semantic-v2' && requiresGamingGameplaySelection(workflow.pipeline));
     const gamingGameplaySelection = requireGameplay && finalCoverage
       ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage, scopedNotice) : undefined;
     if (requireGameplay && !gamingGameplaySelection) return discovery(context, workflow, { ...body,
@@ -1047,11 +1048,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown },
       ...(evidenceClaimCoverage ? { evidenceClaimCoverage } : {}),
       ...(documentedOverviewCoverage ? { documentedOverviewCoverage } : {}),
+      ...(ordinaryCoverage ? { passageSelectionCoverage: ordinaryCoverage } : {}),
       ...(gamingGameplaySelection ? { gamingGameplaySelection } : {}),
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
       interpretation: workflow.researchInterpretation,
       current: freshness.usable && !scopedNotice, allowSourceScopedDelivery: sourceScopedDelivery, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
+      ...(ordinaryCoverage && { verifyTypedCoverageAtDelivery: true }),
       ...(v2 ? { requireRequestCoverage: true, suppliedGuides: projectGamingHybridSuppliedGuides({ requiredUrls: workflow.pipeline.guideUrls ?? [],
         accepted: acceptedCandidates, knowledge: usable, actorScopeHash: createHash('sha256').update(context.actorKey, 'utf8').digest('hex'),
         workflowId: workflow.id, now: deps.now() }) } : {}) };
@@ -1064,14 +1067,22 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     await validateAuthority(context, workflow, usable);
     const generated = await deps.generate(workflow.pipeline, preparedKnowledge);
     await validateAuthority(context, workflow, usable);
+    const unstated = v2 ? (generated.data as typeof generated.data & GamingUnstatedPartsCarrier)[GAMING_UNSTATED_PARTS] : undefined;
     const response = !v2 && advisoryAllowed && !generated.data.response.includes(advisory!.qualification)
       ? `${advisory!.qualification}\n\n${generated.data.response}` : generated.data.response;
     if (generated.data.fallbackReason || generated.data.grounding?.groundingStatus !== 'grounded'
       || !generated.data.response.trim() || response.length > 18_000
       || (advisoryAllowed || scopedNotice) && gamingAnswerClaimsVerifiedCurrentness(generated.data.response)) {
-      const reason = generated.data.fallbackReason || !v2 ? resolveGamingGenerationFailureReason({
-        fallbackReason: generated.data.fallbackReason, evidenceSelected: body.evidenceSelected
-      }) : 'INVALID_GENERATED_ANSWER';
+      // The final selection read the selected passages and reported the
+      // question unanswered in them. That is a coverage gap like any other.
+      if (unstated && !unstated.notice && generated.data.fallbackReason === 'GAMING_ANSWER_REJECTED')
+        return discovery(context, workflow, { ...body, coverageSatisfied: false, missingCoverage: unstated.parts.slice(0, 12),
+          gapAssessmentStatus: 'assessed', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+      // A withheld answer is reported as such. Only a provider failure is an outage.
+      const reason = v2 && generated.data.fallbackReason === 'GAMING_ANSWER_REJECTED' ? 'INVALID_GENERATED_ANSWER'
+        : generated.data.fallbackReason || !v2 ? resolveGamingGenerationFailureReason({
+          fallbackReason: generated.data.fallbackReason, evidenceSelected: body.evidenceSelected
+        }) : 'INVALID_GENERATED_ANSWER';
       return { status: 503, body: { ...body, ...(v2 ? { nextAction: 'stop' as const } : {}), reason } };
     }
     const binding = (generated.data as typeof generated.data & GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
@@ -1089,12 +1100,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const evidenceClaimsUsed = binding.factualIntegrity === 'evidence_claims_v1';
       const claimsBound = evidenceClaimsUsed
         && (binding.claimDelivery === 'VERIFIED' || binding.claimDelivery === 'PARTIAL');
-      const requiresClaimBinding = evidenceClaimCoverage || documentedOverviewCoverage && evidenceClaimsUsed;
+      const requiresClaimBinding = evidenceClaimCoverage || evidenceClaimsUsed;
       const decisions = !gamingGameplaySelection && !requiresClaimBinding && finalCoverage
         ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article,
-          gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice)) : undefined;
+          gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice),
+          undefined, binding.typedCoverageDeferred === true) : undefined;
       if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
-        : requiresClaimBinding ? !claimsBound : !permitsGamingAnswerDelivery(decisions ?? [])) {
+        : requiresClaimBinding ? !claimsBound
+        : !hasGamingAnswerClaimCoverage(decisions ?? [])) {
         if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       }
@@ -1115,7 +1128,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (!expired && Number.isFinite(periodEnd)) historicalNoticeDeadlines.set(presentation, periodEnd);
     const reason = v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
       ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'ACCEPTED_EVIDENCE';
-    return { status: 200, body: { ...body, state: 'answer_ready', nextAction: 'answer', reason, answer: presentation } };
+    // A part the selection reported as not stated is named beside the answer.
+    const reported = reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined;
+    return { status: 200, body: { ...body, ...(reported ? { coverageSatisfied: false, missingCoverage: reported.parts.slice(0, 12),
+      gapAssessmentStatus: 'assessed' as const, qualification: [reported.notice, body.qualification].filter(Boolean).join(' ').slice(0, 1_000) } : {}),
+      state: 'answer_ready', nextAction: 'answer', reason, answer: presentation } };
   }
   function conversationDecision(input: GamingPipelineInput, prompt = gamingUnquotedText(input.prompt)): string | undefined {
     return resolveGamingUserDecisionGap({ ...input, prompt,
@@ -1169,7 +1186,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const generated = await deps.generate(workflow.pipeline);
     const { response, sources, fallbackReason } = generated.data;
     if (fallbackReason || sources.length || checkGamingConversationalAnswerIntegrity(response)) {
-      const reason = fallbackReason
+      const reason = fallbackReason && fallbackReason !== 'GAMING_ANSWER_REJECTED'
         ? resolveGamingGenerationFailureReason({ fallbackReason, evidenceSelected: false }) : 'INVALID_GENERATED_ANSWER';
       return { status: 503, body: { ...body, reason, nextAction: 'stop' } };
     }

@@ -7,7 +7,7 @@ import { normalizeGamingGameIdentity, resolveGamingGuideIdentity } from '@shared
 import { gamingSourceAuthorityGameKeys, sameGamingSourceAuthoritySnapshot } from '@shared/gaming/gamingSourceAuthority.js';
 import { GAMEPLAY_CONTENT_PATTERN, GAMING_MARKDOWN_ROLE_HEADING_PATTERN, filterGamingDocumentInstructions, isGamingCatalogMetadataOnly } from "@services/gamingDocumentExtraction.js";
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
+import { recoverGamingEvidenceContext } from '@shared/gaming/gamingEvidenceContext.js';
 import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '@shared/gaming/gamingEvidenceUnits.js';
@@ -3285,7 +3285,7 @@ export async function buildGamingRagContext(
         ...(item.chunk.evidenceUnits?.length ? { evidenceUnits: item.chunk.evidenceUnits } : {}),
         lexicalScore: item.chunk.score, combinedScore: item.chunk.score, provenance: { fetchedAt: document.fetchedAt } };
       clearKnowledge.evidence!.push({ ...selected,
-        judgeSpan: gamingJudgeSpan(selected, item.chunk.scopedProse ?? '', effectiveInput, 0, document.candidate.partialExtraction) });
+        contextSpan: recoverGamingEvidenceContext(selected, item.chunk.scopedProse ?? '', effectiveInput, 0, document.candidate.partialExtraction) });
     }
   }
   const acceptedSourceCount = retainedSources.filter((source) =>

@@ -100,9 +100,9 @@ export interface GamingStoredEvidenceChunk {
   endChar?: number;
   headingPath?: string[];
   evidenceUnits?: GamingEvidenceUnit[];
-  /** Server-only context for judging the selected excerpt. Record offsets above
+  /** Server-only context bound to the selected excerpt. Record offsets above
    * still address the indexed record. Null means no intact witness was found. */
-  judgeSpan?: {
+  contextSpan?: {
     text: string;
     startChar: number;
     endChar: number;

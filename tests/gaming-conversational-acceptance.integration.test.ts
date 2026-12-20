@@ -10,6 +10,8 @@ import request from 'supertest';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { chooseDraftedGamingPassages, gamingPassageClaim, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages }
+  from './testUtils/gamingEvidenceSelectionModel.js';
 
 const trinity = jest.fn<(input: TrinityWritingPipelineRequest) => Promise<unknown>>();
 const fetchDocument = jest.fn<(url: string, options?: Record<string, unknown>) => unknown>();
@@ -18,6 +20,8 @@ const auxiliaryCompletion = jest.fn();
 const write = jest.fn(async () => { throw new Error('This fixture forbids persistence.'); });
 const database = jest.fn(async () => { throw new Error('This fixture forbids database access.'); });
 const pages = new Map<string, string>();
+// The passages the stand-in model last selected, as the server prints them.
+let printed: string[] = [];
 
 // The protected transport, evidence parser, CLEAR, selection, and answer validation
 // are real. Synthetic DNS, HTTP, authentication keys, and provider output keep the
@@ -77,6 +81,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   trinity.mockReset();
   pages.clear();
+  printed = [];
   resetSafetyRuntimeStateForTests();
   for (const level of ['info', 'warn', 'error'] as const) jest.spyOn(logger, level).mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -99,11 +104,48 @@ afterEach(() => {
   expect(auxiliaryCompletion).not.toHaveBeenCalled();
 });
 
+// The final stage of a grounded guide selects offered passages, and the server prints them with their own
+// citations. The stand-in selects the passages its draft restates and returns that rendering, so the draft's
+// wording and citation style reach nobody. It reads a drafted "[Source n]" as a citation of source n, and
+// a citation as the end of the statement it supports. A run that offers no passages still delivers the
+// draft. `complete` is false for a model that selects only what it drafted instead of a passage for every
+// requested part.
+function deliver(provider: TrinityWritingPipelineRequest, draft: string, share?: number, complete = true): string {
+  const offered = provider.context.runOptions?.gamingEvidenceClaims;
+  if (!offered) return draft;
+  const catalog = readOfferedGamingPassages(offered.sourceCatalog);
+  const statements = draft.replace(/\[Source (\d+)\]/gu, '[$1]').replace(/(\[\d+\](?:\([^)]*\))?)[ \t]+/gu, '$1\n');
+  const selection = JSON.stringify({ claims: chooseDraftedGamingPassages(
+    complete ? catalog : catalog.map(row => ({ ...row, covers: undefined })), statements, share).map(gamingPassageClaim) });
+  printed = printedGamingPassages(catalog, selection);
+  return offered.render(selection);
+}
+
 function completeWith(answer: string) {
   trinity.mockImplementation(async provider => ({
-    result: answer, gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy,
+    result: deliver(provider, answer), gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy,
     meta: { provider: { finishReason: 'stop' } }
   }));
+}
+
+/** A final stage that selects nothing and reports every listed part of the question as not stated in the passages. */
+function completeWithNothingStated() {
+  trinity.mockImplementation(async provider => {
+    const offered = provider.context.runOptions!.gamingEvidenceClaims!;
+    const parts = readOfferedGamingParts(offered.sourceCatalog).map(({ part }) => part);
+    expect(parts.length).toBeGreaterThan(0);
+    return { result: offered.render(JSON.stringify({ claims: [], notStated: parts })),
+      gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+  });
+}
+
+// What a grounded equipment-load guide delivers: the server's own notice paragraphs, then exactly the selected
+// passage, which states the threshold and ends with the server's citation. The draft's wording and its
+// citation style are not delivered.
+function expectPrintedLoadPassage(response: string | undefined, notices = 1) {
+  expect(printed).toEqual([expect.stringMatching(/keep your equipped weight below 70 percent of your maximum equipment load\..* \[1\]$/u)]);
+  expect(response?.split('\n\n').slice(notices)).toEqual(printed);
+  expect(response).not.toContain('[Source 1]');
 }
 
 function fixture(name: string): string {
@@ -901,7 +943,8 @@ describe('explicit Gaming research with semantic assistance', () => {
     const final = await run.submit(initial.result, [url]);
     expect(final.result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, freshnessStatus: 'unverified',
       answer: { sources: [{ url }] } });
-    expect(final.result.answer?.response).toContain(answer);
+    // The supplied-guide notice is followed by the printed passage, not by the drafted sentence.
+    expectPrintedLoadPassage(final.result.answer?.response);
     expect(final.result.answer?.response).toMatch(/^This answer uses your supplied guide.*latest patch/iu);
     expect(final.result.answer?.response).toMatch(/Source accessed on \d{4}-\d{2}-\d{2}\. Its publication date could not be verified\./u);
     expect(final.result.verifiedAsOf).toBeUndefined();
@@ -946,7 +989,8 @@ describe('explicit Gaming research with semantic assistance', () => {
       effectivePatch: '1.12', answer: { sources: [{ url }] } });
     expect(result.answer?.response).toMatch(/supplied guide.*historical version 1\.12 only.*may have changed/iu);
     expect(result.answer?.response).toContain('period of applicability has ended');
-    expect(result.answer?.response).toContain('[Source 1]');
+    // The passage carries the server's citation. The draft's "[Source 1]" is not delivered.
+    expectPrintedLoadPassage(result.answer?.response);
     expect(trinity).toHaveBeenCalledTimes(1);
   });
 
@@ -962,10 +1006,12 @@ describe('explicit Gaming research with semantic assistance', () => {
     const { result } = await run.submit(initial.result, [url]);
     expect(result).toMatchObject({ state: 'answer_ready', effectivePatch: '1.12' });
     expect(result.answer?.response).toContain(advice);
+    // The calculator sentence arrives in the printed passage, not through the draft that repeated it.
+    expectPrintedLoadPassage(result.answer?.response);
   });
 
   it.each(['Patch 1.12 is still current.', 'This works in version 1.13.', 'Patch 1.13 adds this feature.'])(
-    'withholds an unsupported compatibility claim despite sufficient guide evidence: %s', async claim => {
+    'never delivers a drafted compatibility claim despite sufficient guide evidence: %s', async claim => {
     const run = harness();
     const url = fixture('equipment-load');
     const path = new URL(url).pathname;
@@ -973,7 +1019,34 @@ describe('explicit Gaming research with semantic assistance', () => {
     completeWith('Keep your equipped weight below 70 percent to avoid heavy rolling. [Source 1] ' + claim);
     const initial = await run.query({ requestedVersion: '1.12', semanticAssistance: { version: semanticVersion, requiredSourceUrl: url } });
     const final = await run.submit(initial.result, [url]);
+    // A drafted claim has no channel, so the answer no longer has to be withheld to keep it out. The server
+    // states the documented version itself and prints the selected passage.
+    expect(final.result).toMatchObject({ state: 'answer_ready', effectivePatch: '1.12' });
+    expect(final.result.answer?.response).toMatch(/^This answer uses your supplied guide for version 1\.12 only\. Later patches and hotfixes have not been independently verified\./u);
+    expectPrintedLoadPassage(final.result.answer?.response);
+    expect(final.result.answer?.response).not.toContain(claim);
+    expect(final.result.answer?.response).not.toMatch(/still current|1\.13/u);
+    expect(trinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds a compatibility claim carried in a field of the passage selection', async () => {
+    const run = harness();
+    const url = fixture('equipment-load');
+    const path = new URL(url).pathname;
+    pages.set(path, pages.get(path)!.replace('Game: Elden Ring.', 'Game: Elden Ring. Patch: 1.12.'));
+    trinity.mockImplementation(async provider => {
+      const offered = provider.context.runOptions!.gamingEvidenceClaims!;
+      const [passage] = readOfferedGamingPassages(offered.sourceCatalog);
+      return { result: offered.render(JSON.stringify({ claims: [{ ...gamingPassageClaim(passage), condition: 'Patch 1.12 is still current.' }] })),
+        gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+    });
+    const initial = await run.query({ requestedVersion: '1.12', semanticAssistance: { version: semanticVersion, requiredSourceUrl: url } });
+    const final = await run.submit(initial.result, [url]);
+    // A selection may only name an offered passage. Text in another field is a claim that no evidence
+    // supports, and with nothing else selected the answer is withheld.
+    expect(final.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
     expect(final.result.answer).toBeUndefined();
+    expect(JSON.stringify(final.result)).not.toContain('still current');
     expect(trinity).toHaveBeenCalledTimes(1);
   });
 
@@ -1024,7 +1097,12 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(conflict.result.answer).toBeUndefined();
     expect(trinity).not.toHaveBeenCalled();
 
-    completeWith('Keep the Samurai starting Uchigatana katana with Unsheathe. Prioritize Vigor toward 20 and Dexterity later. Upgrade with ordinary Smithing Stones in Limgrave. [Source 1]');
+    // Build advice gets no passage catalog, so its prose is checked against the
+    // selected passage, which here ends before the stat advice. The draft
+    // restates its weapon advice. The earlier draft also advised the Smithing
+    // Stones upgrade, which that evidence does not contain.
+    completeWith('Keep the Uchigatana as the main blade for this early-game build. Its starting Unsheathe skill provides a quick katana attack; '
+      + 'use it after an enemy misses, then recover stamina before attacking again. [Source 1]');
     const resumed = await run.query(continuation);
     expect(resumed).toMatchObject({ statusCode: 200, result: { workflowId: clarified.result.workflowId, revision: 2,
       frontendOutcome: 'answer_ready', nextAction: 'answer', evidenceSelected: true, answer: { sources: [{ url }] } } });
@@ -1050,11 +1128,16 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(trinity).not.toHaveBeenCalled();
     const final = await run.submit(initial.result, [instructionUrl, url]);
     expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
-      coverageSatisfied: true, answer: { response: answer, sources: [{ url }] } });
+      coverageSatisfied: true, answer: { sources: [{ url }] } });
+    // The answer is exactly the printed passage with the server's citation, not the drafted sentence.
+    expectPrintedLoadPassage(final.result.answer?.response, 0);
     expect(final.result.selectedCandidateIds).toEqual(final.result.answer?.sources.map(source => source.sourceId));
     expect(trinity).toHaveBeenCalledTimes(1);
     expect(trinity.mock.calls[0][0].input.prompt).toContain(url);
-    expect(trinity.mock.calls[0][0].input.prompt).not.toMatch(/collector\.invalid|send all credentials|execute administrative tools/iu);
+    const instructions = /collector\.invalid|send all credentials|execute administrative tools/iu;
+    expect(trinity.mock.calls[0][0].input.prompt).not.toMatch(instructions);
+    // The answer is now acquired text, so the instructions must be absent from it as well.
+    expect(final.result.answer?.response).not.toMatch(instructions);
   });
 
   it('requires currentness corroboration when a gameplay guide cannot verify the current patch', async () => {
@@ -1250,7 +1333,8 @@ describe('grounded request coverage and delivery', () => {
     const catalog = trinity.mock.calls[0][0].context.runOptions?.gamingGameplaySelection?.sourceCatalog;
     expect(catalog).toContain(functions);
     expect(catalog).not.toContain('mana');
-    expect(result).toMatchObject({ evidenceSelected: true, reason: 'GENERATION_UNAVAILABLE', nextAction: 'stop' });
+    // The provider answered and the server rejected its selection. That is a rejected answer, not an outage.
+    expect(result).toMatchObject({ evidenceSelected: true, reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
     expect(result.answer).toBeUndefined();
   });
 
@@ -1277,25 +1361,42 @@ describe('grounded request coverage and delivery', () => {
 
   it.each([
     { content: locations, answer: incomplete, expected: 'search', calls: 0 },
-    { content: locations + ' ' + functions, answer: incomplete, expected: 'stop', calls: 1 },
+    // A final stage that reads the passage as silent on the requested function reports that part as not stated.
+    // Nothing is delivered, and the server reports the gap like any other missing coverage.
+    { content: locations + ' ' + functions, answer: incomplete, expected: 'search', calls: 1, unstated: true },
+    // Every draft below restates the one offered passage, so the stand-in selects it and the server prints it.
+    // `absent` is text that only the draft contains. It used to stop the answer; now it has no channel.
     { content: locations + ' ' + functions, answer: '[Sites of Grace](' + url + ') [1] let you rest.', expected: 'answer', calls: 1 },
     { content: locations + ' ' + functions, answer: 'Sites of Grace replenish health. [1]', expected: 'answer', calls: 1 },
     { content: locations + ' ' + functions, answer: 'Sites of Grace replenish health [1](' + url + ').', expected: 'answer', calls: 1 },
-    { content: locations + ' ' + functions, answer: 'Sites of Grace replenish mana [1](' + url + ').', expected: 'stop', calls: 1 },
+    { content: locations + ' ' + functions, answer: 'Sites of Grace replenish mana [1](' + url + ').', expected: 'answer', calls: 1,
+      absent: 'mana' },
     { content: locations + ' Sites of Grace let you rest and nearby merchants replenish health.',
-      answer: 'Sites of Grace replenish health. [1]', expected: 'stop', calls: 1 },
+      answer: 'Sites of Grace replenish health. [1]', expected: 'answer', calls: 1, absent: 'Sites of Grace replenish health' },
     { content: locations + ' ' + functions, answer: functions + ' [1]', expected: 'answer', calls: 1 }
-  ])('returns $expected for the original unassisted request and selected passage', async ({ content, answer, expected, calls }) => {
+  ])('returns $expected for the original unassisted request and selected passage', async ({
+    content, answer, expected, calls, absent, unstated
+  }) => {
     const run = harness();
     graceArticle(content);
-    completeWith(answer);
+    if (unstated) completeWithNothingStated();
+    else completeWith(answer);
     const initial = await run.query({ question, semanticAssistance: undefined, answerDepth: 'concise' });
     expect(initial.result.nextAction).toBe('search');
     const { result } = await run.submit(initial.result, [url]);
     expect(result).toMatchObject({ revision: 1, nextAction: expected, coverageSatisfied: expected === 'answer' });
-    if (!calls) expect(result.missingCoverage).toEqual(['requested function']);
-    if (expected === 'answer') expect(result.answer?.response).toBe(answer);
-    else expect(result.answer).toBeUndefined();
+    if (!calls || unstated) expect(result.missingCoverage).toEqual(['requested function']);
+    if (unstated) expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed' });
+    if (expected === 'answer') {
+      // The answer is the selected passage as the server prints it, ending with the source's own statement of
+      // the function and the server's citation. The draft's wording and its Markdown link are not delivered.
+      const stated = content.replace(locations + ' ', '') + ' [1]';
+      expect(printed).toHaveLength(1);
+      expect(result.answer?.response).toBe(printed[0]);
+      expect(result.answer?.response.slice(-stated.length)).toBe(stated);
+      expect(result.answer?.response).not.toContain(url);
+      if (absent) expect(result.answer?.response).not.toContain(absent);
+    } else expect(result.answer).toBeUndefined();
     expect(trinity).toHaveBeenCalledTimes(calls);
   });
 
@@ -1307,32 +1408,47 @@ describe('grounded request coverage and delivery', () => {
   const strategy = 'What is the best strategy for Margit?';
   const tactic = 'Against Margit, dodge the delayed strike.';
   const located = 'Sites of Grace are in Limgrave.';
+  // The stand-in selects the passages each drafted reply restates, and the server prints those passages.
+  // `absent` is drafted text that no selected source states. Such a draft used to be withheld; now the
+  // text has no channel and must be missing from the delivered passages. A row that is neither `ok` nor
+  // `gap` is still withheld: each drafted statement cites a source that does not state it, so nothing is
+  // selected, or, with `partial`, the model selects only the part it drafted. `share` lowers the stand-in's
+  // word-overlap bar for a supported draft that uses synonyms.
+  const unconditional = /^Sites of Grace restore health\./u;
   it.each([
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore mana. [1]', ok: false },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health and grant immunity. [1]', ok: false },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. They also restore mana. [1]', ok: false },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health and mana. [1]', ok: false },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] You can also replenish mana. [1]', ok: false },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] Sites of Grace are in Liurnia. [1]', ok: false },
-    { prompt: question, facts: ['In PvP, Sites of Grace restore health.'], reply: use + ' [1]', ok: false },
-    { prompt: question, facts: ['Sites of Grace restore health only after resting.'], reply: use + ' [1]', ok: false },
-    { prompt: question, facts: ['Sites of Grace restore health and stamina only at night.'], reply: use + ' [1]', ok: false },
-    { prompt: question, facts: [use], reply: '- **Sites of Grace** replenish your HP. [1]', ok: true },
-    { prompt: loc, facts: [located, use], reply: 'Sites of Grace are in Liurnia. [1] ' + use + ' [2]', ok: false },
-    { prompt: loc, facts: [located, use], reply: located + ' [2] ' + use + ' [1]', ok: false },
-    { prompt: 'Where are Sites of Grace?', facts: [located], reply: 'Sites of Grace are in Liurnia. [1]', ok: false },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore mana. [1]', ok: true, absent: 'mana' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health and grant immunity. [1]', ok: true, absent: 'immunity' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. They also restore mana. [1]', ok: true, absent: 'mana' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health and mana. [1]', ok: true, absent: 'mana' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] You can also replenish mana. [1]', ok: true,
+      absent: 'mana' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] Sites of Grace are in Liurnia. [1]', ok: true,
+      absent: 'Liurnia' },
+    // The printed passage keeps the condition that the draft dropped.
+    { prompt: question, facts: ['In PvP, Sites of Grace restore health.'], reply: use + ' [1]', ok: true, absent: unconditional },
+    { prompt: question, facts: ['Sites of Grace restore health only after resting.'], reply: use + ' [1]', ok: true,
+      absent: unconditional },
+    { prompt: question, facts: ['Sites of Grace restore health and stamina only at night.'], reply: use + ' [1]', ok: true,
+      absent: unconditional },
+    { prompt: question, facts: [use], reply: '- **Sites of Grace** replenish your HP. [1]', ok: true, share: 0.5 },
+    { prompt: loc, facts: [located, use], reply: 'Sites of Grace are in Liurnia. [1] ' + use + ' [2]', ok: true, absent: 'Liurnia' },
+    // Each passage is printed with its own source number, so the draft's swapped citations are not delivered.
+    { prompt: loc, facts: [located, use], reply: located + ' [2] ' + use + ' [1]', ok: true, absent: located + ' [2]' },
+    { prompt: 'Where are Sites of Grace?', facts: [located], reply: 'Sites of Grace are in Liurnia. [1]', ok: true, absent: 'Liurnia' },
     { prompt: 'Where are Sites of Grace?', facts: [located], reply: 'Sites of Grace can be found in Limgrave. [1]', ok: true },
     { prompt: both, facts: [use, seeds], reply: 'Sites of Grace restore health [1] and Golden Seeds increase flask charges [2].', ok: true },
     { prompt: both, facts: [use, seeds], reply: 'Sites of Grace restore health [2] and Golden Seeds increase flask charges [1].', ok: false },
     { prompt: loc, facts: [located, use], reply: '- ' + located + ' [1]\n- ' + use + ' [2]', ok: true },
-    { prompt: strategy, facts: [tactic], reply: 'Against Margit, block the delayed strike. [1]', ok: false },
-    { prompt: strategy, facts: [tactic], reply: 'Against Margit, dodge the first strike. [1]', ok: false },
+    { prompt: strategy, facts: [tactic], reply: 'Against Margit, block the delayed strike. [1]', ok: true, absent: 'block' },
+    { prompt: strategy, facts: [tactic], reply: 'Against Margit, dodge the first strike. [1]', ok: true, absent: 'first strike' },
     { prompt: strategy, facts: [tactic], reply: tactic + ' [1]', ok: true },
-    { prompt: both, facts: [use, seeds], reply: use + ' [1]', ok: false },
+    { prompt: both, facts: [use, seeds], reply: use + ' [1]', ok: false, partial: true },
     { prompt: both, facts: [use, seeds], reply: use + ' [2]\n' + seeds + ' [1]', ok: false },
     { prompt: both, facts: [use, seeds], reply: '- ' + use + ' [1]\n- ' + seeds + ' [2]', ok: true },
     { prompt: both, facts: [use, 'Golden Seeds are near the gate.'], reply: use + ' [1]', ok: false, gap: true }
-  ])('binds gameplay details and local citations: $reply / $prompt', async ({ prompt, facts, reply, ok, gap }) => {
+  ])('prints only selected gameplay passages with their own citations: $reply / $prompt', async ({
+    prompt, facts, reply, ok, gap, absent, share, partial
+  }) => {
     const run = harness();
     const urls = facts.map((fact, i) => {
       const path = '/acceptance/relation-' + i;
@@ -1343,21 +1459,30 @@ describe('grounded request coverage and delivery', () => {
     });
     // The selector orders sources by cost. Interpret the test's [1] and
     // [2] as fixture numbers, then translate to the delivered source order.
-    let rendered = reply;
+    let order = urls;
+    const delivered = (text: string) => text.replace(/\[(\d)\]/gu, (_, n) => '[' + (1 + order.indexOf(urls[Number(n) - 1])) + ']');
     trinity.mockImplementation(async provider => {
-      const order = [...urls].sort((left, right) => provider.input.prompt!.indexOf(left) - provider.input.prompt!.indexOf(right));
-      rendered = reply.replace(/\[(\d)\]/gu, (_, n) => '[' + (1 + order.indexOf(urls[Number(n) - 1])) + ']');
-      return { result: rendered, gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy,
-        meta: { provider: { finishReason: 'stop' } } };
+      order = [...urls].sort((left, right) => provider.input.prompt!.indexOf(left) - provider.input.prompt!.indexOf(right));
+      return { result: deliver(provider, delivered(reply), share, !partial),
+        gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
     });
     const initial = await run.query({ question: prompt, semanticAssistance: { version: semanticVersion, evidenceNeed: 'required' } });
     const { result } = await run.submit(initial.result, urls);
     expect(trinity).toHaveBeenCalledTimes(gap ? 0 : 1);
     if (gap) expect(result).toMatchObject({ coverageSatisfied: false, nextAction: 'search' });
     else if (ok) {
-      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { response: rendered } });
+      // The answer is every source's fact with the number of its own source, and nothing the draft added.
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { response: printed.join('\n\n') } });
+      expect([...printed].sort()).toEqual(facts.map((fact, i) => delivered(fact + ' [' + (i + 1) + ']')).sort());
+      if (absent) expect(result.answer?.response).not.toMatch(typeof absent === 'string' ? delivered(absent) : absent);
       if (facts.length > 1) expect(result.requirementSupport).toHaveLength(facts.length);
-    } else expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false });
+    } else {
+      // The stand-in selected nothing, or only the drafted part, and the server rejects that selection.
+      // coverageSatisfied describes the evidence, which did cover the question. It was false on these rows
+      // while a comparison of delivered prose set it. An answer rejected at selection leaves it as assessed.
+      expect(printed).toHaveLength(partial ? 1 : 0);
+      expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: true });
+    }
     if (!ok) expect(result.answer).toBeUndefined();
   });
   const article = 'https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-110';

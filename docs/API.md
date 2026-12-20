@@ -189,8 +189,17 @@ citations and request provenance. Structured patch, build and verification
 fields describe verified applicability. Source dates in the qualification
 describe publication, last update, or access as labeled. `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`
 identifies a source-bound answer with a visible limitation, for example when
-an optional draft detail was withheld or selected extraction was incomplete.
-Required claims and source bindings still gate delivery. Gameplay discovery is capped at one round and
+an optional draft detail was withheld, selected extraction was incomplete, or
+the final selection reported a part of the question as not stated by the
+selected sources. In that last case the result also has `coverageSatisfied: false`,
+the unanswered parts in `missingCoverage`, `gapAssessmentStatus: assessed`, and the
+backend notice at the start of `qualification` and at the end of the answer.
+`nextAction` stays `answer`. Required claims and source bindings still gate delivery.
+`temporarily_unavailable` with `INVALID_GENERATED_ANSWER` means the provider
+answered and the backend's answer check withheld the result. `GENERATION_UNAVAILABLE`
+and the timeout reasons mean generation itself did not complete. See
+[passage selection](GAMING_GUIDE_ASSISTANCE.md#selecting-acquired-passages-for-ordinary-guide-questions).
+Gameplay discovery is capped at one round and
 three candidates for v1. Released v2 permits at most two gameplay submissions
 of three URLs each, six distinct URLs and 24 seconds cumulative acquisition,
 with at most 12 seconds per submission. Recovery requires the backend's

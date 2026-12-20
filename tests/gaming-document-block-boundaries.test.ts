@@ -23,7 +23,6 @@ const { chunkGamingDocument, GAMING_DOCUMENT_CHUNKING_VERSION, hashGamingDocumen
   await import('../src/services/gamingDurableDocumentChunks.js');
 const { evaluateGamingHybridCandidates, selectGamingHybridAcceptedEvidence, assertGamingHybridEvidenceMembership } =
   await import('../src/services/gamingHybridCandidates.js');
-const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
 const { logger } = await import('../src/platform/logging/structuredLogging.js');
 
 const url = 'https://guides.example.org/elden-ring/heavy-rolling';
@@ -202,13 +201,12 @@ describe('the same page with and without section heading markup (review finding 
     http.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: page('') });
     const acquired = await evaluateGamingHybridCandidates(input, context);
     const knowledge = selectGamingHybridAcceptedEvidence(input, acquired.accepted, context);
-    const passages = buildGamingJudgeEvidence(knowledge);
-    expect(passages?.[0].text).toContain('below 70 percent');
-    expect(passages?.[0].text).not.toContain('Untrusted discovery text');
+    const span = knowledge.evidence![0].contextSpan!;
+    expect(span.text).toContain('below 70 percent');
+    expect(span.text).not.toContain('Untrusted discovery text');
     expect(() => assertGamingHybridEvidenceMembership(knowledge, acquired.accepted, context)).not.toThrow();
-    knowledge.evidence![0].judgeSpan!.text += ' Added text.';
+    span.text += ' Added text.';
     expect(() => assertGamingHybridEvidenceMembership(knowledge, acquired.accepted, context)).toThrow();
-    expect(buildGamingJudgeEvidence(knowledge)).toBeUndefined();
   });
 
   it.each(['guide', 'build'] as const)('selects the same evidence sentences in %s mode, with the heading on its own line', async mode => {

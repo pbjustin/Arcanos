@@ -6,7 +6,7 @@ import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearCo
   type GamingClearAssessment } from './gamingClearPolicy.js';
 import { gamingEditionIdentitiesMatch, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { assessGamingProgressionRequest } from './gamingProgressionPolicy.js';
-import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingRecipeIdentity, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, gamingCoverageContainsRequiredCondition, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
+import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingCoverageTermThreshold, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingRecipeIdentity, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, gamingCoverageContainsRequiredCondition, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
 import { allowsGamingSourceScopedDelivery, type GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
@@ -171,7 +171,7 @@ export function assessGamingClearEvidence(
   const explicitRequestSupported = requestCoverage?.coverageSatisfied === true && requirements.length > 0;
   const explicitSemanticSupport = explicitRequestSupported && requirements.some(isGamingSemanticCoverageRequirement);
   const hasSupport = gameplayChunks.length > 0 && focusTerms.length > 0
-    && (structuredClaim ? structural.claimSupported || independentProse || explicitRequestSupported : coverage >= 0.5 || explicitSemanticSupport)
+    && (structuredClaim ? structural.claimSupported || independentProse || explicitRequestSupported : coverage >= gamingCoverageTermThreshold(input) || explicitSemanticSupport)
     && !progress.clarificationNeeded
     && !structuralInspectionUnavailable && (!options.requireRequestCoverage || requestCoverage?.coverageSatisfied === true);
   const uniqueText = new Set(selected.map(chunk => gamingClearHash(chunk.text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim())));
@@ -183,8 +183,8 @@ export function assessGamingClearEvidence(
   // Either view may expose a conflict, but they are not independent reports.
   let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true
     || knowledge.materialConflict === true || hasGamingProseConflict(input, prose.map(chunk => chunk.text), true)
-    || prose.some(chunk => chunk.judgeSpan && chunk.judgeSpan.text !== chunk.text)
-      && hasGamingProseConflict(input, prose.map(chunk => chunk.judgeSpan?.text ?? chunk.text), true);
+    || prose.some(chunk => chunk.contextSpan && chunk.contextSpan.text !== chunk.text)
+      && hasGamingProseConflict(input, prose.map(chunk => chunk.contextSpan?.text ?? chunk.text), true);
   for (const item of relevantMetadata) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
     if (claims.has(key) && claims.get(key) !== value) contradictory = true;
     claims.set(key, value);
@@ -228,7 +228,7 @@ export function assessGamingClearEvidence(
   return createGamingClearAssessment({ profile: 'evidence', allowSourceScopedDelivery: sourceScopedDelivery, questionProfile, subjectId: `evidence:${gamingClearHash(refs)}`,
     subjectHash: gamingClearHash(selected.map(chunk => [chunk.sourceId, chunk.revisionId, chunk.recordId, chunk.text,
       ...(chunk.evidenceUnits?.length ? [chunk.evidenceUnits] : []),
-      ...(chunk.judgeSpan ? [chunk.judgeSpan] : [])])),
+      ...(chunk.contextSpan ? [chunk.contextSpan] : [])])),
     contextFingerprint: gamingClearContextFingerprint({ input, actorScopeHash: options.actorScopeHash,
       freshness: freshness ? [freshness.policyVersion, freshness.status, freshness.effectivePatch, freshness.effectiveBuild, freshness.verifiedAsOf] : null,
       applicability: relevantMetadata, ...(sourceScopedDelivery ? { sourceScopedDelivery: true } : {}),
@@ -307,7 +307,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const requirements = buildGamingRequestRequirements(input);
   const topicSupport = chunks.length > 0 && focusTerms.length > 0 && gamingCoverageContainsRequiredCondition(input, coverageProseText)
     && (structuredClaim && !requirements.length ? structural.claimSupported || independentProse
-      : gamingTermCoverage([coverageProseText, ...coverageUnitText].join('\n'), focusTerms) >= 0.5)
+      : gamingTermCoverage([coverageProseText, ...coverageUnitText].join('\n'), focusTerms) >= gamingCoverageTermThreshold(input))
     && !structural.materialConflict;
   const requirementUnitSupport: Array<{ requirement: string; evidenceUnitIds: string[] }> = [];
   let ambiguousDisembarkation = false;

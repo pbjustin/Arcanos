@@ -26,7 +26,7 @@ export type GamingPromptResources = {
 export const GAMING_CLEAR_PRESENTATION_POLICY_VERSION = 'gaming-clear-presentation/v1' as const;
 
 /** Fixed guidance for the server-owned final generation system message. */
-export function buildGamingClearPresentationPolicy(selection: boolean | 'gameplay' = false, grounded = false): string {
+export function buildGamingClearPresentationPolicy(selection: boolean | 'gameplay' | 'passages' = false, grounded = false): string {
   return [
     `Gaming CLEAR Presentation policy: ${GAMING_CLEAR_PRESENTATION_POLICY_VERSION}`,
     'C - Clarity: use a structure suited to the request. For procedures, give established prerequisites first when relevant, then number the supported actions in the order the player should take them. Do not add steps to fill a list.',
@@ -47,6 +47,8 @@ export function buildGamingClearPresentationPolicy(selection: boolean | 'gamepla
     'Keep required standalone qualifications verbatim and in their own paragraphs.',
     (selection === 'gameplay'
       ? 'Return only the gameplay selection JSON. The server renders the selected instructions and citations.'
+      : selection === 'passages'
+      ? 'Return only the evidence selection JSON. The server prints the selected passages and their citations for the player.'
       : selection
       ? 'Return only the Gaming patch selection JSON. The server renders the selected entries for the player.'
       : 'Return only the final player-facing answer.')

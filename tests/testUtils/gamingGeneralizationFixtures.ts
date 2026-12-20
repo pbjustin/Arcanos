@@ -6,6 +6,7 @@ interface BenchmarkSeed {
   reference: string;
   body: string;
   answer: string;
+  sourceAnswer?: string;
   support: RegExp[];
   firstAnswer?: { answer: string; support: RegExp[] };
   questions: string[];
@@ -58,6 +59,7 @@ const seeds: BenchmarkSeed[] = [
       + bladeFact + '</p>',
     questions: ['How do I perform a Blade Combo?', 'How do I link Blade Specials in a combo?'],
     answer: 'Start with a Blade Special, then use another Special along a displayed elemental branch before the timer runs out.',
+    sourceAnswer: bladeFact,
     support: [/Start a Blade Combo with a Blade Special/iu, /displayed elemental branches/iu, /before the timer runs out/iu]
   },
   {
@@ -120,11 +122,13 @@ function scenario(seed: BenchmarkSeed, index: number) {
   const id = seed.id + '-' + (index + 1);
   const url = 'https://synthetic-guide-benchmark.example/' + id;
   const expected = index === 0 && seed.firstAnswer ? seed.firstAnswer : seed;
+  const equivalentAnswers = [expected.answer, seed.sourceAnswer].filter((answer): answer is string => Boolean(answer))
+    .map(answer => answer.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
   return {
     id, game: seed.game, question: seed.questions[index], progressPoint: seed.progress,
     pages: [{ url, title: seed.title ?? seed.game + ' ' + seed.topic + ' guide',
       body: seed.body, includeTitleHeading: !seed.body.includes('<h1>'), afterArticle: seed.afterArticle }],
-    claims: [{ url, draft: expected.answer, answerProbe: new RegExp(expected.answer.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'iu'), support: expected.support }]
+    claims: [{ url, draft: expected.answer, answerProbe: new RegExp(equivalentAnswers.join('|'), 'iu'), support: expected.support }]
   };
 }
 

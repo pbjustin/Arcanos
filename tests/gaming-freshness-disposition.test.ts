@@ -1,10 +1,17 @@
 import { describe, expect, it } from '@jest/globals';
-import { resolveGamingFreshnessDisposition, isGamingAdvisoryCurrentnessOperation, gamingSourceScopedGuideNotice } from '../src/shared/gaming/gamingFreshnessDisposition.js';
+import { gamingAnswerClaimsVerifiedCurrentness, resolveGamingFreshnessDisposition, isGamingAdvisoryCurrentnessOperation, gamingSourceScopedGuideNotice } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 
 import { allowsGamingSourceScopedDelivery } from '../src/shared/gaming/gamingQuestionFreshnessPolicy.js';
 
 describe('semantic Gaming freshness disposition', () => {
+  it.each(['Features are now live on all servers.', 'Events have now gone live.', 'The changes are available across all regions.'])(
+    'does not let a preview qualification authorize present availability: %s', claim => {
+      expect(gamingAnswerClaimsVerifiedCurrentness('Compatibility has not been verified. ' + claim)).toBe(true);
+      expect(gamingAnswerClaimsVerifiedCurrentness('The features are not live on all servers.')).toBe(false);
+      expect(gamingAnswerClaimsVerifiedCurrentness('The guide describes how to play on live servers.')).toBe(false);
+    }
+  );
   it.each([
     ['How do I solve the observatory puzzle?', 'guide', 'NOT_REQUIRED'],
     ['Recommend a route through the dungeon', 'guide', 'NOT_REQUIRED'],

@@ -8,6 +8,8 @@ import type { GamingPipelineRuntime } from '../src/services/gamingPipeline.js';
 import { GAMING_CLEAR_APPROVED_ANSWER } from '../src/shared/gaming/gamingClearAnswerBinding.js';
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
+import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 
 const runTrinityWritingPipeline = jest.fn();
 const createSingleChatCompletion = jest.fn();
@@ -35,7 +37,12 @@ const ENV_KEYS = ['ARCANOS_ALLOW_LOCALHOST_FETCH', 'ARCANOS_GAMING_DISCOVERY_ENA
   'ARCANOS_GAMING_WEB_CONTEXT_CHARS', 'ARCANOS_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS'] as const;
 const previousEnv = new Map<string, string | undefined>();
 const text = 'Lantern Vale Tide Hall walkthrough. After restoring the Tide Hall pump, turn the west valve beside the pump to open the return route.';
+// What the synthetic model drafts. The final stage is offered a passage
+// selection, so this wording only decides which acquired passage is selected.
 const answer = '**Open the return route.**\n\nTurn the west valve beside the pump. [Source 1]';
+// What the server prints for that selection: the acquired passage, with its
+// prerequisite, under the server's own citation.
+const delivered = text + ' [1]';
 const input = { game: 'Lantern Vale', mode: 'guide' as const,
   prompt: 'How do I open the return route in Lantern Vale after restoring the Tide Hall pump?',
   guideUrls: [], auditEnabled: false, currentArea: 'Tide Hall', lastCompletedObjective: 'restored pump',
@@ -47,6 +54,7 @@ const originalCreateConnection = HttpsAgent.prototype.createConnection;
 let baseUrl = '';
 let acquisitionRequests = 0;
 let candidateAnswer = answer;
+let selectPassages: ((catalog: OfferedGamingPassage[]) => string) | undefined;
 const onEvidenceAssessment = jest.fn<NonNullable<GamingPipelineRuntime['onEvidenceAssessment']>>();
 const onStage = jest.fn<NonNullable<GamingPipelineRuntime['onStage']>>();
 const presentationPolicy = 'gaming-clear-presentation/v1' as const;
@@ -115,7 +123,7 @@ describe('Gaming isolated transient runtime', () => {
     }
   });
   beforeEach(() => {
-    jest.clearAllMocks(); clearGamingRagCache(); acquisitionRequests = 0; candidateAnswer = answer;
+    jest.clearAllMocks(); clearGamingRagCache(); acquisitionRequests = 0; candidateAnswer = answer; selectPassages = undefined;
     jest.spyOn(HttpsAgent.prototype, 'createConnection').mockImplementation(function (options, callback) {
       return originalCreateConnection.call(this, { ...options, host: '127.0.0.1', hostname: '127.0.0.1', port,
         ca: certificate.cert, lookup: () => { throw new Error('Unexpected unpinned hostname lookup'); }
@@ -125,7 +133,14 @@ describe('Gaming isolated transient runtime', () => {
     createSingleChatCompletion.mockImplementation(() => { throw new Error('The retired Gaming answer audit was dispatched.'); });
     runTrinityWritingPipeline.mockImplementation((request: TrinityWritingPipelineRequest) => {
       request.context.runOptions?.onStage?.({ stage: 'final', phase: 'completed' });
-      return { result: candidateAnswer, gamingPresentationPolicy: presentationPolicy,
+      // Trinity returns the server's rendering of the selected passages, and
+      // throws when the server rejects the selection. A model that drafted the
+      // candidate selects the offered passages its draft restates.
+      const offered = request.context.runOptions?.gamingEvidenceClaims;
+      const result = offered && selectPassages
+        ? offered.render(selectPassages(readOfferedGamingPassages(offered.sourceCatalog)))
+        : deliverDraftedGamingAnswer(request.context.runOptions, candidateAnswer);
+      return { result, gamingPresentationPolicy: presentationPolicy,
         fallbackFlag: false, dryRun: false, activeModel: 'synthetic',
         meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } };
     });
@@ -134,7 +149,9 @@ describe('Gaming isolated transient runtime', () => {
   it('keeps real document acquisition and binds presented output while isolating SQL, client and memory', async () => {
     const result = await run();
     expect(acquisitionRequests).toBe(1);
-    expect(result.data.response).toBe(answer);
+    // The server prints the selected passage; the draft's heading, wording and
+    // citation style have no channel.
+    expect(result.data.response).toBe(delivered);
     expect(result.data.grounding).toMatchObject({ groundingStatus: 'grounded', groundedInSuppliedEvidence: true });
     expect(result.data.fallbackReason).toBeUndefined();
     expect(buildStoredGamingKnowledgeContext).not.toHaveBeenCalled();
@@ -148,8 +165,9 @@ describe('Gaming isolated transient runtime', () => {
     expect(onStage).toHaveBeenCalledWith(expect.objectContaining({ stage: 'final', phase: 'completed' }));
     expect(onEvidenceAssessment).toHaveBeenCalledWith(expect.objectContaining({ profile: 'evidence', decision: 'accept' }));
     const [evidence] = onEvidenceAssessment.mock.calls[0];
+    // The presented-answer binding covers the text the server printed.
     expect(Object.getOwnPropertyDescriptor(result.data, GAMING_PRESENTED_ANSWER)).toMatchObject({
-      enumerable: false, value: { policyVersion: presentationPolicy, subjectHash: gamingClearHash(answer),
+      enumerable: false, value: { policyVersion: presentationPolicy, subjectHash: gamingClearHash(delivered),
         evidenceSubjectHash: evidence.subjectHash, contextFingerprint: evidence.contextFingerprint }
     });
     expect(Object.getOwnPropertyDescriptor(result.data, GAMING_CLEAR_APPROVED_ANSWER)).toBeUndefined();
@@ -158,7 +176,8 @@ describe('Gaming isolated transient runtime', () => {
 
   it('preserves default durable retrieval and default provider lookup without injected runtime', async () => {
     const result = await runGameplayPipeline({ ...input, guideUrl: baseUrl + '/guide' });
-    expect(result.data.response).toBe(answer);
+    // Delivered text is the server-printed passage, not the draft.
+    expect(result.data.response).toBe(delivered);
     expect(buildStoredGamingKnowledgeContext).toHaveBeenCalledTimes(1);
     expect(getOpenAIClientOrAdapter).toHaveBeenCalledTimes(1);
     const request = runTrinityWritingPipeline.mock.calls[0][0] as TrinityWritingPipelineRequest;
@@ -175,12 +194,26 @@ describe('Gaming isolated transient runtime', () => {
     expect(getOpenAIClientOrAdapter).not.toHaveBeenCalled();
   });
 
-  it('withholds a completed answer that cites a source outside the selected evidence', async () => {
+  it('withholds a selection that names evidence outside the offered passages', async () => {
+    // A drafted citation has no channel under the selection contract. The same
+    // fault there is a selection naming evidence the server never offered.
+    selectPassages = ([offered]) => JSON.stringify({ claims: [
+      { ...gamingPassageClaim(offered), evidenceId: 'evidence_000000000000000000000009' }] });
+    const result = await run();
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('west valve');
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+  });
+
+  it('prints its own citation when the draft cites a source outside the selected evidence', async () => {
+    // The drafted citation cannot reach the answer: the selected passage is
+    // printed under the number of the source it was acquired from.
     candidateAnswer = answer.replace('[Source 1]', '[Source 9]');
     const result = await run();
-    expect(result.data.fallbackReason).toBeDefined();
-    expect(result.data.response).not.toContain(candidateAnswer);
-    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+    expect(result.data.response).toBe(delivered);
+    expect(result.data.response).not.toContain('Source 9');
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
   });
 
@@ -190,7 +223,8 @@ describe('Gaming isolated transient runtime', () => {
       assessment.subjectHash = gamingClearHash('Different evidence');
     });
     const result = await run();
-    expect(result.data.response).toBe(answer);
+    // Delivered text is the server-printed passage, not the draft.
+    expect(result.data.response).toBe(delivered);
     expect(result.data.fallbackReason).toBeUndefined();
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(Object.getOwnPropertyDescriptor(result.data, GAMING_PRESENTED_ANSWER)?.value.evidenceSubjectHash)

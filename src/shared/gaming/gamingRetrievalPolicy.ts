@@ -354,8 +354,18 @@ function gamingAcquisitionObjectRequest(prompt: string): boolean {
   return /^\s*(?:where|which|how)\b[^.!?\n]{0,80}\b(?:obtain|find|buy|acquire|locate)\b/iu.test(prompt);
 }
 
+// The prompt builder turns these answer-style directives into presentation
+// guidance. Standing alone, or opening or closing a sentence, they ask for no
+// gameplay fact. A directive inside a quoted name stays.
+const ANSWER_STYLE_DIRECTIVE = String.raw`(?:(?:answer|respond|reply)\s+directly|just\s+answer|(?:do\s+not|don['’]t)\s+simulate|(?:no|without)\s+simulation|(?:do\s+not|don['’]t|no|without)\s+(?:role-?play|pretend)|no\s+hypothetical(?:\s+runs?)?)`;
+const ANSWER_STYLE_DIRECTIVES = String.raw`(?:please\s+)?${ANSWER_STYLE_DIRECTIVE}(?:(?:,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)${ANSWER_STYLE_DIRECTIVE})*`;
+const ANSWER_STYLE_CLAUSE = new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’`
+  + String.raw`|(?<=^\s*|[.!?]\s+)(${ANSWER_STYLE_DIRECTIVES}\s*(?:[.!]+\s*|[,;:]\s*|$))`
+  + String.raw`|(?<![.!?])(\s*[,;]?\s*(?:(?:and|but)\s+)?${ANSWER_STYLE_DIRECTIVES})(?=\s*(?:[.!?]|$))`, 'giu');
+
 /** Retrieval-only normalization; the original request retains every answer constraint. */
 function gamingTopicalRequest(prompt: string, preserveProcedure = false): string {
+  prompt = prompt.replace(ANSWER_STYLE_CLAUSE, (value, opening, closing) => opening === undefined && closing === undefined ? value : '');
   // Closed presentation clauses do not assert a second gameplay fact. Keep
   // named objects, player restrictions and the original generation request.
   prompt = prompt.replace(/^\s*(?:(?:all right|alright|ok(?:ay)?|sure|thanks)[,.!]\s+){0,2}(?:let['’]s\s+(?:test|try)\s+(?:it|this)[,.!]\s+)?(?=(?:please\s+)?(?:tell|explain|describe|show|list|what|which|where|why|how|can|could|should|do|does|did|is|are)\b)/iu, '')
@@ -1430,6 +1440,23 @@ function gamingActionObjectCompletesTopic(objectTerms: readonly string[], suffix
   const contextTerms = gamingLexicalTokens(interfaceTopic[1]);
   return contextTerms.every(term => terms.includes(term))
     && terms.every(term => objectTerms.includes(term) || contextTerms.includes(term));
+}
+
+/** Compare an ordered action without dropping its technique, target or restrictions. */
+export function gamingStartingActionMatches(proposed: string, acquired: string, terms: readonly string[]): boolean {
+  const normalize = (line: string) => line.trim().replace(/^(?:first|next|then)[,:]?\s+/iu, '').normalize('NFKC')
+    .replace(/\s+/gu, ' ').replace(/\.$/u, '').toLowerCase();
+  const expected = normalize(acquired);
+  const actual = normalize(proposed);
+  const action = gamingActionInstruction(expected, false);
+  if (!action || !gamingActionInstruction(actual, false)) return false;
+  if (actual === expected) return true;
+  const { terms: object, suffix } = gamingActionObject(action);
+  // A same-topic interface labels the context of an already complete action.
+  // Require the entire acquired suffix to be just that label.
+  return expected === action && /^(?:on|in) /u.test(suffix)
+    && gamingActionObjectCompletesTopic(object, suffix, terms)
+    && actual === expected.slice(0, -(suffix.length + 1));
 }
 
 const STARTING_PURPOSE = /\bto\s+(?:begin|start)\s+([^.!?;\n,:]{1,180})[,:]\s*(.+)/iu;
@@ -3179,6 +3206,27 @@ export interface GamingCoverageIntent {
   requirements: readonly GamingRequestRequirement[];
   overview?: boolean;
   conditionalOutcome?: { owner: string[]; outcome: string[] };
+  /** The frontend named the subject of a question whose wording was not recognised. */
+  hintedSubject?: boolean;
+}
+
+/** Plain words of bounded length. They can carry no markup, link or citation. */
+export function gamingBoundedWords(terms: readonly string[]): string {
+  return terms.slice(0, 8).reduce((words, term) => words.length + term.length < 80 ? (words + ' ' + term).trim() : words, '');
+}
+
+/** The parts of a question whose subject the frontend named, as the server
+ * reads them from the player's own words. The hint decides only whether the
+ * sources are about the question. No word comparison ties these parts to a
+ * passage and they admit no evidence. The final selection reports which of
+ * them the selected sources do not state. */
+export function gamingHintedRequestParts(input: GamingRetrievalPolicyInput): GamingRequestRequirement[] {
+  return boundGamingCoverageIntent(input)?.hintedSubject ? buildGamingRequestRequirements({ ...input, coverageIntent: undefined }) : [];
+}
+
+/** A subject the frontend named must appear in full. Other topics keep the half-match rule. */
+export function gamingCoverageTermThreshold(input: GamingRetrievalPolicyInput): number {
+  return boundGamingCoverageIntent(input)?.hintedSubject ? 1 : 0.5;
 }
 
 function boundGamingCoverageIntent(input: GamingRetrievalPolicyInput): GamingCoverageIntent | undefined {
@@ -3265,6 +3313,28 @@ export function resolveGamingCoverageIntent(input: GamingRetrievalPolicyInput, t
   const requested = buildGamingRequestRequirements(input);
   const requestedTerms = terms(input.prompt);
   const proposedTerms = terms(proposed.prompt);
+  // Unfamiliar wording: no part of the question parsed as a recognised
+  // request, so each part would need its every word in a source. The frontend
+  // names the subject instead, in at least two words the player wrote, and
+  // that subject must appear in full. What the player writes after naming it
+  // must mention it too: a later sentence about something else may be another
+  // request, and a hint cannot set that aside. The hint decides only whether
+  // the sources are about the question. Its parts stay the server's reading
+  // of the player's words, and the final selection reports which of them the
+  // passages do not state.
+  const subject = topicTerms.filter(term => requestedTerms.includes(term));
+  // One subject is named whole inside one part of the question. A topic whose
+  // words are spread over several parts labels several subjects, and each of
+  // those parts stays a request the sources must answer on its own.
+  if (input.mode === 'guide' && subject.length >= 2 && requested.length > 0
+    && requested.every(requirement => Object.keys(requirement).every(key => key === 'requirement' || key === 'terms'))
+    && requested.some(requirement => subject.every(term => requirement.terms.includes(term)))) {
+    const sentences = input.prompt.split(/(?<=[.?!])\s+/u).map(sentence => gamingLexicalTokens(sentence));
+    const named = sentences.findIndex(words => subject.every(term => words.includes(term)));
+    if (named >= 0 && sentences.slice(named + 1).every(words => !words.length || subject.some(term => words.includes(term)))) {
+      return { ...bound, requirements: [], focusTerms: subject, hintedSubject: true };
+    }
+  }
   if (topic && (!topicTerms.length || topicTerms.some(term => !requestedTerms.includes(term) || !proposedTerms.includes(term)))) return;
   const typed = requested.length > 0 && requested.every(requirement => requirement.relation || requirement.procedure
     || isGamingSemanticCoverageRequirement(requirement) || requirement.operationSetting);
