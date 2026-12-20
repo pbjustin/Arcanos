@@ -182,10 +182,13 @@ guides about the pier pump."), and the closed verb lists reject steps such as
 | Merge on its own | No (R2, unchanged) | Changes no answer | The single unit to merge |
 | Blocking now | Merge only with #1631 | Its timed-out Windows job still needs a rerun | Hosted CI on the new heads; the direct-route decision (A.2); fresh-question score |
 
-Merging still means merging #1631 and closing #1629 and #1630 as included. Any
-deployment must follow the CLEAR v11 procedure, which the new gate now
-enforces for workflow-driven promotion only; Railway-native or manual
-deployments bypass it.
+The user decided on 20 December to keep #1631 as it is, since it passes CI,
+and to merge it first. None of this work goes onto #1631 or the branches it
+contains; it goes into a separate follow-up PR opened after #1631. The
+fast-forward columns above therefore describe the history only, not a plan.
+Any deployment must follow the CLEAR v11 procedure, which the new gate
+enforces for workflow-driven promotion only once it reaches `main`;
+Railway-native or manual deployments bypass it.
 
 ## E. Validation
 
@@ -221,8 +224,11 @@ approval of the exact plan. Their limits and stop conditions are unchanged.
 - Branch map: `rebuild/1629` (identity, CLEAR gate), `rebuild/1630` (reporter),
   `rebuild/1631-eval` (stage tests), all merged into
   `claude/moved-session-87fcmm`; `rebuild/1629-extraction` (R8, section A.1)
-  is not merged and not pushed. Fast-forwarding the three PR branches to these
-  heads needs authorization; no force-push is needed.
+  is not merged and not pushed. Per the user, the PR branches are not
+  updated with this work. After #1631 merges, open the follow-up PR from
+  `claude/moved-session-87fcmm` against `main`; if #1631 is squash-merged,
+  first merge the new `main` into that branch (no force-push), then rerun the
+  Gaming suites and the six replays, and rebind any live plan to the new head.
 - To reproduce: install as described above, `npm run build`, then the Gaming
   selection and the replay in the [acceptance page](../../../../BEHAVIORAL_ACCEPTANCE.md);
   an uncommitted candidate needs `ARCANOS_BEHAVIORAL_RUNTIME_SHA` and
