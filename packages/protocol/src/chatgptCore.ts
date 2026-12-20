@@ -50,3 +50,17 @@ export const chatGptCoreSchemas = Object.fromEntries(CHATGPT_CORE_TOOL_NAMES.map
     output: standaloneSchema(contract.tools[name].output),
   },
 ])) as Record<CoreMcpToolName, { input: ToolSchema; output: ToolSchema }>;
+
+const { input: saveInput, output: saveOutput } = contract.tools.writeCoreMemory;
+const { confirmationToken: _confirmationToken, ...formSaveProperties } = saveInput.properties;
+
+/**
+ * The save tool for frontends that show Core's approval form. A model there neither receives nor returns a
+ * confirmation token, so neither schema has one.
+ */
+export const chatGptCoreFormSaveSchemas = {
+  input: standaloneSchema({ ...saveInput, properties: formSaveProperties }),
+  output: standaloneSchema({
+    oneOf: saveOutput.oneOf.filter(result => !Object.hasOwn(result.properties ?? {}, 'confirmationToken')),
+  }),
+};

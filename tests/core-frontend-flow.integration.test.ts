@@ -1,6 +1,9 @@
 import { once } from 'node:events';
 import type { Server as HttpServer } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import {
+  Client as CurrentClient, StreamableHTTPClientTransport as CurrentTransport, UnauthorizedError as CurrentUnauthorizedError,
+} from '@modelcontextprotocol/client';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -8,13 +11,14 @@ import { SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js'
 import request from 'supertest';
 import {
   CORE_DIAGNOSTICS_SCOPE, CORE_MCP_PATH, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE, CORE_PRODUCTIVITY_READ_SCOPE,
-  CORE_QUERY_SCOPE, CORE_SCOPES, coreMcpTools,
+  CORE_QUERY_SCOPE, CORE_SCOPES, coreMcpFormTools, coreMcpTools,
 } from '@shared/chatgpt/coreMcpContract.js';
 import { FixtureAuthorizationServer, FixtureConnector } from './helpers/coreAuthorizationServer.js';
 import {
   NO_EFFECTS, PRIVATE_DETAIL, backend, coreApp, coreConfiguration, coreEnvironment, coreToken, initializeRequest, settleCoreJob,
   toolCall, toolsList,
 } from './helpers/coreMcpBackend.js';
+import { statelessMcpRequest } from './helpers/statelessMcpRequest.js';
 
 const { createPublicProviderRateLimitMiddleware } = await import('../src/transport/http/middleware/publicProviderAdmission.js');
 const { readSessionContext } = await import('@platform/runtime/sessionContext.js');
@@ -41,6 +45,7 @@ const unknownId = '11111111-1111-4111-8111-111111111111';
 
 let listeners: HttpServer[] = [];
 let clients: Client[] = [];
+let currentClients: CurrentClient[] = [];
 let authorization: FixtureAuthorizationServer;
 
 beforeEach(() => {
@@ -49,12 +54,13 @@ beforeEach(() => {
     [clientId, { redirectUri: callback, permissions: CORE_SCOPES }])));
 });
 afterEach(async () => {
-  await Promise.all(clients.map(client => client.close()));
+  await Promise.all([...clients, ...currentClients].map(client => client.close()));
   for (const listener of listeners) {
     listener.closeAllConnections();
     await new Promise(resolve => listener.close(resolve));
   }
   clients = [];
+  currentClients = [];
   listeners = [];
 });
 
@@ -133,7 +139,55 @@ async function until(condition: () => boolean) {
 }
 
 describe.each(frontends)('$frontend connection', ({ clientId, callback }) => {
-  it('authorizes with PKCE for the exact resource and completes all six available tools', async () => {
+  it('completes all seven tools over MCP 2026-07-28, with the owner approving the exact note', async () => {
+    const base = await listen();
+    const provider = new FixtureConnector(clientId, callback);
+    const shown: string[] = [];
+    const open = () => {
+      const client = new CurrentClient({ name: 'hosted-app-fixture', version: '1.0.0' }, {
+        versionNegotiation: { mode: 'auto' }, capabilities: { elicitation: { form: {} } },
+      });
+      // The person in front of the app. Its model never takes part in this exchange.
+      client.setRequestHandler('elicitation/create', async ({ params }) => {
+        shown.push(params.message);
+        return { action: 'accept', content: { approve: true } };
+      });
+      currentClients.push(client);
+      return { client, transport: new CurrentTransport(resource, { authProvider: provider, fetch: routeTo(base) }) };
+    };
+    const first = open();
+    await expect(first.client.connect(first.transport)).rejects.toBeInstanceOf(CurrentUnauthorizedError);
+    expect(Object.fromEntries(provider.authorizationUrl!.searchParams)).toMatchObject({
+      client_id: clientId, redirect_uri: callback, code_challenge_method: 'S256', resource: resource.href,
+    });
+    await first.transport.finishAuth(authorization.approve(provider.authorizationUrl!));
+    const { client, transport } = open();
+    await client.connect(transport);
+    expect(client.getNegotiatedProtocolVersion()).toBe('2026-07-28');
+
+    const { tools } = await client.listTools();
+    expect(tools).toEqual(coreMcpFormTools.map(({ securitySchemes: _extension, ...tool }) => expect.objectContaining(tool)));
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(textOnly(result)).toEqual(result.structuredContent);
+      return textOnly(result);
+    };
+    const { sessionId } = await call('startCoreSession', { idempotencyKey: 'current-session' });
+    const note = { sessionId, text: 'Prefer short examples.', idempotencyKey: 'current-note' };
+    expect(await call('writeCoreMemory', note)).toEqual({ ok: true, sessionId });
+    expect(shown).toEqual([expect.stringMatching(/ ([A-Z]{6}) Prefer short examples\. \1$/)]);
+    expect(await call('readCoreMemory', { sessionId })).toEqual({ ok: true, sessionId, notes: [note.text] });
+    const { jobId } = await call('coreAsk', { prompt: 'Use my saved preference.', idempotencyKey: 'current-question', sessionId });
+    await settleCoreJob(jobId);
+    expect(await call('getCoreJobResult', { jobId })).toMatchObject({
+      ok: true, status: 'completed', jobId, answer: 'A backend-generated fixture answer.', continuitySaved: true,
+    });
+    expect(await call('inspectCoreDiagnostics', { area: 'runtime' })).toMatchObject({ ok: true, area: 'runtime' });
+    expect(await call('readCoreProductivity', { view: 'summary' })).toMatchObject({ ok: true, view: 'summary' });
+    expect(backend.providerCalls).toHaveLength(1);
+  });
+
+  it('authorizes with PKCE for the exact resource and completes the six tools of an older connection', async () => {
     const base = await listen();
     const provider = new FixtureConnector(clientId, callback);
     const client = await authorize(base, provider);
@@ -266,15 +320,16 @@ describe('connector credential lifetime', () => {
 });
 
 describe('MCP transport for an approved frontend', () => {
-  it('negotiates every supported protocol version and lets newer clients fall back', async () => {
+  it('negotiates every older protocol version beside the stateless one', async () => {
     const { send } = await session(claude.clientId);
     for (const protocolVersion of [...SUPPORTED_PROTOCOL_VERSIONS, '2026-07-28']) {
       const { body } = await send({ ...initializeRequest, params: { ...initializeRequest.params, protocolVersion } }).expect(200);
       expect(body.result.protocolVersion).toBe(protocolVersion === '2026-07-28' ? SUPPORTED_PROTOCOL_VERSIONS[0] : protocolVersion);
     }
-    // A newer client falls back to initialize only when this probe has no recognized JSON-RPC version error.
-    await send({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: {} })
-      .set('MCP-Protocol-Version', '2026-07-28').expect(400, { error: 'CORE_PROTOCOL_UNSUPPORTED' });
+    const probe = statelessMcpRequest('server/discover');
+    expect((await send(probe.body).set(probe.headers).expect(200)).body.result.supportedVersions).toEqual(['2026-07-28']);
+    // ChatGPT keeps its protocol. Its client falls back because this reply is no recognized JSON-RPC version error.
+    await (await session(chatGptClient)).send(probe.body).set(probe.headers).expect(400, { error: 'CORE_PROTOCOL_UNSUPPORTED' });
     await send({ jsonrpc: '2.0', method: 'notifications/initialized' }).expect(202);
     await send({ jsonrpc: '2.0', id: 9, method: 'ping' }).expect(200, { jsonrpc: '2.0', id: 9, result: {} });
   });
@@ -451,7 +506,7 @@ describe('memory write approval boundary', () => {
     expect(await chatGpt.call('readCoreMemory', { sessionId })).toMatchObject({ notes: [] });
   });
 
-  it.each(frontends)('withholds the save tool and challenge from $frontend even with the memory write scope', async ({ clientId }) => {
+  it.each(frontends)('withholds the save tool and challenge from an older $frontend connection, whatever its scopes', async ({ clientId }) => {
     const [chatGpt, hosted] = [await session(chatGptClient), await session(clientId)];
     const { sessionId } = await hosted.call('startCoreSession', { idempotencyKey: 'restricted-save-session' });
     const note = { sessionId, text: 'Pending approval in ChatGPT.', idempotencyKey: 'restricted-save-note' };

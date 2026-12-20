@@ -145,6 +145,39 @@ describe('private Core canonical execution', () => {
       .resolves.toEqual({ ok: true, sessionId, notes: [save.text] });
   });
 
+  it('takes an approval for another client only from outside the tool arguments, and never for ChatGPT', async () => {
+    const owner = await principal();
+    const added = await principal('fixture-owner', memoryScopes, additionalClientId);
+    const sessionId = getId(await executeCoreMcp(owner, 'startCoreSession', { idempotencyKey: 'owned-session' }), 'sessionId');
+    const save = { sessionId, text: 'An exact fixture note.', idempotencyKey: 'form-save' };
+    const ask = async (args: object = save) => {
+      const asked = await executeCoreMcp(added, 'writeCoreMemory', args, { approval: { canAsk: true } });
+      if (!('approvalRequest' in asked)) throw new Error('Approval request missing.');
+      return asked.approvalRequest;
+    };
+    const { challengeId, message } = await ask();
+    expect(message).toMatch(new RegExp(` ([A-Z]{6}) ${save.text.replaceAll('.', '\\.')} \\1$`));
+    saveChatGptCoreSessionMemory.mockClear();
+
+    // A token among the arguments is invalid even when the call can ask and the token is the real challenge.
+    await expect(executeCoreMcp(added, 'writeCoreMemory', { ...save, confirmationToken: challengeId }, { approval: { canAsk: true } }))
+      .resolves.toMatchObject({ ok: false, error: { code: 'CORE_INPUT_INVALID' } });
+    // ChatGPT keeps its own flow. An approval object changes nothing there.
+    await expect(executeCoreMcp(owner, 'writeCoreMemory', save, { approval: { canAsk: true, challengeId, answer: 'approved' } }))
+      .resolves.toMatchObject({ ok: false, error: { code: 'CORE_CONFIRMATION_REQUIRED' }, confirmationToken: expect.any(String) });
+    expect(saveChatGptCoreSessionMemory).not.toHaveBeenCalled();
+
+    await expect(executeCoreMcp(added, 'writeCoreMemory', save, { approval: { canAsk: true, challengeId, answer: 'approved' } }))
+      .resolves.toEqual({ ok: true, sessionId });
+    expect(saveChatGptCoreSessionMemory).toHaveBeenCalledTimes(1);
+    const otherOwner = await principal('fixture-other-owner', memoryScopes, additionalClientId);
+    const next = await ask({ ...save, idempotencyKey: 'next-form-save' });
+    await expect(executeCoreMcp(otherOwner, 'writeCoreMemory', { ...save, idempotencyKey: 'next-form-save' },
+      { approval: { canAsk: true, challengeId: next.challengeId, answer: 'approved' } }))
+      .resolves.toMatchObject({ ok: false, error: { code: 'CORE_SESSION_NOT_FOUND' } });
+    expect(saveChatGptCoreSessionMemory).toHaveBeenCalledTimes(1);
+  });
+
   it('returns a new Core answer inline when the worker finishes during the initial observation', async () => {
     const owner = await principal();
     getJobById.mockImplementationOnce(async jobId => {

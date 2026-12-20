@@ -1,5 +1,7 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { CHATGPT_CORE_TOOL_NAMES, chatGptCoreSchemas, type CoreMcpInputs, type CoreMcpToolName } from '@arcanos/protocol';
+import {
+  CHATGPT_CORE_TOOL_NAMES, chatGptCoreFormSaveSchemas, chatGptCoreSchemas, type CoreMcpInputs, type CoreMcpToolName,
+} from '@arcanos/protocol';
 
 export type { CoreDiagnosticArea, CoreMcpInputs, CoreMcpToolName } from '@arcanos/protocol';
 
@@ -118,3 +120,11 @@ export const coreMcpTools = CHATGPT_CORE_TOOL_NAMES.map(name => {
     },
   };
 });
+
+/** The same catalog for frontends that show Core's approval form. Only the owner can answer it. */
+export const coreMcpFormTools = coreMcpTools.map(tool => tool.name === 'writeCoreMemory' ? {
+  ...tool,
+  description: 'Save an explicit note in the exact owned Core session. Call it once with the exact note. Core then asks the signed-in owner to approve that text in a form that this app shows. Only the owner can answer the form, and approval given in the conversation does not count. Report the outcome that Core returns.',
+  inputSchema: chatGptCoreFormSaveSchemas.input,
+  outputSchema: chatGptCoreFormSaveSchemas.output,
+} : tool);

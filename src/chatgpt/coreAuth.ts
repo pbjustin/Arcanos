@@ -13,9 +13,9 @@ import {
 /** The original registration. Its stored sessions and jobs predate frontend labels. */
 export const CHATGPT_FRONTEND = 'chatgpt';
 
-/** Preserve legacy saves while withholding generic saves until trusted approval is available. */
-export function isCoreToolAvailableForFrontend(frontend: string, name: CoreMcpToolName): boolean {
-  return name !== 'writeCoreMemory' || frontend === CHATGPT_FRONTEND;
+/** ChatGPT keeps its own save flow. Any other frontend may save only where Core can ask the owner in a form. */
+export function isCoreToolAvailableForFrontend(frontend: string, name: CoreMcpToolName, hasApprovalForm = false): boolean {
+  return name !== 'writeCoreMemory' || frontend === CHATGPT_FRONTEND || hasApprovalForm;
 }
 
 /** An approved OAuth registration. The label is server configuration, never a request value. */

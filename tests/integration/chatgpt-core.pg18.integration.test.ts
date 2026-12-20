@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, it, jest } from '@jest/globals';
 import { generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import request from 'supertest';
+import { statelessMcpRequest } from '../helpers/statelessMcpRequest.js';
 import { assertDisposablePostgresTestDatabaseUrl, resolvePostgresTestDatabaseUrl } from './postgresTestDatabase.js';
 
 const databaseEnvironment = 'JOB_CLAIM_FENCING_TEST_DATABASE_URL';
@@ -103,8 +104,17 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
       expect(response.status).toBe(200);
       return response.body.result;
     }
+    /** A save from an app that shows Core's form. `fromApp` is what the app adds beside its model's arguments. */
+    async function saveWithForm(args: Record<string, unknown>, fromApp: Record<string, unknown> = {}) {
+      const { body, headers } = statelessMcpRequest('tools/call', { name: 'writeCoreMemory', arguments: args, ...fromApp });
+      const response = await request(app).post(CORE_MCP_PATH)
+        .set({ Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream', ...headers }).send(body);
+      expect(response.status).toBe(200);
+      return response.body.result;
+    }
     return {
       callResult,
+      saveWithForm,
       async call(name: string, args: Record<string, unknown>) {
         return (await callResult(name, args)).structuredContent;
       },
@@ -219,7 +229,7 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   expect(model).toHaveBeenCalledTimes(3);
 
   // A second frontend that picks the same keys stays separate until the owner supplies the exact session.
-  const { call: claude, callResult: claudeResult } = await makeClient('fixture-owner', claudeClientId);
+  const { call: claude, callResult: claudeResult, saveWithForm } = await makeClient('fixture-owner', claudeClientId);
   const separate = await claude('startCoreSession', { idempotencyKey: 'core-fixture-session' });
   expect(separate).toEqual({ ok: true, sessionId: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(separate.sessionId).not.toBe(sessionId);
@@ -235,6 +245,23 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   expect(await core('writeCoreMemory', confirmed)).toEqual({ ok: true, sessionId });
   expect(await core('writeCoreMemory', confirmed)).toEqual({ ok: true, sessionId });
   expect(await claude('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text, secondSave.text] });
+
+  // Claude saves only with the owner's answer from its form. Simultaneous answers still write one row version.
+  const formSave = { sessionId, text: 'synthetic detail approved in a form', idempotencyKey: 'core-fixture-note-two' };
+  const declined = await saveWithForm(formSave);
+  expect(declined).toMatchObject({ resultType: 'input_required', requestState: expect.any(String) });
+  await saveWithForm(formSave, { inputResponses: { approval: { action: 'decline' } }, requestState: declined.requestState });
+  const revision = async () => (await admin!.query(
+    "SELECT value->'payload'->>'revision' AS revision FROM memory WHERE strpos(key, $1) > 0", [sessionId])).rows[0].revision;
+  const before = await revision();
+  const asked = await saveWithForm(formSave);
+  const approved = { inputResponses: { approval: { action: 'accept', content: { approve: true } } }, requestState: asked.requestState };
+  const outcomes = await Promise.all([saveWithForm(formSave, approved), saveWithForm(formSave, approved), saveWithForm(formSave, approved)]);
+  expect(outcomes.map(outcome => outcome.structuredContent)).toContainEqual({ ok: true, sessionId });
+  expect(await revision()).toBe(String(BigInt(before) + 1n));
+  expect((await saveWithForm(formSave, approved)).structuredContent).toEqual({ ok: true, sessionId });
+  expect(await core('readCoreMemory', { sessionId }))
+    .toMatchObject({ ok: true, notes: [save.text, secondSave.text, formSave.text] });
   const continued = await claude('coreAsk', { sessionId, prompt: followUpPrompt, idempotencyKey: first.idempotencyKey });
   expect(continued.jobId).not.toBe(admitted.jobId);
   expect(await complete(continued.jobId)).toMatchObject({

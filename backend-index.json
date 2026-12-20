@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T06:14:08.798Z",
+  "generatedAt": "2026-12-20T21:02:01.805Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4342,6 +4342,12 @@
           "relativePath": "tests/core-authority-output.test.ts"
         },
         {
+          "relativePath": "tests/core-frontend-approval-mark.test.ts"
+        },
+        {
+          "relativePath": "tests/core-frontend-approval.integration.test.ts"
+        },
+        {
           "relativePath": "tests/core-frontend-clients.test.ts"
         },
         {
@@ -5501,6 +5507,9 @@
         },
         {
           "relativePath": "tests/helpers/gptAccessDeviceRepository.ts"
+        },
+        {
+          "relativePath": "tests/helpers/statelessMcpRequest.ts"
         },
         {
           "relativePath": "tests/helpers/tutor-installed-teaching-fixture.ts"

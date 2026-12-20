@@ -135,6 +135,7 @@ function purgeExpiredChallenges(now: number = Date.now()): void {
  * @param method - HTTP method of the request requiring confirmation
  * @param path - Path of the endpoint requiring confirmation
  * @param gptId - Optional GPT identifier making the request
+ * @param ttlMs - Lifetime of this challenge (defaults to the configured TTL)
  * @returns The newly created challenge with UUID token
  */
 export function createConfirmationChallenge(
@@ -143,6 +144,7 @@ export function createConfirmationChallenge(
   gptId: string | null,
   requestFingerprintHash: string | null = null,
   binding: ConfirmationChallengeBinding | null = null,
+  ttlMs: number = challengeTtlMs,
 ): ConfirmationChallenge {
   const now = Date.now();
   purgeExpiredChallenges(now);
@@ -157,7 +159,7 @@ export function createConfirmationChallenge(
       ? buildConfirmationBindingFingerprintHash(binding)
       : null,
     issuedAt: now,
-    expiresAt: now + challengeTtlMs,
+    expiresAt: now + ttlMs,
   };
 
   pendingChallenges.set(challenge.id, challenge);

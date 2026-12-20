@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { getRequestAbortSignal } from '@arcanos/runtime';
 import { IdempotencyKeyConflictError } from '@core/db/repositories/jobRepository.js';
 import {
@@ -14,7 +15,7 @@ import {
 import { resolveCoreStorageKey } from '@services/chatgptCoreStorage.js';
 import { sanitizeCoreText } from '@services/chatgptCorePrivacy.js';
 import {
-  buildConfirmationRequestFingerprintHash, createConfirmationChallenge, verifyConfirmationChallenge,
+  buildConfirmationRequestFingerprintHash, createConfirmationChallenge, getChallengeTtlMs, verifyConfirmationChallenge,
 } from '@transport/http/middleware/confirmationChallengeStore.js';
 import type { ChatGptPrincipal } from './auth.js';
 import {
@@ -22,10 +23,15 @@ import {
 } from './coreAuth.js';
 
 const errorMessages = {
+  CORE_APPROVAL_DECLINED: 'The owner did not approve this note. Core did not save it.',
+  CORE_APPROVAL_EXPIRED: 'This approval expired, was already used, or belongs to another request. Repeat the same request to check the note or ask again.',
+  CORE_APPROVAL_UNANSWERED: 'The owner did not answer the approval form. Core did not save the note.',
+  CORE_APPROVAL_UNAVAILABLE: 'This app cannot show the approval form that a save needs. Core did not save the note.',
   CORE_CONFIRMATION_REQUIRED: 'Confirm this exact Core memory save, then return the issued confirmation token.',
   CORE_IDEMPOTENCY_CONFLICT: 'This idempotency key already identifies a different request.',
   CORE_INPUT_INVALID: 'The Core request is invalid.',
   CORE_MEMORY_LIMIT_REACHED: 'This Core session has reached its saved-note limit.',
+  CORE_NOTE_TOO_LONG: 'The approval form cannot show this whole note. Shorten it or save it in parts.',
   CORE_PERMISSION_DENIED: 'The requested Core permission is required.',
   CORE_PRODUCTIVITY_UNAVAILABLE: 'Core productivity reads are unavailable.',
   CORE_SENSITIVE_INPUT: 'Remove credential-shaped data from the request and try again.',
@@ -35,6 +41,72 @@ const errorMessages = {
 } as const;
 
 type CoreErrorCode = keyof typeof errorMessages;
+
+/**
+ * What the owner answered in the frontend's own form. The frontend sends it beside the tool arguments. A model
+ * writes only the arguments, so it can neither read nor produce an approval.
+ */
+export interface CoreApproval {
+  /** Whether this call can show a form. */
+  readonly canAsk: boolean;
+  readonly challengeId?: string;
+  readonly answer?: 'approved' | 'declined' | 'unanswered';
+}
+
+/** The question for the owner, and the challenge that only the app returns with the answer. */
+export interface CoreApprovalRequest {
+  readonly ok: false;
+  readonly approvalRequest: { readonly message: string; readonly challengeId: string };
+}
+
+/** Apps may cut a longer form message, and the owner has to see the whole note. */
+const MAX_APPROVAL_MESSAGE_LENGTH = 4_000;
+/** An app may return an answer up to four minutes after Core asked. */
+const APPROVAL_TTL_MS = 5 * 60_000;
+/**
+ * Complete emoji stay as they are. Everything else that a person could miss gets a name in square brackets: breaks
+ * and extra spaces, which apps collapse, long stacks of accents, characters that are invisible, blank, overlaying or
+ * enclosing, and a literal bracket that would read as a name.
+ */
+const emojiOrUnseen = new RegExp(String.raw`(\p{RGI_Emoji})| {2,}|\p{Mn}{5,}`
+  + String.raw`|\[(?=\[\]|line break\]|carriage return\]|tab\]|\d+ spaces\]|U\+[\dA-F]{4,6}\])`
+  + String.raw`|[[\p{Default_Ignorable_Code_Point}\p{C}\p{Z}\p{Me}\u0334-\u0338\u1CD4\u1CE2-\u1CE8\u20D2\u20D3\u20D8-\u20DA`
+  + String.raw`\u20E5\u20E6\u20EA\u20EB\u2800\u{10A39}\u{13441}\u{13442}\u{16AF0}-\u{16AF4}\u{16FE4}\u{1BC9E}\u{1D159}\u{1D167}-\u{1D169}]--[ ]]`, 'gv');
+/** Right-to-left scripts, beside which an app can show neighbouring text in another order. */
+const rightToLeft = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+/** Letters only, so that a mark keeps its place beside right-to-left text. */
+const MARK_LETTERS = 'BCDFGHJKMNPQRSTVWXZ';
+/** Six letters, so that even a note full of look-alike letters is unlikely to contain one that reads as the mark. */
+const MARK_LENGTH = 6;
+const unicodeName = (character: string) => `[U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`;
+
+function nameUnseen(part: string, emoji?: string): string {
+  if (emoji) return emoji;
+  if (part === '\n') return '[line break]';
+  if (part === '\r') return '[carriage return]';
+  if (part === '\t') return '[tab]';
+  if (part === '[') return '[[]';
+  if (part.startsWith(' ')) return `[${part.length} spaces]`;
+  return [...part].map(unicodeName).join('');
+}
+
+/** Core picks the mark after it knows what the owner will read, so the form cannot contain it and seem to end early. */
+function chooseMark(shown: string): string {
+  const mark = Array.from({ length: MARK_LENGTH }, () => MARK_LETTERS[randomInt(MARK_LETTERS.length)]).join('');
+  return shown.normalize('NFKC').toUpperCase().includes(mark) ? chooseMark(shown) : mark;
+}
+
+/** Ask about the exact note. Its length, the rules for reading it and its marks come before it. */
+function approvalMessage(text: string): string {
+  const shown = text.replace(emojiOrUnseen, nameUnseen);
+  const length = [...text].length;
+  const mark = chooseMark(shown);
+  return `Save this whole note to ARCANOS Core, exactly as written? It has ${length} ${length === 1 ? 'character' : 'characters'}`
+    + ` and is everything between the two ${mark} marks.`
+    + (shown === text ? '' : ' Square brackets name what you could not see, such as a line break.')
+    + (rightToLeft.test(text) ? ' Right-to-left text can appear in another order.' : '')
+    + ` ${mark} ${shown} ${mark}`;
+}
 
 function failure(code: CoreErrorCode) {
   return { ok: false as const, error: { code, message: errorMessages[code] } };
@@ -51,14 +123,16 @@ function checkInputText(value: string, key: Buffer): string {
 
 /**
  * Models choose idempotency keys, so two frontends can choose the same one. The verified frontend keeps their
- * sessions and jobs apart. ChatGPT keys keep the form that its stored records already use.
+ * sessions, jobs and saves apart. ChatGPT keys keep the form that its stored records already use.
  */
 function separateFrontendKeys<Input extends object>(frontend: string, input: Input): Input {
   return frontend !== CHATGPT_FRONTEND && 'idempotencyKey' in input
     ? { ...input, idempotencyKey: `${frontend}/${input.idempotencyKey}` } : input;
 }
 
-async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInputs['writeCoreMemory']) {
+async function saveConfirmedNote(
+  key: Buffer, owner: string, input: CoreMcpInputs['writeCoreMemory'], approval?: CoreApproval,
+) {
   const { idempotencyKey, sessionId, confirmationToken } = input;
   const text = checkInputText(input.text, key);
   const session = await readCoreSession(key, owner, sessionId);
@@ -71,7 +145,23 @@ async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInput
   const confirmationPath = `${CORE_MCP_PATH}/writeCoreMemory`;
   const fingerprint = buildConfirmationRequestFingerprintHash({ sessionId, text, idempotencyKey });
   const binding = { actorKey: owner, principalId: owner, workspaceId: CORE_GPT_ID };
-  if (!confirmationToken || !verifyConfirmationChallenge(confirmationToken, 'POST', confirmationPath, fingerprint, binding)) {
+  const isConfirmed = (token?: string) =>
+    Boolean(token && verifyConfirmationChallenge(token, 'POST', confirmationPath, fingerprint, binding));
+  if (approval?.answer) {
+    // Every answer spends its challenge, so a refusal cannot become an approval later.
+    const confirmed = isConfirmed(approval.challengeId);
+    if (approval.answer === 'declined') return failure('CORE_APPROVAL_DECLINED');
+    if (approval.answer === 'unanswered') return failure('CORE_APPROVAL_UNANSWERED');
+    if (!confirmed) return failure('CORE_APPROVAL_EXPIRED');
+  } else if (approval) {
+    if (!approval.canAsk) return failure('CORE_APPROVAL_UNAVAILABLE');
+    const message = approvalMessage(text);
+    if (message.length > MAX_APPROVAL_MESSAGE_LENGTH) return failure('CORE_NOTE_TOO_LONG');
+    const challenge = createConfirmationChallenge(
+      'POST', confirmationPath, CORE_GPT_ID, fingerprint, binding, Math.max(getChallengeTtlMs(), APPROVAL_TTL_MS));
+    const request: CoreApprovalRequest = { ok: false, approvalRequest: { message, challengeId: challenge.id } };
+    return request;
+  } else if (!isConfirmed(confirmationToken)) {
     const challenge = createConfirmationChallenge('POST', confirmationPath, CORE_GPT_ID, fingerprint, binding);
     return {
       ...failure('CORE_CONFIRMATION_REQUIRED'),
@@ -86,14 +176,16 @@ async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInput
 /** Execute only the authorized, fixed Core tools admitted by the dedicated OAuth verifier. */
 export async function executeCoreMcp(
   principal: ChatGptPrincipal, name: CoreMcpToolName, rawInput: unknown,
-  { requestId }: { requestId?: string; traceId?: string } = {},
+  { requestId, approval }: { requestId?: string; traceId?: string; approval?: CoreApproval } = {},
 ) {
   if (!isCoreMcpToolName(name) || !hasCorePermission(principal, coreMcpToolScope(name))) {
     return failure('CORE_PERMISSION_DENIED');
   }
   const frontend = corePrincipalFrontend(principal);
-  if (!isCoreToolAvailableForFrontend(frontend, name)) return failure('CORE_PERMISSION_DENIED');
-  if (!isCoreMcpInput(name, rawInput)) return failure('CORE_INPUT_INVALID');
+  if (!isCoreToolAvailableForFrontend(frontend, name, approval !== undefined)) return failure('CORE_PERMISSION_DENIED');
+  if (!isCoreMcpInput(name, rawInput) || (frontend !== CHATGPT_FRONTEND && 'confirmationToken' in rawInput)) {
+    return failure('CORE_INPUT_INVALID');
+  }
   const input = separateFrontendKeys(frontend, rawInput);
   getRequestAbortSignal()?.throwIfAborted();
   const owner = corePrincipalActorKey(principal);
@@ -139,7 +231,8 @@ export async function executeCoreMcp(
           : failure('CORE_SESSION_NOT_FOUND');
       }
       case 'writeCoreMemory':
-        return await saveConfirmedNote(key, owner, input as CoreMcpInputs['writeCoreMemory']);
+        return await saveConfirmedNote(key, owner, input as CoreMcpInputs['writeCoreMemory'],
+          frontend === CHATGPT_FRONTEND ? undefined : approval);
     }
   } catch (error) {
     getRequestAbortSignal()?.throwIfAborted();
