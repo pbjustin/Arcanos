@@ -1,4 +1,5 @@
 import { gamingApplicabilityScopeRequired } from './gamingGuideApplicability.js';
+import { gamingPassageAddressesRequest, hasGamingProseConflict } from './gamingMaterialClaims.js';
 import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent } from './gamingGameIdentity.js';
 import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearContextFingerprint, gamingClearHash,
@@ -177,7 +178,9 @@ export function assessGamingClearEvidence(
   // Identical or syndicated text never earns independent-corroboration credit.
   const duplicate = uniqueText.size < selected.length;
   const claims = new Map<string, string>();
-  let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true;
+  let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true
+    || knowledge.materialConflict === true || hasGamingProseConflict(input, chunks.filter(chunk =>
+      !chunk.recordId.endsWith(':verification') && !chunk.evidenceUnits?.length).map(chunk => chunk.text), true);
   for (const item of relevantMetadata) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
     if (claims.has(key) && claims.get(key) !== value) contradictory = true;
     claims.set(key, value);
@@ -386,7 +389,8 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const missingCoverage = support.filter(item => item.evidenceIds.length === 0).map(item => item.requirement);
   const explicitSemanticSupport = !structural.materialConflict && requirements.some((requirement, index) =>
     isGamingSemanticCoverageRequirement(requirement) && support[index].evidenceIds.length > 0);
-  const coverageSatisfied = (topicSupport || explicitSemanticSupport) && missingCoverage.length === 0;
+  const coverageSatisfied = (topicSupport || explicitSemanticSupport) && missingCoverage.length === 0
+    && gamingPassageAddressesRequest(input, chunks.map(chunk => chunk.text).join('\n'));
   // A named overview needs an owner, but the name alone does not tell us
   // which mechanic is missing during discovery.
   if (!coverageSatisfied && requirements[0]?.relation === 'subject' && !requirements[0].facet)

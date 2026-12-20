@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T01:31:03.826Z",
+  "generatedAt": "2026-12-20T05:41:51.798Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2981,6 +2981,9 @@
           "relativePath": "src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingMaterialClaims.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingPlatformIdentity.ts"
         },
         {
@@ -4849,6 +4852,9 @@
           "relativePath": "tests/gaming-guide-assistance-preview.test.ts"
         },
         {
+          "relativePath": "tests/gaming-guide-block-scope.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-guide-intake-core.test.ts"
         },
         {
@@ -4991,6 +4997,9 @@
         },
         {
           "relativePath": "tests/gaming-long-walkthrough.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-material-claims.test.ts"
         },
         {
           "relativePath": "tests/gaming-mcp-preview-fixture.test.ts"

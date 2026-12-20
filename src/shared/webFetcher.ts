@@ -944,6 +944,23 @@ export function extractFetchAndCleanDocument(
     bestPreferredCandidate.qualityScore >= MIN_PREFERRED_CONTAINER_SCORE
     ? bestPreferredCandidate
     : bodyCandidate;
+  if (options.preserveBlockBoundaries && selectedCandidate.element) {
+    // A sentence-like heading would otherwise be indistinguishable from
+    // a factual paragraph in the selected text. Use the existing Markdown
+    // heading convention only for those ambiguous labels. Leave the
+    // parser-derived title and heading metadata intact for identity checks.
+    $(selectedCandidate.element).find('h1, h2, h3, h4, h5, h6').each((_, node) => {
+      if (node.type !== 'tag') return;
+      const heading = $(node);
+      if (/[.!]$/u.test(heading.text().trim())) {
+        const boundary = node.children[0];
+        if (boundary?.type === 'text') {
+          const marker = '#'.repeat(Number(node.tagName.slice(1)));
+          boundary.data = '\n' + marker + ' ' + (boundary.data ?? '').trimStart();
+        }
+      }
+    });
+  }
   // Keep only the winning element, not full document copies for every scoring candidate.
   let selectedText = options.retainFullSelectedText && selectedCandidate.element
     ? selectedTextOf(selectedCandidate.element)
@@ -986,7 +1003,8 @@ export function extractFetchAndCleanDocument(
       if (!location.endTag || contains(headingElement, selectedElement)) throw new Error('Incomplete primary article heading');
       const acquiredHeading = boundExtractionMetadata(heading.text());
       if (acquiredHeading) {
-        selectedText = `${acquiredHeading}${options.preserveBlockBoundaries ? '\n' : ' '}${selectedText}`;
+        const opening = options.preserveBlockBoundaries && /[.!]$/u.test(acquiredHeading) ? '# ' + acquiredHeading : acquiredHeading;
+        selectedText = `${opening}${options.preserveBlockBoundaries ? '\n' : ' '}${selectedText}`;
         if (!options.retainFullSelectedText) selectedText = selectedText.slice(0, MAX_CANDIDATE_SCORE_CHARS);
         headingText = boundExtractionMetadata([acquiredHeading, headingText].filter(Boolean).join(' | '));
       }

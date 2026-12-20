@@ -1728,6 +1728,14 @@ CLEAR. Unapproved redirects and failed acquisition still remain unassessed.
 
 ### Structured source records
 
+Guide retrieval checks the acquired section and any explicit refutation
+before ranking prose excerpts. It retains applicable limits on instructions
+and conversion priority. Before reducing the candidate pool it checks for
+conflicting charges and recipes across sources. CLEAR also checks the
+selected material against the requested relationship. A mention of an item
+alone cannot establish its price or where it is sold. These checks depend on
+the scope available in each acquired record.
+
 The shared resolver also preserves supported tables, lists, definition lists and
 inert JSON records before prose cleanup. Short intact records can establish a
 narrow source assertion through the existing CLEAR and retrieval paths. Game,

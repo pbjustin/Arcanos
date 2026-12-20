@@ -1,10 +1,12 @@
 import { truncateTextByCharacters } from '@shared/http/clientResponseCommon.js';
+import { hasGamingProseConflict } from './gamingMaterialClaims.js';
 import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import { gamingDocumentFlatProse, normalizeGamingDocumentTextBlocks, restoreGamingDocumentBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
 import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
 import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
+import { scopeGamingGuideBlocks } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
 import type { GamingClearAssessment } from './gamingClearPolicy.js';
 import type { GamingClaimCorroborationSummary } from './gamingClaimCorroboration.js';
@@ -291,7 +293,17 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     && !(input.requireRequestCoverage && structural.hasIntactUsableUnit
       && !structural.reasonCodes.includes('CONTRADICTORY_STRUCTURAL_RECORDS'))) return null;
   // Historical lexical-only records remain readable through passage selection.
-  const body = [editionScoped.status === 'verified' ? editionScoped.text : gameScoped.document.text,
+  // Bind eligibility to the acquired block scope before excerpt selection
+  // removes context. Never reintroduce text cut by game or edition scoping.
+  const scopedBody = editionScoped.status === 'verified' ? editionScoped.text : gameScoped.document.text;
+  let proseBody = scopedBody;
+  if (!evidenceUnits.length && input.mode === 'guide') {
+    const blocks = scopedBody === documentText ? sourceText : restoreGamingDocumentBlocks(scopedBody, sourceText);
+    const eligible = scopeGamingGuideBlocks(blocks, input, metadata.headingPath);
+    if (!eligible) return null;
+    if (eligible !== blocks) proseBody = gamingDocumentFlatProse(eligible);
+  }
+  const body = [proseBody,
     typeof normalized.structuredEvidence === 'string'
       ? normalized.structuredEvidence.slice(0, limits.structuredEvidenceChars) : ''].filter(Boolean).join('\n\n');
   const structuralText = evidenceUnits.map(unit => unit.text).join('\n\n');
@@ -444,6 +456,7 @@ export function selectStoredGamingEvidence<RecordType extends GamingStoredEviden
   limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType> = () => undefined,
   assessCoverage?: GamingCoverageEvidenceAssessor): GamingStoredEvidenceCandidate[] {
   const pool = projectStoredGamingEvidenceCandidates(records, input, limits, resolvePatch);
+  if (!input.requireRequestCoverage && hasGamingProseConflict(input, pool.map(item => item.evidence.text), true)) return [];
   if (input.requireRequestCoverage) return selectGamingCoverageEvidence(pool, input, limits, assessCoverage);
   const selected: GamingStoredEvidenceCandidate[] = [];
   const selectedUrls = new Set<string>();
@@ -491,6 +504,8 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   for (const candidate of prioritized) if (!unique.has(identity(candidate))) unique.set(identity(candidate), candidate);
   const pool = [...unique.values()];
   if (requiredIds.some(id => !pool.some(candidate => candidate.source.sourceId === id))) return [];
+  if (hasGamingProseConflict(input, pool.filter(item => !item.evidence.evidenceUnits?.length
+    && !item.evidence.recordId.endsWith(':verification')).map(item => item.evidence.text), true)) return [];
   const requirements = buildGamingRequestRequirements(input);
   // Inspect whole acquired relationships before a subset can hide conflicting
   // recipes or the need to clarify which checkpoint the player meant.
