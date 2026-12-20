@@ -45,7 +45,7 @@ listed (its sections G and H). It is a historical, provider-free record; the
 | Judge seam (user decision) | Done. `gamingEvidenceJudge.ts`: question, interface, recorded-verdict judge, combination policy (a verdict can only withhold support while rules remain) and an agreement report. Not called by delivery; no model adapter. | `dc7e860` | `tests/gaming-evidence-judge.test.ts`; on seven hand-labelled items the report names one passage the rules accept and a judge would reject, and one step the closed verb list rejects |
 | H.4. AGENTS.md wording | Done. The rule names the delivered answer: a server-printed passage selection for ordinary guide questions, model prose only where no selection contract applies and every statement passes the checks. | `c2a1e72` | `docs:check` |
 | H.8. Frontend and plugin instructions | Proposed text recorded in the [Gaming integration inventory](../../../../../integrations/arcanos-gaming/README.md#pending-instruction-revision-withheld-and-partial-answers): tell a withheld answer (`INVALID_GENERATED_ANSWER`) from an outage and present a partial answer (`ACCEPTED_PARTIAL_EVIDENCE`) with the backend's notice. The released workflow file, its pinned size and hash, and the installed plugin are unchanged. | `c2a1e72` | `tests/gaming-skill-composition.test.ts` still pins the released bytes |
-| R8 / H.2. Headings glued to the next sentence | See section A.1. | | |
+| R8 / H.2. Headings glued to the next sentence | Done on the #1629 line, not merged into #1631 (section A.1). | `d92cc12` on `rebuild/1629-extraction` | `tests/gaming-document-block-boundaries.test.ts` (41 tests) |
 | 3.6. Direct-route delivery exceptions | Investigated, not changed (section A.2). Needs a decision. | — | — |
 | H.1 / H.6. Evidence-bound build and meta delivery | Not done (section A.2). | — | — |
 | N4 / H.3. Semantic trace judges a catalog delivery by its wording | Not changed. Still latent: no checked-in profile reaches it. The change: in `src/liveValidationGamingSemantic.ts`, pass the trace's `claimsBound` into `checks()`, take `original` from the binding when it is set, and attribute the proof record when the delivered answer prints its passage with its own citation; keep the control and negative replays as checks of the prose checker. | — | — |
@@ -54,8 +54,40 @@ listed (its sections G and H). It is a historical, provider-free record; the
 
 ### A.1 Extraction (R8 / H.2)
 
-PENDING: the extraction change was still being validated when this section
-was written.
+`d92cc12` keeps each acquired heading, paragraph and list item on its own line
+through instruction filtering, projection, durable chunks and storage. One
+shared normalization collapses horizontal whitespace and keeps one line break
+per block boundary. The instruction filter still decides on the flat view at
+the same offsets, so a directive split across a line break or across a
+heading and its paragraph is removed as before; text without a line break
+filters byte for byte as before (a literal corpus and 342 randomized inputs).
+Source identity, the CLEAR source assessment and stored passage selection read
+prose blocks as one run of text, so their decisions do not change. Resolver
+`gaming-document-v17` and chunk policy `gaming-document-chunks-v2` keep block
+text apart from earlier flat resolutions and revisions. On the #1629 line every
+Gaming suite passes (9,984 tests, 194 guarded PostgreSQL tests skipped); one
+synthetic expectation became stricter (an unverified identity is now a game
+mismatch). The same page with and without `<h2>` markup gives the same
+evidence sentences.
+
+Merging it into the integrated line was tried and undone, because the #1631
+passage catalog was not adapted to block text (the second part of the work,
+not done). On the merged tree the six-corpus replay showed:
+
+- `holdout-gta-paraphrase` (v2 and v3), a supported row, withheld with
+  `INVALID_GENERATED_ANSWER`;
+- 30 delivered rows printing source lines beyond the selected claims, which
+  the oracles' `unsupportedExcluded` check rejects; two of them also lose
+  their citation check and one follow-up loses its continuity check;
+- the Elite printed passage printing its page and section headings on their
+  own lines instead of glued to the first sentence;
+- one new stage test no longer reaching the final selection.
+
+No unsupported row was delivered. Before merging, the #1631 catalog must offer
+and print sentence passages without heading lines and bind the printed
+selection to the sentence rather than the block; then the two R8 pins flip and
+the six corpora are replayed again. `rebuild/1629-extraction` exists only in
+this session's container until a push of it is authorized.
 
 ### A.2 Direct-route build and meta answers
 
@@ -175,7 +207,8 @@ approval of the exact plan. Their limits and stop conditions are unchanged.
 
 - Branch map: `rebuild/1629` (identity, CLEAR gate), `rebuild/1630` (reporter),
   `rebuild/1631-eval` (stage tests), all merged into
-  `claude/moved-session-87fcmm`. Fast-forwarding the three PR branches to these
+  `claude/moved-session-87fcmm`; `rebuild/1629-extraction` (R8, section A.1)
+  is not merged and not pushed. Fast-forwarding the three PR branches to these
   heads needs authorization; no force-push is needed.
 - To reproduce: install as described above, `npm run build`, then the Gaming
   selection and the replay in the [acceptance page](../../../../BEHAVIORAL_ACCEPTANCE.md);
