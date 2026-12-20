@@ -167,6 +167,27 @@ function measurements(observations) {
   };
 }
 
+// An oracle names the stage meant to test a negative through `finalCandidate`:
+// true names the final check and false a stop before it. Identity and coverage
+// expectations are scored by their own checks. A negative that stopped before
+// the stage its oracle names is no evidence for that stage, even when withheld.
+const INTENDED_STAGES = Object.freeze(['final_check', 'before_final_check']);
+const NEGATIVE_STOPS = Object.freeze([...BEHAVIORAL_BOUNDARIES, 'delivered', 'none', 'unobserved']);
+
+function negativeStop(expected, outcome, row) {
+  const intendedStage = expected.finalCandidate === undefined ? null : INTENDED_STAGES[expected.finalCandidate ? 0 : 1];
+  return { stoppedAt: outcome === 'answer' ? 'delivered' : outcome === 'unobserved' ? 'unobserved' : row?.boundary ?? 'none',
+    intendedStage, intendedStageExercised: intendedStage && typeof row?.finalCandidateObserved === 'boolean'
+      ? row.finalCandidateObserved === expected.finalCandidate : null };
+}
+
+const intendedStageCounts = negatives => ({
+  exercised: negatives.filter(row => row.intendedStageExercised === true).length,
+  notExercised: negatives.filter(row => row.intendedStageExercised === false).length,
+  unknown: negatives.filter(row => row.intendedStage !== null && row.intendedStageExercised === null).length,
+  undeclared: negatives.filter(row => row.intendedStage === null).length
+});
+
 function resultByCase(corpus, corpusDigest, receipt) {
   requireValue(receipt?.version === 1 && typeof receipt.revision === 'string' && sha.test(receipt.revision)
     && TIERS.includes(receipt.tier) && typeof receipt.profile === 'string' && idPattern.test(receipt.profile)
@@ -229,7 +250,8 @@ function resultByCase(corpus, corpusDigest, receipt) {
       checks, boundary: row?.boundary ?? null, reason: row?.reason ?? null, elapsedMs: row?.elapsedMs ?? null,
       finalCandidateObserved: row?.finalCandidateObserved ?? null,
       providerSpendingMicroUsd: row?.providerSpendingMicroUsd ?? null, fingerprints: row?.fingerprints ?? {},
-      stages: (row?.stages ?? []).map(({ boundary, status }) => ({ boundary, status })) };
+      stages: (row?.stages ?? []).map(({ boundary, status }) => ({ boundary, status })),
+      ...(expected.outcome === 'withhold' ? negativeStop(expected, outcome, row) : {}) };
   });
 }
 
@@ -273,14 +295,21 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
         : absoluteConformance ? 'no_observed_regression' : 'blocked' } };
 }
 
-/** Reject a multi-corpus table that omits the distinct-case count or a first-run holdout score. */
+/** Reject a multi-corpus table that omits the distinct-case count, a first-run
+ * holdout score, or where each negative stopped beside the stage its oracle names. */
 export function verifyBehavioralSummary(summary) {
   const ratio = value => object(value) && Number.isSafeInteger(value.passed) && Number.isSafeInteger(value.observed)
     && value.passed >= 0 && value.passed <= value.observed;
+  const negative = row => object(row) && typeof row.id === 'string' && idPattern.test(row.id) && NEGATIVE_STOPS.includes(row.stoppedAt)
+    && (row.candidateShape === null || BEHAVIORAL_CANDIDATE_SHAPES.includes(row.candidateShape))
+    && [null, ...INTENDED_STAGES].includes(row.intendedStage) && [true, false, null].includes(row.intendedStageExercised)
+    && (row.intendedStage !== null || row.intendedStageExercised === null);
   requireValue(object(summary) && summary.version === 1 && Number.isSafeInteger(summary.rows) && Number.isSafeInteger(summary.distinctCases)
     && summary.distinctCases > 0 && summary.distinctCases <= summary.rows && Array.isArray(summary.corpora) && summary.corpora.length > 0
     && summary.corpora.every(row => object(row) && object(row.firstRunHoldout)
-      && ['receipt', 'recorded'].includes(row.firstRunHoldout.basis) && ratio(row.firstRunHoldout.supportedDelivery)),
+      && ['receipt', 'recorded'].includes(row.firstRunHoldout.basis) && ratio(row.firstRunHoldout.supportedDelivery)
+      && Array.isArray(row.negatives) && row.negatives.every(negative) && object(row.intendedStages)
+      && Object.entries(intendedStageCounts(row.negatives)).every(([key, count]) => row.intendedStages[key] === count)),
   'BEHAVIORAL_SUMMARY_INCOMPLETE');
   return summary;
 }
@@ -309,9 +338,15 @@ export function summarizeBehavior(runs) {
         supportedDelivery: { passed: first.recorded.passed, observed: first.recorded.observed } };
     const { metrics, cohorts } = report.candidate;
     const pairs = status => report.comparison.controls.filter(row => row.status === status).length;
+    // Each negative beside the stage its oracle names, so that one withheld
+    // earlier is never read as evidence for that later stage.
+    const negatives = report.candidate.results.filter(row => row.expected === 'withhold')
+      .map(({ id, cohort, stoppedAt, candidateShape, intendedStage, intendedStageExercised }) =>
+        ({ id, cohort, stoppedAt, candidateShape, intendedStage, intendedStageExercised }));
     return { name: run.name, corpusDigest: report.corpusDigest, revision: report.revision, cases: metrics.cases,
       supportedDelivery: metrics.supportedDelivery, unsupportedAcceptance: metrics.unsupportedAcceptance,
       negativeFinalCandidates: metrics.negativeFinalCandidates, unsupportedStops: metrics.unsupportedStops,
+      negatives, intendedStages: intendedStageCounts(negatives),
       controls: { tested: pairs('tested'), failed: pairs('failed'), unobserved: pairs('unobserved') },
       holdout: cohorts.holdout.supportedDelivery, firstRunHoldout, status: report.comparison.status };
   });
@@ -319,7 +354,8 @@ export function summarizeBehavior(runs) {
   const { rows, distinct } = countBehavioralCases(runs.map(run => run.corpus), tier === 'provider-free' ? 'provider-free' : 'live');
   return verifyBehavioralSummary({ version: 1, domain: runs[0].corpus.domain, tier, profile, rows, distinctCases: distinct, corpora,
     totals: { supportedDelivery: { passed: total('supportedDelivery', 'passed'), observed: total('supportedDelivery', 'observed') },
-      unsupportedAcceptance: { count: total('unsupportedAcceptance', 'count'), observed: total('unsupportedAcceptance', 'observed') } } });
+      unsupportedAcceptance: { count: total('unsupportedAcceptance', 'count'), observed: total('unsupportedAcceptance', 'observed') },
+      intendedStages: Object.fromEntries(Object.keys(intendedStageCounts([])).map(key => [key, total('intendedStages', key)])) } });
 }
 
 function readJson(path) {

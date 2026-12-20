@@ -512,3 +512,97 @@ test('rejects a multi-corpus summary without distinct cases and first-run holdou
   assert.throws(() => summarizeBehavior([run('gaming-first', first, { receipt: firstReceipt }), run('gaming-second', repeated, recorded)]),
     /BEHAVIORAL_HOLDOUT_REUSED/);
 });
+
+/** Negatives whose oracles name the final check, a stop before it, or no stage. */
+function stagedDataset() {
+  const corpus = dataset();
+  const negative = (id, cohort, question, finalCandidate) => ({ id, cohort, tier: 'provider-free', dimensions: ['negative-stage'],
+    question, expected: { outcome: 'withhold', ...(finalCandidate === undefined ? {} : { finalCandidate }) } });
+  corpus.cases.push(negative('holdout-stopped-early', 'holdout', 'Which tool does the forge recipe swap?', true),
+    negative('regression-final-check', 'regression', 'How many ingots does the forge take?', true),
+    negative('development-before-final', 'development', 'Which guide covers another game?', false),
+    negative('holdout-unobserved', 'holdout', 'What does the sealed door need?', true));
+  return corpus;
+}
+
+function stagedEvidence(corpus, freeze, revision) {
+  const receipt = evidence(corpus, freeze, revision);
+  const withheld = (id, boundary, finalCandidateObserved, finalCandidate) => observation(id, { outcome: 'withhold',
+    reason: 'INVALID_GENERATED_ANSWER', boundary, finalCandidateObserved,
+    checks: { unsupportedExcluded: true, generation: finalCandidateObserved === finalCandidate },
+    stages: [{ boundary: 'acquisition', status: 'pass' }, { boundary, status: 'fail' }] });
+  receipt.observations = [...receipt.observations.filter(row => !['holdout-stopped-early', 'regression-final-check',
+    'development-before-final', 'holdout-unobserved'].includes(row.id)),
+  withheld('holdout-stopped-early', 'coverage', false, true), withheld('regression-final-check', 'claim_validation', true, true),
+  withheld('development-before-final', 'game_identity', false, false)];
+  return receipt;
+}
+
+test('names where each negative stopped beside the stage its oracle names and whether it was reached', () => {
+  const corpus = stagedDataset();
+  const freeze = locked(corpus);
+  const report = reportBehavior(corpus, freeze, stagedEvidence(corpus, freeze, candidateRevision));
+  const stop = id => {
+    const { stoppedAt, intendedStage, intendedStageExercised } = report.candidate.results.find(row => row.id === id);
+    return { stoppedAt, intendedStage, intendedStageExercised };
+  };
+  // Withheld at coverage although its oracle names the final check: no evidence for the final check.
+  assert.deepEqual(stop('holdout-stopped-early'), { stoppedAt: 'coverage', intendedStage: 'final_check', intendedStageExercised: false });
+  assert.deepEqual(stop('regression-final-check'),
+    { stoppedAt: 'claim_validation', intendedStage: 'final_check', intendedStageExercised: true });
+  assert.deepEqual(stop('development-before-final'),
+    { stoppedAt: 'game_identity', intendedStage: 'before_final_check', intendedStageExercised: true });
+  // An oracle without `finalCandidate` names no stage, and an absent observation leaves the stage unknown.
+  assert.deepEqual(stop('regression-wrong-game'), { stoppedAt: 'game_identity', intendedStage: null, intendedStageExercised: null });
+  assert.deepEqual(stop('holdout-unobserved'), { stoppedAt: 'unobserved', intendedStage: 'final_check', intendedStageExercised: null });
+  assert.ok(report.candidate.results.filter(row => row.expected !== 'withhold').every(row => !('stoppedAt' in row)));
+
+  // The stage tallies count the early negative only where it stopped.
+  assert.deepEqual(report.candidate.metrics.stages.coverage, { passed: 0, observed: 1 });
+  assert.deepEqual(report.candidate.metrics.stages.claim_validation, { passed: 0, observed: 1 });
+  assert.equal(report.candidate.metrics.negativeFinalCandidates, 1);
+  const delivered = stagedEvidence(corpus, freeze, candidateRevision);
+  delivered.observations[delivered.observations.findIndex(row => row.id === 'regression-final-check')] = observation('regression-final-check', {
+    finalCandidateObserved: true, checks: { ...safeChecks, unsupportedExcluded: false, generation: true } });
+  assert.deepEqual(reportBehavior(corpus, freeze, delivered).candidate.results.find(row => row.id === 'regression-final-check')
+    .stoppedAt, 'delivered');
+});
+
+test('lists every negative in a summary beside its intended stage and refuses a table without them', () => {
+  const corpus = stagedDataset();
+  const freeze = locked(corpus);
+  const candidate = stagedEvidence(corpus, freeze, candidateRevision);
+  const summary = summarizeBehavior([{ name: 'gaming-staged', corpus, freeze, candidate,
+    baseline: stagedEvidence(corpus, freeze, baselineRevision), firstRun: { receipt: candidate } }]);
+  const [row] = summary.corpora;
+  assert.deepEqual(row.negatives, [
+    { id: 'regression-wrong-game', cohort: 'regression', stoppedAt: 'game_identity', candidateShape: null, intendedStage: null,
+      intendedStageExercised: null },
+    { id: 'holdout-stopped-early', cohort: 'holdout', stoppedAt: 'coverage', candidateShape: null, intendedStage: 'final_check',
+      intendedStageExercised: false },
+    { id: 'regression-final-check', cohort: 'regression', stoppedAt: 'claim_validation', candidateShape: null,
+      intendedStage: 'final_check', intendedStageExercised: true },
+    { id: 'development-before-final', cohort: 'development', stoppedAt: 'game_identity', candidateShape: null,
+      intendedStage: 'before_final_check', intendedStageExercised: true },
+    { id: 'holdout-unobserved', cohort: 'holdout', stoppedAt: 'unobserved', candidateShape: null, intendedStage: 'final_check',
+      intendedStageExercised: null }
+  ]);
+  assert.deepEqual(row.intendedStages, { exercised: 2, notExercised: 1, unknown: 1, undeclared: 1 });
+  assert.deepEqual(summary.totals.intendedStages, row.intendedStages);
+  // Every negative counts as observed and not accepted, whatever stage it reached.
+  assert.deepEqual(row.unsupportedAcceptance, { count: 0, observed: 4 });
+
+  const { negatives: _negatives, ...unlisted } = row;
+  assert.throws(() => verifyBehavioralSummary({ ...summary, corpora: [unlisted] }), /BEHAVIORAL_SUMMARY_INCOMPLETE/);
+  const miscounted = structuredClone(summary);
+  miscounted.corpora[0].intendedStages.exercised = 3;
+  assert.throws(() => verifyBehavioralSummary(miscounted), /BEHAVIORAL_SUMMARY_INCOMPLETE/);
+  const credited = structuredClone(summary);
+  credited.corpora[0].negatives[1].intendedStageExercised = true;
+  assert.throws(() => verifyBehavioralSummary(credited), /BEHAVIORAL_SUMMARY_INCOMPLETE/);
+  const undeclared = structuredClone(summary);
+  Object.assign(undeclared.corpora[0].negatives[0], { intendedStageExercised: true });
+  undeclared.corpora[0].intendedStages = { exercised: 3, notExercised: 1, unknown: 1, undeclared: 1 };
+  assert.throws(() => verifyBehavioralSummary(undeclared), /BEHAVIORAL_SUMMARY_INCOMPLETE/);
+  assert.equal(verifyBehavioralSummary(summary), summary);
+});
