@@ -192,6 +192,45 @@ and paired results. A pair requires two assessed unchanged submissions.
 Keep these observations separate from signed MCP delivery, live inference
 and installed-client measurements.
 
+### Replay retained isolated verdicts
+
+Use the [v2 replay scorer](../scripts/evaluation/gaming-judge-replay.mjs) with
+the original plan file, its independently recorded approval digest and the
+directory of 18 sanitized `<id>.observation.json` files. It reads local
+files only. Save the output separately from the original receipts.
+
+```powershell
+node scripts/evaluation/gaming-judge-replay.mjs $planPath $originalDigest $receiptDirectory
+node --test scripts/evaluation/gaming-judge-replay.test.mjs
+```
+
+The [v2 claim key](../examples/evaluation/behavioral/gaming-judge-v2.claims.json)
+preserves the original 18 candidates, answer expectations, 32 claim spans and
+coverage flags. It was derived after reviewing the first run. Treat this as a
+retrospective diagnostic. Preserve the original score. Freeze the evaluator
+and key separately before comparing any future runs. Neither belongs in model
+input. The plan binds the original submission. Its digest does not authenticate
+who produced a local observation.
+
+For each keyed claim, require every proof group from the specified source.
+Each alternative within a group lists the facts needed together. Exact quotes
+from that claim may supply the fragments jointly. A quotation from another
+claim, an uncited source or an unrelated part of a passage cannot substitute.
+A missing fact can warrant `UNSUPPORTED` without positive proof. A missing
+reference for a supported or contradicted span is reported separately from
+an altered quote. A real excerpt that leaves the actor or condition unresolved
+gets no full credit. The fragments describe this fixed evidence, never accepted
+player or answer wording.
+
+Read `model` as the direction of usable judgments and `recordedAuthorization`
+as the observed runtime decision, including safe structural vetoes. Neither
+measures user delivery. Review `exactCategory`, claim labels, flags, the
+individual source and quotation results and `meetsCriteria` separately.
+A successful command means the replay completed. Inspect the results for
+failures. A redacted invalid verdict stays unassessed, even if positive labels
+survived. A historical `VERDICT_SCHEMA_OR_BINDING` cannot be split after the
+fact. Replaying an old verdict does not test a revised prompt.
+
 ## Run the provider-free measurements
 
 Use the repository's pinned Node/npm and prepare the shared packages. The
