@@ -1,20 +1,69 @@
 {
-  "version": "gaming-evidence-judge/v1",
-  "note": "Hand-labelled by the implementer to exercise the judge seam. These are not model outputs, not reviewer labels and not an independent holdout.",
+  "version": "gaming-evidence-judge/v2",
+  "note": "Hand-labelled by the implementer to exercise the judge contract. These are not model outputs, not reviewer labels and not an independent holdout.",
   "verdicts": [
-    { "game": "Brackwater Signal", "question": "What does the storm flag actually do in Brackwater Signal?", "requirement": "requested function",
-      "passage": "Raising the storm flag closes the outer docks and doubles ferry fares until the weather clears.", "verdict": "supports", "labelledBy": "implementer" },
-    { "game": "Brackwater Signal", "question": "What does the storm flag actually do in Brackwater Signal?", "requirement": "requested function",
-      "passage": "The storm flag sits on the pier mast.", "verdict": "does_not_support", "labelledBy": "implementer" },
-    { "game": "Brackwater Signal", "question": "What does the storm flag actually do in Brackwater Signal?", "requirement": "requested function",
-      "passage": "During the storm flag ceremony, the harbor master closes the outer docks.", "verdict": "does_not_support", "labelledBy": "implementer" },
-    { "game": "Brackwater Signal", "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?", "requirement": "requested topic 1",
-      "passage": "To refuel the ferry, bring two fuel drums to the pier pump and hold the lever.", "verdict": "supports", "labelledBy": "implementer" },
-    { "game": "Brackwater Signal", "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?", "requirement": "requested topic 1",
-      "passage": "Two fuel drums sit beside the pier pump.", "verdict": "does_not_support", "labelledBy": "implementer" },
-    { "game": "Brackwater Signal", "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?", "requirement": "requested topic 1",
-      "passage": "To refuel the ferry, read two guides about the pier pump.", "verdict": "does_not_support", "labelledBy": "implementer" },
-    { "game": "Brackwater Signal", "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?", "requirement": "requested topic 1",
-      "passage": "To refuel the ferry, wheel both fuel drums to the pier pump and crank it until the gauge fills.", "verdict": "supports", "labelledBy": "implementer" }
+    {
+      "game": "Brackwater Signal",
+      "question": "What does the storm flag actually do in Brackwater Signal?",
+      "part": "requested function",
+      "passage": "Raising the storm flag closes the outer docks and doubles ferry fares until the weather clears.",
+      "verdict": "yes",
+      "reliedSentence": "Raising the storm flag closes the outer docks and doubles ferry fares until the weather clears.",
+      "labelledBy": "implementer"
+    },
+    {
+      "game": "Brackwater Signal",
+      "question": "What does the storm flag actually do in Brackwater Signal?",
+      "part": "requested function",
+      "passage": "The storm flag sits on the pier mast.",
+      "verdict": "no",
+      "reliedSentence": null,
+      "labelledBy": "implementer"
+    },
+    {
+      "game": "Brackwater Signal",
+      "question": "What does the storm flag actually do in Brackwater Signal?",
+      "part": "requested function",
+      "passage": "During the storm flag ceremony, the harbor master closes the outer docks.",
+      "verdict": "no",
+      "reliedSentence": null,
+      "labelledBy": "implementer"
+    },
+    {
+      "game": "Brackwater Signal",
+      "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?",
+      "part": "requested topic 1",
+      "passage": "To refuel the ferry, bring two fuel drums to the pier pump and hold the lever.",
+      "verdict": "yes",
+      "reliedSentence": "To refuel the ferry, bring two fuel drums to the pier pump and hold the lever.",
+      "labelledBy": "implementer"
+    },
+    {
+      "game": "Brackwater Signal",
+      "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?",
+      "part": "requested topic 1",
+      "passage": "Two fuel drums sit beside the pier pump.",
+      "verdict": "no",
+      "reliedSentence": null,
+      "labelledBy": "implementer"
+    },
+    {
+      "game": "Brackwater Signal",
+      "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?",
+      "part": "requested topic 1",
+      "passage": "To refuel the ferry, read two guides about the pier pump.",
+      "verdict": "no",
+      "reliedSentence": null,
+      "labelledBy": "implementer"
+    },
+    {
+      "game": "Brackwater Signal",
+      "question": "In Brackwater Signal, how do I refuel the ferry and how do I calibrate the tide gauge?",
+      "part": "requested topic 1",
+      "passage": "To refuel the ferry, wheel both fuel drums to the pier pump and crank it until the gauge fills.",
+      "verdict": "yes",
+      "reliedSentence": "To refuel the ferry, wheel both fuel drums to the pier pump and crank it until the gauge fills.",
+      "labelledBy": "implementer"
+    }
   ]
 }

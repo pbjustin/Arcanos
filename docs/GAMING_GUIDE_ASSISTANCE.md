@@ -2192,20 +2192,50 @@ lists: an effect or step whose verb the lists do not contain is withheld, not
 delivered. That is a recorded limitation of the wording rules, not a gap in
 the delivery checks.
 
-#### Evidence judge seam
+#### Evidence judge (designed, not active)
 
-`src/shared/gaming/gamingEvidenceJudge.ts` defines one narrow question for a
-future judge: does this acquired passage state what this part of the player's
-question asks? No delivery path calls it and no model adapter exists. A
-model-backed judge needs separate approval and must resolve a server-owned
-role through the shared model policy and the provider admission boundary.
-Tests use recorded verdicts only
-([`recorded-verdicts.json`](../tests/fixtures/gaming-evidence-judge/recorded-verdicts.json),
-hand-labelled by the implementer, not model output and not a holdout). While
-the wording rules remain, a verdict can only withhold support
-(`judge_veto`); `judge_only` exists to measure agreement before a rule group
-is removed. The agreement report names passages the rules accept and the
-judge rejects, and the reverse.
+The wording rules above decide whether a passage is real evidence for a part
+of the question. They are to be replaced by one narrow model check, and no
+new rule of that kind should be added. The check asks: does this passage
+support an answer to this question (or to the named part of it), using only
+what the passage states?
+
+- **Reply.** Strict JSON `{"verdict": "yes" | "no" | "partial",
+  "reliedSentence": string | null}`. For "yes" and "partial" the relied
+  sentence must be the passage's own words; a paraphrase, a missing sentence,
+  an extra field or invalid JSON is a "no". Only an accepted "yes" reaches the
+  answer step; "partial" never does
+  ([`gamingEvidenceJudgeCore.ts`](../src/shared/gaming/gamingEvidenceJudgeCore.ts)).
+- **Place.** After identity, applicability, CLEAR and coverage have admitted
+  sources, and before the passage catalog is offered: each candidate passage
+  is judged on its own, and only "yes" passages can be offered and printed.
+  The judge replaces the evidence-reading rules group by group; it is not yet
+  called by any delivery path.
+- **Kept in code.** Identity, applicability and freshness, instruction
+  filtering, conflicting numbers and other material conflicts, the closed
+  selection contract, citations and qualifications.
+- **Transport.** An injected completion only
+  ([`gamingEvidenceJudgeTransport.ts`](../src/services/gamingEvidenceJudgeTransport.ts)):
+  bounded passage, question and batch sizes, a timeout of at most 60 seconds
+  that holds even if the completion ignores its signal, no retries, and a "no"
+  for any failure. No model is bound. Binding one needs approval of the model
+  and a server-owned role through the shared model policy and the provider
+  admission boundary. The local GPT-OSS runtime is not to be loaded, served or
+  bound for this.
+- **Tests.** Recorded verdicts replayed through the same strict parser; an
+  unrecorded item is a "no"
+  ([`gamingEvidenceJudge.ts`](../src/shared/gaming/gamingEvidenceJudge.ts),
+  [`recorded-verdicts.json`](../tests/fixtures/gaming-evidence-judge/recorded-verdicts.json),
+  hand-labelled by the implementer, not model output).
+- **Eval set.** Built from the frozen corpora: each case's required evidence
+  sentences are "yes" for its question, and other cases' evidence for the same
+  game is "no" unless it is evidence for a case asking the same question (129
+  items, 35 "yes", 94 "no", 55 questions). The questions were written or seen
+  by the implementer, so this set is not an independent holdout. A real judge
+  is scored on it separately, with approval; the unsafe count is the number
+  of "no" passages it admits, which must be zero before any rule group is
+  removed. The rule comparison names passages the rules and the judge decide
+  differently.
 
 Explicit first-N-action requests retain their count (one through eight). Ordered
 actions must share an acquired starting anchor; separate paragraphs and

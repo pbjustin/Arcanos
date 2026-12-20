@@ -23,6 +23,12 @@ listed (its sections G and H). It is a historical, provider-free record; the
   recorded verdicts was added so rules can later be removed against a model the
   user approves. No model was used to judge anything: the user's local model is
   not ready, and paid provider calls were not authorized.
+- A later message from the user, sent from another chat at 23:49 UTC and
+  delivered after this work, asked to stop adding hand-written wording rules
+  and to build the evidence judge instead. The identity rules (`35f2042`,
+  23:43) came before it; the v6 rules (`1c1cac6`, 23:54) came after it was sent
+  but before it arrived. No wording rule was added after it arrived, and the
+  judge was then built to that specification (section A).
 - Everything ran in a cloud container on Node 24.18.1 and npm 11.16.0. The
   lockfile fetches seven packages as GitHub tarballs that this network refuses;
   they were installed from the npm registry at the same versions through a
@@ -42,7 +48,7 @@ listed (its sections G and H). It is a historical, provider-free record; the
 | Two withheld v6 holdouts | Fixed. "actually" and "really" are not request terms; "close" joins "open"; a sentence-initial gerund other than an "-ing" preposition may act on the subject; a lowercase number word completes an imperative ("bring two fuel drums"), matched case-sensitively so "Portal 2 offers ..." never counts. | `1c1cac6` | `tests/gaming-ordinary-wording-support.test.ts`; six-corpus replay (section B) |
 | Negative-control stage coverage (#1630) | Done. Four coverage-stopped frozen negatives are driven to the final selection check through their paired controls' requests and withheld there, while each control's own selection is delivered. Each negative row now reports where it stopped, the stage its oracle names and whether that stage was exercised. The incomplete ferry selection reaches the final check after the v6 fix. | `7340d97`, `4d11f6f` | `tests/gaming-negative-control-stage-coverage.test.ts`; `scripts/evaluation/behavioral.test.mjs` (47 of 47) |
 | R13 / H.7. Nothing enforces the CLEAR v11 rollout | Done. A promotion gate in the existing `rollout-policy` job compares the build's `GAMING_CLEAR_POLICY_VERSION` with a repository-owned approved marker (`gaming-clear-policy/v10`, what `main` runs). A differing build cannot promote automatically; a manual dispatch passes only with a drain record bound to both versions, the exact commit, ordered recent timestamps and a same-repository issue comment. Missing or malformed values fail closed. | `5cda3d8`, `c4879dd` | `tests/railway-gaming-clear-rollout-guard.test.js`; the workflow's triggers are unchanged (`workflow_run` on `main`, `workflow_dispatch`) |
-| Judge seam (user decision) | Done. `gamingEvidenceJudge.ts`: question, interface, recorded-verdict judge, combination policy (a verdict can only withhold support while rules remain) and an agreement report. Not called by delivery; no model adapter. | `dc7e860` | `tests/gaming-evidence-judge.test.ts`; on seven hand-labelled items the report names one passage the rules accept and a judge would reject, and one step the closed verb list rejects |
+| Evidence judge (user direction) | Built, not active. One narrow check, "does this passage support an answer to this question?", returns strict yes, no or partial plus the passage sentence it relied on; a paraphrase, a malformed reply, a failure or a timeout is a "no", and only an accepted "yes" may reach the answer step. The transport takes an injected completion only: no model is bound and the local GPT-OSS runtime is not used. Tests replay recorded verdicts; a 129-item eval set from the frozen corpora (35 yes, 94 no) scores a real judge later by the unsupported passages it admits. No delivery path calls it yet. | `dc7e860` and the judge commit | `tests/gaming-evidence-judge-core.test.ts`, `tests/gaming-evidence-judge-transport.test.ts`, `tests/gaming-evidence-judge.test.ts` (28 tests) |
 | H.4. AGENTS.md wording | Done. The rule names the delivered answer: a server-printed passage selection for ordinary guide questions, model prose only where no selection contract applies and every statement passes the checks. | `c2a1e72` | `docs:check` |
 | H.8. Frontend and plugin instructions | Proposed text recorded in the [Gaming integration inventory](../../../../../integrations/arcanos-gaming/README.md#pending-instruction-revision-withheld-and-partial-answers): tell a withheld answer (`INVALID_GENERATED_ANSWER`) from an outage and present a partial answer (`ACCEPTED_PARTIAL_EVIDENCE`) with the backend's notice. The released workflow file, its pinned size and hash, and the installed plugin are unchanged. | `c2a1e72` | `tests/gaming-skill-composition.test.ts` still pins the released bytes |
 | R8 / H.2. Headings glued to the next sentence | Done on the #1629 line, not merged into #1631 (section A.1). | `d92cc12` on `rebuild/1629-extraction` | `tests/gaming-document-block-boundaries.test.ts` (41 tests) |
@@ -152,11 +158,14 @@ No rule group was removed. The fixes added or widened these wording rules:
   counted-imperative helper in request reading.
 
 Each is the smallest change that fixed a reproduced failure, and each is
-paired with negatives. The judge seam is the path to removing rules: once a
-model is approved, run it over recorded items in `judge_veto` and `judge_only`
-modes, and remove a rule group only when the agreement report shows no passage
-it accepts that the judge rejects. Two candidates already appear: a reading
-instruction inside a step counts as support ("To refuel the ferry, read two
+paired with negatives. The v6 ones were added after the user's request to stop
+adding such rules was sent but before it arrived; whether to keep or revert
+them until the judge is validated is the user's decision. The evidence judge
+is the path to removing rules: once a model is approved, score it on the eval
+set and the recorded items, place it before the passage catalog, and remove a
+rule group only when the judge admits no "no" passage and the rule comparison
+shows what changes. Two candidates already appear: a reading instruction
+inside a step counts as support for the rules ("To refuel the ferry, read two
 guides about the pier pump."), and the closed verb lists reject steps such as
 "wheel ... crank".
 
