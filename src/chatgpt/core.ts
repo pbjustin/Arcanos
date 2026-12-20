@@ -17,7 +17,7 @@ import {
   buildConfirmationRequestFingerprintHash, createConfirmationChallenge, verifyConfirmationChallenge,
 } from '@transport/http/middleware/confirmationChallengeStore.js';
 import type { ChatGptPrincipal } from './auth.js';
-import { corePrincipalActorKey, hasCorePermission } from './coreAuth.js';
+import { CHATGPT_FRONTEND, corePrincipalActorKey, corePrincipalFrontend, hasCorePermission } from './coreAuth.js';
 
 const errorMessages = {
   CORE_CONFIRMATION_REQUIRED: 'Confirm this exact Core memory save, then return the issued confirmation token.',
@@ -47,6 +47,16 @@ function checkInputText(value: string, key: Buffer): string {
   return text;
 }
 
+/**
+ * Models choose idempotency keys, so two frontends can choose the same one. The verified frontend keeps their
+ * sessions, jobs and saves apart. ChatGPT keys keep the form that its stored records already use.
+ */
+function separateFrontendKeys<Input extends object>(principal: ChatGptPrincipal, input: Input): Input {
+  const frontend = corePrincipalFrontend(principal);
+  return frontend !== CHATGPT_FRONTEND && 'idempotencyKey' in input
+    ? { ...input, idempotencyKey: `${frontend}/${input.idempotencyKey}` } : input;
+}
+
 async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInputs['writeCoreMemory']) {
   const { idempotencyKey, sessionId, confirmationToken } = input;
   const text = checkInputText(input.text, key);
@@ -74,13 +84,14 @@ async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInput
 
 /** Execute only the authorized, fixed Core tools admitted by the dedicated OAuth verifier. */
 export async function executeCoreMcp(
-  principal: ChatGptPrincipal, name: CoreMcpToolName, input: unknown,
+  principal: ChatGptPrincipal, name: CoreMcpToolName, rawInput: unknown,
   { requestId }: { requestId?: string; traceId?: string } = {},
 ) {
   if (!isCoreMcpToolName(name) || !hasCorePermission(principal, coreMcpToolScope(name))) {
     return failure('CORE_PERMISSION_DENIED');
   }
-  if (!isCoreMcpInput(name, input)) return failure('CORE_INPUT_INVALID');
+  if (!isCoreMcpInput(name, rawInput)) return failure('CORE_INPUT_INVALID');
+  const input = separateFrontendKeys(principal, rawInput);
   getRequestAbortSignal()?.throwIfAborted();
   const owner = corePrincipalActorKey(principal);
   const canReadSession = () => hasCorePermission(principal, CORE_MEMORY_READ_SCOPE);

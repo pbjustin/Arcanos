@@ -3,6 +3,13 @@ import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
+const coreSettings = {
+  CHATGPT_CORE_ENABLED: 'true', CHATGPT_CORE_ISSUER: 'https://composition-issuer.invalid/',
+  CHATGPT_CORE_RESOURCE: 'https://composition-resource.invalid/chatgpt/core/mcp',
+  CHATGPT_CORE_JWKS_URL: 'https://composition-issuer.invalid/jwks', CHATGPT_CORE_OWNER_SUBJECT: 'composition-owner',
+  CHATGPT_CORE_OAUTH_CLIENT_ID: 'composition-chatgpt', CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: 'claude=composition-claude',
+  CHATGPT_CORE_INITIAL_SCOPES: 'arcanos:core:query arcanos:core:diagnostics', CHATGPT_CORE_ALLOWED_ORIGINS: ' ',
+};
 // Real createApp, parsers, both authentication boundaries and the GPT HTTP
 // route. External execution/startup dependencies below are deterministic fixtures.
 const fixtureEnvironment: Record<string, string | undefined> = {
@@ -15,7 +22,7 @@ const fixtureEnvironment: Record<string, string | undefined> = {
   MCP_ALLOWED_ORIGINS: '', JSON_LIMIT: '256kb',
   CHATGPT_MCP_ENABLED: undefined, CHATGPT_MCP_ISSUER: undefined,
   CHATGPT_MCP_RESOURCE: undefined, CHATGPT_MCP_JWKS_URL: undefined,
-  CHATGPT_CORE_ENABLED: undefined,
+  ...Object.fromEntries(Object.keys(coreSettings).map(name => [name, undefined])),
 };
 const originalEnvironment = new Map(Object.keys(fixtureEnvironment).map(name => [name, process.env[name]]));
 for (const [name, value] of Object.entries(fixtureEnvironment)) {
@@ -92,7 +99,8 @@ function configureNewIntegration(mode: 'disabled' | 'misconfigured' | 'enabled')
 
 beforeEach(() => {
   jest.clearAllMocks();
-  for (const name of ['CHATGPT_MCP_ENABLED', 'CHATGPT_MCP_ISSUER', 'CHATGPT_MCP_RESOURCE', 'CHATGPT_MCP_JWKS_URL']) {
+  for (const name of ['CHATGPT_MCP_ENABLED', 'CHATGPT_MCP_ISSUER', 'CHATGPT_MCP_RESOURCE', 'CHATGPT_MCP_JWKS_URL',
+    ...Object.keys(coreSettings)]) {
     delete process.env[name];
   }
 });
@@ -176,6 +184,27 @@ describe('ChatGPT integration in the real application composition', () => {
       expect(routeGptRequestMock).not.toHaveBeenCalled();
     },
   );
+
+  it('serves Core from its environment settings behind its own authentication and origin checks', async () => {
+    Object.assign(process.env, coreSettings);
+    const app = createApp();
+    const send = () => request(app).post('/chatgpt/core/mcp').set('Content-Type', 'application/json');
+    const anonymous = await send().send('{malformed JSON');
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body).toEqual({ error: 'CORE_AUTHORIZATION_REQUIRED' });
+    expect(anonymous.headers['www-authenticate']).toContain('scope="arcanos:core:query arcanos:core:diagnostics"');
+    const operator = await send().set('Authorization', `Bearer ${fixtureEnvironment.MCP_BEARER_TOKEN}`).send(initializeRequest);
+    expect(operator.status).toBe(401);
+    const browser = await send().set('Origin', 'https://browser.invalid').send(initializeRequest);
+    expect(browser.status).toBe(403);
+    expect(browser.body).toEqual({ error: 'CORE_ORIGIN_DENIED' });
+
+    process.env.CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS = 'claude';
+    const malformed = await request(createApp()).post('/chatgpt/core/mcp').send(initializeRequest);
+    expect(malformed.status).toBe(503);
+    expect(buildOperatorServerMock).not.toHaveBeenCalled();
+    expect(routeGptRequestMock).not.toHaveBeenCalled();
+  });
 
   it('does not reinterpret a valid legacy operator credential as new OAuth authority', async () => {
     configureNewIntegration('enabled');

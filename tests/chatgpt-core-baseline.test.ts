@@ -4,7 +4,7 @@ import { getRequestRemainingMs } from '@arcanos/runtime/requestAbort';
 import { expect, it } from '@jest/globals';
 import request, { type Response, type Test } from 'supertest';
 import {
-  CORE_DIAGNOSTICS_SCOPE, CORE_MCP_PATH, CORE_MEMORY_READ_SCOPE, CORE_METADATA_PATH, CORE_QUERY_SCOPE,
+  CORE_DIAGNOSTICS_SCOPE, CORE_MCP_PATH, CORE_MEMORY_READ_SCOPE, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_SCOPES,
 } from '@shared/chatgpt/coreMcpContract.js';
 import {
   GENERATED_AT, PRIVATE_DETAIL, backend, coreApp, coreConfiguration, coreToken, initializeRequest, settleCoreJob,
@@ -222,6 +222,10 @@ const readBaseline = () => {
   return recorded;
 };
 
+const anotherFrontend = {
+  CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: 'claude=claude-fixture-client', CHATGPT_CORE_ALLOWED_ORIGINS: 'https://claude.ai',
+};
+
 it('keeps every recorded ChatGPT Core exchange, stored identifier and provider request', async () => {
   const transcript = await transcribe(coreConfiguration());
   if (process.env.CORE_BASELINE_RECORD) {
@@ -230,9 +234,9 @@ it('keeps every recorded ChatGPT Core exchange, stored identifier and provider r
   expect(transcript).toEqual(readBaseline());
 }, 60_000);
 
-it.each(['core-fixture-client'])('keeps records stored by the base commit usable for %s', async clientId => {
+it.each(['core-fixture-client', 'claude-fixture-client'])('keeps records stored by the base commit usable for %s', async clientId => {
   const { storedRecords: { sessionId, answered, queued, jobs, sessions } } = JSON.parse(readFileSync(fixtureUrl, 'utf8'));
-  const call = await recordCaller(coreConfiguration(), clientId);
+  const call = await recordCaller(coreConfiguration(anotherFrontend), clientId);
   for (const { retryHash, ...job } of jobs) backend.jobs.set(job.id, { ...job, idempotency_key_hash: retryHash });
   for (const [id, session] of sessions) backend.sessions.set(id, session);
   expect(await call('readCoreMemory', { sessionId })).toEqual({ ok: true, sessionId, notes: [stored.note.text] });
@@ -245,7 +249,8 @@ it.each(['core-fixture-client'])('keeps records stored by the base commit usable
   expect(prompt).toBe(stored.queued.prompt);
   for (const remembered of [stored.note.text, stored.answered.prompt]) expect(sessionContext).toContain(remembered);
 
-  // A retry of a stored request still finds the stored result.
+  // A retry of a stored request still finds the stored result. Only ChatGPT can have made those requests.
+  if (clientId !== 'core-fixture-client') return;
   expect(await call('startCoreSession', stored.session)).toEqual({ ok: true, sessionId });
   expect(await call('writeCoreMemory', { ...stored.note, sessionId })).toEqual({ ok: true, sessionId });
   expect(await call('coreAsk', { ...stored.answered, sessionId })).toMatchObject({ status: 'completed', jobId: answered });
@@ -267,3 +272,22 @@ it('stops an operation after 35 seconds, or earlier when its access token expire
     expect(remaining).toBeLessThanOrEqual(expected);
   }
 });
+
+it('is unchanged for ChatGPT when another frontend is approved', async () => {
+  expect(await transcribe(coreConfiguration(anotherFrontend))).toEqual(readBaseline());
+}, 60_000);
+
+it('changes only the scopes requested before a client is known when broader initial consent is configured', async () => {
+  const expected = readBaseline();
+  const connectionChallenges = [
+    'anonymous initialize', 'expired token', 'token for another client', 'token for another owner', 'token without the query scope',
+  ];
+  for (const { name, headers } of expected.exchanges as Exchange[]) {
+    if (!connectionChallenges.includes(name)) continue;
+    const recorded = headers['www-authenticate'];
+    headers['www-authenticate'] = recorded.replace(`scope="${CORE_QUERY_SCOPE}"`, `scope="${CORE_SCOPES.join(' ')}"`);
+    expect(headers['www-authenticate']).not.toBe(recorded);
+  }
+  const configuration = coreConfiguration({ ...anotherFrontend, CHATGPT_CORE_INITIAL_SCOPES: CORE_SCOPES.join(' ') });
+  expect(await transcribe(configuration)).toEqual(expected);
+}, 60_000);

@@ -9,8 +9,8 @@ import { getRequestAbortSignal, getRequestRemainingMs, runWithRequestAbortTimeou
 import { config as runtimeConfig } from '@platform/runtime/config.js';
 import { createRateLimitMiddleware } from '@platform/runtime/security.js';
 import {
-  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE,
-  coreMcpTools, coreMcpToolScope, isCoreMcpInput, isCoreMcpMutation, isCoreMcpOutput, isCoreMcpToolName, type CoreScope,
+  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE, coreMcpTools, coreMcpToolScope,
+  isCoreMcpInput, isCoreMcpMutation, isCoreMcpOutput, isCoreMcpToolName, type CoreMcpToolName, type CoreScope,
 } from '@shared/chatgpt/coreMcpContract.js';
 import { createClientDisconnectAbortScope } from '@shared/http/clientDisconnectAbort.js';
 import { hasUnsafeBlockingConditions } from '@services/safety/runtimeState.js';
@@ -20,18 +20,19 @@ import {
 import type { ChatGptPrincipal } from '../chatgpt/auth.js';
 import type { executeCoreMcp } from '../chatgpt/core.js';
 import {
-  coreAuthChallenge, corePrincipalActorKey, coreProtectedResourceMetadata, createCoreTokenVerifier,
-  hasCorePermission, readCoreAuthConfiguration, type CoreAuthConfiguration,
+  CHATGPT_FRONTEND, coreAuthChallenge, corePrincipalActorKey, corePrincipalFrontend, coreProtectedResourceMetadata,
+  createCoreTokenVerifier, hasCorePermission, readCoreAuthConfiguration, type CoreAuthConfiguration,
 } from '../chatgpt/coreAuth.js';
 
 const CORE_OPERATION_TIMEOUT_MS = 35_000;
 const fatalUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
 const jsonContentType = /^[\t ]*application\/json(?:[\t ]*;[\t ]*charset[\t ]*=[\t ]*(?:utf-8|"utf-8"))?[\t ]*$/i;
 
-function missingSessionScope(principal: ChatGptPrincipal, sessionId: string | undefined): CoreScope | undefined {
-  if (sessionId === undefined) return;
-  if (!hasCorePermission(principal, CORE_MEMORY_READ_SCOPE)) return CORE_MEMORY_READ_SCOPE;
-  if (!hasCorePermission(principal, CORE_MEMORY_WRITE_SCOPE)) return CORE_MEMORY_WRITE_SCOPE;
+/** Permissions this exact call still needs. A session-bound question also reads and writes Core memory. */
+function missingScopes(principal: ChatGptPrincipal, name: CoreMcpToolName, args: unknown): CoreScope[] {
+  const usesSession = name === 'coreAsk' && isCoreMcpInput(name, args) && args.sessionId !== undefined;
+  return [coreMcpToolScope(name), ...(usesSession ? [CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE] as const : [])]
+    .filter(scope => !hasCorePermission(principal, scope));
 }
 
 /** The Core resource authenticates every MCP request before allocating or parsing its body. */
@@ -78,21 +79,26 @@ export function createChatGptCoreMcpRouter(options: {
       return;
     }
     const origin = req.header('origin');
-    if (origin && origin !== new URL(configuration.resource).origin) {
+    if (origin && origin !== new URL(configuration.resource).origin && !configuration.allowedOrigins?.includes(origin)) {
+      // The header is caller text. Record only the origin it parses to.
+      req.logger?.warn('core.origin.denied', { origin: URL.canParse(origin) ? new URL(origin).origin.slice(0, 256) : 'invalid' });
       res.status(403).json({ error: 'CORE_ORIGIN_DENIED' });
       return;
     }
+    // An unauthenticated request cannot be attributed to a client, so every connection gets the same consent scopes.
+    const challenge = (error: Parameters<typeof coreAuthChallenge>[2]) =>
+      res.setHeader('WWW-Authenticate', coreAuthChallenge(configuration, configuration.initialScopes ?? [], error));
     const authorization = req.headersDistinct.authorization;
     const result = await verify(authorization?.length === 1 ? authorization[0] : undefined);
     if (!result.ok) {
-      res.setHeader('WWW-Authenticate', coreAuthChallenge(configuration, CORE_QUERY_SCOPE, result.error));
+      challenge(result.error);
       res.status(result.status).json({ error: 'CORE_AUTHORIZATION_REQUIRED' });
       return;
     }
     try {
       req.authenticatedActorKey = corePrincipalActorKey(result.principal);
     } catch {
-      res.setHeader('WWW-Authenticate', coreAuthChallenge(configuration, CORE_QUERY_SCOPE, 'invalid_token'));
+      challenge('invalid_token');
       res.status(401).json({ error: 'CORE_AUTHORIZATION_REQUIRED' });
       return;
     }
@@ -131,12 +137,25 @@ export function createChatGptCoreMcpRouter(options: {
       return;
     }
     const principal = principals.get(req)!;
+    const name: unknown = req.body?.params?.name;
     const args: unknown = req.body?.params?.arguments;
-    if (req.body?.method !== 'tools/call' || req.body?.params?.name !== 'coreAsk'
-      || !JSONRPCRequestSchema.safeParse(req.body).success
-      || !hasCorePermission(principal)
-      || !isCoreMcpInput('coreAsk', args)
-      || missingSessionScope(principal, args.sessionId)) {
+    if (req.body?.method !== 'tools/call' || !isCoreMcpToolName(name) || !JSONRPCRequestSchema.safeParse(req.body).success) {
+      next();
+      return;
+    }
+    const missing = missingScopes(principal, name, args);
+    const frontend = corePrincipalFrontend(principal);
+    if (missing.length && frontend !== CHATGPT_FRONTEND && configuration.status === 'ready') {
+      // ChatGPT reads the authorization challenge in a tool result. Standard MCP clients act only on the HTTP
+      // response. The granted scopes are repeated so that renewed consent does not drop them.
+      const expired = !hasCorePermission(principal);
+      req.logger?.warn('core.scope.required', { frontend, tool: name, scopes: missing });
+      res.setHeader('WWW-Authenticate', coreAuthChallenge(
+        configuration, [...principal.scopes, ...missing], expired ? 'invalid_token' : 'insufficient_scope'));
+      res.status(expired ? 401 : 403).json({ error: 'CORE_AUTHORIZATION_REQUIRED' });
+      return;
+    }
+    if (name !== 'coreAsk' || missing.length || !isCoreMcpInput(name, args)) {
       next();
       return;
     }
@@ -156,6 +175,7 @@ export function createChatGptCoreMcpRouter(options: {
 
   router.post(CORE_MCP_PATH, boundedParser, admitQuery, async (req, res) => {
     const principal = principals.get(req)!;
+    const frontend = corePrincipalFrontend(principal);
     const disconnect = createClientDisconnectAbortScope(req, res, 'Core client disconnected.');
     const server = new Server({ name: 'arcanos-core-private', version: '1.0.0' }, {
       capabilities: { tools: {} },
@@ -169,22 +189,19 @@ export function createChatGptCoreMcpRouter(options: {
       const name = request.params.name;
       if (!isCoreMcpToolName(name)) return toolError('CORE_TOOL_UNAVAILABLE');
       const args = request.params.arguments;
-      const scope = coreMcpToolScope(name);
-      const denied = (neededScope: CoreScope) => ({
-        ...toolError('CORE_PERMISSION_DENIED'),
-        _meta: {
-          'mcp/www_authenticate': configuration.status === 'ready'
-            ? [coreAuthChallenge(configuration, neededScope, hasCorePermission(principal) ? 'insufficient_scope' : 'invalid_token')]
-            : [],
-        },
-      });
-      if (!hasCorePermission(principal, scope)) return denied(scope);
-      if (!isCoreMcpInput(name, args)) return toolError('CORE_INPUT_INVALID');
-      if (name === 'coreAsk') {
-        const missingScope = missingSessionScope(principal, 'sessionId' in args ? args.sessionId : undefined);
-        if (missingScope) return denied(missingScope);
-        if (!providerAdmitted.has(req)) return toolError('CORE_UNAVAILABLE');
+      const [missingScope] = missingScopes(principal, name, args);
+      if (missingScope) {
+        return {
+          ...toolError('CORE_PERMISSION_DENIED'),
+          _meta: {
+            'mcp/www_authenticate': configuration.status === 'ready'
+              ? [coreAuthChallenge(configuration, [missingScope], hasCorePermission(principal) ? 'insufficient_scope' : 'invalid_token')]
+              : [],
+          },
+        };
       }
+      if (!isCoreMcpInput(name, args)) return toolError('CORE_INPUT_INVALID');
+      if (name === 'coreAsk' && !providerAdmitted.has(req)) return toolError('CORE_UNAVAILABLE');
       if (isCoreMcpMutation(name) && isUnsafe()) return toolError('CORE_UNAVAILABLE');
 
       const inheritedSignal = getRequestAbortSignal();
@@ -192,23 +209,32 @@ export function createChatGptCoreMcpRouter(options: {
       const timeoutMs = Math.min(CORE_OPERATION_TIMEOUT_MS, options.timeoutMs ?? CORE_OPERATION_TIMEOUT_MS,
         getRequestRemainingMs() ?? CORE_OPERATION_TIMEOUT_MS, principal.expiresAt * 1_000 - Date.now());
       if (timeoutMs <= 0) return toolError('CORE_TIMEOUT');
+      // Attribute each execution to its verified frontend without recording any content or identifier.
+      const observe = (outcome: string) => req.logger?.info('core.tool.completed', { frontend, tool: name, outcome });
       let aborted = false;
       try {
         const output = await runWithRequestAbortTimeout({
           timeoutMs, requestId: req.requestId, parentSignal: signal, abortMessage: 'Core request timed out.',
           onAbort: () => { aborted = true; },
         }, () => execute(principal, name, args, { requestId: req.requestId, traceId: req.traceId }));
-        if (!isCoreMcpOutput(name, output)) return toolError('CORE_OUTPUT_INVALID');
-        // Keep the short-lived confirmation token in the structured tool reply only.
-        const summary: Record<string, unknown> = { ...output };
-        delete summary.confirmationToken;
+        if (!isCoreMcpOutput(name, output)) {
+          observe('CORE_OUTPUT_INVALID');
+          return toolError('CORE_OUTPUT_INVALID');
+        }
+        observe(!output.ok ? output.error.code : 'status' in output ? output.status : 'ok');
+        // ChatGPT reads the structured reply, so its text omits the short-lived confirmation token. Other MCP
+        // clients may show their model only the text, which must then carry the complete structured reply.
+        const text: Record<string, unknown> = { ...output };
+        if (frontend === CHATGPT_FRONTEND) delete text.confirmationToken;
         return {
           structuredContent: { ...output },
-          content: [{ type: 'text' as const, text: JSON.stringify(summary) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(text) }],
           ...(!output.ok ? { isError: true } : {}),
         };
       } catch {
-        return toolError(aborted ? (signal.aborted ? 'CORE_CANCELLED' : 'CORE_TIMEOUT') : 'CORE_UNAVAILABLE');
+        const code = aborted ? (signal.aborted ? 'CORE_CANCELLED' : 'CORE_TIMEOUT') : 'CORE_UNAVAILABLE';
+        observe(code);
+        return toolError(code);
       }
     });
     res.once('close', () => {

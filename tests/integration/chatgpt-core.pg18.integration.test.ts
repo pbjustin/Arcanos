@@ -81,17 +81,19 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   const issuer = 'https://core-issuer.example.test/';
   const resource = `https://arcanos.example.test${CORE_MCP_PATH}`;
   const oauthClientId = 'core-fixture-client';
+  const claudeClientId = 'claude-fixture-client';
   const { publicKey, privateKey } = await generateKeyPair('ES256');
-  async function makeClient(ownerSubject: string) {
+  async function makeClient(ownerSubject: string, clientId = oauthClientId) {
     const app = express();
     app.use(createChatGptCoreMcpRouter({
       configuration: { status: 'ready', issuer, resource, ownerSubject, oauthClientId,
+        additionalClients: [{ frontend: 'claude', oauthClientId: claudeClientId }],
         jwksUrl: new URL('jwks', issuer).href, metadataUrl: new URL(CORE_METADATA_PATH, resource).href },
       verification: { keyResolver: async () => publicKey, readEnvironmentValue: () => undefined },
       isUnsafe: () => false,
       providerAdmission: (_req, _res, next) => next()
     }));
-    const token = await new SignJWT({ scope: CORE_SCOPES.join(' '), client_id: oauthClientId })
+    const token = await new SignJWT({ scope: CORE_SCOPES.join(' '), client_id: clientId })
       .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt' }).setIssuer(issuer).setAudience(resource)
       .setSubject(ownerSubject).setJti(randomUUID()).setIssuedAt().setExpirationTime('2m').sign(privateKey);
     return async (name: string, args: Record<string, unknown>) => {
@@ -209,6 +211,23 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
     sessionId: isolatedSession.sessionId, continuitySaved: true,
   });
   expect(model).toHaveBeenCalledTimes(3);
+
+  // A second frontend that picks the same keys stays separate until the owner supplies the exact session.
+  const claude = await makeClient('fixture-owner', claudeClientId);
+  const separate = await claude('startCoreSession', { idempotencyKey: 'core-fixture-session' });
+  expect(separate).toEqual({ ok: true, sessionId: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(separate.sessionId).not.toBe(sessionId);
+  expect(await claude('readCoreMemory', { sessionId: separate.sessionId })).toMatchObject({ ok: true, notes: [] });
+  expect(await claude('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text] });
+  const secondSave = { ...save, text: 'synthetic second frontend detail' };
+  const challenge = await claude('writeCoreMemory', secondSave);
+  expect(await claude('writeCoreMemory', { ...secondSave, confirmationToken: challenge.confirmationToken })).toMatchObject({ ok: true });
+  expect(await core('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text, secondSave.text] });
+  const continued = await claude('coreAsk', { sessionId, prompt: followUpPrompt, idempotencyKey: first.idempotencyKey });
+  expect(continued.jobId).not.toBe(admitted.jobId);
+  expect(await complete(continued.jobId)).toMatchObject({
+    ok: true, status: 'completed', answer: 'Observed prior turn: true. Observed saved note: true.', sessionId,
+  });
   const rows = await admin?.query('SELECT count(*)::int AS count FROM job_data');
-  expect(rows?.rows[0].count).toBe(3);
+  expect(rows?.rows[0].count).toBe(4);
 }, 30_000);
