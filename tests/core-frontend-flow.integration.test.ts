@@ -123,9 +123,9 @@ async function session(clientId: string, scope: string = CORE_SCOPES.join(' '), 
 }
 type Session = Awaited<ReturnType<typeof session>>;
 
-async function saveNote(frontend: Session, note: { sessionId: string; text: string; idempotencyKey: string }) {
-  const { confirmationToken } = await frontend.call('writeCoreMemory', note);
-  return frontend.call('writeCoreMemory', { ...note, confirmationToken });
+async function saveNote(chatGpt: Session, note: { sessionId: string; text: string; idempotencyKey: string }) {
+  const { confirmationToken } = await chatGpt.call('writeCoreMemory', note);
+  return chatGpt.call('writeCoreMemory', { ...note, confirmationToken });
 }
 
 async function until(condition: () => boolean) {
@@ -133,7 +133,7 @@ async function until(condition: () => boolean) {
 }
 
 describe.each(frontends)('$frontend connection', ({ clientId, callback }) => {
-  it('discovers, authorizes with PKCE for the exact resource, and completes all seven tools', async () => {
+  it('authorizes with PKCE for the exact resource and completes all six available tools', async () => {
     const base = await listen();
     const provider = new FixtureConnector(clientId, callback);
     const client = await authorize(base, provider);
@@ -144,7 +144,8 @@ describe.each(frontends)('$frontend connection', ({ clientId, callback }) => {
     expect(provider.credentials?.refresh_token).toEqual(expect.any(String));
 
     const { tools } = await client.listTools();
-    expect(tools).toEqual(coreMcpTools.map(({ securitySchemes: _extension, ...tool }) => expect.objectContaining(tool)));
+    expect(tools).toEqual(coreMcpTools.filter(tool => tool.name !== 'writeCoreMemory')
+      .map(({ securitySchemes: _extension, ...tool }) => expect.objectContaining(tool)));
     // Directory and model-API limits published for hosted MCP clients.
     for (const tool of tools) {
       expect(tool.name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
@@ -160,9 +161,7 @@ describe.each(frontends)('$frontend connection', ({ clientId, callback }) => {
     };
     const { sessionId } = await call('startCoreSession', { idempotencyKey: 'functional-session' });
     const note = { sessionId, text: 'Prefer short examples.', idempotencyKey: 'functional-note' };
-    const challenge = await call('writeCoreMemory', note);
-    expect(challenge).toMatchObject({ ok: false, error: { code: 'CORE_CONFIRMATION_REQUIRED' } });
-    expect(await call('writeCoreMemory', { ...note, confirmationToken: challenge.confirmationToken })).toEqual({ ok: true, sessionId });
+    expect(await saveNote(await session(chatGptClient), note)).toEqual({ ok: true, sessionId });
     expect(await call('readCoreMemory', { sessionId })).toEqual({ ok: true, sessionId, notes: [note.text] });
     const accepted = await call('coreAsk', { prompt: 'Use my saved preference.', idempotencyKey: 'functional-question', sessionId });
     expect(accepted).toEqual({ ok: true, status: 'pending', jobId: expect.any(String) });
@@ -190,7 +189,7 @@ describe('connector credential lifetime', () => {
     const client = await authorize(base, provider);
     const first = provider.credentials!;
     await expire(provider, claude.clientId);
-    expect((await client.listTools()).tools).toHaveLength(7);
+    expect((await client.listTools()).tools).toHaveLength(6);
     expect(provider.credentials!.refresh_token).not.toBe(first.refresh_token);
     expect(provider.credentials!.scope).toBe(first.scope);
 
@@ -203,7 +202,7 @@ describe('connector credential lifetime', () => {
     await expect(client.listTools()).rejects.toBeInstanceOf(UnauthorizedError);
     expect(provider.authorizationUrl).toBeInstanceOf(URL);
     const reconnected = await authorize(base, new FixtureConnector(claude.clientId, claude.callback));
-    expect((await reconnected.listTools()).tools).toHaveLength(7);
+    expect((await reconnected.listTools()).tools).toHaveLength(6);
   });
 
   it('keeps another frontend connected when the owner revokes one grant', async () => {
@@ -215,7 +214,7 @@ describe('connector credential lifetime', () => {
     await expire(revoked, claude.clientId);
     await expire(retained, future.clientId);
     await expect(revokedClient.listTools()).rejects.toBeInstanceOf(UnauthorizedError);
-    expect((await retainedClient.listTools()).tools).toHaveLength(7);
+    expect((await retainedClient.listTools()).tools).toHaveLength(6);
   });
 
   it('starts with two tools after query-only consent and gains the rest through HTTP step-up', async () => {
@@ -236,7 +235,7 @@ describe('connector credential lifetime', () => {
     await connector(base, provider).transport.finishAuth(authorization.approve(provider.authorizationUrl!));
     const escalated = await connect(base, provider);
     expect((await escalated.listTools()).tools.map(tool => tool.name))
-      .toEqual(['coreAsk', 'getCoreJobResult', 'startCoreSession', 'readCoreMemory', 'writeCoreMemory']);
+      .toEqual(['coreAsk', 'getCoreJobResult', 'startCoreSession', 'readCoreMemory']);
     expect(textOnly(await escalated.callTool(question))).toMatchObject({ ok: true, status: 'pending' });
   });
 
@@ -252,7 +251,7 @@ describe('connector credential lifetime', () => {
     expect(backend.effects()).toEqual(NO_EFFECTS);
     expect((await client.listTools()).tools).toHaveLength(2);
     const reconnected = await authorize(await listen(), new FixtureConnector(claude.clientId, claude.callback));
-    expect((await reconnected.listTools()).tools).toHaveLength(7);
+    expect((await reconnected.listTools()).tools).toHaveLength(6);
   });
 
   it('honors a narrower owner grant and stops when the backend no longer approves the client', async () => {
@@ -289,13 +288,17 @@ describe('MCP transport for an approved frontend', () => {
       ['coreAsk', { prompt: 'Injected.', idempotencyKey: 'injected-owner', owner: 'another-owner' }],
       ['coreAsk', { prompt: 'Injected.', idempotencyKey: 'future-client/forged-key' }],
       ['startCoreSession', { idempotencyKey: 'future-client/forged-key' }],
-      ['writeCoreMemory', { sessionId: 'a'.repeat(64), text: 'Injected.', idempotencyKey: 'injected-note', confirmGate: true }],
       ['inspectCoreDiagnostics', { area: 'queue', filters: { includePayload: true } }],
       ['readCoreProductivity', { view: 'summary', workspaceId: 'another-workspace' }],
     ] as const) {
       const { result } = (await send(toolCall(name, args)).expect(200)).body;
       expect(result).toEqual({ isError: true, content: [{ type: 'text', text: 'CORE_INPUT_INVALID' }] });
     }
+    const chatGpt = await session(chatGptClient);
+    const { result } = (await chatGpt.send(toolCall('writeCoreMemory', {
+      sessionId: 'a'.repeat(64), text: 'Injected.', idempotencyKey: 'injected-note', confirmGate: true,
+    })).expect(200)).body;
+    expect(result).toEqual({ isError: true, content: [{ type: 'text', text: 'CORE_INPUT_INVALID' }] });
     expect(backend.effects()).toEqual(NO_EFFECTS);
   });
 
@@ -360,9 +363,7 @@ describe('cross-frontend memory ownership', () => {
     const first = await chatGpt.call('coreAsk', { prompt: 'Remember the first turn.', idempotencyKey: 'shared-turn', sessionId });
     await settleCoreJob(first.jobId);
 
-    // Both notes use the same model-chosen key, and neither replaces the other.
-    await saveNote(hosted, { sessionId, text: 'Saved from the second frontend.', idempotencyKey: 'shared-note' });
-    const notes = ['Saved from the first frontend.', 'Saved from the second frontend.'];
+    const notes = ['Saved from the first frontend.'];
     expect(await hosted.call('readCoreMemory', { sessionId })).toMatchObject({ notes });
     let context = '';
     backend.providerOutcome = async () => {
@@ -407,15 +408,15 @@ describe('cross-frontend memory ownership', () => {
   });
 });
 
-describe('confirmed memory writes from a text-only frontend', () => {
+describe('memory write approval boundary', () => {
   const unconfirmed = { ok: false, error: { code: 'CORE_CONFIRMATION_REQUIRED' } };
 
-  it('saves once, only after the exact challenge is returned', async () => {
-    const hosted = await session(claude.clientId);
-    const { sessionId } = await hosted.call('startCoreSession', { idempotencyKey: 'confirmed-session' });
+  it('saves once from ChatGPT after the exact challenge is returned', async () => {
+    const chatGpt = await session(chatGptClient);
+    const { sessionId } = await chatGpt.call('startCoreSession', { idempotencyKey: 'confirmed-session' });
     const note = { sessionId, text: 'Approved by the owner.', idempotencyKey: 'confirmed-note' };
-    const save = (changes: object) => hosted.call('writeCoreMemory', { ...note, ...changes });
-    const notes = async () => (await hosted.call('readCoreMemory', { sessionId })).notes;
+    const save = (changes: object) => chatGpt.call('writeCoreMemory', { ...note, ...changes });
+    const notes = async () => (await chatGpt.call('readCoreMemory', { sessionId })).notes;
 
     expect(await save({ confirmationToken: unknownId })).toMatchObject(unconfirmed);
     const { confirmationToken: spent } = await save({});
@@ -435,19 +436,37 @@ describe('confirmed memory writes from a text-only frontend', () => {
     expect(await notes()).toEqual([note.text]);
   });
 
-  it('rejects an expired challenge and one issued to another frontend', async () => {
-    const [chatGpt, hosted] = [await session(chatGptClient), await session(claude.clientId)];
+  it('rejects an expired ChatGPT challenge', async () => {
+    const chatGpt = await session(chatGptClient);
     const { sessionId } = await chatGpt.call('startCoreSession', { idempotencyKey: 'expiring-session' });
     const note = { sessionId, text: 'Pending approval.', idempotencyKey: 'expiring-note' };
-    const { confirmationToken: foreign } = await chatGpt.call('writeCoreMemory', note);
-    expect(await hosted.call('writeCoreMemory', { ...note, confirmationToken: foreign })).toMatchObject(unconfirmed);
-    const { confirmationToken } = await hosted.call('writeCoreMemory', note);
+    const { confirmationToken } = await chatGpt.call('writeCoreMemory', note);
     const expiry = Date.now() + 121_000;
     const clock = jest.spyOn(Date, 'now').mockReturnValue(expiry);
-    const expired = await hosted.call('writeCoreMemory', { ...note, confirmationToken });
-    clock.mockRestore();
-    expect(expired).toMatchObject(unconfirmed);
+    try {
+      expect(await chatGpt.call('writeCoreMemory', { ...note, confirmationToken })).toMatchObject(unconfirmed);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(await chatGpt.call('readCoreMemory', { sessionId })).toMatchObject({ notes: [] });
+  });
+
+  it.each(frontends)('withholds the save tool and challenge from $frontend even with the memory write scope', async ({ clientId }) => {
+    const [chatGpt, hosted] = [await session(chatGptClient), await session(clientId)];
+    const { sessionId } = await hosted.call('startCoreSession', { idempotencyKey: 'restricted-save-session' });
+    const note = { sessionId, text: 'Pending approval in ChatGPT.', idempotencyKey: 'restricted-save-note' };
+    const { confirmationToken } = await chatGpt.call('writeCoreMemory', note);
+    expect(confirmationToken).toEqual(expect.any(String));
+
+    for (const input of [note, { ...note, confirmationToken }]) {
+      const response = await hosted.send(toolCall('writeCoreMemory', input)).expect(200);
+      expect(response.headers['www-authenticate']).toBeUndefined();
+      expect(response.body.result).toEqual({ isError: true, content: [{ type: 'text', text: 'CORE_TOOL_UNAVAILABLE' }] });
+    }
     expect(await hosted.call('readCoreMemory', { sessionId })).toMatchObject({ notes: [] });
+
+    expect(await chatGpt.call('writeCoreMemory', { ...note, confirmationToken })).toEqual({ ok: true, sessionId });
+    expect(await hosted.call('readCoreMemory', { sessionId })).toMatchObject({ notes: [note.text] });
   });
 });
 
@@ -557,11 +576,11 @@ describe('scoped reads and attribution', () => {
   it('attributes each execution to its frontend without logging content, handles or credentials', async () => {
     const [chatGpt, hosted] = [await session(chatGptClient), await session(claude.clientId)];
     const { sessionId } = await hosted.call('startCoreSession', { idempotencyKey: 'observed-session' });
-    const { confirmationToken } = await hosted.call('writeCoreMemory', { sessionId, text: 'Observed note.', idempotencyKey: 'observed-note' });
+    const { confirmationToken } = await chatGpt.call('writeCoreMemory', { sessionId, text: 'Observed note.', idempotencyKey: 'observed-note' });
     const { jobId } = await chatGpt.call('coreAsk', { prompt: 'Observed question.', idempotencyKey: 'observed-question' });
     expect(backend.events.map(({ event, data }) => [event, data])).toEqual([
       ['core.tool.completed', { frontend: 'claude', tool: 'startCoreSession', outcome: 'ok' }],
-      ['core.tool.completed', { frontend: 'claude', tool: 'writeCoreMemory', outcome: 'CORE_CONFIRMATION_REQUIRED' }],
+      ['core.tool.completed', { frontend: 'chatgpt', tool: 'writeCoreMemory', outcome: 'CORE_CONFIRMATION_REQUIRED' }],
       ['core.tool.completed', { frontend: 'chatgpt', tool: 'coreAsk', outcome: 'pending' }],
     ]);
     const log = JSON.stringify(backend.events);

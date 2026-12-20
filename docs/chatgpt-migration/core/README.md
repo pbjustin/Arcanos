@@ -171,7 +171,7 @@ evidence.
 | Frontend | Source | Provider-free tests on December 20, 2026 | Installed and live |
 | --- | --- | --- | --- |
 | ChatGPT | Unchanged client setting and reply format | Every exchange recorded at `de37526a4bc0728013062e47f728c5f6eb285f9d` is unchanged, with and without Claude approved. Records stored by that commit stay usable. | The dated observations below still apply. They were not repeated for this change. |
-| Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | Passed | **Not run.** No Auth0 application, deployment or connector was created. |
+| Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | The generic MCP fixture covers six tools. Explicit note saves require the existing ChatGPT flow. | **Not run.** No Auth0 application, deployment or connector was created. |
 
 - The [ChatGPT baseline](../../../tests/chatgpt-core-baseline.test.ts) replays 65
   exchanges recorded from the base commit. It compares statuses, response
@@ -186,10 +186,11 @@ evidence.
   the complete application from its environment settings and checks that Core
   authenticates before parsing.
 - The [compatibility suite](../../../tests/core-frontend-flow.integration.test.ts)
-  takes an MCP SDK client through discovery, PKCE sign-in, all seven tools,
-  renewal with rotation, permission requests, shared sessions, confirmed saves
-  and durable jobs, also after a frontend is removed. Its authorization server and
-  model are synthetic. The SDK
+  takes an MCP SDK client through discovery, PKCE sign-in, the six available
+  tools, renewal with rotation, permission requests, shared sessions and durable
+  jobs, also after a frontend is removed. It checks that the generic client cannot
+  save an explicit note and can read one saved through ChatGPT. Its authorization
+  server and model are synthetic. The SDK
   client asks for a missing permission only when it holds no refresh token. With
   one, the owner must reconnect. How hosted Claude behaves there is open.
 - The [PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)
@@ -197,9 +198,11 @@ evidence.
 - The [package suite](../../../tests/core-frontend-package.test.ts) checks the
   shared skill, both manifests and the connection record.
 
-Independent security and contract reviews found no way around authentication,
-permissions, ownership or spending limits. They did find a log field that repeated
-caller text, and gaps in the tests and this documentation. These were corrected.
+The independent review identified a failure mode in optional frontend settings,
+an overlap between OAuth renewal and step-up, and a gap in generic memory save
+approval. Core preserves a valid ChatGPT registration when it rejects optional
+settings, separates renewal from step-up for other clients, and reserves explicit
+note saves for ChatGPT's existing approval flow.
 
 These tests do not show how the hosted Claude app behaves. Claude support stays
 unverified until the [live acceptance plan](../../CORE_FRONTENDS.md#live-acceptance)

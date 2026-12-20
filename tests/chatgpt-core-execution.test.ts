@@ -69,19 +69,21 @@ const { executeCoreQueuedJob } = await import('../src/services/chatgptCoreJobs.j
 const issuer = 'https://issuer.invalid/';
 const resource = 'https://core.invalid' + CORE_MCP_PATH;
 const oauthClientId = 'fixture-client';
+const additionalClientId = 'fixture-added-client';
 const memoryScopes = [CORE_QUERY_SCOPE, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE];
 let signingKeys: Awaited<ReturnType<typeof generateKeyPair>>;
 beforeAll(async () => { signingKeys = await generateKeyPair('RS256'); });
 
-async function principal(subject = 'fixture-owner', scopes: readonly string[] = memoryScopes) {
+async function principal(subject = 'fixture-owner', scopes: readonly string[] = memoryScopes, clientId = oauthClientId) {
   const verify = createCoreTokenVerifier({
     status: 'ready', issuer, resource, oauthClientId, ownerSubject: subject,
     jwksUrl: issuer + 'jwks', metadataUrl: resource,
+    ...(clientId === additionalClientId ? { additionalClients: [{ frontend: 'added', oauthClientId: additionalClientId }] } : {}),
   }, {
     keyResolver: async () => signingKeys.publicKey,
     readEnvironmentValue: () => undefined,
   });
-  const token = await new SignJWT({ client_id: oauthClientId, scope: scopes.join(' ') })
+  const token = await new SignJWT({ client_id: clientId, scope: scopes.join(' ') })
     .setIssuer(issuer).setAudience(resource).setSubject(subject).setIssuedAt().setExpirationTime('5m')
     .setProtectedHeader({ alg: 'RS256', typ: 'at+jwt' }).sign(signingKeys.privateKey);
   const result = await verify('Bearer ' + token);
@@ -120,6 +122,29 @@ beforeEach(() => {
 });
 
 describe('private Core canonical execution', () => {
+  it('requires the legacy ChatGPT client for note saves at the execution boundary', async () => {
+    const owner = await principal();
+    const added = await principal('fixture-owner', memoryScopes, additionalClientId);
+    const session = await executeCoreMcp(owner, 'startCoreSession', { idempotencyKey: 'owned-session' });
+    const sessionId = getId(session, 'sessionId');
+    const save = { sessionId, text: 'An exact fixture note.', idempotencyKey: 'legacy-save' };
+    const challenge = await executeCoreMcp(owner, 'writeCoreMemory', save);
+    const confirmationToken = getId(challenge, 'confirmationToken');
+    loadChatGptCoreSessionMemory.mockClear();
+    saveChatGptCoreSessionMemory.mockClear();
+
+    for (const args of [save, { ...save, confirmationToken }]) {
+      await expect(executeCoreMcp(added, 'writeCoreMemory', args))
+        .resolves.toMatchObject({ ok: false, error: { code: 'CORE_PERMISSION_DENIED' } });
+    }
+    expect(loadChatGptCoreSessionMemory).not.toHaveBeenCalled();
+    expect(saveChatGptCoreSessionMemory).not.toHaveBeenCalled();
+    await expect(executeCoreMcp(owner, 'writeCoreMemory', { ...save, confirmationToken }))
+      .resolves.toEqual({ ok: true, sessionId });
+    await expect(executeCoreMcp(added, 'readCoreMemory', { sessionId }))
+      .resolves.toEqual({ ok: true, sessionId, notes: [save.text] });
+  });
+
   it('returns a new Core answer inline when the worker finishes during the initial observation', async () => {
     const owner = await principal();
     getJobById.mockImplementationOnce(async jobId => {

@@ -7,9 +7,12 @@
 exact OAuth resource and issuer when configured. Requests require a signed
 access token for that resource, an approved OAuth client, the configured owner
 subject, and the scopes for the requested tool. ChatGPT and other approved
-[frontends](CORE_FRONTENDS.md), such as Claude, use the same endpoint. A missing
-tool permission returns a tool error with `mcp/www_authenticate` metadata to
-ChatGPT, and HTTP 403 with an `insufficient_scope` challenge to other clients.
+[frontends](CORE_FRONTENDS.md), such as Claude, use the same endpoint. An
+available tool with missing permissions returns a tool error with
+`mcp/www_authenticate` metadata to ChatGPT, and HTTP 403 with an
+`insufficient_scope` challenge to other clients. If a verified token for another
+client expires before MCP dispatch, HTTP 401 requests renewal with its existing
+grants. `writeCoreMemory` is available only through ChatGPT.
 
 | Tool | Effect | Required scope in addition to `arcanos:core:query` |
 | --- | --- | --- |
@@ -17,7 +20,7 @@ ChatGPT, and HTTP 403 with an `insufficient_scope` challenge to other clients.
 | `getCoreJobResult` | Waits briefly for the caller's exact job and returns its owned status or answer. | `arcanos:core:memory:read` for session-bound jobs. Sessionless jobs need only query scope. |
 | `startCoreSession` | Creates or reuses a private Core conversation session. | `arcanos:core:memory:write` |
 | `readCoreMemory` | Reads bounded memory from a session owned by that principal. | `arcanos:core:memory:read` |
-| `writeCoreMemory` | Saves an explicit note after a one-use challenge bound to the same owner, session and request. | `arcanos:core:memory:write` |
+| `writeCoreMemory` | In ChatGPT, saves an explicit note after a one-use challenge bound to the same owner, session and request. | `arcanos:core:memory:write` |
 | `inspectCoreDiagnostics` | Returns bounded runtime, worker, queue, or learning and training observations. | `arcanos:core:diagnostics` |
 | `readCoreProductivity` | Reads the canonical focus or summary view for the configured owner tenancy. | `arcanos:core:productivity:read` |
 

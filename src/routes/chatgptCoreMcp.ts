@@ -22,7 +22,7 @@ import type { ChatGptPrincipal } from '../chatgpt/auth.js';
 import type { executeCoreMcp } from '../chatgpt/core.js';
 import {
   CHATGPT_FRONTEND, coreAuthChallenge, corePrincipalActorKey, corePrincipalFrontend, coreProtectedResourceMetadata,
-  createCoreTokenVerifier, hasCorePermission, readCoreAuthConfiguration,
+  createCoreTokenVerifier, hasCorePermission, isCoreToolAvailableForFrontend, readCoreAuthConfiguration,
   type CoreAuthConfiguration, type ReadyCoreAuthConfiguration,
 } from '../chatgpt/coreAuth.js';
 
@@ -166,7 +166,8 @@ export function createChatGptCoreMcpRouter(options: {
     }
     const name: unknown = req.body?.params?.name;
     const args: unknown = req.body?.params?.arguments;
-    if (req.body?.method !== 'tools/call' || !isCoreMcpToolName(name) || !JSONRPCRequestSchema.safeParse(req.body).success) {
+    if (req.body?.method !== 'tools/call' || !isCoreMcpToolName(name) || !isCoreToolAvailableForFrontend(frontend, name)
+      || !JSONRPCRequestSchema.safeParse(req.body).success) {
       next();
       return;
     }
@@ -201,7 +202,10 @@ export function createChatGptCoreMcpRouter(options: {
     const disconnect = createClientDisconnectAbortScope(req, res, 'Core client disconnected.');
     const server = new Server({ name: 'arcanos-core-private', version: '1.0.0' }, {
       capabilities: { tools: {} },
-      instructions: 'Use Core for backend-dependent questions. Preserve the original prompt and the same idempotency key for an uncertain submission. Continue an accepted job by polling getCoreJobResult for that job ID only, up to three times per turn. If still pending, report it as pending. Present a Core answer only after backend completion. Use only an owned Core session for backend memory. Obtain explicit user approval after a memory save challenge before returning its token with the exact original request.',
+      instructions: 'Use Core for backend-dependent questions. Preserve the original prompt and the same idempotency key for an uncertain submission. Continue an accepted job by polling getCoreJobResult for that job ID only, up to three times per turn. If still pending, report it as pending. Present a Core answer only after backend completion. Use only an owned Core session for backend memory.'
+        + (frontend === CHATGPT_FRONTEND
+          ? ' Obtain explicit user approval after a memory save challenge before returning its token with the exact original request.'
+          : ' Saving memory notes is unavailable on this frontend.'),
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -209,12 +213,13 @@ export function createChatGptCoreMcpRouter(options: {
         throw new McpError(ErrorCode.InternalError, 'CORE_TIMEOUT');
       }
       return {
-        tools: coreMcpTools.filter(tool => hasCorePermission(principal, coreMcpToolScope(tool.name))),
+        tools: coreMcpTools.filter(tool =>
+          isCoreToolAvailableForFrontend(frontend, tool.name) && hasCorePermission(principal, coreMcpToolScope(tool.name))),
       };
     });
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const name = request.params.name;
-      if (!isCoreMcpToolName(name)) return toolError('CORE_TOOL_UNAVAILABLE');
+      if (!isCoreMcpToolName(name) || !isCoreToolAvailableForFrontend(frontend, name)) return toolError('CORE_TOOL_UNAVAILABLE');
       const args = request.params.arguments;
       const [missingScope] = missingScopes(principal, name, args);
       if (missingScope) {
@@ -251,10 +256,9 @@ export function createChatGptCoreMcpRouter(options: {
           return toolError('CORE_OUTPUT_INVALID');
         }
         observe(!output.ok ? output.error.code : 'status' in output ? output.status : 'ok');
-        // ChatGPT reads the structured reply, so its text omits the short-lived confirmation token. Other MCP
-        // clients may show their model only the text, which must then carry the complete structured reply.
+        // The legacy save challenge carries its token only in the structured reply.
         const text: Record<string, unknown> = { ...output };
-        if (frontend === CHATGPT_FRONTEND) delete text.confirmationToken;
+        delete text.confirmationToken;
         return {
           structuredContent: { ...output },
           content: [{ type: 'text' as const, text: JSON.stringify(text) }],

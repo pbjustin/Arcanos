@@ -113,7 +113,8 @@ describe('approved Core frontend authentication', () => {
     const bearer = await coreToken(claims);
     await post(bearer).send(initializeRequest).expect(200);
     const { body } = await post(bearer).send(toolsList).expect(200);
-    expect(body.result.tools).toEqual(coreMcpTools);
+    const expectedTools = frontend === 'chatgpt' ? coreMcpTools : coreMcpTools.filter(tool => tool.name !== 'writeCoreMemory');
+    expect(body.result.tools).toEqual(expectedTools);
     await post(bearer).send(toolCall('readCoreProductivity', { view: 'focus' })).expect(200);
     await post(await coreToken()).send(toolCall('readCoreProductivity', { view: 'focus' })).expect(200);
     const [observed, original] = backend.productivityCalls as { actorKey: string }[];
@@ -248,7 +249,6 @@ describe('Core permission discovery and consent', () => {
   it.each([
     ['startCoreSession', { idempotencyKey: 'step-up-session' }, [CORE_MEMORY_WRITE_SCOPE]],
     ['readCoreMemory', { sessionId }, [CORE_MEMORY_READ_SCOPE]],
-    ['writeCoreMemory', { sessionId, text: 'Denied.', idempotencyKey: 'step-up-note' }, [CORE_MEMORY_WRITE_SCOPE]],
     ['inspectCoreDiagnostics', { area: 'runtime' }, [CORE_DIAGNOSTICS_SCOPE]],
     ['readCoreProductivity', { view: 'focus' }, [CORE_PRODUCTIVITY_READ_SCOPE]],
     ['coreAsk', { prompt: 'Continue.', idempotencyKey: 'step-up-question', sessionId }, [CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE]],
@@ -266,6 +266,16 @@ describe('Core permission discovery and consent', () => {
     expect(chatGpt.body.result).toMatchObject({ isError: true, content: [{ type: 'text', text: 'CORE_PERMISSION_DENIED' }] });
     expect(scopeOf(chatGpt.body.result._meta['mcp/www_authenticate'][0])).toBe(`${CORE_QUERY_SCOPE} ${needed[0]}`);
     expect(chatGpt.headers['www-authenticate']).toBeUndefined();
+    expect(backend.effects()).toEqual(NO_EFFECTS);
+  });
+
+  it('does not offer scope escalation for a memory save even to query-only generic clients', async () => {
+    const bearer = await coreToken({ client_id: claudeClient, scope: CORE_QUERY_SCOPE });
+    const { body, headers } = await post(bearer)
+      .send(toolCall('writeCoreMemory', { sessionId, text: 'A proposed note.', idempotencyKey: 'withheld-note' }))
+      .expect(200);
+    expect(headers['www-authenticate']).toBeUndefined();
+    expect(body.result).toEqual({ isError: true, content: [{ type: 'text', text: 'CORE_TOOL_UNAVAILABLE' }] });
     expect(backend.effects()).toEqual(NO_EFFECTS);
   });
 

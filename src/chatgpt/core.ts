@@ -17,7 +17,9 @@ import {
   buildConfirmationRequestFingerprintHash, createConfirmationChallenge, verifyConfirmationChallenge,
 } from '@transport/http/middleware/confirmationChallengeStore.js';
 import type { ChatGptPrincipal } from './auth.js';
-import { CHATGPT_FRONTEND, corePrincipalActorKey, corePrincipalFrontend, hasCorePermission } from './coreAuth.js';
+import {
+  CHATGPT_FRONTEND, corePrincipalActorKey, corePrincipalFrontend, hasCorePermission, isCoreToolAvailableForFrontend,
+} from './coreAuth.js';
 
 const errorMessages = {
   CORE_CONFIRMATION_REQUIRED: 'Confirm this exact Core memory save, then return the issued confirmation token.',
@@ -49,10 +51,9 @@ function checkInputText(value: string, key: Buffer): string {
 
 /**
  * Models choose idempotency keys, so two frontends can choose the same one. The verified frontend keeps their
- * sessions, jobs and saves apart. ChatGPT keys keep the form that its stored records already use.
+ * sessions and jobs apart. ChatGPT keys keep the form that its stored records already use.
  */
-function separateFrontendKeys<Input extends object>(principal: ChatGptPrincipal, input: Input): Input {
-  const frontend = corePrincipalFrontend(principal);
+function separateFrontendKeys<Input extends object>(frontend: string, input: Input): Input {
   return frontend !== CHATGPT_FRONTEND && 'idempotencyKey' in input
     ? { ...input, idempotencyKey: `${frontend}/${input.idempotencyKey}` } : input;
 }
@@ -90,8 +91,10 @@ export async function executeCoreMcp(
   if (!isCoreMcpToolName(name) || !hasCorePermission(principal, coreMcpToolScope(name))) {
     return failure('CORE_PERMISSION_DENIED');
   }
+  const frontend = corePrincipalFrontend(principal);
+  if (!isCoreToolAvailableForFrontend(frontend, name)) return failure('CORE_PERMISSION_DENIED');
   if (!isCoreMcpInput(name, rawInput)) return failure('CORE_INPUT_INVALID');
-  const input = separateFrontendKeys(principal, rawInput);
+  const input = separateFrontendKeys(frontend, rawInput);
   getRequestAbortSignal()?.throwIfAborted();
   const owner = corePrincipalActorKey(principal);
   const canReadSession = () => hasCorePermission(principal, CORE_MEMORY_READ_SCOPE);

@@ -3,7 +3,7 @@ import { createRemoteJWKSet } from 'jose';
 import { parseCorsAllowedOrigins } from '@platform/runtime/corsConfig.js';
 import { getEnv } from '@platform/runtime/env.js';
 import {
-  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_SCOPES, type CoreScope,
+  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_SCOPES, type CoreMcpToolName, type CoreScope,
 } from '@shared/chatgpt/coreMcpContract.js';
 import {
   createScopedChatGptTokenVerifier, hasVerifiedChatGptPermission, readHttpsIdentifier,
@@ -12,6 +12,11 @@ import {
 
 /** The original registration. Its stored sessions and jobs predate frontend labels. */
 export const CHATGPT_FRONTEND = 'chatgpt';
+
+/** Preserve legacy saves while withholding generic saves until trusted approval is available. */
+export function isCoreToolAvailableForFrontend(frontend: string, name: CoreMcpToolName): boolean {
+  return name !== 'writeCoreMemory' || frontend === CHATGPT_FRONTEND;
+}
 
 /** An approved OAuth registration. The label is server configuration, never a request value. */
 interface CoreFrontendClient {

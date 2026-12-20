@@ -96,17 +96,23 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
     const token = await new SignJWT({ scope: CORE_SCOPES.join(' '), client_id: clientId })
       .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt' }).setIssuer(issuer).setAudience(resource)
       .setSubject(ownerSubject).setJti(randomUUID()).setIssuedAt().setExpirationTime('2m').sign(privateKey);
-    return async (name: string, args: Record<string, unknown>) => {
+    async function callResult(name: string, args: Record<string, unknown>) {
       const response = await request(app).post(CORE_MCP_PATH)
         .set('Authorization', `Bearer ${token}`).set('Accept', 'application/json, text/event-stream')
         .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
       expect(response.status).toBe(200);
-      return response.body.result.structuredContent;
+      return response.body.result;
+    }
+    return {
+      callResult,
+      async call(name: string, args: Record<string, unknown>) {
+        return (await callResult(name, args)).structuredContent;
+      },
     };
   }
 
-  const core = await makeClient('fixture-owner');
-  const other = await makeClient('fixture-other-owner');
+  const { call: core } = await makeClient('fixture-owner');
+  const { call: other } = await makeClient('fixture-other-owner');
   const unavailable = { status: 'unavailable', reason: 'storage_unavailable' };
   expect(await core('inspectCoreDiagnostics', { area: 'learning' })).toMatchObject({
     ok: true, area: 'learning', learning: {
@@ -144,7 +150,7 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   expect(await core('writeCoreMemory', { ...save, confirmationToken })).toMatchObject({ ok: true });
   expect(await core('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text] });
 
-  const reconnectedCore = await makeClient('fixture-owner');
+  const { call: reconnectedCore } = await makeClient('fixture-owner');
   expect(await reconnectedCore('readCoreMemory', { sessionId }))
     .toMatchObject({ ok: true, sessionId, notes: [save.text] });
   const isolatedSession = await reconnectedCore('startCoreSession', { idempotencyKey: 'core-fixture-isolated-session' });
@@ -213,16 +219,22 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   expect(model).toHaveBeenCalledTimes(3);
 
   // A second frontend that picks the same keys stays separate until the owner supplies the exact session.
-  const claude = await makeClient('fixture-owner', claudeClientId);
+  const { call: claude, callResult: claudeResult } = await makeClient('fixture-owner', claudeClientId);
   const separate = await claude('startCoreSession', { idempotencyKey: 'core-fixture-session' });
   expect(separate).toEqual({ ok: true, sessionId: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(separate.sessionId).not.toBe(sessionId);
   expect(await claude('readCoreMemory', { sessionId: separate.sessionId })).toMatchObject({ ok: true, notes: [] });
   expect(await claude('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text] });
-  const secondSave = { ...save, text: 'synthetic second frontend detail' };
-  const challenge = await claude('writeCoreMemory', secondSave);
-  expect(await claude('writeCoreMemory', { ...secondSave, confirmationToken: challenge.confirmationToken })).toMatchObject({ ok: true });
-  expect(await core('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text, secondSave.text] });
+  const secondSave = { sessionId, text: 'synthetic detail pending approval', idempotencyKey: 'core-fixture-note-two' };
+  const challenge = await core('writeCoreMemory', secondSave);
+  expect(await claudeResult('writeCoreMemory', { ...secondSave, confirmationToken: challenge.confirmationToken })).toEqual({
+    isError: true, content: [{ type: 'text', text: 'CORE_TOOL_UNAVAILABLE' }],
+  });
+  expect(await core('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text] });
+  const confirmed = { ...secondSave, confirmationToken: challenge.confirmationToken };
+  expect(await core('writeCoreMemory', confirmed)).toEqual({ ok: true, sessionId });
+  expect(await core('writeCoreMemory', confirmed)).toEqual({ ok: true, sessionId });
+  expect(await claude('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text, secondSave.text] });
   const continued = await claude('coreAsk', { sessionId, prompt: followUpPrompt, idempotencyKey: first.idempotencyKey });
   expect(continued.jobId).not.toBe(admitted.jobId);
   expect(await complete(continued.jobId)).toMatchObject({
