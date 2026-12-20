@@ -235,7 +235,7 @@ describe('owner approval of a memory note', () => {
 });
 
 describe('what the owner sees before approving', () => {
-  const form = /^Save this whole note to ARCANOS Core, exactly as written\? It has (\d+) characters? and is everything between the two ([B-DF-HJ-NP-TV-XZ]{6}) marks\.( Square brackets name what you could not see, such as a line break\.)?( Right-to-left text can appear in another order\.)? \2 ([\s\S]*) \2$/u;
+  const form = /^Save this whole note to ARCANOS Core, exactly as written\? It has (\d+) characters? and is everything between the two ([B-DF-HJ-NP-TV-XZ]{6}) marks\.( Square brackets name characters that you could miss or mistake for others, such as a line break\.)?( Right-to-left text can appear in another order\.)? \2 ([\s\S]*) \2$/u;
   /** Read the form as a careful owner could: its length, its rules, and the note rebuilt from the names. */
   const read = (message: string) => {
     const [, length, mark, named, rightToLeft, shown] = form.exec(message) ?? [];
@@ -258,7 +258,18 @@ describe('what the owner sees before approving', () => {
   it.each([
     ['ordinary text', 'Prefers "short" examples, ‘tea’, a[0], [links](x) and - [ ] tasks.', undefined],
     ['whole emoji', 'I ❤️ tea 👩🏽‍💻 🏴󠁧󠁢󠁥󠁮󠁧󠁿 1️⃣ 😀', undefined],
-    ['other scripts', 'Καλημέρα 日本語 नमस्ते', undefined],
+    ['other alphabets', 'Καλημέρα φίλε 日本語 नमस्ते Привет, мир! Я пошёл домой.', undefined],
+    ['short words of letters that look Latin', 'Я пошёл в магазин, а потом домой.',
+      'Я пошёл [U+0432] магазин, [U+0430] [U+043F][U+043E][U+0442][U+043E][U+043C] домой.'],
+    ['accented and other Latin letters', 'café Zürich naïve Straße Søren Łódź Đorđe Þór Ångström Œuvre Việt', undefined],
+    ['letters that pass for Latin ones', 'Send invoices to billing@ex\u0430mple.com and pay \u0430ccount 4417.',
+      'Send invoices to billing@ex[U+0430]mple.com and pay [U+0430]ccount 4417.'],
+    ['words made only of such letters', 'Pay \u0430\u0440\u0440\u04cf\u0435, \u039a\u0391\u0399 or \ua4ee\ua4d1\ua4d1. A \u0430 here.',
+      'Pay [U+0430][U+0440][U+0440][U+04CF][U+0435], [U+039A][U+0391][U+0399] or [U+A4EE][U+A4D1][U+A4D1]. A [U+0430] here.'],
+    ['letters and digits from other sets', '\uff2b\uff34 \u212aelvin \u212bngstrom \u2160nvoice ex\u0251mple b\u0131ll 44\uff11\uff17 4\u043117 \u00d0',
+      '[U+FF2B][U+FF34] [U+212A]elvin [U+212B]ngstrom [U+2160]nvoice ex[U+0251]mple b[U+0131]ll 44[U+FF11][U+FF17] 4[U+0431]17 [U+00D0]'],
+    ['words that mix alphabets', 'iPhone\u043a\u0435\u0439\u0441 T\u30b7\u30e3\u30c4 \u0430\u0440\u0440\u04cf\u0435\u03bb',
+      'iPhone[U+043A][U+0435][U+0439][U+0441] T[U+30B7][U+30E3][U+30C4] [U+0430][U+0440][U+0440][U+04CF][U+0435][U+03BB]'],
     ['line breaks, tabs and indentation', 'if full:\n    delete\r\nor\twait\rnow', 'if full:[line break][4 spaces]delete[carriage return][line break]or[tab]wait[carriage return]now'],
     ['long stacks of accents', 'Ve\u0301\u0302 Zx\u0346\u0346\u0346\u0346\u0346y', 'Ve\u0301\u0302 Zx[U+0346][U+0346][U+0346][U+0346][U+0346]y'],
     ['brackets that would read as names', 'Keep [line break] [carriage return] [tab] [2 spaces] [U+200B] [[] and [[x].', 'Keep [[]line break] [[]carriage return] [[]tab] [[]2 spaces] [[]U+200B] [[][] and [[x].'],
@@ -302,7 +313,8 @@ describe('what the owner sees before approving', () => {
 
   it('keeps any two different notes apart, whatever they contain', async () => {
     const pieces = ['[', ']', '[[]', 'line break', 'carriage return', 'tab', ' ', '  ', '\n', '\r', '\t', '\r\n', '2 spaces', 'U+200B',
-      '\u200b', '[U+', '0336', '\u0336', '\u0346', 'x', 'KTRWBX', '❤️', '👩🏽‍💻', 'א', '“', '”', '"', "''", '\u3000'];
+      '\u200b', '[U+', '0336', '\u0336', '\u0346', 'x', 'KTRWBX', '❤️', '👩🏽‍💻', 'א', '“', '”', '"', "''", '\u3000',
+      'a', '\u0430', 'U+0430', '\u03bf', 'П', 'λ', 'é', 'e\u0301', 'ß', '\u00d0', '\u0110', '\uff2b', '\u212a', '1', '\u0661', '日', '.'];
     const random = (seed: number) => () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const next = random(seed);

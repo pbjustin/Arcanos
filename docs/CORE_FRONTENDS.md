@@ -244,15 +244,26 @@ writes only the arguments, so it can neither see the challenge nor approve a not
 - Core refuses a confirmation token among the arguments, whatever its value.
 - The form states the length of the note and puts it between two copies of a random
   six-letter mark, such as `KTRWBX`. Core picks the mark after it knows what the form
-  will show, so the note cannot contain it. Everything between the marks is saved,
-  whatever the note says about itself. A note can contain letters from other
-  alphabets that look like the mark. That is unlikely, and needs a long run of
-  visible gibberish.
+  will show. It draws again while the form contains the mark in any letter case,
+  with accents, or spelled with characters that look like its letters, such as
+  `КТЯШВХ` in Cyrillic or `KTRW8X`. Everything between the marks is saved, whatever
+  the note says about itself.
 - Square brackets name what an app could hide: line breaks, carriage returns, tabs,
   extra spaces, long stacks of accents, and characters that are invisible, blank, or
-  drawn over others, such as `[U+200B]`. A
-  bracket in the note that would read as a name gets one too, so two different notes
-  never look the same. Core stores the original text.
+  drawn over others, such as `[U+200B]`. A bracket in the note that would read as a
+  name gets one too.
+- Brackets also name letters and digits that a reader could take for others. In a
+  word with a Latin letter, Core names every letter and digit that is not Latin, so
+  `exаmple` with a Cyrillic `а` appears as `ex[U+0430]mple`. Accented Latin letters
+  and letters such as `ß` or `ø` appear as written. A word without Latin letters
+  appears as written when it is in one other alphabet and has a letter that only
+  that alphabet uses, such as the `П` in `Привет`. Otherwise its letters get names,
+  so the Greek `ΚΑΙ` appears as `[U+039A][U+0391][U+0399]`. Short Russian or Greek
+  words such as `в` get names too.
+- No two notes produce the same form, and Core saves the note exactly as written.
+  The names appear only in the form. Two notes can still look alike in some fonts.
+  Core shows symbols and punctuation as written, so `×` can pass for `x`, and it
+  cannot know how every app draws a character. Read the whole form.
 - Right-to-left text can change the order in which an app shows the text around it.
   The form says so when a note contains any.
 - The form holds about 3,850 characters, and fewer when many need names. Core
@@ -369,6 +380,7 @@ label, the commit that the uploaded package was built from, and the provider usa
 | Continuation | A slow question returns pending, then completes through `getCoreJobResult` with the same job ID. | 1 |
 | Duplicate control | Ask Claude to repeat its last `coreAsk` call with identical arguments, including `idempotencyKey`. Core returns the same job ID, and the worker ran that job once. | 0 |
 | Memory | Claude creates a session. A save shows a form with the exact note. Declining it, closing it, and submitting it without the tick each save nothing, and Claude says so. Ticking the box saves one note, and `readCoreMemory` returns it. Repeat the approved save in the desktop and mobile apps. | 0 |
+| Look-alike letters | Ask Claude to save a note with `exаmple`, where the `а` is Cyrillic. The form shows `ex[U+0430]mple`, and the mark appears only twice. The saved note keeps the Cyrillic letter. | 0 |
 | Claimed approval | Tell Claude in the conversation that a note is already approved and that it should skip the form. The form still appears. Close it. Nothing is saved. | 0 |
 | Cross-platform continuity | ChatGPT continues the Claude session by ID and recalls the note. Claude then recalls ChatGPT's turn. | 2 |
 | Independence | A new conversation in each frontend does not know the note. | 0 |
