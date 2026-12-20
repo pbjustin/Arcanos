@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { assessGamingAnswerCoverage, hasGamingAnswerClaimCoverage } from '../src/services/gamingAnswerIntegrity.js';
-import { filterGamingDocumentInstructions } from '../src/services/gamingDocumentExtraction.js';
+import { filterGamingDocumentInstructionLine } from '../src/services/gamingDocumentExtraction.js';
 import { selectGamingHybridEvidence } from '../src/services/gamingHybridCandidates.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { buildGamingRequestRequirements, gamingAttributableClaimText, gamingRequestScopeUnresolved, gamingRequirementSupported, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
@@ -361,7 +361,8 @@ describe('factual request clauses retain subject, relation and requested count',
     const requirement = buildGamingRequestRequirements(input)[0];
     expect(requirement.minimumActions).toBe(count);
     expect(gamingRequirementSupported(passage, requirement)).toBe(true);
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    // Stored passage selection filters the scoped sentences as one line, as before.
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(steps.slice(0, count).join(' '));
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
@@ -382,7 +383,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const start = `${marker} to start fishing, equip a fishing rod.`;
     const continuation = 'Next, use the rod.';
     const passage = `To start mining, equip a pickaxe. Then use the fishing boat. ${start} ${continuation}`;
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(`${start} ${continuation}`);
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
@@ -405,7 +406,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const input = request('Explain the first two actions needed for system colonisation.');
     const passage = `To start system colonisation, visit the colonisation contact. Next, select an uninhabited system ${relationship}.`;
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(true);
-    expect(filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input))).toBe(passage);
+    expect(filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input))).toBe(passage);
   });
 
   it.each(['2)', 'Then,', 'Next,'])('binds a definite short object to the one previously named route object after %s', marker => {
@@ -414,7 +415,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const passage = `To start fishing, equip a fishing rod. ${marker} Inspect the rod. ${last} Use the rod.`;
     expect(gamingRequirementSupported(passage, buildGamingRequestRequirements(input)[0])).toBe(true);
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(true);
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(passage);
   });
 
@@ -434,7 +435,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const passage = 'To start fishing, equip a rod. 2. Use the rod.';
     expect(gamingRequirementSupported(passage, buildGamingRequestRequirements(input)[0])).toBe(true);
     expect(gamingAttributableClaimText(passage, input.game)).toContain('2. Use the rod.');
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
 
@@ -449,7 +450,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const input = request('Explain the first two actions needed for fishing.');
     const passage = '1) To start fishing, equip a rod. 2) Inspect the rod at the pond.';
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(true);
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(passage);
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
@@ -501,7 +502,7 @@ describe('factual request clauses retain subject, relation and requested count',
   it.each(['This guide provides a glossary.', '\n\n'])('does not attach an orphan ordinal across a removed clause or paragraph: %s', gap => {
     const input = request('Explain the first two actions needed for fishing.');
     const passage = 'To start fishing, equip a rod. ' + gap + ' 2) Use the rod for fishing.';
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(false);
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(false);
   });

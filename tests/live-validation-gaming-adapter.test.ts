@@ -614,7 +614,8 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     input.query.semanticAssistance = { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required',
       ...(goals.length ? { evidenceRequirements: [...goals] } : {}) };
     const summary = 'To complete The Cousins Bellic, park at the garage.';
-    const steps = 'The Cousins Bellic Walkthrough 1. Follow the road to the garage. 2. Park at the garage.';
+    // Each heading and paragraph of the acquired section keeps its own line.
+    const steps = 'The Cousins Bellic\nWalkthrough\n1. Follow the road to the garage.\n2. Park at the garage.';
     sourceHtml = '<html><title>The Cousins Bellic</title><body><article><h1>The Cousins Bellic</h1>'
       + '<p>The Cousins Bellic is the opening mission in Grand Theft Auto IV. ' + summary + '</p>'
       + '<h2>The Cousins Bellic</h2><h3>Walkthrough</h3><p>1. Follow the road to the garage.</p>'

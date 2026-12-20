@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T12:44:19.702Z",
+  "generatedAt": "2026-12-20T01:37:29.167Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4730,6 +4730,9 @@
         },
         {
           "relativePath": "tests/gaming-discovery-request-framing.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-document-block-boundaries.test.ts"
         },
         {
           "relativePath": "tests/gaming-document-ingestion-preview-failure.test.ts"

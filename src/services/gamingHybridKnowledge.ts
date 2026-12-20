@@ -40,7 +40,7 @@ import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
-import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
+import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
@@ -104,7 +104,7 @@ const hash = (value: unknown): string => createHash('sha256').update(JSON.string
 /** Forward only the tentative reading. Source URLs and evidence policy are handled separately. */
 function gamingResearchInterpretation(hints?: GamingSemanticAssistance) {
   if (hints?.version !== 'gaming-semantic-v2') return hints?.interpretation && redactString(hints.interpretation);
-  const clean = (value: string) => filterGamingDocumentInstructions(redactString(value));
+  const clean = (value: string) => filterGamingDocumentInstructionLine(redactString(value));
   const interpretation = hints.interpretation && clean(hints.interpretation);
   const topic = hints.topic && clean(hints.topic);
   const evidenceRequirements = hints.evidenceRequirements?.map(clean).filter(Boolean);

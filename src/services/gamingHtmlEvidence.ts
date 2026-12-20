@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { load } from 'cheerio';
-import { preservePrimaryContentSidebarLayouts, readGamingArticleOwner, readGamingArticleScope,
+import { normalizeGamingDocumentTextBlocks, preservePrimaryContentSidebarLayouts, readGamingArticleOwner, readGamingArticleScope,
   type GamingArticleScope } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import { detectGamingRegistryAlias, gamingApplicabilityAssertionText, normalizeGamingComparableIdentity,
   resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
@@ -244,8 +244,15 @@ export function restoreGamingStaticStream($: CheerioAPI, deadlineExpired: () => 
   return 'restored';
 }
 
+function characters(value: string): string {
+  return value.normalize('NFKC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, ' ');
+}
 function text(value: string): string {
-  return value.normalize('NFKC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  return characters(value).replace(/\s+/g, ' ').trim();
+}
+/** The instruction filter's comparison view: the same characters and the shared block whitespace. */
+function blockText(value: string): string {
+  return normalizeGamingDocumentTextBlocks(characters(value));
 }
 function closed(element: Element): boolean {
   return Boolean((element as LocatedElement).sourceCodeLocation?.endTag);
@@ -479,7 +486,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
   if (!htmlContent && !/[<&]/u.test(input.body)) {
     const visibleText = text(input.body);
     if (GAMING_SOURCE_USE_RESTRICTION.test(visibleText)) result.sourceUseRestricted = true;
-    if (filterGamingDocumentInstructions(input.body) !== visibleText) fail('source_instruction_filtered');
+    if (filterGamingDocumentInstructions(input.body) !== blockText(input.body)) fail('source_instruction_filtered');
     deadlineExpired();
     return result;
   }
@@ -550,7 +557,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
     const raw = visibleBody.text();
     const normalized = text(raw);
     if (GAMING_SOURCE_USE_RESTRICTION.test(normalized)) result.sourceUseRestricted = true;
-    if (filterGamingDocumentInstructions(raw) !== normalized) fail('source_instruction_filtered');
+    if (filterGamingDocumentInstructions(raw) !== blockText(raw)) fail('source_instruction_filtered');
     return normalized;
   };
   let visibleText = inspectVisibleResponse();
@@ -562,7 +569,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
   // full visible response before source furniture or navigation can disappear.
   if (GAMING_SOURCE_USE_RESTRICTION.test(text(rawTitle)))
     result.sourceUseRestricted = true;
-  if (filterGamingDocumentInstructions(rawTitle) !== text(rawTitle)) fail('source_instruction_filtered');
+  if (filterGamingDocumentInstructions(rawTitle) !== blockText(rawTitle)) fail('source_instruction_filtered');
   if (deadlineExpired()) return result;
   if (!htmlContent) return result;
   const stream = restoreGamingStaticStream($, deadlineExpired);
@@ -840,7 +847,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
       fields.map((field) => `${field.label}: ${field.value}`).join('; '), ...(unitContext.qualifiers ?? [])].filter(Boolean);
     const fullText = parts.join('; ');
     // Do not filter a malicious clause and then advertise the remaining record as intact.
-    if (filterGamingDocumentInstructions(fullText) !== text(fullText)) { fail('source_instruction_filtered'); return; }
+    if (filterGamingDocumentInstructions(fullText) !== blockText(fullText)) { fail('source_instruction_filtered'); return; }
     if (fullText.length > limit.unitChars) integrityReasons.push('content_truncated');
     if (result.outputChars + Math.min(fullText.length, limit.unitChars) > limit.outputChars) { result.truncated = true; fail('extraction_budget_exhausted'); return; }
     const serialized = fullText.slice(0, limit.unitChars);

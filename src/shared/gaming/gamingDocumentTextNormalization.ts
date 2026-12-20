@@ -17,6 +17,59 @@ export function normalizeGamingDocumentInstructionCharacters(text: string, repla
       character => replacement === '' && (character === '\v' || character === '\f') ? character : replacement);
 }
 
+/** Shared document whitespace: one space inside a line, one line break between
+ * blocks such as headings, paragraphs and list items, and trimmed lines. Only
+ * CR and LF break lines. Text without a line break normalizes exactly as
+ * `replace(/\s+/g, ' ').trim()`, and replacing each line break with a space
+ * gives that flat view at the same offsets. */
+export function normalizeGamingDocumentTextBlocks(text: string): string {
+  return text.replace(/[^\S\r\n]+/gu, ' ').replace(/ ?[\r\n][\r\n ]*/gu, '\n').trim();
+}
+
+/** The flat prose view of projected document text. Projection puts the prose
+ * first and each structured record after a blank line; the prose keeps one
+ * line break per block. This view turns those prose line breaks into spaces at
+ * the same offsets and leaves the records, and a leading record, unchanged.
+ * Rules written for prose read as one run of text read this view. */
+export function gamingDocumentFlatProse(text: string, records: readonly { text: string }[] = []): string {
+  const end = text.indexOf('\n\n');
+  const prose = end < 0 ? text : text.slice(0, end);
+  if (!prose.includes('\n') || records.some(record => record.text && prose.startsWith(record.text))) return text;
+  return prose.replace(/\n/gu, ' ') + text.slice(prose.length);
+}
+
+/** Give a passage chosen from the flat view its source's block line breaks.
+ * Each sentence found in the source keeps the source's own line breaks, and
+ * two found sentences that a block boundary separates are never joined on
+ * one line. Text the source does not contain keeps its form. A source without
+ * a line break returns the passage unchanged. */
+export function restoreGamingDocumentBlocks(passage: string, source: string): string {
+  if (!passage || !/[\r\n]/u.test(source)) return passage;
+  const blocks = normalizeGamingDocumentTextBlocks(normalizeGamingDocumentInstructionCharacters(source));
+  const flat = blocks.replace(/\n/gu, ' ');
+  const parts = passage.split(/((?<=[.!?]) +| *\n\s*)/u);
+  let restored = '';
+  let cursor = 0;
+  let previous: { start: number; end: number } | undefined;
+  for (let index = 0; index < parts.length; index += 2) {
+    const sentence = parts[index];
+    const separator = index ? parts[index - 1] : '';
+    let start = sentence ? flat.indexOf(sentence, cursor) : -1;
+    if (start < 0 && sentence) start = flat.indexOf(sentence);
+    const found = start >= 0 ? { start, end: start + sentence.length } : undefined;
+    let joiner = separator.includes('\n') ? '\n' : separator && ' ';
+    if (joiner === ' ' && previous && found) {
+      const [first, second] = previous.start <= found.start ? [previous, found] : [found, previous];
+      joiner = first.end + 1 === second.start && second === found ? blocks[first.end]
+        : blocks.slice(first.end, second.start).includes('\n') ? '\n' : ' ';
+    }
+    restored += joiner + (found ? blocks.slice(found.start, found.end) : sentence);
+    previous = found;
+    if (found) cursor = found.end;
+  }
+  return restored;
+}
+
 export interface GamingArticleScope {
   label: string;
   heading: string;

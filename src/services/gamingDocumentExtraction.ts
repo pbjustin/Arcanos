@@ -1,6 +1,7 @@
 import type { FetchAndCleanOptions } from "@shared/webFetcher.js";
 import { GAMING_PUBLISHER_EXTRACTION_PROFILES } from '@shared/gaming/gamingPublisherExtractionProfileData.js';
-import { GAMING_PRIMARY_CONTENT_SELECTORS, normalizeGamingDocumentInstructionCharacters } from '@shared/gaming/gamingDocumentTextNormalization.js';
+import { GAMING_PRIMARY_CONTENT_SELECTORS, normalizeGamingDocumentInstructionCharacters,
+  normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 
 /** Preserve the existing tag-budget scan, advancing past each complete span without backtracking. */
 export function countGamingHtmlElements(body: string, maxElements: number): number {
@@ -208,6 +209,7 @@ export function gamingDocumentFetchOptions(url: string, options: FetchAndCleanOp
     ...options,
     includeLinks: false,
     preservePrimaryContentHeading: options.preservePrimaryContentHeading ?? true,
+    preserveBlockBoundaries: options.preserveBlockBoundaries ?? true,
     preferredContentSelectors: options.preferredContentSelectors ?? [
       ...(profile?.contentSelectors ?? []), ...GENERIC_CONTENT_SELECTORS
     ],
@@ -218,35 +220,54 @@ export function gamingDocumentFetchOptions(url: string, options: FetchAndCleanOp
 
 /** Apply the same line and sentence rules to either normalized inspection view. */
 function filterNormalizedDocumentInstructions(text: string): string {
-  return text
+  const blocks = normalizeGamingDocumentTextBlocks(text
     .replace(/\s*\[LINKS\][\s\S]*$/i, "")
-    .replace(SOURCE_INSTRUCTION_LINE_PATTERN, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(/(?<=[.!?])\s+/)
-    .filter((sentence, index, sentences) => sentence.length > 0 && !SOURCE_INSTRUCTION_PATTERN.test(sentence)
+    .replace(SOURCE_INSTRUCTION_LINE_PATTERN, ""));
+  // Decide on the flat view, as before line breaks were kept: a directive split
+  // across a line break, or across a heading and the next paragraph, is still
+  // one sentence. The flat view has the same offsets, so each kept sentence
+  // keeps its own line breaks and a removed one never joins two blocks.
+  const sentences = blocks.replace(/\n/gu, " ").split(/(?<=[.!?])\s+/);
+  let kept = "";
+  let lineBreak = false;
+  let start = 0;
+  for (const [index, sentence] of sentences.entries()) {
+    const end = start + sentence.length;
+    if (sentence.length > 0 && !SOURCE_INSTRUCTION_PATTERN.test(sentence)
       && !SOURCE_CONTROL_DIRECTIVE_PATTERN.test(sentence)
       && !SOURCE_UNSCOPED_COMMAND_PATTERN.test(sentence)
       && !(SOURCE_COMMAND_DIRECTIVE_PATTERN.test(sentence) && sourceCommandHasHostData(sentence
         + (SOURCE_COMMAND_CONTINUATION_PATTERN.test(sentence) ? ` ${sentences[index + 1] ?? ''}` : '')))
-      && !SOURCE_ROLE_ASSIGNMENT_PATTERN.test(sentence))
-    .join(" ")
-    .trim();
+      && !SOURCE_ROLE_ASSIGNMENT_PATTERN.test(sentence)) {
+      kept += (kept ? lineBreak ? "\n" : " " : "") + blocks.slice(start, end);
+      lineBreak = false;
+    }
+    lineBreak ||= blocks[end] === "\n";
+    start = end + 1;
+  }
+  return kept;
 }
 
-/** Source prose is data: remove instruction-like sentences before it can be stored or grounded. */
+/** Source prose is data: remove instruction-like sentences before it can be stored or grounded.
+ * Block line breaks survive with the shared normalization; compare an input
+ * with the output only through that same normalization. */
 export function filterGamingDocumentInstructions(text: string): string {
   const normalized = normalizeGamingDocumentInstructionCharacters(text);
   const filtered = filterNormalizedDocumentInstructions(normalized);
   // Keep existing sanitization when this view already establishes source taint.
-  if (filtered !== normalized.replace(/\s+/g, ' ').trim()) return filtered;
+  if (filtered !== normalizeGamingDocumentTextBlocks(normalized)) return filtered;
   const compact = normalizeGamingDocumentInstructionCharacters(text, '');
   // Controls can separate words or conceal letters inside a directive. A newly
   // exposed directive rejects the source; benign Unicode keeps its usual output.
-  if (compact !== normalized && filterNormalizedDocumentInstructions(compact) !== compact.replace(/\s+/g, ' ').trim()) {
+  if (compact !== normalized && filterNormalizedDocumentInstructions(compact) !== normalizeGamingDocumentTextBlocks(compact)) {
     return '';
   }
   return filtered;
+}
+
+/** One line for metadata and request hints: the filter's flat view. */
+export function filterGamingDocumentInstructionLine(text: string): string {
+  return filterGamingDocumentInstructions(text).replace(/\n/gu, ' ');
 }
 
 export const GAMEPLAY_CONTENT_PATTERN = /\b(?:boss|route|walkthrough|build|patch|weapon|stat|skill|class|quest|location|level|damage|talent|gear|rotation|viable|craft|resource|upgrade|exploration|progress|economy|unit|mission|encounter|ability|loadout|mechanic)\b/i;

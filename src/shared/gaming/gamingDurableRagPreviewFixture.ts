@@ -267,7 +267,7 @@ export async function runGamingDurableRagPreview(): Promise<void> {
     requireProof(changed !== guide && changed.length === guide.length && changed.slice(0, 100_000) === guide.slice(0, 100_000));
     requireProof(originalHash === hashGamingDocumentRevision(guide, '{}'));
     requireProof(originalHash !== hashGamingDocumentRevision(changed, '{}'));
-    requireProof(originalHash !== hashGamingDocumentRevision(guide, '{}', 'gaming-document-chunks-v2'));
+    requireProof(originalHash !== hashGamingDocumentRevision(guide, '{}', 'gaming-document-chunks-v1'));
     requireDeepRetrieval(chunked.chunks);
     requireSelectionAndBudgets();
     requireStructuredTail();

@@ -2233,7 +2233,9 @@ Durable ingestion checks source-game conflicts using the URL, title, and
 headings; ordinary guide prose is not treated as a requested game.
 
 Durable revisions hash all accepted, sanitized document text, normalized identity,
-and the explicit `gaming-document-chunks-v1` policy. The revision's 16,000-character
+and the explicit `gaming-document-chunks-v2` policy. Chunk text keeps the acquired
+prose's block line breaks, so a revision built from earlier flat text never shares
+an identity with one built from block text. The revision's 16,000-character
 `cleaned_content` preview does not define searchable coverage. Each guide revision
 owns up to 500 deterministic knowledge chunks, targeting 1,800 characters with a
 2,000-character maximum and at most 240 characters of local overlap. Segmentation

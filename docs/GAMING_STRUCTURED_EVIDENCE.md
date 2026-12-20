@@ -197,6 +197,24 @@ subject behind a misleading SEO title. Later recommendations and independent
 sibling headings cannot become the primary subject. The existing 240-character
 heading fence and selected-text limits remain in force.
 
+Gaming extraction keeps block boundaries. Each heading, paragraph and list item
+of the selected text is its own line, and the preserved H1 is the first line.
+Whitespace inside a block, including source formatting line breaks, becomes one
+space; other containers, table cells and `<br>` stay inline as before. One
+shared normalization collapses horizontal whitespace, trims lines and keeps one
+line break per boundary. Instruction filtering keeps those line breaks but
+decides on the flat view, at the same offsets, so a directive split across a
+line break or across a heading and its paragraph is removed exactly as before,
+and a removed sentence never joins two blocks. Every comparison of filtered
+and unfiltered text uses the shared normalization on both sides, and text
+without a line break filters to the same output as before. Title, heading and
+scope metadata stay on one line. Source identity and the CLEAR source
+assessment read prose blocks as one run of text, so their decisions do not
+change; stored passage selection does the same and then gives the selected
+prose its source line breaks back. Resolver `gaming-document-v17` and chunk
+policy `gaming-document-chunks-v2` separate block-structured documents from
+earlier flat cached resolutions and durable revisions.
+
 Community selection uses explicit `DiscussionForumPosting` markup together with
 its article/main containment. It preserves available author attribution while
 keeping quoted claims and unrelated comments out of affirmative record evidence.
