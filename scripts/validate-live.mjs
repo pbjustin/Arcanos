@@ -13,7 +13,8 @@ import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { readLiveValidationCredential } from './live-validation-credential.mjs';
 import { isLiveValidationDaemonProfile } from './live-validation-core-policy.mjs';
 import { resolveLiveValidationDaemonDriver } from './live-validation-daemon-client.mjs';
-import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_CONVERSATIONAL_CASE,
+import { COORDINATED_CASES, COORDINATED_LIMITS, COORDINATED_PROFILE, COORDINATED_SLOT, COORDINATED_STAGES,
+  LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_CONVERSATIONAL_CASE,
   gamingClaimSlot, SELECTABLE_GAMING_CASES, VERSION_CASE, semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 import { gamingHostKeyDigest, verifyGamingDelivery } from './live-validation-gaming-delivery.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
@@ -121,6 +122,10 @@ export function parseUniversalLiveArguments(argv) {
       && new Set(args[field]).size === args[field].length, 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   }
   const semantic = args.profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE);
+  if (args.profiles.includes(COORDINATED_PROFILE)) requireUniversal(args.profiles.length === 1 && args.prNumber === 1631
+    && args.commitSha && args.candidateDirectory && args.targetFile && (args.rehearse || args.authorization)
+    && (!args.authorization || args.localKeyStdin && Number(args.maxSpendMicroUsd) === COORDINATED_LIMITS.maxSpendMicroUsd
+      && Number(args.maxRequests) === COORDINATED_LIMITS.maxRequests), 'LIVE_VALIDATION_COORDINATED_INVALID');
   if (args.gamingCase !== undefined) requireUniversal(semantic && SELECTABLE_GAMING_CASES.includes(args.gamingCase)
     && !args.gamingHostKey && !args.gamingRunReport && !args.gamingDelivery, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
   if (args.versionSupplement) requireUniversal(args.prNumber === VERSION_SUPPLEMENT_PR && args.commitSha
@@ -400,7 +405,7 @@ function executionTarget(base, job) {
   const policy = UNIVERSAL_PROFILES[job.profile];
   if (policy?.models) return { profile: job.profile, models: policy.models, limits: job.limits };
   if (!base) return undefined;
-  if (job.profile === LIVE_VALIDATION_SEMANTIC_PROFILE || base.profile === LIVE_VALIDATION_SEMANTIC_PROFILE) {
+  if ([job.profile, base.profile].some(name => name === LIVE_VALIDATION_SEMANTIC_PROFILE || name === COORDINATED_PROFILE)) {
     requireUniversal(base.profile === job.profile, 'LIVE_VALIDATION_SEMANTIC_TARGET_REQUIRED');
     return base;
   }
@@ -580,6 +585,13 @@ function versionSupplement(raw, expectedHash, pr, controllerRevision, job, prede
 function checkGamingAllocation(directory, prNumber, gamingCase, supplement) {
   const prefix = path.join(directory, 'gaming-' + prNumber + '-');
   const marker = id => prefix + id + '.claim';
+  if (gamingCase === COORDINATED_PROFILE) {
+    // A coordinated run occupies its entire independent allocation even on interruption.
+    requireUniversal(prNumber === 1631 && !supplement && !lstatSync(marker(gamingCase), { throwIfNoEntry: false })
+      && !lstatSync(prefix + gamingCase + '.usage', { throwIfNoEntry: false }), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+    return { prefix, marker, slot: gamingCase, ids: [gamingCase], slots: [gamingCase], claimed: [gamingCase],
+      committed: COORDINATED_LIMITS.maxSpendMicroUsd, ceiling: COORDINATED_LIMITS.maxSpendMicroUsd };
+  }
   const slot = supplement?.afterEvidenceIntegrity ? VERSION_AFTER_OVERVIEW_SLOT
     : supplement?.afterCitationBinding ? VERSION_AFTER_EVIDENCE_INTEGRITY_SLOT
     : supplement?.afterRefactor ? VERSION_AFTER_CITATION_BINDING_SLOT
@@ -657,7 +669,8 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
     const known = usage && !receipt.usageReadback && Number.isSafeInteger(usage.observedSpendMicroUsd)
       && Number.isSafeInteger(usage.reservedSpendMicroUsd) && usage.observedSpendMicroUsd >= 0
       && usage.observedSpendMicroUsd <= usage.reservedSpendMicroUsd
-      && usage.reservedSpendMicroUsd <= (gamingCase ? semanticGamingCaseLimits(gamingCase) : LIVE_VALIDATION_SEMANTIC_LIMITS).maxSpendMicroUsd;
+      && usage.reservedSpendMicroUsd <= (gamingCase === COORDINATED_PROFILE ? COORDINATED_LIMITS
+        : gamingCase ? semanticGamingCaseLimits(gamingCase) : LIVE_VALIDATION_SEMANTIC_LIMITS).maxSpendMicroUsd;
     // Diagnostics only. An interrupted dispatch consumes the entire slot
     // even if the process never got a usage readback.
     if (known) writeFileSync(prefix + (slot ?? 'suite') + '.usage', JSON.stringify({
@@ -677,7 +690,8 @@ async function runGamingClaimed(directory, prNumber, planSha256, gamingCase, run
       requireUniversal(item.planSha256 === readFileSync(marker(id === 'suite' ? ids[0] : id), 'utf8')
         && Number.isSafeInteger(item.observed) && Number.isSafeInteger(item.reserved)
         && item.observed >= 0 && item.observed <= item.reserved
-        && item.reserved <= (id === 'suite' ? LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd : allocationLimit(id)),
+        && item.reserved <= (id === COORDINATED_PROFILE ? COORDINATED_LIMITS.maxSpendMicroUsd
+          : id === 'suite' ? LIVE_VALIDATION_SEMANTIC_LIMITS.maxSpendMicroUsd : allocationLimit(id)),
       'LIVE_VALIDATION_USAGE_LIMIT_FAILED');
       aggregate.observedMicroUsd += item.observed;
       aggregate.reservedMicroUsd += item.reserved;
@@ -718,7 +732,7 @@ function reserveReport(directory) {
 function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, write = writeFileSync) {
   const markdown = ['# ARCANOS live validation', '', `PR #${report.prNumber} at \`${report.commitSha}\`.`, '',
     `Target **${report.target}**. Recommendation **${report.mergeRecommendation}**.`, '',
-    `Plan SHA-256 \`${report.planSha256}\`.`, '',
+    report.planSha256 ? `Plan SHA-256 \`${report.planSha256}\`.` : 'Approval digest withheld.', '',
     `Aggregate ceiling ${report.envelope.maxSpendMicroUsd} microUSD, ${report.envelope.maxRequests} provider requests, ${report.envelope.maxWorkflows} workflows.`, '',
     '## Offline checks', '', ...report.offline.map(result => `- ${result.id} **${result.status}**`), '',
     '## Profile results', '', ...report.executions.flatMap(job => {
@@ -859,9 +873,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     } : readTrustedOperatorFile;
   const readConfiguration = dependencies.readOperatorFile ?? readLocalFile;
   const semantic = args.profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE);
+  const coordinated = args.profiles.includes(COORDINATED_PROFILE);
   const hostKey = args.gamingHostKey ? readConfiguration(args.gamingHostKey, root) : undefined;
   const hostKeyDigest = hostKey === undefined ? null : gamingHostKeyDigest(hostKey);
-  const baseTarget = args.targetFile ? validateLiveValidationTarget(JSON.parse(readConfiguration(args.targetFile, root)), { local: semantic }) : undefined;
+  const baseTarget = args.targetFile ? validateLiveValidationTarget(JSON.parse(readConfiguration(args.targetFile, root)), { local: semantic || coordinated }) : undefined;
   requireUniversal(args.captureGamingFailures === baseTarget?.captureGamingFailures,
     'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
   const offlineRequested = args.offlineOnly || !!args.authorization;
@@ -885,6 +900,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     const target = executionTarget(baseTarget, job);
     const profileHash = validationHash(scopedLiveValidationSuite(readLiveValidationProfiles(root, job.profile), args.gamingCase));
     return { ...job, requirements: [...job.requirements, 'clean-candidate-build', 'dedicated-key-stdin'],
+      ...(job.profile === COORDINATED_PROFILE ? { caseIds: COORDINATED_CASES, caseLimits: COORDINATED_SLOT,
+        generationStages: COORDINATED_STAGES, metadataPerWorkflow: 1, retries: 0, concurrency: 1,
+        transport: 'signed-loopback-gaming-mcp', signer: 'ephemeral-RS256', storage: 'transient_only',
+        tokenLimits: semanticGamingTokenLimits(target.models, COORDINATED_CASES[0]) } : {}),
       ...(job.profile === LIVE_VALIDATION_SEMANTIC_PROFILE ? {
         // A later observer cannot convert a local plan into a hosted delivery receipt.
         ...(args.gamingCase === VERSION_CASE
@@ -898,6 +917,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       targetHash: target ? validationHash(target) : null, modelIds: target ? target.models.map(model => model.id) : [] };
   });
   const envelope = aggregateLiveLimits(planned);
+  if (coordinated) requireUniversal(controllerRevision === pr.commitSha && gitState(root).clean && gitState(candidate).clean
+    && localArtifact && validationHash(envelope) === validationHash(COORDINATED_LIMITS), 'LIVE_VALIDATION_COORDINATED_INVALID');
   if (semantic) requireUniversal(validationHash(envelope) === validationHash(semanticEnvelope(args.gamingCase))
     && planned.filter(job => job.status === 'PLANNED').length === 1, 'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID');
   const semanticJob = planned.find(job => job.profile === LIVE_VALIDATION_SEMANTIC_PROFILE && job.status === 'PLANNED');
@@ -953,6 +974,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const rehearsalSupported = !args.rehearse || planned.some(job => job.status === 'PLANNED');
   let code = 'LIVE_VALIDATION_PLAN_READY';
   let credential;
+  let rehearsed = false;
   // Keep both exclusive handles so a concurrent run cannot take either report path.
   const reportFiles = reserveReport(directory);
   try {
@@ -965,13 +987,19 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     }
     if (offlineRequested) code = offline.length > 0 && offline.some(gate => gate.status === 'PASS')
       ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_GATE_FAILED';
-    if (args.rehearse) {
+    if (coordinated) {
+      requireUniversal(offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
+        || gate.status === 'NOT_RUN' && gate.optional), 'LIVE_VALIDATION_OFFLINE_GATE_FAILED');
+      checkGamingAllocation(claimRoot, pr.prNumber, COORDINATED_PROFILE);
+      requireUniversal(!existsSync(path.join(claimRoot, 'gaming-' + pr.prNumber + '-active')), 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
+    }
+    if (args.rehearse || coordinated) {
       requireUniversal(rehearsalSupported, 'LIVE_VALIDATION_REHEARSAL_LOCAL_JOB_REQUIRED');
       for (const [index, job] of planned.entries()) {
         if (job.status !== 'PLANNED') continue;
         const target = executionTarget(baseTarget, job);
         requireUniversal(target && localArtifact, 'LIVE_VALIDATION_REHEARSAL_PREREQUISITE_REQUIRED');
-        const jobDirectory = path.join(directory, job.target + '-' + job.profile);
+        const jobDirectory = path.join(directory, job.target + '-' + job.profile + (coordinated ? '-rehearsal' : ''));
         mkdirSync(jobDirectory, { mode: 0o700 });
         const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
         const receipt = await local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
@@ -979,6 +1007,16 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
           ...(job.captureGamingFailures ? { captureGamingFailures: true, confirmEncryptedCleanup: job.confirmEncryptedCleanup } : {}),
           evidenceDirectory: jobDirectory, windowsPython: args.windowsPython, rehearse: true, signal: dependencies.signal });
         results[index] = { ...results[index], status: receipt.status === 'PASS' ? 'REHEARSED' : receipt.status, code: receipt.code, receipt };
+        if (coordinated) {
+          requireUniversal(receipt.status === 'PASS' && receipt.cleanup?.status === 'PASS'
+            && receipt.scope === 'LOCAL_PROVIDER_FREE_REHEARSAL' && receipt.cases?.length === COORDINATED_CASES.length
+            && receipt.cases.every((item, i) => item.caseId === COORDINATED_CASES[i] && item.status === 'PASS')
+            && receipt.syntheticUsage?.providerCalls === 18 && receipt.syntheticUsage.requests <= COORDINATED_LIMITS.maxRequests
+            && !receipt.actualUsage && validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256,
+          'LIVE_VALIDATION_COORDINATED_REHEARSAL_FAILED');
+          await assertCurrentHead();
+          rehearsed = true;
+        }
       }
     }
     if (args.authorization) {
@@ -1027,17 +1065,18 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
           results[index] = { ...results[index], ...receipt, receipt };
           break;
         }
-        if (!semantic && dispatchIndex === 0) (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256, dependencies.claimDirectory);
+        if (!semantic && !coordinated && dispatchIndex === 0) (dependencies.claimPaidPlan ?? claimPaidPlan)(planSha256, dependencies.claimDirectory);
         let receipt;
         try {
-          receipt = semantic ? await runGamingClaimed(claimRoot, pr.prNumber, planSha256, args.gamingCase, run, semanticJob.supplement) : await run();
+          receipt = semantic || coordinated ? await runGamingClaimed(claimRoot, pr.prNumber, planSha256,
+            coordinated ? COORDINATED_PROFILE : args.gamingCase, run, semanticJob?.supplement) : await run();
         } catch (error) {
           receipt = { status: 'BLOCKED', code: errorCode(error) };
         }
-        const outcome = semantic && receipt.accountingFailures?.length
+        const outcome = (semantic || coordinated) && receipt.accountingFailures?.length
           ? { status: 'BLOCKED', code: receipt.accountingFailures[0] } : receipt;
         results[index] = { ...results[index], status: outcome.status, code: outcome.code, receipt };
-        if (semantic && outcome.status === 'BLOCKED') requireUniversal(false, outcome.code);
+        if (coordinated && outcome.status !== 'PASS' || semantic && outcome.status === 'BLOCKED') requireUniversal(false, outcome.code);
         if (outcome.status !== 'PASS') break;
       }
       code = 'LIVE_VALIDATION_EXECUTION_COMPLETE';
@@ -1067,7 +1106,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   if (currentHead !== 'CURRENT') remaining.unshift('Revalidate acceptance against the current PR head.');
   const report = { version: 'arcanos-universal-live-validation/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
     controllerRevision, target: args.target, currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
-    planSha256, envelope, offline, executions: results, remaining,
+    planSha256: coordinated && (!rehearsed || currentHead !== 'CURRENT') ? null : planSha256, envelope, offline, executions: results, remaining,
     mergeRecommendation: currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
       : rehearsalSupported && offlinePassed && (selection.documentationOnly || paidPassed && !semantic)
         ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };

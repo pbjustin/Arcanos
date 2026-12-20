@@ -8,12 +8,14 @@ integrated line starts from #1631 at
 `a1422b23358671b1ac948aa347537b504e52571f`, which already contained #1629 at
 `650738250f49ce79ebcb548b012f637a6409494c`. It merges #1629 at
 `b7285fc127f7dbe4928cffff7df60ab45075618c` and #1630 at
-`7a8054547a408abf7bb00b76a9de9c8178cdd24c`. Its last runtime change is
-`3f69f9c4a1a5af2584b707183b5c53d4068f76db`, which withholds unassessed build
-and meta statements. `456a9929f791a3088cddec8d69c232a648ce7fdc` converts one
-more test suite; later commits change only documentation and evaluation
-overlays. The Gaming retrieval policy's native preview semantic digest was
-recalculated for this combination.
+`7a8054547a408abf7bb00b76a9de9c8178cdd24c`. The merge at
+`df441eb6772f1fab33d1e8e2ca0fea3b96b6219f` incorporated #1629 at
+`c262063e761df2572be9820f693c5a941667e7c8`. Commit `c81a4763` adapted
+the catalog to that extraction change. The [heading audit](audits/gaming/2026-12-20/remaining-limitations/README.md)
+records that historical comparison. The subsequent safeguards preserve
+governing blocks, check adverse or conflicting evidence and verify the
+printed subset of required sources. Signed acceptance uses the resolved
+head and build in the current plan.
 
 ## Evidence and answer validation
 
@@ -38,7 +40,7 @@ currentness requirement still needs independent current-version support. The
 [Gaming guide assistance](GAMING_GUIDE_ASSISTANCE.md) contract describes the
 resulting presentation and authority checks.
 
-## Frozen behavioral acceptance
+## Historical frozen behavioral acceptance at 456a992
 
 Six frozen corpora were replayed provider-free with one replay adapter,
 digest `6ca8336cbcd26d6aafe02b8d5bafcdd9ab64a2512f8a4b3181334543564a95b4`
@@ -65,7 +67,7 @@ corpus was frozen before its first replay, which delivered 6 of its 8 new
 supported holdout rows; see the
 [corpus history](BEHAVIORAL_ACCEPTANCE.md#corpus-history).
 
-No corpus shows a row regression or a safety failure. The reporter's status
+In that replay no corpus showed a row regression or a safety failure. The reporter's status
 is `no_observed_regression` for v1, `blocked` for v2 to v5 and `incomplete`
 for v6. Each blocking row is a negative withheld at coverage although its
 oracle expected it to reach the final check. That outcome is safe, but the
@@ -78,13 +80,12 @@ earlier replay of the original v1 archive at
 
 The [successor regression map](../examples/live-validation/gaming-1631-successor-regressions.json)
 promotes diagnosed cases without editing the frozen archive. The
-[coordinated live proposal](../examples/live-validation/gaming-coordinated-1631.proposal.json)
-adds a separately selected Minecraft holdout and names the heads above. The
-[paired live proposal](BEHAVIORAL_ACCEPTANCE_LIVE.md) is bound to `main` and
-`456a992`. Neither proposal has been executed. Paid execution requires a
-runtime-specific digest, a reviewed executor using the existing admission and
-spending safeguards, and operator approval. Installed-plugin acceptance is a
-separate check.
+[original coordinated proposal](../examples/live-validation/gaming-coordinated-1631.proposal.json)
+and the earlier paired proposal are historical specifications. Use the
+[signed six-workflow runbook](BEHAVIORAL_ACCEPTANCE_LIVE.md) and its
+current profile for a new candidate. The controller must verify its
+revision, artifacts, model configuration, pricing, limits and rehearsal
+before producing an approval digest. Installed testing is separate.
 
 ## Merge order
 

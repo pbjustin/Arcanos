@@ -20,6 +20,17 @@ export const gamingClaimSlot = id => id === VERSION_CASE ? 'gaming-semantic-mech
 export const LIVE_VALIDATION_SEMANTIC_LIMITS = Object.freeze({
   ...LIVE_VALIDATION_BUDGET_CAPS, maxRequests: 14, maxWorkflows: LIVE_VALIDATION_SEMANTIC_CASES.length
 });
+// An explicit local-only cohort. Never extend a historical semantic case allocation.
+export const COORDINATED_PROFILE = 'gaming-coordinated-1631';
+export const COORDINATED_CASES = Object.freeze(['swtor-ventures', 'swtorista-followup', 'elden-ring-guard-counter',
+  'gta-iv-pay-and-spray', 'skyrim-transmute-iron', 'minecraft-spyglass-holdout']);
+export const COORDINATED_LIMITS = Object.freeze({ maxSpendMicroUsd: 3_600_000, maxRequests: 24, maxWorkflows: 6, durationMs: 1_080_000 });
+export const COORDINATED_SLOT = Object.freeze({ maxSpendMicroUsd: 600_000, maxRequests: 4, maxWorkflows: 1, durationMs: 180_000 });
+export const COORDINATED_STAGES = Object.freeze([
+  Object.freeze({ stage: 'intake', effort: 'none', maxOutputTokens: 500 }),
+  Object.freeze({ stage: 'reasoning', effort: 'low', maxOutputTokens: 4096 }),
+  Object.freeze({ stage: 'final', effort: null, maxOutputTokens: 1000 })
+]);
 const GROUNDED = { generation: 3, metadata: 1, stages: ['intake', 'reasoning', 'final'] };
 const CONVERSATION = { generation: 1, metadata: 1, stages: ['direct-answer'] };
 const semanticBounds = id => id === LIVE_VALIDATION_CONVERSATIONAL_CASE ? CONVERSATION : GROUNDED;
@@ -65,7 +76,8 @@ export function semanticGamingCaseLimits(id) {
  * Charge every reserved token at the highest input price, add the positive output
  * premium for each fixed stage and allow one microUSD of rounding per generation. */
 export function semanticGamingTokenLimits(models, gamingCase) {
-  const limits = gamingCase === undefined ? LIVE_VALIDATION_SEMANTIC_LIMITS : semanticGamingCaseLimits(gamingCase);
+  const limits = gamingCase === undefined ? LIVE_VALIDATION_SEMANTIC_LIMITS
+    : COORDINATED_CASES.includes(gamingCase) ? COORDINATED_SLOT : semanticGamingCaseLimits(gamingCase);
   const roles = semanticStageModels(models);
   const stages = (gamingCase === undefined ? LIVE_VALIDATION_SEMANTIC_CASES : [gamingCase]).flatMap(id => semanticBounds(id).stages);
   const prices = stages.map(stage => models.find(model => model.id === roles[stage]));
@@ -86,13 +98,15 @@ export function semanticGamingTokenLimits(models, gamingCase) {
 export function createLiveValidationBudget({ limits: configured = LIVE_VALIDATION_BUDGET_CAPS, models,
   profile, gamingCase, now = Date.now, expiresAtMs } = {}) {
   requireBudget(typeof now === 'function', 'LIVE_VALIDATION_BUDGET_CLOCK_INVALID');
-  const semantic = profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  const coordinated = profile === COORDINATED_PROFILE;
+  const semantic = coordinated || profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  requireBudget(!coordinated || COORDINATED_CASES.includes(gamingCase), 'LIVE_VALIDATION_GAMING_CASE_INVALID');
   requireBudget(gamingCase === undefined || semantic, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
-  const scoped = gamingCase === undefined ? undefined : semanticGamingCaseLimits(gamingCase);
+  const scoped = coordinated ? COORDINATED_SLOT : gamingCase === undefined ? undefined : semanticGamingCaseLimits(gamingCase);
   const caseIds = scoped ? [gamingCase] : semantic ? LIVE_VALIDATION_SEMANTIC_CASES : liveValidationCoreCaseIds(profile);
   const core = !semantic && Boolean(caseIds);
   requireBudget(profile === undefined || caseIds, 'LIVE_VALIDATION_BUDGET_LIMITS_INVALID');
-  const caps = semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS
+  const caps = coordinated ? COORDINATED_LIMITS : semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS
     : core ? { ...LIVE_VALIDATION_BUDGET_CAPS, maxWorkflows: caseIds.length } : LIVE_VALIDATION_BUDGET_CAPS;
   requireBudget(plain(configured, Object.keys(LIVE_VALIDATION_BUDGET_CAPS))
     && Object.entries(caps).every(([key, maximum]) => semantic ? configured[key] === maximum : integer(configured[key], 1, maximum)),

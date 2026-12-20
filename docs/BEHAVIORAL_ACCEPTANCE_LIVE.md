@@ -1,13 +1,41 @@
 # Behavioral acceptance with live generation and an installed plugin
 
-## Tier 2. Paired signed local Gaming acceptance
+## Tier 2. Six signed local Gaming workflows
 
-The proposed runtime pair is verified `main`
+Use the [coordinated profile](../examples/live-validation/gaming-coordinated-1631-profiles.json)
+for one exact reviewed head of [PR #1631](https://github.com/pbjustin/Arcanos/pull/1631).
+The [controller procedure](LIVE_VALIDATION.md#six-signed-gaming-workflows)
+requires all offline gates and a successful synthetic rehearsal before it
+offers a digest. It verifies the current PR head and base instead of taking
+revision claims from the original proposal. The profile pins the ordered
+questions, Semantic V2 input, allowed sources and evaluation criteria.
+
+| Workflow | Required observation |
+| --- | --- |
+| SWTOR Ventures | A cited overview with documented 8.0 scope and a visible limit on later applicability. |
+| Swtorista | A bare supplied URL asks for the gameplay question without provider work. A fresh key pairs the original question with that required guide. Check acquired dates, preview status and unverified compatibility. |
+| Elden Ring | Preserve blocking before the immediate heavy attack. |
+| GTA IV | Retain the police visibility condition on entering Pay 'n' Spray. |
+| Skyrim | Bind iron to silver and retain the existing silver ore priority. |
+| Minecraft | Bind two copper ingots and one amethyst shard to the spyglass recipe. |
+
+These are six serial workflows on one runtime. The runner uses an ephemeral
+signing key, the normal Gaming MCP router and rate limiter, transient
+workflow state, protected acquisition, and the existing pre-dispatch budget.
+An isolated credential-free child simulates DNS, publisher bytes and model
+responses during rehearsal. The application still runs extraction, CLEAR,
+Trinity, validation and MCP delivery. The graded checks are confined to this
+profile. They do not change an answer or authorize generation.
+Receipt hashes and stage counts permit comparison without retaining answers.
+Synthetic success establishes local mechanics only. Changed publisher
+content, unavailable sources or model behavior can still prevent acceptance.
+
+## Historical paired proposal
+
+The earlier proposed runtime pair was `main`
 `de37526a4bc0728013062e47f728c5f6eb285f9d` and the integrated Gaming runtime
-`456a9929f791a3088cddec8d69c232a648ce7fdc`. That commit combines
-[draft PR #1629](https://github.com/pbjustin/Arcanos/pull/1629), this
-evaluation and [draft PR #1631](https://github.com/pbjustin/Arcanos/pull/1631).
-Later commits on its line change only documentation and evaluation overlays.
+`456a9929f791a3088cddec8d69c232a648ce7fdc`. Subsequent code changes
+included the heading extraction merge and passage catalog work.
 An earlier version of this proposal named the #1629 comparator
 `650738250f49ce79ebcb548b012f637a6409494c`. The evaluation
 branch adds the shared case definitions, scoring and reporting. Record its
@@ -74,7 +102,7 @@ admits the identical frozen cohort on both runtimes while preserving
 and existing one-shot claim semantics. Ordinary CI and the behavioral report
 remain provider-free. The plan manifest is a proposal and cannot dispatch.
 
-For existing reviewed profiles, the supported preparation pattern is
+For older reviewed profiles, the supported preparation pattern is
 `npm run validate:live -- <exact bound arguments> --plan-only` followed by the
 same arguments with `--offline-only --rehearse`. The local profile and case ID,
 verified PR and checkout, protected target, reviewed rates, selected evidence

@@ -1,7 +1,8 @@
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_MAX_REQUESTS, LIVE_VALIDATION_CORE_HONESTY_PROFILE, LIVE_VALIDATION_CORE_PROFILE,
   LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE, isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
   liveValidationCoreCaseIds, liveValidationRequiredCoreLimits, matchesLiveValidationSolModelRoster } from './live-validation-core-policy.mjs';
-import { LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE, semanticGamingTokenLimits } from './live-validation-budget.mjs';
+import { COORDINATED_PROFILE, COORDINATED_LIMITS, COORDINATED_CASES,
+  LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 
 /** Protected persistent target profile; the ephemeral PR-preview policy is unchanged. */
 export const LIVE_VALIDATION_TARGET_VERSION = 'arcanos-live-validation-target/v2';
@@ -98,7 +99,8 @@ export function validateLiveValidationPublicOrigin(value) {
 /** One isolated service, normal Railway HTTPS, no production data or shared credentials. */
 export function validateLiveValidationTarget(input, { local = false } = {}) {
   const target = jsonCopy(input, 'LIVE_VALIDATION_TARGET_INVALID');
-  const semantic = target?.profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  const coordinated = target?.profile === COORDINATED_PROFILE;
+  const semantic = coordinated || target?.profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
   requireTarget(target?.profile !== LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE
     && target?.profile !== LIVE_VALIDATION_CORE_HONESTY_PROFILE && (!semantic || local === true), 'LIVE_VALIDATION_LOCAL_ONLY_PROFILE');
   const keys = ['version', 'repository', 'projectId', 'environmentId', 'environmentName',
@@ -106,17 +108,17 @@ export function validateLiveValidationTarget(input, { local = false } = {}) {
   const caseIds = liveValidationCoreCaseIds(target?.profile);
   const core = Boolean(caseIds);
   const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
-  const requiredLimits = semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS : liveValidationRequiredCoreLimits(target?.profile);
+  const requiredLimits = coordinated ? COORDINATED_LIMITS : semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS : liveValidationRequiredCoreLimits(target?.profile);
   const failureCapture = core && target.profile === LIVE_VALIDATION_CORE_PROFILE && target.captureCoreFailures === true;
   const targetKeys = core || semantic ? [...keys, 'profile', ...(failureCapture ? ['captureCoreFailures'] : []),
-    ...(semantic && target.captureGamingFailures === true ? ['captureGamingFailures'] : [])] : keys;
+    ...(semantic && !coordinated && target.captureGamingFailures === true ? ['captureGamingFailures'] : [])] : keys;
   requireTarget(exactKeys(target, targetKeys) && target.version === LIVE_VALIDATION_TARGET_VERSION
     && target.repository === LIVE_VALIDATION_REPOSITORY && target.projectId === LIVE_VALIDATION_PROJECT_ID
     && target.environmentName === 'live-validation' && target.writes === false, 'LIVE_VALIDATION_TARGET_INVALID');
   requireTarget(['environmentId', 'runtimeServiceId'].every(key => safeId(target[key]))
     && target.environmentId !== target.runtimeServiceId, 'LIVE_VALIDATION_TARGET_PROTECTED');
   requireTarget(validateLiveValidationPublicOrigin(target.publicOrigin), 'LIVE_VALIDATION_PUBLIC_TARGET_INVALID');
-  const caps = semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS
+  const caps = coordinated ? COORDINATED_LIMITS : semantic ? LIVE_VALIDATION_SEMANTIC_LIMITS
     : core ? { ...LIVE_VALIDATION_HARD_LIMITS, maxWorkflows: caseIds.length } : LIVE_VALIDATION_HARD_LIMITS;
   requireTarget(exactKeys(target.limits, Object.keys(LIVE_VALIDATION_HARD_LIMITS))
     && Object.entries(caps).every(([key, cap]) => Number.isSafeInteger(target.limits[key])
@@ -133,7 +135,7 @@ export function validateLiveValidationTarget(input, { local = false } = {}) {
   requireTarget(solAuthority ? matchesLiveValidationSolModelRoster(target.models, target.profile)
     : new Set(modelIds).size === 3 && modelIds.filter(id => id.startsWith('ft:') && id.length > 3).length === 1
       && LIVE_VALIDATION_HELPER_MODEL_IDS.every(id => modelIds.includes(id)), 'LIVE_VALIDATION_TARGET_MODELS_INVALID');
-  if (semantic) semanticGamingTokenLimits(target.models);
+  if (semantic) semanticGamingTokenLimits(target.models, coordinated ? COORDINATED_CASES[0] : undefined);
   return freeze(target);
 }
 

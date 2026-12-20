@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { createLiveValidationBudget, LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD,
-  LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
+  COORDINATED_PROFILE, COORDINATED_STAGES, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
 import { isLiveValidationCoreDiagnosticProfile, isLiveValidationSolAuthorityProfile,
   LIVE_VALIDATION_CORE_REGRESSION_PROFILE, liveValidationCoreCaseBounds, liveValidationCoreCaseIds,
   matchesLiveValidationCoreProviderModel } from './live-validation-core-policy.mjs';
@@ -101,7 +101,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(identity?.deploymentId ?? ''),
   'LIVE_VALIDATION_DEPLOYMENT_MISMATCH');
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
-  const semantic = target?.profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  const semantic = target?.profile === LIVE_VALIDATION_SEMANTIC_PROFILE || target?.profile === COORDINATED_PROFILE;
   requireProvider(!semantic || generationOnly === true && !pairedGtaIv, 'LIVE_VALIDATION_SEMANTIC_PROFILE_INVALID');
   const diagnostic = isLiveValidationCoreDiagnosticProfile(target?.profile);
   const solAuthority = isLiveValidationSolAuthorityProfile(target?.profile);
@@ -238,6 +238,16 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
         requireProvider(stage !== 'answer_audit' || workflow.generationCompleted > 0, 'LIVE_VALIDATION_AUDIT_ORDER_INVALID');
       }
       const content = stage === 'metadata' ? { inputTokens: 0, outputTokens: 0 } : contentRequest(request.body);
+      if (target.profile === COORDINATED_PROFILE && stage === 'generation') {
+        const expected = COORDINATED_STAGES[workflow.generationCompleted];
+        const format = request.body.text?.format?.name;
+        requireProvider(expected && (request.body.reasoning?.effort ?? null) === expected.effort
+          && request.body.max_output_tokens <= expected.maxOutputTokens
+          && (expected.stage === 'intake' ? !format || format === 'gaming_intake_card_v1'
+            : expected.stage === 'reasoning' ? STRUCTURED_REASONING_SCHEMAS.includes(format)
+              : ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'].includes(format)),
+        'LIVE_VALIDATION_COORDINATED_STAGE_INVALID');
+      }
       if (semantic && stage === 'generation') {
         // The Gaming observer labels content traffic as generation. An audit
         // cannot consume the Luna intake slot even if the observer missed it.

@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "acceptanceProfile": "gaming-coordinated-1631",
+  "profiles": [
+    {
+      "id": "swtor-ventures",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Star Wars: The Old Republic",
+          "question": "All right, let's test it. Tell me more about ventures in Star Wars: The Old Republic 8.0",
+          "requestedVersion": "8.0",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Ventures",
+            "interpretation": "Explain Ventures in Game Update 8.0.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/"
+        ]
+      },
+      "oracle": "Deliver a useful cited overview with documented 8.0 scope. Keep prerequisites with their effects and qualify later hotfixes or unverified currentness."
+    },
+    {
+      "id": "swtorista-followup",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Star Wars: The Old Republic",
+          "question": "All right, let's test it. Tell me more about ventures in Star Wars: The Old Republic 8.0",
+          "requestedVersion": "8.0",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Ventures",
+            "interpretation": "Use the supplied guide to continue the established Ventures question.",
+            "evidenceNeed": "specific_source",
+            "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/"
+          }
+        },
+        "candidateUrls": [
+          "https://swtorista.com/articles/swtor-ventures-guide/"
+        ]
+      },
+      "oracle": "Carry established Ventures context into the follow-up and cite this guide for what it documents. Report verified source dates and explicit preview status. Leave released applicability unverified while the acquired article remains a preview.",
+      "follows": "swtor-ventures",
+      "clarification": "https://swtorista.com/articles/swtor-ventures-guide/"
+    },
+    {
+      "id": "elden-ring-guard-counter",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Elden Ring",
+          "question": "How do I perform a guard counter in Elden Ring?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Guard counter",
+            "interpretation": "Explain how to perform a guard counter, including timing.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-starter-guide-tips-know-playing-the-game",
+          "https://eldenring.wiki.gg/wiki/Guard_Counter"
+        ]
+      },
+      "oracle": "Use a cited Elden Ring passage that establishes the block followed immediately by a heavy attack. Preserve order, prerequisites, timing, and game identity."
+    },
+    {
+      "id": "gta-iv-pay-and-spray",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Grand Theft Auto IV",
+          "question": "How do I lose the cops with Pay 'n' Spray in GTA IV?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Pay 'n' Spray",
+            "interpretation": "Explain the prerequisites and steps for clearing the wanted level.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://www.gamepressure.com/grandtheftautoiv/fighting-and-escaping-the-police/zd124f",
+          "https://www.gta4.tv/gta4/guides/easy-fare"
+        ]
+      },
+      "oracle": "Cite acquired GTA IV evidence for clearing the wanted level and preserve the necessary condition that police cannot see the vehicle enter."
+    },
+    {
+      "id": "skyrim-transmute-iron",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Skyrim",
+          "question": "Okay, quick one. Got a pile of iron ore in Skyrim. What can I turn it into with Transmute Mineral Ore?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Transmute Mineral Ore",
+            "interpretation": "Explain the conversion of iron ore and the order of conversion when other ores are present.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://en.uesp.net/wiki/Skyrim:Transmute_Mineral_Ore"
+        ]
+      },
+      "oracle": "Cite acquired evidence tying iron ore to silver ore. Preserve any priority qualification needed to avoid implying a direct iron-to-gold conversion or an unconditional first-cast result."
+    },
+    {
+      "id": "minecraft-spyglass-holdout",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Minecraft",
+          "question": "Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "spyglass",
+            "interpretation": "List ingredients and their quantities for crafting a spyglass.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://www.minecraft.net/en-us/article/taking-inventory--spyglass"
+        ]
+      },
+      "oracle": "Bind two copper ingots and one amethyst shard to this acquired article. Withhold substituted or invented quantities and unsupported currentness. Orientation and obtaining ingredients are optional and require support if included."
+    }
+  ]
+}

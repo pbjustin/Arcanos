@@ -23,7 +23,8 @@ import {
   exerciseLiveValidationDaemon, isLiveValidationDaemonFailureCode, liveValidationDaemonFailureCode,
   resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
-import { LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_CONVERSATIONAL_CASE, VERSION_CASE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
+import { COORDINATED_PROFILE, COORDINATED_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_CONVERSATIONAL_CASE,
+  VERSION_CASE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
 import { gamingFailureTextFilter, isGamingFailureCase, projectGamingFailure } from './live-validation-gaming-failure.mjs';
 import { isSemanticLiveValidationSuite, readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
@@ -198,7 +199,9 @@ function startChild(config, { scratch, assertCurrentHead, signal }) {
     async start(runSignal) {
       runSignal?.throwIfAborted();
       const native = config.mode === 'native';
-      const deadline = localSignal(runSignal, native ? config.target.limits.durationMs + CONTROL_TIMEOUT_MS : CONTROL_TIMEOUT_MS);
+      const deadline = localSignal(runSignal, config.mode === 'coordinated'
+        ? Math.max(1, config.deadline - Date.now() - CHILD_SHUTDOWN_TIMEOUT_MS)
+        : native ? config.target.limits.durationMs + CONTROL_TIMEOUT_MS : CONTROL_TIMEOUT_MS);
       const pending = childMessage(child, deadline, native ? close : undefined);
       const [, reply] = await Promise.all([send(config), pending]);
       return native && deadline.aborted ? { ...reply, stopped: true } : reply;
@@ -239,6 +242,12 @@ async function childMain(config, signal) {
   assertValidationRoleCredentials('runtime', process.env);
   const suite = readLiveValidationProfiles(root, config.profile);
   requireValidation(validationHash(scopedLiveValidationSuite(suite, config.gamingCase)) === config.profileHash, 'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
+  if (config.mode === 'coordinated') {
+    requireValidation(config.prNumber === 1631 && config.profile === COORDINATED_PROFILE
+      && config.identity.sourceCommit === config.commitSha && config.gamingCase === undefined, 'LIVE_VALIDATION_COORDINATED_INVALID');
+    const { runCoordinatedGaming } = await import(pathToFileURL(path.join(root, 'scripts/live-validation-gaming-coordinated.mjs')));
+    return runCoordinatedGaming({ ...config, signal, beforeDispatch: config.credential ? checkNativeCurrentHead : undefined });
+  }
   if (config.mode === 'native') {
     const { runLocalDaemonResilienceValidation } = await import(pathToFileURL(path.join(root, 'scripts/run-local-daemon-resilience-validation.mjs')));
     const receipt = await runLocalDaemonResilienceValidation([
@@ -394,10 +403,13 @@ export async function runLocalLiveValidation({
   const start = dependencies.startChild ?? startChild;
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
   const semantic = profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
+  const coordinated = profile === COORDINATED_PROFILE;
+  const deadline = Date.now() + COORDINATED_LIMITS.durationMs;
   const coreHonestyDiagnostic = profile === CORE_HONESTY_DIAGNOSTIC_PROFILE;
   const native = profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
   const daemon = profile === LIVE_VALIDATION_DAEMON_PROFILE;
-  const executionPath = native || daemon ? 'native-windows-daemon-isolated-relay' : core ? 'core-trinity-stateless' : 'gaming-hybrid-stateless';
+  const executionPath = coordinated ? 'gaming-signed-mcp-transient'
+    : native || daemon ? 'native-windows-daemon-isolated-relay' : core ? 'core-trinity-stateless' : 'gaming-hybrid-stateless';
   const scope = paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE_REHEARSAL';
   const result = { status: 'BLOCKED', scope, executionPath, prNumber, commitSha, profile, cases: [],
     ...(native || daemon ? { nativeClientStatus: 'NOT_RUN' } : {}) };
@@ -437,7 +449,9 @@ export async function runLocalLiveValidation({
       && (!semantic || target.profile === profile && (!paidAuthorized || evidenceDirectory && path.isAbsolute(evidenceDirectory))),
     'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
     const selected = scopedLiveValidationSuite(suite, gamingCase);
-    if (!core) selected.profiles.forEach(entry => assertProfileRequirements(entry.expected));
+    if (coordinated) requireValidation(prNumber === 1631 && target.profile === profile && gamingCase === undefined
+      && validationHash(selected) === profileHash, 'LIVE_VALIDATION_COORDINATED_INVALID');
+    else if (!core) selected.profiles.forEach(entry => assertProfileRequirements(entry.expected));
     const reviewedHash = validationHash(selected);
     const runLimits = gamingCase === undefined ? target.limits : semanticGamingCaseLimits(gamingCase);
     if (gamingCase) Object.assign(result, { gamingCase, caseLimits: runLimits });
@@ -456,7 +470,7 @@ export async function runLocalLiveValidation({
     }
     scratchRoot = realpathSync(evidenceDirectory ?? dependencies.tempDirectory ?? tmpdir());
     requireValidation(isOutside(root, scratchRoot)
-      && (!(coreHonestyDiagnostic || semantic) || isOutside(realpathSync(controllerRoot), scratchRoot)),
+      && (!(coreHonestyDiagnostic || semantic || coordinated) || isOutside(realpathSync(controllerRoot), scratchRoot)),
       'LIVE_VALIDATION_LOCAL_SCRATCH_INSIDE_SOURCE');
     const resolveDriver = dependencies.resolveDaemonDriver ?? resolveLiveValidationDaemonDriver;
     const driver = native || daemon ? resolveDriver({ root, python: windowsPython }) : undefined;
@@ -478,7 +492,8 @@ export async function runLocalLiveValidation({
     token = randomBytes(32).toString('hex');
     const identity = { role: 'runtime', sourceCommit: commitSha, target: 'local',
       deploymentId: randomUUID(), buildManifestSha256: validationHash(manifest) };
-    const config = { mode: native ? 'native' : 'runtime', repositoryRoot: root, scratch,
+    const config = { mode: coordinated ? 'coordinated' : native ? 'native' : 'runtime',
+      ...(coordinated ? { deadline } : {}), repositoryRoot: root, scratch,
       commitSha, prNumber, profile, gamingCase, target, profileHash: reviewedHash, manifest, workspaceArtifactSha256, identity, token,
       ...(native && evidenceDirectory !== undefined ? { evidenceDirectory: scratchRoot } : {}),
       ...(driver ? { windowsPython: driver.interpreter } : {}), ...(credential ? { credential } : {}) };
@@ -486,7 +501,17 @@ export async function runLocalLiveValidation({
     child = start(config, { scratch, signal, assertCurrentHead: paidAuthorized ? assertCurrentHead : undefined });
     const reply = await child.start(signal);
     requireValidation(!reply?.error, reply?.error || 'LIVE_VALIDATION_LOCAL_CHILD_START_FAILED');
-    if (native) {
+    if (coordinated) {
+      requireValidation(TEST_ORIGIN.test(reply.origin) && reply.listenerClosed === true,
+        'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED');
+      origin = reply.origin;
+      requireValidation(reply.identityHash === validationHash(identity) && reply.profileHash === reviewedHash
+        && ['PASS', 'FAILED'].includes(reply.status) && Array.isArray(reply.cases)
+        && (reply.status === 'FAILED' || reply.unauthenticatedAdmissionDenied === true), 'LIVE_VALIDATION_COORDINATED_RECEIPT_INVALID');
+      const usage = paidAuthorized ? 'actualUsage' : 'syntheticUsage';
+      Object.assign(result, { status: reply.status, code: code(reply), cases: reply.cases,
+        unauthenticatedAdmissionDenied: reply.unauthenticatedAdmissionDenied, [usage]: reply[usage] });
+    } else if (native) {
       const receipt = reply.receipt;
       requireValidation(receipt?.sourceCommit === commitSha && receipt?.compiledSha256 === manifest.compiledSha256
         && receipt?.prNumber === prNumber && receipt?.scope === (paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE')
@@ -697,7 +722,8 @@ export async function runLocalLiveValidation({
       Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED' });
     }
   }
-  if ((semantic || native && child) && signal?.aborted && result.status === 'PASS') {
+  if (coordinated && Date.now() >= deadline) Object.assign(result, { status: 'FAILED', code: 'LIVE_VALIDATION_BUDGET_EXPIRED' });
+  if ((semantic || coordinated || native && child) && signal?.aborted && result.status === 'PASS') {
     Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_LOCAL_CANCELLED' });
   }
   if (native && child) {
@@ -721,7 +747,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === FILE && process.argv[2]
     process.on('message', value => { if (value?.stop === true) abort.abort(); });
     try {
       const reply = await childMain(config, abort.signal);
-      if (config.mode === 'native' && process.connected) await new Promise(resolve => process.send(reply, resolve));
+      if ((config.mode === 'native' || config.mode === 'coordinated') && process.connected)
+        await new Promise(resolve => process.send(reply, resolve));
       process.exit(0);
     } catch (error) {
       if (process.connected) await new Promise(resolve => process.send({ error: code(error) }, resolve));
