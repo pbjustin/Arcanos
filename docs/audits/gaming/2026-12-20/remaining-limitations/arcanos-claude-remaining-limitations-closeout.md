@@ -159,8 +159,12 @@ No rule group was removed. The fixes added or widened these wording rules:
 
 Each is the smallest change that fixed a reproduced failure, and each is
 paired with negatives. The v6 ones were added after the user's request to stop
-adding such rules was sent but before it arrived; whether to keep or revert
-them until the judge is validated is the user's decision. The evidence judge
+adding such rules was sent but before it arrived. A second message from the
+user (sent 23:50 UTC) asks that the evidence-judging wording rules be removed,
+not left in place, once the judge takes over that job, with safety rules kept
+in code; these rules stay until then and go with the rest. The Gaming guide's
+design note lists the rule groups to delete, the safety rules that stay, and
+the identity phrase readers that still need a decision. The evidence judge
 is the path to removing rules: once a model is approved, score it on the eval
 set and the recorded items, place it before the passage catalog, and remove a
 rule group only when the judge admits no "no" passage and the rule comparison

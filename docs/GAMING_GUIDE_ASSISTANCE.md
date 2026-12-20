@@ -2236,6 +2236,32 @@ what the passage states?
   of "no" passages it admits, which must be zero before any rule group is
   removed. The rule comparison names passages the rules and the judge decide
   differently.
+- **Removal, not fallback.** When the judge takes over a rule group's job,
+  that group is deleted in the same change. It is not kept as a fallback, a
+  second gate or dead code, and nothing is removed before the judge is
+  scored, approved and placed. The groups to delete are the evidence-reading
+  wording rules in `src/shared/gaming/gamingRetrievalPolicy.ts`: the verb
+  lists `GAMEPLAY_ACTIONS`, `SOURCE_RELATION`, `FINITE_RELATION` and
+  `BARE_EFFECT`; the sentence-shape readers `ATTRIBUTABLE_IMPERATIVE`,
+  `countedImperative`, `gamingAttributableClaimText`, `mechanicAction`,
+  `gamingMechanicSentences` and `gamingMechanicClaims`,
+  `gamingActionInstruction` and the starting-action and completion-procedure
+  readers; and `gamingRequirementSupported` as the support decision. Also
+  `GAMEPLAY_CONTENT_PATTERN` and `hasGamingActionableProse` in
+  `gamingDocumentExtraction.ts`. That includes the rules added for the v6
+  holdouts.
+- **Stays in code.** Instruction filtering, conflicting numbers and other
+  material or structural conflicts, structured Game fields and registry
+  identity conflicts, edition, applicability and freshness gates, the closed
+  selection contract, citation binding and qualifications. Reading the
+  player's question (request terms, the answer-style directive list
+  `ANSWER_STYLE_DIRECTIVE`) is not evidence judging and is out of the judge's
+  scope.
+- **Needs a decision.** The title and body phrase readers in source identity
+  (`gamingAcquiredIdentity.ts`, `gamingClearSource.ts`, including the welcome
+  line and coverage-topic readings) are wording rules, but they guard against
+  wrong-game pages rather than judge support. Whether a second narrow check
+  replaces them, or they stay as a safety gate, is not settled.
 
 Explicit first-N-action requests retain their count (one through eight). Ordered
 actions must share an acquired starting anchor; separate paragraphs and
