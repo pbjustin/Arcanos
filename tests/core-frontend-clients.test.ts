@@ -388,6 +388,21 @@ describe('Core request origins', () => {
     await post(undefined, overrides).set('Origin', origin).send(toolsList).expect(401);
   });
 
+  it('keeps ChatGPT to the resource origin when other frontends have approved ones', async () => {
+    const overrides = { ...approved, CHATGPT_CORE_ALLOWED_ORIGINS: origin };
+    const [chatGpt, claude] = [await coreToken(), await coreToken({ client_id: claudeClient })];
+    await post(chatGpt, overrides).set('Origin', origin).send(toolsList).expect(403, { error: 'CORE_ORIGIN_DENIED' });
+    expect(backend.events).toEqual([{ level: 'warn', event: 'core.origin.denied', data: { origin } }]);
+    await post(claude, overrides).set('Origin', origin).send(toolsList).expect(200);
+    const resourceOrigin = new URL(coreEnvironment.CHATGPT_CORE_RESOURCE).origin;
+    for (const bearer of [chatGpt, claude]) {
+      await post(bearer, overrides).set('Origin', resourceOrigin).send(toolsList).expect(200);
+      await post(bearer, overrides).send(toolsList).expect(200);
+    }
+    expect(backend.events).toHaveLength(1);
+    expect(backend.effects()).toEqual(NO_EFFECTS);
+  });
+
   it.each([
     ['https://person:secret@frontend.invalid/path?note=private', 'https://frontend.invalid'],
     ['null', 'invalid'], ['private note', 'invalid'], [`https://${'a'.repeat(400)}`, `https://${'a'.repeat(248)}`],

@@ -36,8 +36,9 @@ grants no permission.
 | Idempotency keys | Used as sent | Kept apart by the label |
 
 Other frontends follow the MCP authorization specification. ChatGPT keeps its
-existing tool and response behavior. A valid shared setting for the
-[initial scope request](#permissions) can affect its next sign-in.
+existing tool and response behavior, and accepts no origin but the resource's own.
+A valid shared setting for the [initial scope request](#permissions) can affect
+its next sign-in.
 
 ## Set up Auth0 for Claude
 
@@ -450,6 +451,7 @@ specification.
 | Settings show seven tools, but Claude uses fewer | Claude may keep an earlier tool list. Users have reported this for more than a day. | Start a new conversation. If that fails, remove the connector and add it again. |
 | A tool is missing in Claude despite being present in discovery | The client may have rejected its schema. | Compare the server's `tools/list` reply with Claude's list. Record it as a failed case. |
 | Connecting fails, and the log has `core.origin.denied` | The platform sends a browser origin. | Confirm that the origin belongs to the platform, then add it to `CHATGPT_CORE_ALLOWED_ORIGINS`. |
+| ChatGPT is refused, and the log has `core.origin.denied` | Its request carried an origin other than the resource's own. Origins in `CHATGPT_CORE_ALLOWED_ORIGINS` apply only to other frontends. | Check that nothing in front of Core adds an `Origin` header. |
 | Claude asks the owner to sign in again | The renewal grant ended or was revoked. | Sign in again. Check that the first consent included renewal. |
 | A frontend reports too many requests (HTTP 429) | All frontends share 30 requests a minute for the owner. Questions also use one shared budget, by default 20 in 15 minutes. | If every tool is refused, wait a minute. If only questions are refused, wait up to 15 minutes. Then repeat the same request with the same key. |
 | Claude lists every tool except `writeCoreMemory` | It connected with an MCP version that has no reliable form, or a proxy removed the `MCP-Protocol-Version` header. | Check the proxy. Then disconnect and connect again. |

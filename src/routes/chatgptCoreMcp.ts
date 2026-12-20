@@ -161,10 +161,14 @@ export function createChatGptCoreMcpRouter(options: {
       return;
     }
     const origin = req.header('origin');
-    if (origin && origin !== new URL(configuration.resource).origin && !configuration.allowedOrigins?.includes(origin)) {
+    const foreignOrigin = Boolean(origin) && origin !== new URL(configuration.resource).origin;
+    const denyOrigin = () => {
       // The header is caller text. Record only the origin it parses to.
-      req.logger?.warn('core.origin.denied', { origin: URL.canParse(origin) ? new URL(origin).origin.slice(0, 256) : 'invalid' });
+      req.logger?.warn('core.origin.denied', { origin: URL.canParse(origin!) ? new URL(origin!).origin.slice(0, 256) : 'invalid' });
       res.status(403).json({ error: 'CORE_ORIGIN_DENIED' });
+    };
+    if (foreignOrigin && !configuration.allowedOrigins?.includes(origin!)) {
+      denyOrigin();
       return;
     }
     // An unauthenticated request cannot be attributed to a client, so every connection gets the same consent scopes.
@@ -184,6 +188,11 @@ export function createChatGptCoreMcpRouter(options: {
       } else {
         sendAuthorizationChallenge(res, configuration, result.principal.scopes, 'invalid_token');
       }
+      return;
+    }
+    // Origins approved for other frontends do not extend ChatGPT's. It keeps only the resource's own.
+    if (foreignOrigin && corePrincipalFrontend(result.principal) === CHATGPT_FRONTEND) {
+      denyOrigin();
       return;
     }
     principals.set(req, result.principal);

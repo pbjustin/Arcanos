@@ -355,7 +355,7 @@ The base scope is `arcanos:core:query`. The tool list is filtered by verified
 permissions and the authenticated frontend's tool availability. Legacy Action,
 operator and job-read bearer credentials grant no Core access. The route
 authenticates before parsing and declines an `Origin` other than the resource's
-own or a configured one. Disabled or misconfigured resources return `404` or
+own. Configured extra origins apply only to frontends other than ChatGPT. Disabled or misconfigured resources return `404` or
 `503`, respectively. A malformed optional frontend configuration leaves an
 independently valid ChatGPT registration online with its original defaults.
 Invalid or missing credentials return `401` and insufficient base scope returns
