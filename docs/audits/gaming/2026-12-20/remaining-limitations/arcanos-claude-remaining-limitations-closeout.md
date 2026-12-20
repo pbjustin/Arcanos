@@ -96,6 +96,29 @@ the six corpora are replayed again. `rebuild/1629-extraction` is pushed as
 its own branch with no PR; the user asked for it to be prepared for
 integration into #1629 and the combined #1631 after isolated validation.
 
+Preparation (local branches, not pushed):
+
+- `prep/1629-heading-extraction` (`c262063`) applies the extraction commit
+  directly to #1629's head `b7285fc`, without the identity commit, with the
+  preview pins recomputed. Isolated validation: every Gaming suite passes
+  (9,964 tests, 194 guarded PostgreSQL tests skipped), `npm run build` passes
+  and lint has 0 errors.
+- `prep/1631-heading-extraction` (`df441eb`) merges that onto #1631's head
+  `0a047a9`. An uncommitted catalog change makes each paragraph or list item
+  that ends a sentence its own passage, never offers a heading or title line,
+  and stops reading a heading line as a condition. With it the six-corpus
+  replay matches #1631 row for row (no outcome, stop stage, reason or check
+  differs; 50 of 52 supported rows and 0 of 46 unsupported rows, as on
+  #1631) and no delivered answer prints a heading. Twenty-three tests still
+  fail: 15 in the signed suite's GTA IV opening-mission scenario, whose one
+  printed passage must span two blocks on either side of a heading (it passed
+  only because the heading was fused into the passage); 7 for the Ventures
+  overview, which now gets a catalog instead of the prose route the tests
+  expect, and the answer is withheld; and 1 anaphora case not yet examined.
+  The Elite pin needs flipping. Either these are accepted as limits, or the
+  signed suite is updated, which changes the replay adapter's digest and
+  needs fresh baseline receipts.
+
 ### A.2 Direct-route build and meta answers
 
 The direct route (`src/services/gaming.ts`, which runs the pipeline without
