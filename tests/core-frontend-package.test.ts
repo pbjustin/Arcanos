@@ -44,6 +44,8 @@ describe('portable Core package', () => {
       'report one only when a Core tool returned it',
       'Do not fill the gap with your own answer',
       'show the user the proposed save and wait for their approval',
+      'Only the user can approve a note',
+      'Do not ask for approval in the conversation as well, answer for the user, or say that they approved',
       'Keep conversations separate by default, including between frontends',
       'A result read never requires another generation request',
     ]) expect(skill).toContain(rule);
@@ -60,9 +62,10 @@ describe('portable Core package', () => {
       },
       toolNames,
       frontends: {
-        chatgpt: { authorizationChallenge: 'tool_result_metadata' },
+        chatgpt: { authorizationChallenge: 'tool_result_metadata', memorySaveApproval: 'confirmation_token' },
         claude: {
           authorizationChallenge: 'http_403_insufficient_scope', clientRegistration: 'pre_registered_public_client',
+          memorySaveApproval: 'elicitation_form', memorySaveProtocolVersion: '2026-07-28',
           connector: { redirectUris: ['https://claude.ai/api/mcp/auth_callback'], keepApprovalFor: ['writeCoreMemory'] },
         },
       },

@@ -340,6 +340,8 @@ The opt-in `/chatgpt/core/mcp` resource is a separate stateless Streamable HTTP
 JSON-RPC service (`arcanos-core-private`, server version `1.0.0`). It accepts
 authenticated POST without transport session IDs and uses the MCP SDK's
 supported protocol versions. The SDK regression fixture covers `2025-11-25`.
+Frontends other than ChatGPT can also use the stateless version `2026-07-28` at
+the same endpoint.
 Inputs are closed, a request carries one call, and JSON bodies are bounded to
 192 KiB of uncompressed UTF-8. A `sessionId` below is a backend conversation
 handle owned by the verified principal.
@@ -364,9 +366,9 @@ ChatGPT receives `CORE_PERMISSION_DENIED` with `mcp/www_authenticate` metadata i
 an HTTP 200 reply. Other clients receive HTTP `403` with an `insufficient_scope`
 challenge that lists the granted and missing scopes. If a verified token for
 one of those clients expires before MCP dispatch, HTTP `401` requests renewal
-with its previously granted scopes. Core withholds `writeCoreMemory` for clients
-other than ChatGPT and rejects direct calls before execution regardless of OAuth
-scope. See
+with its previously granted scopes. Those clients can use `writeCoreMemory` only
+over `2026-07-28`. On earlier versions Core does not list it and rejects direct
+calls before execution, whatever the OAuth scope. See
 [deployment settings](CONFIGURATION.md#optional-private-chatgpt-core-resource)
 and the [Core migration record](chatgpt-migration/core/README.md) for packaging,
 consent and renewal.
@@ -377,7 +379,7 @@ consent and renewal.
 | `getCoreJobResult` | `jobId` | `arcanos:core:memory:read` for a session-bound job | Read-only, bounded wait up to 20 seconds. Requires the original owner and verifies private job provenance. |
 | `startCoreSession` | `idempotencyKey` | `arcanos:core:memory:write` | Creates or replays an empty owned session and returns its `sessionId`. |
 | `readCoreMemory` | `sessionId` | `arcanos:core:memory:read` | Returns the explicit notes in the exact owned session, up to 16. |
-| `writeCoreMemory` | `sessionId`, `text`, `idempotencyKey`; optional `confirmationToken` | `arcanos:core:memory:write` | ChatGPT only. First call returns `CORE_CONFIRMATION_REQUIRED` plus a short-lived token and expiration. Retry the exact approved write with that one-use token. A successful write returns `sessionId`. |
+| `writeCoreMemory` | `sessionId`, `text`, `idempotencyKey`; in ChatGPT also an optional `confirmationToken` | `arcanos:core:memory:write` | In ChatGPT, the first call returns `CORE_CONFIRMATION_REQUIRED` plus a short-lived token and expiration. Retry the exact approved write with that one-use token. For other clients, the first call returns an `input_required` result with a [form for the owner](CORE_FRONTENDS.md#saving-a-note), and the app repeats the call with the answer. A successful write returns `sessionId`. |
 | `inspectCoreDiagnostics` | `area` (`runtime`, `workers`, `queue`, `overview` or `learning`) | `arcanos:core:diagnostics` | Reads bounded status and aggregate counters for the requested area. |
 | `readCoreProductivity` | `view` (`summary` or `focus`) | `arcanos:core:productivity:read` | Reads a bounded projection through an approved exact owner-to-workspace mapping. |
 
@@ -410,9 +412,11 @@ failures are structured `{ok: false, error: {code, message}}` with MCP
 `isError: true`. Router-level failures such as `CORE_INPUT_INVALID`,
 `CORE_TOOL_UNAVAILABLE` and `CORE_OUTPUT_INVALID` return a sanitized MCP tool
 error. The text block repeats the structured reply as JSON. The write
-confirmation token appears only in ChatGPT's `structuredContent`. Other clients
-receive no write challenge or confirmation token. Check the result status before
-presenting an answer. See the
+confirmation token appears only in ChatGPT's `structuredContent`. For other
+clients, the challenge travels only in the `requestState` that the app returns, and
+a save that is not approved returns `CORE_APPROVAL_DECLINED`,
+`CORE_APPROVAL_UNANSWERED`, `CORE_APPROVAL_EXPIRED`, `CORE_APPROVAL_UNAVAILABLE` or
+`CORE_NOTE_TOO_LONG`. Check the result status before presenting an answer. See the
 [MCP route](../src/routes/chatgptCoreMcp.ts),
 [owned job implementation](../src/services/chatgptCoreJobs.ts) and
 [execution tests](../tests/chatgpt-core-execution.test.ts).

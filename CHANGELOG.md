@@ -17,8 +17,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 - Private Core can serve other MCP frontends, starting with Claude, beside
   ChatGPT. Each has its own approved OAuth client, can request every Core
   permission through standard OAuth challenges, and can be removed on its own.
-  ChatGPT keeps its existing explicit memory save flow. Additional clients can
-  read owned notes and continue sessions with the appropriate grants. Malformed
+  ChatGPT keeps its existing explicit memory save flow. In other frontends, the
+  owner approves each exact note in a form that the app shows over MCP 2026-07-28,
+  and the model cannot answer it. Core serves that version through the added
+  `@modelcontextprotocol/server` package and older ones as before. Malformed
   optional frontend settings leave a valid ChatGPT registration online with its
   original defaults. If broader first-time permissions are configured, ChatGPT's
   next sign-in asks for them too. Hosted Claude acceptance is still open. See

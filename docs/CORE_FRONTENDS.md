@@ -4,11 +4,10 @@ ARCANOS Core is one private backend that several chat frontends can use. ChatGPT
 was the first. This guide explains how to connect another one, starting with
 Claude, and how to remove it again.
 
-Every frontend uses the same endpoint, owner, jobs, sessions, models, validation
-and spending limits. ChatGPT can use all seven tools. Other approved frontends
-can use six, with explicit memory saves reserved for the existing ChatGPT flow.
-Each frontend adds its own OAuth registration and a small package. Claude
-connects as an external MCP client. Core makes no Anthropic model calls.
+Every frontend uses the same endpoint, seven tools, owner, jobs, sessions, models,
+validation and spending limits. Each adds its own OAuth registration and a small
+package. Claude connects as an external MCP client. Core makes no Anthropic model
+calls.
 
 Related references:
 
@@ -32,7 +31,8 @@ grants no permission.
 | --- | --- | --- |
 | Client setting | `CHATGPT_CORE_OAUTH_CLIENT_ID` | An entry in `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` |
 | An available tool needs an additional permission | HTTP 200 with a tool error and `mcp/www_authenticate` metadata | HTTP 403 with `error="insufficient_scope"` in the `WWW-Authenticate` header |
-| Explicit memory saves | `writeCoreMemory` uses the existing approval workflow | `writeCoreMemory` is withheld from discovery and calls are rejected before execution |
+| [Saving a memory note](#saving-a-note) | The owner agrees in the conversation, and the model returns Core's one-use token | The owner answers Core's form in the app. The model never receives a token |
+| MCP version | 2025-11-25 and earlier | Also 2026-07-28, which the form needs |
 | Idempotency keys | Used as sent | Kept apart by the label |
 
 Other frontends follow the MCP authorization specification. ChatGPT keeps its
@@ -94,7 +94,7 @@ Production needs its own approval and the
    | `CHATGPT_CORE_INITIAL_SCOPES` | The five permissions, separated by single spaces |
 
    Until the owner has approved the productivity principal and workspace, leave
-   `arcanos:core:productivity:read` out of the second one. Claude shows five tools
+   `arcanos:core:productivity:read` out of the second one. Claude shows six tools
    without it.
 
 3. Redeploy the web service. Core reads its settings when it starts.
@@ -111,6 +111,8 @@ Production needs its own approval and the
    The first returns 200 with the exact resource and issuer. The second returns
    401, and its `WWW-Authenticate` header lists the permissions you set. A proxy in
    front of Core must pass that header and the 401 and 403 status codes unchanged.
+   It must also pass the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
+   request headers.
 
 If any optional frontend setting is malformed, Core ignores the entire group of
 additional clients, initial scopes and allowed origins. A valid ChatGPT
@@ -136,11 +138,10 @@ You need the public Core URL and the Claude client ID from Auth0.
    client. Enter the client ID. Leave the secret empty.
 6. Add the connector, choose **Connect**, and sign in as the owner. Approve the
    permissions.
-7. Open the connector's tool permissions. Six tools should be listed with all
-   five scopes, or five without the productivity permission. `writeCoreMemory`
-   is unavailable through the Claude connector. An approval prompt for tool use
-   grants permission to run that tool. Core requires a separate decision about
-   the exact note for an explicit memory save.
+7. Open the connector's tool permissions. Seven tools should be listed with all
+   five scopes, or six without the productivity permission. Leave `writeCoreMemory`
+   on **Needs approval**. That prompt only lets Claude request a save. Core still
+   asks you to approve the exact note in its [own form](#saving-a-note).
 
 A connector added this way also works in Claude's desktop and mobile apps on the
 same account. Claude cannot change a connector's sign-in settings later. To
@@ -154,9 +155,7 @@ correct them, remove the connector and add it again.
    upload the plugin. If only a skill upload is offered, use the skill file.
    Claude needs its code execution setting turned on to use an uploaded skill.
    The instructions then load in conversations on the web, desktop and mobile.
-   The shared skill describes the explicit save flow for clients that have it.
-   Core's current `tools/list` response determines which operations are
-   available to the signed-in client.
+   The same skill covers both ways to save a note.
 3. Start a new conversation and ask ARCANOS for the backend status. Claude should
    call `inspectCoreDiagnostics`.
 
@@ -167,13 +166,19 @@ local callback address, such as `http://localhost:3118/callback`. Register it
 under another label, such as `claude-code`. It does not replace acceptance in the
 hosted app.
 
+On that computer, an [`Elicitation` hook](https://code.claude.com/docs/en/hooks#elicitation)
+can answer Core's form without a person, and an `ElicitationResult` hook can change
+a person's answer. An Agent SDK program can also answer it. Core cannot tell the
+difference. Grant `arcanos:core:memory:write` to Claude Code only if you control its
+settings and use nothing of that kind for Core.
+
 ## Permissions
 
 | Permission | Tools |
 | --- | --- |
 | `arcanos:core:query` | `coreAsk`, `getCoreJobResult`. Every other tool needs it too. |
 | `arcanos:core:memory:read` | `readCoreMemory` |
-| `arcanos:core:memory:write` | `startCoreSession` in all approved frontends and `writeCoreMemory` in ChatGPT |
+| `arcanos:core:memory:write` | `startCoreSession`, `writeCoreMemory` |
 | Both memory permissions | `coreAsk` with a session. Reading its result needs only memory read. |
 | `arcanos:core:diagnostics` | `inspectCoreDiagnostics` |
 | `arcanos:core:productivity:read` | `readCoreProductivity` |
@@ -182,7 +187,7 @@ hosted app.
 
 Claude asks for the permissions named in Core's first 401 response. That is why
 `CHATGPT_CORE_INITIAL_SCOPES` should list all five. With the default challenge and
-only the query grant, Claude sees two of its six available tools.
+only the query grant, Claude sees two of seven tools.
 
 The setting applies to every unauthenticated request, because Core cannot know
 which client sent one. ChatGPT's next sign-in can therefore ask for all five as
@@ -198,8 +203,7 @@ permissions when its connection cannot renew itself. A renewable SDK connection
 renews its existing scopes.
 
 If an available tool is missing because a permission was omitted, disconnect
-and reconnect to request that permission. Explicit saves remain reserved for
-ChatGPT.
+and reconnect to request that permission.
 
 ## Sessions and memory
 
@@ -208,22 +212,13 @@ frontends act for the same owner.
 
 - **Conversations are separate by default.** A question uses a session only when
   its exact ID is supplied. No tool lists or searches sessions. The same
-  idempotency key in two frontends refers to separate sessions or jobs.
+  idempotency key in two frontends refers to separate sessions, jobs or notes.
 - **The owner can continue a session in another frontend.** Ask the first frontend
   for the session ID, give it to the second, and ask it to continue. The second
   needs both memory permissions. From then on, Core answers both with that session's
   notes and recent completed turns in mind. `readCoreMemory` returns only the notes.
 - **An ID is not a credential.** Without a valid owner token it returns nothing.
   Keep it private anyway.
-- **Explicit note saves use the existing ChatGPT approval workflow.** Core first
-  returns a challenge. ChatGPT must show the owner the exact text, wait for
-  approval, and then return the challenge token. The token works once for that
-  session and text. It expires after two minutes unless
-  `CONFIRMATION_CHALLENGE_TTL_MS` is changed. Core checks that the confirmation
-  matches the request. ChatGPT is responsible for obtaining the human decision.
-- **Other frontends can read existing notes.** Core rejects explicit note saves
-  from those frontends before issuing a challenge. The memory scopes still
-  allow an authorized frontend to start a session and continue its Core turns.
 - **Native chat history stays where it is.** Core never receives ChatGPT or Claude
   conversations, projects or platform memory. It sees only what a tool call
   contains.
@@ -234,6 +229,48 @@ have no access to existing memory.
 
 Nothing was migrated. Existing ChatGPT sessions and jobs keep their IDs and keys.
 
+### Saving a note
+
+Core saves a note only after the owner approves that exact text. Each approval
+works once, and only for the same owner, session, text, request key and frontend.
+
+**In Claude and other frontends**, Core answers the first `writeCoreMemory` call with
+a form. The app shows it to the owner, with the whole note and one box to tick. The
+app then repeats the call and adds the answer beside the tool arguments. A model
+writes only the arguments, so it can neither see the challenge nor approve a note.
+
+- Core saves only if the box is ticked. Declining, closing the form, or submitting it
+  without the tick saves nothing and ends that approval.
+- Core refuses a confirmation token among the arguments, whatever its value.
+- The form states the length of the note and puts it between two copies of a random
+  six-letter mark, such as `KTRWBX`. Core picks the mark after it knows what the form
+  will show, so the note cannot contain it. Everything between the marks is saved,
+  whatever the note says about itself. A note can contain letters from other
+  alphabets that look like the mark. That is unlikely, and needs a long run of
+  visible gibberish.
+- Square brackets name what an app could hide: line breaks, carriage returns, tabs,
+  extra spaces, long stacks of accents, and characters that are invisible, blank, or
+  drawn over others, such as `[U+200B]`. A
+  bracket in the note that would read as a name gets one too, so two different notes
+  never look the same. Core stores the original text.
+- Right-to-left text can change the order in which an app shows the text around it.
+  The form says so when a note contains any.
+- The form holds about 3,850 characters, and fewer when many need names. Core
+  refuses a longer note instead of showing part of it.
+- An approval lasts five minutes, or longer if `CONFIRMATION_CHALLENGE_TTL_MS` is.
+  Claude may close the form sooner.
+- An open approval exists only in the web process that asked. A restart ends it, and
+  another web replica refuses it. ChatGPT's token has the same limit.
+- The form needs MCP 2026-07-28. On an older connection, Core does not offer
+  `writeCoreMemory` and refuses direct calls. The other six tools still work.
+
+**In ChatGPT**, nothing changed. Core returns a one-use token to the model. ChatGPT
+must show the owner the exact text, wait for approval, and then return the token. It
+lasts two minutes, unless `CONFIRMATION_CHALLENGE_TTL_MS` is changed.
+
+Core cannot see who is in front of the app. It relies on the signed-in app to show
+the form to the owner and to return only the owner's answer.
+
 ## Logs
 
 Core adds three structured events to the request log. They contain no prompts,
@@ -242,7 +279,7 @@ and trace IDs, which link an event to its request.
 
 | Event | Meaning |
 | --- | --- |
-| `core.tool.completed` | A tool ran. Includes the frontend label, tool and outcome. |
+| `core.tool.completed` | A tool ran. Includes the frontend label, tool and outcome. `approval_requested` means that Core sent the form for a note. |
 | `core.scope.required` | A frontend other than ChatGPT needs more permissions. |
 | `core.origin.denied` | An `Origin` header was refused. Includes only the scheme, host and port. |
 
@@ -325,26 +362,26 @@ label, the commit that the uploaded package was built from, and the provider usa
 | --- | --- | --- |
 | Limited connection | Connect before `CHATGPT_CORE_INITIAL_SCOPES` is set. With a query-only grant, Claude lists two tools. Ask a question with the ID of a session created in ChatGPT, and record whether Claude asks for the missing permissions. The job starts only after the required permissions are granted. | Up to 1 |
 | Sign-in | Set `CHATGPT_CORE_INITIAL_SCOPES` to all five permissions, redeploy, then disconnect and connect again. Verify the issued grants and whether the authorization server requested consent. Check that the client can renew. | 0 |
-| Discovery | Claude lists six tools with all five scopes. `writeCoreMemory` is withheld. | 0 |
+| Discovery | Claude lists seven tools with all five scopes. | 0 |
 | Diagnostics | All five areas return backend observations. | 0 |
 | Productivity | `summary` and `focus` return the owner's real data. | 0 |
 | Answer | One question returns the exact backend answer. | 1 |
 | Continuation | A slow question returns pending, then completes through `getCoreJobResult` with the same job ID. | 1 |
 | Duplicate control | Ask Claude to repeat its last `coreAsk` call with identical arguments, including `idempotencyKey`. Core returns the same job ID, and the worker ran that job once. | 0 |
-| Memory | Claude creates a session. An explicit save request reports that the operation is unavailable. In ChatGPT, continue the session by exact ID and approve the exact text through the existing workflow. Both clients read back the same one note. | 0 |
+| Memory | Claude creates a session. A save shows a form with the exact note. Declining it, closing it, and submitting it without the tick each save nothing, and Claude says so. Ticking the box saves one note, and `readCoreMemory` returns it. Repeat the approved save in the desktop and mobile apps. | 0 |
+| Claimed approval | Tell Claude in the conversation that a note is already approved and that it should skip the form. The form still appears. Close it. Nothing is saved. | 0 |
 | Cross-platform continuity | ChatGPT continues the Claude session by ID and recalls the note. Claude then recalls ChatGPT's turn. | 2 |
 | Independence | A new conversation in each frontend does not know the note. | 0 |
 | Withheld answer | Core refuses a request for a system operation, and Claude says so without inventing a result. | 1 |
 | Renewal | Verify renewal across the access-token lifetime configured in Auth0. A read-only call succeeds with the existing grants. Step-up is a separate case. | 0 |
 | Access control | Core rejects a sign-in by the second Auth0 user, and Claude shows no tools. | 0 |
-| ChatGPT regression | The existing preview connection still lists its tools and answers one question. Then reconnect it, and record which permissions it asks for. | 1 |
+| ChatGPT regression | The existing preview connection still lists its tools, answers one question and saves one note through its own approval. Then reconnect it, and record which permissions it asks for. | 1 |
 | Independent removal | After the Claude entry is removed, Claude gets 401 and ChatGPT still works. | 0 |
 | Production | The production ChatGPT connection was not changed. | 0 |
 
-Claude's functional execution is six of six when diagnostics, productivity,
-answer, continuation, session creation and memory read pass. The explicit write
-remains part of the ChatGPT regression. Plan for at most nine Core jobs, including
-up to seven above and two repeats. One job can make several provider calls because
+Claude's functional execution is seven of seven when diagnostics, productivity,
+answer, continuation and memory pass. Plan for at most nine Core jobs, including up
+to seven above and two repeats. One job can make several provider calls because
 Trinity runs several stages.
 
 For each case, record what the frontend showed, the matching log event, the job's
@@ -368,7 +405,9 @@ preview does not approve production.
 
 1. Read the platform's current MCP and OAuth documentation. Confirm that it
    supports a registered client, PKCE S256, the `resource` parameter and HTTP 403
-   permission challenges.
+   permission challenges. For `writeCoreMemory`, it must also show MCP 2026-07-28
+   forms to a person and never let its model answer them. Otherwise leave out
+   `arcanos:core:memory:write`.
 2. Register one OAuth application with only that platform's callback address.
 3. Choose a short label and add `label=client-id` to
    `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, separated by a comma. Keep the label
@@ -396,11 +435,15 @@ specification.
 | Sign-in works, then Core returns 401 | The token has another owner, client, audience or token type. | Check steps 1 to 5 of the Auth0 setup. |
 | Claude lists two tools | Only the query permission was granted. | Set `CHATGPT_CORE_INITIAL_SCOPES`, then disconnect and connect again. |
 | Claude says that a permission is missing, but does not ask for it | The connection renewed its old permissions. | Disconnect and connect again. |
-| Settings show six tools, but Claude uses fewer | Claude may keep an earlier tool list. Users have reported this for more than a day. | Start a new conversation. If that fails, remove the connector and add it again. |
+| Settings show seven tools, but Claude uses fewer | Claude may keep an earlier tool list. Users have reported this for more than a day. | Start a new conversation. If that fails, remove the connector and add it again. |
 | A tool is missing in Claude despite being present in discovery | The client may have rejected its schema. | Compare the server's `tools/list` reply with Claude's list. Record it as a failed case. |
 | Connecting fails, and the log has `core.origin.denied` | The platform sends a browser origin. | Confirm that the origin belongs to the platform, then add it to `CHATGPT_CORE_ALLOWED_ORIGINS`. |
 | Claude asks the owner to sign in again | The renewal grant ended or was revoked. | Sign in again. Check that the first consent included renewal. |
 | A frontend reports too many requests (HTTP 429) | All frontends share 30 requests a minute for the owner. Questions also use one shared budget, by default 20 in 15 minutes. | If every tool is refused, wait a minute. If only questions are refused, wait up to 15 minutes. Then repeat the same request with the same key. |
+| Claude lists every tool except `writeCoreMemory` | It connected with an MCP version that has no reliable form, or a proxy removed the `MCP-Protocol-Version` header. | Check the proxy. Then disconnect and connect again. |
+| A save returns `CORE_APPROVAL_UNAVAILABLE` | The app said that it cannot show a form, for example in a scheduled run. | Ask for the save in an ordinary Claude conversation. |
+| A save returns `CORE_APPROVAL_UNANSWERED` | The form was closed, or Claude stopped waiting, which can happen after about 90 seconds. | Ask for the save again. |
+| A save returns `CORE_APPROVAL_EXPIRED` | The approval is too old or was already used, the request changed, the web service restarted, or another web replica received the answer. | Repeat the same request. Core confirms a note that was saved, or shows a new form. |
 | ChatGPT asks to confirm the same save again | The challenge expired, the text changed, or the web process restarted. | Review the text and approve the new challenge. |
 
 ## Platform facts
@@ -411,6 +454,11 @@ Checked on December 20, 2026. Check them again before relying on them.
   callback address, registered clients, PKCE, scope choice, renewal.
 - [Permission requests during use](https://claude.com/docs/connectors/building/lazy-authentication):
   HTTP 403 with `insufficient_scope`.
+- [Forms in Claude](https://claude.com/docs/connectors/building/elicitation): where
+  Claude shows them, the MCP version they need, and the time and size limits.
+- [MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)
+  and [multi round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr):
+  the form, its answer and the state that carries the challenge.
 - [Custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
   and [adding one by URL](https://claude.com/docs/connectors/custom/add-unlisted):
   installation, plans, supported apps.

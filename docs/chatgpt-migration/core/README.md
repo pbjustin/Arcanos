@@ -171,7 +171,7 @@ evidence.
 | Frontend | Source | Provider-free tests on December 20, 2026 | Installed and live |
 | --- | --- | --- | --- |
 | ChatGPT | Unchanged client setting and reply format | Every exchange recorded at `de37526a4bc0728013062e47f728c5f6eb285f9d` is unchanged, with and without Claude approved. Records stored by that commit stay usable. | The dated observations below still apply. They were not repeated for this change. |
-| Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | The generic MCP fixture covers six tools. Explicit note saves require the existing ChatGPT flow. | **Not run.** No Auth0 application, deployment or connector was created. |
+| Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | All seven tools passed, with note saves approved in a form over MCP 2026-07-28. Older connections passed with six. | **Not run.** No Auth0 application, deployment or connector was created. |
 
 - The [ChatGPT baseline](../../../tests/chatgpt-core-baseline.test.ts) replays 65
   exchanges recorded from the base commit. It compares statuses, response
@@ -186,23 +186,29 @@ evidence.
   the complete application from its environment settings and checks that Core
   authenticates before parsing.
 - The [compatibility suite](../../../tests/core-frontend-flow.integration.test.ts)
-  takes an MCP SDK client through discovery, PKCE sign-in, the six available
-  tools, renewal with rotation, permission requests, shared sessions and durable
-  jobs, also after a frontend is removed. It checks that the generic client cannot
-  save an explicit note and can read one saved through ChatGPT. Its authorization
-  server and model are synthetic. The SDK
-  client asks for a missing permission only when it holds no refresh token. With
-  one, the owner must reconnect. How hosted Claude behaves there is open.
+  takes the current MCP client through PKCE sign-in and all seven tools over
+  2026-07-28. It takes the 1.x SDK client through discovery, the six tools of an
+  older connection, renewal with rotation, permission requests, shared sessions and
+  durable jobs, also after a frontend is removed. Its authorization server, model
+  and owner are synthetic. The 1.x client asks for a missing permission only when it
+  holds no refresh token. With one, the owner must reconnect. How hosted Claude
+  behaves there is open.
+- The [approval suite](../../../tests/core-frontend-approval.integration.test.ts)
+  tries to save a note without the owner's ticked box: refused, unanswered, expired,
+  repeated and simultaneous answers, answers for another request or frontend, and
+  everything that a model could write. It also checks what the owner sees.
 - The [PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)
-  checks separate and continued sessions for two frontends over real SQL.
+  checks separate and continued sessions for two frontends over real SQL, and that
+  simultaneous approvals save one note.
 - The [package suite](../../../tests/core-frontend-package.test.ts) checks the
   shared skill, both manifests and the connection record.
 
 The independent review identified a failure mode in optional frontend settings,
 an overlap between OAuth renewal and step-up, and a gap in generic memory save
 approval. Core preserves a valid ChatGPT registration when it rejects optional
-settings, separates renewal from step-up for other clients, and reserves explicit
-note saves for ChatGPT's existing approval flow.
+settings and separates renewal from step-up for other clients. It first withheld
+note saves from other clients, and now offers them with the owner's approval in a
+form that their models cannot answer.
 
 These tests do not show how the hosted Claude app behaves. Claude support stays
 unverified until the [live acceptance plan](../../CORE_FRONTENDS.md#live-acceptance)
@@ -295,7 +301,7 @@ node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-mcp.integration.te
 Run the suites for additional frontends the same way:
 
 ```sh
-node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-baseline.test.ts tests/core-frontend-clients.test.ts tests/core-frontend-flow.integration.test.ts tests/core-frontend-package.test.ts tests/chatgpt-app-composition.test.ts --coverage=false --runInBand
+node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-baseline.test.ts tests/core-frontend-clients.test.ts tests/core-frontend-flow.integration.test.ts tests/core-frontend-approval.integration.test.ts tests/core-frontend-package.test.ts tests/chatgpt-app-composition.test.ts --coverage=false --runInBand
 ```
 
 Run the guarded PostgreSQL 18 fixture with

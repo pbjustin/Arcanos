@@ -38,12 +38,15 @@
     "chatgpt": {
       "clientSetting": "CHATGPT_CORE_OAUTH_CLIENT_ID",
       "package": "plugin.json",
-      "authorizationChallenge": "tool_result_metadata"
+      "authorizationChallenge": "tool_result_metadata",
+      "memorySaveApproval": "confirmation_token"
     },
     "claude": {
       "clientSetting": "CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS",
       "package": ".claude-plugin/plugin.json",
       "authorizationChallenge": "http_403_insufficient_scope",
+      "memorySaveApproval": "elicitation_form",
+      "memorySaveProtocolVersion": "2026-07-28",
       "clientRegistration": "pre_registered_public_client",
       "connector": {
         "name": "ARCANOS Core",

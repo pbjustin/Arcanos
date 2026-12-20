@@ -8,7 +8,7 @@ manifest and its own OAuth registration.
 | [`skills/arcanos-core/SKILL.md`](skills/arcanos-core/SKILL.md) | The only source of ARCANOS Core instructions. Edit behavior here. |
 | [`plugin.json`](plugin.json) | Portable manifest for the private ChatGPT plugin. |
 | [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) | Claude manifest for the same folder. |
-| [`connection.requirements.json`](connection.requirements.json) | Connector settings without deployment values. A test fails when its paths, scopes, tools or sign-in rules change. |
+| [`connection.requirements.json`](connection.requirements.json) | Connector settings without deployment values. A test fails when its paths, scopes, tools, sign-in rules or save approval change. |
 
 Keep the deployment origin, OAuth client IDs, owner subject and tokens out of
 this folder.

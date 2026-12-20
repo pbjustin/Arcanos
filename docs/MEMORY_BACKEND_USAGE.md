@@ -2,9 +2,9 @@
 
 ## Purpose
 This guide covers the deployment-wide memory plane, including saves, retrieval,
-and semantic search. Private Core uses OAuth principal-bound sessions. ChatGPT's
-existing confirmation flow handles explicit notes, which other authorized Core
-frontends can read. Its history comes from retained, encrypted Core job records.
+and semantic search. Private Core uses OAuth principal-bound sessions. The owner
+approves each explicit note, in ChatGPT's existing flow or in a form that other Core
+frontends show. Its history comes from retained, encrypted Core job records.
 Use the [Core MCP tools](ARCANOS_MCP_SERVER.md#private-core-resource)
 for that memory and continuation contract, the
 [cross-frontend policy](CORE_FRONTENDS.md#sessions-and-memory) for using it from

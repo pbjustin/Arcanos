@@ -12,7 +12,9 @@ available tool with missing permissions returns a tool error with
 `mcp/www_authenticate` metadata to ChatGPT, and HTTP 403 with an
 `insufficient_scope` challenge to other clients. If a verified token for another
 client expires before MCP dispatch, HTTP 401 requests renewal with its existing
-grants. `writeCoreMemory` is available only through ChatGPT.
+grants. Saving a note needs the owner's approval: ChatGPT returns a one-use token,
+and other clients show [Core's form](CORE_FRONTENDS.md#saving-a-note) over MCP
+2026-07-28.
 
 | Tool | Effect | Required scope in addition to `arcanos:core:query` |
 | --- | --- | --- |
@@ -20,7 +22,7 @@ grants. `writeCoreMemory` is available only through ChatGPT.
 | `getCoreJobResult` | Waits briefly for the caller's exact job and returns its owned status or answer. | `arcanos:core:memory:read` for session-bound jobs. Sessionless jobs need only query scope. |
 | `startCoreSession` | Creates or reuses a private Core conversation session. | `arcanos:core:memory:write` |
 | `readCoreMemory` | Reads bounded memory from a session owned by that principal. | `arcanos:core:memory:read` |
-| `writeCoreMemory` | In ChatGPT, saves an explicit note after a one-use challenge bound to the same owner, session and request. | `arcanos:core:memory:write` |
+| `writeCoreMemory` | Saves an explicit note after the owner approves it. The approval works once and is bound to the same owner, session and request. | `arcanos:core:memory:write` |
 | `inspectCoreDiagnostics` | Returns bounded runtime, worker, queue, or learning and training observations. | `arcanos:core:diagnostics` |
 | `readCoreProductivity` | Reads the canonical focus or summary view for the configured owner tenancy. | `arcanos:core:productivity:read` |
 
