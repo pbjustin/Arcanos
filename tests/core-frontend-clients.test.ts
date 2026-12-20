@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import express from 'express';
-import { SignJWT } from 'jose';
+import { SignJWT, createLocalJWKSet } from 'jose';
 import request from 'supertest';
 import {
   CORE_DIAGNOSTICS_SCOPE, CORE_MCP_PATH, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE, CORE_METADATA_PATH,
@@ -269,8 +269,45 @@ describe('Core permission discovery and consent', () => {
     expect(backend.effects()).toEqual(NO_EFFECTS);
   });
 
-  it('asks for a new token, not more permission, when the token expires while the request arrives', async () => {
-    const bearer = await coreToken({ client_id: claudeClient, scope: CORE_QUERY_SCOPE });
+  it('keeps the signed grant when a verified token expires before actor binding', async () => {
+    const granted = `${CORE_QUERY_SCOPE} ${CORE_DIAGNOSTICS_SCOPE}`;
+    const bearer = await coreToken({ client_id: claudeClient, scope: granted });
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now');
+    const localKeys = createLocalJWKSet(signingKeySet);
+    const application = coreApp({
+      configuration: coreConfiguration({
+        ...approved,
+        CHATGPT_CORE_OAUTH_CLIENT_ID: undefined,
+        CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: `claude=${claudeClient}`,
+      }),
+      verification: {
+        keyResolver: async (...args) => {
+          const key = await localKeys(...args);
+          // Let the shared verifier check the signed claims while the token is still fresh.
+          clock.mockImplementationOnce(() => now).mockReturnValue(now + 400_000);
+          return key;
+        },
+        readEnvironmentValue: () => undefined,
+      },
+    });
+    try {
+      const { headers } = await request(application).post(CORE_MCP_PATH).auth(bearer, { type: 'bearer' })
+        .set('Accept', 'application/json, text/event-stream').send(toolsList)
+        .expect(401, { error: 'CORE_AUTHORIZATION_REQUIRED' });
+      expect(headers['www-authenticate']).toContain('error="invalid_token"');
+      expect(scopeOf(headers['www-authenticate'])).toBe(granted);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(backend.effects()).toEqual(NO_EFFECTS);
+  });
+
+  it.each([
+    ['discovery', toolsList, CORE_QUERY_SCOPE],
+    ['memory read', toolCall('readCoreMemory', { sessionId }), `${CORE_QUERY_SCOPE} ${CORE_DIAGNOSTICS_SCOPE}`],
+  ])('asks for the existing grant when a generic token expires during %s request parsing', async (_method, rpc, granted) => {
+    const bearer = await coreToken({ client_id: claudeClient, scope: granted });
     const expired = Date.now() + 400_000;
     const clock = jest.spyOn(Date, 'now');
     const application = express();
@@ -278,9 +315,34 @@ describe('Core permission discovery and consent', () => {
     application.use(coreApp({ configuration: coreConfiguration(approved) }));
     try {
       const { headers } = await request(application).post(CORE_MCP_PATH).auth(bearer, { type: 'bearer' })
-        .set('Accept', 'application/json, text/event-stream').send(toolCall('readCoreMemory', { sessionId }))
+        .set('Accept', 'application/json, text/event-stream').send(rpc)
         .expect(401, { error: 'CORE_AUTHORIZATION_REQUIRED' });
       expect(headers['www-authenticate']).toContain('error="invalid_token"');
+      expect(scopeOf(headers['www-authenticate'])).toBe(granted);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(backend.effects()).toEqual(NO_EFFECTS);
+  });
+
+  it('renews a generic token that expires during admission without submitting the Core job', async () => {
+    const bearer = await coreToken({ client_id: claudeClient, scope: CORE_QUERY_SCOPE });
+    const expired = Date.now() + 400_000;
+    const clock = jest.spyOn(Date, 'now');
+    const application = coreApp({
+      configuration: coreConfiguration(approved),
+      providerAdmission: (_req, _res, next) => {
+        clock.mockReturnValue(expired);
+        next();
+      },
+    });
+    try {
+      const { headers } = await request(application).post(CORE_MCP_PATH).auth(bearer, { type: 'bearer' })
+        .set('Accept', 'application/json, text/event-stream')
+        .send(toolCall('coreAsk', { prompt: 'A fixture question.', idempotencyKey: 'late-expiry' }))
+        .expect(401, { error: 'CORE_AUTHORIZATION_REQUIRED' });
+      expect(headers['www-authenticate']).toContain('error="invalid_token"');
+      expect(scopeOf(headers['www-authenticate'])).toBe(CORE_QUERY_SCOPE);
     } finally {
       clock.mockRestore();
     }

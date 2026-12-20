@@ -1,9 +1,9 @@
-import express, { type RequestHandler } from 'express';
+import express, { type RequestHandler, type Response } from 'express';
 import { TextDecoder } from 'node:util';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
-  CallToolRequestSchema, JSONRPCRequestSchema, ListToolsRequestSchema, SUPPORTED_PROTOCOL_VERSIONS,
+  CallToolRequestSchema, ErrorCode, JSONRPCRequestSchema, ListToolsRequestSchema, McpError, SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/sdk/types.js';
 import { getRequestAbortSignal, getRequestRemainingMs, runWithRequestAbortTimeout } from '@arcanos/runtime/requestAbort';
 import { apiLogger } from '@platform/logging/structuredLogging.js';
@@ -22,7 +22,8 @@ import type { ChatGptPrincipal } from '../chatgpt/auth.js';
 import type { executeCoreMcp } from '../chatgpt/core.js';
 import {
   CHATGPT_FRONTEND, coreAuthChallenge, corePrincipalActorKey, corePrincipalFrontend, coreProtectedResourceMetadata,
-  createCoreTokenVerifier, hasCorePermission, readCoreAuthConfiguration, type CoreAuthConfiguration,
+  createCoreTokenVerifier, hasCorePermission, readCoreAuthConfiguration,
+  type CoreAuthConfiguration, type ReadyCoreAuthConfiguration,
 } from '../chatgpt/coreAuth.js';
 
 const CORE_OPERATION_TIMEOUT_MS = 35_000;
@@ -34,6 +35,16 @@ function missingScopes(principal: ChatGptPrincipal, name: CoreMcpToolName, args:
   const usesSession = name === 'coreAsk' && isCoreMcpInput(name, args) && args.sessionId !== undefined;
   return [coreMcpToolScope(name), ...(usesSession ? [CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE] as const : [])]
     .filter(scope => !hasCorePermission(principal, scope));
+}
+
+function sendAuthorizationChallenge(
+  res: Response,
+  config: ReadyCoreAuthConfiguration,
+  scopes: readonly string[],
+  error: 'invalid_token' | 'insufficient_scope',
+): void {
+  res.setHeader('WWW-Authenticate', coreAuthChallenge(config, scopes, error));
+  res.status(error === 'invalid_token' ? 401 : 403).json({ error: 'CORE_AUTHORIZATION_REQUIRED' });
 }
 
 /** The Core resource authenticates every MCP request before allocating or parsing its body. */
@@ -91,19 +102,21 @@ export function createChatGptCoreMcpRouter(options: {
     }
     // An unauthenticated request cannot be attributed to a client, so every connection gets the same consent scopes.
     const challenge = (error: Parameters<typeof coreAuthChallenge>[2]) =>
-      res.setHeader('WWW-Authenticate', coreAuthChallenge(configuration, configuration.initialScopes ?? [], error));
+      sendAuthorizationChallenge(res, configuration, configuration.initialScopes ?? [], error);
     const authorization = req.headersDistinct.authorization;
     const result = await verify(authorization?.length === 1 ? authorization[0] : undefined);
     if (!result.ok) {
       challenge(result.error);
-      res.status(result.status).json({ error: 'CORE_AUTHORIZATION_REQUIRED' });
       return;
     }
     try {
       req.authenticatedActorKey = corePrincipalActorKey(result.principal);
     } catch {
-      challenge('invalid_token');
-      res.status(401).json({ error: 'CORE_AUTHORIZATION_REQUIRED' });
+      if (corePrincipalFrontend(result.principal) === CHATGPT_FRONTEND) {
+        challenge('invalid_token');
+      } else {
+        sendAuthorizationChallenge(res, configuration, result.principal.scopes, 'invalid_token');
+      }
       return;
     }
     principals.set(req, result.principal);
@@ -125,7 +138,18 @@ export function createChatGptCoreMcpRouter(options: {
     });
   };
 
+  // A verified generic credential can expire while the request arrives or awaits admission.
+  // Renewal can request only its existing grants. A fresh token may then negotiate additional scopes.
+  const rejectExpiredGenericCredential = (res: Response, principal: ChatGptPrincipal, frontend: string): boolean => {
+    if (frontend === CHATGPT_FRONTEND || configuration.status !== 'ready' || hasCorePermission(principal)) return false;
+    sendAuthorizationChallenge(res, configuration, principal.scopes, 'invalid_token');
+    return true;
+  };
+
   const admitQuery: RequestHandler = (req, res, next) => {
+    const principal = principals.get(req)!;
+    const frontend = corePrincipalFrontend(principal);
+    if (rejectExpiredGenericCredential(res, principal, frontend)) return;
     if (Array.isArray(req.body)) {
       res.status(400).json({ error: 'CORE_BATCH_UNSUPPORTED' });
       return;
@@ -140,7 +164,6 @@ export function createChatGptCoreMcpRouter(options: {
       res.status(400).json({ error: 'CORE_REQUEST_INVALID' });
       return;
     }
-    const principal = principals.get(req)!;
     const name: unknown = req.body?.params?.name;
     const args: unknown = req.body?.params?.arguments;
     if (req.body?.method !== 'tools/call' || !isCoreMcpToolName(name) || !JSONRPCRequestSchema.safeParse(req.body).success) {
@@ -148,15 +171,10 @@ export function createChatGptCoreMcpRouter(options: {
       return;
     }
     const missing = missingScopes(principal, name, args);
-    const frontend = corePrincipalFrontend(principal);
     if (missing.length && frontend !== CHATGPT_FRONTEND && configuration.status === 'ready') {
-      // ChatGPT reads the authorization challenge in a tool result. Standard MCP clients act only on the HTTP
-      // response. The granted scopes are repeated so that renewed consent does not drop them.
-      const expired = !hasCorePermission(principal);
+      if (rejectExpiredGenericCredential(res, principal, frontend)) return;
       req.logger?.warn('core.scope.required', { frontend, tool: name, scopes: missing });
-      res.setHeader('WWW-Authenticate', coreAuthChallenge(
-        configuration, [...principal.scopes, ...missing], expired ? 'invalid_token' : 'insufficient_scope'));
-      res.status(expired ? 401 : 403).json({ error: 'CORE_AUTHORIZATION_REQUIRED' });
+      sendAuthorizationChallenge(res, configuration, [...principal.scopes, ...missing], 'insufficient_scope');
       return;
     }
     if (name !== 'coreAsk' || missing.length || !isCoreMcpInput(name, args)) {
@@ -186,15 +204,22 @@ export function createChatGptCoreMcpRouter(options: {
       instructions: 'Use Core for backend-dependent questions. Preserve the original prompt and the same idempotency key for an uncertain submission. Continue an accepted job by polling getCoreJobResult for that job ID only, up to three times per turn. If still pending, report it as pending. Present a Core answer only after backend completion. Use only an owned Core session for backend memory. Obtain explicit user approval after a memory save challenge before returning its token with the exact original request.',
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: coreMcpTools.filter(tool => hasCorePermission(principal, coreMcpToolScope(tool.name))),
-    }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      if (frontend !== CHATGPT_FRONTEND && !hasCorePermission(principal)) {
+        throw new McpError(ErrorCode.InternalError, 'CORE_TIMEOUT');
+      }
+      return {
+        tools: coreMcpTools.filter(tool => hasCorePermission(principal, coreMcpToolScope(tool.name))),
+      };
+    });
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const name = request.params.name;
       if (!isCoreMcpToolName(name)) return toolError('CORE_TOOL_UNAVAILABLE');
       const args = request.params.arguments;
       const [missingScope] = missingScopes(principal, name, args);
       if (missingScope) {
+        // If transport processing outlasted a generic credential, stop without a tool-level scope challenge.
+        if (frontend !== CHATGPT_FRONTEND) return toolError('CORE_TIMEOUT');
         return {
           ...toolError('CORE_PERMISSION_DENIED'),
           _meta: {
@@ -247,6 +272,7 @@ export function createChatGptCoreMcpRouter(options: {
     });
     try {
       await server.connect(transport);
+      if (rejectExpiredGenericCredential(res, principal, frontend)) return;
       await transport.handleRequest(req, res, req.body);
     } catch {
       if (!res.headersSent) res.status(500).json({ error: 'CORE_REQUEST_FAILED' });
