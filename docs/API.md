@@ -5,8 +5,11 @@
 `POST /chatgpt/core/mcp` is a default-disabled Streamable HTTP resource.
 `GET /.well-known/oauth-protected-resource/chatgpt/core/mcp` advertises the
 exact OAuth resource and issuer when configured. Requests require a signed
-access token for that resource, the configured OAuth client and owner subject,
-and the scopes for the requested tool.
+access token for that resource, an approved OAuth client, the configured owner
+subject, and the scopes for the requested tool. ChatGPT and other approved
+[frontends](CORE_FRONTENDS.md), such as Claude, use the same endpoint. A missing
+tool permission returns a tool error with `mcp/www_authenticate` metadata to
+ChatGPT, and HTTP 403 with an `insufficient_scope` challenge to other clients.
 
 | Tool | Effect | Required scope in addition to `arcanos:core:query` |
 | --- | --- | --- |

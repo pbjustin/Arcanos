@@ -14,6 +14,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
   GPT retains its GPT Access entry point. See the [migration record](docs/chatgpt-migration/core/README.md)
   for acceptance evidence and promotion gates. ([#1608](https://github.com/pbjustin/Arcanos/pull/1608),
   [#1609](https://github.com/pbjustin/Arcanos/pull/1609))
+- Private Core can serve other MCP frontends, starting with Claude, beside
+  ChatGPT. Each has its own approved OAuth client, can request every Core
+  permission through standard OAuth challenges, and can be removed on its own.
+  ChatGPT's replies and stored records are unchanged. If broader first-time
+  permissions are configured, ChatGPT's next sign-in asks for them too. Hosted
+  Claude acceptance is still open. See [Core frontends](docs/CORE_FRONTENDS.md).
 - Added opt-in GPT-6.2 Sol structured reasoning with UTAL-based effort. Final
   and recovery output use the executing service's selected authority. See
   [model lane configuration](docs/CONFIGURATION.md#trinity-and-clear-model-lanes).

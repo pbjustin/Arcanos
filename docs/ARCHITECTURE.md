@@ -432,5 +432,6 @@ Tutor, and Backstage Booker before general body parsing. Each validates its
 own resource-bound credential and scopes before tool dispatch. Tutor's
 `/chatgpt/mcp` stays synchronous and stateless. Core's
 `/chatgpt/core/mcp` supports principal-owned queued work and encrypted
-session continuity. Gaming and Booker apply their own source or universe
-authorization. [Resource paths and lifecycle](CUSTOM_GPTS.md)
+session continuity, and accepts several separately approved
+[frontends](CORE_FRONTENDS.md) for one owner. Gaming and Booker apply their own
+source or universe authorization. [Resource paths and lifecycle](CUSTOM_GPTS.md)

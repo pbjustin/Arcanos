@@ -1,0 +1,7 @@
+{
+  "name": "arcanos-core",
+  "version": "0.1.0",
+  "description": "Use ARCANOS Core for answers, owned continuity, scoped diagnostics, and productivity views. Requires the private ARCANOS Core connector.",
+  "author": { "name": "ARCANOS" },
+  "repository": "https://github.com/pbjustin/Arcanos"
+}

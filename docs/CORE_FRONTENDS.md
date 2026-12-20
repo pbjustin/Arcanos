@@ -1,0 +1,389 @@
+# ARCANOS Core frontends
+
+ARCANOS Core is one private backend that several chat frontends can use. ChatGPT
+was the first. This guide explains how to connect another one, starting with
+Claude, and how to remove it again.
+
+Every frontend uses the same endpoint, seven tools, owner, jobs, sessions, models,
+validation and spending limits. A frontend adds only its own OAuth registration
+and a small package. Claude connects as an external MCP client. Core makes no
+Anthropic model calls.
+
+Related references:
+
+- [Tool contracts and errors](ARCANOS_MCP_SERVER.md#private-core-resource)
+- [Settings](CONFIGURATION.md#optional-private-chatgpt-core-resource)
+- [Acceptance evidence](chatgpt-migration/core/README.md#additional-frontends)
+
+## How Core recognizes a frontend
+
+Every request needs a signed access token. Core accepts it only if the issuer,
+signature, token type, validity period, resource audience and owner are exact, and
+the token belongs to one approved client. The client comes from the signed
+`client_id` or `azp` claim. If both are present, they must agree. Core ignores
+platform names in headers, MCP client information and tool arguments.
+
+Each additional client has a label in the server configuration, such as `claude`.
+The label appears in logs and keeps the frontends' idempotency keys apart. It
+grants no permission.
+
+| Behavior | ChatGPT | Every other frontend |
+| --- | --- | --- |
+| Client setting | `CHATGPT_CORE_OAUTH_CLIENT_ID` | An entry in `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` |
+| A tool needs a permission that was not granted | HTTP 200 with a tool error and `mcp/www_authenticate` metadata | HTTP 403 with `error="insufficient_scope"` in the `WWW-Authenticate` header |
+| Text copy of a tool reply | Leaves out the memory confirmation token | Repeats the complete structured reply |
+| Idempotency keys | Used as sent | Kept apart by the label |
+
+Other frontends follow the MCP authorization specification. ChatGPT keeps its
+earlier behavior, so its installed app needs no change. One shared setting can
+affect its next sign-in: [the permissions that Core asks for first](#permissions).
+
+## Set up Auth0 for Claude
+
+Create a new application for Claude. Use a separate one for each environment.
+Leave the ChatGPT application as it is.
+
+1. Open the existing Core API in Auth0 and confirm these settings:
+   - Access tokens use the RFC 9068 profile, which gives them the type `at+jwt`.
+   - **Allow Offline Access** is on.
+   - All five permissions exist: `arcanos:core:query`,
+     `arcanos:core:memory:read`, `arcanos:core:memory:write`,
+     `arcanos:core:diagnostics` and `arcanos:core:productivity:read`.
+   - If role-based access control is on, the owner holds all five. Auth0 drops a
+     requested permission that the user does not hold.
+2. In the tenant's advanced settings, confirm that **Resource Parameter
+   Compatibility Profile** is on. Claude names the resource with the standard
+   `resource` parameter, and this setting turns it into the token audience.
+3. Create a **Native** application:
+   - Allowed callback URL: `https://claude.ai/api/mcp/auth_callback`, and no other.
+   - Grant types: Authorization Code and Refresh Token, and no other.
+   - Authentication method: none. Claude proves each sign-in with PKCE S256, so
+     there is no client secret to store.
+   - Refresh token rotation: on, with a maximum lifetime that you accept. The
+     owner signs in again when it ends.
+4. Open the API's **Application Access Policy** for user-delegated access:
+   - If it requires per-app authorization, authorize the new application for the
+     five permissions. Leave out any that Claude should never have.
+   - If it allows every application, leaving one out has no effect. Changing the
+     policy also affects ChatGPT, so decide that separately.
+5. Enable the sign-in method that the owner already uses for ChatGPT. Core
+   compares the token's subject with `CHATGPT_CORE_OWNER_SUBJECT`. Another
+   sign-in method creates another subject, and Core rejects it.
+
+ChatGPT already uses this API, so most of steps 1 and 2 should be in place. You can
+add a missing permission without affecting ChatGPT. Any other change there affects
+the other applications too, so stop and decide it separately.
+
+Keep the client ID, owner subject and deployment origin in the owner's private
+record. Do not commit them.
+
+## Configure Railway
+
+Only the web service reads these settings. Start with the Core preview.
+Production needs its own approval and the
+[paired deployment workflow](RAILWAY_DEPLOYMENT.md#deploy-railway).
+
+1. Deploy a build that supports additional frontends. Older builds ignore the new
+   settings.
+2. Set these variables on the web service:
+
+   | Variable | Value |
+   | --- | --- |
+   | `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` | `claude=` followed by the Auth0 client ID |
+   | `CHATGPT_CORE_INITIAL_SCOPES` | The five permissions, separated by single spaces |
+
+   Until the owner has approved the productivity principal and workspace, leave
+   `arcanos:core:productivity:read` out of the second one. Claude shows six tools
+   without it.
+
+3. Redeploy the web service. Core reads its settings when it starts.
+4. Check the public responses without a token. Replace the host name first.
+
+   ```powershell
+   curl.exe -i https://core.example.com/.well-known/oauth-protected-resource/chatgpt/core/mcp
+   ```
+
+   ```powershell
+   curl.exe -i -X POST https://core.example.com/chatgpt/core/mcp
+   ```
+
+   The first returns 200 with the exact resource and issuer. The second returns
+   401, and its `WWW-Authenticate` header lists the permissions you set. A proxy in
+   front of Core must pass that header and the 401 and 403 status codes unchanged.
+
+If either variable is malformed, Core returns 503 to every frontend, **including
+ChatGPT**. This is deliberate: Core does not guess which part of a broken setting
+was meant. Check a new value on the preview before using it elsewhere.
+
+## Install Claude
+
+You need the public Core URL and the Claude client ID from Auth0.
+
+### Add the connector
+
+1. Open [Claude connectors](https://claude.ai/customize/connectors) in a browser.
+   On a Team or Enterprise plan, an owner opens **Organization settings >
+   Connectors** instead.
+2. Choose **Add**, then the custom connector. On a Team or Enterprise plan,
+   choose **Custom > Web**.
+3. Enter the Core URL, which ends in `/chatgpt/core/mcp`, and continue.
+4. Name it `ARCANOS Core`.
+5. Choose **OAuth** as the sign-in method and **Your own OAuth client** as the
+   client. Enter the client ID. Leave the secret empty.
+6. Add the connector, choose **Connect**, and sign in as the owner. Approve the
+   permissions.
+7. Open the connector's tool permissions. Seven tools should be listed, or six
+   without the productivity permission. Set
+   `writeCoreMemory` to **Needs approval**, and never allow it always. Claude's
+   prompt is the only step in which a person must agree to a save.
+
+A connector added this way also works in Claude's desktop and mobile apps on the
+same account. Claude cannot change a connector's sign-in settings later. To
+correct them, remove the connector and add it again.
+
+### Add the ARCANOS instructions
+
+1. Build the upload from the approved commit, as described in the
+   [package README](../integrations/arcanos-core/README.md#build-the-claude-upload).
+2. In Claude, open **Plugins** (or **Customize > Skills**), choose **Add**, and
+   upload the plugin. If only a skill upload is offered, use the skill file.
+   Claude needs its code execution setting turned on to use an uploaded skill.
+   The instructions then load in conversations on the web, desktop and mobile.
+3. Start a new conversation and ask ARCANOS for the backend status. Claude should
+   call `inspectCoreDiagnostics`.
+
+### Use Claude Code
+
+Claude Code can use the same server, but needs its own Auth0 application with a
+local callback address, such as `http://localhost:3118/callback`. Register it
+under another label, such as `claude-code`. It does not replace acceptance in the
+hosted app.
+
+## Permissions
+
+| Permission | Tools |
+| --- | --- |
+| `arcanos:core:query` | `coreAsk`, `getCoreJobResult`. Every other tool needs it too. |
+| `arcanos:core:memory:read` | `readCoreMemory` |
+| `arcanos:core:memory:write` | `startCoreSession`, `writeCoreMemory` |
+| Both memory permissions | `coreAsk` with a session. Reading its result needs only memory read. |
+| `arcanos:core:diagnostics` | `inspectCoreDiagnostics` |
+| `arcanos:core:productivity:read` | `readCoreProductivity` |
+
+`offline_access` lets a client renew its sign-in. It grants no tool.
+
+Claude asks for the permissions named in Core's first 401 response. That is why
+`CHATGPT_CORE_INITIAL_SCOPES` should list all five. Without it, Claude asks only
+for the query permission and sees two of seven tools.
+
+The setting applies to every unauthenticated request, because Core cannot know
+which client sent one. ChatGPT's next sign-in can therefore ask for all five as
+well. The setting changes what a client asks for, never what it receives: Auth0,
+the owner's consent and the checks on every call still decide.
+
+When a listed tool needs another permission, Core answers with HTTP 403 and names
+the permissions to request. Claude's documentation says that Claude then asks the
+owner, and [live acceptance](#live-acceptance) checks that. Some MCP clients do not:
+the standard client in our tests asks only when its connection cannot renew itself.
+Otherwise it renews the old permissions and stops.
+
+A tool that is missing from the list cannot start this at all. In either case,
+disconnect the connector and connect it again to add a permission.
+
+## Sessions and memory
+
+Core decides ownership from the verified issuer and owner in the token. Both
+frontends act for the same owner.
+
+- **Conversations are separate by default.** A question uses a session only when
+  its exact ID is supplied. No tool lists or searches sessions. The same
+  idempotency key in two frontends creates two sessions, two jobs or two notes.
+- **The owner can continue a session in another frontend.** Ask the first frontend
+  for the session ID, give it to the second, and ask it to continue. The second
+  needs both memory permissions. From then on, both see that session's notes and
+  recent completed turns.
+- **An ID is not a credential.** Without a valid owner token it returns nothing.
+  Keep it private anyway.
+- **Each save needs a confirmation.** Core first returns a challenge. The frontend
+  must show the owner the exact text, wait for approval, and then return the
+  challenge token. The token works once, for that session, text and frontend. It
+  expires after two minutes, unless `CONFIRMATION_CHALLENGE_TTL_MS` is changed.
+- **Core cannot see whether a person approved.** It can only check that the request
+  did not change. Asking the owner depends on the ARCANOS instructions and on the
+  frontend's own approval prompt. This is true of ChatGPT too.
+- **Native chat history stays where it is.** Core never receives ChatGPT or Claude
+  conversations, projects or platform memory. It sees only what a tool call
+  contains.
+
+A label does not protect one frontend's sessions from another. Every approved
+client with the memory permissions can open any session of the owner whose ID it
+has. If a frontend should not read memory, do not grant it those permissions.
+
+Nothing was migrated. Existing ChatGPT sessions and jobs keep their IDs and keys.
+
+## Logs
+
+Core adds three structured events to the request log. They contain no prompts,
+notes, session or job IDs, tokens or client IDs. The logger adds its usual request
+and trace IDs, which link an event to its request.
+
+| Event | Meaning |
+| --- | --- |
+| `core.tool.completed` | A tool ran. Includes the frontend label, tool and outcome. |
+| `core.scope.required` | A frontend other than ChatGPT needs more permissions. |
+| `core.origin.denied` | An `Origin` header was refused. Includes only the scheme, host and port. |
+
+## Remove a frontend
+
+1. Delete its entry from `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` and redeploy the
+   web service. Its tokens fail from then on. If it was the only entry, unset the
+   variable. Also remove the platform's origin from
+   `CHATGPT_CORE_ALLOWED_ORIGINS`, and unset `CHATGPT_CORE_INITIAL_SCOPES` if no
+   other frontend needs it.
+2. In Auth0, revoke the application's grant for the owner or delete the
+   application. Auth0 alone is not enough for an immediate stop, because an issued
+   access token stays valid until it expires.
+3. In Claude, remove the connector and the uploaded package.
+
+ChatGPT is not affected. The removed frontend's sessions and jobs remain, and the
+owner can still open them from another frontend by ID.
+
+## Roll back the release
+
+1. Unset `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, `CHATGPT_CORE_INITIAL_SCOPES` and
+   `CHATGPT_CORE_ALLOWED_ORIGINS`, then redeploy the web service. Core then behaves
+   as it did with ChatGPT alone. This is enough for most problems.
+2. To remove the code as well, restore the previous approved pair through the
+   [Core rollback procedure](chatgpt-migration/core/README.md#production-promotion-and-rollback).
+   Drain accepted jobs first.
+
+There is no database migration to reverse. Records from every frontend use the
+existing format, so older code can read them.
+
+## Live acceptance
+
+Automated tests use a synthetic authorization server and no model provider. They
+cannot show how the hosted Claude app behaves. Run this plan for each new frontend
+before calling it supported. Use the isolated Core preview, never production.
+
+### Before you start
+
+The owner or an authorized operator must complete these steps:
+
+1. Create the preview's Claude application in
+   [Auth0](#set-up-auth0-for-claude).
+2. Approve deploying the exact release commit to the preview web and worker
+   services, and setting the two [web variables](#configure-railway). Set only
+   `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` at first. The sign-in and independent
+   removal cases each change one variable and redeploy the web service.
+3. Approve a working preview model credential and a spending limit. The last
+   recorded preview relay was set to stop accepting requests on December 5, 2026.
+4. Approve the productivity principal and workspace for the owner, or accept that
+   `readCoreProductivity` cannot pass. Do not use synthetic data for this case.
+5. Provide a second Auth0 user who is not the owner, for the access control case.
+6. Sign in to Claude and to the preview ChatGPT connection.
+
+Before the first call, record the deployed commit, both deployment IDs, the client
+label, the commit that the uploaded package was built from, and the provider usage.
+
+### Cases
+
+| Case | Pass condition | Core jobs |
+| --- | --- | --- |
+| Limited connection | Connect before `CHATGPT_CORE_INITIAL_SCOPES` is set. Claude lists 2 of 7 tools. Ask a question with the ID of a session created in ChatGPT, and record whether Claude asks for the missing permissions. Nothing runs without them. | Up to 1 |
+| Sign-in | Set `CHATGPT_CORE_INITIAL_SCOPES` to all five permissions, redeploy, then disconnect and connect again. Consent shows five permissions and renewal. | 0 |
+| Discovery | Claude lists 7 of 7 tools. | 0 |
+| Diagnostics | All five areas return backend observations. | 0 |
+| Productivity | `summary` and `focus` return the owner's real data. | 0 |
+| Answer | One question returns the exact backend answer. | 1 |
+| Continuation | A slow question returns pending, then completes through `getCoreJobResult` with the same job ID. | 1 |
+| Duplicate control | Ask Claude to repeat its last `coreAsk` call with identical arguments, including `idempotencyKey`. Core returns the same job ID, and the worker ran that job once. | 0 |
+| Memory | Claude creates a session. A save shows the text and waits for the owner. Refusing saves nothing. Approving saves one note, and `readCoreMemory` returns it. | 0 |
+| Cross-platform continuity | ChatGPT continues the Claude session by ID and recalls the note. Claude then recalls ChatGPT's turn. | 2 |
+| Independence | A new conversation in each frontend does not know the note. | 0 |
+| Withheld answer | Core refuses a request for a system operation, and Claude says so without inventing a result. | 1 |
+| Renewal | Wait until the access token expires. Its lifetime is in the API's Auth0 settings. The next call works without a new sign-in. | 0 |
+| Access control | Core rejects a sign-in by the second Auth0 user, and Claude shows no tools. | 0 |
+| ChatGPT regression | The existing preview connection still lists its tools and answers one question. Then reconnect it, and record which permissions it asks for. | 1 |
+| Independent removal | After the Claude entry is removed, Claude gets 401 and ChatGPT still works. | 0 |
+| Production | The production ChatGPT connection was not changed. | 0 |
+
+Functional execution is 7 of 7 when diagnostics, productivity, answer, continuation
+and memory pass. Plan for at most 9 Core jobs: up to 7 above and 2 repeats. One job
+can make several provider calls, because Trinity runs several stages.
+
+For each case, record what the frontend showed, the matching log event, the job's
+final state, and the provider usage. Keep the record private.
+
+### Stop conditions
+
+Stop and roll back if a save happens without approval, a job runs twice, one owner
+can read another owner's data, a token or note appears in a log, ChatGPT loses its
+connection, or the spending limit is reached. Repeat a failed case once. If it
+fails again, record it as failed.
+
+### Afterwards
+
+Remove the Claude entry unless the preview stays in use, revoke the test grants,
+and add the dated result to the
+[Core record](chatgpt-migration/core/README.md#additional-frontends). A passed
+preview does not approve production.
+
+## Add another frontend
+
+1. Read the platform's current MCP and OAuth documentation. Confirm that it
+   supports a registered client, PKCE S256, the `resource` parameter and HTTP 403
+   permission challenges.
+2. Register one OAuth application with only that platform's callback address.
+3. Choose a short label and add `label=client-id` to
+   `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, separated by a comma. Keep the label
+   when the client ID changes. Retries of earlier requests depend on it.
+4. Package the existing
+   [Core skill](../integrations/arcanos-core/skills/arcanos-core/SKILL.md) for the
+   platform. Add a manifest and an entry in
+   [`connection.requirements.json`](../integrations/arcanos-core/connection.requirements.json).
+   Do not copy the instructions.
+5. Add the frontend to the `frontends` list in the
+   [compatibility suite](../tests/core-frontend-flow.integration.test.ts). Then
+   [run the Core suites](chatgpt-migration/core/README.md#offline-and-postgresql-verification).
+6. Run [live acceptance](#live-acceptance).
+
+No server code changes for a platform that follows the MCP authorization
+specification.
+
+## Troubleshooting
+
+| What you see | Likely cause | What to do |
+| --- | --- | --- |
+| Core returns 503 to every frontend | An issuer, resource, signing-key URL, owner, client, scope or origin setting is missing or malformed. | Compare the last change with [the settings](CONFIGURATION.md#optional-private-chatgpt-core-resource). |
+| Seven tools are listed, but answers and memory return `CORE_STORAGE_UNAVAILABLE` | The storage key is missing or malformed. | Restore the original key on web and worker. A new key cannot open existing sessions. |
+| Sign-in works, then Core returns 401 | The token has another owner, client, audience or token type. | Check steps 1 to 5 of the Auth0 setup. |
+| Claude lists two tools | Only the query permission was granted. | Set `CHATGPT_CORE_INITIAL_SCOPES`, then disconnect and connect again. |
+| Claude says that a permission is missing, but does not ask for it | The connection renewed its old permissions. | Disconnect and connect again. |
+| Settings show seven tools, but Claude uses fewer | Claude may keep an earlier tool list. Users have reported this for more than a day. | Start a new conversation. If that fails, remove the connector and add it again. |
+| One tool is missing although the server returned seven | The client may have rejected its schema. | Compare the server's `tools/list` reply with Claude's list. Record it as a failed case. |
+| Connecting fails, and the log has `core.origin.denied` | The platform sends a browser origin. | Confirm that the origin belongs to the platform, then add it to `CHATGPT_CORE_ALLOWED_ORIGINS`. |
+| Claude asks the owner to sign in again | The renewal grant ended or was revoked. | Sign in again. Check that the first consent included renewal. |
+| A frontend reports too many requests (HTTP 429) | All frontends share 30 requests a minute for the owner, and one model-request budget. | Wait a minute, then repeat the same request with the same key. |
+| Core asks to confirm the same save again | The challenge expired, the text changed, or the web process restarted. | Review the text and approve the new challenge. |
+
+## Platform facts
+
+Checked on December 20, 2026. Check them again before relying on them.
+
+- [Connector authentication](https://claude.com/docs/connectors/building/authentication):
+  callback address, registered clients, PKCE, scope choice, renewal.
+- [Permission requests during use](https://claude.com/docs/connectors/building/lazy-authentication):
+  HTTP 403 with `insufficient_scope`.
+- [Custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+  and [adding one by URL](https://claude.com/docs/connectors/custom/add-unlisted):
+  installation, plans, supported apps.
+- [Skills in Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
+  and [creating a skill](https://claude.com/docs/skills/how-to): format and upload.
+- [Plugin support by app](https://claude.com/docs/plugins/platform-support) and
+  [building a plugin](https://claude.com/docs/plugins/build): archive layout, and
+  what loads in each app.
+- [Stale tool lists](https://github.com/anthropics/claude-ai-mcp/issues/137): user
+  reports, not official documentation.
+- [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization):
+  the standard that other frontends follow.

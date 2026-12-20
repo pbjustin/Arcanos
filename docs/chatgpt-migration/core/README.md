@@ -89,6 +89,9 @@ under `integrations/arcanos-core/`. The portable manifest identifies
 `arcanos-core` version `0.1.0` and displays `ARCANOS`. Release packaging must
 bind a registered private MCP app to the exact approved HTTPS resource. See
 the [tool and discovery contract](../../ARCANOS_MCP_SERVER.md#private-core-resource).
+The skill serves every [frontend](#additional-frontends) and names none of them.
+The installed ChatGPT releases keep the text they were packaged with until the
+owner publishes a new release.
 
 The two private host records captured for #1609 each used their existing
 registered MCP app. The original was on version 0.1.1. The renewal preview was updated to
@@ -157,6 +160,49 @@ observations. [Existing App refresh precedent](../TUTOR_RUNTIME_ACCEPTANCE.md)
 Core session records and job payloads use the existing durable storage with a dedicated encryption key. Conversation hydration draws from up to eight completed, retained Core jobs for the same owner and session, plus bounded saved notes. The existing GPT job retention window limits conversation history. Generic job lookups and generic worker detail views conceal private Core records.
 
 Explicit saves reuse the existing process-local confirmation challenge, bound to the exact note, request key, session, and owner. A retry that reaches another web process or a restarted process requires a fresh challenge. Actual human approval handling remains an installed-client acceptance case.
+
+## Additional frontends
+
+The Core resource can approve other OAuth clients beside ChatGPT. The
+[Core frontends guide](../../CORE_FRONTENDS.md) covers configuration,
+installation, memory policy, acceptance and removal. This section records the
+evidence.
+
+| Frontend | Source | Provider-free tests on December 20, 2026 | Installed and live |
+| --- | --- | --- | --- |
+| ChatGPT | Unchanged client setting and reply format | Every exchange recorded at `de37526a4bc0728013062e47f728c5f6eb285f9d` is unchanged, with and without Claude approved. Records stored by that commit stay usable. | The dated observations below still apply. They were not repeated for this change. |
+| Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | Passed | **Not run.** No Auth0 application, deployment or connector was created. |
+
+- The [ChatGPT baseline](../../../tests/chatgpt-core-baseline.test.ts) replays 65
+  exchanges recorded from the base commit. It compares statuses, response
+  headers, the tool catalog, replies, stored identifiers and provider requests.
+  It also opens a session, a note and two jobs that the base commit encrypted.
+  With broader initial scopes configured, only the scope list in the five
+  connection-level challenges changes.
+- The [client suite](../../../tests/core-frontend-clients.test.ts) covers
+  configuration errors, signed client claims, rejected tokens, signing-key
+  requests, independent removal, permission challenges and browser origins.
+- The [composition suite](../../../tests/chatgpt-app-composition.test.ts) starts
+  the complete application from its environment settings and checks that Core
+  authenticates before parsing.
+- The [compatibility suite](../../../tests/core-frontend-flow.integration.test.ts)
+  takes an MCP SDK client through discovery, PKCE sign-in, all seven tools,
+  renewal with rotation, permission requests, shared sessions, confirmed saves
+  and durable jobs. Its authorization server and model are synthetic. The SDK
+  client asks for a missing permission only when it holds no refresh token. With
+  one, the owner must reconnect. How hosted Claude behaves there is open.
+- The [PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)
+  checks separate and continued sessions for two frontends over real SQL.
+- The [package suite](../../../tests/core-frontend-package.test.ts) checks the
+  shared skill, both manifests and the connection record.
+
+Independent security and contract reviews found no way around authentication,
+permissions, ownership or spending limits. They did find a log field that repeated
+caller text, and gaps in the tests and this documentation. These were corrected.
+
+These tests do not show how the hosted Claude app behaves. Claude support stays
+unverified until the [live acceptance plan](../../CORE_FRONTENDS.md#live-acceptance)
+passes.
 
 ## Acceptance and evidence
 
@@ -240,6 +286,12 @@ and npm 11.16.0.
 ```sh
 npm run build:packages
 node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-mcp.integration.test.ts tests/chatgpt-core-execution.test.ts tests/chatgpt-core-diagnostics.test.ts tests/chatgpt-core-productivity.test.ts --coverage=false --runInBand
+```
+
+Run the suites for additional frontends the same way:
+
+```sh
+node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-baseline.test.ts tests/core-frontend-clients.test.ts tests/core-frontend-flow.integration.test.ts tests/core-frontend-package.test.ts tests/chatgpt-app-composition.test.ts --coverage=false --runInBand
 ```
 
 Run the guarded PostgreSQL 18 fixture with

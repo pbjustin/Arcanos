@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T21:54:47.653Z",
+  "generatedAt": "2026-12-20T06:14:08.798Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4210,6 +4210,9 @@
           "relativePath": "tests/chatgpt-booker.real-chain.test.ts"
         },
         {
+          "relativePath": "tests/chatgpt-core-baseline.test.ts"
+        },
+        {
           "relativePath": "tests/chatgpt-core-diagnostics.test.ts"
         },
         {
@@ -4337,6 +4340,15 @@
         },
         {
           "relativePath": "tests/core-authority-output.test.ts"
+        },
+        {
+          "relativePath": "tests/core-frontend-clients.test.ts"
+        },
+        {
+          "relativePath": "tests/core-frontend-flow.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/core-frontend-package.test.ts"
         },
         {
           "relativePath": "tests/cors-config.test.ts"
@@ -5480,6 +5492,12 @@
         },
         {
           "relativePath": "tests/heartbeat-http-boundary.test.ts"
+        },
+        {
+          "relativePath": "tests/helpers/coreAuthorizationServer.ts"
+        },
+        {
+          "relativePath": "tests/helpers/coreMcpBackend.ts"
         },
         {
           "relativePath": "tests/helpers/gptAccessDeviceRepository.ts"

@@ -2455,7 +2455,7 @@ This table mirrors high-impact runtime keys and active operator controls in `.en
 ## Optional private ChatGPT Core resource
 
 The [Core MCP resource](API.md#private-chatgpt-core-resource) uses a dedicated
-OAuth resource and explicit owner grant. The issuer and ChatGPT OAuth client
+OAuth resource and explicit owner grant. The issuer and every OAuth client
 must support authorization code with PKCE S256.
 
 | Setting | Runtime requirement |
@@ -2464,14 +2464,31 @@ must support authorization code with PKCE S256.
 | `CHATGPT_CORE_ISSUER` | Exact HTTPS access-token issuer advertised for OAuth discovery. |
 | `CHATGPT_CORE_RESOURCE` | Exact HTTPS URL ending in `/chatgpt/core/mcp`, also the token audience. |
 | `CHATGPT_CORE_JWKS_URL` | HTTPS signing-key endpoint for the configured issuer. |
-| `CHATGPT_CORE_OAUTH_CLIENT_ID` | Approved client ID verified in the access token. |
-| `CHATGPT_CORE_OWNER_SUBJECT` | Exact authorized issuer subject for this private resource. |
+| `CHATGPT_CORE_OAUTH_CLIENT_ID` | ChatGPT's approved client ID, verified in the access token. It may be unset only while another client is approved. |
+| `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` | Optional. Other approved frontends as comma-separated `label=client-id` entries, such as `claude=<client ID>`. A label has up to 64 lowercase letters, digits and single hyphens, with no hyphen at either end. `chatgpt` is reserved. Labels and client IDs must be unique. |
+| `CHATGPT_CORE_INITIAL_SCOPES` | Optional. Scopes that Core asks a client to request when it first connects, separated by single spaces. The list must include `arcanos:core:query`, which is the default. It never grants a scope. |
+| `CHATGPT_CORE_ALLOWED_ORIGINS` | Optional. Comma-separated exact HTTPS `Origin` values accepted besides the resource's own. Leave unset unless a frontend sends one. This does not change the backend's CORS policy, which a client running in a browser would also need. |
+| `CHATGPT_CORE_OWNER_SUBJECT` | Exact authorized issuer subject for this private resource, shared by every approved client. |
 | `ARCANOS_CHATGPT_CORE_STORAGE_KEY` | Same distinct key on web and worker, encoded as 32 random bytes in unpadded canonical base64url. It protects queued inputs and outputs and private memory. Existing records depend on this key. |
 | `CHATGPT_CORE_PRODUCTIVITY_PRINCIPAL_ID` and `CHATGPT_CORE_PRODUCTIVITY_WORKSPACE_ID` | Optional exact server-selected Productivity tenant for summary and focus reads. Grant the separate scope only after verifying owner access to that tenant. |
 
 Keep deployment values private. Leave the resource disabled until the exact
 issuer, scope grants, client binding, storage key and owner are verified.
-See [Core migration and acceptance](chatgpt-migration/core/README.md).
+A blank value counts as unset. The result of a wrong value depends on the setting:
+
+- `CHATGPT_CORE_ENABLED` with anything but `true`: the resource returns 404.
+- A missing or malformed issuer, resource, signing-key URL or owner, no approved
+  client, or a malformed client, scope or origin setting: the resource returns 503
+  to every frontend.
+- A missing or malformed storage key: sign-in and tool discovery still work, but
+  answers, sessions and memory return `CORE_STORAGE_UNAVAILABLE`. With a different
+  valid key, existing sessions return `CORE_UNAVAILABLE`.
+- A missing or malformed productivity setting: only `readCoreProductivity` fails,
+  with `CORE_PRODUCTIVITY_UNAVAILABLE`.
+
+The web service reads the enabled, OAuth, client, scope and origin settings when it
+starts. See [Core frontends](CORE_FRONTENDS.md) to connect or remove Claude, and
+[Core migration and acceptance](chatgpt-migration/core/README.md).
 
 ## Optional private ChatGPT Booker resource
 

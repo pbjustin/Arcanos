@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "product": "ARCANOS Core",
+  "visibility": "PRIVATE",
+  "accountModel": "single_owner",
+  "privateValues": "The deployment origin, OAuth client IDs and owner subject stay in the owner's private record.",
+  "resource": {
+    "path": "/chatgpt/core/mcp",
+    "protectedResourceMetadataPath": "/.well-known/oauth-protected-resource/chatgpt/core/mcp",
+    "transport": "streamable_http",
+    "audience": "The exact HTTPS resource URL"
+  },
+  "oauth": {
+    "flow": "authorization_code",
+    "codeChallengeMethod": "S256",
+    "accessTokenType": "at+jwt",
+    "baseScope": "arcanos:core:query",
+    "capabilityScopes": [
+      "arcanos:core:query",
+      "arcanos:core:memory:read",
+      "arcanos:core:memory:write",
+      "arcanos:core:diagnostics",
+      "arcanos:core:productivity:read"
+    ],
+    "renewalScope": "offline_access",
+    "renewalScopeGrantsCapability": false
+  },
+  "toolNames": [
+    "coreAsk",
+    "getCoreJobResult",
+    "startCoreSession",
+    "readCoreMemory",
+    "writeCoreMemory",
+    "inspectCoreDiagnostics",
+    "readCoreProductivity"
+  ],
+  "frontends": {
+    "chatgpt": {
+      "clientSetting": "CHATGPT_CORE_OAUTH_CLIENT_ID",
+      "package": "plugin.json",
+      "authorizationChallenge": "tool_result_metadata"
+    },
+    "claude": {
+      "clientSetting": "CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS",
+      "package": ".claude-plugin/plugin.json",
+      "authorizationChallenge": "http_403_insufficient_scope",
+      "clientRegistration": "pre_registered_public_client",
+      "connector": {
+        "name": "ARCANOS Core",
+        "signInMethod": "OAuth with your own OAuth client",
+        "clientSecret": "Leave empty",
+        "redirectUris": ["https://claude.ai/api/mcp/auth_callback"],
+        "keepApprovalFor": ["writeCoreMemory"]
+      }
+    }
+  }
+}
