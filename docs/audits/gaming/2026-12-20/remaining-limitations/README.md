@@ -14,6 +14,10 @@ governs the merge plan. Preserve this snapshot when adding later results.
   finding R8): every test expectation that changed and why the earlier one
   became invalid, the tests that pass without a change, and the evidence that
   the delivered gameplay facts, their order and their citations are kept.
+- The [replay receipts](receipts/README.md) hold new provider-free receipts of
+  the six frozen corpora for `main`, the head of #1631 and the corrected
+  candidate, all made with the same replay adapter, with the totals for each
+  runtime and their comparison.
 
 Only local provider-free checks were performed. No PR branch, merge,
 deployment, Railway setting, installed plugin or production setting was

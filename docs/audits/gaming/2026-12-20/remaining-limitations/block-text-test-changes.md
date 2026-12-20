@@ -65,5 +65,6 @@ group rule. Ten fail with the #1631 paragraph catalog.
 The six corpora and their freezes, expectations and earlier receipts are
 unchanged. Replayed on the candidate, every one of the 100 provider-free rows
 has the same outcome, stop, reason, candidate shape, final-candidate
-observation and checks as the recorded #1631 receipts. Only timings and
-per-run fingerprints differ.
+observation and checks as on #1631. Only timings and per-run fingerprints
+differ. The [replay receipts](receipts/README.md) record this for `main`,
+#1631 and the candidate with one replay adapter.
