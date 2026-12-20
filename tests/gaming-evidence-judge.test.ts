@@ -84,7 +84,76 @@ describe('Gaming semantic evidence authorization', () => {
     const { candidate, response } = setup();
     response.claims[1].status = status;
     dispatch.mockResolvedValue(response);
-    expect(await judgeGamingAnswer(client, candidate, 500)).toEqual({ status });
+    const observe = jest.fn();
+    expect(await judgeGamingAnswer(client, candidate, 500, observe)).toEqual({ status });
+    expect(observe.mock.calls).toEqual([[{ reason: status, claim: 2 }]]);
+  });
+
+  it('dispatches the same closed contract with explicit guidance for citation scope, context and omissions', async () => {
+    const { candidate, response } = setup();
+    dispatch.mockResolvedValue(response);
+    const observe = jest.fn();
+    const result = await judgeGamingAnswer(client, candidate, 500, observe);
+    expect(result.status).toBe('SUPPORTED');
+    expect(observe).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const { instructions, data } = dispatch.mock.calls[0][1] as { instructions: string; data: string };
+    expect(instructions).toContain('UNSUPPORTED as cited');
+    expect(instructions).toContain('dependent affirmation or denial');
+    expect(instructions).toContain('independently testable alternatives');
+    expect(instructions).toContain('SUPPORTED or CONTRADICTED');
+    expect(instructions).toContain('antecedents');
+    expect(instructions).toContain('omitted prerequisite');
+    expect(instructions).toContain('independently of accuracy');
+    expect(instructions).not.toContain(candidate.input.game);
+    expect(JSON.parse(data)).toMatchObject({ binding: response.binding, blocks: [{ citations: [1] }] });
+  });
+
+  it('separates invalid schema, stale binding, coverage and incomplete answers without exposing raw fields', () => {
+    const { review, response } = setup();
+    const [first, second] = response.claims;
+    for (const [change, status, diagnostic] of [
+      [{ privateField: 'private-value' }, 'INVALID_VERDICT', { reason: 'VERDICT_SCHEMA' }],
+      [{ claims: [first, { ...second, status: 'private-value' }] }, 'INVALID_VERDICT', { reason: 'VERDICT_SCHEMA', claim: 2 }],
+      [{ binding: 'private-value' }, 'INVALID_VERDICT', { reason: 'BINDING_MISMATCH' }],
+      [{ claims: [] }, 'INVALID_VERDICT', { reason: 'INVALID_CLAIM_COUNT' }],
+      [{ claims: [first] }, 'INCOMPLETE_CLAIMS', { reason: 'INCOMPLETE_CLAIMS' }],
+      [{ claims: [first, first] }, 'INCOMPLETE_CLAIMS', { reason: 'CLAIM_TEXT_MISMATCH', claim: 2 }],
+      [{ claims: [first, second, { ...second, block: 2 }] }, 'INVALID_VERDICT', { reason: 'BLOCK_ORDER', claim: 3 }],
+      [{ answersRequest: false }, 'INCOMPLETE_ANSWER', { reason: 'INCOMPLETE_REQUEST' }],
+      [{ preservesRequirements: false }, 'INCOMPLETE_ANSWER', { reason: 'REQUIREMENTS_LOST' }]
+    ] as const) {
+      const observe = jest.fn();
+      expect(checkGamingJudgment(review, { ...response, ...change }, observe)).toBe(status);
+      expect(observe.mock.calls).toEqual([[diagnostic]]);
+    }
+  });
+
+  it('distinguishes absent proof, source swaps and altered quotations at the first failing claim', () => {
+    const { review, response } = setup();
+    const [first, second] = response.claims;
+    const { passage } = second.support[0];
+    for (const [support, reason] of [
+      [[], 'MISSING_PROOF'],
+      [Array(9).fill(second.support[0]), 'REFERENCE_LIMIT'],
+      [[{ passage: 'private-passage', quote: text }], 'UNKNOWN_PASSAGE'],
+      [[{ passage: review.evidence[1].id, quote: alt }], 'WRONG_CITED_SOURCE'],
+      [[{ passage, quote: '' }], 'MISSING_QUOTE'],
+      [[{ passage, quote: 'private-altered-quote' }], 'QUOTE_MISMATCH']
+    ] as const) {
+      const observe = jest.fn();
+      const changed = { ...response, claims: [first, { ...second, support }] };
+      expect(checkGamingJudgment(review, changed, observe)).toBe('EVIDENCE_BINDING');
+      expect(observe.mock.calls).toEqual([[{ reason, claim: 2 }]]);
+    }
+  });
+
+  it('requires every cited source even when the first already substantiates the answer', () => {
+    const { candidate, response } = setup();
+    const review = prepareGamingJudgment({ ...candidate, answer: candidate.answer + '[2]' })!;
+    const observe = jest.fn();
+    expect(checkGamingJudgment(review, { ...response, binding: review.binding }, observe)).toBe('EVIDENCE_BINDING');
+    expect(observe.mock.calls).toEqual([[{ reason: 'UNACCOUNTED_CITATION' }]]);
   });
 
   it('rejects missing or duplicated spans, false quotations, source swaps and a stale or incomplete verdict', () => {

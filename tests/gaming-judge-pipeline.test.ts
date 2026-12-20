@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readRuntimeEnv, writeRuntimeEnv, unsetRuntimeEnv } from '../src/platform/runtime/env.js';
+import { logger } from '../src/platform/logging/structuredLogging.js';
 import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import { GAMING_PRESENTED_ANSWER, type GamingPresentedAnswerCarrier } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -55,6 +56,7 @@ describe('judged recommendation delivery', () => {
     original === undefined ? unsetRuntimeEnv(flag) : writeRuntimeEnv(flag, original);
     generate.mockReset();
     review.mockReset();
+    jest.restoreAllMocks();
   });
 
   it.each(['build', 'meta'] as const)('gives %s generation and verification the same condition and keeps the visible warning', async mode => {
@@ -76,6 +78,24 @@ describe('judged recommendation delivery', () => {
     expect(result.data.fallbackReason).toBeDefined();
     expect(generate).not.toHaveBeenCalled();
     expect(review).not.toHaveBeenCalled();
+  });
+
+  it('reports the decisive failure without logging the claim, quote or binding', async () => {
+    const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+    review.mockImplementationOnce(async (_, request) => {
+      const { binding, passages } = JSON.parse((request as { data: string }).data);
+      return { binding, answersRequest: true, preservesRequirements: true,
+        claims: [{ block: 1, text: answer, status: 'SUPPORTED', support: [{ passage: passages[0].id, quote: 'private-false-quote' }] }] };
+    });
+    const result = await run('build');
+    expect(result.data.fallbackReason).toBeDefined();
+    expect(review).toHaveBeenCalledTimes(1);
+    const completed = info.mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed');
+    expect(completed).toEqual([['gaming.evidence_judge.completed', expect.objectContaining({
+      status: 'EVIDENCE_BINDING', reason: 'QUOTE_MISMATCH', claim: 1
+    })]]);
+    const { binding } = JSON.parse((review.mock.calls[0][1] as { data: string }).data);
+    for (const value of [binding, answer, 'private-false-quote']) expect(JSON.stringify(completed)).not.toContain(value);
   });
 
   it.each(['[2]', '[1](https://unrelated.example/)', 'This works on the latest patch. [1]'])(

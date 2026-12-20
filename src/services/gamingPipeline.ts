@@ -47,7 +47,7 @@ import {
 import { redactString } from "@shared/redaction.js";
 import { hasVisibleContent } from "@shared/promptUtils.js";
 import { GAMING_JUDGE_RESERVE_MS, gamingEvidenceJudgeRequired, gamingJudgeGenerationContext, hasCurrentGamingJudgment,
-  judgeGamingAnswer } from './gamingEvidenceJudge.js';
+  judgeGamingAnswer, type GamingJudgmentDiagnostic } from './gamingEvidenceJudge.js';
 import { buildGamingTrinityPrompt } from "@services/gamingPromptBuilder.js";
 import {
   buildGamingRagContext,
@@ -1628,12 +1628,13 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
           try { const url = new URL(value); url.hash = ''; return url.href === source.url; }
           catch { return false; }
         })).map(source => source.sourceId);
+      let diagnostic: GamingJudgmentDiagnostic | undefined;
       const judgment = supplied.length < suppliedEvidenceSourceCount ? { status: 'NOT_ASSESSED' as const }
         : await judgeGamingAnswer(client, {
           input: resolvedParams, answer: trinityResult.result, knowledge: clearKnowledge, assessment: evidenceAssessment,
           sources, qualifications: answerQualifications, requiredSourceIds: supplied
-        }, timeoutMs);
-      logger.info('gaming.evidence_judge.completed', { ...baseLogContext, status: judgment.status, timeoutMs });
+        }, timeoutMs, failure => { diagnostic = failure; });
+      logger.info('gaming.evidence_judge.completed', { ...baseLogContext, status: judgment.status, timeoutMs, ...diagnostic });
       if (judgment.status === 'SUPPORTED') judgeProof = judgment.proof;
       else integrityFailure = judgment.status === 'EVIDENCE_BINDING' ? 'CITATION_SOURCE_MISMATCH' : 'UNSUPPORTED_CLAIM';
     }

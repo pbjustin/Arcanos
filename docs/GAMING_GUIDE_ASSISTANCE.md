@@ -1870,6 +1870,21 @@ cited passages and checks the whole response for omissions. The judge sees
 the question, contextual constraints, qualifications and ordered source data.
 It has no search, repair, publication or tool authority.
 
+The judge evaluates each block against its original citations. Evidence
+elsewhere can reveal a conflict but cannot repair a swapped reference.
+Dependent affirmations stay with their explanation. Separately testable
+alternatives get separate spans. A true step can still leave an answer
+incomplete if a prerequisite is missing. A preview alone leaves a live
+release unverified. For supported and contradicted claims the judge is
+asked to quote enough context to establish the fact or the conflict.
+
+On a rejected verdict, `gaming.evidence_judge.completed` can include a
+bounded `reason` and the one-based `claim` position. Schema errors, binding
+mismatches, absent proof, altered quotations and wrong sources are distinct.
+The diagnostic omits text, quotes and bindings. The existing MCP response
+and authorization decisions are unchanged. The [offline replay](BEHAVIORAL_ACCEPTANCE.md#replay-retained-isolated-verdicts)
+reports those decisions separately from evidence quality.
+
 The server requires an exact partition of the submitted text, an affirmative
 claim verdict for every span and exact supporting quotations within the cited
 passages. It rejects unknown references, missing spans, incomplete coverage,
