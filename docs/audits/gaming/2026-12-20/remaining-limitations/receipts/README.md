@@ -21,8 +21,9 @@ block-text catalog needed no change to it.
 revisions, which were removed afterwards. `main` received only the measurement
 overlay: the four adapter files and the frozen corpora and freezes, copied
 byte for byte from the candidate. #1631 needed no overlay, because its adapter
-files and corpora are identical. The candidate is the committed branch head;
-the commit that adds this directory changes only documentation. Each receipt
+files and corpora are identical. The candidate was the clean, committed
+branch head at that revision; the commits after it change only documentation,
+which is outside the runtime that a receipt binds. Each receipt
 binds a clean runtime with no working-tree changes outside the overlay. Each
 corpus was replayed with:
 

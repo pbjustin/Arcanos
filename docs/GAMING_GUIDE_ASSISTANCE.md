@@ -415,13 +415,14 @@ question, printed together with the source blocks that depend on it:
   sentence approaches, by the same rules that decide the acquired article
   scope.
 
-A page title or heading line is never offered or printed, and it is not read
-as a condition of the action beside it. An unrelated neighboring paragraph is
-not joined. When a passage of a paragraph group cannot be printed, for
-example because it asserts compatibility with a patch, the group offers none
-of its passages, so the remaining blocks of that group cannot stand in for the
-answer the source gives. If a part of the question is then left without a
-passage, no catalog is offered and the existing prose validation applies.
+A line that does not end a sentence, such as a page title or a heading, is
+never offered or printed, and it is not read as a condition of the action
+beside it. Only the route section crosses such a line. When a passage of a
+paragraph group cannot be printed, for example because it asserts
+compatibility with a patch, the group offers none of its passages, so the
+remaining blocks of that group cannot stand in for the answer the source
+gives. If a part of the question is then left without a passage, no catalog
+is offered and the existing prose validation applies.
 
 ### Validating evidence-bound answers
 

@@ -7,8 +7,9 @@ merged onto #1631's head `0a047a9` as `df441eb`. Commit `c81a476` makes the
 passage catalog read that block text:
 
 - Each paragraph or list item that ends a sentence and answers a part of the
-  question is its own passage. A page title or heading line is never offered
-  or printed, and it is not read as a condition.
+  question is its own passage. A line that does not end a sentence, such as a
+  page title or a heading, is never offered or printed, and it is not read as
+  a condition.
 - The blocks that a passage depends on stay with it: explicit limits and
   dependent continuations, as before; a following limitation that answers no
   part of the question on its own and continues the passage's topic; the next
@@ -52,7 +53,9 @@ adapter digest is unchanged.
 `tests/gaming-block-passage-catalog.test.ts` adds 18 focused tests. They show
 that headings are never offered or printed; that each dependent-block rule
 joins its block (a following limitation, a block that completes a part, the
-verified route section) and leaves an unrelated or unverified neighbor out;
+verified route section) and leaves out another instruction about a subject
+the passage never names, other materials, and a section that is not the
+verified route;
 that a paragraph group with an unprintable passage offers none while another
 group in the same record keeps its passages; that a heading is not read as
 the condition of a conditioned action while a sentence still is; and the
