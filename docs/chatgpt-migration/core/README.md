@@ -188,7 +188,8 @@ evidence.
 - The [compatibility suite](../../../tests/core-frontend-flow.integration.test.ts)
   takes an MCP SDK client through discovery, PKCE sign-in, all seven tools,
   renewal with rotation, permission requests, shared sessions, confirmed saves
-  and durable jobs. Its authorization server and model are synthetic. The SDK
+  and durable jobs, also after a frontend is removed. Its authorization server and
+  model are synthetic. The SDK
   client asks for a missing permission only when it holds no refresh token. With
   one, the owner must reconnect. How hosted Claude behaves there is open.
 - The [PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)

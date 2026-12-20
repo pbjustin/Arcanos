@@ -380,7 +380,7 @@ specification.
 | One tool is missing although the server returned seven | The client may have rejected its schema. | Compare the server's `tools/list` reply with Claude's list. Record it as a failed case. |
 | Connecting fails, and the log has `core.origin.denied` | The platform sends a browser origin. | Confirm that the origin belongs to the platform, then add it to `CHATGPT_CORE_ALLOWED_ORIGINS`. |
 | Claude asks the owner to sign in again | The renewal grant ended or was revoked. | Sign in again. Check that the first consent included renewal. |
-| A frontend reports too many requests (HTTP 429) | All frontends share 30 requests a minute for the owner, and one model-request budget. | Wait a minute, then repeat the same request with the same key. |
+| A frontend reports too many requests (HTTP 429) | All frontends share 30 requests a minute for the owner. Questions also use one shared budget, by default 20 in 15 minutes. | If every tool is refused, wait a minute. If only questions are refused, wait up to 15 minutes. Then repeat the same request with the same key. |
 | Core asks to confirm the same save again | The challenge expired, the text changed, or the web process restarted. | Review the text and approve the new challenge. |
 
 ## Platform facts
