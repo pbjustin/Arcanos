@@ -976,6 +976,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   let code = 'LIVE_VALIDATION_PLAN_READY';
   let credential;
   let rehearsed = false;
+  let allocationConsumed = false;
   // Keep both exclusive handles so a concurrent run cannot take either report path.
   const reportFiles = reserveReport(directory);
   try {
@@ -991,7 +992,13 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     if (coordinated) {
       requireUniversal(offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
         || gate.status === 'NOT_RUN' && gate.optional), 'LIVE_VALIDATION_OFFLINE_GATE_FAILED');
-      checkGamingAllocation(claimRoot, pr.prNumber, COORDINATED_PROFILE);
+      // A permanent claim prevents another authorization. Permit diagnostics
+      // only under the explicit offline flags, without issuing a spend digest.
+      try { checkGamingAllocation(claimRoot, pr.prNumber, COORDINATED_PROFILE); }
+      catch (error) {
+        if (error?.code !== 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN' || !args.offlineOnly || !args.rehearse || args.authorization) throw error;
+        allocationConsumed = true;
+      }
       requireUniversal(!existsSync(path.join(claimRoot, 'gaming-' + pr.prNumber + '-active')), 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
     }
     if (args.rehearse || coordinated) {
@@ -1102,12 +1109,15 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   if (results.some(job => job.status === 'PASS' && /stateless/u.test(job.receipt?.executionPath ?? ''))) {
     remaining.unshift('Durable-worker execution and MCP delivery require independent evidence.');
   }
+  if (allocationConsumed) remaining.unshift('The six-workflow allocation has been consumed. This rehearsal cannot authorize another run.');
   if (!offlinePassed) remaining.unshift('Complete the applicable offline checks.');
   if (!selection.documentationOnly && !paidPassed) remaining.unshift('Review failed, pending or unsupported profile and target coverage.');
   if (currentHead !== 'CURRENT') remaining.unshift('Revalidate acceptance against the current PR head.');
   const report = { version: 'arcanos-universal-live-validation/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
     controllerRevision, target: args.target, currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
-    planSha256: coordinated && (!rehearsed || currentHead !== 'CURRENT') ? null : planSha256, envelope, offline, executions: results, remaining,
+    ...(allocationConsumed ? { allocationConsumed: true } : {}),
+    planSha256: coordinated && (allocationConsumed || !rehearsed || currentHead !== 'CURRENT') ? null : planSha256,
+    envelope, offline, executions: results, remaining,
     mergeRecommendation: currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
       : rehearsalSupported && offlinePassed && (selection.documentationOnly || paidPassed && !semantic)
         ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };

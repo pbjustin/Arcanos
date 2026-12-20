@@ -11,7 +11,7 @@ import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from './live-validation-core-p
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { COORDINATED_CASES as ids, COORDINATED_LIMITS as limits, COORDINATED_PROFILE as profile,
   COORDINATED_SLOT as slot, createLiveValidationBudget } from './live-validation-budget.mjs';
-import { matchesCoordinatedOracle, runCoordinatedGaming } from './live-validation-gaming-coordinated.mjs';
+import { checkedGamingResult, matchesCoordinatedOracle, runCoordinatedGaming } from './live-validation-gaming-coordinated.mjs';
 import { localValidationChildEnvironment } from './live-validation-local.mjs';
 import { LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
@@ -147,11 +147,40 @@ test('the guarded SDK denies unreviewed models, effort, output bounds and retrie
   assert.equal(calls, 0);
 });
 
-test('only the reviewed web profile and low effort can authorize the final Sol request', async () => {
+test('valid tool failures retain safe categories while malformed replies stay invalid', () => {
+  const check = (result, http = 200) => checkedGamingResult(http, { id: 1, result }, 1, 'tool',
+    (_name, output) => output?.statusCode === 503 || output?.statusCode === 200);
+  const error = { statusCode: 503, result: { reason: 'GENERATION_UNAVAILABLE' } };
+  const packet = output => ({ isError: true, structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] });
+  const invalid = { code: 'LIVE_VALIDATION_GAMING_MCP_INVALID' };
+  assert.throws(() => check(packet(error)), { code: 'LIVE_VALIDATION_GAMING_GENERATION_UNAVAILABLE' });
+  assert.throws(() => check(packet(error), 403), invalid);
+  assert.throws(() => check({ ...packet(error), content: [{ type: 'text', text: '{}' }] }), invalid);
+  assert.throws(() => check({ ...packet(error), content: [{ type: 'text', text: 'bad JSON' }] }), invalid);
+  assert.throws(() => check({ ...packet(error), isError: false }), invalid);
+  assert.throws(() => check(packet({ ...error, result: { reason: 'private assertion' } })),
+    { code: 'LIVE_VALIDATION_GAMING_TOOL_ERROR' });
+  assert.throws(() => check({ isError: true, content: [{ type: 'text', text: 'private assertion' }] }),
+    { code: 'LIVE_VALIDATION_GAMING_TOOL_ERROR' });
+});
+
+test('only a reviewed profile, model, effort and bound schema can authorize a final Sol request', async () => {
   const identity = { sourceCommit: head, deploymentId: randomUUID() };
   const metadata = { arcanos_behavioral_profile: 'arcanos-behavior/v1', arcanos_service: 'web' };
   const schema = name => ({ format: { name, type: 'json_schema', strict: true, schema: { type: 'object' } } });
-  for (const change of [{ metadata: undefined }, { metadata: { ...metadata, arcanos_service: 'worker' } },
+  const prose = (values, strict = true, open = false) => ({ format: {
+    type: 'json_schema', name: 'gaming_prose_citations_v1', strict, schema: {
+      type: 'object', additionalProperties: false, required: ['blocks'], properties: { blocks: { type: 'array', items: {
+        type: 'object', additionalProperties: open, required: ['text', 'sourceIds'], properties: {
+          text: { type: 'string' }, sourceIds: { type: 'array', items: { type: 'string', enum: values } }
+        }
+      } } }
+    }
+  } });
+  const alias = 'source_' + 'a'.repeat(24);
+  for (const change of [{ text: schema('gaming_prose_citations_v1') }, { text: prose([]) }, { text: prose(['forged']) },
+    { text: prose([alias, alias]) }, { text: prose([alias], false) }, { text: prose([alias], true, true) },
+    { text: schema('unreviewed_format') }, { metadata: undefined }, { metadata: { ...metadata, arcanos_service: 'worker' } },
     { instructions: behavior + ' changed' }, { reasoning: { effort: 'medium' } }, { model: 'gpt-6.2-sol' }]) {
     const sent = [];
     const provider = createLiveValidationProvider({ target, identity, gamingCase: ids[0], generationOnly: true,
@@ -169,7 +198,15 @@ test('only the reviewed web profile and low effort can authorize the final Sol r
     await assert.rejects(send({ model: 'gpt-6.1-sol', reasoning: { effort: 'low' }, text: schema('gaming_evidence_claims_v1'),
       instructions: behavior, metadata, ...change }));
     assert.deepEqual(sent, ['gpt-6-luna', 'gpt-6.2-sol']);
-    assert.equal(provider.snapshot().closed, true);
+    const snapshot = provider.snapshot();
+    assert.equal(snapshot.closed, true);
+    assert.equal(snapshot.usage.requests, 2);
+    assert.equal(snapshot.stages.length, 2);
+    assert.deepEqual(snapshot.preflightFailure, { stage: 'final', code: change.model
+      ? 'LIVE_VALIDATION_SEMANTIC_MODEL_STAGE_MISMATCH' : 'LIVE_VALIDATION_COORDINATED_STAGE_INVALID' });
+    if (change.text) assert.equal(snapshot.finalFormat,
+      change.text.format.name === 'gaming_prose_citations_v1' ? 'gaming_prose_citations_v1' : 'unknown');
+    assert.ok(!JSON.stringify(snapshot).includes('forged'));
   }
 });
 
@@ -217,6 +254,11 @@ test('the controller withholds unproved plans and consumes a coordinated allocat
   const authorize = ['--authorize-plan', hash, '--max-provider-requests', '24', '--max-spend-micro-usd', '3600000', '--local-key-stdin'];
   assert.equal((await run(authorize)).report.executions[0].status, 'BLOCKED');
   assert.equal((await run(authorize)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  const diagnostic = (await run(offline)).report;
+  assert.equal(diagnostic.executions[0].status, 'REHEARSED');
+  assert.equal(diagnostic.allocationConsumed, true);
+  assert.equal(diagnostic.planSha256, null);
+  assert.equal((await run(authorize)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
   assert.equal(executions, 1);
   assert.equal(reads, 1);
 });
@@ -247,6 +289,10 @@ for (const cancelled of [false, true]) test(cancelled ? 'cancelled rehearsal gra
     assert.equal(receipt.unauthenticatedAdmissionDenied, true);
     assert.equal(receipt.listenerClosed, true);
     assert.equal(receipt.actualUsage, undefined);
+    assert.equal(receipt.cases[0].finalFormat, 'gaming_prose_citations_v1');
+    assert.equal(receipt.cases[0].pipeline.final, 'completed');
+    assert.equal(receipt.cases[0].pipeline.generation, 'completed');
+    assert.equal(receipt.cases[0].preflightFailure, undefined);
     assert.equal(receipt.cases[1].clarification, true);
     assert.deepEqual(receipt.cases.map(item => item.caseId), ids);
     for (const item of receipt.cases) {
@@ -258,6 +304,7 @@ for (const cancelled of [false, true]) test(cancelled ? 'cancelled rehearsal gra
       assert.ok(item.usage.metadataRequests <= 1 && item.usage.reservedSpendMicroUsd <= slot.maxSpendMicroUsd);
       assert.ok(item.elapsedMs <= slot.durationMs);
       assert.match(item.deliveryHash, /^[a-f0-9]{64}$/u);
+      assert.match(item.evidenceHash, /^[a-f0-9]{64}$/u);
     }
     assert.equal(receipt.syntheticUsage.providerCalls, 18);
     assert.ok(receipt.syntheticUsage.requests <= 24);

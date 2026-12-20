@@ -4,12 +4,16 @@ import { Readable } from 'node:stream';
 import { Socket } from 'node:net';
 import axios from 'axios';
 
+// Include a dependent sentence, as on long publisher pages. A mixed
+// paragraph can require source-bound prose instead of passage selection.
+const overview = [
+  'Classic and Expert Ventures are character challenges in Star Wars: The Old Republic.',
+  'Subscribers can create characters specifically for Ventures. Players must create a new Venture character to enter Ventures.'
+];
+const article = overview.join(' ') + ' Classic Ventures run on Veteran difficulty. This difficulty is fixed for the full campaign. '
+  + 'Expert Ventures run on Expert difficulty. Players can see their Venture progress in the Legacy Window.';
 const pages = [
-  ['Game Update 8.0 Features | Star Wars: The Old Republic',
-    '<p>Patch: 8.0.</p><p>Classic and Expert Ventures are character challenges in Star Wars: The Old Republic. '
-    + 'Subscribers can create characters specifically for Ventures. Players must create a new Venture character to enter Ventures. '
-    + 'Classic Ventures run on Veteran difficulty. Expert Ventures run on Expert difficulty. '
-    + 'Players can see their Venture progress in the Legacy Window.</p>'],
+  ['Game Update 8.0 Features | Star Wars: The Old Republic', '<p>Patch: 8.0.</p><p>' + article + '</p>'],
   ['SWTOR Ventures Guide',
     '<p>This guide is based on the Public Test Server.</p>'
     + '<p>Choose an activity when creating a level-one character. Open the objectives panel after creating the character.</p>'
@@ -68,6 +72,10 @@ export async function simulatedGamingProvider(url, init) {
     } : {};
     output = JSON.stringify({ ...extended, response_mode: 'answer', achievable_subtasks: ['answer with acquired facts'],
       blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: 'Use the documented procedure with its citation. [1]' });
+  } else if (model === 'gpt-6.1-sol' && format?.name === 'gaming_prose_citations_v1') {
+    const ids = format.schema.properties.blocks.items.properties.sourceIds.items.enum;
+    if (ids.length !== 1) throw new Error('Expected a single verified overview source');
+    output = JSON.stringify({ blocks: overview.map(text => ({ text, sourceIds: [ids[0]] })) });
   } else if (model === 'gpt-6.1-sol' && format?.name === 'gaming_gameplay_selection_v1') {
     output = JSON.stringify({ claims: format.schema.properties.claims.items.enum.slice(0, 1) });
   } else if (model === 'gpt-6.1-sol' && format?.name === 'gaming_evidence_claims_v1') {

@@ -75,7 +75,17 @@ The child uses a local query-only RS256 identity with a private issuer and
 verifies unauthorized denial and signed calls at `/chatgpt/gaming/mcp`.
 Every final response must agree across structured and text representations,
 retain its presentation binding and use independently acquired, permitted
-sources. The two Venture workflows share the question. Clarification uses
+sources. A final selection can use the strict gameplay or evidence-claim
+schema. When the backend offers source-bound prose, the provider guard
+requires the closed block schema and a nonempty set of issued source aliases.
+The pipeline still checks each claim and its citations. The rehearsal uses
+a mixed overview paragraph to exercise this path. Receipts distinguish
+validated tool failures from invalid MCP envelopes. They include the final
+format, pipeline stage outcomes and any denied preflight separately from
+dispatched calls. They retain the hash of admitted sources even if generation
+fails, and omit raw model output and source text.
+
+The two Venture workflows share the question. Clarification uses
 no generation allowance. Each discovery handoff follows the returned
 workflow and revision. No game state is stored and no raw answer is saved.
 The rehearsal uses authored pages and synthetic usage. It proves neither
@@ -107,7 +117,11 @@ Supply the dedicated validation key only through protected stdin. The
 controller repeats the credential-free rehearsal before reading that key.
 One permanent coordinated claim consumes the whole allocation even on
 interruption. Keep it and the usage receipts. Do not resubmit failed
-workflows. Any admission, acquisition, binding, oracle, budget, accounting,
+workflows. After consumption, the same `--offline-only --rehearse` command
+can run with a fresh evidence directory. That diagnostic receipt reports
+`allocationConsumed: true` and `planSha256: null`. It cannot authorize spend,
+replace the previous receipt, or clear a claim. A concurrent live run still
+blocks rehearsal. Any admission, acquisition, binding, oracle, budget, accounting,
 deadline or cleanup failure stops acceptance. Installed-plugin observation
 and production promotion require separate authorization.
 

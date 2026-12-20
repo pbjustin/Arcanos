@@ -41,6 +41,22 @@ function safeCode(error) {
   return /^LIVE_VALIDATION_[A-Z_]+$/u.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_PROVIDER_FAILED';
 }
 
+// When a complete passage catalog is unavailable the ordinary guide
+// pipeline can request independently checked, source-bound prose blocks.
+// Admit only the closed schema produced by createGamingProseCitations.
+function isBoundGamingProseFormat(format) {
+  const ids = format?.schema?.properties?.blocks?.items?.properties?.sourceIds?.items?.enum;
+  return format?.name === 'gaming_prose_citations_v1' && Array.isArray(ids) && ids.length > 0
+    && new Set(ids).size === ids.length && ids.every(id => typeof id === 'string' && /^source_[a-f0-9]{24}$/u.test(id))
+    && isDeepStrictEqual(format.schema, {
+      type: 'object', additionalProperties: false, required: ['blocks'], properties: { blocks: { type: 'array', items: {
+        type: 'object', additionalProperties: false, required: ['text', 'sourceIds'], properties: {
+          text: { type: 'string' }, sourceIds: { type: 'array', items: { type: 'string', enum: ids } }
+        }
+      } } }
+    });
+}
+
 function containsInputText(input, expected, roles) {
   return Array.isArray(input) && input.some(message => roles.includes(message.role)
     && (typeof message.content === 'string' ? message.content.includes(expected)
@@ -121,6 +137,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
   const reviewedAuthorityFormat = coreRegression ? JSON.parse(JSON.stringify(coreAuthorityOutputFormat)) : undefined;
   let credential = apiKey; let workflow; let active = false; let activeAbort; let closed = false;
   const stages = [];
+  let finalFormat, preflightFailure;
   let expiryTimer = setTimeout(() => close(), budget.remainingMs()); expiryTimer.unref();
   function close() {
     closed = true; credential = undefined; clearTimeout(expiryTimer); expiryTimer = undefined;
@@ -128,7 +145,9 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
   }
   function snapshot() {
     const state = budget.snapshot();
-    if (state.closed && !closed) close(); return { ...state, stages: structuredClone(stages) };
+    if (state.closed && !closed) close();
+    return { ...state, stages: structuredClone(stages), ...(finalFormat && { finalFormat }),
+      ...(preflightFailure && { preflightFailure: { ...preflightFailure } }) };
   }
   function beginWorkflow(caseId, diagnosticPrompt) {
     requireProvider(diagnostic || solAuthority ? typeof diagnosticPrompt === 'string' && diagnosticPrompt.length > 0
@@ -244,6 +263,10 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
         const { instructions, metadata, text, input } = request.body;
         const format = text?.format;
         const strict = format?.type === 'json_schema' && format.strict === true;
+        if (expected?.stage === 'final') {
+          finalFormat = ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1', 'gaming_prose_citations_v1']
+            .includes(format?.name) ? format.name : 'unknown';
+        }
         // Inspect the original SDK body before stripping local profile metadata for transport.
         const profileMatches = expected?.behavioralProfile
           ? metadata?.arcanos_behavioral_profile === expected.behavioralProfile && metadata.arcanos_service === 'web'
@@ -254,7 +277,8 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
           && request.body.max_output_tokens <= expected.maxOutputTokens
           && (expected.stage === 'intake' ? !format || format.type === 'text' || strict && format.name === 'gaming_intake_card_v1'
             : strict && (expected.stage === 'reasoning' ? request.body.service_tier === 'default' && STRUCTURED_REASONING_SCHEMAS.includes(format.name)
-              : ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'].includes(format.name))),
+              : ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'].includes(format.name)
+                || isBoundGamingProseFormat(format))),
         'LIVE_VALIDATION_COORDINATED_STAGE_INVALID');
       }
       if (semantic && stage === 'generation') {
@@ -345,6 +369,17 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
       const code = stage === 'metadata' && !LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES.includes(candidateCode)
         ? 'LIVE_VALIDATION_PROVIDER_FAILED' : candidateCode;
       failureCode = code;
+      // A denied preflight is not a dispatched provider request. Keep its
+      // bounded cause separate from metered stages, even if the SDK wraps it.
+      if (coordinated && !reservation && !preflightFailure) {
+        const allowed = ['LIVE_VALIDATION_COORDINATED_STAGE_INVALID', 'LIVE_VALIDATION_SEMANTIC_MODEL_STAGE_MISMATCH',
+          'LIVE_VALIDATION_BUDGET_EXHAUSTED', 'LIVE_VALIDATION_BUDGET_EXPIRED', 'LIVE_VALIDATION_DURATION_LIMIT',
+          'LIVE_VALIDATION_REQUEST_INVALID', 'LIVE_VALIDATION_INPUT_LIMIT', 'LIVE_VALIDATION_RETRIES_FORBIDDEN'];
+        preflightFailure = {
+          stage: stage === 'metadata' ? 'metadata' : COORDINATED_STAGES[workflow?.generationCompleted]?.stage ?? 'unknown',
+          code: allowed.includes(code) ? code : 'LIVE_VALIDATION_PROVIDER_PREFLIGHT_FAILED'
+        };
+      }
       const observed = observation();
       if (code === 'LIVE_VALIDATION_PROVIDER_TIMEOUT' && stage !== 'metadata' && observed) observed.timeoutStage = stage;
       if (code === 'LIVE_VALIDATION_BUDGET_EXHAUSTED' && observed) observed.budgetExhausted = true;

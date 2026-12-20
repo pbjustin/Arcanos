@@ -1,5 +1,6 @@
 /** Six signed local Gaming workflows. Only the controller-owned child loads the application. */
 import { randomBytes, randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
@@ -68,6 +69,29 @@ export function matchesCoordinatedOracle(id, body) {
   }
 }
 
+/** Classify validated tool failures separately from transport or representation drift.
+ * Never copy provider text, tool error strings or arbitrary reason codes into receipts. */
+export function checkedGamingResult(status, data, sequence, name, isGamingMcpOutput) {
+  const rpc = data?.result;
+  const output = rpc?.structuredContent;
+  const invalid = 'LIVE_VALIDATION_GAMING_MCP_INVALID';
+  requireValidation(status === 200 && data?.id === sequence && !data.error && rpc
+    && Array.isArray(rpc.content) && rpc.content.length === 1 && rpc.content[0]?.type === 'text'
+    && typeof rpc.content[0].text === 'string', invalid);
+  if (rpc.isError === true && output === undefined) requireValidation(false, 'LIVE_VALIDATION_GAMING_TOOL_ERROR');
+  let visible;
+  try { visible = JSON.parse(rpc.content[0].text); } catch { requireValidation(false, invalid); }
+  requireValidation(isGamingMcpOutput(name, output) && isDeepStrictEqual(visible, output), invalid);
+  if (rpc.isError === true && output.statusCode >= 400) {
+    const reason = output.result?.reason;
+    requireValidation(false, ['GENERATION_UNAVAILABLE', 'PROVIDER_TIMEOUT_WITH_EVIDENCE', 'INVALID_GENERATED_ANSWER',
+      'QUESTION_COVERAGE_INSUFFICIENT', 'REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE'].includes(reason)
+      ? 'LIVE_VALIDATION_GAMING_' + reason : 'LIVE_VALIDATION_GAMING_TOOL_ERROR');
+  }
+  requireValidation((rpc.isError === undefined || rpc.isError === false) && output.statusCode === 200, invalid);
+  return output.result;
+}
+
 async function openSignedRouter(signal, execute) {
   const { default: express } = await import('express');
   const { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } = await import('jose');
@@ -104,14 +128,9 @@ async function openSignedRouter(signal, execute) {
       body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method: name ? 'tools/call' : 'tools/list',
         ...(name ? { params: { name, arguments: args } } : {}) })
     });
-    const data = await response.json();
-    if (!name) return requireValidation(response.status === 401, 'LIVE_VALIDATION_LOCAL_REHEARSAL_AUTH_FAILED');
-    const rpc = data.result;
-    requireValidation(response.status === 200 && data.id === sequence && !rpc?.isError
-      && isGamingMcpOutput(name, rpc?.structuredContent) && rpc.structuredContent.statusCode === 200
-      && rpc.content.length === 1 && rpc.content[0].type === 'text'
-      && isDeepStrictEqual(JSON.parse(rpc.content[0].text), rpc.structuredContent), 'LIVE_VALIDATION_GAMING_MCP_INVALID');
-    return rpc.structuredContent.result;
+    const data = await response.json().catch(() => undefined);
+    if (!name) return requireValidation(response.status === 401 && data, 'LIVE_VALIDATION_LOCAL_REHEARSAL_AUTH_FAILED');
+    return checkedGamingResult(response.status, data, sequence, name, isGamingMcpOutput);
   }
   return { origin, call, close: async () => {
     const closed = once(server, 'close');
@@ -128,7 +147,9 @@ async function runtime(target, fixture, suite) {
   requireValidation(behavior.id === COORDINATED_BEHAVIOR, 'LIVE_VALIDATION_COORDINATED_INVALID');
   configureLiveValidationModelRuntime(coordinatedStageModels(target.models).final, writeRuntimeEnv, behavior.id,
     COORDINATED_MODEL_POLICY);
-  for (const [name, value] of Object.entries({ ARCANOS_PROCESS_KIND: 'web', RUN_WORKERS: 'false', ALLOW_MOCK_OPENAI: 'false',
+  // The controller starts this child in its owned, disposable scratch directory.
+  for (const [name, value] of Object.entries({ ARC_MEMORY_PATH: resolve('memory'), ARC_LOG_PATH: resolve('log'),
+    ARCANOS_PROCESS_KIND: 'web', RUN_WORKERS: 'false', ALLOW_MOCK_OPENAI: 'false',
     ARCANOS_GAMING_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false',
     ARCANOS_GAMING_RAG_ENABLED: 'false', LOG_LEVEL: 'error' })) writeRuntimeEnv(name, value);
   const { createOpenAIAdapter } = await import('../dist/core/adapters/openai.adapter.js');
@@ -150,7 +171,12 @@ async function runtime(target, fixture, suite) {
       ...(fixture ? { fetchImplementation: fixture.simulatedGamingProvider } : {}) });
     const client = createOpenAIAdapter({ apiKey: 'validation-provider-placeholder', maxRetries: 0, timeout: 120_000,
       fetch: provider.fetch }).getClient();
-    let acquired, generated, assessment, deniedHop = false;
+    let acquired, generated, assessment, evidenceHash, deniedHop = false;
+    const pipeline = {};
+    const onStage = ({ stage, phase, timedOut }) => {
+      if (['selection', 'intake', 'reasoning', 'final', 'generation'].includes(stage)
+        && ['started', 'completed', 'failed'].includes(phase)) pipeline[stage] = timedOut ? 'timed_out' : phase;
+    };
     const workflow = createGamingHybridWorkflow({
       retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }), ingest: denied,
       evaluateCandidates: async (submission, actor, dependencies) => {
@@ -167,13 +193,15 @@ async function runtime(target, fixture, suite) {
           && acquired.accepted.every(row => candidateUrls.includes(row.publicUrl)
             && row.sourceAssessment.gates.identity === 'verified' && row.sourceAssessment.gates.security === 'verified'),
           'LIVE_VALIDATION_GAMING_EVIDENCE_REQUIRED');
-        generated = await runGameplayPipeline(input, prepared, { client, skipStoredRetrieval: true,
+        // Fingerprint the admitted source even if generation stops before an answer exists.
+        evidenceHash = validationHash(acquired.accepted.map(row => [row.publicUrl, row.document.text]));
+        generated = await runGameplayPipeline(input, prepared, { client, skipStoredRetrieval: true, onStage,
           onEvidenceAssessment: value => { assessment = value; } });
         return generated;
       }
     });
     const execute = createGamingMcpExecutor({ hybridQuery: workflow.query, candidates: workflow.candidates });
-    return { provider, execute, verify(body) {
+    return { provider, execute, pipeline, get evidenceHash() { return evidenceHash; }, verify(body) {
       const answer = body.answer;
       const binding = generated?.data?.[GAMING_PRESENTED_ANSWER];
       requireValidation(body.state === 'answer_ready' && body.nextAction === 'answer' && body.evidenceSelected
@@ -192,8 +220,7 @@ async function runtime(target, fixture, suite) {
         && acquired.accepted.some(row => row.publicUrl === url && row.sourceAssessment.gates.identity === 'verified'))
         && [...answer.response.matchAll(/\[(\d+)\]/gu)].every(match => sources[Number(match[1]) - 1])
         && matchesCoordinatedOracle(entry.id, body), 'LIVE_VALIDATION_GAMING_ORACLE_FAILED');
-      return { deliveryHash: validationHash({ response: answer.response, sources }), sourceCount: sources.length,
-        evidenceHash: validationHash(acquired.accepted.map(row => [row.publicUrl, row.document.text])) };
+      return { deliveryHash: validationHash({ response: answer.response, sources }), sourceCount: sources.length };
     } };
   };
 }
@@ -258,7 +285,11 @@ export async function runCoordinatedGaming({ target: input, identity, credential
         Object.assign(item, slot.verify(result));
       } finally {
         active = undefined;
-        const { usage, stages } = slot.provider.snapshot();
+        const { usage, stages, finalFormat, preflightFailure } = slot.provider.snapshot();
+        item.pipeline = slot.pipeline;
+        if (slot.evidenceHash) item.evidenceHash = slot.evidenceHash;
+        if (finalFormat) item.finalFormat = finalFormat;
+        if (preflightFailure) item.preflightFailure = preflightFailure;
         slot.provider.close();
         item.elapsedMs = Date.now() - started;
         item.providerStages = stages;
