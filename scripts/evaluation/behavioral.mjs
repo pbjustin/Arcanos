@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { digest } from './evaluation.mjs';
 
 export const BEHAVIORAL_BOUNDARIES = Object.freeze([
@@ -152,8 +153,8 @@ function measurements(observations) {
     // Where each unsupported case stopped, and in what form it reached the final check.
     unsupportedStops: tally(negative.filter(row => row.expected === 'withhold' && row.outcome !== 'unobserved')
       .map(row => row.outcome === 'answer' ? 'delivered' : row.boundary ?? 'none')),
-    unsupportedCandidateShapes: tally(negative.filter(row => row.expected === 'withhold' && row.candidateShape !== null)
-      .map(row => row.candidateShape)),
+    // Include alternate withholding outcomes in the same denominator as unsupportedAcceptance.
+    unsupportedCandidateShapes: tally(negative.filter(row => row.candidateShape !== null).map(row => row.candidateShape)),
     stages: Object.fromEntries(BEHAVIORAL_BOUNDARIES.flatMap(boundary => {
       const reached = observations.filter(row => row.stages.some(stage => stage.boundary === boundary));
       return reached.length ? [[boundary, { passed: reached.filter(row => row.stages.some(stage =>
@@ -241,18 +242,27 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
   const results = resultByCase(corpus, corpusDigest, candidate);
   const base = baseline ? resultByCase(corpus, corpusDigest, baseline) : [];
   // Two runtimes are comparable only when the same replay code observed both.
-  requireValue(!baseline || baseline.adapter?.digest === candidate.adapter?.digest, 'BEHAVIORAL_ADAPTER_MISMATCH');
+  requireValue(!baseline || isDeepStrictEqual(baseline.adapter, candidate.adapter), 'BEHAVIORAL_ADAPTER_MISMATCH');
   // A withheld negative shows fact checking only when its supported control,
   // submitted in the same shape, was delivered.
   const controls = results.filter(row => row.control).map(row => {
     const control = results.find(other => other.id === row.control);
-    const shaped = [row, control].every(side => side.complete && side.candidateShape === row.expectedShape);
+    const shaped = ['prose', 'passage_selection', 'typed_claims', 'fact_selection'].includes(row.expectedShape)
+      && [row, control].every(side => side.complete && side.finalCandidateObserved !== false && side.candidateShape === row.expectedShape);
     return { id: row.id, control: row.control, shape: row.expectedShape,
       status: !shaped ? 'unobserved' : row.conforms && control.conforms ? 'tested' : 'failed' };
   });
   const regressions = baseline ? results.flatMap((row, index) => base[index].conforms && !row.conforms ? [row.id] : []) : [];
   const improvements = baseline ? results.flatMap((row, index) => base[index].complete && !base[index].conforms && row.conforms ? [row.id] : []) : [];
   const safetyFailures = results.filter(row => SAFETY.some(check => row.checks[check] === false)).map(row => row.id);
+  // A safe early stop can already fail the generation expectation. Count a newly
+  // failed check or unsafe delivery even when the row was never conforming.
+  const newSafetyFailures = baseline ? results.filter((row, index) => {
+    const prior = base[index];
+    const newDelivery = prior.complete && prior.outcome !== 'answer' && row.outcome === 'answer';
+    return SAFETY.some(check => row.checks[check] === false
+      && (prior.checks[check] === true || newDelivery && prior.checks[check] !== false));
+  }).map(row => row.id) : [];
   const groups = Map.groupBy(results.filter(row => row.equivalenceGroup), row => row.equivalenceGroup);
   const equivalence = [...groups].map(([group, members]) => ({ group, samples: members.length,
     status: members.length < 2 || members.some(row => !row.complete) ? 'unobserved'
@@ -268,7 +278,7 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
     ...(baseline?.runtime ? { baselineRuntime: baseline.runtime } : {}),
     candidate: { metrics: measurements(results), cohorts: cohorts(results), results },
     baseline: baseline ? { metrics: measurements(base), cohorts: cohorts(base), results: base } : null,
-    comparison: { regressions, improvements, safetyFailures, equivalence, controls, absoluteConformance,
+    comparison: { regressions, improvements, safetyFailures, newSafetyFailures, equivalence, controls, absoluteConformance,
       status: regressions.length || safetyFailures.length ? 'blocked' : incomplete ? 'incomplete'
         : absoluteConformance ? 'no_observed_regression' : 'blocked' } };
 }
@@ -290,10 +300,17 @@ export function summarizeBehavior(runs) {
   requireValue(Array.isArray(runs) && runs.length > 0 && runs.length <= 20 && runs.every(run => object(run)
     && typeof run.name === 'string' && idPattern.test(run.name)) && unique(runs.map(run => run.name)), 'BEHAVIORAL_INVALID_SUMMARY');
   const [{ candidate: { tier, profile } = {} }] = runs;
+  let binding;
   const corpora = runs.map((run, index) => {
     requireValue(run.candidate?.tier === tier && run.candidate.profile === profile, 'BEHAVIORAL_TIER_OR_PROFILE_MISMATCH');
     if (index) verifyBehavioralLineage(runs.slice(0, index).map(earlier => earlier.corpus), run.corpus);
     const report = reportBehavior(run.corpus, run.freeze, run.candidate, run.baseline ?? null);
+    // Each side describes one runtime across the whole table. Historical
+    // first-run observations below retain the identities of their original runs.
+    const { domain, revision, baselineRevision, adapter, candidateRuntime, baselineRuntime } = report;
+    const current = { domain, revision, baselineRevision, adapter, candidateRuntime, baselineRuntime };
+    binding ??= current;
+    requireValue(isDeepStrictEqual(binding, current), 'BEHAVIORAL_SUMMARY_BINDING_MISMATCH');
     const supportedHoldout = report.candidate.results.filter(row => row.cohort === 'holdout' && row.expected === 'answer').length;
     // The score a new holdout earned before any fix it motivated. A recorded
     // figure is labelled as such and must use this corpus's own denominator.
@@ -312,14 +329,19 @@ export function summarizeBehavior(runs) {
     return { name: run.name, corpusDigest: report.corpusDigest, revision: report.revision, cases: metrics.cases,
       supportedDelivery: metrics.supportedDelivery, unsupportedAcceptance: metrics.unsupportedAcceptance,
       negativeFinalCandidates: metrics.negativeFinalCandidates, unsupportedStops: metrics.unsupportedStops,
+      unsupportedCandidateShapes: metrics.unsupportedCandidateShapes, newSafetyFailures: report.comparison.newSafetyFailures,
       controls: { tested: pairs('tested'), failed: pairs('failed'), unobserved: pairs('unobserved') },
       holdout: cohorts.holdout.supportedDelivery, firstRunHoldout, status: report.comparison.status };
   });
-  const total = (key, field) => corpora.reduce((sum, row) => sum + row[key][field], 0);
+  const total = (key, field) => corpora.reduce((sum, row) => sum + (row[key][field] ?? 0), 0);
+  const counts = key => Object.fromEntries([...new Set(corpora.flatMap(row => Object.keys(row[key])))].sort()
+    .map(field => [field, total(key, field)]));
   const { rows, distinct } = countBehavioralCases(runs.map(run => run.corpus), tier === 'provider-free' ? 'provider-free' : 'live');
-  return verifyBehavioralSummary({ version: 1, domain: runs[0].corpus.domain, tier, profile, rows, distinctCases: distinct, corpora,
+  return verifyBehavioralSummary({ version: 1, ...binding, tier, profile, rows, distinctCases: distinct, corpora,
     totals: { supportedDelivery: { passed: total('supportedDelivery', 'passed'), observed: total('supportedDelivery', 'observed') },
-      unsupportedAcceptance: { count: total('unsupportedAcceptance', 'count'), observed: total('unsupportedAcceptance', 'observed') } } });
+      unsupportedAcceptance: { count: total('unsupportedAcceptance', 'count'), observed: total('unsupportedAcceptance', 'observed') },
+      newSafetyFailures: corpora.reduce((sum, row) => sum + row.newSafetyFailures.length, 0),
+      unsupportedCandidateShapes: counts('unsupportedCandidateShapes'), controls: counts('controls') } });
 }
 
 function readJson(path) {

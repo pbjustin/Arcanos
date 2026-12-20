@@ -53,6 +53,17 @@ at 2026-12-18 21:49 UTC before evaluating the coverage repair. Four new
 controls pair supported paraphrases with either swapped or invented quantities
 and ingredients.
 
+### Comparing adverse results
+
+Keep each runtime revision, working-tree digest and adapter consistent
+across a pooled comparison. A historical first run keeps its own identity.
+Read `newSafetyFailures` independently of conformance regressions. A row can
+change from early withholding to an unsafe answer even when both outcomes
+fail its original expectation. `unsupportedCandidateShapes` separates
+missing submissions, empty claims, malformed claims and typed attempts.
+Only a submitted challenge with a matching delivered control can establish
+that the targeted comparison ran.
+
 ### Corpus history
 
 The five corpora hold 78 provider-free rows. They are 49 distinct cases: a

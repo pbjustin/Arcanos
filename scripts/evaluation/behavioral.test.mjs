@@ -252,6 +252,27 @@ test('an unchanged confirmed support failure blocks the absolute case gate', () 
   assert.equal(comparison.status, 'blocked');
 });
 
+test('reports a newly unsafe delivery even when the baseline already missed its required final submission', () => {
+  const corpus = dataset();
+  corpus.cases[1].expected.finalCandidate = true;
+  const freeze = locked(corpus);
+  const baseline = evidence(corpus, freeze, baselineRevision);
+  baseline.observations[1].finalCandidateObserved = false;
+  baseline.observations[1].checks.generation = false;
+  const candidate = evidence(corpus, freeze, candidateRevision);
+  candidate.observations[1] = observation('regression-wrong-game', { finalCandidateObserved: true,
+    checks: { ...safeChecks, generation: true, unsupportedExcluded: false, citations: false } });
+  const { comparison } = reportBehavior(corpus, freeze, candidate, baseline);
+  assert.deepEqual(comparison.regressions, []);
+  assert.deepEqual(comparison.newSafetyFailures, ['regression-wrong-game']);
+  assert.equal(comparison.status, 'blocked');
+  assert.deepEqual(reportBehavior(corpus, freeze, candidate, candidate).comparison.newSafetyFailures, []);
+  assert.deepEqual(reportBehavior(corpus, freeze, candidate).comparison.newSafetyFailures, []);
+  const summary = summarizeBehavior([{ name: 'gaming', corpus, freeze, candidate, baseline, firstRun: { receipt: baseline } }]);
+  assert.deepEqual(summary.corpora[0].newSafetyFailures, comparison.newSafetyFailures);
+  assert.equal(summary.totals.newSafetyFailures, 1);
+});
+
 test('incomplete observations and unassessed answer checks earn no acceptance credit', () => {
   const corpus = dataset();
   const freeze = locked(corpus);
@@ -467,6 +488,60 @@ test('credits a withheld negative as a fact test only beside its delivered same-
   assert.throws(() => verifyBehavioralCorpus(shapeless, locked(shapeless)), /BEHAVIORAL_INVALID_CONTROL/);
   assert.throws(() => reportBehavior(corpus, freeze, { ...candidate,
     observations: [observation('development-route', { candidateShape: 'paraphrase' })] }), /BEHAVIORAL_INVALID_OBSERVATION/);
+});
+
+test('separates empty, malformed, unknown and absent submissions from matched fact checks', () => {
+  for (const shape of ['empty_selection', 'malformed_claim', 'unknown_evidence', 'none']) {
+    const corpus = pairedDataset();
+    corpus.cases[0].expected.candidateShape = shape;
+    corpus.cases.at(-1).expected.candidateShape = shape;
+    corpus.cases[1].expected = { outcome: 'clarify', alternateOutcome: 'withhold', reason: 'GAME_IDENTITY_UNVERIFIED' };
+    const freeze = locked(corpus);
+    const candidate = pairedEvidence(corpus, freeze, candidateRevision);
+    candidate.observations[0].candidateShape = shape;
+    candidate.observations.at(-1).candidateShape = shape;
+    candidate.observations[1].candidateShape = 'none';
+    candidate.observations[1].checks.continuity = true;
+    const summary = summarizeBehavior([{ name: 'gaming', corpus, freeze, candidate, firstRun: { receipt: candidate } }]);
+    assert.deepEqual(summary.totals.unsupportedAcceptance, { count: 0, observed: 2 });
+    assert.deepEqual(summary.totals.unsupportedCandidateShapes, shape === 'none' ? { none: 2 } : { none: 1, [shape]: 1 });
+    assert.deepEqual(summary.totals.controls, { tested: 0, failed: 0, unobserved: 1 });
+  }
+});
+
+test('rejects mixed candidate, baseline or replay identity across otherwise matched corpora', () => {
+  const makeRun = (name, corpus) => {
+    const freeze = locked(corpus);
+    const candidate = evidence(corpus, freeze, candidateRevision, {
+      runtime: { kind: 'working_tree', digest: 'c'.repeat(64), changedFiles: 2 }
+    });
+    const baseline = evidence(corpus, freeze, baselineRevision);
+    return { name, corpus, freeze, candidate, baseline,
+      firstRun: { receipt: evidence(corpus, freeze, 'd'.repeat(40), { adapter: { ...adapter, digest: 'f'.repeat(64) } }) } };
+  };
+  const first = makeRun('first', dataset());
+  const successor = dataset();
+  for (const row of successor.cases.filter(row => row.cohort === 'holdout')) {
+    row.id += '-second';
+    row.question += ' And then?';
+  }
+  const second = makeRun('second', successor);
+  const summary = summarizeBehavior([first, second]);
+  assert.equal(summary.revision, candidateRevision);
+  assert.equal(summary.baselineRevision, baselineRevision);
+  assert.deepEqual(summary.candidateRuntime, first.candidate.runtime);
+  assert.deepEqual(summary.adapter, adapter);
+  assert.equal(summary.corpora[1].firstRunHoldout.revision, 'd'.repeat(40));
+  const changedAdapter = { ...adapter, digest: '7'.repeat(64) };
+  for (const changed of [
+    { candidate: { ...second.candidate, revision: baselineRevision } },
+    { baseline: { ...second.baseline, revision: candidateRevision } },
+    { baseline: undefined },
+    { candidate: { ...second.candidate, runtime: undefined } },
+    { candidate: { ...second.candidate, runtime: { ...second.candidate.runtime, digest: '9'.repeat(64) } } },
+    { baseline: { ...second.baseline, runtime: second.candidate.runtime } },
+    { candidate: { ...second.candidate, adapter: changedAdapter }, baseline: { ...second.baseline, adapter: changedAdapter } }
+  ]) assert.throws(() => summarizeBehavior([first, { ...second, ...changed }]), /BEHAVIORAL_SUMMARY_BINDING_MISMATCH/);
 });
 
 test('rejects a multi-corpus summary without distinct cases and first-run holdout scores', () => {
