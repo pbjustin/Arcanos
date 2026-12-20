@@ -3,7 +3,8 @@ import { TextDecoder } from 'node:util';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
-  CLIENT_CAPABILITIES_META_KEY, Server as StatelessServer, createMcpHandler, inputRequired, inputResponse, type ServerContext,
+  CLIENT_CAPABILITIES_META_KEY, Server as StatelessServer, classifyInboundRequest, createMcpHandler, inputRequired, inputResponse,
+  type ServerContext,
 } from '@modelcontextprotocol/server';
 import {
   CallToolRequestSchema, ErrorCode, JSONRPCRequestSchema, ListToolsRequestSchema, McpError, SUPPORTED_PROTOCOL_VERSIONS,
@@ -54,6 +55,29 @@ function usesStatelessMcp(req: express.Request, frontend: string): boolean {
     && version !== undefined && /^\d{4}-\d{2}-\d{2}$/u.test(version) && version >= STATELESS_PROTOCOL_VERSION;
 }
 
+/**
+ * A protocol header as Core passes it to the SDK. The SDK repeats a mismatched value in its error, so values that no
+ * client needs stay out.
+ */
+function statelessHeader(req: express.Request, name: string): string | undefined {
+  const value = req.get(name);
+  return value !== undefined && /^[\w./?=+*;," -]{1,256}$/u.test(value) ? value : undefined;
+}
+
+/**
+ * Whether the SDK will run this stateless tool call. It checks the headers and envelope only after Core has admitted
+ * a question, so Core asks its classifier first. A call that the SDK refuses never counts against the question budget.
+ */
+function isRunnableStatelessCall(req: express.Request, name: string): boolean {
+  const header = (field: string) => statelessHeader(req, field)?.replace(/^ +| +$/gu, '');
+  const [mcpMethodHeader, mcpNameHeader] = [header('mcp-method'), header('mcp-name')];
+  const route = classifyInboundRequest({
+    httpMethod: 'POST', protocolVersionHeader: header('mcp-protocol-version'), mcpMethodHeader, mcpNameHeader, body: req.body,
+  });
+  return route.kind === 'modern' && route.classification.revision === STATELESS_PROTOCOL_VERSION
+    && mcpMethodHeader === 'tools/call' && mcpNameHeader === name;
+}
+
 const APPROVAL_REQUEST = 'approval';
 
 /** Ask the owner through the app. The app returns the challenge as state, and its model sees neither. */
@@ -92,9 +116,8 @@ async function answerStatelessRequest(req: express.Request, res: Response, serve
   // Core has already accepted the body as JSON.
   const headers = new Headers({ 'content-type': 'application/json', accept: req.get('accept') ?? '' });
   for (const name of ['mcp-protocol-version', 'mcp-method', 'mcp-name']) {
-    const value = req.get(name);
-    // The SDK repeats a mismatched value in its error. Keep values out that no client needs.
-    if (value !== undefined && /^[\w./?=+*;," -]{1,256}$/u.test(value)) headers.set(name, value);
+    const value = statelessHeader(req, name);
+    if (value !== undefined) headers.set(name, value);
   }
   // Core publishes no changes, so it holds no subscription open. ChatGPT and older clients never reach this handler.
   const handler = createMcpHandler(() => server, { legacy: 'reject', maxSubscriptions: 0 });
@@ -257,7 +280,8 @@ export function createChatGptCoreMcpRouter(options: {
       sendAuthorizationChallenge(res, configuration, [...principal.scopes, ...missing], 'insufficient_scope');
       return;
     }
-    if (name !== 'coreAsk' || missing.length || !isCoreMcpInput(name, args)) {
+    if (name !== 'coreAsk' || missing.length || !isCoreMcpInput(name, args)
+      || (hasApprovalForm && !isRunnableStatelessCall(req, name))) {
       next();
       return;
     }

@@ -366,6 +366,29 @@ describe('MCP 2026-07-28 for approved frontends', () => {
     expect(backend.effects()).toMatchObject({ jobs: 1, providerAdmissions: 2 });
   });
 
+  it('counts a question only when the SDK will run the call', async () => {
+    const claude = await frontend();
+    const question = { prompt: 'Counted once.', idempotencyKey: 'counted-question' };
+    const { body, headers } = statelessMcpRequest('tools/call', { name: 'coreAsk', arguments: question });
+    const { _meta: _metadata, ...bare } = body.params;
+    const future = structuredClone(body);
+    future.params._meta['io.modelcontextprotocol/protocolVersion'] = '2027-01-01';
+    const { 'Mcp-Name': _name, ...unnamed } = headers;
+    const { 'Mcp-Method': _method, ...undirected } = headers;
+    for (const [message, changed, code] of [
+      [body, { ...headers, 'Mcp-Name': 'getCoreJobResult' }, -32020], [body, { ...headers, 'Mcp-Name': 'EVIL-<script>' }, -32020],
+      [body, { ...headers, 'Mcp-Method': 'tools/list' }, -32020], [body, unnamed, -32020], [body, undirected, -32020],
+      [body, { ...headers, 'MCP-Protocol-Version': '2027-01-01' }, -32020], [{ ...body, params: bare }, headers, -32602],
+      [future, { ...headers, 'MCP-Protocol-Version': '2027-01-01' }, -32022],
+    ] as const) {
+      const response = await claude.post(message, changed).expect(400);
+      expect([changed, response.body.error.code]).toEqual([changed, code]);
+    }
+    expect(backend.effects()).toMatchObject({ jobs: 0, providerAdmissions: 0 });
+    expect((await claude.call('coreAsk', question)).structuredContent).toMatchObject({ ok: true });
+    expect(backend.effects()).toMatchObject({ jobs: 1, providerAdmissions: 1 });
+  });
+
   it('asks for a missing permission before it asks the owner or stores anything', async () => {
     const note = { sessionId: 'a'.repeat(64), text: 'No permission.', idempotencyKey: 'unpermitted-note' };
     for (const scope of [CORE_QUERY_SCOPE, `${CORE_QUERY_SCOPE} ${CORE_MEMORY_READ_SCOPE}`]) {
