@@ -136,6 +136,30 @@ cover the v2 opt-in and presentation rules. The composer uses the released v2
 workflow text. Review the complete private candidate, including any semantic
 assistance instructions and its exact hash, before installation.
 
+## Pending instruction revision: withheld and partial answers
+
+Status: proposed, not released, not installed, not owner-approved. The
+released v2 workflow tells the frontend to "report the specific limitation and
+stop" for `temporarily_unavailable`. It does not tell a withheld answer from
+an outage, or say how to present a partial answer. The proposal appends this
+text after that sentence in item 2 of
+[the released v2 workflow](../../docs/gpt/arcanos-gaming-hybrid-v2.instructions.md):
+
+> A reason of INVALID_GENERATED_ANSWER means the backend withheld a drafted
+> answer it could not verify against the selected sources: say so, do not
+> call it an outage and do not ask for another generation. An answer_ready
+> result with reason ACCEPTED_PARTIAL_EVIDENCE is a partial answer: present it
+> with the backend's notice about the parts the sources do not state, and
+> never fill those parts in yourself.
+
+Releasing it changes the released file's bytes, so
+`tests/gaming-skill-composition.test.ts` must pin the new size and hash in the
+same reviewed change. The private skill is then recomposed, reviewed and
+approved as in [Private composition](#private-composition), and the installed
+plugin changes only after that approval. The wording refers to the backend's
+notice rather than quoting it, because no installed conversation has shown how
+the plugin renders that notice.
+
 ## Package boundary
 
 The private package pairs one Gaming skill with one separately registered app.
