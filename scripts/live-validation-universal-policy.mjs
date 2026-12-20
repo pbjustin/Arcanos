@@ -9,7 +9,8 @@ import {
   LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS, LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE,
   liveValidationCoreCaseIds, liveValidationCorePrNumber
 } from './live-validation-core-policy.mjs';
-import { COORDINATED_LIMITS, COORDINATED_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
+import { coordinatedLimits, COORDINATED_LIMITS, COORDINATED_PROFILE,
+  LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
 import { LIVE_VALIDATION_HARD_LIMITS } from './live-validation-target.mjs';
 
 const RAILWAY = Object.freeze(['railway']);
@@ -168,7 +169,7 @@ function offlineGates(domains, checkout, platform, gamingInstructionsChanged) {
   return gates;
 }
 
-function execution(name, target, prNumber, platform, nativeWindows) {
+function execution(name, target, prNumber, platform, nativeWindows, gamingCase) {
   const { domain, targets, historicalPrNumber, nativeWindows: requiresWindows, nativeHostOnly, limits } = UNIVERSAL_PROFILES[name];
   const requirements = [
     'exact-pr-head', 'reviewed-profile', 'verified-artifact',
@@ -182,12 +183,14 @@ function execution(name, target, prNumber, platform, nativeWindows) {
   else if ((nativeHostOnly && platform !== 'win32') || (requiresWindows && !nativeWindows)) reason = 'NATIVE_WINDOWS_REQUIRED';
   return {
     domain, profile: name, target, requirements,
-    ...(reason ? { status: 'NOT_SUPPORTED', reason } : { status: 'PLANNED', limits })
+    ...(reason ? { status: 'NOT_SUPPORTED', reason } : { status: 'PLANNED', limits }),
+    ...(name === COORDINATED_PROFILE && gamingCase !== undefined
+      ? { gamingCase, limits: coordinatedLimits(gamingCase) } : {})
   };
 }
 
 export function selectUniversalValidation({
-  changedFiles, domains = [], profiles = [], target, prNumber, checkout = '.',
+  changedFiles, domains = [], profiles = [], target, prNumber, gamingCase, checkout = '.',
   platform = process.platform, nativeWindows = platform === 'win32'
 }) {
   if (!Array.isArray(changedFiles) || !changedFiles.every(file => typeof file === 'string' && file.length > 0)
@@ -230,7 +233,7 @@ export function selectUniversalValidation({
   return {
     domains: chosen, detectedDomains, documentationOnly: false,
     offlineGates: offlineGates(chosen, checkout, platform, gamingInstructionsChanged),
-    executions: [...names].map(name => execution(name, target, prNumber, platform, nativeWindows))
+    executions: [...names].map(name => execution(name, target, prNumber, platform, nativeWindows, gamingCase))
   };
 }
 

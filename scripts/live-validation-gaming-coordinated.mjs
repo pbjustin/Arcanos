@@ -1,16 +1,17 @@
-/** Six signed local Gaming workflows. Only the controller-owned child loads the application. */
+/** Signed local Gaming workflows. Only the controller-owned child loads the application. */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
 import { requireValidation, validationHash } from './live-validation-bootstrap.mjs';
-import { coordinatedStageModels, COORDINATED_MODEL_POLICY, COORDINATED_BEHAVIOR, COORDINATED_CASES, COORDINATED_LIMITS, COORDINATED_PROFILE, COORDINATED_SLOT } from './live-validation-budget.mjs';
+import { coordinatedLimits, coordinatedStageModels, coordinatedUsageComplete, COORDINATED_MODEL_POLICY, COORDINATED_BEHAVIOR,
+  COORDINATED_CASES, COORDINATED_PROFILE, COORDINATED_SLOT, COORDINATED_SWTOR_CASE } from './live-validation-budget.mjs';
 import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
 import { configureLiveValidationModelRuntime } from './start-live-validation-runtime.mjs';
-import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 
 const QUERY = 'arcanos_gaming_hybrid_query';
 const CANDIDATES = 'arcanos_gaming_submit_candidates';
@@ -226,13 +227,15 @@ async function runtime(target, fixture, suite) {
 }
 
 /** One process per complete plan. All signing material and answer content die with the child. */
-export async function runCoordinatedGaming({ target: input, identity, credential, profileHash, deadline, signal, beforeDispatch }) {
+export async function runCoordinatedGaming({ target: input, identity, credential, profileHash, gamingCase, deadline, signal, beforeDispatch }) {
   const target = validateLiveValidationTarget(input, { local: true });
-  const suite = readLiveValidationProfiles(import.meta.dirname + '/..', COORDINATED_PROFILE);
+  const limits = coordinatedLimits(gamingCase);
+  const suite = scopedLiveValidationSuite(readLiveValidationProfiles(import.meta.dirname + '/..', COORDINATED_PROFILE), gamingCase);
+  const expectedIds = gamingCase === undefined ? COORDINATED_CASES : [COORDINATED_SWTOR_CASE];
   const paid = credential !== undefined;
   requireValidation(target.profile === COORDINATED_PROFILE && profileHash === validationHash(suite)
-    && isDeepStrictEqual(suite.profiles.map(item => item.id), COORDINATED_CASES)
-    && Number.isSafeInteger(deadline) && deadline > Date.now() && deadline <= Date.now() + COORDINATED_LIMITS.durationMs
+    && isDeepStrictEqual(suite.profiles.map(item => item.id), expectedIds) && expectedIds.length === limits.maxWorkflows
+    && Number.isSafeInteger(deadline) && deadline > Date.now() && deadline <= Date.now() + limits.durationMs
     && (!paid || process.send && typeof beforeDispatch === 'function'), 'LIVE_VALIDATION_COORDINATED_INVALID');
   const fixture = paid ? undefined : await import('./live-validation-gaming-fixtures.mjs');
   const create = await runtime(target, fixture, suite);
@@ -299,12 +302,11 @@ export async function runCoordinatedGaming({ target: input, identity, credential
       requireValidation(item.elapsedMs <= COORDINATED_SLOT.durationMs && !caseSignal.aborted, 'LIVE_VALIDATION_BUDGET_EXPIRED');
       item.status = 'PASS';
     }
-    requireValidation(totals.providerCalls === 18 && totals.metadataRequests <= 6 && totals.requests <= COORDINATED_LIMITS.maxRequests
-      && totals.observedSpendMicroUsd <= totals.reservedSpendMicroUsd && totals.reservedSpendMicroUsd <= COORDINATED_LIMITS.maxSpendMicroUsd,
-    'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID');
+    requireValidation(coordinatedUsageComplete(totals, limits), 'LIVE_VALIDATION_AGGREGATE_LIMIT_INVALID');
   } catch (error) { failure = code(error.code); }
   finally { await router.close(); }
   return { origin: router.origin, identityHash: validationHash(identity), profileHash, status: failure ? 'FAILED' : 'PASS',
+    ...(gamingCase === undefined ? {} : { gamingCase, caseLimits: limits }),
     code: failure ?? (paid ? 'LIVE_VALIDATION_LOCAL_ACCEPTANCE_PASS' : 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS'),
     cases, ...(paid ? { actualUsage: totals } : { syntheticUsage: totals }),
     unauthenticatedAdmissionDenied, listenerClosed: true };

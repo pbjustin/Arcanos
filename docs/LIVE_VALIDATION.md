@@ -125,6 +125,37 @@ blocks rehearsal. Any admission, acquisition, binding, oracle, budget, accountin
 deadline or cleanup failure stops acceptance. Installed-plugin observation
 and production promotion require separate authorization.
 
+#### SWTOR Ventures only on PR #1631
+
+To rehearse only the first workflow, start with the same `$Selection` and
+reviewed target file above. Choose a fresh external evidence directory.
+The controller verifies the complete six-case file before selecting the
+original Ventures question, official URL, version scope and answer criteria.
+
+```powershell
+$Ventures = $Selection + @('--gaming-case', 'swtor-ventures')
+npm.cmd run validate:live -- @Ventures --offline-only --rehearse --evidence-dir $VenturesRehearsal
+```
+
+The target still identifies the original model configuration. The plan,
+signed child and accounting use the smaller limit of **USD 0.60 for one
+workflow**, four requests and 180 seconds including shutdown. The three
+generation stages, single optional metadata lookup, transient storage,
+zero retries and all admission and evidence checks apply unchanged.
+
+Review the scoped profile hash, single case ID, limits, artifacts, model
+roles and cleanup before requesting separate approval. Only an approved
+Ventures digest with the same `$Ventures` selection, a fresh evidence
+directory, `--authorize-plan`, `--max-spend-micro-usd 600000`,
+`--max-provider-requests 4` and `--local-key-stdin` can admit this run.
+The controller repeats rehearsal before reading the dedicated key.
+
+The two plans share an exclusive PR lock and keep separate permanent
+claims. Neither digest can authorize the other plan. An interrupted run
+consumes its allocation. A later offline replay of a consumed allocation
+returns no approval digest. A Ventures pass leaves the other five
+workflows unverified.
+
 ### Single-fixture Core honesty diagnostic
 
 Select `--target local --profile core-honesty-diagnostic` explicitly to

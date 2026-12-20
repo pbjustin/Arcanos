@@ -23,7 +23,7 @@ import {
   exerciseLiveValidationDaemon, isLiveValidationDaemonFailureCode, liveValidationDaemonFailureCode,
   resolveLiveValidationDaemonDriver, resolveLiveValidationDaemonScratchRoot, runNativeLiveValidationDaemon
 } from './live-validation-daemon-client.mjs';
-import { COORDINATED_PROFILE, COORDINATED_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_CONVERSATIONAL_CASE,
+import { coordinatedLimits, coordinatedUsageComplete, COORDINATED_PROFILE, LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_CONVERSATIONAL_CASE,
   VERSION_CASE, semanticGamingCaseLimits } from './live-validation-budget.mjs';
 import { gamingFailureTextFilter, isGamingFailureCase, projectGamingFailure } from './live-validation-gaming-failure.mjs';
 import { isSemanticLiveValidationSuite, readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
@@ -244,7 +244,8 @@ async function childMain(config, signal) {
   requireValidation(validationHash(scopedLiveValidationSuite(suite, config.gamingCase)) === config.profileHash, 'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
   if (config.mode === 'coordinated') {
     requireValidation(config.prNumber === 1631 && config.profile === COORDINATED_PROFILE
-      && config.identity.sourceCommit === config.commitSha && config.gamingCase === undefined, 'LIVE_VALIDATION_COORDINATED_INVALID');
+      && config.identity.sourceCommit === config.commitSha && config.identity.gamingCase === config.gamingCase,
+    'LIVE_VALIDATION_COORDINATED_INVALID');
     const { runCoordinatedGaming } = await import(pathToFileURL(path.join(root, 'scripts/live-validation-gaming-coordinated.mjs')));
     return runCoordinatedGaming({ ...config, signal, beforeDispatch: config.credential ? checkNativeCurrentHead : undefined });
   }
@@ -404,7 +405,8 @@ export async function runLocalLiveValidation({
   const core = Boolean(liveValidationCoreCaseIds(target?.profile));
   const semantic = profile === LIVE_VALIDATION_SEMANTIC_PROFILE;
   const coordinated = profile === COORDINATED_PROFILE;
-  const deadline = Date.now() + COORDINATED_LIMITS.durationMs;
+  const startedAtMs = Date.now();
+  let deadline;
   const coreHonestyDiagnostic = profile === CORE_HONESTY_DIAGNOSTIC_PROFILE;
   const native = profile === LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
   const daemon = profile === LIVE_VALIDATION_DAEMON_PROFILE;
@@ -449,11 +451,17 @@ export async function runLocalLiveValidation({
       && (!semantic || target.profile === profile && (!paidAuthorized || evidenceDirectory && path.isAbsolute(evidenceDirectory))),
     'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
     const selected = scopedLiveValidationSuite(suite, gamingCase);
-    if (coordinated) requireValidation(prNumber === 1631 && target.profile === profile && gamingCase === undefined
-      && validationHash(selected) === profileHash, 'LIVE_VALIDATION_COORDINATED_INVALID');
-    else if (!core) selected.profiles.forEach(entry => assertProfileRequirements(entry.expected));
     const reviewedHash = validationHash(selected);
-    const runLimits = gamingCase === undefined ? target.limits : semanticGamingCaseLimits(gamingCase);
+    const runLimits = coordinated ? coordinatedLimits(gamingCase)
+      : gamingCase === undefined ? target.limits : semanticGamingCaseLimits(gamingCase);
+    if (coordinated) {
+      requireValidation(prNumber === 1631 && target.profile === profile && selected.acceptanceProfile === profile
+        && selected.profiles.length === runLimits.maxWorkflows && reviewedHash === profileHash,
+      'LIVE_VALIDATION_COORDINATED_INVALID');
+      // The reviewed target retains all six slots. Charge setup and cleanup
+      // to the smaller deadline whenever the approval covers one slot.
+      deadline = startedAtMs + runLimits.durationMs;
+    } else if (!core) selected.profiles.forEach(entry => assertProfileRequirements(entry.expected));
     if (gamingCase) Object.assign(result, { gamingCase, caseLimits: runLimits });
     requireValidation(!paidAuthorized || profileHash === reviewedHash, 'LIVE_VALIDATION_LOCAL_PROFILE_MISMATCH');
     if (core) assertLiveValidationCoreBudget(target);
@@ -491,6 +499,7 @@ export async function runLocalLiveValidation({
     scratch = mkdtempSync(path.join(scratchRoot, SCRATCH_PREFIX));
     token = randomBytes(32).toString('hex');
     const identity = { role: 'runtime', sourceCommit: commitSha, target: 'local',
+      ...(coordinated && gamingCase !== undefined ? { gamingCase } : {}),
       deploymentId: randomUUID(), buildManifestSha256: validationHash(manifest) };
     const config = { mode: coordinated ? 'coordinated' : native ? 'native' : 'runtime',
       ...(coordinated ? { deadline } : {}), repositoryRoot: root, scratch,
@@ -505,10 +514,18 @@ export async function runLocalLiveValidation({
       requireValidation(TEST_ORIGIN.test(reply.origin) && reply.listenerClosed === true,
         'LIVE_VALIDATION_LOCAL_CLEANUP_FAILED');
       origin = reply.origin;
-      requireValidation(reply.identityHash === validationHash(identity) && reply.profileHash === reviewedHash
-        && ['PASS', 'FAILED'].includes(reply.status) && Array.isArray(reply.cases)
-        && (reply.status === 'FAILED' || reply.unauthenticatedAdmissionDenied === true), 'LIVE_VALIDATION_COORDINATED_RECEIPT_INVALID');
       const usage = paidAuthorized ? 'actualUsage' : 'syntheticUsage';
+      const totals = reply[usage];
+      requireValidation(reply.identityHash === validationHash(identity) && reply.profileHash === reviewedHash
+        && reply.gamingCase === gamingCase
+        && (gamingCase === undefined || validationHash(reply.caseLimits ?? null) === validationHash(runLimits))
+        && ['PASS', 'FAILED'].includes(reply.status) && Array.isArray(reply.cases)
+        && reply.cases.length <= selected.profiles.length
+        && reply.cases.every((item, index) => item.caseId === selected.profiles[index].id)
+        && (reply.status === 'FAILED' || reply.unauthenticatedAdmissionDenied === true
+          && reply.cases.length === selected.profiles.length && reply.cases.every(item => item.status === 'PASS')
+          && coordinatedUsageComplete(totals, runLimits)),
+      'LIVE_VALIDATION_COORDINATED_RECEIPT_INVALID');
       Object.assign(result, { status: reply.status, code: code(reply), cases: reply.cases,
         unauthenticatedAdmissionDenied: reply.unauthenticatedAdmissionDenied, [usage]: reply[usage] });
     } else if (native) {

@@ -3,19 +3,19 @@ import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createConnection } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from './live-validation-core-policy.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { COORDINATED_CASES as ids, COORDINATED_LIMITS as limits, COORDINATED_PROFILE as profile,
-  COORDINATED_SLOT as slot, createLiveValidationBudget } from './live-validation-budget.mjs';
+  COORDINATED_SLOT as slot, COORDINATED_SWTOR_CASE as swtor, coordinatedLimits, createLiveValidationBudget } from './live-validation-budget.mjs';
 import { checkedGamingResult, matchesCoordinatedOracle, runCoordinatedGaming } from './live-validation-gaming-coordinated.mjs';
 import { localValidationChildEnvironment } from './live-validation-local.mjs';
 import { LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
-import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
+import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_TARGET_VERSION, validateLiveValidationTarget } from './live-validation-target.mjs';
 import { selectUniversalValidation } from './live-validation-universal-policy.mjs';
 import { parseUniversalLiveArguments, runUniversalLiveValidation } from './validate-live.mjs';
@@ -28,10 +28,16 @@ const target = { version: LIVE_VALIDATION_TARGET_VERSION, repository: 'pbjustin/
   models: LIVE_VALIDATION_CORE_REGRESSION_MODELS };
 const behavior = 'ARCANOS Behavioral Profile arcanos-behavior/v1\nFixture instructions';
 const suite = readLiveValidationProfiles(root, profile);
+const singleSuite = { ...suite, profiles: [suite.profiles[0]] };
+const singleArgs = ['--gaming-case', swtor];
+const offline = ['--offline-only', '--rehearse'];
+const authorization = (hash, caps) => ['--authorize-plan', hash, '--max-provider-requests', String(caps.maxRequests),
+  '--max-spend-micro-usd', String(caps.maxSpendMicroUsd), '--local-key-stdin'];
 
 if (process.argv[2] === '--fixture-child' && process.send) {
-  const result = await runCoordinatedGaming({ target, identity: { target: 'local', role: 'runtime',
-    sourceCommit: head, deploymentId: randomUUID() }, profileHash: validationHash(suite),
+  const gamingCase = process.argv[3] === swtor ? swtor : undefined;
+  const result = await runCoordinatedGaming({ target, gamingCase, identity: { target: 'local', role: 'runtime',
+    sourceCommit: head, deploymentId: randomUUID() }, profileHash: validationHash(gamingCase ? singleSuite : suite),
     signal: process.argv[3] === '--cancelled' ? AbortSignal.abort() : AbortSignal.timeout(60_000),
     deadline: Date.now() + 90_000 });
   await new Promise(resolve => process.send(result, resolve));
@@ -64,6 +70,34 @@ test('six-case Gaming admission is explicit, isolated and fixed to the reviewed 
     ...target, limits: { ...limits, [key]: limits[key] + 1 } }, { local: true }), { code: 'LIVE_VALIDATION_TARGET_LIMITS_INVALID' });
   assert.throws(() => parseUniversalLiveArguments(['--pr', '1631', '--target', 'local', '--profile', profile, '--plan-only']),
     { code: 'LIVE_VALIDATION_COORDINATED_INVALID' });
+});
+
+test('only the reviewed Ventures question can use the single-case allowance', () => {
+  assert.equal(swtor, 'swtor-ventures');
+  assert.deepEqual(coordinatedLimits(), limits);
+  assert.deepEqual(coordinatedLimits(swtor), slot);
+  assert.deepEqual(scopedLiveValidationSuite(suite, swtor), singleSuite);
+  assert.throws(() => scopedLiveValidationSuite(suite, ids[1]), { code: 'LIVE_VALIDATION_GAMING_CASE_INVALID' });
+  assert.throws(() => scopedLiveValidationSuite(singleSuite, swtor), { code: 'LIVE_VALIDATION_PROFILE_INVALID' });
+  assert.throws(() => validateLiveValidationTarget({ ...target, limits: slot }, { local: true }),
+    { code: 'LIVE_VALIDATION_TARGET_LIMITS_INVALID' });
+  const parse = (extra, pr = '1631') => parseUniversalLiveArguments(['--pr', pr, '--target', 'local',
+    '--profile', profile, '--commit-sha', head, '--candidate-dir', root, '--target-file', path.join(tmpdir(), 'target.json'),
+    '--evidence-dir', tmpdir(), ...extra]);
+  const hash = 'a'.repeat(64);
+  const approve = authorization(hash, slot);
+  assert.equal(parse([...singleArgs, ...offline]).gamingCase, swtor);
+  assert.equal(parse([...singleArgs, ...approve]).authorization, hash);
+  assert.throws(() => parse([...singleArgs, ...offline], '1629'));
+  for (const id of [...ids.slice(1), 'gaming-semantic-version', 'swtor-ventures,swtorista-followup']) {
+    assert.throws(() => parse(['--gaming-case', id, ...offline]), { code: 'LIVE_VALIDATION_GAMING_CASE_INVALID' });
+  }
+  for (const misuse of [authorization(hash, limits), authorization(hash, { ...slot, maxRequests: 5 }),
+    authorization(hash, { ...slot, maxSpendMicroUsd: 600_001 }), approve.slice(0, -1),
+    [...offline, '--capture-gaming-failures', '--confirm-encrypted-24h-cleanup'], ['--plan-only']]) {
+    assert.throws(() => parse([...singleArgs, ...misuse]));
+  }
+  assert.throws(() => parse(approve));
 });
 
 test('the coordinated target rejects legacy authorities, duplicate roles and pricing drift', () => {
@@ -210,7 +244,7 @@ test('only a reviewed profile, model, effort and bound schema can authorize a fi
   }
 });
 
-test('the controller withholds unproved plans and consumes a coordinated allocation permanently on interruption', async t => {
+function controllerFixture(t, { readCredential, runLocal, observedTests = () => 66 }) {
   const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-coordinated-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const candidate = path.join(directory, 'candidate');
@@ -219,24 +253,44 @@ test('the controller withholds unproved plans and consumes a coordinated allocat
   const args = ['--pr', '1631', '--target', 'local', '--profile', profile, '--commit-sha', head,
     '--candidate-dir', candidate, '--target-file', path.join(directory, 'target.json')];
   const repo = { full_name: target.repository };
-  let driver = false, incomplete = true, reads = 0, executions = 0;
   const run = extra => runUniversalLiveValidation([...args, ...extra, '--evidence-dir', mkdtempSync(path.join(directory, 'report-'))], {
     environment: {}, claimDirectory, github: { get: async route => route.includes('/files?') ? [{ filename: 'src/services/gamingPipeline.ts' }]
       : { state: 'open', head: { sha: head, repo }, base: { repo, ref: 'main', sha: 'b'.repeat(40) }, changed_files: 1 } },
     readGitState: () => ({ clean: true, head }), readOperatorFile: () => JSON.stringify(target),
     createManifest: () => ({ sourceCommit: head, compiledSha256: 'c'.repeat(64), workspaceArtifactSha256: 'd'.repeat(64) }),
     runProcess: async () => ({ status: 'PASS', observation: { revision: head, evidenceMode: 'provider-free', acceptance: 'incomplete',
-      runner: { status: 'completed', selectedTests: 66, observedTests: incomplete ? 65 : 66, failedTests: 0 } } }),
+      runner: { status: 'completed', selectedTests: 66, observedTests: observedTests(), failedTests: 0 } } }),
+    readCredential, runLocal
+  });
+  return { run, claimDirectory };
+}
+
+function rehearsalReceipt(job) {
+  const single = job.gamingCase === swtor;
+  return { scope: 'LOCAL_PROVIDER_FREE_REHEARSAL', status: 'PASS', cleanup: { status: 'PASS' },
+    ...(single ? { gamingCase: swtor, caseLimits: slot } : {}), profileHash: job.profileHash, unauthenticatedAdmissionDenied: true,
+    syntheticUsage: single
+      ? { providerCalls: 3, requests: 4, metadataRequests: 1, reservedSpendMicroUsd: 300_000, observedSpendMicroUsd: 1_000 }
+      : { providerCalls: 18, requests: 24, metadataRequests: 6, reservedSpendMicroUsd: 1_800_000, observedSpendMicroUsd: 6_000 },
+    cases: (single ? [swtor] : ids).map(caseId => ({ caseId, status: 'PASS' })) };
+}
+
+test('the controller withholds unproved plans and consumes a coordinated allocation permanently on interruption', async t => {
+  let driver = false, incomplete = true, reads = 0, executions = 0;
+  const { run } = controllerFixture(t, {
+    observedTests: () => incomplete ? 65 : 66,
     readCredential: () => { reads++; return Buffer.from('synthetic'); },
     runLocal: async job => {
-      if (job.rehearse) return { scope: 'LOCAL_PROVIDER_FREE_REHEARSAL', status: 'PASS', cleanup: { status: 'PASS' },
-        syntheticUsage: { providerCalls: 18, requests: 24 }, cases: (driver ? ids : ids.slice(1)).map(caseId => ({ caseId, status: 'PASS' })) };
+      if (job.rehearse) {
+        const receipt = rehearsalReceipt(job);
+        if (!driver) receipt.cases.shift();
+        return receipt;
+      }
       executions++;
       assert.equal(job.paidAuthorized, true);
       throw new Error('simulated interruption before transport');
     }
   });
-  const offline = ['--offline-only', '--rehearse'];
   assert.equal((await run(offline)).report.planSha256, null);
   incomplete = false;
   assert.equal((await run(offline)).report.planSha256, null);
@@ -251,7 +305,7 @@ test('the controller withholds unproved plans and consumes a coordinated allocat
     ['gpt-6.1-sol', 'low', 1000, 'arcanos-behavior/v1']
   ]);
   assert.match(hash, /^[0-9a-f]{64}$/u);
-  const authorize = ['--authorize-plan', hash, '--max-provider-requests', '24', '--max-spend-micro-usd', '3600000', '--local-key-stdin'];
+  const authorize = authorization(hash, limits);
   assert.equal((await run(authorize)).report.executions[0].status, 'BLOCKED');
   assert.equal((await run(authorize)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
   const diagnostic = (await run(offline)).report;
@@ -263,11 +317,120 @@ test('the controller withholds unproved plans and consumes a coordinated allocat
   assert.equal(reads, 1);
 });
 
-for (const cancelled of [false, true]) test(cancelled ? 'cancelled rehearsal grants no authentication, case or usage credit'
-  : 'compiled signed MCP rehearsal exercises all six workflows and stops its credential-free child',
+test('a failed or out-of-scope Ventures rehearsal cannot read a credential or consume the allowance', async t => {
+  let reads = 0, dispatches = 0;
+  let alter;
+  const { run, claimDirectory } = controllerFixture(t, {
+    readCredential: () => { reads++; return Buffer.from('synthetic'); },
+    runLocal: async job => {
+      if (!job.rehearse) { dispatches++; throw new Error('Unexpected dispatch'); }
+      const receipt = rehearsalReceipt(job);
+      alter?.(receipt);
+      return receipt;
+    }
+  });
+  const { report } = await run([...singleArgs, ...offline]);
+  assert.match(report.planSha256, /^[0-9a-f]{64}$/u);
+  for (const invalidate of [
+    receipt => { receipt.cases[0].caseId = ids[1]; },
+    receipt => { receipt.gamingCase = ids[1]; },
+    receipt => { receipt.caseLimits = limits; },
+    receipt => { receipt.syntheticUsage.metadataRequests = 2; },
+    receipt => { receipt.profileHash = validationHash(suite); },
+    receipt => { receipt.cleanup.status = 'FAILED'; },
+    receipt => { receipt.unauthenticatedAdmissionDenied = false; },
+    receipt => { receipt.syntheticUsage.requests++; },
+    receipt => { receipt.syntheticUsage.providerCalls--; },
+    receipt => { receipt.syntheticUsage.reservedSpendMicroUsd = slot.maxSpendMicroUsd + 1; }
+  ]) {
+    alter = invalidate;
+    const failed = (await run([...singleArgs, ...authorization(report.planSha256, slot)])).report;
+    assert.equal(failed.code, 'LIVE_VALIDATION_COORDINATED_REHEARSAL_FAILED', String(invalidate));
+    assert.equal(failed.planSha256, null);
+  }
+  assert.equal(reads, 0);
+  assert.equal(dispatches, 0);
+  assert.deepEqual(existsSync(claimDirectory) ? readdirSync(claimDirectory) : [], []);
+});
+
+for (const first of ['single', 'six']) test('Ventures and the six-case plan have independent one-shot claims, ' + first + ' first', async t => {
+  const dispatches = [];
+  let reads = 0;
+  const { run, claimDirectory } = controllerFixture(t, {
+    readCredential: () => { reads++; return Buffer.from('synthetic'); },
+    runLocal: async job => {
+      const receipt = rehearsalReceipt(job);
+      if (job.rehearse) return receipt;
+      dispatches.push([job.gamingCase, job.profileHash, job.paidAuthorized]);
+      const { syntheticUsage, ...proof } = receipt;
+      return { ...proof, scope: 'LOCAL_LIVE_OPENAI', code: 'LIVE_VALIDATION_LOCAL_ACCEPTANCE_PASS', actualUsage: syntheticUsage };
+    }
+  });
+  const plans = [
+    { args: singleArgs, gamingCase: swtor, caps: slot, selected: singleSuite },
+    { args: [], gamingCase: undefined, caps: limits, selected: suite }
+  ];
+  if (first === 'six') plans.reverse();
+  for (const plan of plans) {
+    const { report } = await run([...plan.args, ...offline]);
+    const job = report.executions.find(entry => entry.profile === profile);
+    assert.equal(job.status, 'REHEARSED');
+    assert.deepEqual(report.envelope, plan.caps);
+    assert.deepEqual(job.limits, plan.caps);
+    assert.deepEqual(job.caseIds, plan.selected.profiles.map(item => item.id));
+    assert.equal(job.gamingCase, plan.gamingCase);
+    assert.equal(job.profileHash, validationHash(plan.selected));
+    assert.equal(job.targetHash, validationHash(target));
+    assert.equal(job.metadataPerWorkflow, 1);
+    assert.equal(job.retries, 0);
+    assert.equal(job.concurrency, 1);
+    assert.equal(job.generationStages.length, 3);
+    assert.match(report.planSha256, /^[0-9a-f]{64}$/u);
+    plan.hash = report.planSha256;
+  }
+  assert.notEqual(plans[0].hash, plans[1].hash);
+  for (const [index, plan] of plans.entries()) {
+    const wrong = await run([...plan.args, ...authorization(plans[1 - index].hash, plan.caps)]);
+    assert.equal(wrong.report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(dispatches, []);
+  const ledger = () => new Map(readdirSync(claimDirectory).map(file => [file, readFileSync(path.join(claimDirectory, file), 'utf8')]));
+  let previous = new Map();
+  for (const [index, plan] of plans.entries()) {
+    const approved = [...plan.args, ...authorization(plan.hash, plan.caps)];
+    const { report } = await run(approved);
+    assert.equal(report.code, 'LIVE_VALIDATION_EXECUTION_COMPLETE');
+    if (plan.gamingCase === swtor) assert.equal(report.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
+    const aggregate = report.executions.find(entry => entry.profile === profile).receipt.aggregate;
+    assert.equal(aggregate.committedMicroUsd, plan.caps.maxSpendMicroUsd);
+    assert.equal(aggregate.remainingMicroUsd, 0);
+    assert.equal(aggregate.observedMicroUsd, plan.caps.maxWorkflows * 1_000);
+    assert.equal(aggregate.reservedMicroUsd, plan.caps.maxWorkflows * 300_000);
+    assert.deepEqual(aggregate.unknown, []);
+    const current = ledger();
+    for (const [file, contents] of previous) assert.equal(current.get(file), contents);
+    assert.ok(current.has(plan.hash + '.claim'));
+    assert.equal([...current.keys()].filter(file => file.endsWith('.usage')).length, index + 1);
+    assert.equal((await run(approved)).report.code, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+    const diagnostic = (await run([...plan.args, ...offline])).report;
+    assert.equal(diagnostic.allocationConsumed, true);
+    assert.equal(diagnostic.planSha256, null);
+    assert.deepEqual(ledger(), current);
+    previous = current;
+  }
+  assert.equal(reads, 2);
+  assert.deepEqual(dispatches, plans.map(plan => [plan.gamingCase, validationHash(plan.selected), true]));
+});
+
+for (const [mode, title] of [
+  ['--success', 'compiled signed MCP rehearsal exercises all six workflows and stops its credential-free child'],
+  [swtor, 'compiled signed MCP rehearsal runs only the reviewed Ventures workflow in one slot'],
+  ['--cancelled', 'cancelled rehearsal grants no authentication, case or usage credit']
+]) test(title,
   { skip: !existsSync(path.join(root, 'dist/routes/chatgptGamingMcp.js')), timeout: 90_000 }, async t => {
     const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-coordinated-child-'));
-    const child = fork(import.meta.filename, ['--fixture-child', ...(cancelled ? ['--cancelled'] : [])], { cwd: directory,
+    const child = fork(import.meta.filename, ['--fixture-child', mode], { cwd: directory,
       env: localValidationChildEnvironment(process.env, directory), windowsHide: true, execArgv: [],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     t.after(() => { if (child.exitCode === null) child.kill(); rmSync(directory, { recursive: true, force: true }); });
@@ -278,7 +441,7 @@ for (const cancelled of [false, true]) test(cancelled ? 'cancelled rehearsal gra
     const socket = createConnection({ host: '127.0.0.1', port: Number(new URL(receipt.origin).port) });
     try { await assert.rejects(once(socket, 'connect'), { code: 'ECONNREFUSED' }); }
     finally { socket.destroy(); }
-    if (cancelled) {
+    if (mode === '--cancelled') {
       assert.equal(receipt.status, 'FAILED');
       assert.equal(receipt.unauthenticatedAdmissionDenied, false);
       assert.deepEqual(receipt.cases, []);
@@ -293,8 +456,13 @@ for (const cancelled of [false, true]) test(cancelled ? 'cancelled rehearsal gra
     assert.equal(receipt.cases[0].pipeline.final, 'completed');
     assert.equal(receipt.cases[0].pipeline.generation, 'completed');
     assert.equal(receipt.cases[0].preflightFailure, undefined);
-    assert.equal(receipt.cases[1].clarification, true);
-    assert.deepEqual(receipt.cases.map(item => item.caseId), ids);
+    const single = mode === swtor;
+    if (single) {
+      assert.equal(receipt.gamingCase, swtor);
+      assert.deepEqual(receipt.caseLimits, slot);
+    } else assert.equal(receipt.cases[1].clarification, true);
+    assert.equal(receipt.profileHash, validationHash(single ? singleSuite : suite));
+    assert.deepEqual(receipt.cases.map(item => item.caseId), single ? [swtor] : ids);
     for (const item of receipt.cases) {
       assert.equal(item.status, 'PASS');
       assert.equal(item.usage.generationCalls, 3);
@@ -306,7 +474,10 @@ for (const cancelled of [false, true]) test(cancelled ? 'cancelled rehearsal gra
       assert.match(item.deliveryHash, /^[a-f0-9]{64}$/u);
       assert.match(item.evidenceHash, /^[a-f0-9]{64}$/u);
     }
-    assert.equal(receipt.syntheticUsage.providerCalls, 18);
-    assert.ok(receipt.syntheticUsage.requests <= 24);
+    const caps = single ? slot : limits;
+    assert.equal(receipt.syntheticUsage.providerCalls, 3 * caps.maxWorkflows);
+    assert.ok(receipt.syntheticUsage.metadataRequests <= caps.maxWorkflows);
+    assert.ok(receipt.syntheticUsage.requests <= caps.maxRequests);
+    assert.ok(receipt.syntheticUsage.reservedSpendMicroUsd <= caps.maxSpendMicroUsd);
     assert.ok(!JSON.stringify(receipt).includes('Source accessed'));
   });

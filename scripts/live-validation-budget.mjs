@@ -25,15 +25,34 @@ export const COORDINATED_PROFILE = 'gaming-coordinated-1631';
 // Reuse the reviewed three-model Sol policy, without selecting a Core workflow or its allowance.
 export const COORDINATED_MODEL_POLICY = LIVE_VALIDATION_CORE_REGRESSION_PROFILE;
 export const COORDINATED_BEHAVIOR = 'arcanos-behavior/v1';
-export const COORDINATED_CASES = Object.freeze(['swtor-ventures', 'swtorista-followup', 'elden-ring-guard-counter',
+export const COORDINATED_SWTOR_CASE = 'swtor-ventures';
+export const COORDINATED_CASES = Object.freeze([COORDINATED_SWTOR_CASE, 'swtorista-followup', 'elden-ring-guard-counter',
   'gta-iv-pay-and-spray', 'skyrim-transmute-iron', 'minecraft-spyglass-holdout']);
 export const COORDINATED_LIMITS = Object.freeze({ maxSpendMicroUsd: 3_600_000, maxRequests: 24, maxWorkflows: 6, durationMs: 1_080_000 });
 export const COORDINATED_SLOT = Object.freeze({ maxSpendMicroUsd: 600_000, maxRequests: 4, maxWorkflows: 1, durationMs: 180_000 });
+
+// The reviewed target is shared. Only this workflow has a separate one-shot allowance.
+export function coordinatedLimits(gamingCase) {
+  if (gamingCase === undefined) return COORDINATED_LIMITS;
+  requireBudget(gamingCase === COORDINATED_SWTOR_CASE, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  return COORDINATED_SLOT;
+}
+
 export const COORDINATED_STAGES = Object.freeze([
   Object.freeze({ stage: 'intake', effort: 'none', maxOutputTokens: 500 }),
   Object.freeze({ stage: 'reasoning', effort: 'low', maxOutputTokens: 4096 }),
   Object.freeze({ stage: 'final', effort: 'low', maxOutputTokens: 1000, behavioralProfile: COORDINATED_BEHAVIOR })
 ]);
+
+/** Require the same bounded completion totals from the child, local receipt and approval rehearsal. */
+export function coordinatedUsageComplete(usage, limits) {
+  return usage?.providerCalls === limits.maxWorkflows * COORDINATED_STAGES.length
+    && integer(usage.metadataRequests, 0, limits.maxWorkflows)
+    && usage.requests === usage.providerCalls + usage.metadataRequests && usage.requests <= limits.maxRequests
+    && integer(usage.reservedSpendMicroUsd, 0, limits.maxSpendMicroUsd)
+    && integer(usage.observedSpendMicroUsd, 0, usage.reservedSpendMicroUsd);
+}
+
 const GROUNDED = { generation: 3, metadata: 1, stages: ['intake', 'reasoning', 'final'] };
 const CONVERSATION = { generation: 1, metadata: 1, stages: ['direct-answer'] };
 const semanticBounds = id => id === LIVE_VALIDATION_CONVERSATIONAL_CASE ? CONVERSATION : GROUNDED;
