@@ -159,7 +159,7 @@ observations. [Existing App refresh precedent](../TUTOR_RUNTIME_ACCEPTANCE.md)
 
 Core session records and job payloads use the existing durable storage with a dedicated encryption key. Conversation hydration draws from up to eight completed, retained Core jobs for the same owner and session, plus bounded saved notes. The existing GPT job retention window limits conversation history. Generic job lookups and generic worker detail views conceal private Core records.
 
-Explicit saves reuse the existing process-local confirmation challenge, bound to the exact note, request key, session, and owner. A retry that reaches another web process or a restarted process requires a fresh challenge. Actual human approval handling remains an installed-client acceptance case.
+Explicit saves reuse the existing process-local confirmation challenge, bound to the exact note, request key, session, and owner. A retry that reaches another web process or a restarted, redeployed or replaced process requires a fresh challenge, so Core requires exactly one web replica. A repeated request with the same key confirms a note that was already saved, so no note is saved twice. Actual human approval handling remains an installed-client acceptance case.
 
 ## Additional frontends
 
@@ -363,9 +363,10 @@ relay and the preview grant do not establish production credential validity.
    project service-account credential. Configure the same production-only
    Core storage key on the compatible pair. Preserve the preview setup and
    keep productivity out of the grant until its owner/workspace mapping is
-   approved. Confirm how the same process can complete an outstanding
-   memory-write challenge and how a client recovers after a restart or
-   replica transition. [Core deployment settings](../../CONFIGURATION.md#optional-private-chatgpt-core-resource)
+   approved. Verify in the web service's settings, without changing them, that
+   it runs exactly one replica, and keep one while Core is enabled. An
+   outstanding memory-write challenge ends when its process is restarted,
+   redeployed or replaced; the client recovers by repeating the same request. [Core deployment settings](../../CONFIGURATION.md#optional-private-chatgpt-core-resource)
 4. With separate deployment authorization, deploy through the paired
    infrastructure worker-first and web-second. Verify prior and new role
    identity, readiness, worker activity and protected routing. Enable Core

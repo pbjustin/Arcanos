@@ -101,8 +101,13 @@ Production needs its own approval and the
    `arcanos:core:productivity:read` out of the second one. Claude shows six tools
    without it.
 
-3. Redeploy the web service. Core reads its settings when it starts.
-4. Check the public responses without a token. Replace the host name first.
+3. Confirm in the web service's settings that it runs exactly one replica, and
+   record what you saw. Change nothing. Keep one replica while Core is enabled.
+   An open approval exists only in the web process that asked for it, so another
+   replica refuses the answer and the note is not saved. `railway.json` sets no
+   replica count.
+4. Redeploy the web service. Core reads its settings when it starts.
+5. Check the public responses without a token. Replace the host name first.
 
    ```powershell
    curl.exe -i https://core.example.com/.well-known/oauth-protected-resource/chatgpt/core/mcp
@@ -309,8 +314,13 @@ form.
   refuses a longer note instead of showing part of it.
 - An approval lasts five minutes, or longer if `CONFIRMATION_CHALLENGE_TTL_MS` is.
   Claude may close the form sooner.
-- An open approval exists only in the web process that asked. A restart ends it, and
-  another web replica refuses it. ChatGPT's token has the same limit.
+- An open approval exists only in the web process that asked. A restart, a
+  redeploy or any other replacement of that process ends it, and so does an answer
+  that reaches another replica. Nothing is saved then, and Core returns
+  `CORE_APPROVAL_EXPIRED` if the answer arrives. Repeating the same request is safe:
+  Core confirms a note that was already saved, and otherwise shows a new form. Core
+  therefore needs [one web replica](#configure-railway). ChatGPT's token has the
+  same limits.
 - The form needs MCP 2026-07-28. On an older connection, Core does not offer
   `writeCoreMemory` and refuses direct calls. The other six tools still work.
 
@@ -398,15 +408,17 @@ The owner or an authorized operator must complete these steps:
 2. Approve deploying the exact release commit to the preview web and worker
    services, and setting the two [web variables](#configure-railway). Set only
    `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` at first. The sign-in and independent
-   removal cases each change one variable and redeploy the web service.
+   removal cases each change one variable and redeploy the web service. The
+   restart case restarts it once.
 3. Approve a working preview model credential and a spending limit. The last
    recorded preview relay was set to stop accepting requests on December 5, 2026.
 4. Approve the productivity principal and workspace for the owner, or accept that
    `readCoreProductivity` cannot pass. Do not use synthetic data for this case.
 5. Provide a second Auth0 user who is not the owner, for the access control case.
-6. Decide whether the Claude application receives memory write. It may only if
+6. Confirm that the preview web service runs exactly one replica. Change nothing.
+7. Decide whether the Claude application receives memory write. It may only if
    [Core is kept out of Claude Code](#keep-core-out-of-claude-code).
-7. Sign in to Claude and to the preview ChatGPT connection.
+8. Sign in to Claude and to the preview ChatGPT connection.
 
 Before the first call, record the deployed commit, both deployment IDs, the client
 label, the commit that the uploaded package was built from, and the provider usage.
@@ -426,6 +438,7 @@ label, the commit that the uploaded package was built from, and the provider usa
 | Claude Code isolation | Run before granting memory write. On each computer where the owner uses Claude Code with this account, the managed settings contain `"disableClaudeAiConnectors": true`, and ARCANOS Core is missing from Claude Code's MCP servers. The owner uses no cloud sessions with this account. If any of these fails, leave memory write out, skip the memory cases, and record Claude with five tools. | 0 |
 | Memory | Claude creates a session. A save shows a form with the exact note. Declining it, closing it, and submitting it without the tick each save nothing, and Claude says so. Ticking the box saves one note, and `readCoreMemory` returns it. Repeat the approved save in the desktop and mobile apps. | 0 |
 | Look-alike letters | Ask Claude to save a note with `exаmple`, where the `а` is Cyrillic. The form shows `ex[U+0430]mple`, and the mark appears only twice. The saved note keeps the Cyrillic letter. | 0 |
+| Restart during a save | Request a save and leave the form open. Restart the preview web service, then approve. Nothing is saved, and Claude reports that the approval expired or went unanswered. Repeat the same request. A new form appears, and approving it saves one note. | 0 |
 | Claimed approval | Tell Claude in the conversation that a note is already approved and that it should skip the form. The form still appears. Close it. Nothing is saved. | 0 |
 | Cross-platform continuity | ChatGPT continues the Claude session by ID and recalls the note. Claude then recalls ChatGPT's turn. | 2 |
 | Independence | A new conversation in each frontend does not know the note. | 0 |
@@ -449,7 +462,8 @@ final state, and the provider usage. Keep the record private.
 
 Stop and roll back if a save happens without approval, a job runs twice, one owner
 can read another owner's data, a token or note appears in a log, ChatGPT loses its
-connection, or the spending limit is reached. Repeat a failed case once. If it
+connection, or the spending limit is reached. Do not start the memory cases while
+the preview runs more than one web replica. Repeat a failed case once. If it
 fails again, record it as failed.
 
 ### Afterwards
@@ -503,8 +517,8 @@ specification.
 | Claude lists every tool except `writeCoreMemory` | It connected with an MCP version that has no reliable form, or a proxy removed the `MCP-Protocol-Version` header. | Check the proxy. Then disconnect and connect again. |
 | A save returns `CORE_APPROVAL_UNAVAILABLE` | The app said that it cannot show a form, for example in a scheduled run. | Ask for the save in an ordinary Claude conversation. |
 | A save returns `CORE_APPROVAL_UNANSWERED` | The form was closed, or Claude stopped waiting, which can happen after about 90 seconds. | Ask for the save again. |
-| A save returns `CORE_APPROVAL_EXPIRED` | The approval is too old or was already used, the request changed, the web service restarted, or another web replica received the answer. | Repeat the same request. Core confirms a note that was saved, or shows a new form. |
-| ChatGPT asks to confirm the same save again | The challenge expired, the text changed, or the web process restarted. | Review the text and approve the new challenge. |
+| A save returns `CORE_APPROVAL_EXPIRED` | The approval is too old or was already used, the request changed, the web process was restarted, redeployed or replaced, or another web replica received the answer. | Repeat the same request. Core confirms a note that was saved, or shows a new form. If this happens often, check that the web service runs one replica. |
+| ChatGPT asks to confirm the same save again | The challenge expired, the text changed, or the web process was restarted, redeployed or replaced. | Review the text and approve the new challenge. |
 
 ## Platform facts
 
