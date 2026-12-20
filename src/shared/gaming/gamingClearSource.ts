@@ -21,7 +21,7 @@ import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations
   readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, gamingTitledGameBeforeAdjunct,
   GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
-import { gamingArticleContinuationIsRetained } from './gamingDocumentTextNormalization.js';
+import { gamingArticleContinuationIsRetained, gamingDocumentFlatProse } from './gamingDocumentTextNormalization.js';
 
 const containsIdentity = (text: string, expected: string): boolean => (`-${normalizeGamingGameIdentity(text)}-`)
   .includes(`-${normalizeGamingGameIdentity(expected)}-`);
@@ -298,6 +298,9 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
         scope: status === 'unknown' || evidenceCategory === 'structured_field' ? 'unknown' : 'source_global',
         determination: status === 'verified' ? 'corroborated' : status === 'conflict' ? 'explicit_contradiction' : 'insufficient_corroboration',
         ...classification } });
+  // Identity rules read acquired prose as one run of text, as they did before
+  // its block line breaks were kept. Offsets and structured records are unchanged.
+  document = { ...document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
   if (document.text.length > IDENTITY_SCOPE_SCAN_LIMITS.documentChars)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.source_scope_scan_incomplete', 'body_scope');
   input = { ...input, edition: resolveGamingRequestEdition(input) };
@@ -946,6 +949,8 @@ export function gamingClearSourceRole(input: Pick<GamingStoredKnowledgeInput, 'm
 export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { region?: string }, document: ResolvedGamingDocument,
   options: { subjectId: string; subjectHash: string; actorScopeHash: string; sourcePolicy: GamingSourcePolicyAssessment;
     freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; allowSourceScopedDelivery?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void }) {
+  // The source assessment reads the same flat prose view as identity.
+  document = { ...document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
   input = { ...input, edition: resolveGamingRequestEdition(input) };
   const role = gamingClearSourceRole(input, options.sourcePolicy);
   const identity = assessGamingClearSourceIdentity(document, input, options.sourcePolicy, options.allowPartialCoverage);

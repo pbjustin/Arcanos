@@ -165,7 +165,7 @@ describe('live source identity failure regressions (synthetic publisher-shaped d
       <p>Use the listed starting weapon for close combat and preserve stamina for a dodge after each attack.</p>
       <p>Game: Elden Ring.</p><p>Edition: base-game.</p><p>${prose}</p></article></body></html>`);
     expect(doc.metadata.headings).toBe(heading);
-    expect(doc.text).toContain(`${heading} Use the listed starting weapon`);
+    expect(doc.text).toContain(`${heading}\nUse the listed starting weapon`);
     expect(assessGamingClearSourceIdentity(doc, input, policy)).toMatchObject({ status: 'conflict', reasonCodes: ['GAME_MISMATCH'],
       diagnostic: { ruleId: 'gaming.identity.distinct_primary_heading_scope', evidenceCategory: 'body_heading' } });
   });

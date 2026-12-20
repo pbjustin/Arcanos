@@ -17,6 +17,7 @@ import {
   type GamingStoredEvidenceRecord, type GamingStoredEvidenceChunk, type GamingStoredKnowledgeContext, type GamingStoredKnowledgeInput
 } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
+import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import { describeGamingDocumentSource, resolveGamingDocument, isResolvedGamingDocumentIdentityVerified, projectGamingDocumentPublicUrl,
   GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, type ResolvedGamingDocument } from './gamingDocumentResolution.js';
 import { chunkGamingDocument, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
@@ -179,7 +180,7 @@ function isReviewedOfficialCurrentnessSource(policy: ReturnType<typeof assessGam
 function unsafeHints(candidate: GamingHybridCandidateInput): boolean {
   return Object.entries(candidate).some(([key, value]) => key !== 'url' && value !== undefined
     && (typeof value !== 'string' || value.length > 240
-      || filterGamingDocumentInstructions(value) !== value.normalize('NFKC').replace(/\s+/gu, ' ').trim()));
+      || filterGamingDocumentInstructions(value) !== normalizeGamingDocumentTextBlocks(value.normalize('NFKC'))));
 }
 
 /** Safe acquisition happens once. Full documents stay internal; existing chunks and selection bound context. */

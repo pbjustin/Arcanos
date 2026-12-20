@@ -5,10 +5,12 @@ import { extractGamingHtmlEvidence, GAMING_SOURCE_USE_RESTRICTION, type GamingHt
   type GamingHtmlLocalTopicReference } from './gamingHtmlEvidence.js';
 import { extractGamingJsonEvidence } from './gamingJsonEvidence.js';
 import { markGamingEvidenceUnitConflicts } from '@shared/gaming/gamingStructuralEvidence.js';
-import { normalizeGamingDocumentInstructionCharacters,
+import { normalizeGamingDocumentInstructionCharacters, normalizeGamingDocumentTextBlocks,
   type GamingArticleScope } from '@shared/gaming/gamingDocumentTextNormalization.js';
 
 const normalize = (value: string) => normalizeGamingDocumentInstructionCharacters(value).replace(/\s+/gu, ' ').trim();
+/** The instruction filter's comparison view keeps the shared block line breaks. */
+const blocks = (value: string) => normalizeGamingDocumentTextBlocks(normalizeGamingDocumentInstructionCharacters(value));
 
 /** One accepted response; no network, query, model or publisher trust enters extraction. */
 export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInput & {
@@ -36,7 +38,7 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
     'instruction_or_sensitive_content_filtered'].includes(reason));
   // Plain-text acquisition has the same document-wide security boundary as
   // HTML. Inspect the accepted response before downstream context truncation.
-  if (input.contentType === 'text/plain' && filterGamingDocumentInstructions(input.body) !== normalize(input.body)) {
+  if (input.contentType === 'text/plain' && filterGamingDocumentInstructions(input.body) !== blocks(input.body)) {
     instructionFiltered = true;
     subreasons.push('source_instruction_filtered');
   }
@@ -45,7 +47,7 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
   for (const unit of markGamingEvidenceUnitConflicts(accessChallenge ? [] : [...html.units, ...json.units])) {
     // Labels/qualifiers and source values are checked together. Never turn a removed
     // instruction-bearing qualifier into an apparently complete affirmative record.
-    if (filterGamingDocumentInstructions(unit.text) !== normalize(unit.text)) {
+    if (filterGamingDocumentInstructions(unit.text) !== blocks(unit.text)) {
       instructionFiltered = true;
       continue;
     }

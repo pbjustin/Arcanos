@@ -43,7 +43,7 @@ describe('acquired primary headings outside selected Gaming article prose', () =
     ('retains the matching primary subject %s without publisher furniture', heading => {
       const result = acquire(`<article>${heading}${body}</article>`);
       expect(result.identity.status).toBe('verified');
-      expect(result.cleaned.text).toMatch(/^Elden Ring Samurai build guide Samurai route/u);
+      expect(result.cleaned.text).toMatch(/^Elden Ring Samurai build guide\nSamurai route/u);
       expect(result.document.metadata.headings).toBe('Elden Ring Samurai build guide | Samurai route');
       expect(result.cleaned.text).not.toContain('Synthetic Author');
     });
@@ -52,7 +52,7 @@ describe('acquired primary headings outside selected Gaming article prose', () =
     const generic = paragraphs.replaceAll('In Elden Ring base-game, ', 'For the starting class, ');
     const result = acquire(`<article><h1>Samurai build guide</h1><div class="article-content"><h2>Dexterity route</h2>${generic}</div></article>`, 'Samurai build guide');
     expect(result.identity).toMatchObject({ status: 'unknown', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
-    expect(result.cleaned.text).toMatch(/^Samurai build guide Dexterity route/u);
+    expect(result.cleaned.text).toMatch(/^Samurai build guide\nDexterity route/u);
   });
 
   it.each(['nav', 'aside', 'div class="sidebar"', 'div class="recommended-links"'])

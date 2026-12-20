@@ -22,6 +22,7 @@ import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGame
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
+import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import type { GamingEvidenceSelection } from '@core/logic/trinityTypes.js';
 import type { GamingCitationResolution, GamingClaimCounts, GamingClaimRejectionReason } from '@shared/gaming/liveValidationObservation.js';
 
@@ -511,6 +512,13 @@ export function createGamingPatchClaimReview(input: GamingRetrievalPolicyInput, 
   });
 }
 
+/** The adapter's verified platform field follows its label on the same line,
+ * or on the next line when the label is its own paragraph. */
+function replacePatchPlatformField(text: string, platformText: string, replacement: string): string {
+  const field = new RegExp('Targeted Platforms[ \\n]' + platformText.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u');
+  return text.replace(field, () => replacement);
+}
+
 /** A cited fix cannot certify a release-wide negative from a selected excerpt.
  * Only the live, content-bound companion can supply this additional check. */
 function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandidate | undefined, hasFix: boolean): boolean {
@@ -519,7 +527,7 @@ function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandida
     || doc.currentnessDocument.adapterId !== 'patch-article-v1'
     || doc.evidenceUnits?.some(unit => unit.integrity.status !== 'complete')) return false;
   const header = doc.currentnessDocument.platformText;
-  const text = header ? doc.text.replace('Targeted Platforms ' + header, '') : doc.text;
+  const text = header ? replacePatchPlatformField(doc.text, header, '') : doc.text;
   // An unfamiliar adjustment must not be treated as silence just because its
   // subject isn't one of the recognized balance attributes.
   if (gamingReleaseContradictsBalanceAbsence(text)) return false;
@@ -531,10 +539,9 @@ function permitsPatchAbsence(prose: string, article: GamingHybridAcceptedCandida
 export function gamingPatchPassage(text: string, article?: GamingHybridAcceptedCandidate) {
   const metadata = article?.document.currentnessDocument;
   if (metadata?.adapterId !== 'patch-article-v1' || !metadata.platformText) return text;
-  const header = 'Targeted Platforms ' + metadata.platformText;
   // The adapter verified the full platform field. Keep it as a boundary
   // even when the HTML title immediately precedes it without punctuation.
-  return text.replace(header, '\n').replace(/(^|[.!?\n])\s*(?:main update additions\s+)?bug fixes\s+/giu, '$1\n').trim();
+  return replacePatchPlatformField(text, metadata.platformText, '\n').replace(/(^|[.!?\n])\s*(?:main update additions\s+)?bug fixes\s+/giu, '$1\n').trim();
 }
 
 /** Compare every reported change against the exact article referenced by the
@@ -1101,7 +1108,7 @@ function isBoundClaim(value: unknown): value is BoundClaim {
 
 function safeClaimPassage(text: string): boolean {
   return Boolean(text) && text.length <= 4_000 && !GAMING_COVERAGE_DISCLAIMER.test(text)
-    && filterGamingDocumentInstructions(text) === text.replace(/\s+/gu, ' ').trim() && !gamingHybridCitationTargets(text).length
+    && filterGamingDocumentInstructions(text) === normalizeGamingDocumentTextBlocks(text) && !gamingHybridCitationTargets(text).length
     && !activeCitationReferences(citationView(text)).length;
 }
 

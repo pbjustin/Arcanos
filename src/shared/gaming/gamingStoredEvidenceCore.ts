@@ -1,6 +1,7 @@
 import { truncateTextByCharacters } from '@shared/http/clientResponseCommon.js';
 import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
-import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
+import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
+import { gamingDocumentFlatProse, normalizeGamingDocumentTextBlocks, restoreGamingDocumentBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
 import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
 import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
@@ -214,7 +215,11 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   const metadata = chunkMetadata(normalized);
   if (!metadata) return null;
   if (normalized.chunk !== undefined && typeof normalized.text !== 'string') return null;
-  const documentText = typeof normalized.text === 'string' ? normalized.text : record.searchText;
+  const sourceText = typeof normalized.text === 'string' ? normalized.text : record.searchText;
+  // Passage selection reads prose records as one run of text, as before their
+  // block line breaks were kept; the selected prose gets them back below.
+  // Structured records keep their own text.
+  const documentText = normalized.evidenceUnits === undefined ? gamingDocumentFlatProse(sourceText) : sourceText;
   let evidenceUnits = readGamingEvidenceUnits(normalized.evidenceUnits, record.publicUrl, documentText);
   // A malformed structural record must never fall through to legacy flattened prose.
   if (normalized.evidenceUnits !== undefined && (!Array.isArray(normalized.evidenceUnits)
@@ -290,9 +295,9 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     typeof normalized.structuredEvidence === 'string'
       ? normalized.structuredEvidence.slice(0, limits.structuredEvidenceChars) : ''].filter(Boolean).join('\n\n');
   const structuralText = evidenceUnits.map(unit => unit.text).join('\n\n');
-  if (structuralText && filterGamingDocumentInstructions(structuralText) !== structuralText.normalize('NFKC').replace(/\s+/gu, ' ').trim()) return null;
+  if (structuralText && filterGamingDocumentInstructions(structuralText) !== normalizeGamingDocumentTextBlocks(structuralText.normalize('NFKC'))) return null;
   const requirements = input.requireRequestCoverage || (!structuralText && input.mode === 'guide') ? requestRequirements() : [];
-  const safeText = structuralText || filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath, requirements));
+  const safeText = structuralText || filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath, requirements));
   const query = terms.join(' ');
   const excerptLimit = Math.min(1_200, limits.chunkChars);
   let prose = structuralText ? '' : selectGamingDocumentExcerpt(safeText, query, excerptLimit);
@@ -328,14 +333,16 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       }
     }
   }
-  const text = (structuralText ? structuralText.length <= Math.min(2_000, limits.chunkChars) ? structuralText : '' : prose)
+  const flatText = (structuralText ? structuralText.length <= Math.min(2_000, limits.chunkChars) ? structuralText : '' : prose)
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu, '');
-  const contentTokens = new Set(tokens(text));
+  const contentTokens = new Set(tokens(flatText));
   const coverage = terms.filter(term => contentTokens.has(term)).length / Math.max(1, terms.length);
-  if (!text || coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
-    && (hasGamingRelevantGuideContribution(text, input, requirements)
-      || overviewTerms && gamingGuideOverviewFacts(text, overviewTerms, input.requestedVersion, metadata.headingPath).length
-      || requirements.some(requirement => gamingTermCoverage(text, requirement.terms) === 1)))) return null;
+  if (!flatText || coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
+    && (hasGamingRelevantGuideContribution(flatText, input, requirements)
+      || overviewTerms && gamingGuideOverviewFacts(flatText, overviewTerms, input.requestedVersion, metadata.headingPath).length
+      || requirements.some(requirement => gamingTermCoverage(flatText, requirement.terms) === 1)))) return null;
+  // Headings, paragraphs and list items of the selected prose keep their own lines.
+  const text = structuralText ? flatText : restoreGamingDocumentBlocks(flatText, sourceText);
   const patch = resolvePatch(record);
   if (input.requestedVersion && patch && patch !== input.requestedVersion) return null;
   const title = record.title ? safeGamingEvidenceMetadata(record.title, input, 240) : '';

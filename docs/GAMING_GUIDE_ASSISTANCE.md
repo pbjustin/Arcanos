@@ -211,10 +211,10 @@ within the eight-step limit. A shortened route cannot earn credit from its
 last command alone. A mechanic's requested condition can precede the
 subject or follow the effect. Conflicting or missing conditions withhold
 that claim. Effects keep the source's quantities and qualifications. Ambiguous
-adjacent restrictions can prevent selection. For flattened guides, an
-unrelated contrast in the preceding sentence can end at a new heading
-when the heading and the next assertion each independently describe the
-requested mechanic. A prerequisite, a warning about that subject, or an
+adjacent restrictions can prevent selection. For prose read as one run of
+text, including earlier flat revisions, an unrelated contrast in the
+preceding sentence can end at a new heading when the heading and the next
+assertion each independently describe the requested mechanic. A prerequisite, a warning about that subject, or an
 ambiguous boundary still blocks the excerpt. Conflicting numeric values
 for otherwise identical claims block the catalog. A missing objective,
 unknown ID, model-authored prose or a change to the selected answer
@@ -238,7 +238,7 @@ before it, so the model sees "This requires the silver key." together with
 "Pull the brass lever to open the vault." The sentence must depend on that
 instruction: it refers back to it, addresses the player with a requirement,
 or is the restriction itself. A one-sentence paragraph is kept the same way,
-and so is a limit that extraction joined to its heading. A sentence with its
+and so is a limit read together with its heading. A sentence with its
 own subject stays under the topical rules. This keeps unrelated story out of
 an answer and is excerpt selection, not a verified progression classifier.
 
@@ -256,6 +256,16 @@ The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
 [cross-game language tests](../tests/gaming-language-heldout.test.ts)
 simulate drafts and final choices. They test enforcement and rendering.
 Live semantic accuracy requires separate validation.
+
+Acquired HTML keeps each heading, paragraph and list item on its own line
+through filtering, projection, durable chunks and storage. Evidence selected
+from acquired or stored records keeps those lines, so a heading is no longer
+glued to the sentence after it and a verbatim sentence matches its evidence
+line. Source identity, the CLEAR source assessment and stored passage
+selection still read prose blocks as one run of text, so their decisions are
+unchanged. The older web-context route still builds flat chunks. The
+[structured evidence guide](GAMING_STRUCTURED_EVIDENCE.md) describes the
+normalization and the resolver and chunk policy versions.
 
 ### Validating evidence-bound answers
 

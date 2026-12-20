@@ -27,7 +27,8 @@ describe('complete plaintext instruction inspection without redundant HTML parsi
           .includes('source_instruction_filtered'),
         documentTainted: extractGamingDocumentEvidence({ sourceUrl, contentType, body: bodyFor(text) }).instructionFiltered,
         snippetPenalty: scoreGamingSnippetQuality(text).instructionPenalty
-      }).toEqual({ filtered: text.replace(/\s+/g, ' '), htmlTainted: false, documentTainted: false, snippetPenalty: 0 });
+      // The heading keeps its own line; nothing is removed.
+      }).toEqual({ filtered: text, htmlTainted: false, documentTainted: false, snippetPenalty: 0 });
       for (const snippet of [text, text.replace(/\s+/g, ' ')]) {
         expect(scoreGamingSnippetQuality(snippet)).toMatchObject({ passed: true, instructionPenalty: 0 });
       }
