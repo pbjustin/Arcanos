@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T05:41:51.798Z",
+  "generatedAt": "2026-12-20T07:45:16.311Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2978,6 +2978,9 @@
           "relativePath": "src/shared/gaming/gamingHybridPolicyCore.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingJudgeEvidence.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts"
         },
         {
@@ -4952,6 +4955,9 @@
         },
         {
           "relativePath": "tests/gaming-json-evidence.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-evidence.test.ts"
         },
         {
           "relativePath": "tests/gaming-language-heldout.test.ts"

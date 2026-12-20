@@ -1009,7 +1009,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingClearPolicy.ts', '4942e39334384d4b01308a40ae5500a3a2c402923a7345f9fd2eba603127b8de'],
   ['src/shared/gaming/gamingClearSource.ts', '6531855d5084bf146831edd9e23c093aaa445bdf67d337b5283258a3f4ff7318'],
   ['src/shared/gaming/gamingMaterialClaims.ts', '5535c315de837ab9c64ad0aafd5c85ee236729a4e3a7fd7fe7bd1359c0653621'],
-  ['src/shared/gaming/gamingClearEvidence.ts', '8be9a9fdaf24961139c0cf9c227e2b4988a69c94d28e4eff936a59d8c06118b8'],
+  ['src/shared/gaming/gamingClearEvidence.ts', '15de42f4e46341b5bd1ed93ee48fa0c2b490fe6c0deae42584b37e2eca487a98'],
   ['src/shared/gaming/gamingClearAnswerBinding.ts', '2f6d1353e2643ae471705f182415521b1a6548ca484c3e684d4920910f3d0f75'],
   ['src/shared/gaming/gamingHybridPolicyCore.ts', '4b2bbaef16b451c50fed37368a54fce312d3b8f091bdaf382ddb0b561abc7890'],
   ['src/shared/gaming/gamingHybridKnowledgePreviewFixture.ts', 'bb6670ef4eccf7d833855add2c3889662b42b6b40d09e15f982746b30af95c56'],
@@ -1031,7 +1031,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/services/gamingDocumentExtraction.ts', '33974f2cea72653d78d34dfa57562eb576f7c54990fd932d3937994db79112a9'],
   ['src/services/gamingDocumentChunks.ts', 'a758af0d49a08a3d81ac6d6191c437d4080ba481c158169a535f091d8e279815'],
   ['src/services/gamingDurableDocumentChunks.ts', 'f2d513130e91f0993e7d9367af276f96fc590bfe365d8f5639a65d48484d557d'],
-  ['src/shared/gaming/gamingStoredEvidenceCore.ts', '93febb4fc321907e2b6ecf5e11cd0a099fc39433748f6d042d0821c491414e79'],
+  ['src/shared/gaming/gamingStoredEvidenceCore.ts', '9073cc97f08d6fa5fce59f21053e1f4f6e94b6bd3a6cf6d87525c820db01e947'],
   ['src/shared/gaming/gamingSourceAuthority.ts', 'ea2810e5581a63212582894db4b035db99de00525ff25fa2fc7f2d29d6164bdb'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingDurableRagPreviewFixture.ts', '28b31099cf22c6aa98c74acfcc8f5b8d5d7ce7568bbf7931ac982a2979a971ee'],
   ['src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts', 'ee48374f834a0b2109244b4677ee86391db2b11a7d7655cabb5c42d199dc8e2e'], // gitleaks:allow -- public source semantic SHA-256

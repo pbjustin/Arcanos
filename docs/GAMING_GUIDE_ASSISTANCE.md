@@ -1633,6 +1633,28 @@ version qualifications remain visible.
 | Alignment | Preserve the game, progression, platform, edition, difficulty, spoiler limits and requested format. |
 | Resilience | Keep material qualifications and citations visible. State uncertainty or ask a relevant clarification when needed. |
 
+For a broad overview of a single topic, selection may include a second
+independently relevant record from the same guide and revision. It must add
+distinct statements, preserve required coverage and fit the existing context
+and source limits. The shorter passage alone may omit entry conditions or
+other important details.
+
+The backend can project selected evidence for answer review with
+[`buildGamingJudgeEvidence`](../src/shared/gaming/gamingJudgeEvidence.ts).
+The projection keeps source order, one-based citation numbers and the
+identities of the source, revision and selected record. Prose offsets in UTF-16
+code units identify the contiguous passage in the scoped acquisition. Record
+offsets separately identify the chunk used for ranking. Headings describe
+scope. Structured rows retain their fields, qualifications and original locator.
+The projection excludes search snippets, discovery labels and currentness
+indexes. It grants no authority and makes no model call.
+
+Adjacent conditions must come from the same approved scope. Stored retrieval
+can use matching neighboring records already present in the bounded lookup,
+with matching overlap and revision. If the backend cannot establish an intact
+passage, the projection is unavailable. The caller still needs a current CLEAR
+assessment and an exact binding between the answer and its evidence.
+
 Trinity is responsible for generating guidance grounded in the admitted
 evidence. Presentation preserves gameplay claims, quantities, action order,
 qualifications and source references. Gaming delivery uses no separate semantic

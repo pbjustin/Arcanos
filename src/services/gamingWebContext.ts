@@ -7,6 +7,7 @@ import { normalizeGamingGameIdentity, resolveGamingGuideIdentity } from '@shared
 import { gamingSourceAuthorityGameKeys, sameGamingSourceAuthoritySnapshot } from '@shared/gaming/gamingSourceAuthority.js';
 import { GAMEPLAY_CONTENT_PATTERN, GAMING_MARKDOWN_ROLE_HEADING_PATTERN, filterGamingDocumentInstructions, isGamingCatalogMetadataOnly } from "@services/gamingDocumentExtraction.js";
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
+import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
 import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '@shared/gaming/gamingEvidenceUnits.js';
@@ -197,6 +198,8 @@ type GamingFetchedDocument = {
 
 type GamingRankedChunk = {
   candidate: GamingSourceCandidate;
+  /** Scoped acquisition, used only to recover the final excerpt's boundaries. */
+  scopedProse?: string;
   text: string;
   score: number;
   hash: string;
@@ -2436,7 +2439,7 @@ function rankChunks(documents: GamingFetchedDocument[], terms: string[], input: 
         }
         scoredChunks.push({
           candidate: document.candidate,
-          text: safeChunk,
+          text: safeChunk, scopedProse: proseText,
           score: scoreCandidate(input, document.candidate, terms, patchSensitive)
             + 2
             + document.structured.result.classification.confidence
@@ -2492,7 +2495,7 @@ function rankChunks(documents: GamingFetchedDocument[], terms: string[], input: 
       ) ? 0.45 : 0;
       scoredChunks.push({
         candidate: document.candidate,
-        text: safeChunk,
+        text: safeChunk, scopedProse: proseText,
         score: scoreCandidate(input, document.candidate, terms, patchSensitive)
           + termScore
           + stateScore
@@ -3277,10 +3280,12 @@ export async function buildGamingRagContext(
       ...(reliableGame ? { game: reliableGame } : {}),
       ...(metadata ? { freshnessMetadata: { ...metadata, id: sourceId, partialExtraction: document.candidate.partialExtraction === true } } : {}) });
     for (const item of renderedContext.selectedEvidence.filter(item => item.chunk.candidate.url === source.url)) {
-      clearKnowledge.evidence!.push({ sourceId, revisionId, recordId: `live:${hashChunk(item.text)}`,
+      const selected = { sourceId, revisionId, recordId: `live:${hashChunk(item.text)}`,
         recordType: effectiveInput.mode, publicUrl: source.url, text: item.text,
         ...(item.chunk.evidenceUnits?.length ? { evidenceUnits: item.chunk.evidenceUnits } : {}),
-        lexicalScore: item.chunk.score, combinedScore: item.chunk.score, provenance: { fetchedAt: document.fetchedAt } });
+        lexicalScore: item.chunk.score, combinedScore: item.chunk.score, provenance: { fetchedAt: document.fetchedAt } };
+      clearKnowledge.evidence!.push({ ...selected,
+        judgeSpan: gamingJudgeSpan(selected, item.chunk.scopedProse ?? '', effectiveInput, 0, document.candidate.partialExtraction) });
     }
   }
   const acceptedSourceCount = retainedSources.filter((source) =>

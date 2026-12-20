@@ -308,7 +308,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         if (!references.length) throw new Error('Stored evidence has no record identity.');
         for (const chunk of references) {
           if ((current.evidence ?? []).some(record => record.sourceId === chunk.sourceId && record.revisionId === chunk.revisionId
-            && record.recordId === chunk.recordId && record.publicUrl === chunk.publicUrl && record.text === chunk.text)) continue;
+            && record.recordId === chunk.recordId && record.publicUrl === chunk.publicUrl && record.text === chunk.text
+            && gamingClearHash([record.evidenceUnits, record.judgeSpan]) === gamingClearHash([chunk.evidenceUnits, chunk.judgeSpan]))) continue;
           // An applicability-only index record is reconstructed from a still-bound
           // stored guide attestation. It is not an independently stored gameplay row.
           const verification = current.sources.map(source => storedIndexVerification(source, workflow))

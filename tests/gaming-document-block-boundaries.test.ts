@@ -21,7 +21,9 @@ const { extractGamingDocumentEvidence } = await import('../src/services/gamingDo
 const { GAMING_DOCUMENT_RESOLVER_VERSION, resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
 const { chunkGamingDocument, GAMING_DOCUMENT_CHUNKING_VERSION, hashGamingDocumentRevision } =
   await import('../src/services/gamingDurableDocumentChunks.js');
-const { evaluateGamingHybridCandidates, selectGamingHybridAcceptedEvidence } = await import('../src/services/gamingHybridCandidates.js');
+const { evaluateGamingHybridCandidates, selectGamingHybridAcceptedEvidence, assertGamingHybridEvidenceMembership } =
+  await import('../src/services/gamingHybridCandidates.js');
+const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
 const { logger } = await import('../src/platform/logging/structuredLogging.js');
 
 const url = 'https://guides.example.org/elden-ring/heavy-rolling';
@@ -192,6 +194,22 @@ describe('the same page with and without section heading markup (review finding 
     + '<p>Game: Elden Ring.</p><p>In Elden Ring, heavy rolling depends on equipment load.</p>' + heading
     + '<p>Avoid a heavy roll by keeping your equipped weight below 70 percent of your maximum equipment load. '
     + 'Unequip a heavy weapon or armor piece to lower the load.</p></article></body></html>';
+
+  it('recomputes retained context against the acquired article on replay', async () => {
+    const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'How do I avoid a heavy roll in Elden Ring?',
+      protocolVersion: 'gaming-hybrid-v2' as const, candidates: [{ url, title: 'Untrusted discovery text' }] };
+    const context = { actorKey: 'block-boundary-reader', workflowId: 'contiguous-evidence' };
+    http.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: page('') });
+    const acquired = await evaluateGamingHybridCandidates(input, context);
+    const knowledge = selectGamingHybridAcceptedEvidence(input, acquired.accepted, context);
+    const passages = buildGamingJudgeEvidence(knowledge);
+    expect(passages?.[0].text).toContain('below 70 percent');
+    expect(passages?.[0].text).not.toContain('Untrusted discovery text');
+    expect(() => assertGamingHybridEvidenceMembership(knowledge, acquired.accepted, context)).not.toThrow();
+    knowledge.evidence![0].judgeSpan!.text += ' Added text.';
+    expect(() => assertGamingHybridEvidenceMembership(knowledge, acquired.accepted, context)).toThrow();
+    expect(buildGamingJudgeEvidence(knowledge)).toBeUndefined();
+  });
 
   it.each(['guide', 'build'] as const)('selects the same evidence sentences in %s mode, with the heading on its own line', async mode => {
     const input = { game: 'Elden Ring', mode, prompt: 'How do I avoid a heavy roll in Elden Ring?', protocolVersion: 'gaming-hybrid-v2' as const,
