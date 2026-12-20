@@ -200,8 +200,8 @@ frontends act for the same owner.
   idempotency key in two frontends creates two sessions, two jobs or two notes.
 - **The owner can continue a session in another frontend.** Ask the first frontend
   for the session ID, give it to the second, and ask it to continue. The second
-  needs both memory permissions. From then on, both see that session's notes and
-  recent completed turns.
+  needs both memory permissions. From then on, Core answers both with that session's
+  notes and recent completed turns in mind. `readCoreMemory` returns only the notes.
 - **An ID is not a credential.** Without a valid owner token it returns nothing.
   Keep it private anyway.
 - **Each save needs a confirmation.** Core first returns a challenge. The frontend
@@ -243,9 +243,10 @@ completes.
   to repeat the same request with the same key before you remove it. Asking in
   another frontend instead starts a second job, with its own cost.
 - **Urgent removal:** do not wait. Jobs that Core has accepted still finish, and
-  another frontend can open them by job ID or read the completed turn in their
-  session. A question with neither can be recovered only by approving a client under
-  the same label again within that time, and repeating the request there.
+  another frontend can open them by job ID. Without the job ID, the only way to get
+  the exact answer is to approve a client under the same label again within that
+  time, and repeat the request there. If the question used a session, another
+  frontend can still continue it, and Core takes the finished answer into account.
 
 Then remove it:
 

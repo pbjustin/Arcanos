@@ -28,8 +28,9 @@ const frontends = [
   { frontend: 'future-client', clientId: 'future-fixture-client', callback: 'https://future-frontend.invalid/oauth/callback' },
 ];
 const [claude, future] = frontends;
+const approvedClients = frontends.map(({ frontend, clientId }) => `${frontend}=${clientId}`).join(',');
 const approved = {
-  CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: frontends.map(({ frontend, clientId }) => `${frontend}=${clientId}`).join(','),
+  CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: approvedClients,
   CHATGPT_CORE_INITIAL_SCOPES: CORE_SCOPES.join(' '),
 };
 /** Core's default: a first connection asks for the query permission alone. */
@@ -104,9 +105,9 @@ function textOnly(result: unknown): Reply {
 }
 
 /** The owner calling through one approved client. Every reply is checked as text and as structured content. */
-async function session(clientId: string, scope: string = CORE_SCOPES.join(' ')) {
+async function session(clientId: string, scope: string = CORE_SCOPES.join(' '), clients: string | undefined = approvedClients) {
   const bearer = await coreToken({ client_id: clientId, scope });
-  const application = coreApp({ configuration: coreConfiguration(approved) });
+  const application = coreApp({ configuration: coreConfiguration({ ...approved, CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: clients }) });
   const send = (message: object) => request(application).post(CORE_MCP_PATH).auth(bearer, { type: 'bearer' })
     .set('Accept', 'application/json, text/event-stream').send(message);
   return {
@@ -489,6 +490,37 @@ describe('durable jobs from an approved frontend', () => {
     await settleCoreJob(jobId);
     expect(await hosted.call('coreAsk', question)).toMatchObject({ status: 'completed', jobId });
     expect(backend.effects()).toMatchObject({ jobs: 1, providerCalls: 1 });
+  });
+
+  it('keeps the jobs of a removed frontend and finds them again under its label', async () => {
+    const hosted = await session(claude.clientId);
+    const { sessionId } = await hosted.call('startCoreSession', { idempotencyKey: 'removed-session' });
+    const alone = await hosted.call('coreAsk', question);
+    const turn = await hosted.call('coreAsk', { prompt: 'Asked in a session.', idempotencyKey: 'removed-turn', sessionId });
+
+    // Claude is removed while both jobs are open. Another frontend of the owner can still use them.
+    const withoutClaude = `${future.frontend}=${future.clientId}`;
+    await (await session(claude.clientId, undefined, withoutClaude)).send(toolsList).expect(401);
+    const chatGpt = await session(chatGptClient, undefined, withoutClaude);
+    for (const { jobId } of [alone, turn]) {
+      await settleCoreJob(jobId);
+      expect(await chatGpt.call('getCoreJobResult', { jobId })).toMatchObject({ status: 'completed', jobId });
+    }
+    expect(await chatGpt.call('readCoreMemory', { sessionId })).toEqual({ ok: true, sessionId, notes: [] });
+    let context = '';
+    backend.providerOutcome = async () => {
+      context = readSessionContext() ?? '';
+      return { result: 'Continued after the removal.', fallbackFlag: false, dryRun: false };
+    };
+    const next = await chatGpt.call('coreAsk', { prompt: 'Continue from there.', idempotencyKey: 'after-removal', sessionId });
+    await settleCoreJob(next.jobId);
+    expect(context).toContain('Asked in a session.');
+
+    // Request keys follow the label, so a replacement client under it reaches the original job.
+    const jobs = backend.jobs.size;
+    const replacement = await session('replacement-client', undefined, `${claude.frontend}=replacement-client`);
+    expect(await replacement.call('coreAsk', question)).toMatchObject({ status: 'completed', jobId: alone.jobId });
+    expect(backend.jobs.size).toBe(jobs);
   });
 
   it.each([
