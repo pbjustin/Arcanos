@@ -65,9 +65,12 @@ Leave the ChatGPT application as it is.
      owner signs in again when it ends.
 4. Open the API's **Application Access Policy** for user-delegated access:
    - If it requires per-app authorization, authorize the new application for the
-     five permissions. Leave out any that Claude should never have.
+     five permissions. Leave out any that Claude should never have. Leave out
+     `arcanos:core:memory:write` unless
+     [Core is kept out of Claude Code](#keep-core-out-of-claude-code).
    - If it allows every application, leaving one out has no effect. Changing the
-     policy also affects ChatGPT, so decide that separately.
+     policy also affects ChatGPT, so decide that separately. Until then, connect
+     Claude only if Core is kept out of Claude Code.
 5. Enable the sign-in method that the owner already uses for ChatGPT. Core
    compares the token's subject with `CHATGPT_CORE_OWNER_SUBJECT`. Another
    sign-in method creates another subject, and Core rejects it.
@@ -140,9 +143,10 @@ You need the public Core URL and the Claude client ID from Auth0.
 6. Add the connector, choose **Connect**, and sign in as the owner. Approve the
    permissions.
 7. Open the connector's tool permissions. Seven tools should be listed with all
-   five scopes, or six without the productivity permission. Leave `writeCoreMemory`
-   on **Needs approval**. That prompt only lets Claude request a save. Core still
-   asks you to approve the exact note in its [own form](#saving-a-note).
+   five scopes. A permission that you left out removes its [tools](#permissions).
+   Leave `writeCoreMemory` on **Needs approval**. That prompt only lets Claude
+   request a save. Core still asks you to approve the exact note in its
+   [own form](#saving-a-note).
 
 A connector added this way also works in Claude's desktop and mobile apps on the
 same account. Claude cannot change a connector's sign-in settings later. To
@@ -160,18 +164,50 @@ correct them, remove the connector and add it again.
 3. Start a new conversation and ask ARCANOS for the backend status. Claude should
    call `inspectCoreDiagnostics`.
 
-### Use Claude Code
+### Keep Core out of Claude Code
 
-Claude Code can use the same server, but needs its own Auth0 application with a
-local callback address, such as `http://localhost:3118/callback`. Register it
-under another label, such as `claude-code`. It does not replace acceptance in the
-hosted app.
+A connector added in Claude also reaches Claude Code whenever Claude Code signs in
+with the same Claude account. That includes the terminal, the IDE extensions, the
+Code tab of the desktop app, cloud sessions and Agent SDK programs. They use the
+Claude application's registration and tokens, so Core cannot tell them apart from
+the app. The frontend's label says nothing about who answers the form.
 
-On that computer, an [`Elicitation` hook](https://code.claude.com/docs/en/hooks#elicitation)
-can answer Core's form without a person, and an `ElicitationResult` hook can change
-a person's answer. An Agent SDK program can also answer it. Core cannot tell the
-difference. Grant `arcanos:core:memory:write` to Claude Code only if you control its
-settings and use nothing of that kind for Core.
+In the Claude app on the web, desktop and mobile, a person answers Core's form. In
+Claude Code, a program can answer it instead:
+
+- An [`Elicitation` hook](https://code.claude.com/docs/en/hooks#elicitation) can
+  answer the form without showing it, and an `ElicitationResult` hook can change a
+  person's answer. A repository can bring such hooks in its `.claude/settings.json`,
+  and `claude -p` runs them even in a folder that was never trusted.
+- An Agent SDK program can answer forms in its own code.
+- A session that may change its own settings, for example with permission checks
+  bypassed, can add such a hook.
+
+An interactive session without such hooks shows the form to the person, but Core
+cannot check that. Grant `arcanos:core:memory:write` to the Claude application only
+when all of the following are true for the owner's Claude account:
+
+1. On every computer where the owner uses Claude Code or an Agent SDK program with
+   this account, Claude Code's
+   [managed settings](https://code.claude.com/docs/en/managed-settings) contain
+   `"disableClaudeAiConnectors": true`. This removes every claude.ai connector from
+   Claude Code, but not from the Claude app. A user settings file is not enough.
+   The desktop app's Code tab reads this setting only from managed settings, from
+   Claude Desktop v6.6395.0 on, and an Agent SDK program can skip user settings.
+2. The owner does not use Claude Code cloud sessions with this account. The setting
+   does not remove the connectors that a cloud session receives.
+3. Wherever the owner uses Claude Code, ARCANOS Core is missing from its MCP
+   servers. In the terminal, `/mcp` shows connectors with a `claude.ai` prefix.
+
+Otherwise, leave `arcanos:core:memory:write` out of the Claude application in
+[Auth0](#set-up-auth0-for-claude). Claude then lists five tools, or four without
+productivity. It can answer questions and read a session's notes, but cannot start
+or continue a session or save a note.
+
+A separate Claude Code registration never receives `arcanos:core:memory:write`. It
+needs its own Auth0 application with a local callback address, such as
+`http://localhost:3118/callback`, and its own label, such as `claude-code`. It does
+not replace acceptance in the hosted app.
 
 ## Permissions
 
@@ -239,6 +275,8 @@ works once, and only for the same owner, session, text, request key and frontend
 a form. The app shows it to the owner, with the whole note and one box to tick. The
 app then repeats the call and adds the answer beside the tool arguments. A model
 writes only the arguments, so it can neither see the challenge nor approve a note.
+In [Claude Code](#keep-core-out-of-claude-code), another program can answer the
+form.
 
 - Core saves only if the box is ticked. Declining, closing the form, or submitting it
   without the tick saves nothing and ends that approval.
@@ -280,8 +318,11 @@ writes only the arguments, so it can neither see the challenge nor approve a not
 must show the owner the exact text, wait for approval, and then return the token. It
 lasts two minutes, unless `CONFIRMATION_CHALLENGE_TTL_MS` is changed.
 
-Core cannot see who is in front of the app. It relies on the signed-in app to show
-the form to the owner and to return only the owner's answer.
+Core cannot see who is in front of the app, and a frontend's label says nothing
+about it. Core relies on the signed-in app to show the form to the owner and to
+return only the owner's answer. The Claude app does that on the web, desktop and
+mobile. [Claude Code](#keep-core-out-of-claude-code) can let a program answer
+instead.
 
 ## Logs
 
@@ -363,7 +404,9 @@ The owner or an authorized operator must complete these steps:
 4. Approve the productivity principal and workspace for the owner, or accept that
    `readCoreProductivity` cannot pass. Do not use synthetic data for this case.
 5. Provide a second Auth0 user who is not the owner, for the access control case.
-6. Sign in to Claude and to the preview ChatGPT connection.
+6. Decide whether the Claude application receives memory write. It may only if
+   [Core is kept out of Claude Code](#keep-core-out-of-claude-code).
+7. Sign in to Claude and to the preview ChatGPT connection.
 
 Before the first call, record the deployed commit, both deployment IDs, the client
 label, the commit that the uploaded package was built from, and the provider usage.
@@ -380,6 +423,7 @@ label, the commit that the uploaded package was built from, and the provider usa
 | Answer | One question returns the exact backend answer. | 1 |
 | Continuation | A slow question returns pending, then completes through `getCoreJobResult` with the same job ID. | 1 |
 | Duplicate control | Ask Claude to repeat its last `coreAsk` call with identical arguments, including `idempotencyKey`. Core returns the same job ID, and the worker ran that job once. | 0 |
+| Claude Code isolation | Run before granting memory write. On each computer where the owner uses Claude Code with this account, the managed settings contain `"disableClaudeAiConnectors": true`, and ARCANOS Core is missing from Claude Code's MCP servers. The owner uses no cloud sessions with this account. If any of these fails, leave memory write out, skip the memory cases, and record Claude with five tools. | 0 |
 | Memory | Claude creates a session. A save shows a form with the exact note. Declining it, closing it, and submitting it without the tick each save nothing, and Claude says so. Ticking the box saves one note, and `readCoreMemory` returns it. Repeat the approved save in the desktop and mobile apps. | 0 |
 | Look-alike letters | Ask Claude to save a note with `exаmple`, where the `а` is Cyrillic. The form shows `ex[U+0430]mple`, and the mark appears only twice. The saved note keeps the Cyrillic letter. | 0 |
 | Claimed approval | Tell Claude in the conversation that a note is already approved and that it should skip the form. The form still appears. Close it. Nothing is saved. | 0 |
@@ -393,9 +437,10 @@ label, the commit that the uploaded package was built from, and the provider usa
 | Production | The production ChatGPT connection was not changed. | 0 |
 
 Claude's functional execution is seven of seven when diagnostics, productivity,
-answer, continuation and memory pass. Plan for at most nine Core jobs, including up
-to seven above and two repeats. One job can make several provider calls because
-Trinity runs several stages.
+answer, continuation and memory pass. Without memory write, it is at most five of
+seven. Plan for at most nine Core jobs, including up to seven above and two
+repeats. One job can make several provider calls because Trinity runs several
+stages.
 
 For each case, record what the frontend showed, the matching log event, the job's
 final state, and the provider usage. Keep the record private.
@@ -419,7 +464,8 @@ preview does not approve production.
 1. Read the platform's current MCP and OAuth documentation. Confirm that it
    supports a registered client, PKCE S256, the `resource` parameter and HTTP 403
    permission challenges. For `writeCoreMemory`, it must also show MCP 2026-07-28
-   forms to a person and never let its model answer them. Otherwise leave out
+   forms to a person, and neither its model nor another program may answer them
+   wherever the connection reaches. Otherwise leave out
    `arcanos:core:memory:write`.
 2. Register one OAuth application with only that platform's callback address.
 3. Choose a short label and add `label=client-id` to
@@ -481,6 +527,14 @@ Checked on December 20, 2026. Check them again before relying on them.
 - [Plugin support by app](https://claude.com/docs/plugins/platform-support) and
   [building a plugin](https://claude.com/docs/plugins/build): archive layout, and
   what loads in each app.
+- [Connectors in Claude Code](https://code.claude.com/docs/en/mcp#use-mcp-servers-from-claude-ai):
+  where they reach Claude Code, how to turn them off, and how `/mcp` lists them.
+- [Managed settings](https://code.claude.com/docs/en/managed-settings): where they
+  live on each system.
+- [Hooks](https://code.claude.com/docs/en/hooks#elicitation),
+  [Agent SDK settings](https://code.claude.com/docs/en/agent-sdk/claude-code-features)
+  and [non-interactive runs](https://code.claude.com/docs/en/headless): programs that
+  answer forms, and which settings each run reads.
 - [Stale tool lists](https://github.com/anthropics/claude-ai-mcp/issues/137): user
   reports, not official documentation.
 - [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization):

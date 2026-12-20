@@ -173,6 +173,10 @@ evidence.
 | ChatGPT | Unchanged client setting and reply format | Every exchange recorded at `de37526a4bc0728013062e47f728c5f6eb285f9d` is unchanged, with and without Claude approved. Records stored by that commit stay usable. | The dated observations below still apply. They were not repeated for this change. |
 | Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | All seven tools passed, with note saves approved in a form over MCP 2026-07-28. Older connections passed with six. | **Not run.** No Auth0 application, deployment or connector was created. |
 
+The connector also reaches Claude Code, where a program can answer the form. Claude
+receives memory write only if [Core is kept out of Claude Code](../../CORE_FRONTENDS.md#keep-core-out-of-claude-code).
+Otherwise it has five tools.
+
 - The [ChatGPT baseline](../../../tests/chatgpt-core-baseline.test.ts) replays 65
   exchanges recorded from the base commit. It compares statuses, response
   headers, the tool catalog, replies, stored identifiers and provider requests.
