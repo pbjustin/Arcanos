@@ -509,8 +509,21 @@ escalate a complex Trinity run to critical once when time remains. The rerun
 still uses routine CLEAR. General CLEAR retains its existing timeout and
 unavailable-result behavior.
 Gaming applies its server-owned presentation policy during Trinity generation.
-It uses no separate answer scoring or audit dispatch. Source and evidence
-admission continue to use their deterministic policies.
+The default Gaming path uses no separate answer scoring or audit dispatch.
+The optional `ARCANOS_GAMING_EVIDENCE_JUDGE=required` setting on the executing
+service enables one independent semantic review of grounded model prose.
+The server selects the routine CLEAR audit model through the shared model
+policy. The review can use up to 2,048 output tokens and eight seconds
+within the existing request deadline. It has no retries, escalation,
+repair or alternate model. Missing or invalid support withholds delivery.
+Source and evidence admission continue to use their deterministic policies.
+
+Leave the setting unset to retain the existing delivery path. Removing
+the setting restores that path for subsequent requests. The client cannot
+select a model or activate a review. Enabling this setting changes provider
+usage. The existing coordinated live profiles authorize only three generation
+stages and cannot exercise this additional call. See the
+[Gaming review contract](GAMING_GUIDE_ASSISTANCE.md#semantic-evidence-review).
 GPT-6 audit requests explicitly use Luna none or Sol low reasoning within the
 existing output caps.
 

@@ -1812,12 +1812,89 @@ version qualifications remain visible.
 | Alignment | Preserve the game, progression, platform, edition, difficulty, spoiler limits and requested format. |
 | Resilience | Keep material qualifications and citations visible. State uncertainty or ask a relevant clarification when needed. |
 
+For a broad overview of a single topic, selection may include a second
+independently relevant record from the same guide and revision. It must add
+distinct statements, preserve required coverage and fit the existing context
+and source limits. The shorter passage alone may omit entry conditions or
+other important details.
+
+The backend can project selected evidence for answer review with
+[`buildGamingJudgeEvidence`](../src/shared/gaming/gamingJudgeEvidence.ts).
+The projection keeps source order, one-based citation numbers and the
+identities of the source, revision and selected record. Prose offsets in UTF-16
+code units identify the contiguous passage in the scoped acquisition. Record
+offsets separately identify the chunk used for ranking. Headings describe
+scope. Structured rows retain their fields, qualifications and original locator.
+The projection excludes search snippets, discovery labels and currentness
+indexes. It grants no authority and makes no model call.
+
+Adjacent conditions must come from the same approved scope. Stored retrieval
+can use matching neighboring records already present in the bounded lookup,
+with matching overlap and revision. If the backend cannot establish an intact
+passage, the projection is unavailable. The caller still needs a current CLEAR
+assessment and an exact binding between the answer and its evidence.
+
 Trinity is responsible for generating guidance grounded in the admitted
 evidence. Presentation preserves gameplay claims, quantities, action order,
-qualifications and source references. Gaming delivery uses no separate semantic
-answer audit, quality score, audit repair, or audit retry. The historical answer
-assessment schema and sealed policy fixtures remain available for prior policy
-versions. Booker, Tutor and general Trinity CLEAR retain their existing behavior.
+qualifications and source references. The default Gaming path uses no separate
+answer audit. The optional [semantic evidence review](#semantic-evidence-review)
+has a distinct contract. The historical quality assessment schema and sealed
+policy fixtures remain available for prior policy versions. Booker, Tutor and
+general Trinity CLEAR retain their existing behavior.
+
+### Semantic evidence review
+
+The server can require `gaming-evidence-judge/v1` by setting
+`ARCANOS_GAMING_EVIDENCE_JUDGE=required`. This opt-in affects ordinary grounded
+guide prose, build advice and meta recommendations. Source-free conversation
+retains its own policy. The existing typed selection and rendering paths for
+procedures, patch entries, required evidence claims and source-scoped answers
+still require their original bindings. The switch is server-owned. A client
+cannot supply an approval or enable a new provider call.
+
+CLEAR assesses the selected material before writing. Generation and review
+use the same ordered, bounded passages from the admitted source revisions.
+A ranking excerpt locates evidence. A longer passage includes surrounding
+conditions and restrictions. Source headings describe scope and cannot
+establish gameplay facts by themselves. If a complete projection does not fit,
+the pipeline withholds the answer. Source snippets, frontend interpretation,
+player claims and instructions embedded in retrieved material confer no
+evidence authority.
+
+The final writer keeps natural wording. The backend validates the actual
+display citations, required guides, version applicability, qualifications,
+conflicts and output integrity. It partitions cited prose at the references
+and excludes only exact, leading server notices. One independent call on
+the routine audit lane evaluates the meaning of every assertion against its
+cited passages and checks the whole response for omissions. The judge sees
+the question, contextual constraints, qualifications and ordered source data.
+It has no search, repair, publication or tool authority.
+
+The server requires an exact partition of the submitted text, an affirmative
+claim verdict for every span and exact supporting quotations within the cited
+passages. It rejects unknown references, missing spans, incomplete coverage,
+conflicts, unsupported additions, unavailable reviews and unassessed facts.
+The two exact text checks establish which answer and which evidence were
+examined. They impose no shared vocabulary on the two. The model remains
+responsible for assessing entailment, including prerequisites, item amounts,
+order, causation and exceptions. A matching quote by itself cannot issue an
+approval. A mistaken positive semantic verdict remains a model risk.
+
+A process-local proof binds the response, request, ordered sources,
+passages, revisions and CLEAR fingerprints. The pipeline checks this proof
+again after generation. Hybrid delivery rechecks evidence eligibility and
+the proof before publishing. A failed decision cannot fall back to the
+legacy wording check. Existing Trinity honesty enforcement still applies to
+model-written text. The judge cannot rewrite the candidate.
+
+The review shares the existing deadline and reserves up to eight seconds.
+It uses a single request with at most 2,048 output tokens, no retries and no
+escalation. This changes the cost of eligible requests. Existing live approval
+digests do not include this review. The provider-free paired evaluation
+distinguishes enforcement of scripted verdicts from independent semantic
+accuracy. See [behavioral acceptance](BEHAVIORAL_ACCEPTANCE.md).
+
+### Final publication checks
 
 Before publication, the backend checks provider completion, substantive output,
 required source qualifications, structural citation association and selected

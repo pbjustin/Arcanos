@@ -100,6 +100,15 @@ export interface GamingStoredEvidenceChunk {
   endChar?: number;
   headingPath?: string[];
   evidenceUnits?: GamingEvidenceUnit[];
+  /** Server-only context for judging the selected excerpt. Record offsets above
+   * still address the indexed record. Null means no intact witness was found. */
+  judgeSpan?: {
+    text: string;
+    startChar: number;
+    endChar: number;
+    headingPath?: string[];
+    binding: string;
+  } | null;
   text: string;
   lexicalScore: number;
   combinedScore: number;
@@ -547,12 +556,12 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
       return formatted.evidence?.length === 1 ? formatted.context.length : Number.POSITIVE_INFINITY;
     });
     const focusMask = focusTerms.reduce((mask, term, index) => gamingTermCoverage(candidate.evidence.text, [term]) === 1 ? mask | (1 << index) : mask, 0);
-    const overviewDetails = broadOverview && support.coverageSatisfied && !units.length
+    const overviewClaims = broadOverview && support.coverageSatisfied && !units.length
       ? new Set(gamingAttributableClaimText(candidate.evidence.text, input.game, {
         title: candidate.source.title, headings: candidate.evidence.headingPath?.join(' | ')
       }).toLowerCase().split('\n').filter(claim => !claim.endsWith('?')
-        && (gamingTermCoverage(claim, [overviewTerm]) === 1 || gamingTermCoverage(claim, [relatedOverviewTerm]) === 1))).size : 0;
-    return { candidate, coverageMask, focusMask, structural, overviewDetails,
+        && (gamingTermCoverage(claim, [overviewTerm]) === 1 || gamingTermCoverage(claim, [relatedOverviewTerm]) === 1))) : undefined;
+    return { candidate, coverageMask, focusMask, structural, overviewClaims, overviewDetails: overviewClaims?.size ?? 0,
       hasUnits: Boolean(candidate.evidence.evidenceUnits?.length),
       unitsValid: units.length > 0 && units.length === candidate.evidence.evidenceUnits?.length,
       relevantStructural: structural.some(assessment => assessment.hasRelevantClaimUnit),
@@ -681,8 +690,33 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   if (requestAssessable) visit(0, 0, 0, 0, 0, false, false, 0);
   if (winner) {
     const selected = winner.candidates;
+    if (selected.length >= limit) return selected;
+    const fits = (candidate: GamingStoredEvidenceCandidate) => {
+      if (selected.includes(candidate)) return false;
+      const urls = new Set(selected.map(entry => entry.source.url));
+      if (!urls.has(candidate.source.url) && urls.size >= limits.maxSources) return false;
+      const knowledge = intact([...selected, candidate]);
+      return knowledge && preservesRequired(knowledge) && assessCoverage(input, knowledge).coverageSatisfied;
+    };
+    // A short section can win on cost even when another part of the same
+    // guide explains how to begin. Keep one complementary, independently
+    // covering passage. A duplicate or a passing mention adds no context.
+    if (broadOverview && selected.length === 1) {
+      const anchor = selected[0].evidence;
+      const claims = assessedEntries.find(item => item.candidate === selected[0])?.overviewClaims;
+      if (!claims?.size) return selected;
+      const extra = assessedEntries.filter(({ candidate: { evidence }, overviewClaims }) => overviewClaims?.size
+        && evidence.sourceId === anchor.sourceId && evidence.revisionId === anchor.revisionId
+        && evidence.publicUrl === anchor.publicUrl && evidence.recordId !== anchor.recordId)
+        .map(entry => ({ ...entry, added: [...entry.overviewClaims!].filter(claim => !claims.has(claim)).length }))
+        .filter(entry => entry.added > 1)
+        .sort((a, b) => b.added - a.added || a.minimumCost - b.minimumCost || compareIds(a.id, b.id))
+        .find(entry => fits(entry.candidate));
+      if (extra) selected.push(extra.candidate);
+      return selected;
+    }
     const overviewTerms = gamingGuideOverviewTerms(input);
-    if (!overviewTerms || selected.length >= limit) return selected;
+    if (!overviewTerms) return selected;
     const facets = (candidate: GamingStoredEvidenceCandidate) =>
       gamingGuideOverviewFacts(candidate.evidence.text, overviewTerms, input.requestedVersion, candidate.evidence.headingPath);
     const covered = new Set(selected.flatMap(candidate => facets(candidate).map(fact => fact.kind))
@@ -691,13 +725,6 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
     // explicitly supported facet within the original size and source budgets.
     const supplements = assessedEntries.filter(entry => !selected.includes(entry.candidate))
       .map(entry => ({ ...entry, facts: facets(entry.candidate) })).filter(entry => entry.facts.length);
-    const fits = (candidate: GamingStoredEvidenceCandidate) => {
-      if (selected.includes(candidate)) return false;
-      const urls = new Set(selected.map(entry => entry.source.url));
-      if (!urls.has(candidate.source.url) && urls.size >= limits.maxSources) return false;
-      const knowledge = intact([...selected, candidate]);
-      return knowledge && preservesRequired(knowledge) && assessCoverage(input, knowledge).coverageSatisfied;
-    };
     while (selected.length < limit && covered.size < 4) {
       input.signal?.throwIfAborted();
       const next = supplements.map(entry => ({ ...entry,

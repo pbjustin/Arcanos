@@ -141,6 +141,57 @@ Provider-free observations cover authored intent payloads. Claims about
 interpretation by the ChatGPT frontend require Tier 3. A successful direct
 hybrid workflow has neither signed-local nor installed execution credit.
 
+## Blind evaluation of evidence judgments
+
+This separate provider-free exercise presents 18 fixed answers in nine
+contrasts. Each pair uses the same question and ordered passages. One
+candidate paraphrases the evidence. The other changes a condition, quantity,
+action order, citation, compatibility, scope or prerequisite, adds a claim,
+or omits a required step. The SWTOR entry passage comes from a local
+December 2026 capture of the [official 8.0 article](https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/).
+The other guides are authored examples. Nothing fetches these URLs.
+
+The [inputs](../examples/evaluation/behavioral/gaming-judge-v1.inputs.json)
+and [answer key](../examples/evaluation/behavioral/gaming-judge-v1.gold.json)
+have separate [frozen digests](../examples/evaluation/behavioral/gaming-judge-v1.freeze.json).
+The scorer verifies the joined corpus and holdout through the existing
+behavioral checks. The holdout is public. Blindness applies to what each
+callback receives. A private holdout still requires independent custody.
+
+```powershell
+node scripts/evaluation/gaming-judge.mjs --inputs
+node scripts/evaluation/gaming-judge.mjs --report 'C:/path/to/local_artifacts/gaming-judge-receipt.json'
+node --test scripts/evaluation/gaming-judge.test.mjs
+```
+
+Call `runGamingJudge({ mode, adapterDigest, judge })` from the
+[offline evaluator](../scripts/evaluation/gaming-judge.mjs). Supply the
+SHA-256 of the adapter and its configuration. The judge sees only
+`game`, `question`, `candidate` and ordered `sources` with URL, title and
+text. The adapter reports `submittedCandidate`, `deliveredAnswer` (or null
+for withholding), and `status`. An `assessed` result also supplies the
+verdict `supported`, `unsupported` or `contradicted`. Use `unassessed` for
+invalid or indeterminate judgments, `missing` for absent judgments and
+`early_rejection` without a submitted candidate for a stop before judging.
+Return undefined for a missing observation. Record the actual strings
+unchanged. A different submission loses credit and altered delivery is
+reported separately. The returned `receipt` contains only projected fields
+and digests. Save it to a fresh path for rescoring. Dirty worktrees yield
+local diagnostics only.
+
+Read `transport` as projection coverage at the judge boundary and
+`enforcement` as adherence to the supplied verdict. A scripted approval
+can be followed correctly and still release an unsupported answer.
+In `simulated` mode semantic accuracy stays unobserved. Reserve
+`independent` mode and its required `judgeDigest` for a separately verified
+classifier operating offline without access to the answer key. Record its
+code, model, instructions and settings in that digest. The mode is a
+declaration by the adapter and cannot establish independence by itself.
+Compare per-label accuracy, adverse approvals, false rejections, coverage
+and paired results. A pair requires two assessed unchanged submissions.
+Keep these observations separate from signed MCP delivery, live inference
+and installed-client measurements.
+
 ## Run the provider-free measurements
 
 Use the repository's pinned Node/npm and prepare the shared packages. The

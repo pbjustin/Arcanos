@@ -46,6 +46,8 @@ import {
 } from "@services/gamingVersion.js";
 import { redactString } from "@shared/redaction.js";
 import { hasVisibleContent } from "@shared/promptUtils.js";
+import { GAMING_JUDGE_RESERVE_MS, gamingEvidenceJudgeRequired, gamingJudgeGenerationContext, hasCurrentGamingJudgment,
+  judgeGamingAnswer } from './gamingEvidenceJudge.js';
 import { buildGamingTrinityPrompt } from "@services/gamingPromptBuilder.js";
 import {
   buildGamingRagContext,
@@ -1287,6 +1289,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const { pipelineTimeoutMs } = executionBudget;
   const mcpOperationTimeoutMs = getRequestAbortContext()?.timeoutMs ?? executionBudget.mcpOperationTimeoutMs;
   const configuredStageTimeoutMs = getGamingConfiguredStageTimeoutMs(params.mode);
+  // Reserve within this same pipeline deadline. Never extend the request for a review.
+  let judgeReserveMs = 0;
   const providerStartedAt = Date.now();
   let lastGenerationBudget = resolveGamingGenerationBudget({ mode: params.mode, stage: "intake",
     pipelineTimeoutMs, requestRemainingMs: requestRemainingMsAtDispatch, configuredStageTimeoutMs });
@@ -1314,12 +1318,12 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     additionalDownstreamReserveMs = 0): number => {
     const elapsedMs = Date.now() - providerStartedAt;
     lastGenerationStage = stage;
-    lastAdditionalDownstreamReserveMs = additionalDownstreamReserveMs;
+    lastAdditionalDownstreamReserveMs = additionalDownstreamReserveMs + judgeReserveMs;
     lastGenerationBudget = resolveGamingGenerationBudget({ mode: params.mode, stage, pipelineTimeoutMs,
       pipelineElapsedMs: elapsedMs, requestRemainingMs: requestRemainingMsAtDispatch === null
         ? null : Math.max(0, requestRemainingMsAtDispatch - elapsedMs),
       runtimeRemainingMs: Math.min(getSafeRemainingMs(runtimeBudget), remainingWatchdogMs), configuredStageTimeoutMs,
-      additionalDownstreamReserveMs });
+      additionalDownstreamReserveMs: additionalDownstreamReserveMs + judgeReserveMs });
     logger.info("gaming.provider.stage_budget", { ...baseLogContext, provider: "trinity", stage,
       ...generationBudgetLog(), remainingWatchdogMs, elapsedMs });
     if (lastGenerationBudget.effectiveStageTimeoutMs <= 0) {
@@ -1369,16 +1373,23 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const evidenceClaimCoverage = ordinaryGuide ? prepared?.evidenceClaimCoverage ?? (legacyCoverage
     && requiresGamingClosedPassages(resolvedParams, clearKnowledge, legacyCoverage) ? legacyCoverage : undefined) : undefined;
   const documentedOverviewCoverage = ordinaryGuide && gamingDocumentedVersion ? prepared?.documentedOverviewCoverage : undefined;
-  // An ordinary guide selects approved passages by default on both routes.
-  // When no catalog can be built for it, the cited-prose check below applies.
-  const selectionCoverage = evidenceClaimCoverage ?? documentedOverviewCoverage
+  // Closed procedures, typed facts and source-scoped selections keep their
+  // existing renderer. Only independently attributed model prose needs a judge.
+  const semanticReview = !conversation && gamingEvidenceJudgeRequired() && evidenceAssessment?.decision === 'accept'
+    && !evidenceClaimCoverage && !gameplaySelection && !allowSourceScopedDelivery
+    && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection
+    && (ordinaryGuide || resolvedParams.mode === 'build' || resolvedParams.mode === 'meta');
+  if (semanticReview) judgeReserveMs = GAMING_JUDGE_RESERVE_MS;
+  let judgeProof: object | undefined;
+  const selectionCoverage = semanticReview ? undefined : evidenceClaimCoverage ?? documentedOverviewCoverage
     ?? (ordinaryGuide ? prepared?.passageSelectionCoverage ?? legacyCoverage : undefined);
   const evidenceClaims = selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,
     allowSourceScopedDelivery, documentedOverviewCoverage ? gamingDocumentedVersion : undefined) : undefined;
   const proseCitations = ordinaryGuide && !evidenceClaims && !evidenceClaimCoverage && !allowSourceScopedDelivery
-    ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution, prepared?.requireRequestCoverage === true) : undefined;
+    ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution,
+      prepared?.requireRequestCoverage === true, semanticReview) : undefined;
   let generationFailureDetails: Pick<LiveValidationStageEvent,
     'generationFailure' | 'integrityFailure' | 'claimCounts' | 'citationResolution'> | undefined;
   let generationResponseCheck: 'primary_response' | 'gameplay_content' | undefined;
@@ -1412,6 +1423,14 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       reportIntegrityFailure('UNSUPPORTED_CLAIM');
       throw Object.assign(new Error('Gaming claim evidence is unavailable.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
     }
+    if (semanticReview) {
+      const context = gamingJudgeGenerationContext(clearKnowledge, getGamingWebContextMaxChars());
+      if (!context) {
+        reportIntegrityFailure('UNSUPPORTED_CLAIM');
+        throw Object.assign(new Error('No complete attributable Gaming context.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
+      }
+      webContext = [context, ...answerQualifications].join('\n\n');
+    }
     // A zero budget must stop before runtime constructors normalize it upward.
     if (pipelineTimeoutMs <= 0) {
       throw Object.assign(createAbortError("Gaming execution budget exhausted."), { timeoutPhase: "provider" });
@@ -1433,7 +1452,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               webContext,
               retrievalAttempted || retrievalHadUsableSources,
               retrievalHadUsableSources
-            ),
+            ) + (semanticReview && !proseCitations
+              ? '\nWrite self-contained paragraphs in natural language. Keep each condition with its effect. End every paragraph with its supporting source numbers in square brackets.'
+              : ''),
             moduleId: "ARCANOS:GAMING",
             sourceEndpoint,
             requestedAction: "query",
@@ -1547,7 +1568,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     trinityResult.result = qualifyAnswer(trinityResult.result);
     const alreadyBound = citationResolution === 'RESOLVED_ASSOCIATION' || citationResolution === 'RESOLVED_ASSOCIATION_WITHOUT_MARKER';
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness,
-      leadingQualifications: answerQualifications, requireCitation: alreadyBound,
+      leadingQualifications: answerQualifications, requireCitation: alreadyBound || semanticReview,
       sourceScopedNotice: allowSourceScopedDelivery ? scopedNotice : undefined };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity, observeCitationResolution });
@@ -1556,7 +1577,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     }
     // Hybrid v2 independently assesses advice at delivery. On the direct and
     // v1 paths this pipeline is the final authority for every grounded claim.
-    if (!conversation && !integrityFailure && !prepared?.requireRequestCoverage
+    if (!semanticReview && !conversation && !integrityFailure && !prepared?.requireRequestCoverage
       && (resolvedParams.mode === 'build' || resolvedParams.mode === 'meta')) {
       const retained = retainGamingSubjectClaims(trinityResult.result, resolvedParams, clearKnowledge, answerQualifications,
         counts => { claimCounts = projectGamingClaimCounts(counts); }, true);
@@ -1564,7 +1585,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     }
     if (!evidenceClaims && !conversation && !integrityFailure && resolvedParams.mode === 'guide' && resolvedParams.game) {
       const candidate = trinityResult.result;
-      const formatted = gameplaySelection || alreadyBound ? candidate : formatGamingGuidePresentation({
+      const formatted = gameplaySelection || alreadyBound || semanticReview ? candidate : formatGamingGuidePresentation({
         answer: candidate, prompt: resolvedParams.prompt, game: resolvedParams.game,
         singleSource: clearKnowledge.sources.length === 1,
         leadingQualifications: [...answerQualifications, PARTIAL_EXTRACTION_QUALIFICATION]
@@ -1581,7 +1602,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
           trinityResult.result = answer;
         }
       }
-      if (!integrityFailure && !gameplaySelection && !prepared?.reviewGamingClaim) {
+      if (!semanticReview && !integrityFailure && !gameplaySelection && !prepared?.reviewGamingClaim) {
         // A citation association does not verify the prose. Apply factual
         // checks to conventional guide output as well as structured output.
         const retained = retainGamingSubjectClaims(trinityResult.result, resolvedParams, clearKnowledge, answerQualifications,
@@ -1596,6 +1617,25 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
           integrityFailure = checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity, observeCitationResolution });
         }
       }
+    }
+    if (semanticReview && !integrityFailure && evidenceAssessment) {
+      const remaining = resolveGamingGenerationBudget({ mode: params.mode, stage: 'final', pipelineTimeoutMs,
+        pipelineElapsedMs: Date.now() - providerStartedAt, requestRemainingMs: getRequestRemainingMs(), configuredStageTimeoutMs });
+      const timeoutMs = Math.min(GAMING_JUDGE_RESERVE_MS, remaining.effectiveStageTimeoutMs);
+      // An admitted discovery result cannot stand in for a supplied guide.
+      const supplied = prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? clearKnowledge.sources
+        .filter(source => guideUrls.some(value => {
+          try { const url = new URL(value); url.hash = ''; return url.href === source.url; }
+          catch { return false; }
+        })).map(source => source.sourceId);
+      const judgment = supplied.length < suppliedEvidenceSourceCount ? { status: 'NOT_ASSESSED' as const }
+        : await judgeGamingAnswer(client, {
+          input: resolvedParams, answer: trinityResult.result, knowledge: clearKnowledge, assessment: evidenceAssessment,
+          sources, qualifications: answerQualifications, requiredSourceIds: supplied
+        }, timeoutMs);
+      logger.info('gaming.evidence_judge.completed', { ...baseLogContext, status: judgment.status, timeoutMs });
+      if (judgment.status === 'SUPPORTED') judgeProof = judgment.proof;
+      else integrityFailure = judgment.status === 'EVIDENCE_BINDING' ? 'CITATION_SOURCE_MISMATCH' : 'UNSUPPORTED_CLAIM';
     }
     if (integrityFailure) {
       reportIntegrityFailure(integrityFailure);
@@ -1876,7 +1916,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     observeCitationResolution('EVIDENCE_BINDING_CONFLICT');
     reportIntegrityFailure('CITATION_SOURCE_MISMATCH');
   }
-  if (citationBindingDrifted || !evidenceAssessment || finalEvidenceAssessment.decision !== 'accept'
+  const judgmentDrifted = semanticReview && !hasCurrentGamingJudgment(judgeProof, {
+    input: resolvedParams, answer: trinityResult.result, knowledge: clearKnowledge, assessment: finalEvidenceAssessment, sources
+  });
+  if (judgmentDrifted || citationBindingDrifted || !evidenceAssessment || finalEvidenceAssessment.decision !== 'accept'
     || finalEvidenceAssessment.contextFingerprint !== evidenceAssessment.contextFingerprint
     || finalEvidenceAssessment.subjectHash !== evidenceAssessment.subjectHash) {
     const recoveryReason: GamingFallbackReason = finalEvidenceAssessment.gates.freshness === 'unknown'
@@ -1897,6 +1940,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       evidenceSubjectHash: finalEvidenceAssessment.subjectHash,
       ...(evidenceClaims && evidenceClaims.delivery !== 'WITHHELD'
         ? { factualIntegrity: 'evidence_claims_v1' as const, claimDelivery: evidenceClaims.delivery } : {}),
+      ...(judgeProof ? { factualIntegrity: 'semantic_evidence_v1' as const, judgeProof } : {}),
       ...(typedCoverageDeferred ? { typedCoverageDeferred: true } : {}) },
     ...(evidenceClaims?.delivery === 'PARTIAL' && evidenceClaims.notStatedNotice
       ? { unstatedParts: { parts: [...evidenceClaims.notStated], notice: evidenceClaims.notStatedNotice } } : {}),

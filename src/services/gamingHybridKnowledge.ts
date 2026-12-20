@@ -30,6 +30,7 @@ import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorrob
 import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresentedAnswer,
   type GamingPresentedAnswerCarrier, type GamingUnstatedPartsCarrier } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
+import { gamingEvidenceJudgeRequired, hasCurrentGamingJudgment } from './gamingEvidenceJudge.js';
 import { gamingSourceAuthorityGameKeys } from '@shared/gaming/gamingSourceAuthority.js';
 import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
   GAMING_GENERATION_FINAL_STAGE_RESERVE_MS,
@@ -309,7 +310,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         if (!references.length) throw new Error('Stored evidence has no record identity.');
         for (const chunk of references) {
           if ((current.evidence ?? []).some(record => record.sourceId === chunk.sourceId && record.revisionId === chunk.revisionId
-            && record.recordId === chunk.recordId && record.publicUrl === chunk.publicUrl && record.text === chunk.text)) continue;
+            && record.recordId === chunk.recordId && record.publicUrl === chunk.publicUrl && record.text === chunk.text
+            && gamingClearHash([record.evidenceUnits, record.judgeSpan]) === gamingClearHash([chunk.evidenceUnits, chunk.judgeSpan]))) continue;
           // An applicability-only index record is reconstructed from a still-bound
           // stored guide attestation. It is not an independently stored gameplay row.
           const verification = current.sources.map(source => storedIndexVerification(source, workflow))
@@ -1085,27 +1087,39 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       return { status: 503, body: { ...body, ...(v2 ? { nextAction: 'stop' as const } : {}), reason } };
     }
     const binding = (generated.data as typeof generated.data & GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
-    if (v2) {
+    const judged = binding?.factualIntegrity === 'semantic_evidence_v1';
+    const requiresJudgment = gamingEvidenceJudgeRequired() && !gamingGameplaySelection && !gamingPatchSelection
+      && !reviewGamingClaim && !evidenceClaimCoverage && !sourceScopedDelivery && binding?.factualIntegrity !== 'evidence_claims_v1';
+    if (requiresJudgment && !judged || judged && response !== generated.data.response) {
+      return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
+    }
+    if (v2 || judged) {
       const finalPipelineEvidenceAssessment = assessGamingClearEvidence({ ...workflow.pipeline, game: input.game }, usable,
         { actorScopeHash: workflow.actor, allowAdvisoryFreshness: advisoryAllowed, allowVersionScope: Boolean(scopedNotice) && !sourceScopedDelivery,
-          allowSourceScopedDelivery: sourceScopedDelivery, requireRequestCoverage: true });
+          allowSourceScopedDelivery: sourceScopedDelivery, requireRequestCoverage: v2 });
       if (finalPipelineEvidenceAssessment.decision !== 'accept' || !hasBoundGamingPresentedAnswer(generated.data)
         || binding?.contextFingerprint !== finalPipelineEvidenceAssessment.contextFingerprint
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
-      assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
+      if (v2) assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
       // A failed presentation binding must never get another chance under
       // the looser paraphrase comparison used for unbound guide prose.
       const evidenceClaimsUsed = binding.factualIntegrity === 'evidence_claims_v1';
       const claimsBound = evidenceClaimsUsed
         && (binding.claimDelivery === 'VERIFIED' || binding.claimDelivery === 'PARTIAL');
       const requiresClaimBinding = evidenceClaimCoverage || evidenceClaimsUsed;
-      const decisions = !gamingGameplaySelection && !requiresClaimBinding && finalCoverage
+      // A current semantic approval has already evaluated every cited span. Do
+      // not regrade its wording. Missing or drifted proof cannot fall back.
+      const decisions = !judged && !gamingGameplaySelection && !requiresClaimBinding && finalCoverage
         ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article,
           gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice),
           undefined, binding.typedCoverageDeferred === true) : undefined;
       if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
         : requiresClaimBinding ? !claimsBound
+        : judged ? !hasCurrentGamingJudgment(binding.judgeProof, {
+          input: workflow.pipeline, answer: response, knowledge: usable, assessment: finalPipelineEvidenceAssessment,
+          sources: generated.data.sources
+        })
         : !hasGamingAnswerClaimCoverage(decisions ?? [])) {
         if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };

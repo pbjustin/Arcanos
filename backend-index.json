@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T05:21:58.939Z",
+  "generatedAt": "2026-12-20T07:48:28.290Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2012,6 +2012,9 @@
           "relativePath": "src/services/gamingDurableDocumentChunks.ts"
         },
         {
+          "relativePath": "src/services/gamingEvidenceJudge.ts"
+        },
+        {
           "relativePath": "src/services/gamingEvidenceSelection.ts"
         },
         {
@@ -2034,6 +2037,9 @@
         },
         {
           "relativePath": "src/services/gamingJsonEvidence.ts"
+        },
+        {
+          "relativePath": "src/services/gamingJudgeProvider.ts"
         },
         {
           "relativePath": "src/services/gamingModes.ts"
@@ -2976,6 +2982,9 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingHybridPolicyCore.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingJudgeEvidence.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts"
@@ -4768,6 +4777,12 @@
           "relativePath": "tests/gaming-evidence-identity-reliability.test.ts"
         },
         {
+          "relativePath": "tests/gaming-evidence-judge.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-evidence-judge.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-evidence-remediation-safeguards.test.ts"
         },
         {
@@ -4955,6 +4970,18 @@
         },
         {
           "relativePath": "tests/gaming-json-evidence.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-behavioral.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-evidence.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-pipeline.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-provider.test.ts"
         },
         {
           "relativePath": "tests/gaming-language-heldout.test.ts"

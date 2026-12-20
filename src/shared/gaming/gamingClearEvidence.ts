@@ -178,9 +178,13 @@ export function assessGamingClearEvidence(
   // Identical or syndicated text never earns independent-corroboration credit.
   const duplicate = uniqueText.size < selected.length;
   const claims = new Map<string, string>();
+  const prose = chunks.filter(chunk => !chunk.recordId.endsWith(':verification') && !chunk.evidenceUnits?.length);
+  // A passage and its enclosing context are two views of the same record.
+  // Either view may expose a conflict, but they are not independent reports.
   let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true
-    || knowledge.materialConflict === true || hasGamingProseConflict(input, chunks.filter(chunk =>
-      !chunk.recordId.endsWith(':verification') && !chunk.evidenceUnits?.length).map(chunk => chunk.text), true);
+    || knowledge.materialConflict === true || hasGamingProseConflict(input, prose.map(chunk => chunk.text), true)
+    || prose.some(chunk => chunk.judgeSpan && chunk.judgeSpan.text !== chunk.text)
+      && hasGamingProseConflict(input, prose.map(chunk => chunk.judgeSpan?.text ?? chunk.text), true);
   for (const item of relevantMetadata) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
     if (claims.has(key) && claims.get(key) !== value) contradictory = true;
     claims.set(key, value);
@@ -223,7 +227,8 @@ export function assessGamingClearEvidence(
   const applicable = !compatibilityConflict && !contradictory && (!compatibilityUnknown || sourceScopedDelivery);
   return createGamingClearAssessment({ profile: 'evidence', allowSourceScopedDelivery: sourceScopedDelivery, questionProfile, subjectId: `evidence:${gamingClearHash(refs)}`,
     subjectHash: gamingClearHash(selected.map(chunk => [chunk.sourceId, chunk.revisionId, chunk.recordId, chunk.text,
-      ...(chunk.evidenceUnits?.length ? [chunk.evidenceUnits] : [])])),
+      ...(chunk.evidenceUnits?.length ? [chunk.evidenceUnits] : []),
+      ...(chunk.judgeSpan ? [chunk.judgeSpan] : [])])),
     contextFingerprint: gamingClearContextFingerprint({ input, actorScopeHash: options.actorScopeHash,
       freshness: freshness ? [freshness.policyVersion, freshness.status, freshness.effectivePatch, freshness.effectiveBuild, freshness.verifiedAsOf] : null,
       applicability: relevantMetadata, ...(sourceScopedDelivery ? { sourceScopedDelivery: true } : {}),

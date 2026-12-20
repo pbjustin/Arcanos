@@ -20,6 +20,8 @@ import { buildGamingRetrievalTerms, GAMING_RETRIEVAL_POLICY_VERSION } from '@sha
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { GAMING_CLEAR_POLICY_VERSION, parseGamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { gamingSourceHasAuthorityRestriction } from '@shared/gaming/gamingSourceAuthority.js';
+import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
+import { selectGamingGameScopedDocument, selectGamingSourceEditionScopedEvidence } from '@shared/gaming/gamingStructuralEvidence.js';
 
 export { buildStoredGamingLexicalQuery } from '@shared/gaming/gamingStoredEvidenceCore.js';
 export type {
@@ -68,7 +70,56 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
         acquiredApplicability: { ...acquiredApplicability, metadataUnverified: true } } : record.provenance;
     return { ...record, provenance, ...(bound ? { clearSourceAssessment: assessment } : {}) };
   });
-  return selectStoredGamingEvidenceCore(validatedRecords, input, getStoredGamingEvidenceLimits(), resolvePatch, assessGamingRequestCoverage);
+  const selected = selectStoredGamingEvidenceCore(validatedRecords, input, getStoredGamingEvidenceLimits(), resolvePatch, assessGamingRequestCoverage);
+  for (const { evidence, source } of selected) {
+    if (evidence.evidenceUnits?.length) continue;
+    const records = validatedRecords.filter(record => record.sourceId === evidence.sourceId && record.publicUrl === evidence.publicUrl
+      && record.revisionId === evidence.revisionId && !record.authorityReassessmentRequired
+      && !gamingSourceHasAuthorityRestriction(record.provenance));
+    const original = records.find(record => record.recordId === evidence.recordId);
+    // A lexical search string can include the title, keywords and game name.
+    // It is never substituted for the acquired text when judging an answer.
+    evidence.judgeSpan = null;
+    if (!original || typeof original.normalized?.text !== 'string') continue;
+    let text = original.normalized.text;
+    let start = evidence.startChar ?? 0;
+    const end = start + text.length;
+    if (evidence.ordinal !== undefined) {
+      // Only join adjacent records whose original offsets and overlap agree.
+      // Do not infer adjacency from relevance order or fill an unindexed gap.
+      for (const delta of [-1, 1]) {
+        const neighbors = records.filter(record => (record.normalized?.chunk as { ordinal?: number })?.ordinal === evidence.ordinal! + delta);
+        if (neighbors.length !== 1) continue;
+        const neighbor = neighbors[0];
+        const other = neighbor.normalized.text;
+        const bounds = neighbor.normalized.chunk as { startChar: number; endChar: number; totalChunks: number };
+        if (neighbor.normalized.evidenceUnits !== undefined || neighbor.contentHash !== original.contentHash
+          || neighbor.gameName !== original.gameName || neighbor.recordType !== original.recordType
+          || bounds.totalChunks !== (original.normalized.chunk as { totalChunks: number }).totalChunks
+          || typeof other !== 'string' || other.length > 2_000 || !Number.isSafeInteger(bounds.startChar)
+          || !Number.isSafeInteger(bounds.endChar) || bounds.startChar < 0 || bounds.endChar > 1_000_000
+          || bounds.endChar - bounds.startChar !== other.length) continue;
+        const overlap = delta < 0 ? bounds.endChar - start : end - bounds.startChar;
+        if (overlap < 0 || overlap > 240 || overlap >= other.length) continue;
+        if (delta < 0 && text.startsWith(other.slice(other.length - overlap))) {
+          text = other.slice(0, other.length - overlap) + text;
+          start = bounds.startChar;
+        } else if (delta > 0 && text.endsWith(other.slice(0, overlap))) text += other.slice(overlap);
+      }
+    }
+    const document = { text, publicUrl: evidence.publicUrl };
+    if (selectGamingGameScopedDocument(document, input.game).status !== 'unchanged') continue;
+    const scope = selectGamingSourceEditionScopedEvidence(document, input, source.edition);
+    if (scope.status === 'conflict' || scope.status === 'unverified' && scope.reasonCodes.length
+      || scope.status === 'verified' && scope.text !== text) continue;
+    const span = gamingJudgeSpan(evidence, text, input, start);
+    const metadata = original.normalized.chunk as { totalChunks: number } | undefined;
+    if (span && metadata && (span.startChar === start + text.length - text.trimStart().length && start > 0
+      || span.endChar === start + text.trimEnd().length && start + text.length === end
+        && evidence.ordinal! + 1 < metadata.totalChunks)) continue;
+    evidence.judgeSpan = span;
+  }
+  return selected;
 }
 
 /** Preserve the service formatter API while keeping configuration outside the core. */

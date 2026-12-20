@@ -129,15 +129,49 @@ export function resolveGamingGuideCitations(answer: string, knowledge: GamingSto
   return finish(resolved + answer.slice(offset));
 }
 
+/** Partition every visible paragraph at its own citation boundaries. Only exact
+ * leading server notices are outside the judgment. Preserve the original text
+ * for semantic review, including headings, examples and quoted assertions. */
+export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly string[]) {
+  const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
+  const pending = new Set(qualifications);
+  while (paragraphs.length && pending.delete(paragraphs[0])) paragraphs.shift();
+  if (pending.size || !withinCitationLimit(answer)) return;
+  const blocks: Array<{ block: number; text: string; citations: number[] }> = [];
+  for (const paragraph of paragraphs) {
+    const view = citationView(paragraph);
+    const refs = activeCitationReferences(view);
+    if (!refs.length) return;
+    let start = 0;
+    for (let i = 0; i < refs.length; i++) {
+      const text = paragraph.slice(start, refs[i].index).trim();
+      if (!text || !/[\p{L}\p{N}]/u.test(text)) return;
+      const citations = new Set<number>();
+      do {
+        const ref = refs[i];
+        for (const value of (ref[1] ?? ref[2]).split(',')) citations.add(Number(value));
+        start = ref.index + ref[0].length;
+        if (!refs[i + 1] || paragraph.slice(start, refs[i + 1].index).trim()) break;
+        i++;
+      } while (i < refs.length);
+      blocks.push({ block: blocks.length + 1, text, citations: [...citations] });
+      if (blocks.length > 24) return;
+    }
+    // No uncited material after the last reference may escape review.
+    if (!/^[\s.,!?]*$/u.test(paragraph.slice(start))) return;
+  }
+  return blocks.length ? blocks : undefined;
+}
+
 /** Source aliases bind the exact selected identity and revision set. The model
  * supplies associations; the existing claim checks establish factual support. */
 export function createGamingProseCitations(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  observe: CitationObserver, allowBroadOverview = false): (GamingEvidenceSelection & { matchesEvidence: () => boolean }) | undefined {
+  observe: CitationObserver, allowBroadOverview = false, semanticReview = false): (GamingEvidenceSelection & { matchesEvidence: () => boolean }) | undefined {
   const coverage = assessGamingRequestCoverage(input, knowledge);
   if (!coverage.coverageSatisfied) return;
   const requirements = gamingAnswerRequirements(input, knowledge, coverage);
   const broadOverview = allowBroadOverview && !requirements.length && isGamingBroadOverview(input, coverage);
-  if ((!broadOverview && !requirements.length) || requirements.some(requirement => requirement.relation === 'patch')) return;
+  if ((!semanticReview && !broadOverview && !requirements.length) || requirements.some(requirement => requirement.relation === 'patch')) return;
   const selected = selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) return;
   const bindingHash = () => gamingClearHash([
@@ -165,7 +199,7 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
     if (numbers.some(number => !selected.has(number))) return reject('UNKNOWN_SOURCE_IDENTIFIER');
     for (const reference of references) {
       const values = (reference[1] ?? reference[2]).split(',').map(Number);
-      if (broadOverview && values.some(value => !selected.has(value))) return reject('UNKNOWN_SOURCE_IDENTIFIER');
+      if ((broadOverview || semanticReview) && values.some(value => !selected.has(value))) return reject('UNKNOWN_SOURCE_IDENTIFIER');
       if (values.some(value => selected.has(value) && !numbers.includes(value))) return reject('EVIDENCE_BINDING_CONFLICT');
     }
     for (const link of links.reverse()) {
@@ -197,7 +231,9 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
       + 'with sourceIds from Verified citation bindings that support every gameplay assertion in that block. Keep qualifications beside the facts they constrain. '
       + 'Different supporting sources need separate blocks. The catalog links identifiers to the Source numbers in the evidence. '
       + 'Use sourceIds instead of printing numbers, URLs, source names or the IDs in the text. '
-      + (broadOverview
+      + (semanticReview
+        ? 'Answer naturally in your own words. Preserve subject, prerequisites, scope, counts, order and exceptions in each self-contained block. '
+        : broadOverview
         ? 'Use one independent gameplay claim per block. Name the requested gameplay subject in each claim. Omit headings and introductory prose. '
           + 'For mechanics the source describes in prose, use its full gameplay sentence with any conditions intact. '
         : 'Put any heading inside its relevant block. ')
@@ -214,6 +250,7 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
       // Conventional prose remains subject to the same legacy citation and
       // claim checks. It earns no structured association.
       if (!candidate.trimStart().startsWith('{')) {
+        if (semanticReview) return reject('MISSING_EVIDENCE_ASSOCIATION');
         if (/\bsource_[a-f\d]{24}\b/iu.test(candidate)) return reject('MISSING_EVIDENCE_ASSOCIATION');
         return candidate.trim();
       }
