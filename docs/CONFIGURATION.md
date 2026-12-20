@@ -2477,9 +2477,13 @@ issuer, scope grants, client binding, storage key and owner are verified.
 A blank value counts as unset. The result of a wrong value depends on the setting:
 
 - `CHATGPT_CORE_ENABLED` with anything but `true`: the resource returns 404.
-- A missing or malformed issuer, resource, signing-key URL or owner, no approved
-  client, or a malformed client, scope or origin setting: the resource returns 503
-  to every frontend.
+- A missing or malformed issuer, resource, signing-key URL or owner, a malformed
+  ChatGPT client ID, or no approved client: the resource returns 503 to every
+  frontend.
+- A malformed optional frontend setting: Core rejects the entire group of
+  additional clients, initial scope requests and extra origins. With a valid
+  ChatGPT registration, Core keeps the query-only initial challenge and its
+  original same-origin policy. Without that fallback, Core returns 503.
 - A missing or malformed storage key: sign-in and tool discovery still work, but
   answers, sessions and memory return `CORE_STORAGE_UNAVAILABLE`. With a different
   valid key, existing sessions return `CORE_UNAVAILABLE`.

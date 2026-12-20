@@ -84,6 +84,7 @@ jest.unstable_mockModule('../src/routes/_core/gptDispatch.js', () => ({
 const request = (await import('supertest')).default;
 const { createApp } = await import('../src/app.js');
 const { CHATGPT_RESOURCE_METADATA_PATH } = await import('../src/chatgpt/auth.js');
+const { apiLogger } = await import('@platform/logging/structuredLogging.js');
 const initializeRequest = {
   jsonrpc: '2.0', id: 1, method: 'initialize',
   params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'isolated-composition-client', version: '1.0.0' } },
@@ -198,10 +199,28 @@ describe('ChatGPT integration in the real application composition', () => {
     const browser = await send().set('Origin', 'https://browser.invalid').send(initializeRequest);
     expect(browser.status).toBe(403);
     expect(browser.body).toEqual({ error: 'CORE_ORIGIN_DENIED' });
+    expect(buildOperatorServerMock).not.toHaveBeenCalled();
+    expect(routeGptRequestMock).not.toHaveBeenCalled();
+  });
 
-    process.env.CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS = 'claude';
-    const malformed = await request(createApp()).post('/chatgpt/core/mcp').send(initializeRequest);
-    expect(malformed.status).toBe(503);
+  it('keeps the legacy Core OAuth entry available after quarantining optional settings', async () => {
+    Object.assign(process.env, coreSettings, {
+      CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: 'claude', CHATGPT_CORE_ALLOWED_ORIGINS: 'https://browser.invalid',
+    });
+    const warn = jest.spyOn(apiLogger, 'warn');
+    const fallback = request(createApp());
+    await fallback.get('/.well-known/oauth-protected-resource/chatgpt/core/mcp').expect(200);
+    const anonymous = await fallback.post('/chatgpt/core/mcp').send(initializeRequest)
+      .expect(401, { error: 'CORE_AUTHORIZATION_REQUIRED' });
+    expect(anonymous.headers['www-authenticate']).toContain('scope="arcanos:core:query"');
+    await fallback.post('/chatgpt/core/mcp').set('Origin', 'https://browser.invalid').send(initializeRequest)
+      .expect(403, { error: 'CORE_ORIGIN_DENIED' });
+
+    delete process.env.CHATGPT_CORE_OAUTH_CLIENT_ID;
+    await request(createApp()).post('/chatgpt/core/mcp').send(initializeRequest)
+      .expect(503, { error: 'CORE_INTEGRATION_UNAVAILABLE' });
+    expect(warn.mock.calls.filter(([event]) => event === 'core.frontend_configuration.rejected'))
+      .toEqual([['core.frontend_configuration.rejected', { fallback: 'chatgpt' }]]);
     expect(buildOperatorServerMock).not.toHaveBeenCalled();
     expect(routeGptRequestMock).not.toHaveBeenCalled();
   });

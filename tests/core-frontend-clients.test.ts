@@ -38,6 +38,7 @@ describe('approved Core frontend configuration', () => {
 
   it.each([
     ['CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS', [
+      `claude=${claudeClient},future-client=`,
       'claude', 'claude=', '=client', 'Claude=client', 'claude_web=client', '-claude=client', 'claude=two words',
       'claude=client,', 'claude=client;future=other', 'claude=one,claude=two', 'claude=client,future=client',
       'chatgpt=client', `claude=${chatGptClient}`, `${'a'.repeat(65)}=client`, `claude=${'a'.repeat(257)}`, 'claude=clíent',
@@ -50,15 +51,36 @@ describe('approved Core frontend configuration', () => {
     ['CHATGPT_CORE_ALLOWED_ORIGINS', [
       '*', 'null', 'claude.ai', 'http://claude.ai', 'https://claude.ai/path', 'https://user@claude.ai', 'https://claude.ai,nonsense',
     ]],
-    ['CHATGPT_CORE_OAUTH_CLIENT_ID', [` ${chatGptClient}`, `${chatGptClient}\n`, 'a'.repeat(257)]],
-  ])('fails closed for a malformed %s', async (name, values) => {
+  ])('quarantines the whole extension when %s is malformed', async (name, values) => {
+    const options = { ...approved, CHATGPT_CORE_ALLOWED_ORIGINS: 'https://browser.invalid' };
     for (const value of values) {
-      expect([value, coreConfiguration({ ...approved, [name]: value })]).toEqual([value, { status: 'misconfigured' }]);
+      expect([value, coreConfiguration({ ...options, [name]: value })]).toEqual([value, {
+        ...coreConfiguration(), optionalFrontendConfigurationRejected: true,
+      }]);
     }
-    const configuration = coreConfiguration({ ...approved, [name]: values[0] });
+    const overrides = { ...options, [name]: values[0] };
+    expect(coreConfiguration({ ...overrides, CHATGPT_CORE_OAUTH_CLIENT_ID: undefined })).toEqual({ status: 'misconfigured' });
+    const configuration = coreConfiguration(overrides);
+    await request(coreApp({ configuration })).get(CORE_METADATA_PATH).expect(200);
+    const legacy = await post(await coreToken(), overrides).send(toolsList).expect(200);
+    expect(legacy.body.result.tools).toEqual(coreMcpTools);
+    const extra = await post(await coreToken({ client_id: claudeClient }), overrides).send(toolsList)
+      .expect(401, { error: 'CORE_AUTHORIZATION_REQUIRED' });
+    expect(extra.headers['www-authenticate']).toContain(`scope="${CORE_QUERY_SCOPE}"`);
+    await post(await coreToken(), overrides).set('Origin', 'https://browser.invalid').send(toolsList)
+      .expect(403, { error: 'CORE_ORIGIN_DENIED' });
+    expect(backend.effects()).toEqual(NO_EFFECTS);
+  });
+
+  it('fails closed for an invalid required ChatGPT client ID or no independently approved client', async () => {
+    for (const value of [` ${chatGptClient}`, `${chatGptClient}\n`, 'a'.repeat(257)]) {
+      expect(coreConfiguration({ ...approved, CHATGPT_CORE_OAUTH_CLIENT_ID: value })).toEqual({ status: 'misconfigured' });
+    }
+    const overrides = { ...approved, CHATGPT_CORE_OAUTH_CLIENT_ID: undefined, CHATGPT_CORE_ALLOWED_ORIGINS: '*' };
+    const configuration = coreConfiguration(overrides);
     await request(coreApp({ configuration })).get(CORE_METADATA_PATH).expect(503, { error: 'CORE_INTEGRATION_UNAVAILABLE' });
     for (const clientId of [chatGptClient, claudeClient]) {
-      await post(await coreToken({ client_id: clientId }), { ...approved, [name]: values[0] }).send(toolsList)
+      await post(await coreToken({ client_id: clientId }), overrides).send(toolsList)
         .expect(503, { error: 'CORE_INTEGRATION_UNAVAILABLE' });
     }
     expect(backend.effects()).toEqual(NO_EFFECTS);

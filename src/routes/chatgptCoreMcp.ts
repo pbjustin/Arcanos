@@ -6,6 +6,7 @@ import {
   CallToolRequestSchema, JSONRPCRequestSchema, ListToolsRequestSchema, SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/sdk/types.js';
 import { getRequestAbortSignal, getRequestRemainingMs, runWithRequestAbortTimeout } from '@arcanos/runtime/requestAbort';
+import { apiLogger } from '@platform/logging/structuredLogging.js';
 import { config as runtimeConfig } from '@platform/runtime/config.js';
 import { createRateLimitMiddleware } from '@platform/runtime/security.js';
 import {
@@ -46,6 +47,9 @@ export function createChatGptCoreMcpRouter(options: {
 } = {}) {
   const router = express.Router({ caseSensitive: true, strict: true });
   const configuration = options.configuration ?? readCoreAuthConfiguration();
+  if (configuration.status === 'ready' && configuration.optionalFrontendConfigurationRejected) {
+    apiLogger.warn('core.frontend_configuration.rejected', { fallback: CHATGPT_FRONTEND });
+  }
   const verify = configuration.status === 'ready' ? createCoreTokenVerifier(configuration, options.verification) : undefined;
   const execute: typeof executeCoreMcp = options.execute
     ?? (async (...args) => (await import('../chatgpt/core.js')).executeCoreMcp(...args));

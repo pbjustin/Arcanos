@@ -28,6 +28,8 @@ export interface ReadyCoreAuthConfiguration extends ReadyChatGptAuthConfiguratio
   readonly initialScopes?: readonly CoreScope[];
   /** Origins accepted in addition to the resource's own. */
   readonly allowedOrigins?: readonly string[];
+  /** A malformed optional setting left only the independently valid ChatGPT configuration active. */
+  readonly optionalFrontendConfigurationRejected?: true;
 }
 
 export type CoreAuthConfiguration = { status: 'disabled' | 'misconfigured' } | ReadyCoreAuthConfiguration;
@@ -70,18 +72,26 @@ export function readCoreAuthConfiguration(read: EnvironmentReader = getEnv): Cor
   const jwksUrl = readHttpsIdentifier(read('CHATGPT_CORE_JWKS_URL'));
   const ownerSubject = read('CHATGPT_CORE_OWNER_SUBJECT');
   const oauthClientId = read('CHATGPT_CORE_OAUTH_CLIENT_ID');
+  if (!issuer || !resource || !jwksUrl || resource !== new URL(resource).origin + CORE_MCP_PATH
+    || !ownerSubject || ownerSubject !== ownerSubject.trim() || !ownerIdentifier.test(ownerSubject)
+    || (oauthClientId !== undefined && (oauthClientId !== oauthClientId.trim() || !ownerIdentifier.test(oauthClientId)))) {
+    return { status: 'misconfigured' };
+  }
   const additionalClients = readAdditionalClients(read('CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS'), oauthClientId);
   const initialScopes = readInitialScopes(read('CHATGPT_CORE_INITIAL_SCOPES'));
   const allowedOrigins = readAllowedOrigins(read('CHATGPT_CORE_ALLOWED_ORIGINS'));
-  if (!issuer || !resource || !jwksUrl || resource !== new URL(resource).origin + CORE_MCP_PATH
-    || !ownerSubject || ownerSubject !== ownerSubject.trim() || !ownerIdentifier.test(ownerSubject)
-    || !additionalClients || !initialScopes || !allowedOrigins
-    || (oauthClientId === undefined ? !additionalClients.length
-      : oauthClientId !== oauthClientId.trim() || !ownerIdentifier.test(oauthClientId))) {
+  const rejectOptionalConfiguration = !additionalClients || !initialScopes || !allowedOrigins;
+  if (oauthClientId === undefined && (rejectOptionalConfiguration || additionalClients.length === 0)) {
     return { status: 'misconfigured' };
   }
   return Object.freeze({
-    status: 'ready', issuer, resource, jwksUrl, ownerSubject, oauthClientId, additionalClients, initialScopes, allowedOrigins,
+    status: 'ready', issuer, resource, jwksUrl, ownerSubject, oauthClientId,
+    ...(rejectOptionalConfiguration ? {
+      additionalClients: [],
+      initialScopes: [CORE_QUERY_SCOPE] as const,
+      allowedOrigins: [],
+      optionalFrontendConfigurationRejected: true as const,
+    } : { additionalClients, initialScopes, allowedOrigins }),
     metadataUrl: new URL(CORE_METADATA_PATH, resource).href,
   });
 }
