@@ -1,6 +1,6 @@
 import { GAMING_PRIMARY_CONTENT_SELECTORS, GAMING_PRIMARY_CONTENT_SELECTOR_LIMIT as MAX_EXTRACTION_SELECTORS,
-  GAMING_ARTICLE_REGION_SELECTOR, preservePrimaryContentSidebarLayouts, readGamingArticleOwner, readGamingArticleScope,
-  type GamingArticleScope } from './gaming/gamingDocumentTextNormalization.js';
+  GAMING_ARTICLE_REGION_SELECTOR, normalizeGamingDocumentTextBlocks, preservePrimaryContentSidebarLayouts, readGamingArticleOwner,
+  readGamingArticleScope, type GamingArticleScope } from './gaming/gamingDocumentTextNormalization.js';
 import axios from 'axios';
 import { contains, load } from 'cheerio';
 import { Resolver } from 'node:dns/promises';
@@ -387,6 +387,8 @@ export interface FetchAndCleanOptions {
   primaryContentSelectors?: readonly string[];
   /** Gaming keeps an acquired enclosing article/main subject when selecting its inner prose body. */
   preservePrimaryContentHeading?: boolean;
+  /** Gaming keeps each heading, paragraph and list item of the selected text on its own line. */
+  preserveBlockBoundaries?: boolean;
   /** Server-owned original scope witness when extraction receives a transformed HTML projection. */
   originalArticleScope?: GamingArticleScope | null;
   originalArticleHeading?: string;
@@ -845,7 +847,19 @@ export function extractFetchAndCleanDocument(
     throwIfFetchCancelled(options);
   }
   $('br').replaceWith(' ');
-  $('p, h1, h2, h3, h4, h5, h6, li, dt, dd, div, section, article, tr, td').append(' ');
+  if (options.preserveBlockBoundaries) {
+    // Source formatting inside text is not a block boundary. Headings,
+    // paragraphs and list items become lines; other containers stay inline.
+    $('body').find('*').addBack().contents().each((_, node) => {
+      if (node.type === 'text') node.data = (node.data ?? '').replace(/\s+/gu, ' ');
+    });
+    $('p, h1, h2, h3, h4, h5, h6, li, dt, dd').prepend('\n').append('\n');
+    $('div, section, article, tr, td').append(' ');
+  } else {
+    $('p, h1, h2, h3, h4, h5, h6, li, dt, dd, div, section, article, tr, td').append(' ');
+  }
+  const selectedTextOf = (element: cheerio.Element): string => options.preserveBlockBoundaries
+    ? normalizeGamingDocumentTextBlocks($(element).text()) : normalizeExtractedText($(element).text());
 
   const bodyText = normalizeExtractedText($('body').text());
   const bodyElement = $('body').get(0);
@@ -932,7 +946,7 @@ export function extractFetchAndCleanDocument(
     : bodyCandidate;
   // Keep only the winning element, not full document copies for every scoring candidate.
   let selectedText = options.retainFullSelectedText && selectedCandidate.element
-    ? normalizeExtractedText($(selectedCandidate.element).text())
+    ? selectedTextOf(selectedCandidate.element)
     : selectedCandidate.text;
   let headingText = selectedCandidate.headingText;
   if (options.preservePrimaryContentHeading && selectedCandidate.element) {
@@ -972,7 +986,7 @@ export function extractFetchAndCleanDocument(
       if (!location.endTag || contains(headingElement, selectedElement)) throw new Error('Incomplete primary article heading');
       const acquiredHeading = boundExtractionMetadata(heading.text());
       if (acquiredHeading) {
-        selectedText = `${acquiredHeading} ${selectedText}`;
+        selectedText = `${acquiredHeading}${options.preserveBlockBoundaries ? '\n' : ' '}${selectedText}`;
         if (!options.retainFullSelectedText) selectedText = selectedText.slice(0, MAX_CANDIDATE_SCORE_CHARS);
         headingText = boundExtractionMetadata([acquiredHeading, headingText].filter(Boolean).join(' | '));
       }

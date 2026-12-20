@@ -6,6 +6,7 @@ import type { GamingSourceAuthoritySnapshot } from '@core/db/repositories/gaming
 import { normalizeGamingGameIdentity, resolveGamingGuideIdentity } from '@shared/gaming/gamingGameIdentity.js';
 import { gamingSourceAuthorityGameKeys, sameGamingSourceAuthoritySnapshot } from '@shared/gaming/gamingSourceAuthority.js';
 import { GAMEPLAY_CONTENT_PATTERN, GAMING_MARKDOWN_ROLE_HEADING_PATTERN, filterGamingDocumentInstructions, isGamingCatalogMetadataOnly } from "@services/gamingDocumentExtraction.js";
+import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '@shared/gaming/gamingEvidenceUnits.js';
@@ -2244,7 +2245,8 @@ export function scoreGamingSnippetQuality(
   const instructionText = normalizeUntrustedEvidenceText(rawInstructionText);
   const instructionPenalty = clampScore(Math.max(
     countPatternMatches(instructionText, SOURCE_INSTRUCTION_DELIMITER_PATTERN) * 0.45,
-    filterGamingDocumentInstructions(rawInstructionText) !== instructionText ? 0.45 : 0
+    filterGamingDocumentInstructions(rawInstructionText) !== normalizeGamingDocumentTextBlocks(rawInstructionText.normalize("NFKC")
+      .replace(FRONTEND_EVIDENCE_CONTROL_CHARACTERS, (character) => character === "\n" || character === "\r" ? character : " ")) ? 0.45 : 0
   ));
   const labelsPenalty = labelDumpDensity(text);
   const modeSignal = params.mode && MODE_CONTENT_TERMS[params.mode].some((term) => normalized.toLowerCase().includes(term)) ? 0.08 : 0;
@@ -2416,7 +2418,7 @@ function rankChunks(documents: GamingFetchedDocument[], terms: string[], input: 
       if (['accept', 'partial'].includes(sourceAssessment.decision)) {
         for (const unit of units) {
           if (!structural.supportingUnitIds.includes(unit.id) || unit.text.length > maxChunkChars
-            || filterGamingDocumentInstructions(unit.text) !== unit.text.normalize('NFKC').replace(/\s+/gu, ' ').trim()
+            || filterGamingDocumentInstructions(unit.text) !== normalizeGamingDocumentTextBlocks(unit.text.normalize('NFKC'))
             || !isRelevantGameplayChunk(unit.text, document.candidate, terms, input)) continue;
           scoredChunks.push({ candidate: document.candidate, text: unit.text, evidenceUnits: [unit], sourceAssessment,
             score: scoreCandidate(input, document.candidate, terms, patchSensitive) + gamingTermCoverage(unit.text, terms),
