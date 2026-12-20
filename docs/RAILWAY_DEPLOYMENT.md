@@ -1885,9 +1885,12 @@ the same exact SHA to the web service. Worker-first ordering avoids a new web
 For the Gaming CLEAR v10 to v11 transition, follow the
 [Gaming write pause and queue drain](GAMING_GUIDE_ASSISTANCE.md#drain-gaming-writes-before-clear-v11-promotion)
 before deploying the worker. A v11 worker would fail an accepted v10 hybrid
-ingestion with an obsolete execution approval. The deployment workflow's
-hold confirmation does not inspect the Gaming queue. Keep writes paused
-until every old producer has left service and the new pair is verified.
+ingestion with an obsolete execution approval. The workflow's
+[Gaming CLEAR gate](#gaming-clear-policy-rollout-gate) will not promote a
+build on a different policy without a recorded drain evidence record, but
+neither that gate nor the hold confirmation inspects the Gaming queue. Keep
+writes paused until every old producer has left service and the new pair is
+verified.
 
 Backstage Booker Phase 2A is an additive-schema rollout, not a second
 universe-scope cutover. The release adds canon head/revision, typed storyline,
@@ -2479,6 +2482,58 @@ repository change after all of those checks pass. The change introducing this
 rollout cannot remove its own hold. Missing, blank, whitespace-padded, or
 malformed hold values fail closed rather than restoring automatic promotion.
 
+#### Gaming CLEAR policy rollout gate
+
+After the coordinated-writer policy, the same policy job runs
+`scripts/railway-gaming-clear-rollout-guard.mjs`. It reads the build's
+`GAMING_CLEAR_POLICY_VERSION` from the checked-out
+`src/shared/gaming/gamingClearPolicy.ts` without executing it and compares
+it with the repository-owned `ARCANOS_GAMING_CLEAR_APPROVED_POLICY` marker.
+The marker records the last Gaming CLEAR policy approved for production,
+currently `gaming-clear-policy/v10`. The deployment job runs only when both
+this gate and the coordinated-writer policy allow it.
+
+- Equal versions pass without evidence.
+- A differing build skips automatic `workflow_run` promotion without starting
+  or cancelling a deployment.
+- A manual dispatch of a differing build fails unless
+  `gaming_clear_rollout_evidence` holds this exact one-line record:
+
+  ```text
+  GAMING CLEAR DRAINED: <approved policy> -> <build policy> at <commit>; writes paused <UTC>; queue empty <UTC>; evidence <comment URL>
+  ```
+
+  The versions must match the marker and the build, and `<commit>` must be
+  the full SHA that the workflow deploys. Times use `YYYY-MM-DDTHH:MM:SSZ`.
+  The empty-queue time must not precede the pause, lie more than five minutes
+  ahead of the runner clock, or be more than 24 hours old. The URL must be an
+  `#issuecomment-` permalink on an issue or pull request in this repository.
+  The policy job log prints the accepted record; workflow outputs never
+  repeat it.
+- A missing, blank, whitespace-padded or malformed marker, an unreadable
+  build policy, or, on a manual dispatch of a differing build, a missing,
+  malformed or mismatched record fails the policy job, so the deployment job
+  does not run.
+
+A passing gate proves only that an operator with permission to dispatch the
+workflow supplied a complete record for this exact transition and commit
+before promotion. The gate trusts that record. It does not pause writes,
+query the queue, open the linked comment, contact Railway or inspect
+replicas, so it cannot prove that writes are paused, that the queue is empty
+or that every serving replica runs the matching revision. Produce the record
+with the [Gaming drain procedure](GAMING_GUIDE_ASSISTANCE.md#drain-gaming-writes-before-clear-v11-promotion).
+Like the hold, the gate cannot stop a deployment that starts outside this
+workflow, such as a Railway-native trigger, a CLI upload or a dashboard
+redeploy.
+
+After the rollout is verified, set the marker to the promoted policy in a
+separately reviewed change. The change that introduces a new policy version
+cannot update its own marker. Do not delete or blank the marker. A workflow
+promotion of a build on an older policy than the marker, such as a reverted
+commit, is also a difference: its record names that reverse transition, and
+the [Gaming rollback gates](GAMING_GUIDE_ASSISTANCE.md#ingestion-status-during-rollback)
+still apply.
+
 #### Read-only production inspection
 
 When a release receipt is missing, choose `operation=inspect` in the existing
@@ -2486,7 +2541,7 @@ When a release receipt is missing, choose `operation=inspect` in the existing
 previous dispatches. Inspection runs only from the current default-branch tip
 and shares the non-cancelling production concurrency lock. Both the policy and
 deployment jobs explicitly exclude this mode; it requires no drained-writers
-phrase and cannot release or remove the hold.
+phrase or Gaming drain record and cannot release or remove the hold.
 
 The inspection job installs locked dependencies without lifecycle scripts before
 exposing the existing dedicated production project token to a single collector

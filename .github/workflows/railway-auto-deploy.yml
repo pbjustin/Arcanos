@@ -24,6 +24,14 @@ on:
           COORDINATED WRITERS DRAINED: 20260830-job-events-worker-budget-v1
         required: false
         type: string
+      gaming_clear_rollout_evidence:
+        description: >-
+          While the build's Gaming CLEAR policy differs from the approved
+          marker, enter the recorded drain evidence:
+          GAMING CLEAR DRAINED: <approved> -> <build> at <commit>; writes
+          paused <UTC>; queue empty <UTC>; evidence <issue comment URL>
+        required: false
+        type: string
 
 env:
   # Keep this exact repository-owned hold active through the separately
@@ -32,6 +40,12 @@ env:
   # normal automatic promotion after every writer is verified compatible.
   # Missing, blank, or malformed values fail closed in the policy job.
   ARCANOS_COORDINATED_WRITER_ROLLOUT_HOLD: '20260830-job-events-worker-budget-v1'
+  # Last Gaming CLEAR policy approved for production. A build whose
+  # GAMING_CLEAR_POLICY_VERSION differs cannot promote automatically; a manual
+  # dispatch must supply drain evidence bound to both versions and the exact
+  # commit. Only a separately reviewed change after a verified rollout updates
+  # this marker. Missing, blank, or malformed values fail closed.
+  ARCANOS_GAMING_CLEAR_APPROVED_POLICY: 'gaming-clear-policy/v10'
 
 permissions:
   contents: read
@@ -57,6 +71,9 @@ jobs:
       hold_active: ${{ steps.rollout_guard.outputs.hold_active }}
       hold_id: ${{ steps.rollout_guard.outputs.hold_id }}
       reason: ${{ steps.rollout_guard.outputs.reason }}
+      gaming_clear_should_deploy: ${{ steps.gaming_clear_guard.outputs.should_deploy }}
+      gaming_clear_transition_pending: ${{ steps.gaming_clear_guard.outputs.transition_pending }}
+      gaming_clear_reason: ${{ steps.gaming_clear_guard.outputs.reason }}
 
     steps:
       - name: Checkout rollout policy
@@ -78,11 +95,22 @@ jobs:
           ARCANOS_COORDINATED_WRITER_ROLLOUT_CONFIRMATION: ${{ github.event.inputs.coordinated_writer_rollout_confirmation || '' }}
         run: node scripts/railway-coordinated-rollout-guard.mjs
 
+      - name: Enforce Gaming CLEAR policy rollout gate
+        id: gaming_clear_guard
+        env:
+          ARCANOS_DEPLOY_EVENT_NAME: ${{ github.event_name }}
+          ARCANOS_DEPLOY_COMMIT_SHA: ${{ github.sha }}
+          ARCANOS_DEPLOY_REPOSITORY: ${{ github.repository }}
+          ARCANOS_GAMING_CLEAR_APPROVED_POLICY: ${{ env.ARCANOS_GAMING_CLEAR_APPROVED_POLICY }}
+          ARCANOS_GAMING_CLEAR_ROLLOUT_EVIDENCE: ${{ github.event.inputs.gaming_clear_rollout_evidence || '' }}
+        run: node scripts/railway-gaming-clear-rollout-guard.mjs
+
   deploy-production:
     name: Deploy Production (Railway)
     needs: rollout-policy
     if: >-
       needs.rollout-policy.outputs.should_deploy == 'true'
+      && needs.rollout-policy.outputs.gaming_clear_should_deploy == 'true'
       && ((github.event_name == 'workflow_dispatch'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
       || (github.event_name == 'workflow_run'

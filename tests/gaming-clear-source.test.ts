@@ -53,7 +53,6 @@ describe('a page introduction that names the game its title names', () => {
   it.each(['Unlike Stardew Valley, Coral Island sells bait at the Fish Shop.',
     'This page is not about Stardew Valley bait.',
     'Fans of games like Stardew Valley will know the Fish Shop.',
-    'Welcome to our Stardew Valley fishing guide.',
     'Stardew Valley players can buy bait from Willy at the Fish Shop.',
     'Willy sells bait in Stardew Valley is surprisingly similar to earlier farms.'
   ])('does not read a comparison, a passing mention or a longer title as the body signal: %s', introduction => {
@@ -63,6 +62,59 @@ describe('a page introduction that names the game its title names', () => {
   it('does not count the title repeated in the body as a second signal', () => {
     const title = 'Stardew Valley fishing guide';
     expect(identity(document(title, title, `${title}${rest}`))).not.toBe('verified');
+  });
+});
+
+// Review finding R11: an ordinary long guide page whose only body signal is its
+// own welcome line was refused, and a page saying what it covers ("the basics of
+// fishing") was refused as naming another game.
+describe('a guide page that welcomes the reader or says what it covers', () => {
+  const steps = ' The ferry leaves the east pier every morning. Buy a ticket from the harbor master before boarding.';
+  const title = 'Clockwork Harbor starter guide';
+  // The extractor repeats the first heading at the start of the body.
+  const page = (pageTitle: string, introduction: string, heading = pageTitle.split(' | ')[0]) =>
+    document(heading, pageTitle, `${heading} ${introduction}${steps}`);
+  const identity = (doc: ResolvedGamingDocument, game = 'Clockwork Harbor') => assessGamingClearSourceIdentity(doc,
+    { game, mode: 'guide', prompt: 'How do I take the ferry?' }, assessGamingSourcePolicy(doc.publicUrl, game));
+
+  it.each([
+    [title, 'Welcome to our Clockwork Harbor starter guide.'],
+    ['Clockwork Harbor Starter Guide | Example Guides', 'Welcome to the Clockwork Harbor starter guide.'],
+    ['Starter guide - Clockwork Harbor Wiki', 'Welcome to this Clockwork Harbor guide!']
+  ])('accepts the title with the guide\'s own welcome line: %s', (pageTitle, introduction) => {
+    expect(identity(page(pageTitle, introduction))).toMatchObject({ status: 'verified', gameIdentityVerified: true });
+  });
+
+  it('accepts a registered game\'s welcome line beside its title', () => {
+    expect(identity(document('Bait', 'Bait - Stardew Valley Wiki', `Bait Welcome to our Stardew Valley fishing guide.${steps}`),
+      'Stardew Valley').status).toBe('verified');
+  });
+
+  it.each([
+    ['another game', title, 'Welcome to our Brass Lagoon starter guide.'],
+    ['a capitalised longer title', title, 'Welcome to our Clockwork Harbor Deluxe starter guide.'],
+    ['a numbered title', title, 'Welcome to our Clockwork Harbor 2 starter guide.'],
+    ['an edition word', title, 'Welcome to our Clockwork Harbor remastered starter guide.'],
+    ['a mod word', title, 'Welcome to our Clockwork Harbor expanded starter guide.'],
+    ['a sentence that continues past the guide', title, 'Welcome to our Clockwork Harbor starter guide for players coming from Brass Lagoon.'],
+    ['a title without the game', 'Starter guide', 'Welcome to our Clockwork Harbor starter guide.'],
+    ['a title naming another game', 'Brass Lagoon starter guide', 'Welcome to our Clockwork Harbor starter guide.']
+  ])('does not read the welcome line as the second signal with %s', (_label, pageTitle, introduction) => {
+    expect(identity(page(pageTitle, introduction)).status).not.toBe('verified');
+  });
+
+  it.each(['This guide covers the basics of fishing.', 'This guide is about the first week.',
+    'This page covers the ferry, harbor upgrades and the first storm season.', 'This guide covers everything you need to know about the ferry.'
+  ])('reads what the page covers as a topic, not another game: %s', sentence => {
+    expect(identity(page(title, `Welcome to our Clockwork Harbor starter guide. ${sentence}`)).status).toBe('verified');
+    // The topic sentence is never itself the second signal.
+    expect(identity(page(title, sentence)).status).not.toBe('verified');
+  });
+
+  it.each(['This page covers Brass Lagoon ferries.', 'This page covers minecraft redstone.', 'This guide covers the 2 ferry routes.',
+    'This guide covers it takes two.', 'This article is about we were here.'
+  ])('keeps a capitalised, registered, numbered or title-shaped subject as another game: %s', sentence => {
+    expect(identity(page(title, `Welcome to our Clockwork Harbor starter guide. ${sentence}`)).status).not.toBe('verified');
   });
 });
 

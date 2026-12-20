@@ -1926,6 +1926,23 @@ another title in the family and stays unverified. Without the matching title
 the same sentence proves nothing, a passing mention of the game is still not
 ownership, and every contradiction check still applies.
 
+Under the same title, a guide's own welcome line is the body signal too:
+"Welcome to our Clockwork Harbor starter guide." Only lowercase topic words may
+stand between the name and "guide" or "walkthrough", and the sentence must end
+there. A capitalised or numbered continuation, an edition or mod word such as
+"remastered" or "expanded", a different game, or a sentence that continues
+("…for players coming from …") stays unverified.
+
+A page that says what it covers does not name another game when the phrase
+is lowercase, has no digits or registry name, and starts with "the", "our",
+"your", "its", "every", "all" or "some": "This guide covers the basics of
+fishing." Such a sentence is never itself an identity signal. A capitalised,
+numbered, registered or sentence-shaped subject ("This guide covers it takes
+two.") still declares another game. Two common forms still produce
+`GAME_MISMATCH`: a bare lowercase topic list ("This page covers ferry routes
+and harbor upgrades.") and an audience ("This guide is for new players.").
+They are recorded as limitations, not handled by further word rules.
+
 The **requested game** comes from the structured `game` field. ARCANOS
 compares whole reviewed aliases without replacing the question or inferring
 a different title from a transcription error. Explicit
@@ -2020,19 +2037,34 @@ not exported production rows or PostgreSQL acceptance evidence.
 
 #### Drain Gaming writes before CLEAR v11 promotion
 
-No workflow enforces the steps below. A deployment that starts outside the
-guarded Railway workflow, for example a platform deploy that follows a merge,
-skips the hold and gives no evidence about the Gaming queue. Before promotion,
-an operator confirms the pause, the drained queue and the worker-first order by
-hand and records the evidence. Merging does not depend on this; deploying does.
+The **Railway Auto Deploy** workflow requires recorded evidence of the steps
+below before it promotes a build whose policy differs from the approved one.
+Its
+[Gaming CLEAR gate](RAILWAY_DEPLOYMENT.md#gaming-clear-policy-rollout-gate)
+compares the build's `GAMING_CLEAR_POLICY_VERSION` with the repository-owned
+`ARCANOS_GAMING_CLEAR_APPROVED_POLICY` marker, which records
+`gaming-clear-policy/v10` as the last policy approved for production. While
+the two differ, automatic promotion is skipped and a manual dispatch fails
+unless it carries the record described in step 3, bound to both versions and
+the exact commit.
+
+A passing gate proves only that an operator with permission to dispatch the
+workflow recorded this evidence for that transition and commit before
+promotion. The gate trusts the record. It does not pause writes, read the
+queue, open the linked comment or inspect replicas, so it cannot show that
+writes are paused, that the queue is empty or that every serving replica runs
+the matching revision. Those checks stay with the operator. A deployment that
+starts outside the guarded workflow, for example a platform deploy that
+follows a merge, skips the gate and gives no evidence about the Gaming queue.
+Merging does not depend on this; deploying does.
 
 A CLEAR v11 worker rejects queued v10 source approvals before processing
 sources. The job fails without a retry. A compatible status reader preserves
 the receipt but cannot recover the operation. Treat this as an incompatible
 writer transition under the [Railway rollout hold](RAILWAY_DEPLOYMENT.md#deploy-railway).
-The workflow hold alone supplies no Gaming queue evidence. Apply the same
-procedure for each incompatible transition if the deployment is still on an
-older policy.
+The coordinated-writer confirmation supplies no Gaming queue evidence. Apply
+the same procedure for each incompatible transition if the deployment is
+still on an older policy.
 
 1. Before starting **any** v11 worker, pause Gaming write admission on every
    producer. Cover the ingestion, refresh and hybrid ingestion POST routes
@@ -2046,10 +2078,34 @@ older policy.
    Hybrid writes use the ordinary ingestion job path. Filtering only for the
    hybrid HTTP path would miss them. If the pause or drain cannot be verified,
    stop promotion.
-3. Maintain the pause through the approved worker-first, web-second promotion.
+3. Record the evidence in a comment on an issue or pull request in this
+   repository: when the pause covered every producer, and when the inventory
+   showed zero pending and zero running Gaming ingestions. Record only
+   sanitized times and counts, never credentials, database URLs, job payloads
+   or raw logs. Then dispatch the workflow with `operation=deploy` and this
+   one-line record in `gaming_clear_rollout_evidence`:
+
+   ```text
+   GAMING CLEAR DRAINED: gaming-clear-policy/v10 -> gaming-clear-policy/v11 at <commit>; writes paused <UTC>; queue empty <UTC>; evidence <comment URL>
+   ```
+
+   `<commit>` is the full SHA of the default-branch commit the workflow
+   deploys; a newer commit needs a new record. Times use
+   `YYYY-MM-DDTHH:MM:SSZ`. The inventory must not precede the pause and must be
+   at most 24 hours old when the gate runs. `<comment URL>` is the comment's
+   `#issuecomment-` permalink. While the coordinated-writer hold is active, its
+   confirmation is still required too.
+4. Maintain the pause through the approved worker-first, web-second promotion.
    Reopen writes only after verifying the matching revision on all serving
    replicas and retirement of the old producers and consumers. Never replay
    or relabel a v10 approval as a v11 approval.
+
+After that verification, set the marker to the promoted policy in a separately
+reviewed change. Builds on that policy then pass the gate again. The change
+that introduces a new policy version cannot update its own marker. A workflow
+promotion of a build on an older policy than the marker, such as a reverted
+commit, is also a difference: its record names that reverse transition, and
+the rollback gates below still apply.
 
 #### Ingestion status during rollback
 
