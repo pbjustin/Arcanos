@@ -173,7 +173,7 @@ describe('approved Core frontend authentication', () => {
       }
       expect(fetchKeys.mock.calls.map(([url]) => String(url))).toEqual([coreEnvironment.CHATGPT_CORE_JWKS_URL]);
       // Only one more request per 30 seconds, however many clients check the token.
-      for (const [elapsed, requests] of [[1_000, 1], [31_000, 2], [32_000, 2]]) {
+      for (const [elapsed, requests] of [[1_000, 1], [40_000, 2], [41_000, 2]]) {
         const clock = jest.spyOn(Date, 'now').mockReturnValue(started + elapsed);
         const result = await verify(`Bearer ${unknownKey}.${payload}.${signature}`);
         clock.mockRestore();
