@@ -264,3 +264,31 @@ approval of the exact plan. Their limits and stop conditions are unchanged.
 - Open decisions: the direct route (A.2), whether to build H.1, the plugin
   wording (A, H.8), which model may serve as the judge, and fresh questions for
   the first-score holdout.
+
+## H. Frozen integrated candidate (20 December 2026)
+
+With the user's approval the heading fix was integrated into the draft PRs as
+fast-forwards: #1629 `b7285fc` -> `c262063` (the extraction commit alone) and
+#1631 `0a047a9` -> `6e8262f` (that commit plus a block-text passage catalog,
+`c81a476`, the documented expectation change and new receipts). #1630 is
+unchanged at `7a80545`. The frozen candidate is #1631 at `6e8262f`; its
+executable files are those of `c81a476`.
+
+- Hosted CI: all 20 checks pass on both heads; 3 label-gated Railway preview
+  jobs are skipped. All three PRs report a clean merge state.
+- Locally on `6e8262f`: the signed suite passes 461 of 461; every Gaming suite
+  passes (10,192 tests, 194 guarded PostgreSQL tests skipped and run in CI);
+  the six frozen corpora are identical to #1631's previous head on all 100
+  rows (50 of 52 supported rows delivered as expected, 0 of 46 unsupported
+  rows accepted).
+- New receipts with one adapter (digest `6ca8336c...`) are recorded in the
+  candidate's `docs/audits/gaming/2026-12-20/remaining-limitations/receipts/`:
+  `main` 13 of 52 and 9 of 46, the previous head 50 of 52 and 0 of 46, the
+  candidate 50 of 52 and 0 of 46. Only the Elite pin changed; the signed
+  suite and its helpers are unchanged.
+
+The deploy gate, the evidence judge and the identity and wording changes stay
+on `claude/moved-session-87fcmm` for a follow-up PR after #1631; the candidate's
+copy of this directory's README differs from this branch's and both lists
+should be kept when they meet.
+
