@@ -2136,6 +2136,21 @@ lists: an effect or step whose verb the lists do not contain is withheld, not
 delivered. That is a recorded limitation of the wording rules, not a gap in
 the delivery checks.
 
+#### Evidence judge seam
+
+`src/shared/gaming/gamingEvidenceJudge.ts` defines one narrow question for a
+future judge: does this acquired passage state what this part of the player's
+question asks? No delivery path calls it and no model adapter exists. A
+model-backed judge needs separate approval and must resolve a server-owned
+role through the shared model policy and the provider admission boundary.
+Tests use recorded verdicts only
+([`recorded-verdicts.json`](../tests/fixtures/gaming-evidence-judge/recorded-verdicts.json),
+hand-labelled by the implementer, not model output and not a holdout). While
+the wording rules remain, a verdict can only withhold support
+(`judge_veto`); `judge_only` exists to measure agreement before a rule group
+is removed. The agreement report names passages the rules accept and the
+judge rejects, and the reverse.
+
 Explicit first-N-action requests retain their count (one through eight). Ordered
 actions must share an acquired starting anchor; separate paragraphs and
 alternative routes cannot pool their counts. A later sentence needs a clear

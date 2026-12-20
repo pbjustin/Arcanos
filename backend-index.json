@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T12:44:19.702Z",
+  "generatedAt": "2026-12-20T00:05:28.010Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2918,6 +2918,9 @@
           "relativePath": "src/shared/gaming/gamingDurableRagPreviewFixture.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingEvidenceJudge.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingEvidenceUnits.ts"
         },
         {
@@ -4759,6 +4762,9 @@
           "relativePath": "tests/gaming-evidence-identity-reliability.test.ts"
         },
         {
+          "relativePath": "tests/gaming-evidence-judge.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-evidence-remediation-safeguards.test.ts"
         },
         {
@@ -5030,6 +5036,9 @@
         },
         {
           "relativePath": "tests/gaming-ordinary-request-coverage.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-ordinary-wording-support.test.ts"
         },
         {
           "relativePath": "tests/gaming-overview-nominal-heading-regressions.test.ts"
