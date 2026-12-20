@@ -87,7 +87,11 @@ const UNCERTAIN_VERSION = /\b(?:(?:cannot|can['’]t|could not|couldn['’]t)\s+
 export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
   const text = answer.replaceAll(GAMING_UNVERIFIED_GUIDE_WARNING, '').replaceAll(GAMING_STALE_GUIDE_WARNING, '')
     .replace(/\b(?:not|never)\s+(?:(?:yet|been|be)\s+){0,2}(?:(?:verified|confirmed|proven|guaranteed)(?:\s+(?:(?:to\s+be|as)\s+)?compatible)?|compatible|tested|updated|optimized)\b/giu, 'unverified');
-  return /\b(?:verified|confirmed|proven|guaranteed)(?:\s+(?:to\s+be|as))?\s+(?:current|up[- ]to[- ]date|compatible\s+with\s+(?:the\s+)?(?:latest|current)\s+patch)\b/iu.test(text)
+  // A date or preview disclaimer cannot establish a present rollout.
+  // Exclude a player's future/conditional action and explicit denials.
+  return /\b(?:is|are|remains?)\s+(?:(?:now|currently|already|still)\s+)?(?:live|available|enabled|active|released|deployed)\s+(?:on|across|for)\s+(?:(?:the|all|every|most|live|public|production|official|game)\s+){0,3}(?:servers?|realms?|regions?|platforms?)\b/iu.test(text)
+    || /\b(?:is|are|has|have)\s+(?:now|currently|already)\s+(?:live|gone live|launched|rolled out|been released)\b/iu.test(text)
+    || /\b(?:verified|confirmed|proven|guaranteed)(?:\s+(?:to\s+be|as))?\s+(?:current|up[- ]to[- ]date|compatible\s+with\s+(?:the\s+)?(?:latest|current)\s+patch)\b/iu.test(text)
     || /\b(?:this|the|these|my|our)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:is|are|remains?)\s+(?:verified\s+)?(?:current|up[- ]to[- ]date|(?:latest|current)[- ]patch\s+compatible)\b/iu.test(text)
     || /\b(?:this|the|these|my|our)\s+(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:(?:is|are|remains?)\s+)?(?:verified\s+)?(?:current|up[- ]to[- ]date)\b/iu.test(text)
     || /\b(?:here\s+is|this\s+is|these\s+are|use|choose|equip|try|this|these|our|my)\s+(?:an?\s+|the\s+)?(?:current|latest|newest|up[- ]to[- ]date)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|loadout|strategy|meta)\b/iu.test(text)

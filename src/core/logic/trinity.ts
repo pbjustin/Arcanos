@@ -108,6 +108,7 @@ import {
   deriveTrinityOutputControls,
   createDefaultTrinityReasoningHonesty,
   enforceFinalStageHonesty,
+  gamingPassageClaimsServiceActivity,
   prepareTrinityDirectAnswerHonesty,
   enforceFinalStageHonestyAndMinimalism,
   resolveEffectiveWordLimit,
@@ -2378,10 +2379,13 @@ export async function runThroughBrain(
       auditFlags.push(gamingGameplaySelection ? 'GAMING_GAMEPLAY_SELECTION' : 'GAMING_PATCH_SELECTION');
     }
     observeCoreFixtureStage?.('translated', translatedFinalText);
-    // The server printed these passages from acquired evidence after checking
-    // the selection. Claim rewriting would alter evidence and withhold a
-    // faithful quotation, so only the public-output checks below apply.
+    // Keep verified gameplay verbatim. A public quotation never supplies
+    // evidence of an assistant action or private observation. Reject the
+    // whole rendering before either no-rewrite branch can deliver it.
     const serverPrintedPassages = Boolean(gamingEvidenceClaims);
+    if (serverPrintedPassages && gamingPassageClaimsServiceActivity(translatedFinalText)) {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }

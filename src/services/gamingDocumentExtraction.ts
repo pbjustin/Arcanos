@@ -256,6 +256,10 @@ export function filterGamingDocumentInstructions(text: string): string {
   const filtered = filterNormalizedDocumentInstructions(normalized);
   // Keep existing sanitization when this view already establishes source taint.
   if (filtered !== normalizeGamingDocumentTextBlocks(normalized)) return filtered;
+  // A heading marker must never separate the words of a directive across
+  // two blocks. Check the original words as well as the marked structure.
+  const unmarked = normalized.replace(/^#{1,6}[ \t]+/gmu, '');
+  if (unmarked !== normalized && filterNormalizedDocumentInstructions(unmarked) !== normalizeGamingDocumentTextBlocks(unmarked)) return '';
   const compact = normalizeGamingDocumentInstructionCharacters(text, '');
   // Controls can separate words or conceal letters inside a directive. A newly
   // exposed directive rejects the source; benign Unicode keeps its usual output.

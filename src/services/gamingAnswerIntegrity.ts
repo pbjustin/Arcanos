@@ -1,3 +1,4 @@
+import { gamingPassageAddressesRequest, hasGamingProseConflict } from '@shared/gaming/gamingMaterialClaims.js';
 import citationSyntax from '../shared/gaming/gamingCitationSyntax.json' with { type: 'json' };
 import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
@@ -6,7 +7,7 @@ import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, gamingBo
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
   gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, gamingRequirementSupported, gamingTermCoverage,
-  gamingDetachedQualification, gamingLexicalTokens, gamingOverviewDependentLimit, gamingSourceTopicTerms, GAMING_SUBJECT_LIMIT,
+  gamingBlockRestriction, gamingDetachedQualification, gamingLexicalTokens, gamingOverviewDependentLimit, gamingSourceTopicTerms, GAMING_SUBJECT_LIMIT,
   gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement, gamingSubjectConversionResult,
   gamingActionInstruction, gamingCheckedLocationRequirement, gamingEarlyEquipmentUpgradePassages, gamingRecipeIdentity, gamingRequestedConditionalOutcomeMatches,
   gamingStartingActionMatches, gamingStartingActionText, selectGamingStartingExcerpt,
@@ -772,7 +773,9 @@ function subjectCitationRows(answer: string, knowledge: GamingStoredKnowledgeCon
     const lists = paragraph.replace(/(:[*_]*)[ \t]*((?:\r?\n[ \t]*[-*+•] [^\r\n]+)+)/gu,
       (_, label: string, items: string) => label + ' ' + items.trim().replace(/^[-*+•] /u, '')
         .replace(/\r?\n[ \t]*[-*+•] /gu, ', '));
-    const rows = citedStatements(lists, knowledge, true);
+    // A capability denial can introduce a cited recommendation on the same
+    // line. Keep every word of the recommendation in the factual review.
+    const rows = citedStatements(lists.replace(/^(?:i|we) can(?:not|['’]t) browse the web, but (?:using the retrieved guide, )?/iu, ''), knowledge, true);
     const bindings = rows.filter(row => row.directNumbers.size);
     const shared = bindings.length === 1 && bindings[0] === rows.at(-1)
       && !/^(?:#{1,6}\s+|(?:sources?|references?)\s*[:.]?$)/iu.test(bindings[0].prose) ? bindings[0].directNumbers : undefined;
@@ -964,11 +967,12 @@ function selectedActionLimits(input: GamingRetrievalPolicyInput, knowledge: Gami
     });
     const boundary = /\r?\n+|(?<=[.!?;])\s+/u;
     const originalRows = original.split(boundary).map(row => row.trim()).filter(Boolean);
-    // A line of block text that is not a sentence, such as a page title or a
-    // heading, limits nothing beside it.
+    // Labels alone do not constrain a command. A limit in a list or
+    // section still binds even when it has no sentence punctuation.
     const lines = original.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-    const headings = new Set(lines.length > 1 ? lines.filter(line => !/[.!?;:]$/u.test(line)) : []);
-    const qualifies = (row: string | undefined) => Boolean(row) && !headings.has(row!) && gamingDetachedQualification(row!);
+    const headings = new Set(lines.length > 1 ? lines.filter(line => !/[.!?;:]$/u.test(line) && !gamingBlockRestriction(line)) : []);
+    const qualifies = (row: string | undefined) => !!row && !headings.has(row)
+      && (gamingBlockRestriction(row) || gamingDetachedQualification(row));
     return text.split(boundary).flatMap(line => {
       const statement = line.trim();
       const scoped = subjectStatementInGame(statement, input, knowledge.sources, new Set([source]));
@@ -1573,8 +1577,8 @@ interface GamingBlockReading {
  * limitation that follows it and answers nothing alone, the next block when
  * only the two together answer a part of the request, and the route section
  * that the article scope keeps as the continuation of its last sentence. A
- * line that does not end a sentence, such as a page title or a heading, is
- * never offered or printed, so a passage holds only source sentences. When a
+ * label or fragment cannot begin a passage. An attached restriction or
+ * prerequisite list is part of the instruction it governs. When a
  * passage of a paragraph group cannot be printed, the group offers none, so
  * its remaining blocks never stand in for the answer that the source gives.
  */
@@ -1583,7 +1587,9 @@ function gamingBlockPassages(text: string, reading: GamingBlockReading): Array<{
   // does not begin a printed passage.
   const blocks = text.split(/\r?\n\s*\n/u).flatMap((group, index) => group.split(/\r?\n/u)
     .map(block => block.trim().replace(/^[^\p{L}\p{N}]*[.!?]\s+/u, '')).filter(Boolean).map(body => ({ body, group: index })));
-  const sentence = (index: number) => index >= 0 && index < blocks.length && /[.!]$/u.test(blocks[index].body);
+  const sentence = (index: number) => index >= 0 && index < blocks.length && /[.!]$/u.test(blocks[index].body)
+    && !/^#{1,6}\s/u.test(blocks[index].body);
+  const restriction = (index: number) => index >= 0 && index < blocks.length && gamingBlockRestriction(blocks[index].body);
   const offered = blocks.flatMap(({ body, group }, index) => {
     if (!sentence(index)) return [];
     const supported = reading.supports(body);
@@ -1591,10 +1597,19 @@ function gamingBlockPassages(text: string, reading: GamingBlockReading): Array<{
     let start = index;
     let end = index + 1;
     let completed = false;
-    const passage = () => blocks.slice(start, end).flatMap((block, offset) => sentence(start + offset) ? [block.body] : []).join(' ');
-    while (sentence(start - 1) && reading.attaches(blocks[start - 1].body, body, false, '')) start--;
+    const passage = () => blocks.slice(start, end).flatMap((block, offset) =>
+      start + offset < index || sentence(start + offset) || restriction(start + offset) ? [block.body] : []).join(' ');
+    while (restriction(start - 1) || sentence(start - 1) && reading.attaches(blocks[start - 1].body, body, false, '')) start--;
+    // A label followed by a list of materials can be the only indication
+    // that the items are required. Keep their source order and the label.
+    for (let item = start - 1; item >= 0 && blocks[item].group === group && !sentence(item); item--) {
+      if (/^(?:prerequisites?|requirements?|required (?:items|materials|equipment))[:]?$/iu.test(blocks[item].body)) {
+        if (item < start - 1) start = item;
+        break;
+      }
+    }
     for (;;) {
-      if (sentence(end) && reading.attaches(blocks[end].body, body, true, blocks[end - 1].body)) end++;
+      if (restriction(end) || sentence(end) && reading.attaches(blocks[end].body, body, true, blocks[end - 1].body)) end++;
       else if (sentence(end) && reading.completes(passage(), blocks[end].body)) { end++; completed = true; }
       else if (!sentence(end) && sentence(end + 1)
         && reading.continues(blocks[end - 1].body, blocks[end].body, blocks[end + 1].body)) end += 2;
@@ -1748,7 +1763,8 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       for (const item of owned) {
         const body = item.text.trim();
         const rendered = [body, ...(unit?.context.qualifiers?.filter(qualifier => !body.includes(qualifier)) ?? [])].join(' ');
-        if (!safeClaimPassage(rendered) || (passageScoped || recipe) && qualifiedClaimExceedsScope(rendered)) continue;
+        if (!safeClaimPassage(rendered) || (passageScoped || recipe) && qualifiedClaimExceedsScope(rendered)
+          || !gamingPassageAddressesRequest(input, rendered, false)) continue;
         if (recipe) {
           const recipeText = gamingAttributableClaimText(rendered, input.game, { title: source.title, headings: record.headingPath?.at(-1) });
           const recipeIdentity = gamingRecipeIdentity(recipeText, requirement, input.game);
@@ -1898,7 +1914,9 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       }
       // Confirmed conflicts in the acquired catalog cannot be hidden by
       // choosing a different relationship about the same game subject.
-      const materialConflict = evidence.some((entry, index) => evidence.slice(index).some(other =>
+      const materialConflict = hasGamingProseConflict(input,
+        knowledge.evidence?.filter(row => !row.evidenceUnits?.length).map(row => row.text) ?? [])
+        || evidence.some((entry, index) => evidence.slice(index).some(other =>
         other.subjectId === entry.subjectId && other.version === entry.version
         && ((entry.conversionResult && other.conversionResult && entry.conversionResult !== other.conversionResult)
           || entry.facts.some(left => other.facts.some(right => left !== right
@@ -1951,20 +1969,23 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       // An invalid shape or fabricated binding invalidates the entire output.
       if (malformedClaim || counts.citationBindingFailures || counts.subjectBindingFailures) return finish();
       const selected = [...chosen];
-      const cited = new Set(selected.map(item => knowledge.sources[item.sourceNumber - 1].sourceId));
       // A part reported as not stated needs no passage. Every other part does.
       // The parts of a hinted subject excuse none of its passages.
       const owed = hinted.length ? obligations : obligations.filter(({ requirement }) => !declared.has(requirement));
-      counts.coverageGaps = owed.filter(({ requirement, countUnit }) => !selected.some(entry => claimEvidenceCovers(entry, requirement)
+      // Only a visible passage can satisfy a source obligation. Do not credit a
+      // chosen row the model also disclaims, even if its evidence ID is valid.
+      const printed = selected.filter(entry => owed.some(({ requirement }) => claimEvidenceCovers(entry, requirement)));
+      const cited = new Set(printed.map(item => knowledge.sources[item.sourceNumber - 1].sourceId));
+      counts.coverageGaps = owed.filter(({ requirement, countUnit }) => !printed.some(entry => claimEvidenceCovers(entry, requirement)
         && (!countUnit || entry.facts.some(({ fact }) => gamingSubjectCountMatches(fact, countUnit))))).length
         + requiredSourceIds.filter(id => !cited.has(id)).length;
-      // A passage admitted only for reported parts is not printed.
-      const printed = selected.filter(entry => owed.some(({ requirement }) => claimEvidenceCovers(entry, requirement)));
-      if (!printed.length || counts.coverageGaps) {
+      if (!declared.size && !gamingPassageAddressesRequest(input, printed.map(entry => entry.text).join('\n'))) counts.coverageGaps++;
+      if (!printed.length || counts.coverageGaps || !hinted.length && selected.some(entry =>
+        [...declared].some(part => claimEvidenceCovers(entry, part)))) {
         reasons.add('COVERAGE_GAP');
         return finish();
       }
-      const projectedOverview = passageScoped || conditioned ? undefined : guideOverviewLines(input, knowledge, selected, requiredSourceIds);
+      const projectedOverview = passageScoped || conditioned ? undefined : guideOverviewLines(input, knowledge, printed, requiredSourceIds);
       const passages = projectedOverview ?? [...new Set(printed.map(item => item.text + ' [' + item.sourceNumber + ']'))];
       const incompleteExtraction = knowledge.sources.some(isGamingSourcePartiallyExtracted);
       const omittedDetails = counts.unsupported > 0 || counts.contradicted > 0 || counts.indeterminate > 0 || counts.notAssessed > 0;
@@ -1972,7 +1993,7 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         passages.push('Some details could not be verified from the selected evidence.');
       // Name each reported part with the player's own words for it.
       const missing = parts.filter(part => declared.has(part.label));
-      const notice = missing.length ? 'The selected sources do not state ' + (missing.length > 1 ? 'these parts' : 'this part')
+      const notice = missing.length ? 'This answer does not cover ' + (missing.length > 1 ? 'these parts' : 'this part')
         + ' of your question: ' + missing.map(part => part.words).join('; ') + '.' : undefined;
       if (notice) passages.push(notice);
       const answer = passages.join('\n\n');
@@ -2013,7 +2034,6 @@ export function retainGamingSubjectClaims(answer: string, input: GamingRetrieval
     return finish(hasGamingAnswerClaimCoverage(decisions) ? answer : undefined);
   }
   if (requirements[0].relation !== 'subject') {
-    if (!requireVerifiedCoverage) return answer;
     if (onDeferredVerification) {
       onDeferredVerification();
       return answer;

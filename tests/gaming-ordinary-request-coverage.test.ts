@@ -1308,11 +1308,12 @@ describe('passage selection for an ordinary guide question', () => {
   type Row = { id: string; subjectId: string; sourceNumber: number; covers?: string[]; text: string };
   const claim = (row: Row) => ({ evidenceId: row.id, subjectId: row.subjectId, relation: 'passage', attribute: '', value: '', unit: '', condition: '' });
 
-  function offer(texts: string[], request: Parameters<typeof createGamingEvidenceClaims>[0] = input, sourceScoped = false) {
+  function offer(texts: string[], request: Parameters<typeof createGamingEvidenceClaims>[0] = input, sourceScoped = false,
+    requiredSources = sourceScoped ? ['candidate-0'] : []) {
     const data = knowledge(texts, request.game);
     const traces: GamingClaimCounts[] = [];
     const citations: string[] = [];
-    const selector = createGamingEvidenceClaims(request, data, assessGamingRequestCoverage(request, data), sourceScoped ? ['candidate-0'] : [],
+    const selector = createGamingEvidenceClaims(request, data, assessGamingRequestCoverage(request, data), requiredSources,
       resolution => citations.push(resolution), counts => traces.push(counts), false, sourceScoped);
     const [, rows, , listed] = selector?.sourceCatalog.split('\n') ?? [];
     return { data, selector: selector!, offered: Boolean(selector), traces, citations, rows: rows ? JSON.parse(rows) as Row[] : [],
@@ -1426,7 +1427,7 @@ describe('passage selection for an ordinary guide question', () => {
   });
 
   describe('parts of the question the selected sources do not state', () => {
-    const notice = (words: string) => `The selected sources do not state this part of your question: ${words}.`;
+    const notice = (words: string) => `This answer does not cover this part of your question: ${words}.`;
 
     it('prints the passages for the other parts and names the missing part in the player\'s words', () => {
       const offered = offer([bridge, gate]);
@@ -1443,11 +1444,18 @@ describe('passage selection for an ordinary guide question', () => {
       expect(offered.selector.notStatedNotice).toBeUndefined();
     });
 
-    it('does not print a passage offered only for a part reported as not stated', () => {
+    it('rejects a choice that selects and disclaims the same passage', () => {
       const offered = offer([bridge, gate]);
-      const answer = offered.selector.render(JSON.stringify({ claims: offered.rows.map(claim), notStated: ['requested topic 2'] }));
-      expect(answer).toBe(`${bridge} [1]\n\n${notice('open gate')}`);
-      expect(answer).not.toContain('lever');
+      expectWithheld(offered, JSON.stringify({ claims: offered.rows.map(claim), notStated: ['requested topic 2'] }),
+        { rejectionReasons: ['COVERAGE_GAP'] });
+    });
+
+    it('cannot hide a supplied guide behind an unstated part and take credit for its citation', () => {
+      const offered = offer([bridge, gate], input, false, ['candidate-0']);
+      expectWithheld(offered, JSON.stringify({ claims: offered.rows.map(claim), notStated: ['requested topic 1'] }),
+        { coverageGaps: 1, rejectionReasons: ['COVERAGE_GAP'] });
+      expect(offered.selector.render(JSON.stringify({ claims: offered.rows.map(claim), notStated: [] })))
+        .toBe(`${bridge} [1]\n\n${gate} [2]`);
     });
 
     it.each([

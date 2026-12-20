@@ -1554,6 +1554,14 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     if (scopedNotice && !allowSourceScopedDelivery && gamingAnswerClaimsVerifiedCurrentness(trinityResult.result)) {
       integrityFailure = 'UNSUPPORTED_CURRENTNESS_CLAIM';
     }
+    // Hybrid v2 independently assesses advice at delivery. On the direct and
+    // v1 paths this pipeline is the final authority for every grounded claim.
+    if (!conversation && !integrityFailure && !prepared?.requireRequestCoverage
+      && (resolvedParams.mode === 'build' || resolvedParams.mode === 'meta')) {
+      const retained = retainGamingSubjectClaims(trinityResult.result, resolvedParams, clearKnowledge, answerQualifications,
+        counts => { claimCounts = projectGamingClaimCounts(counts); }, true);
+      if (!retained || retained !== trinityResult.result) integrityFailure = 'UNSUPPORTED_CLAIM';
+    }
     if (!evidenceClaims && !conversation && !integrityFailure && resolvedParams.mode === 'guide' && resolvedParams.game) {
       const candidate = trinityResult.result;
       const formatted = gameplaySelection || alreadyBound ? candidate : formatGamingGuidePresentation({

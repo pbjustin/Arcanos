@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { createGamingEvidenceClaims } from '../src/services/gamingAnswerIntegrity.js';
 import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { gamingArticleRouteContinuation } from '../src/shared/gaming/gamingDocumentTextNormalization.js';
-import { resolveGamingCoverageIntent } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, gamingMechanicClaims, resolveGamingCoverageIntent } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
 const game = 'Tidal Archive';
@@ -37,6 +37,35 @@ describe('passages read from acquired block text', () => {
   const bridge = 'Repair the bridge by placing three planks on the broken span.';
   const gate = 'Open the gate by pulling the lever in the guard house.';
   const repairs = 'How do I repair the bridge and open the gate?';
+
+  it('does not treat a greeting as an evidence obligation or an item as interchangeable with its accessory', () => {
+    const question = 'Hey, where can I buy the Brass Lantern?';
+    const sentence = 'You can buy the Brass Lantern from Mira at the east pier.';
+    expect(printAll(offer(question, [sentence]))).toBe(sentence + ' [1]');
+    expect(offer(question, ['Buy a spare wick for the Brass Lantern at the carpentry stall.']).selector).toBeUndefined();
+  });
+
+  it('keeps the triggering action and duration of coordinated effects when a question has a filler adverb', () => {
+    const prompt = 'What does the warning banner actually do?';
+    const [request] = buildGamingRequestRequirements({ game, mode: 'guide', prompt });
+    expect(request.terms).toEqual(['warning', 'banner']);
+    const effect = 'Raising the warning banner closes the city gates and doubles entry fees until sunset.';
+    const claims = gamingMechanicClaims(effect, request, true);
+    expect(claims).toHaveLength(2);
+    expect(claims.every(value => value.includes('until sunset'))).toBe(true);
+    expect(gamingMechanicClaims(effect.replace('Raising', 'Removing'), request, true))
+      .not.toEqual(expect.arrayContaining(claims));
+    expect(gamingMechanicClaims('The warning banner is on the watchtower.', request)).toEqual([]);
+  });
+
+  it('binds a quantified delivery instruction and a separate calibration step to both requested tasks', () => {
+    const prompt = 'How do I repair the tram and how do I calibrate the dial?';
+    const first = 'To repair the tram, bring two coils to the engine and hold the switch.';
+    const second = 'To calibrate the dial, set the pointer to the white mark.';
+    const offered = offer(prompt, [first, second]);
+    expect(printAll(offered)).toBe(first + ' [1]\n\n' + second + ' [2]');
+    expect(() => offered.selector!.render(JSON.stringify({ claims: [claim(offered.rows[1])], notStated: [] }))).toThrow();
+  });
 
   it('offers each answering paragraph on its own and never offers or prints a heading line', () => {
     const offered = offer(repairs, [['Tidal Archive bridge and gate guide', 'Repairs', bridge, 'The gate', gate].join('\n')]);

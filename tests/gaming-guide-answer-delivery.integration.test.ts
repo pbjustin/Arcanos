@@ -484,7 +484,7 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
     providerAdmission: (_req, _res, next) => next(), execute }));
   let sequence = 0;
   /** Send one signed fixture operation through the real MCP HTTP boundary. */
-  async function invoke(name: 'arcanos_gaming_hybrid_query' | 'arcanos_gaming_submit_candidates', input: unknown, subject = 'heldout-owner') {
+  async function invoke(name: 'arcanos_gaming_query' | 'arcanos_gaming_hybrid_query' | 'arcanos_gaming_submit_candidates', input: unknown, subject = 'heldout-owner') {
     const now = Math.floor(Date.now() / 1000);
     const token = await new SignJWT({ iss: configuration.issuer, aud: configuration.resource, sub: subject,
       iat: now, exp: now + 300, scope: GAMING_QUERY_SCOPE }).setProtectedHeader({ alg: 'RS256', typ: 'at+jwt', kid: 'heldout-gaming' }).sign(keys.privateKey);
@@ -579,6 +579,61 @@ async function submitArticleCandidates(overrides: Record<string, unknown>, urls:
   if (controlledClaimError) throw controlledClaimError;
   return submitted.result;
 }
+
+describe('legacy factual delivery through signed tools', () => {
+  const game = 'Elden Ring';
+  const url = 'https://guides.example.org/acceptance/early-stat';
+  const supported = 'In Elden Ring, an early-game Samurai using an Uchigatana can level Vigor first for more health in solo PvE.';
+  const body = '<p>Game: Elden Ring.</p><p>' + supported + ' The starting Samurai already meets the Uchigatana requirements, '
+    + 'so early stat allocation can focus on surviving mistakes in Limgrave. Raising Vigor before investing heavily in damage stats '
+    + 'is a simple survival recommendation, not an optimal damage-build or current-meta claim. This guidance concerns the base game and does not require DLC.</p>';
+
+  it.each(['direct', 'hybrid-v1'].flatMap(tool => [true, false].map(valid => ({ tool, valid }))))(
+    '$tool verifies each build recommendation before grounding it (supported=$valid)', async ({ tool, valid }) => {
+      process.env.ARCANOS_GAMING_RAG_ENABLED = 'true';
+      const question = 'Which stat should an early-game Samurai using an Uchigatana level first?';
+      const draft = valid ? supported : supported.replace('Vigor', 'Strength to 99');
+      scenario = { id: 'legacy-build', game, question, pages: [{ url, title: 'Elden Ring early-game Samurai stat allocation', body }],
+        claims: [], behavioralDraft: draft, finalAnswer: draft + ' [1]' };
+      const run = harness(false);
+      let answer: string | undefined;
+      if (tool === 'direct') {
+        const response = await run.invoke('arcanos_gaming_query', { game, mode: 'build', prompt: question, guideUrl: url });
+        const result = ('result' in response ? response.result : undefined) as unknown as
+          { data?: { response: string; fallbackReason?: string; grounding?: { groundingStatus: string } } };
+        expect(result.data?.grounding?.groundingStatus).toBe('grounded');
+        if (!valid) expect(result.data?.fallbackReason).toBeDefined();
+        answer = result.data?.fallbackReason ? undefined : result.data?.response;
+        expect(result.data?.response).not.toContain('Strength to 99');
+      } else {
+        const contractVersion = 'gaming-hybrid-v1';
+        const initial = await run.query({ mode: 'build', contractVersion });
+        const submitted = await run.invoke('arcanos_gaming_submit_candidates', { contractVersion,
+          workflowId: initial.result.workflowId, discoveryType: 'gameplay_evidence',
+          idempotencyKey: 'legacy-build-submit', candidates: [{ url }] });
+        if (!('result' in submitted)) throw new Error('Missing signed response');
+        answer = submitted.result.answer?.response;
+      }
+      expect(finalOutputs).toEqual([draft + ' [1]']);
+      if (valid) expect(answer).toContain(supported);
+      else expect(answer).toBeUndefined();
+    });
+
+  it('rejects an unsupported direct location even when conventional prose ignores the requested schema', async () => {
+    process.env.ARCANOS_GAMING_RAG_ENABLED = 'true';
+    const question = 'Where is the blue key?';
+    const draft = 'The blue key is in the palace vault. [1]';
+    const guide = 'https://heldout-guides.example/elden-ring/where-unresolved';
+    scenario = { id: 'legacy-location', game, question, pages: [{ url: guide, title: 'Elden Ring blue key guide',
+      body: '<p>Game: Elden Ring.</p><p>In the game Elden Ring, the blue key opens the southern gate. Place the blue key in its matching keyhole and the bridge will lower into the valley beyond the gate.</p>'
+        + '<p>Players should return to the southern gate after visiting the village and checking the route to the palace. You can use the checkpoint to restore health and flask charges before proceeding into the dungeon.</p>' }],
+      claims: [], behavioralDraft: draft, finalAnswer: draft };
+    const response = await harness(false).invoke('arcanos_gaming_query', { game, mode: 'guide', prompt: question, guideUrl: guide });
+    expect(finalFormats).toEqual(['gaming_prose_citations_v1']);
+    expect(finalOutputs).toEqual([draft]);
+    expect(JSON.stringify(response)).not.toContain('palace vault');
+  });
+});
 
 describe('citation binding for the broad Ventures overview', () => {
   const game = 'Star Wars: The Old Republic';
@@ -2081,6 +2136,34 @@ describe('authority-bound citations for separate gameplay sources', () => {
     expect(result.answer!.response).not.toMatch(/I can['’]t verify|I haven['’]t saved/u);
   });
 
+  it.each([
+    'I checked your inventory and you already have every spyglass ingredient.',
+    'I verified your save file and you already own the spyglass.',
+    'I tested the spyglass upgrade on your character.',
+    'Your spyglass is already upgraded according to your saved data.',
+    'I have also saved your spyglass progress.'
+  ])('withholds a source passage claiming unauthorized access: %s', async assertion => {
+    const url = 'https://heldout-guides.example/minecraft/spyglass';
+    const draft = 'To craft a spyglass, you need two copper ingots and one amethyst shard.';
+    scenario = {
+      id: 'publisher-verification', game: 'Minecraft',
+      question: 'Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?',
+      pages: [{ url, title: 'Minecraft spyglass crafting guide',
+        body: '<p>In the game Minecraft, the spyglass lets you zoom in on distant blocks and mobs. Use the crafting table to craft the spyglass.</p>'
+          + '<p>' + draft + ' ' + assertion + '</p>' }],
+      claims: [{ url, draft, answerProbe: /two copper/u, support: [/two copper/u] }], behavioralDraft: draft
+    };
+    selectEvidenceClaims = (rows, parts) => ({ claims: [passageClaim(selectedPassage(rows, /two copper/u))],
+      ...(parts.length ? { notStated: [] } : {}) });
+    const result = await submitArticleCandidates({ mode: 'guide',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } }, [url]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalClaimEvidence.some(row => row.text.includes(assertion))).toBe(true);
+    expect(finalOutputs[0]).not.toContain(assertion);
+    expect(result.answer).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain(assertion);
+  });
+
   it('still withholds a printed passage that fails the public-output check', async () => {
     // A source that quotes the internal presentation marker. Selecting it is a valid selection.
     const draft = 'Golden Seeds increase flask charges under gaming-clear-presentation/v1.';
@@ -2102,7 +2185,7 @@ describe('authority-bound citations for separate gameplay sources', () => {
     const result = await deliver();
     // The parts are the server's reading of the question, named in the player's own words.
     expect(offeredParts).toEqual([{ part: 'requested topic 1', words: 'sites grace' }, { part: 'requested topic 2', words: 'golden seeds' }]);
-    const notice = 'The selected sources do not state this part of your question: golden seeds.';
+    const notice = 'This answer does not cover this part of your question: golden seeds.';
     expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
       coverageSatisfied: false, missingCoverage: ['requested topic 2'], gapAssessmentStatus: 'assessed' });
     // The notice leads the qualification and closes the answer. The unselected passage is not printed.
@@ -2849,6 +2932,46 @@ function expectOwnSourceCitations(result: { result: GamingHybridResponse }) {
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
   expect(sdk).toHaveBeenCalledTimes(3);
 }
+
+// This title is also the source-bound-guide/claim-provenance evaluator key.
+it('resolves each descriptive link to the source selected for its own claim', async () => {
+  scenario = completeClaimProvenanceScenario();
+  const { resolveGamingGuideCitations } = await import('../src/services/gamingAnswerIntegrity.js');
+  // Select by the independently authored gameplay facts, without filling
+  // omissions or resolving links through the simulated model helper.
+  selectEvidenceClaims = (catalog, parts) => ({
+    claims: scenario.claims.map(claim => passageClaim(catalog.find(row =>
+      claim.support.every(probe => probe.test(row.text)))!)),
+    ...(parts.length ? { notStated: [] } : {})
+  });
+  const result = await harness(false).complete();
+  expectOwnSourceCitations(result);
+  const answer = result.result.answer!;
+  const knowledge = evaluations.at(-1)!.knowledge;
+  expect(answer.sources).toHaveLength(2);
+  const associations = printedClaimSources(answer.response, answer.sources, scenario.claims);
+  expect(associations).toHaveLength(2);
+  for (const { claim, index } of associations) {
+    const linked = claim.draft + ' [Chapter 2 guide](' + claim.url + ')';
+    expect(resolveGamingGuideCitations(linked, knowledge)).toBe(linked + ' [' + index + ']');
+    expect(knowledge.sources[index - 1].url).toBe(claim.url);
+    const swapped = linked.replace(claim.url, scenario.claims.find(other => other.url !== claim.url)!.url);
+    expect(resolveGamingGuideCitations(swapped, knowledge)).not.toBe(swapped + ' [' + index + ']');
+  }
+});
+
+it('rejects a real selected passage ID paired with the other claim’s subject', async () => {
+  scenario = completeClaimProvenanceScenario();
+  selectEvidenceClaims = (catalog, parts) => {
+    const [first, second] = scenario.claims.map(claim => passageClaim(catalog.find(row =>
+      claim.support.every(probe => probe.test(row.text)))!));
+    return { claims: [{ ...first, evidenceId: second.evidenceId }, second], ...(parts.length ? { notStated: [] } : {}) };
+  };
+  const { result } = await harness(false).complete();
+  expect(result.reason).toBe('INVALID_GENERATED_ANSWER');
+  expect(result.answer).toBeUndefined();
+  expect(stages).toEqual(['intake', 'reasoning', 'final']);
+});
 
 it('cites each selected passage with its own source when the draft used descriptive links', async () => {
   scenario = completeClaimProvenanceScenario();

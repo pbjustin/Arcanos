@@ -599,13 +599,29 @@ describe('gaming guide output hardening', () => {
     }
   });
 
+  it.each(['Frost Mage is viable when current tuning supports its control and cleave profile.',
+    'Frost Mage is viable when current tuning supports its control and cleave profile. [1]'])(
+    'does not infer a strategy from a source that only labels the topic: %s', async draft => {
+      mockFetchAndClean.mockResolvedValue('World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. '
+        + 'Players should verify current hotfixes before changing a competitive build.');
+      mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: draft, meta: { provider: { finishReason: 'stop' } } });
+      const result = await runMetaPipeline({ game: 'World of Warcraft', prompt: 'Is frost mage still viable in World of Warcraft 11.2.7?',
+        guideUrls: [], auditEnabled: false });
+      expect(result.data.response).not.toContain('Frost Mage is viable');
+      expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    });
+
   it('passes a meta request with game through the normal path', async () => {
+    // Patch notes alone cannot ground strategy. Keep the positive formatting
+    // control tied to an actual guide with enough room for the entire advice.
+    process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = '4096';
     mockFetchAndClean.mockResolvedValue(
-      'World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. '
-      + 'Players should verify current hotfixes before changing a competitive build.'
+      'World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. In World of Warcraft, Frost Mage is still viable in raids with appropriate talents. '
+      + 'Players should verify current hotfixes before changing a competitive build. '
+      + 'Frost Mage is viable when current tuning supports its control and cleave profile.'
     );
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
-      result: 'Frost Mage is viable when current tuning supports its control and cleave profile.',
+      result: 'Frost Mage is viable when current tuning supports its control and cleave profile. [1]',
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
@@ -613,13 +629,13 @@ describe('gaming guide output hardening', () => {
     const result = await runMetaPipeline({
       game: 'World of Warcraft',
       prompt: 'Is frost mage still viable in World of Warcraft 11.2.7?',
-      guideUrls: [],
+      guideUrls: ['https://guides.example.org/warcraft/frost-mage'],
       auditEnabled: false
     });
 
     expect(result.ok).toBe(true);
     expect(result.mode).toBe('meta');
-    expect(result.data.response).toBe('Frost Mage is viable when current tuning supports its control and cleave profile.');
+    expect(result.data.response).toBe('Frost Mage is viable when current tuning supports its control and cleave profile. [1]');
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       input: { prompt: string };
@@ -694,13 +710,17 @@ describe('gaming guide output hardening', () => {
   });
 
   it('keeps repeated meta requests off the direct-answer integrity path', async () => {
+    // Patch notes alone cannot ground strategy. Keep the positive formatting
+    // control tied to an actual guide with enough room for the entire advice.
+    process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = '4096';
     mockFetchAndClean.mockResolvedValue(
-      'World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. '
-      + 'Players should verify current hotfixes before changing a competitive build.'
+      'World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. In World of Warcraft, Frost Mage is still viable in raids with appropriate talents. '
+      + 'Players should verify current hotfixes before changing a competitive build. '
+      + 'Frost Mage is viable when its control, cleave, and burst windows match the current encounter profile. Treat exact rankings as patch-sensitive and verify tuning before committing to competitive pushes.'
     );
     const metaAnswer = [
-      '1. Frost Mage is viable when its control, cleave, and burst windows match the current encounter profile.',
-      '2. Treat exact rankings as patch-sensitive and verify tuning before committing to competitive pushes.'
+      '1. Frost Mage is viable when its control, cleave, and burst windows match the current encounter profile. [1]',
+      '2. Treat exact rankings as patch-sensitive and verify tuning before committing to competitive pushes. [1]'
     ].join('\n');
     mockRunTrinityWritingPipeline.mockResolvedValue({
       result: metaAnswer,
@@ -712,7 +732,7 @@ describe('gaming guide output hardening', () => {
       const result = await runMetaPipeline({
         game: 'World of Warcraft',
         prompt: 'Is frost mage still viable in World of Warcraft 11.2.7?',
-        guideUrls: [],
+        guideUrls: ['https://guides.example.org/warcraft/frost-mage'],
         auditEnabled: false
       });
 
@@ -738,13 +758,17 @@ describe('gaming guide output hardening', () => {
   });
 
   it('allows numbered or bulleted meta formatting without direct-answer false positives', async () => {
+    // Patch notes alone cannot ground strategy. Keep the positive formatting
+    // control tied to an actual guide with enough room for the entire advice.
+    process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = '4096';
     mockFetchAndClean.mockResolvedValue(
-      'World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. '
-      + 'Players should verify current hotfixes before changing a competitive build.'
+      'World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. In World of Warcraft, Frost Mage is still viable in raids with appropriate talents. '
+      + 'Players should verify current hotfixes before changing a competitive build. '
+      + 'Frost Mage can be viable when control and burst windows matter. Watch for tuning, dungeon pool, and team composition before treating it as best-in-slot.'
     );
     const metaAnswer = [
-      '- Frost Mage can be viable when control and burst windows matter.',
-      '- Watch for tuning, dungeon pool, and team composition before treating it as best-in-slot.'
+      '- Frost Mage can be viable when control and burst windows matter. [1]',
+      '- Watch for tuning, dungeon pool, and team composition before treating it as best-in-slot. [1]'
     ].join('\n');
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
       result: metaAnswer,
@@ -755,7 +779,7 @@ describe('gaming guide output hardening', () => {
     const result = await runMetaPipeline({
       game: 'World of Warcraft',
       prompt: 'Is frost mage still viable in World of Warcraft 11.2.7?',
-      guideUrls: [],
+      guideUrls: ['https://guides.example.org/warcraft/frost-mage'],
       auditEnabled: false
     });
 
@@ -1129,9 +1153,9 @@ describe('gaming guide output hardening', () => {
     'I cannot browse the web, but using the retrieved guide, prioritize Arcane and fast multi-hit weapons for a bleed build.',
     'I cannot browse the web. Prioritize Arcane and fast multi-hit weapons for a bleed build.'
   ])('preserves build advice that includes a capability limitation: %s', async (providerOutput) => {
-    mockFetchAndClean.mockResolvedValue('Bleed builds prioritize Arcane, fast multi-hit weapons, blood affinity, and Lord of Blood-style pressure.');
+    mockFetchAndClean.mockResolvedValue('In Elden Ring, a bleed build uses blood affinity. Prioritize Arcane and fast multi-hit weapons for a bleed build.');
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
-      result: providerOutput,
+      result: providerOutput + ' [1]',
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop', emptyOutput: false } }
     });
@@ -1144,7 +1168,7 @@ describe('gaming guide output hardening', () => {
     });
 
     // Build advice is still the model's own prose, so the limitation and the advice are both delivered.
-    expect(result.data.response).toBe(providerOutput);
+    expect(result.data.response).toBe(providerOutput + ' [1]');
     expect(result.data.fallbackReason).toBeUndefined();
   });
 
@@ -1325,15 +1349,15 @@ describe('gaming guide output hardening', () => {
     const storedUrl = 'https://example.com/stored-compass-guide';
     mockFetchAndClean.mockImplementation(async (url: string) => {
       if (url === failedUrl) throw new Error('source unavailable');
-      return 'Clockwork Odyssey guide: collect the Zephyrglass Compass beside the blue gate to open the next route. Follow the practice path and avoid the moving obstacle.';
+      return 'Clockwork Odyssey guide: Collect the Zephyrglass Compass to open the next route. Follow the practice path and avoid the moving obstacle.';
     });
-    const text = 'The Zephyrglass Compass also unlocks the violet staircase leading to the late observatory route.';
+    const text = 'The Zephyrglass Compass is beside the blue gate. It unlocks the violet staircase leading to the late observatory route.';
     mockBuildStoredGamingKnowledgeContext.mockResolvedValueOnce({ context: '',
       sources: [{ sourceId: 'source-stored', url: storedUrl, sourceType: 'supplied', fetchedAt: '2026-09-01T00:00:00.000Z', snippet: text }],
       evidence: [{ sourceId: 'source-stored', revisionId: 'revision-stored', recordId: 'record-stored', recordType: 'guide', publicUrl: storedUrl,
         ordinal: 350, text, lexicalScore: 0.8, combinedScore: 0.9, provenance: { fetchedAt: '2026-09-01T00:00:00.000Z' } }]
     });
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'Collect the compass, then use the violet staircase [Source 2].' });
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'The Zephyrglass Compass is beside the blue gate. [Source 2]' });
     const result = await runGuidePipeline({ game: 'Clockwork Odyssey', prompt: 'Where is the Zephyrglass Compass?', guideUrls: [liveUrl, failedUrl], auditEnabled: false });
     expect(result.data.sources.map(source => source.url)).toEqual([liveUrl, storedUrl, failedUrl]);
     expect(extractInlineSourceRefs(result.data.response)).toContain(2);
@@ -1830,7 +1854,7 @@ describe('gaming guide output hardening', () => {
 
   it('allocates build reasoning from the remaining Gaming pipeline and calls Trinity once', async () => {
     jest.useFakeTimers({ now: 100_000 });
-    useControlledStoredGuideEvidence();
+    useControlledStoredGuideEvidence('For a grounded starter build, choose a defensive class. Use the supported starter equipment.');
     let reasoningTimeoutMs: number | undefined;
     mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
       runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
@@ -1865,7 +1889,7 @@ describe('gaming guide output hardening', () => {
 
   it('clamps stage allocation below a short parent request deadline with all downstream headroom', async () => {
     jest.useFakeTimers({ now: 100_000 });
-    useControlledStoredGuideEvidence();
+    useControlledStoredGuideEvidence('For a grounded starter build, choose a defensive class. Use the supported starter equipment.');
     process.env.ARCANOS_GAMING_STAGE_TIMEOUT_MS = '50000';
     mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
       runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
@@ -1885,7 +1909,7 @@ describe('gaming guide output hardening', () => {
 
   it('allows a short direct-answer build budget without reserving an unused final stage', async () => {
     jest.useFakeTimers({ now: 100_000 });
-    useControlledStoredGuideEvidence();
+    useControlledStoredGuideEvidence('For a grounded starter build, choose a defensive class. Use the supported starter equipment.');
     process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '9000';
     mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
       runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions

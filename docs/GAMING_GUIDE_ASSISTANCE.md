@@ -301,14 +301,12 @@ catalog was offered withholds the answer.
 The backend offers no catalog when coverage is unsatisfied, when a part of
 the question or a required guide has no eligible passage, or when the catalog
 would exceed its size limit. Guide prose is then checked sentence by sentence
-against the cited evidence, and every assessment must accept it. One earlier
-exception remains on the direct route: when the question parsed as a typed
-request other than a named subject and no catalog could be built, the answer
-passes the citation and integrity checks without the claim comparison. The
-hybrid workflow applies the full check to the same answer. Build and meta
-advice is still written by the model from several sources, and no catalog
-is offered for it. Its prose gets the same full check: every assessment must
-accept it, so a statement that no check can assess withholds the answer.
+against the cited evidence, and every assessment must accept it. The direct route also checks typed
+requests when a provider sends conventional prose instead of structured
+citations. Direct and hybrid v1 build and meta recommendations must pass
+the factual check in the pipeline. Hybrid v2 checks them at final delivery
+against the same selected sources. A citation cannot authorize an
+unassessed statement. Patch notes alone cannot establish strategy.
 A reworded build answer that the check cannot match to a selected sentence
 is therefore withheld. Named overviews, typed relationships,
 recipes, checked locations, conditioned actions, gameplay procedures and
@@ -323,9 +321,10 @@ when the offered passages do not answer it. A report can only reduce what is
 delivered:
 
 - Some parts reported. The backend prints the passages for the other parts
-  and ends the answer with "The selected sources do not state this part of
-  your question: …", naming the part in the player's words. A passage offered
-  only for a reported part is not printed. The hybrid result is
+  and identifies the part the answer does not cover. This describes the
+  answer's limits without implying that the source lacks information.
+  A selection that also claims the disclaimed part is withheld. A required
+  guide must contribute to the printed passages. The hybrid result is
   `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`, `coverageSatisfied: false`,
   the reported labels in `missingCoverage`, `gapAssessmentStatus: assessed`,
   and the same notice at the start of `qualification`.
@@ -368,12 +367,16 @@ failure after the backend accepted a selection keeps its own cause. The
 legacy v1 workflow has no rejected-answer reason and keeps
 `GENERATION_UNAVAILABLE`.
 
-Trinity's claim review rewrites model-written sentences that read as claims
-about this service, such as "you can verify this" or "the game checks your
-save file". Passages the backend printed from a validated selection are
-acquired evidence, so that review does not rewrite them. The public-output
-checks still run on the printed answer and withhold it if they fail. Model
-prose on the other paths keeps both honesty passes.
+Trinity preserves the exact checked passage text. Game mechanics such as
+the game reading a save and instructions for the player to check a menu can
+be valid. A publisher has no authority to say this service inspected an
+account or took an action for the player. Trinity rejects the entire
+rendering when it detects such an assertion. Public-output and response
+binding checks still apply. Model prose keeps both ordinary honesty passes.
+A publication date or preview warning cannot authorize claims of current
+availability. Source selection checks for incompatible amounts and recipes
+before reducing the evidence pool. Each displayed fact must retain the
+correct subject, item, conditions, game and citation.
 
 A Markdown link in delivered model prose keeps its label and source URL. Its
 hover title is dropped, because no evidence check reads it.
@@ -394,9 +397,15 @@ Acquired HTML keeps each heading, paragraph and list item on its own line
 through filtering, projection, durable chunks and storage. Evidence selected
 from acquired or stored records keeps those lines, so a heading is no longer
 glued to the sentence after it and a verbatim sentence matches its evidence
-line. Source identity, the CLEAR source assessment and stored passage
-selection still read prose blocks as one run of text, so their decisions are
-unchanged. The older web-context route still builds flat chunks. The
+line. Resolver v18 distinguishes sentence-like HTML headings from
+instructions. A label or a command in a heading cannot supply a step.
+If a heading contains a paragraph of independently attributed declarative
+sentences, that prose goes through the same checks as body text.
+The selector checks the acquired blocks for contradictory
+scope, applicable difficulty, corrections and disavowals before topical
+pruning. The resolver change affects revision identity on refresh.
+Stored historical data may lack block structure. The older web-context
+route still builds flat chunks. The
 [structured evidence guide](GAMING_STRUCTURED_EVIDENCE.md) describes the
 normalization and the resolver and chunk policy versions.
 
@@ -415,9 +424,12 @@ question, printed together with the source blocks that depend on it:
   sentence approaches, by the same rules that decide the acquired article
   scope.
 
-A line that does not end a sentence, such as a page title or a heading, is
-never offered or printed, and it is not read as a condition of the action
-beside it. Only the route section crosses such a line. When a passage of a
+An unpunctuated label cannot independently state a gameplay fact. A
+restriction or required list can still govern the adjacent instruction.
+The catalog keeps these dependencies in source order and can cross a
+heading when a verified route continues there. It withholds an unverified
+variant or an instruction identified as a mistake. These checks depend on
+the scope retained in the selected record. When a passage of a
 paragraph group cannot be printed, for example because it asserts
 compatibility with a patch, the group offers none of its passages, so the
 remaining blocks of that group cannot stand in for the answer the source

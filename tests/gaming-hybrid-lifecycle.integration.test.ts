@@ -140,7 +140,7 @@ async function discoverCurrent(mode: 'build' | 'meta', extras: Record<string, un
     const index = new globalThis.URL(url).pathname === '/patchnotes';
     const guide = new globalThis.URL(url).pathname === '/swtor-telescope-build';
     const labels = index ? 'Current patch: 2.1. Current build: 2.1.1.' : 'Patch: 2.1. Build: 2.1.1.';
-    return { data: `<html><title>${game} ${guide ? 'build guide' : 'patch notes'}</title><body><article>Game: ${game}. ${labels} Effective from: 2026-09-08. Platforms: all. Regions: all. In ${game}, these acquired records describe telescope compatibility. ${index ? 'This synthetic official release index identifies only the applicable update and hotfix for the disposable test. Do not infer the best strategy from this list.' : guide ? `For the telescope build at the obsidian observatory, ${PASSAGE}` : 'The telescope alignment value at the obsidian observatory changed in this synthetic update. This patch verifies the change only, without recommending a build.'}</article></body></html>`, headers: { 'content-type': 'text/html' } };
+    return { data: `<html><title>${game} ${guide ? 'build guide' : 'patch notes'}</title><body><article>Game: ${game}. ${labels} Effective from: 2026-09-08. Platforms: all. Regions: all. In ${game}, these acquired records describe telescope compatibility. ${index ? 'This synthetic official release index identifies only the applicable update and hotfix for the disposable test. Do not infer the best strategy from this list.' : guide ? `The telescope build works at the obsidian observatory. ${PASSAGE}` : 'The telescope alignment value at the obsidian observatory changed in this synthetic update. This patch verifies the change only, without recommending a build.'}</article></body></html>`, headers: { 'content-type': 'text/html' } };
   });
   const workflow = createGamingHybridWorkflow();
   const query = { contractVersion, idempotencyKey: 'mode-query-1', game, mode,
@@ -448,7 +448,14 @@ describe('Gaming hybrid durable lifecycle', () => {
     jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     jest.spyOn(logger, 'error').mockImplementation(() => undefined);
     mockAuditCompletion.mockImplementation(() => { throw new Error('The retired Gaming answer audit was dispatched.'); });
-    mockTrinity.mockImplementation((providerRequest: any) => draftedAnswer(providerRequest, `${PASSAGE} [Source 1]`));
+    mockTrinity.mockImplementation((providerRequest: any) => {
+      // Search and refresh can place the applicable patch before the guide.
+      // Only the gameplay source supports the quoted telescope procedure.
+      const blocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
+      const guide = blocks.find(block => block.startsWith('[Source ') && block.includes(PASSAGE));
+      const number = guide && /^\[Source (\d+)\]/u.exec(guide)?.[1];
+      return draftedAnswer(providerRequest, `${PASSAGE} [Source ${number ?? '1'}]`);
+    });
     mockHttp.mockImplementation(async (url: string, options: any) => {
       expect(new globalThis.URL(url).hostname).toBe('93.184.216.34');
       expect(options).toMatchObject({ maxRedirects: 0, proxy: false, responseType: 'stream' });

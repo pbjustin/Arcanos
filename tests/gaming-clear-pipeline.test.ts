@@ -285,7 +285,7 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     evidence.context = `[Source 1]\n${passage}`;
     evidence.sources[0].snippet = passage;
     evidence.evidence[0].text = passage;
-    candidateAnswer = 'Raise Endurance first for a larger stamina reserve when blocking. [Source 1]';
+    candidateAnswer = passage + ' [Source 1]';
     const result = await runGameplayPipeline({ ...input, mode: 'build', currentArea: undefined,
       lastCompletedObjective: undefined, prompt: 'Which attribute should a starting Sentinel raise first?' },
     { knowledge: evidence, current: false, qualification: '' });
@@ -294,6 +294,16 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
     expect(createSingleChatCompletion).not.toHaveBeenCalled();
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
+  });
+
+  it.each(['build', 'meta'] as const)('rejects an unsupported addition beside valid legacy %s advice', async mode => {
+    candidateAnswer = answer + '\n\nThe valve also awards 500 bonus tokens. [Source 1]';
+    const result = await runGameplayPipeline({ ...input, mode, prompt: 'Which return route strategy should I use?' },
+      { knowledge: knowledge(), current: false, advisoryFreshnessAllowed: true, qualification: GAMING_UNVERIFIED_GUIDE_WARNING });
+    expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('500');
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
   });
 
   it('generates once from internally authorized advisory gameplay and binds the visible warning to the presented answer', async () => {
