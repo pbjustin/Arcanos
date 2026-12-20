@@ -125,6 +125,8 @@ jest.unstable_mockModule('@core/db/repositories/memoryRepository.js', () => ({
     return value;
   },
 }));
+// The real safety state is loaded from a file that other suites write, so it must not decide these results.
+jest.unstable_mockModule('@services/safety/runtimeState.js', () => ({ hasUnsafeBlockingConditions: () => false }));
 jest.unstable_mockModule('@services/openai/clientBridge.js', () => ({ getOpenAIClientOrAdapter: () => ({ client: {} }) }));
 jest.unstable_mockModule('@services/arcanos-core.js', () => ({
   runArcanosCoreQuery: async ({ client: _client, ...input }: Record<string, unknown>) => {
