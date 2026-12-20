@@ -235,6 +235,20 @@ and trace IDs, which link an event to its request.
 
 ## Remove a frontend
 
+First consider questions that have no answer yet. A repeated request finds its
+original job only under the same label, by default for up to 24 hours after the job
+completes.
+
+- **Planned removal:** if an answer and its job ID never arrived, ask that frontend
+  to repeat the same request with the same key before you remove it. Asking in
+  another frontend instead starts a second job, with its own cost.
+- **Urgent removal:** do not wait. Jobs that Core has accepted still finish, and
+  another frontend can open them by job ID or read the completed turn in their
+  session. A question with neither can be recovered only by approving a client under
+  the same label again within that time, and repeating the request there.
+
+Then remove it:
+
 1. Delete its entry from `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` and redeploy the
    web service. Its tokens fail from then on. If it was the only entry, unset the
    variable. Also remove the platform's origin from
@@ -252,7 +266,8 @@ owner can still open them from another frontend by ID.
 
 1. Unset `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, `CHATGPT_CORE_INITIAL_SCOPES` and
    `CHATGPT_CORE_ALLOWED_ORIGINS`, then redeploy the web service. Core then behaves
-   as it did with ChatGPT alone. This is enough for most problems.
+   as it did with ChatGPT alone. This is enough for most problems. It removes every
+   other frontend, so consider [unanswered questions](#remove-a-frontend) first.
 2. To remove the code as well, restore the previous approved pair through the
    [Core rollback procedure](chatgpt-migration/core/README.md#production-promotion-and-rollback).
    Drain accepted jobs first.
