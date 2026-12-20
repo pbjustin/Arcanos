@@ -7,7 +7,7 @@ const coreSettings = {
   CHATGPT_CORE_ENABLED: 'true', CHATGPT_CORE_ISSUER: 'https://composition-issuer.invalid/',
   CHATGPT_CORE_RESOURCE: 'https://composition-resource.invalid/chatgpt/core/mcp',
   CHATGPT_CORE_JWKS_URL: 'https://composition-issuer.invalid/jwks', CHATGPT_CORE_OWNER_SUBJECT: 'composition-owner',
-  CHATGPT_CORE_OAUTH_CLIENT_ID: 'composition-chatgpt', CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: 'claude=composition-claude',
+  CHATGPT_CORE_OAUTH_CLIENT_ID: 'composition-chatgpt', CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS: 'claude=claude-fixture-client',
   CHATGPT_CORE_INITIAL_SCOPES: 'arcanos:core:query arcanos:core:diagnostics', CHATGPT_CORE_ALLOWED_ORIGINS: ' ',
 };
 // Real createApp, parsers, both authentication boundaries and the GPT HTTP

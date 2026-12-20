@@ -68,3 +68,6 @@ d4c4b9e2752a542d6983022e4cd45c56661556f3:daemon-python/arcanos/agentic/history_d
 
 # Shortened offline Gaming test operation key. Keep its exact historical false positive.
 c248f4218e094cc967f9adc6d9d1a9e86731e9b8:tests/gaming-conversational-acceptance.integration.test.ts:generic-api-key:361
+
+# Synthetic public OAuth client ID in an offline Core test; no credential. The current value is not matched.
+2248765b34346f842682eac5f398ceb2a0424165:tests/chatgpt-app-composition.test.ts:generic-api-key:10
