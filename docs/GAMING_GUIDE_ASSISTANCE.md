@@ -381,8 +381,7 @@ hover title is dropped, because no evidence check reads it.
 Limits of this path:
 
 - The answer is source text. It can read less naturally than a written
-  summary, and a heading that extraction joined to a sentence is printed with
-  it. Caveats the model writes are not delivered. Backend notices and
+  summary. Caveats the model writes are not delivered. Backend notices and
   qualifications are.
 - Eligibility still depends on the existing English request and evidence
   parsers. A sentence the evidence classifier does not recognize as a
@@ -400,6 +399,29 @@ selection still read prose blocks as one run of text, so their decisions are
 unchanged. The older web-context route still builds flat chunks. The
 [structured evidence guide](GAMING_STRUCTURED_EVIDENCE.md) describes the
 normalization and the resolver and chunk policy versions.
+
+The catalog reads selected prose by those lines. A passage is one paragraph
+or list item that ends a complete sentence and answers a part of the
+question, printed together with the source blocks that depend on it:
+
+- an explicit limit or dependent continuation beside it, as before;
+- a following block that limits it, answers no part of the question on its
+  own and continues its topic, such as a check that must come before an
+  action in the passage;
+- the next block when only the two together answer a part of the question,
+  such as a list of materials followed by where to buy "them";
+- the route section that the article scope keeps as the continuation of the
+  passage's last sentence. Its heading must name the destination that
+  sentence approaches, by the same rules that decide the acquired article
+  scope.
+
+A page title or heading line is never offered or printed, and it is not read
+as a condition of the action beside it. An unrelated neighboring paragraph is
+not joined. When a passage of a paragraph group cannot be printed, for
+example because it asserts compatibility with a patch, the group offers none
+of its passages, so the remaining blocks of that group cannot stand in for the
+answer the source gives. If a part of the question is then left without a
+passage, no catalog is offered and the existing prose validation applies.
 
 ### Validating evidence-bound answers
 

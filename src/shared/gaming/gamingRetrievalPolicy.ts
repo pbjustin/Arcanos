@@ -287,6 +287,11 @@ export function gamingLexicalTokens(text: string): string[] {
   return text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
+/** The distinct topic words of source text: its lexical tokens without the shared stop words. */
+export function gamingSourceTopicTerms(text: string): string[] {
+  return [...new Set(gamingLexicalTokens(text))].filter(term => !STOP_WORDS.has(term));
+}
+
 /** Normalize bounded advisory text once. Only the player's independently
  * derived, sanitized tokens may be promoted into an external search query. */
 export function gamingSemanticTerms(hints: readonly string[]): string[] {
@@ -1231,7 +1236,7 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
         continue;
       }
       if (next >= index + 5) break;
-      const previousTerms = [...new Set(gamingLexicalTokens(units[next - 1]))].filter(term => !STOP_WORDS.has(term));
+      const previousTerms = gamingSourceTopicTerms(units[next - 1]);
       const raiseInstruction = /^(?:(?:then|otherwise)\s+)?raise\b/iu.test(units[next]);
       const connected = gamingTermCoverage(units[next], previousTerms.filter(term => !raiseInstruction || term !== 'raise')) > 0;
       // Raising a banner can describe unrelated story progression. Without a

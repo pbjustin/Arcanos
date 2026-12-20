@@ -1106,12 +1106,16 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       // nothing else from the source.
       const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
       expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${printed}`);
-      // Known limitation (review finding R8): extraction joins the page
-      // heading, the fixture's introduction and the section heading to the
-      // first paragraph, so the printed passage begins with them. Keeping
-      // headings and paragraphs as separate units would leave them out of the
-      // answer; until that change, this expectation records the behavior.
-      expect(printed).toMatch(/^Elite Dangerous system colonisation This independently authored synthetic fixture exercises deterministic validation\. Requirements and getting started In the game Elite Dangerous,/u);
+      // Review finding R8: extraction used to join the page heading, the
+      // fixture's introduction and the section heading to the first
+      // paragraph, and the printed passage began with them. Each heading,
+      // paragraph and list item now keeps its own line, and no heading or
+      // unrelated introduction is printed. The passage is every authored
+      // gameplay statement in source order: the getting-started paragraph and
+      // the following project check, which limits committing the claim and
+      // stays with it. One citation follows it.
+      expect(printed).toBe(`${authoredEliteAnswer} [1]`);
+      expect(result.data.response).not.toMatch(/Elite Dangerous system colonisation|Requirements and getting started|synthetic fixture/u);
       expect(result.data.response).toContain(GAMING_SUPPLIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(partialExtractionWarning);

@@ -6,7 +6,7 @@ import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, gamingBo
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
   gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, gamingRequirementSupported, gamingTermCoverage,
-  gamingDetachedQualification, gamingLexicalTokens, gamingOverviewDependentLimit, GAMING_SUBJECT_LIMIT,
+  gamingDetachedQualification, gamingLexicalTokens, gamingOverviewDependentLimit, gamingSourceTopicTerms, GAMING_SUBJECT_LIMIT,
   gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement, gamingSubjectConversionResult,
   gamingActionInstruction, gamingCheckedLocationRequirement, gamingEarlyEquipmentUpgradePassages, gamingRecipeIdentity, gamingRequestedConditionalOutcomeMatches,
   gamingStartingActionMatches, gamingStartingActionText, selectGamingStartingExcerpt,
@@ -24,7 +24,7 @@ import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGame
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
-import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
+import { gamingArticleRouteContinuation, normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import type { GamingEvidenceSelection } from '@core/logic/trinityTypes.js';
 import { gamingSelectionRejection } from './gamingEvidenceSelection.js';
 import type { GamingCitationResolution, GamingClaimCounts, GamingClaimRejectionReason } from '@shared/gaming/liveValidationObservation.js';
@@ -964,6 +964,11 @@ function selectedActionLimits(input: GamingRetrievalPolicyInput, knowledge: Gami
     });
     const boundary = /\r?\n+|(?<=[.!?;])\s+/u;
     const originalRows = original.split(boundary).map(row => row.trim()).filter(Boolean);
+    // A line of block text that is not a sentence, such as a page title or a
+    // heading, limits nothing beside it.
+    const lines = original.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+    const headings = new Set(lines.length > 1 ? lines.filter(line => !/[.!?;:]$/u.test(line)) : []);
+    const qualifies = (row: string | undefined) => Boolean(row) && !headings.has(row!) && gamingDetachedQualification(row!);
     return text.split(boundary).flatMap(line => {
       const statement = line.trim();
       const scoped = subjectStatementInGame(statement, input, knowledge.sources, new Set([source]));
@@ -978,11 +983,11 @@ function selectedActionLimits(input: GamingRetrievalPolicyInput, knowledge: Gami
         const [position] = positions;
         const following = [];
         for (const neighbor of originalRows.slice(position + 1)) {
-          if (!gamingDetachedQualification(neighbor)) break;
+          if (!qualifies(neighbor)) break;
           following.push(neighbor);
         }
         const previous = originalRows[position - 1];
-        const precedingLimit = previous && gamingDetachedQualification(previous);
+        const precedingLimit = qualifies(previous);
         detached = [precedingLimit ? previous : '', ...following].filter(Boolean).map(gamingClaimWords).join('\n');
         if (!precedingLimit && !following.some(neighbor => OVERRIDDEN_ACTION_LIMIT.test(neighbor))) {
           passage = [statement, ...following].join(' ');
@@ -1545,6 +1550,77 @@ function acquiredLocationSpans(input: GamingRetrievalPolicyInput, knowledge: Gam
   });
 }
 
+/** How the catalog reads the blocks of one acquired record for one request part. */
+interface GamingBlockReading {
+  /** The text answers the request part being offered. */
+  supports: (text: string) => boolean;
+  /** An explicit limit or dependent continuation of the block. A following
+   * neighbor is also read beside the block just before it. */
+  attaches: (neighbor: string, block: string, following: boolean, previous: string) => boolean;
+  /** Read with the passage, the next block answers a part of the request that neither answers alone. */
+  completes: (passage: string, block: string) => boolean;
+  /** The block after a heading is the route section that continues the block before the heading. */
+  continues: (before: string, heading: string, block: string) => boolean;
+  /** The passage can be printed as acquired text. */
+  printable: (passage: string) => boolean;
+}
+
+/**
+ * Offer acquired prose by its blocks. Each heading, paragraph and list item of
+ * acquired text is its own line. A passage is one paragraph or list item that
+ * ends a complete sentence and supports the request, with the blocks that
+ * depend on it beside it: its explicit limits and dependent continuations, a
+ * limitation that follows it and answers nothing alone, the next block when
+ * only the two together answer a part of the request, and the route section
+ * that the article scope keeps as the continuation of its last sentence. A
+ * line that does not end a sentence, such as a page title or a heading, is
+ * never offered or printed, so a passage holds only source sentences. When a
+ * passage of a paragraph group cannot be printed, the group offers none, so
+ * its remaining blocks never stand in for the answer that the source gives.
+ */
+function gamingBlockPassages(text: string, reading: GamingBlockReading): Array<{ text: string }> {
+  // A sentence mark left without words, such as the end of a removed label,
+  // does not begin a printed passage.
+  const blocks = text.split(/\r?\n\s*\n/u).flatMap((group, index) => group.split(/\r?\n/u)
+    .map(block => block.trim().replace(/^[^\p{L}\p{N}]*[.!?]\s+/u, '')).filter(Boolean).map(body => ({ body, group: index })));
+  const sentence = (index: number) => index >= 0 && index < blocks.length && /[.!]$/u.test(blocks[index].body);
+  const offered = blocks.flatMap(({ body, group }, index) => {
+    if (!sentence(index)) return [];
+    const supported = reading.supports(body);
+    if (!supported && !(sentence(index + 1) && reading.completes(body, blocks[index + 1].body))) return [];
+    let start = index;
+    let end = index + 1;
+    let completed = false;
+    const passage = () => blocks.slice(start, end).flatMap((block, offset) => sentence(start + offset) ? [block.body] : []).join(' ');
+    while (sentence(start - 1) && reading.attaches(blocks[start - 1].body, body, false, '')) start--;
+    for (;;) {
+      if (sentence(end) && reading.attaches(blocks[end].body, body, true, blocks[end - 1].body)) end++;
+      else if (sentence(end) && reading.completes(passage(), blocks[end].body)) { end++; completed = true; }
+      else if (!sentence(end) && sentence(end + 1)
+        && reading.continues(blocks[end - 1].body, blocks[end].body, blocks[end + 1].body)) end += 2;
+      else break;
+    }
+    const printed = passage();
+    return supported || completed && reading.supports(printed) ? [{ text: printed, group }] : [];
+  });
+  const unprintable = new Set(offered.filter(item => !reading.printable(item.text)).map(item => item.group));
+  return offered.filter(item => !unprintable.has(item.group)).map(({ text }) => ({ text }));
+}
+
+/** A documented overview quotes a passage only when all of it is attributable
+ * gameplay about the topic, apart from the dependent limits of a topical
+ * sentence. A topical sentence cannot vouch for unrelated text in the same record. */
+function documentedOverviewQuotes(rendered: string, topic: string, game: string | undefined,
+  metadata: { title?: string; headings?: string }): boolean {
+  const attributed = gamingAttributableClaimText(rendered, game, metadata);
+  // Keep dependent limits and tracking details with their antecedent.
+  return attributed.replace(/\s+/gu, ' ').trim() === rendered.replace(/\s+/gu, ' ').trim()
+    && rendered.split(/\r?\n+|(?<=[.!?])\s+/u).every((sentence, index) =>
+      gamingLexicalTokens(sentence).some(word => overviewTopicWord(word) === topic)
+      || index > 0 && (gamingOverviewDependentLimit(sentence, [topic])
+        || /^(?:it (?:is|was) (?:also )?(?:here|there) (?:that|where)|they can do so)\b/iu.test(sentence)));
+}
+
 /** Trinity selects owned passages or relationships projected from them. Only
  * those passages and bounded, evidence-bound summaries reach delivery. */
 export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
@@ -1579,6 +1655,20 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
   const fingerprint = () => gamingClearHash([input, requiredSourceIds, knowledge.sources, knowledge.evidence, sourceScoped]);
   const binding = fingerprint();
   const catalog = new Map<string, ClaimEvidence>();
+  // Whether acquired text answers a part of the request, as a block is
+  // admitted for that part. Each block is read once per part.
+  const answered = new Map<string, boolean>();
+  const answersPart = (body: string, part: (typeof obligations)[number], sourceNumber: number, headingPath?: readonly string[]) => {
+    const key = JSON.stringify([obligations.indexOf(part), sourceNumber, headingPath ?? null, body]);
+    const known = answered.get(key);
+    if (known !== undefined) return known;
+    const claims = gamingAttributableClaimText(body, input.game, { title: knowledge.sources[sourceNumber - 1].title,
+      headings: headingPath?.at(-1), completion: Boolean(part.completionTitle) });
+    const answers = Boolean(claims) && (broadTopic ? gamingTermCoverage(claims, part.terms) >= 0.5
+      : gamingRequirementSupported(claims, part, body, input.game, input.requestedVersion, headingPath));
+    answered.set(key, answers);
+    return answers;
+  };
   for (const requirement of obligations) {
     const recipe = requirement.ingredientQuantities !== undefined;
     const recipeIdentities = new Set<string>();
@@ -1624,6 +1714,10 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         }
         if (locationIdentities.size > 1) return;
       }
+      const answers = (body: string, part: (typeof obligations)[number]) => answersPart(body, part, sourceNumber, record.headingPath);
+      const printable = (body: string) => safeClaimPassage(body) && !qualifiedClaimExceedsScope(body)
+        && (!documentedOverview || documentedOverviewQuotes(body, overviewTopicWord(requirement.terms[0]), input.game,
+          { title: source.title, headings: record.headingPath?.at(-1) }));
       const owned = location ? acquiredLocationSpans(input, knowledge, locationStatements, passage, sourceNumber, text)
         : conditioned
         ? conditioned.limits.filter(limit => limit.recordId === record.recordId && limit.source === sourceNumber)
@@ -1635,22 +1729,20 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         ? gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion, record.headingPath)
           .filter(item => gamingSubjectDetailSupportsRequirement(item.detail, requirement))
         : (passageScoped || recipe) && !unit
-          ? text.split(/\n\s*\n/u).map(paragraph => paragraph.trim()).flatMap((body, index, paragraphs) => {
-            if (!/[.!]$/u.test(body)) return [];
-            const claims = gamingAttributableClaimText(body, input.game, { title: knowledge.sources[sourceNumber - 1].title,
-              headings: record.headingPath?.at(-1), completion: Boolean(requirement.completionTitle) });
-            const supportsTopic = broadTopic ? gamingTermCoverage(claims, requirement.terms) >= 0.5
-              : gamingRequirementSupported(claims, requirement, body, input.game, input.requestedVersion, record.headingPath);
-            if (!claims || !supportsTopic) return [];
-            // Keep explicit limits and dependent continuations attached when
-            // selecting prose from an already approved record.
-            let start = index;
-            let end = index + 1;
-            while (start > 0 && gamingDetachedQualification(paragraphs[start - 1], [], { requirement, text: body })) start--;
-            while (end < paragraphs.length && (GAMING_SUBJECT_LIMIT.test(paragraphs[end])
-              || /^(?:it|they|this|that)\s+/iu.test(paragraphs[end])
-              || gamingDetachedQualification(paragraphs[end], [], { requirement, text: body }))) end++;
-            return [{ text: paragraphs.slice(start, end).join(' ') }];
+          ? gamingBlockPassages(text, {
+            supports: body => answers(body, requirement),
+            attaches: (neighbor, body, following, previous) => following
+              ? GAMING_SUBJECT_LIMIT.test(neighbor) || /^(?:it|they|this|that)\s+/iu.test(neighbor)
+                || gamingDetachedQualification(neighbor, [], { requirement, text: body })
+                // A limitation that answers no part of the request alone and
+                // continues the topic of the block before it stays with it.
+                || gamingDetachedQualification(neighbor) && !obligations.some(other => answers(neighbor, other))
+                  && gamingTermCoverage(neighbor, gamingSourceTopicTerms(previous)) > 0
+              : gamingDetachedQualification(neighbor, [], { requirement, text: body }),
+            completes: (body, neighbor) => obligations.some(other => !answers(body, other) && !answers(neighbor, other)
+              && answers(body + ' ' + neighbor, other)),
+            continues: (before, heading, neighbor) => gamingArticleRouteContinuation(before, heading, neighbor) === neighbor,
+            printable
           })
         : [{ text }];
       for (const item of owned) {
@@ -1664,17 +1756,8 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
           recipeIdentities.add(recipeIdentity);
           if (recipeIdentities.size > 1) return;
         }
-        if (documentedOverview) {
-          const attributed = gamingAttributableClaimText(rendered, input.game, { title: source.title, headings: record.headingPath?.at(-1) });
-          const topic = overviewTopicWord(requirement.terms[0]);
-          // A topical sentence cannot vouch for unrelated text in the same record.
-          // Keep dependent limits and tracking details with their antecedent.
-          if (attributed.replace(/\s+/gu, ' ').trim() !== rendered.replace(/\s+/gu, ' ').trim()
-            || !rendered.split(/\r?\n+|(?<=[.!?])\s+/u).every((sentence, index) =>
-              gamingLexicalTokens(sentence).some(word => overviewTopicWord(word) === topic)
-              || index > 0 && (gamingOverviewDependentLimit(sentence, [topic])
-                || /^(?:it (?:is|was) (?:also )?(?:here|there) (?:that|where)|they can do so)\b/iu.test(sentence)))) continue;
-        }
+        if (documentedOverview && !documentedOverviewQuotes(rendered, overviewTopicWord(requirement.terms[0]), input.game,
+          { title: source.title, headings: record.headingPath?.at(-1) })) continue;
         // A general passage is offered once, however many parts of the
         // question it answers. Selecting it covers each of those parts.
         const id = 'evidence_' + gamingClearHash([binding, general ? 'passage' : requirement.requirement, record.sourceId, record.publicUrl,
