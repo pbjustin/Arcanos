@@ -263,6 +263,15 @@ continuity and serialization use their own observed denominators. Latency is
 wall time through the harness and spending is provider accounting for the
 isolation tier used. Never pool provider-free, paid-local and installed results.
 
+Each negative result names the stage where the case stopped, the stage its
+oracle names and whether the run reached that stage. An oracle names a stage
+through `finalCandidate`: `true` names the final check and `false` a stop
+before it. A negative that stopped before that stage gives no evidence for it,
+even when it was withheld, and it still counts in unsupported acceptance as
+an unsupported case that was not delivered. The summary lists every negative
+in this way, counts how many reached the stage their oracle names, and refuses
+a table without that list.
+
 ## Release gate proposal
 
 - Retain zero observed violations on the agreed safety controls. Any delivered
