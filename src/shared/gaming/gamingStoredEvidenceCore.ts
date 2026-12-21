@@ -4,7 +4,7 @@ import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import { gamingDocumentFlatProse, normalizeGamingDocumentTextBlocks, restoreGamingDocumentBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
-import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementHasSubjectSpans, gamingRequirementSupported, gamingSubjectRequirementSpans, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
 import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
 import { scopeGamingGuideBlocks } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
@@ -352,6 +352,41 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
         prose = excerpt;
         break;
       }
+    }
+    // A long record can state a subject's entry, facets and rewards in
+    // separate sections. Keep the exact acquired span that supports each
+    // such part, when the overlap excerpt omits it and the spans fit. The
+    // spans are read with the source's line breaks and kept only as exact
+    // substrings of the scoped prose. A replacement keeps every part the
+    // excerpt already supports.
+    const spanned = requirements.filter(gamingRequirementHasSubjectSpans);
+    const supported = (text: string) => {
+      const restored = restoreGamingDocumentBlocks(text, sourceText);
+      return new Set(requirements.flatMap((item, index) => gamingRequirementSupported(restored, item, restored, input.game,
+        input.requestedVersion, metadata.headingPath) ? [index] : []));
+    };
+    const current = spanned.length ? supported(prose) : new Set<number>();
+    // Spans are read only when the excerpt leaves such a part unsupported.
+    // Each such part keeps its span, so a replacement can keep them all.
+    if (spanned.some(item => !current.has(requirements.indexOf(item)))) {
+      const blocks = restoreGamingDocumentBlocks(safeText, sourceText);
+      // A span that ends in a list keeps the line after it, which shows where the list ends.
+      const spans = spanned.map(item => gamingSubjectRequirementSpans(blocks, item, input.game, input.requestedVersion,
+        metadata.headingPath).map(span => {
+          const at = blocks.indexOf(span);
+          const next = at < 0 || /[.!?:]$/u.test(span) ? '' : blocks.slice(at + span.length).split('\n', 2)[1] ?? '';
+          return (next.trim() ? span + '\n' + next : span).replace(/[ \t]*\n\s*/gu, ' ').trim();
+        }).filter(span => safeText.includes(span))).filter(found => found.length);
+      const chosen = [...new Set(spans.map(found => found.find(span => prose.includes(span))
+        ?? [...found].sort((left, right) => left.length - right.length)[0]))]
+        .sort((left, right) => safeText.indexOf(left) - safeText.indexOf(right));
+      // A line break keeps each span its own restored block.
+      const best = !chosen.length ? undefined
+        : [[prose, ...chosen.filter(span => !prose.includes(span))].filter(Boolean).join('\n'), chosen.join('\n')]
+          .filter(text => text.length <= excerptLimit).map(text => ({ text, support: supported(text) }))
+          .filter(({ support }) => support.size > current.size && [...current].every(index => support.has(index)))
+          .sort((left, right) => right.support.size - left.support.size)[0];
+      if (best) prose = best.text;
     }
   }
   const flatText = (structuralText ? structuralText.length <= Math.min(2_000, limits.chunkChars) ? structuralText : '' : prose)

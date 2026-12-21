@@ -8,7 +8,7 @@ import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, gamingBo
   gamingEligibleCompletionProcedures, gamingCompletionAnswerDecision, gamingObjectiveRowProcedure, gamingSubjectPassages, gamingClaimWords,
   gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingSubjectFacetMatches, gamingRequirementSupported, gamingTermCoverage,
   gamingBlockRestriction, gamingDetachedQualification, gamingLexicalTokens, gamingOverviewDependentLimit, gamingSourceTopicTerms, GAMING_SUBJECT_LIMIT,
-  gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement, gamingSubjectConversionResult,
+  gamingSubjectFacts, gamingSubjectCountMatches, gamingSubjectDetailSupportsRequirement, gamingSubjectConversionResult, gamingSubjectRequirementSpans,
   gamingActionInstruction, gamingCheckedLocationRequirement, gamingEarlyEquipmentUpgradePassages, gamingRecipeIdentity, gamingRequestedConditionalOutcomeMatches,
   gamingStartingActionMatches, gamingStartingActionText, selectGamingStartingExcerpt,
   requestsGamingGuideOverview,
@@ -1400,7 +1400,8 @@ export function requiresGamingEvidenceClaims(input: GamingRetrievalPolicyInput, 
   if (input.mode !== 'guide') return false;
   const named = gamingAnswerRequirements(input, knowledge, coverage);
   return Boolean(gamingCheckedLocationRequirement(input))
-    || named.some(item => item.relation === 'subject' || item.earlyEquipmentUpgrade || item.ingredientQuantities !== undefined)
+    || named.some(item => item.relation === 'subject' || item.relation === 'facet' || item.earlyEquipmentUpgrade
+      || item.ingredientQuantities !== undefined)
     || !!conditionedActionScope(input, knowledge, coverage, named);
 }
 
@@ -1619,14 +1620,27 @@ interface GamingBlockReading {
  * passage of a paragraph group cannot be printed, the group offers none, so
  * its remaining blocks never stand in for the answer that the source gives.
  */
-function gamingBlockPassages(text: string, reading: GamingBlockReading): Array<{ text: string }> {
+function gamingBlockPassages(text: string, reading: GamingBlockReading, units: readonly string[] = []): Array<{ text: string }> {
+  // A unit is whole lines that a reader read together, such as a lead line
+  // and its list. It is one block that keeps its line breaks, and it is read
+  // and printed whole, with the blocks beside it read as for any sentence.
+  let joined = text;
+  for (const unit of text.includes('\u0001') ? [] : units) {
+    const at = joined.indexOf(unit);
+    const end = at + unit.length;
+    if (at < 0 || !unit.includes('\n') || joined.slice(joined.lastIndexOf('\n', at - 1) + 1, at).trim()
+      || joined.slice(end, (joined.indexOf('\n', end) + 1 || joined.length + 1) - 1).trim()) continue;
+    joined = joined.slice(0, at) + unit.replace(/\r?\n/gu, '\u0001') + joined.slice(end);
+  }
   // A sentence mark left without words, such as the end of a removed label,
   // does not begin a printed passage.
-  const blocks = text.split(/\r?\n\s*\n/u).flatMap((group, index) => group.split(/\r?\n/u)
-    .map(block => block.trim().replace(/^[^\p{L}\p{N}]*[.!?]\s+/u, '')).filter(Boolean).map(body => ({ body, group: index })));
-  const sentence = (index: number) => index >= 0 && index < blocks.length && /[.!]$/u.test(blocks[index].body)
-    && !/^#{1,6}\s/u.test(blocks[index].body);
-  const restriction = (index: number) => index >= 0 && index < blocks.length && gamingBlockRestriction(blocks[index].body);
+  const blocks = joined.split(/\r?\n\s*\n/u).flatMap((group, index) => group.split(/\r?\n/u)
+    .map(block => block.trim().replace(/^[^\p{L}\p{N}]*[.!?]\s+/u, '')).filter(Boolean)
+    .map(body => ({ body: body.replace(/\u0001/gu, '\n'), group: index, unit: body.includes('\u0001') })));
+  const sentence = (index: number) => index >= 0 && index < blocks.length && (blocks[index].unit
+    || /[.!]$/u.test(blocks[index].body) && !/^#{1,6}\s/u.test(blocks[index].body));
+  const restriction = (index: number) => index >= 0 && index < blocks.length && !blocks[index].unit
+    && gamingBlockRestriction(blocks[index].body);
   const offered = blocks.flatMap(({ body, group }, index) => {
     if (!sentence(index)) return [];
     const supported = reading.supports(body);
@@ -1634,8 +1648,10 @@ function gamingBlockPassages(text: string, reading: GamingBlockReading): Array<{
     let start = index;
     let end = index + 1;
     let completed = false;
+    // A unit keeps its own line, so its list never runs into the next block.
     const passage = () => blocks.slice(start, end).flatMap((block, offset) =>
-      start + offset < index || sentence(start + offset) || restriction(start + offset) ? [block.body] : []).join(' ');
+      start + offset < index || sentence(start + offset) || restriction(start + offset) ? [block] : [])
+      .map((block, position, kept) => (position ? block.unit || kept[position - 1].unit ? '\n' : ' ' : '') + block.body).join('');
     while (restriction(start - 1) || sentence(start - 1) && reading.attaches(blocks[start - 1].body, body, false, '')) start--;
     // A label followed by a list of materials can be the only indication
     // that the items are required. Keep their source order and the label.
@@ -1770,6 +1786,36 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       const printable = (body: string) => safeClaimPassage(body) && !qualifiedClaimExceedsScope(body)
         && (!documentedOverview || documentedOverviewQuotes(body, overviewTopicWord(requirement.terms[0]), input.game,
           { title: source.title, headings: record.headingPath?.at(-1) }));
+      const reading: GamingBlockReading = {
+        supports: body => answers(body, requirement),
+        attaches: (neighbor, body, following, previous) => following
+          ? GAMING_SUBJECT_LIMIT.test(neighbor) || /^(?:it|they|this|that)\s+/iu.test(neighbor)
+            || gamingDetachedQualification(neighbor, [], { requirement, text: body })
+            // A limitation that answers no part of the request alone and
+            // continues the topic of the block before it stays with it.
+            || gamingDetachedQualification(neighbor) && !obligations.some(other => answers(neighbor, other))
+              && gamingTermCoverage(neighbor, gamingSourceTopicTerms(previous)) > 0
+          : gamingDetachedQualification(neighbor, [], { requirement, text: body }),
+        completes: (body, neighbor) => obligations.some(other => !answers(body, other) && !answers(neighbor, other)
+          && answers(body + ' ' + neighbor, other)),
+        continues: (before, heading, neighbor) => gamingArticleRouteContinuation(before, heading, neighbor) === neighbor,
+        printable
+      };
+      // A subject's facet may be a source list after its lead line, or a
+      // statement under the release heading it carries. Each reader span of
+      // several lines is one block, and a block outside every span answers
+      // no facet, so the limits beside a span and an unprintable group govern
+      // it as they govern any passage.
+      const facetSpans = requirement.relation === 'facet' && passageScoped && !unit
+        ? gamingSubjectRequirementSpans(text, requirement, input.game, input.requestedVersion, record.headingPath) : undefined;
+      const squash = (value: string) => value.replace(/\s+/gu, ' ').trim();
+      const facetUnits = facetSpans?.filter(span => span.includes('\n')) ?? [];
+      const facetBlocks = facetSpans && gamingBlockPassages(text, { ...reading, supports: body => facetUnits.some(span => span === body)
+        || facetSpans.some(span => squash(span).includes(squash(body))) && reading.supports(body),
+        // A block that answers another part of the request is that part's
+        // passage, not a limit of this one.
+        attaches: (neighbor, body, following, previous) => reading.attaches(neighbor, body, following, previous)
+          && !obligations.some(other => other !== requirement && answers(neighbor, other)) }, facetUnits);
       const owned = location ? acquiredLocationSpans(input, knowledge, locationStatements, passage, sourceNumber, text)
         : conditioned
         ? conditioned.limits.filter(limit => limit.recordId === record.recordId && limit.source === sourceNumber)
@@ -1780,22 +1826,9 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
         : requirement.relation === 'subject' && !('subjectValue' in passage && passage.subjectValue)
         ? gamingSubjectPassages(text, requirement.terms, input.game, input.requestedVersion, record.headingPath)
           .filter(item => gamingSubjectDetailSupportsRequirement(item.detail, requirement))
+        : facetBlocks ? facetBlocks
         : (passageScoped || recipe) && !unit
-          ? gamingBlockPassages(text, {
-            supports: body => answers(body, requirement),
-            attaches: (neighbor, body, following, previous) => following
-              ? GAMING_SUBJECT_LIMIT.test(neighbor) || /^(?:it|they|this|that)\s+/iu.test(neighbor)
-                || gamingDetachedQualification(neighbor, [], { requirement, text: body })
-                // A limitation that answers no part of the request alone and
-                // continues the topic of the block before it stays with it.
-                || gamingDetachedQualification(neighbor) && !obligations.some(other => answers(neighbor, other))
-                  && gamingTermCoverage(neighbor, gamingSourceTopicTerms(previous)) > 0
-              : gamingDetachedQualification(neighbor, [], { requirement, text: body }),
-            completes: (body, neighbor) => obligations.some(other => !answers(body, other) && !answers(neighbor, other)
-              && answers(body + ' ' + neighbor, other)),
-            continues: (before, heading, neighbor) => gamingArticleRouteContinuation(before, heading, neighbor) === neighbor,
-            printable
-          })
+          ? gamingBlockPassages(text, reading)
         : [{ text }];
       for (const item of owned) {
         const body = item.text.trim();
@@ -1846,8 +1879,10 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
   const reportsParts = general || Boolean(conditioned);
   const hinted = reportsParts ? gamingHintedRequestParts(input) : [];
   // Each part is named by bounded plain words.
+  // A facet shares its subject's words, so its own facet word names it.
   const requestParts = (!reportsParts ? [] : hinted.length ? hinted : obligations)
-    .map(({ requirement, terms }) => ({ label: requirement, words: gamingBoundedWords(terms) }));
+    .map(({ requirement, terms, relation, facet }) => ({ label: requirement,
+      words: gamingBoundedWords(relation === 'facet' && facet ? [...terms, facet] : terms) }));
   const parts = requestParts.every(part => part.words) && new Set(requestParts.map(part => part.label)).size === requestParts.length
     ? requestParts : [];
   const sourceCatalog = 'Verified claim evidence:\n' + JSON.stringify(evidence.map(({ id, subjectId, sourceNumber, text, facts, requirement, alsoCovers }) =>

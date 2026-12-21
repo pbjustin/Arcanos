@@ -356,6 +356,90 @@ of the question that names something else has no passage of its own there, so
 a complete answer to it depends on the model reporting that part as not
 stated.
 
+#### Later parts about the first part's subject
+
+A later part can ask about the subject that the first part names, as in
+"how do I start X, what activities are involved, and what can I earn by
+completing them?" The subject is the target that the first part's own
+requirement reads: a procedure, a location or a function, or the subject of
+"what is X". It is two to five words that the player wrote together and is
+not a coordinated pair. A first part read any other way keeps every later
+part as written, so a verb never becomes part of the subject. Every later
+part must also be one of a closed set of follow-up questions. These ask
+what completing the subject earns, what its rewards are, or what
+activities, objectives, missions, tasks or challenges it involves. What an
+edition or pass includes is its contents, not its activities. Each such
+part then needs its facet of the same subject. Any other later part keeps
+the ordinary reading for every part. When the frontend names the subject of
+an unfamiliar question, its parts are read as the player wrote them, as
+before. The requested game's own name and its registry aliases are never
+required gameplay words. A case-sensitive alias is removed only in its own
+spelling. Identity, edition and wrong-game checks still read the whole
+question and source.
+
+Each part needs affirmative acquired text about the named subject:
+
+- Starting it needs the subject's own entry fact or one complete sentence
+  whose main clause says that players choose, select or create the named
+  subject at character creation. Every word of the subject must belong to
+  that choice. A myth, a disputed claim, a hedge, a condition, a past state
+  or a pointer to another article supplies nothing. A release that the
+  sentence names must be the requested one.
+- Activities need the subject's own classification of its objectives or
+  activities, or a lead line stating that its activities are split into a
+  number of categories. That lead line must be followed by exactly that many
+  label lines and then a further line. Labels must name entries. A status
+  such as "not yet known", a pointer such as "listed below", an alternative
+  or a restriction is not a label. Nor is a list of rewards, gear or other
+  things.
+- Rewards need the overview reward list, or one affirmative sentence that
+  names the items. They can also come from a lead line about completing the
+  whole subject, followed by item lines that all carry the same leading
+  placeholder marker and then a further line. A generic, conditional or
+  negated statement supplies nothing. Nor does a status or pointer such as
+  "to be announced", "the following" or "detailed in our rewards guide".
+
+A list that runs to the end of the text may continue past it, as one that
+chunking cut does, so it supplies nothing. Negated, uncertain or future
+statements are never support. Nor is a span that names another subject with
+the same final word. When a release is requested, a span must belong to
+that release or to none. Otherwise a span keeps a release that its own line
+states. A span directly under a release heading in the same text keeps that
+heading. Any other span under a release, including a stored section of one,
+is withheld. Each span carries the lines beside it that limit it: up to
+three restriction lines before it, and up to three lines after it that
+refer back to it or state a limit, qualification, freshness note or future
+change.
+
+These answers use the passage catalog only, so each acquired passage is
+printed verbatim with its own citation and with the limits that the source
+states beside it. A passage that cannot be printed with its limits is never
+printed without them, and the answer is then withheld. A neighbouring
+passage that answers another part of the request is that part's own
+passage, not a limit. When a long page states the parts in separate
+sections, the evidence excerpt keeps each supporting span as exact source
+text. A replacement excerpt must still support every part that the first
+excerpt supported. The readers bound their work. They do not read
+overlong lines or long runs of sentence marks for overview facts, and they
+locate spans without building patterns from source text.
+
+Known limits:
+
+- A later part made only of words that carry no meaning on their own, such
+  as "what can I get for completing it?", is dropped by the shared clause
+  reading before the subject reading sees it.
+- Extracted text does not distinguish a heading from a list item. A counted
+  list shorter than its stated count, followed by a heading shaped like a
+  label, reads that heading as an item.
+- A list that is the last content of a page is withheld, because its end
+  cannot be shown.
+- A stored record whose heading path names a release is withheld when no
+  release is requested.
+- A generic edition word such as "Classic" in a page title can still mark a
+  same-game page as another edition with `GAME_MISMATCH`.
+- Differing reward lists from two sources are not detected as a conflict,
+  so each printed list stays under its own citation.
+
 #### Reasons and review of printed passages
 
 A withheld answer is reported with its real cause. When the provider answered
