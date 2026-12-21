@@ -648,6 +648,14 @@ describe('MCP for approved frontends', () => {
     const encoded = { ...headers, 'Mcp-Name': ` =?base64?${Buffer.from('coreAsk').toString('base64')}?= ` };
     expect((await claude.post(body, encoded).expect(200)).body.result.structuredContent).toMatchObject({ ok: true });
     expect(backend.effects()).toMatchObject({ jobs: 1, providerAdmissions: 1 });
+    // Core asks for nothing, and the SDK runs a call beside an answer that it cannot read, so the question counts.
+    const unreadableAnswer = statelessMcpRequest('tools/call', {
+      name: 'coreAsk', arguments: { prompt: 'Counted beside an unreadable answer.', idempotencyKey: 'answered-question' },
+      inputResponses: 7,
+    });
+    expect((await claude.post(unreadableAnswer.body, unreadableAnswer.headers).expect(200)).body.result.structuredContent)
+      .toMatchObject({ ok: true });
+    expect(backend.effects()).toMatchObject({ jobs: 2, providerAdmissions: 2 });
   });
 
   it('renews a token that expires during admission without submitting the job', async () => {
