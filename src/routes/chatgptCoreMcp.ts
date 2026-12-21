@@ -65,8 +65,24 @@ function statelessHeader(req: express.Request, name: string): string | undefined
 }
 
 /**
- * Whether the SDK will run this stateless tool call. It checks the headers and envelope only after Core has admitted
- * a question, so Core asks its classifier first. A call that the SDK refuses never counts against the question budget.
+ * A name header as the SDK reads it. A client may send any value as UTF-8 in base64 between `=?base64?` and `?=`. A
+ * value that is not canonical base64 names nothing.
+ */
+function decodeNameHeader(value: string): string | undefined {
+  if (!value.startsWith('=?base64?') || !value.endsWith('?=')) return value;
+  const encoded = value.slice('=?base64?'.length, -'?='.length);
+  if (!/^(?:[\dA-Za-z+/]{4})*(?:[\dA-Za-z+/]{2}==|[\dA-Za-z+/]{3}=)?$/u.test(encoded)) return undefined;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(encoded, 'base64'));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the SDK will run this stateless tool call. It checks the headers, envelope and request state only after Core
+ * has admitted a question, so Core checks them first, with the SDK's classifier and rules. A call that the SDK refuses
+ * for them does not count against the question budget.
  */
 function isRunnableStatelessCall(req: express.Request, name: string): boolean {
   const header = (field: string) => statelessHeader(req, field)?.replace(/^ +| +$/gu, '');
@@ -74,8 +90,10 @@ function isRunnableStatelessCall(req: express.Request, name: string): boolean {
   const route = classifyInboundRequest({
     httpMethod: 'POST', protocolVersionHeader: header('mcp-protocol-version'), mcpMethodHeader, mcpNameHeader, body: req.body,
   });
+  const requestState: unknown = req.body.params.requestState;
   return route.kind === 'modern' && route.classification.revision === STATELESS_PROTOCOL_VERSION
-    && mcpMethodHeader === 'tools/call' && mcpNameHeader === name;
+    && mcpMethodHeader === 'tools/call' && mcpNameHeader !== undefined && decodeNameHeader(mcpNameHeader) === name
+    && (requestState === undefined || typeof requestState === 'string');
 }
 
 const APPROVAL_REQUEST = 'approval';

@@ -375,7 +375,7 @@ consent and renewal.
 
 | Tool | Input | Scope beyond `arcanos:core:query` | Result and effects |
 | --- | --- | --- | --- |
-| `coreAsk` | `prompt`, `idempotencyKey`; optional `sessionId`, `answerMode` (`direct` or `explained`), `maxOutputTokens` (integer 1–4096) | Both `arcanos:core:memory:read` and `arcanos:core:memory:write` when using a session | Submits one durable job through provider admission, then waits at most one second for its result. Over MCP 2026-07-28, a call with a malformed envelope or protocol headers is refused before admission. |
+| `coreAsk` | `prompt`, `idempotencyKey`; optional `sessionId`, `answerMode` (`direct` or `explained`), `maxOutputTokens` (integer 1–4096) | Both `arcanos:core:memory:read` and `arcanos:core:memory:write` when using a session | Submits one durable job through provider admission, then waits at most one second for its result. Over MCP 2026-07-28, a call with a malformed envelope, protocol header or request state is refused before admission. |
 | `getCoreJobResult` | `jobId` | `arcanos:core:memory:read` for a session-bound job | Read-only, bounded wait up to 20 seconds. Requires the original owner and verifies private job provenance. |
 | `startCoreSession` | `idempotencyKey` | `arcanos:core:memory:write` | Creates or replays an empty owned session and returns its `sessionId`. |
 | `readCoreMemory` | `sessionId` | `arcanos:core:memory:read` | Returns the explicit notes in the exact owned session, up to 16. |

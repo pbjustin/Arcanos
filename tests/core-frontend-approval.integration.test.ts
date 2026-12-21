@@ -384,8 +384,12 @@ describe('MCP 2026-07-28 for approved frontends', () => {
       const response = await claude.post(message, changed).expect(400);
       expect([changed, response.body.error.code]).toEqual([changed, code]);
     }
+    const unreadable = structuredClone(body);
+    unreadable.params.requestState = 123;
+    expect((await claude.post(unreadable, headers).expect(200)).body.error.code).toBe(-32602);
     expect(backend.effects()).toMatchObject({ jobs: 0, providerAdmissions: 0 });
-    expect((await claude.call('coreAsk', question)).structuredContent).toMatchObject({ ok: true });
+    const encoded = { ...headers, 'Mcp-Name': ` =?base64?${Buffer.from('coreAsk').toString('base64')}?= ` };
+    expect((await claude.post(body, encoded).expect(200)).body.result.structuredContent).toMatchObject({ ok: true });
     expect(backend.effects()).toMatchObject({ jobs: 1, providerAdmissions: 1 });
   });
 
