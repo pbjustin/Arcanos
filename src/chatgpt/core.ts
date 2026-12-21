@@ -83,29 +83,32 @@ const unicodeName = (character: string) => `[U+${character.codePointAt(0)!.toStr
 const OTHER_LATIN_LETTERS = 'ßẞæÆøØœŒþÞðđĐħĦłŁŋŊ';
 /**
  * Alphabets whose letters a reader cannot take for Latin ones, and the letters that give a word away as one of them.
- * In Cyrillic and Greek, many letters look like Latin letters, digits or small capitals, so only the others count. A short
- * word such as в therefore gets names. Japanese and Korean text mixes Han characters with its own.
+ * In Cyrillic and Greek, many letters look like Latin letters, digits or small capitals, so only letters that look like
+ * none of them count. Words without one, such as в or Привет, therefore get names. Japanese and Korean text mixes Han
+ * characters with its own.
  */
 const foreignAlphabets: readonly (readonly [alphabet: string, giveaways?: string])[] = [
   ...['Arabic', 'Hebrew', 'Syriac', 'Thaana', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu',
     'Kannada', 'Malayalam', 'Sinhala', 'Thai', 'Lao', 'Tibetan', 'Myanmar', 'Khmer', 'Georgian', 'Ethiopic']
     .map(script => [`\\p{scx=${script}}`] as const),
   [String.raw`\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Bopomofo}`],
-  [String.raw`\p{scx=Cyrillic}`, 'БГДЖИЙЛПФЦШЩЫЭЮЯджийлфцщыэюя'],
-  [String.raw`\p{scx=Greek}`, 'ΓΔΘΛΞΠΣΦΨΩζθλξφψ'],
+  [String.raw`\p{scx=Cyrillic}`, 'ДЛФЦЫЭЮдлфцыэю'],
+  [String.raw`\p{scx=Greek}`, 'ΔΘΛΞΣΦΨΩζθλξφψ'],
 ];
 const foreignWords = foreignAlphabets.map(([alphabet, giveaways = `[${alphabet}]&&\\p{L}`]) => ({
-  alphabet: new RegExp(String.raw`^[${alphabet}\p{M}\p{No}\d]+$`, 'v'), giveaway: new RegExp(`[${giveaways}]`, 'v'),
+  alphabet: new RegExp(String.raw`^[${alphabet}\p{M}\d]+$`, 'v'), giveaway: new RegExp(`[${giveaways}]`, 'v'),
 }));
 /**
  * Letters, digits and symbols that a form can show as they are, but that a reader could take for a letter of a mark.
  * Keys are in the form that `readAsMarkLetters` compares.
  */
 const markLookAlikes = new Map(Object.entries({
-  B: 'ßẞВвЬьЪъΒβ8', C: 'СсϹϲς¢', D: 'ĐđðԀԁ', F: 'ҒғϜϝ', G: 'ԌԍБб6', H: 'ĦħНнҢңҺһΗ', J: 'ЈјϳͿ', K: 'КкҚқҜҝҠҡΚκϰ₭',
-  M: 'МмӍӎΜϺϻ', N: 'ŊŋПпИиΝη₦', P: 'ÞþРрҎҏΡρϱ₱₽', Q: 'ԚԛϘϙ', R: 'ЯяГг℞℟', S: 'Ѕѕ5$', T: 'ТтҬҭΤτ₮₸', V: 'Ѵѵν∨√',
-  W: 'ԜԝШшЩщѠѡω₩', X: 'ХхҲҳЖжΧχ×⨯✕✗', Z: 'Ζ2',
+  B: 'ßẞВвЬьЪъΒβ8₿', C: 'СсҪҫϹϲς¢₵', D: 'ĐđðԀԁ', F: 'ҒғϜϝ₣', G: 'ԌԍБб6₲', H: 'ĦħНнҢңҺһΗ', J: 'ЈјϳͿ',
+  K: 'КкҚқҜҝҞҟҠҡӃӄΚκϰ₭', M: 'МмӍӎΜϺϻ', N: 'ŊŋПпИиΝη₦', P: 'ÞþРрҎҏΡρϱ₱₽', Q: 'ԚԛϘϙ', R: 'ЯяГг℞℟', S: 'Ѕѕ5$',
+  T: 'ТтҬҭΤτ₮₸', V: 'Ѵѵν∨√', W: 'ԜԝШшЩщѠѡω₩', X: 'ХхҲҳӼӽӾӿЖжΧχ×⨯✕✗', Z: 'Ζ2',
 }).flatMap(([letter, lookAlikes]) => [...lookAlikes.normalize('NFKD')].map(character => [character, letter])));
+/** Negative circled and negative squared capitals and regional indicators, which have no decomposition, in A to Z order. */
+const enclosedCapitals = [0x1F150, 0x1F170, 0x1F1E6];
 
 function nameUnseen(part: string, emoji?: string): string {
   if (emoji) return emoji;
@@ -124,14 +127,16 @@ function isPlainLatin(character: string): boolean {
 }
 
 /**
- * Name every letter or digit of a word that could pass for another, such as a Cyrillic а among Latin letters. A word
- * entirely in one other alphabet keeps its letters if one of them gives it away, as the П does in Привет.
+ * Name every letter or number of a word that could pass for another, such as a Cyrillic а among Latin letters. A word
+ * entirely in one other alphabet keeps its letters if one of them gives it away, as the Д does in Дом. A mark on i or j
+ * can take the place of its dot, so it gets a name unless the two make one letter, as in í.
  */
 function nameLookAlikes(word: string): string {
-  if (!/[A-Za-z]/u.test(word) && foreignWords.some(({ alphabet, giveaway }) => alphabet.test(word) && giveaway.test(word))) {
-    return word;
-  }
-  return word.replace(/[\p{L}\p{Nd}\p{Nl}]/gu, character => isPlainLatin(character) ? character : unicodeName(character));
+  const foreign = !/[A-Za-z]/u.test(word)
+    && foreignWords.some(({ alphabet, giveaway }) => alphabet.test(word) && giveaway.test(word));
+  return word.replace(/([\p{L}\p{N}])(\p{M}*)/gu, (letter: string, character: string, marks: string) =>
+    (foreign || isPlainLatin(character) ? character : unicodeName(character))
+    + (/\p{Soft_Dotted}/u.test(character) && [...letter.normalize('NFC')].length > 1 ? [...marks].map(unicodeName).join('') : marks));
 }
 
 /** What the owner reads. Each part that a person could miss or mistake for something else gets a name. */
@@ -148,8 +153,11 @@ function showNote(text: string): string {
 
 /** Read the form as letters only, as a quick reader could: without accents, and with look-alikes read as letters. */
 function readAsMarkLetters(shown: string): string {
-  return [...shown.normalize('NFKD').replace(/\p{M}/gu, '')]
-    .map(character => markLookAlikes.get(character) ?? character.toUpperCase()).join('');
+  return [...shown.normalize('NFKD').replace(/\p{M}/gu, '')].map(character => {
+    const point = character.codePointAt(0)!;
+    const first = enclosedCapitals.find(start => point >= start && point < start + 26);
+    return first === undefined ? markLookAlikes.get(character) ?? character.toUpperCase() : String.fromCodePoint(0x41 + point - first);
+  }).join('');
 }
 
 /** Core picks the mark after it knows what the owner will read, so the form cannot seem to contain it and end early. */

@@ -287,31 +287,39 @@ form.
   without the tick saves nothing and ends that approval.
 - Core refuses a confirmation token among the arguments, whatever its value.
 - The form states the length of the note and puts it between two copies of a random
-  six-letter mark, such as `KTRWBX`. Core picks the mark after it knows what the form
-  will show. It draws again while the form contains the mark in any letter case,
-  with accents, or spelled with characters that look like its letters, such as
-  `КТЯШВХ` in Cyrillic or `KTRW8X`. Everything between the marks is saved, whatever
-  the note says about itself.
+  six-letter mark, such as `KTRWBX`. Core picks the mark from about 47 million after
+  it knows what the form will show. It draws again while the form contains the mark
+  in any letter case, with accents, or spelled with look-alikes that Core knows, such
+  as `KTRW8X` or `ⓀⓉⓇⓌⒷⓍ`. Core cannot know every look-alike, so a note could still
+  imitate the mark, but only by guessing it. Everything between the marks is saved,
+  whatever the note says about itself.
 - Square brackets name what an app could hide: line breaks, carriage returns, tabs,
   extra spaces, long stacks of accents, and characters that are invisible, blank, or
   drawn over others, such as `[U+200B]`. A bracket in the note that would read as a
   name gets one too.
-- Brackets also name letters and digits that a reader could take for others. In a
-  word with a Latin letter, Core names every letter and digit that is not Latin, so
-  `exаmple` with a Cyrillic `а` appears as `ex[U+0430]mple`. Accented Latin letters
-  and letters such as `ß` or `ø` appear as written. A word without Latin letters
-  appears as written when it is in one other alphabet and has a letter that only
-  that alphabet uses, such as the `П` in `Привет`. Otherwise its letters get names,
-  so the Greek `ΚΑΙ` appears as `[U+039A][U+0391][U+0399]`. Short Russian or Greek
-  words such as `в` get names too.
+- Brackets also name letters, digits and other numbers that a reader could take for
+  others. In a word with a Latin letter, Core names every letter and number that is
+  not Latin, so `exаmple` with a Cyrillic `а` appears as `ex[U+0430]mple`, and `m²`
+  as `m[U+00B2]`. Accented Latin letters and letters such as `ß` or `ø` appear as
+  written. A mark on `i` or `j` gets a name unless the two make one letter, as in
+  `í`, because the mark can take the place of the dot. So `bitcoin` with a dot mark
+  after its `i` appears as `bi[U+0307]tcoin`.
+- A word without Latin letters appears as written when it is in one other alphabet
+  and has a letter that looks like no Latin letter, such as the `Д` in `Дом`.
+  Otherwise its letters get names, so `ВАИК` appears as
+  `[U+0412][U+0410][U+0418][U+041A]`, and the Greek `ΚΑΙ` as
+  `[U+039A][U+0391][U+0399]`. Many Cyrillic and Greek letters look like Latin ones,
+  so much Russian and Greek text gets names, such as `Привет` and `в`.
 - No two notes produce the same form, and Core saves the note exactly as written.
   The names appear only in the form. Two notes can still look alike in some fonts.
-  Core shows symbols and punctuation as written, so `×` can pass for `x`, and it
-  cannot know how every app draws a character. Read the whole form.
+  Core shows symbols and punctuation as written, so `×` can pass for `x`. Some
+  letters of other alphabets, such as the Han `丅`, can pass for Latin ones too, and
+  Core cannot know how every app draws a character. Read the whole form.
 - Right-to-left text can change the order in which an app shows the text around it.
   The form says so when a note contains any.
-- The form holds about 3,850 characters, and fewer when many need names. Core
-  refuses a longer note instead of showing part of it.
+- The form holds about 3,850 characters of Latin text, but only about 470 when every
+  character needs a name, as in much Russian or Greek text. Core refuses a longer
+  note instead of showing part of it.
 - An approval lasts five minutes, or longer if `CONFIRMATION_CHALLENGE_TTL_MS` is.
   Claude may close the form sooner.
 - An open approval exists only in the web process that asked. A restart, a

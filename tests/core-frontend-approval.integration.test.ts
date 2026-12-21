@@ -258,9 +258,14 @@ describe('what the owner sees before approving', () => {
   it.each([
     ['ordinary text', 'Prefers "short" examples, ‘tea’, a[0], [links](x) and - [ ] tasks.', undefined],
     ['whole emoji', 'I ❤️ tea 👩🏽‍💻 🏴󠁧󠁢󠁥󠁮󠁧󠁿 1️⃣ 😀', undefined],
-    ['other alphabets', 'Καλημέρα φίλε 日本語 नमस्ते Привет, мир! Я пошёл домой.', undefined],
-    ['short words of letters that look Latin', 'Я пошёл в магазин, а потом домой.',
-      'Я пошёл [U+0432] магазин, [U+0430] [U+043F][U+043E][U+0442][U+043E][U+043C] домой.'],
+    ['other alphabets', 'Καλημέρα φίλε 日本語 नमस्ते Это дом, люди.', undefined],
+    ['Cyrillic words whose letters all look Latin', 'Привет! Я пошёл в магазин, а потом домой. ВАИК',
+      '[U+041F][U+0440][U+0438][U+0432][U+0435][U+0442]! [U+042F] пошёл [U+0432] [U+043C][U+0430][U+0433][U+0430][U+0437][U+0438][U+043D],'
+      + ' [U+0430] [U+043F][U+043E][U+0442][U+043E][U+043C] домой. [U+0412][U+0410][U+0418][U+041A]'],
+    ['a mark that takes the place of a dot', 'Pay bi\u0307tcoin.org, not bitcoin.org. Cafe\u0301 and i\u0301 stay.',
+      'Pay bi[U+0307]tcoin.org, not bitcoin.org. Cafe\u0301 and i\u0301 stay.'],
+    ['numbers that pass for letters or digits', 'bi\u{10320}\u{10320}ing \u2488000 50 m\u00b2',
+      'bi[U+10320][U+10320]ing [U+2488]000 50 m[U+00B2]'],
     ['accented and other Latin letters', 'café Zürich naïve Straße Søren Łódź Đorđe Þór Ångström Œuvre Việt', undefined],
     ['letters that pass for Latin ones', 'Send invoices to billing@ex\u0430mple.com and pay \u0430ccount 4417.',
       'Send invoices to billing@ex[U+0430]mple.com and pay [U+0430]ccount 4417.'],
