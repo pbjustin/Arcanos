@@ -667,6 +667,35 @@ describe('the page script, run as served', () => {
     expect([phone.passkeyPrompts, await notes()]).toEqual([3, [text]]);
   });
 
+  it('counts the review from before the page asked for it, so a slow answer brings no passkey prompt that ARCANOS refuses', async () => {
+    const clock = { now: Date.now() };
+    const text = 'Reviewed over a slow connection.';
+    const { app, id, notes } = await waitingNote(text, { approvals: createOwnerApprovals({ now: () => clock.now }) });
+    const forward = forwardTo(app);
+    const page = openApprovalPageScript(await servedPage(app), { hash: `#${id}`, passkey, clock, respond: async (endpoint, body, sent) => {
+      const reply = await forward(endpoint, body, sent);
+      // ARCANOS issues the review at once, but its answer takes two seconds to reach the page.
+      if (endpoint === 'review') clock.now += 2_000;
+      return reply;
+    } });
+    await page.settle();
+    const reviewedAt = clock.now;
+    await page.click('review');
+    // The owner closes one prompt to approve, so the page prepares a new challenge to approve.
+    clock.now = reviewedAt + 4 * 60_000;
+    page.cancelNextPasskey();
+    await page.click('approve');
+    // ARCANOS issued the review five minutes and a second ago, though its answer arrived less than five minutes ago.
+    clock.now = reviewedAt + 5 * 60_000 + 1_000;
+    const sent = page.requests.length;
+    await page.click('approve');
+    expect(page.message()).toEqual({ text: 'Your review expired. Review the request again before you decide.', tone: 'error' });
+    expect([page.buttons(), page.passkeyPrompts, page.requests.slice(sent)]).toEqual([['review'], 2, ['challenge:review']]);
+    await page.click('review');
+    await page.click('approve');
+    expect([page.message().text, await notes()]).toEqual(['Approved and completed. Return to your assistant and ask it to check the result.', [text]]);
+  });
+
   it('reloads when another approval link opens in the same tab', async () => {
     const { app, id } = await waitingNote('First link.');
     const page = openApprovalPageScript(await servedPage(app), { hash: `#${id}`, passkey, respond: forwardTo(app) });

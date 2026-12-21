@@ -224,9 +224,12 @@ async function follow(summary) {
 }
 element('review').addEventListener('click', () => act(async () => {
   const passkey = await takeChallenge('review');
-  const reviewed = await post('/review', { approval, challenge: passkey.challenge, credential: await usePasskey(passkey) });
+  const credential = await usePasskey(passkey);
+  // ARCANOS counts the review's five minutes from when it issues the review, so the page counts from before it asks.
+  const askedAt = Date.now();
+  const reviewed = await post('/review', { approval, challenge: passkey.challenge, credential });
   review = reviewed.review;
-  reviewedAt = Date.now();
+  reviewedAt = askedAt;
   showContent(reviewed.presentation);
   showSummary(reviewed.approval);
   offer('approve', 'deny');
@@ -235,8 +238,9 @@ element('review').addEventListener('click', () => act(async () => {
 }));
 element('approve').addEventListener('click', () => act(async () => {
   // ARCANOS keeps a review for at most five minutes from when it issued it, and never past the approval's expiry. A
-  // review older than that asks for a new review instead of a passkey that ARCANOS would refuse. Once the approval has
-  // expired by this page's clock, ARCANOS itself says how it ended.
+  // review older than that, counted from before the page asked for it, asks for a new review instead of a passkey that
+  // ARCANOS would refuse. A review that lapses while the passkey prompt is open is still refused by ARCANOS. Once the
+  // approval has expired by this page's clock, ARCANOS itself says how it ended.
   if (Date.now() < expiresAt && Date.now() - reviewedAt >= 300000) throw failure('APPROVAL_REVIEW_REQUIRED');
   const passkey = await takeChallenge('approve');
   const credential = await usePasskey(passkey);
