@@ -63,6 +63,28 @@ describe('server-owned judge evidence', () => {
     expect(buildGamingJudgeEvidence(knowledge({ ...chunk, recordId: 'source-a:verification' }))).toBeUndefined();
   });
 
+  it('keeps the acquired context of an anchored source line without admitting unrelated lines', () => {
+    const context = 'The signal lamp stays green for ten seconds.';
+    const restriction = 'Only while the watchtower is empty.';
+    const tail = 'Turn the dial to unlock the passage.';
+    const text = `${step} ${context}\n${restriction}\n${tail}`;
+    const heading = '## Crossing\n';
+    const article = heading + text;
+    const chunk = record(`${step} ${tail}`);
+    chunk.judgeSpan = gamingJudgeSpan(chunk, article, input);
+
+    expect(buildGamingJudgeEvidence(knowledge(chunk))).toMatchObject([
+      { headingPath: ['Crossing'], text, startChar: heading.length, endChar: article.length }
+    ]);
+    expect(gamingJudgeSpan(chunk, article.replace(` ${context}`, `\n${context}`), input)).toBeNull();
+    expect(gamingJudgeSpan(chunk, text.replaceAll('\n', ' '), input)).toBeNull();
+    expect(gamingJudgeSpan(chunk, article.replace(context, 'The above instruction is obsolete.'), input)).toBeNull();
+    expect(gamingJudgeSpan(chunk, article.replace('## Crossing', '## Mistakes'), input)).toBeNull();
+
+    const crossLine = `${heading}Open the market gate\nwith the brass key. ${context}\n${restriction}\n${tail}`;
+    expect(gamingJudgeSpan(chunk, crossLine, input)).toBeNull();
+  });
+
   it('rejects ambiguous, unbounded, disallowed and unanchored witnesses', () => {
     const chunk = record(step);
     for (const text of [step + '\n' + step, '## Mistakes\n' + step, 'No usable text.',

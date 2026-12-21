@@ -54,12 +54,14 @@ export function gamingJudgeSpan(chunk: Chunk, source: string, input: GamingRetri
   const selected = chunk.text.replace(/^(?: {0,3}#{1,6}[ \t]+[^\n]+\n)+/u, '').trim().replace(/\s+/gu, ' ');
   if (!selected || selected.length > record.length) return null;
   const parts = record.includes(selected) ? [selected] : selected.split(/(?<=[.!?])\s+/u);
+  const matchedRanges: Array<{ start: number; end: number }> = [];
   let first = -1, last = 0;
   for (const part of parts) {
     const start = record.indexOf(part, last);
     if (start < 0 || record.indexOf(part, start + 1) >= 0) return null;
     if (first < 0) first = start;
     last = start + part.length;
+    matchedRanges.push({ start: lower + start, end: lower + last });
   }
   const anchor = first + lower;
   const end = last + lower;
@@ -108,8 +110,15 @@ export function gamingJudgeSpan(chunk: Chunk, source: string, input: GamingRetri
   if (restricted && parts.length > 1) {
     const allowed = scopeGamingEvidenceParagraphs(text, input, headingPath);
     for (let i = from; i <= to; i++) {
-      if (!selected.includes(line(i)) && !allowed.includes(line(i)) && !dependent(i)
-        && !(topic && gamingTermCoverage(line(i), [topic]) === 1)) return null;
+      if (selected.includes(line(i)) || allowed.includes(line(i)) || dependent(i)
+        || (topic && gamingTermCoverage(line(i), [topic]) === 1)) continue;
+      // Ranking can keep only part of an acquired paragraph or list item.
+      // Preserve its remaining sentences only when a complete match lies
+      // inside that independently delimited source line.
+      const lineStart = source.lastIndexOf('\n', rows[i].start) + 1;
+      const lineEnd = source.indexOf('\n', rows[i].end);
+      if (!lineStart || lineEnd < 0
+        || !matchedRanges.some(range => range.start >= lineStart && range.end <= lineEnd)) return null;
     }
   }
   const span = { text, startChar: sourceStart + start, endChar: sourceStart + rows[to].end,
