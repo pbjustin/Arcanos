@@ -5,7 +5,7 @@ import { CORE_APPROVAL_PATH, CORE_MCP_PATH, CORE_SCOPES } from '@shared/chatgpt/
 import { createOwnerApprovals, type OwnerApprovals } from '@services/ownerApprovals.js';
 import { approvalIdOf, approvalPage, backend, coreApp, coreConfiguration, coreToken } from './helpers/coreMcpBackend.js';
 import { FIXTURE_APPROVAL_ORIGIN, createFixturePasskey } from './helpers/fixturePasskey.js';
-import { heldReply, openApprovalPageScript, type PageReply, type PageRequest } from './helpers/approvalPageScript.js';
+import { FIXTURE_USER_HANDLE, heldReply, openApprovalPageScript, type PageReply, type PageRequest } from './helpers/approvalPageScript.js';
 import { statelessMcpRequest } from './helpers/statelessMcpRequest.js';
 
 /**
@@ -387,20 +387,40 @@ describe('the page script, run as served', () => {
     expect([page.shown('request'), page.shown('content'), page.text('frontend')]).toEqual([true, false, 'claude']);
     // Only the time itself, which stays true however long the page stays open.
     expect(page.text('expires')).toBe(new Date(expiresAt).toLocaleString());
+    const beforeReview = page.requests.length;
     await page.click('review');
+    // The tap opened the passkey prompt with the challenge fetched beforehand, as a browser requires right after a tap.
+    expect(page.requests.slice(beforeReview)).toEqual(['review', 'challenge:approve']);
     expect([page.text('text'), page.text('length'), page.added('notices'), page.added('details'), page.buttons()]).toEqual([
       'Approved on the page.', '(21 characters)', [], ['Core session', `ends in ${sessionId.slice(-8)}`], ['approve', 'deny'],
     ]);
-    // Every request is the same-origin JSON post that Core accepts, without credentials, cache, redirects or referrer.
-    expect([...new Set(page.sent.map(({ method, headers, credentials, cache, redirect, referrerPolicy }) => JSON.stringify({
-      method, type: headers['content-type'], credentials, cache, redirect, referrerPolicy,
+    // Every request is a same-origin JSON post that Core accepts, without credentials, cache, redirects or referrer.
+    expect([...new Set(page.sent.map(({ url, mode, method, headers, credentials, cache, redirect, referrerPolicy }) => JSON.stringify({
+      origin: new URL(url).origin, mode, method, type: headers['content-type'], credentials, cache, redirect, referrerPolicy,
     })))]).toEqual([JSON.stringify({
-      method: 'POST', type: 'application/json', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+      origin: FIXTURE_APPROVAL_ORIGIN, mode: 'cors', method: 'POST', type: 'application/json', credentials: 'omit', cache: 'no-store',
+      redirect: 'error', referrerPolicy: 'no-referrer',
     })]);
     await page.click('approve');
     expect(page.message().text).toMatch(/^Approved and completed\./u);
     expect([page.buttons(), page.passkeyPrompts]).toEqual([[], 2]);
     expect(await notes()).toEqual(['Approved on the page.']);
+  });
+
+  it.each([
+    ['a discoverable passkey, which returns its user handle', FIXTURE_USER_HANDLE],
+    ['a passkey that is not discoverable, and so returns no user handle', null],
+  ] as const)('approves with %s, and sends the handle as the passkey returned it', async (_case, userHandle) => {
+    const text = 'Approved with either kind of passkey.';
+    const { app, id, notes } = await waitingNote(text);
+    const page = openApprovalPageScript(await servedPage(app), { hash: `#${id}`, passkey, respond: forwardTo(app), userHandle });
+    await page.settle();
+    await page.click('review');
+    await page.click('approve');
+    expect(page.message().text).toBe('Approved and completed. Return to your assistant and ask it to check the result.');
+    const sentHandles = page.sent.map(({ body }) => (JSON.parse(body) as { credential?: { response?: { userHandle?: unknown } } })
+      .credential?.response?.userHandle).filter(handle => handle !== undefined);
+    expect([sentHandles, await notes()]).toEqual([[userHandle, userHandle], [text]]);
   });
 
   it.each(['approve', 'deny'])('asks for a new review when the review lapsed before the owner chose to %s, without a passkey prompt', async decision => {
@@ -507,13 +527,18 @@ describe('the page script, run as served', () => {
     const { app, id, notes } = await waitingNote('Reviewed twice.', { approvals: createOwnerApprovals({ now: () => clock.now }) });
     const forward = forwardTo(app);
     let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
     let held = false;
+    let delivered = false;
     const page = openApprovalPageScript(await servedPage(app), { hash: `#${id}`, passkey, clock, respond: (endpoint, body, sent) => {
       const answer = forward(endpoint, body, sent);
       if (endpoint !== 'challenge' || body.intent !== 'review' || held) return answer;
       // The first review challenge is issued now, but its answer reaches the page only when the test releases it.
       held = true;
-      return heldReply(answer.then(reply => new Promise<PageReply>(resolve => { release = () => resolve(reply); })));
+      return heldReply(Promise.all([answer, gate]).then(([reply]) => {
+        delivered = true;
+        return reply;
+      }));
     } });
     await page.settle();
     await page.click('review');
@@ -523,6 +548,7 @@ describe('the page script, run as served', () => {
     // The first challenge arrives last, after the review it was fetched for was used and a newer challenge arrived.
     release();
     await page.settle();
+    expect(delivered).toBe(true);
     await page.click('review');
     await page.click('approve');
     expect(page.message().text).toBe('Approved and completed. Return to your assistant and ask it to check the result.');
@@ -580,12 +606,16 @@ describe('the page script, run as served', () => {
       + 'Return to your assistant and ask it to check the result.', 16],
   ] as const)('follows an approval that was approved before the page opened until it %s', async (_case, later, text, reads) => {
     let read = 0;
+    const clock = { now: Date.now() };
+    const opened = clock.now;
     const page = openApprovalPageScript(await servedPage(coreApp({ configuration, approvals })), {
-      hash: `#${anyId}`, respond: async () => ({ status: 200, body: { approval: summary(read++ === 0 ? 'approved' : later) } }),
+      hash: `#${anyId}`, clock, respond: async () => ({ status: 200, body: { approval: summary(read++ === 0 ? 'approved' : later) } }),
     });
     await page.settle();
     expect(page.message().text).toBe(text);
     expect([page.buttons(), page.passkeyPrompts, page.requests]).toEqual([[], 0, Array(reads).fill('status')]);
+    // One read every two seconds, so the page follows the approval for about 30 seconds at most.
+    expect(clock.now - opened).toBe((reads - 1) * 2_000);
   });
 
   it.each([
@@ -694,6 +724,51 @@ describe('the page script, run as served', () => {
     await page.click('review');
     await page.click('approve');
     expect([page.message().text, await notes()]).toEqual(['Approved and completed. Return to your assistant and ask it to check the result.', [text]]);
+  });
+
+  it('asks for no passkey to approve with a challenge fetched more than 90 seconds before ARCANOS began refusing changes', async () => {
+    const clock = { now: Date.now() };
+    let unsafe = false;
+    const text = 'Approved after a pause.';
+    const { app, id, notes } = await waitingNote(text, {
+      approvals: createOwnerApprovals({ now: () => clock.now }), isUnsafe: () => unsafe,
+    });
+    const page = openApprovalPageScript(await servedPage(app), { hash: `#${id}`, passkey, respond: forwardTo(app), clock });
+    await page.settle();
+    await page.click('review');
+    clock.now += 2 * 60_000;
+    unsafe = true;
+    const sent = page.requests.length;
+    await page.click('approve');
+    expect(page.message()).toEqual({ text: 'ARCANOS cannot take approvals right now. Nothing was changed. Try again later.', tone: 'error' });
+    expect([page.buttons(), page.passkeyPrompts, page.requests.slice(sent)])
+      .toEqual([['approve', 'deny'], 1, ['challenge:approve', 'challenge:approve']]);
+    unsafe = false;
+    await page.click('approve');
+    expect([page.message().text, page.passkeyPrompts, await notes()]).toEqual(['Approved and completed. Return to your assistant and ask it to check the result.', 2, [text]]);
+  });
+
+  it('lets the owner press nothing while a decision is on its way', async () => {
+    const text = 'Decided once.';
+    const { app, id, notes } = await waitingNote(text);
+    const forward = forwardTo(app);
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const page = openApprovalPageScript(await servedPage(app), { hash: `#${id}`, passkey, respond: (endpoint, body, sent) => {
+      const answer = forward(endpoint, body, sent);
+      // ARCANOS decides at once, but its answer reaches the page only when the test releases it.
+      return endpoint === 'decide' ? heldReply(Promise.all([answer, gate]).then(([reply]) => reply)) : answer;
+    } });
+    await page.settle();
+    await page.click('review');
+    const approving = page.click('approve');
+    for (let tick = 0; tick < 100 && !page.requests.includes('decide:approve'); tick++) await new Promise(resolve => { setImmediate(resolve); });
+    expect(page.requests).toContain('decide:approve');
+    await expect(page.click('deny')).rejects.toThrow('The owner cannot press deny: it is disabled.');
+    await expect(page.click('approve')).rejects.toThrow('The owner cannot press approve: it is disabled.');
+    release();
+    await approving;
+    expect([page.message().text, page.passkeyPrompts, await notes()]).toEqual(['Approved and completed. Return to your assistant and ask it to check the result.', 2, [text]]);
   });
 
   it('reloads when another approval link opens in the same tab', async () => {

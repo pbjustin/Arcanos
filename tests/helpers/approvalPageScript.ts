@@ -15,6 +15,8 @@ export function heldReply(reply: Promise<PageReply>): Promise<PageReply> {
 
 /** One request as the page's browser sends it, read from the page's own fetch arguments. */
 export interface PageRequest {
+  readonly url: string;
+  readonly mode: string;
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
@@ -120,6 +122,8 @@ function parseBody(html: string): StubNode {
 }
 
 const domError = (name: string, message: string) => Object.assign(new Error(message), { name });
+/** The 16-byte user ID that the setup page gives a passkey, as a discoverable credential returns it. */
+export const FIXTURE_USER_HANDLE = Buffer.alloc(16, 0x2a).toString('base64url');
 const tick = () => new Promise<void>(resolve => { setImmediate(resolve); });
 const arrayBuffer = (base64url: string) => {
   const bytes = Buffer.from(base64url, 'base64url');
@@ -138,6 +142,11 @@ export function openApprovalPageScript(html: string, options: {
   readonly passkey?: FixturePasskey;
   /** The page's clock. Each timer the page sets moves it forward by its delay. */
   readonly clock?: { now: number };
+  /**
+   * The user handle that the passkey returns: by default the 16-byte ID that a discoverable credential returns, or null
+   * for a credential that is not discoverable, such as a security key without room for a resident credential.
+   */
+  readonly userHandle?: string | null;
 }) {
   const script = /<script>([\s\S]*)<\/script>/u.exec(html)![1];
   const api = /<meta name="arcanos-approval-api" content="([^"]*)">/u.exec(html)![1];
@@ -184,8 +193,11 @@ export function openApprovalPageScript(html: string, options: {
 
   async function fetch(url: string, init: RequestInit) {
     // The browser resolves the page's address against its origin, and applies the Fetch standard's defaults and
-    // refusals, such as a text/plain body type or no body on GET. Node's Request implements the same standard.
+    // refusals, such as a text/plain body type or no body on GET, which Node's Request applies too. Node's Request does
+    // not strip the headers of a no-cors request, so the tests check the recorded mode instead.
     const request = new Request(new URL(url, FIXTURE_APPROVAL_ORIGIN), init);
+    // The page's policy allows connections only to its own origin, so the browser blocks any other before sending.
+    if (new URL(request.url).origin !== FIXTURE_APPROVAL_ORIGIN) throw new TypeError('Failed to fetch');
     const text = await request.text();
     const endpoint = new URL(request.url).pathname.slice(api.length + 1);
     let parsed: Record<string, unknown> = {};
@@ -197,7 +209,7 @@ export function openApprovalPageScript(html: string, options: {
     requests.push(endpoint === 'challenge' ? `challenge:${String(parsed.intent)}`
       : endpoint === 'decide' ? `decide:${String(parsed.decision)}` : endpoint);
     const page: PageRequest = {
-      method: request.method, headers: Object.fromEntries(request.headers), body: text, credentials: request.credentials,
+      url: request.url, mode: request.mode, method: request.method, headers: Object.fromEntries(request.headers), body: text, credentials: request.credentials,
       cache: request.cache, redirect: request.redirect, referrerPolicy: request.referrerPolicy,
     };
     sent.push(page);
@@ -241,7 +253,8 @@ export function openApprovalPageScript(html: string, options: {
         response: {
           clientDataJSON: arrayBuffer(signed.response.clientDataJSON),
           authenticatorData: arrayBuffer(signed.response.authenticatorData),
-          signature: arrayBuffer(signed.response.signature), userHandle: null,
+          signature: arrayBuffer(signed.response.signature),
+          userHandle: options.userHandle === null ? null : arrayBuffer(options.userHandle ?? FIXTURE_USER_HANDLE),
         },
       };
     },
