@@ -47,7 +47,9 @@ async function pending(approvals: OwnerApprovals, fixture: ReturnType<typeof ope
   return result;
 }
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 describe('owner approvals', () => {
   it('creates one approval per request and reports it, without its content, until the owner decides', async () => {

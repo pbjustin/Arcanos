@@ -167,7 +167,7 @@ describe('private Core canonical execution', () => {
       approvalUrl: expect.stringMatching(/^https:\/\/core-resource\.invalid\/chatgpt\/core\/approve#[\w-]{43}$/),
       approvalExpiresAt: expect.any(String),
     });
-    const approvalUrl = (asked as { approvalUrl: string }).approvalUrl;
+    const approvalUrl = String((asked as Record<string, unknown>).approvalUrl);
     await expect(executeCoreMcp(added, 'writeCoreMemory', save, { approval })).resolves.toEqual(asked);
     saveChatGptCoreSessionMemory.mockClear();
 

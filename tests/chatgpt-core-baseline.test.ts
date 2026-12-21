@@ -280,7 +280,7 @@ it('is unchanged for ChatGPT when another frontend is approved', async () => {
 
 it('is unchanged for ChatGPT when the owner has registered an approval passkey too', async () => {
   const configuration = coreConfiguration({ ...anotherFrontend, CHATGPT_CORE_APPROVAL_PASSKEYS: createFixturePasskey().line });
-  expect(configuration.approvalPasskeys).toHaveLength(1);
+  expect(configuration.status === 'ready' && configuration.approvalPasskeys).toHaveLength(1);
   expect(await transcribe(configuration)).toEqual(readBaseline());
 }, 60_000);
 
