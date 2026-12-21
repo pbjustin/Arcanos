@@ -89,6 +89,7 @@ ownership, lifecycle, consolidation, and validation rules.
 | [GPT client identity registry](GPT_CLIENT_IDENTITY.md) | Canonical | Registered authenticated clients, model-identity assurance, durable queue provenance, telemetry, and the Booker OAuth adapter. |
 | [Local-agent capability bridge](LOCAL_AGENT_CAPABILITY_BRIDGE.md) | Canonical | Protected TypeScript-to-Python execution protocol, local setup, and preview verification. |
 | [iPhone voice client](../clients/ios/README.md) | Canonical | Swift edge client, Siri/App Intents, local inference, Gateway contract derivation, confirmation, and pairing prerequisite. |
+| [Core frontends](CORE_FRONTENDS.md) | Canonical | Connecting Claude and other approved frontends to private Core: OAuth clients, permissions, shared memory policy, live acceptance, and removal. |
 | [Memory backend](MEMORY_BACKEND_USAGE.md) | Canonical | Persistence semantics and safe usage. |
 | [Predictive self-healing](PREDICTIVE_SELF_HEALING.md) | Companion | Predictive healing configuration and execution. |
 | [Productivity system](PRODUCTIVITY_SYSTEM.md) | Canonical | Conversational productivity capability contracts, lifecycle rules, and persistence. |

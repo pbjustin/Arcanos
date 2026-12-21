@@ -7,7 +7,7 @@ import { coreRecordHash, openCoreRecord, sealCoreRecord } from './chatgptCoreSto
 interface CoreNote { keyHash: string; text: string }
 export interface CoreTurn { prompt: string; answer: string }
 interface SessionData { notes: CoreNote[] }
-interface CoreSession extends SessionData { revision: string }
+export interface CoreSession extends SessionData { revision: string }
 
 const MAX_NOTES = 16;
 const MAX_UPDATE_ATTEMPTS = 5;
@@ -58,6 +58,11 @@ async function updateCoreSession(
     }
   }
   throw new Error('CORE_STORAGE_UNAVAILABLE');
+}
+
+/** Whether the session can take one more note. */
+export function hasCoreNoteRoom(session: CoreSession): boolean {
+  return session.notes.length < MAX_NOTES;
 }
 
 export function findCoreNote(session: CoreSession, idempotencyKey: string): CoreNote | undefined {

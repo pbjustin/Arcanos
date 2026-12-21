@@ -9,7 +9,7 @@ import { inspectChatGptCoreDiagnostics } from '@services/chatgptCoreDiagnostics.
 import { inspectChatGptCoreProductivity } from '@services/chatgptCoreProductivity.js';
 import { enqueueCoreQuery, getCoreJobResult } from '@services/chatgptCoreJobs.js';
 import {
-  appendCoreNote, findCoreNote, readCoreSession, startCoreSession,
+  appendCoreNote, findCoreNote, hasCoreNoteRoom, readCoreSession, startCoreSession, type CoreSession,
 } from '@services/chatgptCoreSession.js';
 import { resolveCoreStorageKey } from '@services/chatgptCoreStorage.js';
 import { sanitizeCoreText } from '@services/chatgptCorePrivacy.js';
@@ -17,9 +17,16 @@ import {
   buildConfirmationRequestFingerprintHash, createConfirmationChallenge, verifyConfirmationChallenge,
 } from '@transport/http/middleware/confirmationChallengeStore.js';
 import type { ChatGptPrincipal } from './auth.js';
-import { corePrincipalActorKey, hasCorePermission } from './coreAuth.js';
+import type { OwnerApprovals } from '@services/ownerApprovals.js';
+import { coreNoteOperation } from './coreApprovals.js';
+import {
+  CHATGPT_FRONTEND, corePrincipalActorKey, corePrincipalFrontend, hasCorePermission, isCoreToolAvailableForFrontend,
+} from './coreAuth.js';
 
 const errorMessages = {
+  CORE_APPROVAL_DECLINED: 'The owner denied this note on the ARCANOS approval page. Core did not save it.',
+  CORE_APPROVAL_REQUIRED: 'Core has not saved this note. Give the user the approvalUrl exactly as returned. Only the owner can approve or deny the note, on that ARCANOS page with their passkey. Approval given in this conversation does not count. When the user says that they have decided, repeat this exact request to read the result.',
+  CORE_APPROVAL_UNAVAILABLE: 'Too many notes are waiting for the owner to decide. Core did not save this note.',
   CORE_CONFIRMATION_REQUIRED: 'Confirm this exact Core memory save, then return the issued confirmation token.',
   CORE_IDEMPOTENCY_CONFLICT: 'This idempotency key already identifies a different request.',
   CORE_INPUT_INVALID: 'The Core request is invalid.',
@@ -34,6 +41,18 @@ const errorMessages = {
 
 type CoreErrorCode = keyof typeof errorMessages;
 
+/** Where the owner decides the notes that frontends other than ChatGPT ask to save: the page, and its approvals. */
+export interface CoreApprovalChannel {
+  readonly page: string;
+  readonly approvals: OwnerApprovals;
+}
+
+/** A frontend other than ChatGPT, as its verified registration names it, and where the owner decides. */
+interface CoreApprovalRoute extends CoreApprovalChannel {
+  readonly frontend: string;
+  readonly frontendClient: string;
+}
+
 function failure(code: CoreErrorCode) {
   return { ok: false as const, error: { code, message: errorMessages[code] } };
 }
@@ -47,7 +66,54 @@ function checkInputText(value: string, key: Buffer): string {
   return text;
 }
 
-async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInputs['writeCoreMemory']) {
+/**
+ * Models choose idempotency keys, so two frontends can choose the same one. The verified frontend keeps their
+ * sessions, jobs and saves apart. ChatGPT keys keep the form that its stored records already use.
+ */
+function separateFrontendKeys<Input extends object>(frontend: string, input: Input): Input {
+  return frontend !== CHATGPT_FRONTEND && 'idempotencyKey' in input
+    ? { ...input, idempotencyKey: `${frontend}/${input.idempotencyKey}` } : input;
+}
+
+/**
+ * Ask the owner to approve the exact note on the ARCANOS approval page. The frontend gets only the page link, which
+ * approves nothing. Repeating the same request reads how the owner decided, and after an approval it saves the note.
+ */
+async function requestNoteApproval(
+  owner: string, input: CoreMcpInputs['writeCoreMemory'], text: string, session: CoreSession, route: CoreApprovalRoute,
+) {
+  const { sessionId, idempotencyKey } = input;
+  const result = await route.approvals.request(coreNoteOperation, {
+    owner, frontend: route.frontend, frontendClient: route.frontendClient,
+    binding: JSON.stringify([sessionId, idempotencyKey]), content: text,
+    payload: { owner, sessionId, idempotencyKey, text, trimmed: text !== input.text },
+    // A full session refuses new approvals only, so a repeated request still reads how its approval stands.
+    admitNew: () => hasCoreNoteRoom(session) ? undefined : 'CORE_MEMORY_LIMIT_REACHED',
+  });
+  switch (result.kind) {
+    case 'pending':
+      return {
+        ...failure('CORE_APPROVAL_REQUIRED'),
+        approvalUrl: `${route.page}#${result.id}`,
+        approvalExpiresAt: new Date(result.expiresAt).toISOString(),
+      };
+    case 'completed':
+      return { ok: true as const, sessionId };
+    case 'denied':
+      return failure('CORE_APPROVAL_DECLINED');
+    case 'failed':
+    case 'refused':
+      return failure(Object.hasOwn(errorMessages, result.code) ? result.code as CoreErrorCode : 'CORE_UNAVAILABLE');
+    case 'conflict':
+      return failure('CORE_IDEMPOTENCY_CONFLICT');
+    case 'unavailable':
+      return failure('CORE_APPROVAL_UNAVAILABLE');
+  }
+}
+
+async function saveConfirmedNote(
+  key: Buffer, owner: string, input: CoreMcpInputs['writeCoreMemory'], approvalRoute?: CoreApprovalRoute,
+) {
   const { idempotencyKey, sessionId, confirmationToken } = input;
   const text = checkInputText(input.text, key);
   const session = await readCoreSession(key, owner, sessionId);
@@ -56,6 +122,7 @@ async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInput
   if (prior) {
     return prior.text === text ? { ok: true as const, sessionId } : failure('CORE_IDEMPOTENCY_CONFLICT');
   }
+  if (approvalRoute) return await requestNoteApproval(owner, input, text, session, approvalRoute);
 
   const confirmationPath = `${CORE_MCP_PATH}/writeCoreMemory`;
   const fingerprint = buildConfirmationRequestFingerprintHash({ sessionId, text, idempotencyKey });
@@ -74,13 +141,18 @@ async function saveConfirmedNote(key: Buffer, owner: string, input: CoreMcpInput
 
 /** Execute only the authorized, fixed Core tools admitted by the dedicated OAuth verifier. */
 export async function executeCoreMcp(
-  principal: ChatGptPrincipal, name: CoreMcpToolName, input: unknown,
-  { requestId }: { requestId?: string; traceId?: string } = {},
+  principal: ChatGptPrincipal, name: CoreMcpToolName, rawInput: unknown,
+  { requestId, approval }: { requestId?: string; traceId?: string; approval?: CoreApprovalChannel } = {},
 ) {
   if (!isCoreMcpToolName(name) || !hasCorePermission(principal, coreMcpToolScope(name))) {
     return failure('CORE_PERMISSION_DENIED');
   }
-  if (!isCoreMcpInput(name, input)) return failure('CORE_INPUT_INVALID');
+  const frontend = corePrincipalFrontend(principal);
+  if (!isCoreToolAvailableForFrontend(frontend, name, approval !== undefined)) return failure('CORE_PERMISSION_DENIED');
+  if (!isCoreMcpInput(name, rawInput) || (frontend !== CHATGPT_FRONTEND && 'confirmationToken' in rawInput)) {
+    return failure('CORE_INPUT_INVALID');
+  }
+  const input = separateFrontendKeys(frontend, rawInput);
   getRequestAbortSignal()?.throwIfAborted();
   const owner = corePrincipalActorKey(principal);
   const canReadSession = () => hasCorePermission(principal, CORE_MEMORY_READ_SCOPE);
@@ -125,7 +197,9 @@ export async function executeCoreMcp(
           : failure('CORE_SESSION_NOT_FOUND');
       }
       case 'writeCoreMemory':
-        return await saveConfirmedNote(key, owner, input as CoreMcpInputs['writeCoreMemory']);
+        return await saveConfirmedNote(key, owner, input as CoreMcpInputs['writeCoreMemory'],
+          frontend === CHATGPT_FRONTEND || approval === undefined ? undefined
+            : { ...approval, frontend, frontendClient: principal.oauthClientId ?? '' });
     }
   } catch (error) {
     getRequestAbortSignal()?.throwIfAborted();

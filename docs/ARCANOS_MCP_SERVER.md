@@ -340,32 +340,47 @@ The opt-in `/chatgpt/core/mcp` resource is a separate stateless Streamable HTTP
 JSON-RPC service (`arcanos-core-private`, server version `1.0.0`). It accepts
 authenticated POST without transport session IDs and uses the MCP SDK's
 supported protocol versions. The SDK regression fixture covers `2025-11-25`.
+Frontends other than ChatGPT can also use the stateless version `2026-07-28` at
+the same endpoint.
 Inputs are closed, a request carries one call, and JSON bodies are bounded to
 192 KiB of uncompressed UTF-8. A `sessionId` below is a backend conversation
 handle owned by the verified principal.
 
 Discover the exact HTTPS resource, issuer and scopes at
 `/.well-known/oauth-protected-resource/chatgpt/core/mcp`. Use an OAuth access
-token for that exact scalar audience, issuer, client and configured owner.
+token for that exact scalar audience, issuer, configured owner and one approved
+client. ChatGPT has its own client setting, and
+[other frontends](CORE_FRONTENDS.md) such as Claude are approved by label.
 The base scope is `arcanos:core:query`. The tool list is filtered by verified
-permissions. Legacy Action, operator and job-read bearer credentials grant no
-Core access. The route authenticates before parsing and declines a foreign
-`Origin`. Disabled or misconfigured resources return `404` or `503`,
-respectively. Invalid or missing credentials return `401` and insufficient
-base scope returns `403` with an OAuth challenge. Tool-level scope failures
-return `CORE_PERMISSION_DENIED` with `mcp/www_authenticate` metadata. See
+permissions and the authenticated frontend's tool availability. Legacy Action,
+operator and job-read bearer credentials grant no Core access. The route
+authenticates before parsing and declines an `Origin` other than the resource's
+own. Configured extra origins apply only to frontends other than ChatGPT. Disabled or misconfigured resources return `404` or
+`503`, respectively. A malformed optional frontend configuration leaves an
+independently valid ChatGPT registration online with its original defaults.
+Invalid or missing credentials return `401` and insufficient base scope returns
+`403`, both with an OAuth challenge that lists the configured initial scopes.
+
+A call to an available tool without its scope never reaches a provider or storage.
+ChatGPT receives `CORE_PERMISSION_DENIED` with `mcp/www_authenticate` metadata in
+an HTTP 200 reply. Other clients receive HTTP `403` with an `insufficient_scope`
+challenge that lists the granted and missing scopes. If a verified token for
+one of those clients expires before MCP dispatch, HTTP `401` requests renewal
+with its previously granted scopes. Those clients can use `writeCoreMemory` only
+while an owner approval passkey is registered. Without one, Core does not list it
+to them and rejects direct calls before execution, whatever the OAuth scope. See
 [deployment settings](CONFIGURATION.md#optional-private-chatgpt-core-resource)
 and the [Core migration record](chatgpt-migration/core/README.md) for packaging,
 consent and renewal.
 
 | Tool | Input | Scope beyond `arcanos:core:query` | Result and effects |
 | --- | --- | --- | --- |
-| `coreAsk` | `prompt`, `idempotencyKey`; optional `sessionId`, `answerMode` (`direct` or `explained`), `maxOutputTokens` (integer 1–4096) | Both `arcanos:core:memory:read` and `arcanos:core:memory:write` when using a session | Submits one durable job through provider admission, then waits at most one second for its result. |
+| `coreAsk` | `prompt`, `idempotencyKey`; optional `sessionId`, `answerMode` (`direct` or `explained`), `maxOutputTokens` (integer 1–4096) | Both `arcanos:core:memory:read` and `arcanos:core:memory:write` when using a session | Submits one durable job through provider admission, then waits at most one second for its result. Over MCP 2026-07-28, a call with a malformed envelope, protocol header or request state is refused before admission. |
 | `getCoreJobResult` | `jobId` | `arcanos:core:memory:read` for a session-bound job | Read-only, bounded wait up to 20 seconds. Requires the original owner and verifies private job provenance. |
 | `startCoreSession` | `idempotencyKey` | `arcanos:core:memory:write` | Creates or replays an empty owned session and returns its `sessionId`. |
 | `readCoreMemory` | `sessionId` | `arcanos:core:memory:read` | Returns the explicit notes in the exact owned session, up to 16. |
-| `writeCoreMemory` | `sessionId`, `text`, `idempotencyKey`; optional `confirmationToken` | `arcanos:core:memory:write` | First call returns `CORE_CONFIRMATION_REQUIRED` plus a short-lived token and expiration. Retry the exact approved write with that one-use token. A successful write returns `sessionId`. |
-| `inspectCoreDiagnostics` | `area` (`runtime`, `workers`, `queue` or `overview`) | `arcanos:core:diagnostics` | Reads bounded status and aggregate counters for the requested area. |
+| `writeCoreMemory` | `sessionId`, `text`, `idempotencyKey`; in ChatGPT also an optional `confirmationToken` | `arcanos:core:memory:write` | In ChatGPT, the first call returns `CORE_CONFIRMATION_REQUIRED` plus a short-lived token and expiration. Retry the exact approved write with that one-use token. For other clients, the call saves nothing and returns `CORE_APPROVAL_REQUIRED` with an `approvalUrl` and `approvalExpiresAt`. The owner approves or denies the note on that [ARCANOS page](CORE_FRONTENDS.md#saving-a-note) with a passkey, and the identical call then returns the result. A successful write returns `sessionId`. |
+| `inspectCoreDiagnostics` | `area` (`runtime`, `workers`, `queue`, `overview` or `learning`) | `arcanos:core:diagnostics` | Reads bounded status and aggregate counters for the requested area. |
 | `readCoreProductivity` | `view` (`summary` or `focus`) | `arcanos:core:productivity:read` | Reads a bounded projection through an approved exact owner-to-workspace mapping. |
 
 The schema requires lowercase UUIDs for job IDs and confirmation tokens and
@@ -396,8 +411,18 @@ inaccessible session-bound jobs return `CORE_JOB_NOT_FOUND`. Other business
 failures are structured `{ok: false, error: {code, message}}` with MCP
 `isError: true`. Router-level failures such as `CORE_INPUT_INVALID`,
 `CORE_TOOL_UNAVAILABLE` and `CORE_OUTPUT_INVALID` return a sanitized MCP tool
-error. The write confirmation token appears only in `structuredContent`.
-Check the result status before presenting an answer. See the
+error. The text block repeats the structured reply as JSON. The write
+confirmation token appears only in ChatGPT's `structuredContent`. Other clients
+receive only the approval link, which approves nothing, in a reply without
+`isError`, and their input accepts no `confirmationToken`. Until the owner decides,
+the identical call returns the same link. It returns `CORE_APPROVAL_DECLINED` after
+a denial, for up to 30 minutes after the request: once Core keeps 256 approvals, a
+new request can make it forget one that has ended sooner. After expiry, once Core
+has forgotten the approval, or after a restart, it confirms a saved note and
+otherwise returns a new link, which needs the owner's passkey again. It returns
+`CORE_APPROVAL_UNAVAILABLE` instead of a new link while 16 approvals from that
+frontend are waiting, or while all 256 that Core keeps are waiting or approved
+without a saved note. Check the result status before presenting an answer. See the
 [MCP route](../src/routes/chatgptCoreMcp.ts),
 [owned job implementation](../src/services/chatgptCoreJobs.ts) and
 [execution tests](../tests/chatgpt-core-execution.test.ts).

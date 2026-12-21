@@ -219,6 +219,17 @@
       "required": ["ok", "sessionId"],
       "properties": { "ok": { "const": true }, "sessionId": { "$ref": "#/$defs/SessionId" } }
     },
+    "ApprovalRequired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "error", "approvalUrl", "approvalExpiresAt"],
+      "properties": {
+        "ok": { "const": false },
+        "error": { "$ref": "#/$defs/Error" },
+        "approvalUrl": { "type": "string", "maxLength": 2048, "pattern": "^https://[^\\s#]+#[A-Za-z0-9_-]{43}$" },
+        "approvalExpiresAt": { "$ref": "#/$defs/Timestamp" }
+      }
+    },
     "JobResult": {
       "type": "object",
       "oneOf": [

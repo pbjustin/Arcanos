@@ -1,10 +1,14 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { CHATGPT_CORE_TOOL_NAMES, chatGptCoreSchemas, type CoreMcpInputs, type CoreMcpToolName } from '@arcanos/protocol';
+import {
+  CHATGPT_CORE_TOOL_NAMES, chatGptCoreApprovalSaveSchemas, chatGptCoreSchemas, type CoreMcpInputs, type CoreMcpToolName,
+} from '@arcanos/protocol';
 
 export type { CoreDiagnosticArea, CoreMcpInputs, CoreMcpToolName } from '@arcanos/protocol';
 
 export const CORE_MCP_PATH = '/chatgpt/core/mcp';
 export const CORE_METADATA_PATH = '/.well-known/oauth-protected-resource/chatgpt/core/mcp';
+/** The owner's approval page for saves that frontends other than ChatGPT request. */
+export const CORE_APPROVAL_PATH = '/chatgpt/core/approve';
 export const CORE_QUERY_SCOPE = 'arcanos:core:query';
 export const CORE_MEMORY_READ_SCOPE = 'arcanos:core:memory:read';
 export const CORE_MEMORY_WRITE_SCOPE = 'arcanos:core:memory:write';
@@ -79,19 +83,24 @@ const validators = Object.fromEntries(CHATGPT_CORE_TOOL_NAMES.map(name => [name,
   input: ajv.compile(chatGptCoreSchemas[name].input),
   output: ajv.compile(chatGptCoreSchemas[name].output),
 }])) as Record<CoreMcpToolName, { input: Validator; output: Validator }>;
+const approvalSave = {
+  input: ajv.compile(chatGptCoreApprovalSaveSchemas.input), output: ajv.compile(chatGptCoreApprovalSaveSchemas.output),
+};
 
 export function isCoreMcpToolName(value: unknown): value is CoreMcpToolName {
   return typeof value === 'string' && Object.hasOwn(tools, value);
 }
 
+/** Check arguments against the catalog that the frontend received: approval saves take no confirmation token. */
 export function isCoreMcpInput<Name extends CoreMcpToolName>(
-  name: Name, value: unknown,
+  name: Name, value: unknown, approvalSaves = false,
 ): value is CoreMcpInputs[Name] {
-  return validators[name].input(value) === true;
+  return (approvalSaves && name === 'writeCoreMemory' ? approvalSave.input : validators[name].input)(value) === true;
 }
 
-export function isCoreMcpOutput(name: CoreMcpToolName, value: unknown): boolean {
-  return validators[name].output(value) === true;
+/** Check a result against the catalog that the frontend received: approval saves have their own save result. */
+export function isCoreMcpOutput(name: CoreMcpToolName, value: unknown, approvalSaves = false): boolean {
+  return (approvalSaves && name === 'writeCoreMemory' ? approvalSave.output : validators[name].output)(value) === true;
 }
 
 export function coreMcpToolScope(name: CoreMcpToolName): CoreScope {
@@ -118,3 +127,14 @@ export const coreMcpTools = CHATGPT_CORE_TOOL_NAMES.map(name => {
     },
   };
 });
+
+/**
+ * The same catalog for frontends other than ChatGPT. Their saves wait for the owner, who approves them on an ARCANOS
+ * page with a passkey. Nothing that the frontend or its model can send counts as that approval.
+ */
+export const coreMcpApprovalTools = coreMcpTools.map(tool => tool.name === 'writeCoreMemory' ? {
+  ...tool,
+  description: 'Save an explicit note in the exact owned Core session. Send the exact note. Core replies with an approval link: give it to the user unchanged. Only the owner approves or denies the note, on that ARCANOS page with their passkey. Approval given in the conversation does not count. After the user decides, repeat the same request to read the result.',
+  inputSchema: chatGptCoreApprovalSaveSchemas.input,
+  outputSchema: chatGptCoreApprovalSaveSchemas.output,
+} : tool);

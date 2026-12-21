@@ -250,6 +250,7 @@
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.6.0",
     "@prisma/client": "^5.22.0",
     "@types/pg": "^8.23.1",
     "ajv": "^8.20.0",
@@ -277,6 +278,7 @@
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/busboy": "^1.5.5",
     "@types/cheerio": "^0.22.35",
     "@types/cors": "^2.8.19",

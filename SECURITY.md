@@ -28,6 +28,11 @@ Secret and auth guidance:
 - Keep prompt-debug persistence disabled unless an approved diagnostic workflow
   requires it; configure an explicit byte cap and restrict access to the exact
   storage path.
+- Private Core saves from frontends other than ChatGPT need the owner's passkey on
+  the ARCANOS approval page. `CHATGPT_CORE_APPROVAL_PASSKEYS` holds only public
+  keys, but whoever can change it controls those approvals. Restrict access to the
+  web service's variables, and configure only lines that the owner created. See the
+  [security limitations](docs/CORE_FRONTENDS.md#security-limitations).
 
 ## Run locally
 The required CI dependency checks use the production npm audit and repository
