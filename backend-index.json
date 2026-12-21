@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T21:54:47.653Z",
+  "generatedAt": "2026-12-20T07:48:28.290Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2012,6 +2012,9 @@
           "relativePath": "src/services/gamingDurableDocumentChunks.ts"
         },
         {
+          "relativePath": "src/services/gamingEvidenceJudge.ts"
+        },
+        {
           "relativePath": "src/services/gamingEvidenceSelection.ts"
         },
         {
@@ -2034,6 +2037,9 @@
         },
         {
           "relativePath": "src/services/gamingJsonEvidence.ts"
+        },
+        {
+          "relativePath": "src/services/gamingJudgeProvider.ts"
         },
         {
           "relativePath": "src/services/gamingModes.ts"
@@ -2978,7 +2984,13 @@
           "relativePath": "src/shared/gaming/gamingHybridPolicyCore.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingJudgeEvidence.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingMaterialClaims.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingPlatformIdentity.ts"
@@ -4558,6 +4570,9 @@
           "relativePath": "tests/fixtures/session-context-e2e.ts"
         },
         {
+          "relativePath": "tests/gaming-acquired-gameplay-ownership.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-acquired-primary-heading.test.ts"
         },
         {
@@ -4604,6 +4619,9 @@
         },
         {
           "relativePath": "tests/gaming-baseline-capture.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-block-passage-catalog.test.ts"
         },
         {
           "relativePath": "tests/gaming-body-identity.test.ts"
@@ -4729,6 +4747,9 @@
           "relativePath": "tests/gaming-discovery-request-framing.test.ts"
         },
         {
+          "relativePath": "tests/gaming-document-block-boundaries.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-document-ingestion-preview-failure.test.ts"
         },
         {
@@ -4756,7 +4777,19 @@
           "relativePath": "tests/gaming-evidence-identity-reliability.test.ts"
         },
         {
+          "relativePath": "tests/gaming-evidence-judge.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-evidence-judge.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-evidence-remediation-safeguards.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-execution-budget.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-execution-spans.test.ts"
         },
         {
           "relativePath": "tests/gaming-failed-redirect-discovery.test.ts"
@@ -4835,6 +4868,9 @@
         },
         {
           "relativePath": "tests/gaming-guide-assistance-preview.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-guide-block-scope.test.ts"
         },
         {
           "relativePath": "tests/gaming-guide-intake-core.test.ts"
@@ -4924,6 +4960,9 @@
           "relativePath": "tests/gaming-intelligent-search-http.integration.test.ts"
         },
         {
+          "relativePath": "tests/gaming-intent-projection.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-json-evidence-preflight.test.ts"
         },
         {
@@ -4931,6 +4970,18 @@
         },
         {
           "relativePath": "tests/gaming-json-evidence.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-behavioral.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-evidence.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-pipeline.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-judge-provider.test.ts"
         },
         {
           "relativePath": "tests/gaming-language-heldout.test.ts"
@@ -4978,6 +5029,9 @@
           "relativePath": "tests/gaming-long-walkthrough.test.ts"
         },
         {
+          "relativePath": "tests/gaming-material-claims.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-mcp-preview-fixture.test.ts"
         },
         {
@@ -5000,6 +5054,9 @@
         },
         {
           "relativePath": "tests/gaming-mixed-candidate-failures.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-natural-overview.test.ts"
         },
         {
           "relativePath": "tests/gaming-navigation-applicability-regression.test.ts"
@@ -5045,6 +5102,9 @@
         },
         {
           "relativePath": "tests/gaming-post-generation-coverage.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-prerequisite-evidence-binding.test.ts"
         },
         {
           "relativePath": "tests/gaming-primary-declaration-identity.test.ts"
@@ -5108,6 +5168,9 @@
         },
         {
           "relativePath": "tests/gaming-resolved-source-ingestion.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-retrieval-obligation-coverage.test.ts"
         },
         {
           "relativePath": "tests/gaming-retrieval-policy.test.ts"
@@ -6479,6 +6542,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingArchiveFixtures.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingEvidenceSelectionModel.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingGeneralizationFixtures.ts"

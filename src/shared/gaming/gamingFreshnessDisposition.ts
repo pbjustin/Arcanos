@@ -1,6 +1,7 @@
 import { GAMING_SOURCE_POLICY_VERSION,
   type GamingFreshnessEvidence, type GamingFreshnessEvaluation } from './gamingFreshnessCore.js';
-import { isGamingGameplayFreshnessEvidence } from './gamingGuideApplicability.js';
+import { gamingApplicabilityScopeRequired, isGamingGameplayFreshnessEvidence } from './gamingGuideApplicability.js';
+import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
 import { normalizeGamingGameIdentity } from './gamingGameIdentity.js';
 
 export { resolveGamingFreshnessDisposition, type GamingFreshnessDisposition } from './gamingQuestionFreshnessPolicy.js';
@@ -21,6 +22,63 @@ export function gamingGuideScopeNotice(input: { supplied: boolean; historical: b
     + ' only. ' + (input.expired ? 'The documented period of applicability has ended. ' : '') + GAMING_VERSION_WARNING;
 }
 
+/** Source-scoped delivery relaxes only unknown freshness or requested-patch compatibility. */
+export function gamingSourceScopedEvidenceEligible(item: GamingFreshnessEvidence, input: {
+  prompt: string; platform?: string; region?: string; edition?: string; requestedVersion?: string;
+}, now: Date): boolean {
+  const time = now.getTime();
+  const from = Date.parse(item.effectiveFrom ?? '');
+  const until = Date.parse(item.effectiveUntil ?? '');
+  return Number.isFinite(time) && item.policyVersion === GAMING_SOURCE_POLICY_VERSION
+    && !['current_index', 'live_status'].includes(item.currentness) && item.category !== 'official_status'
+    && !item.metadataConflict && item.currentnessMetadata?.status !== 'conflicting'
+    && ![item.effectiveFrom, item.effectiveUntil, item.publishedAt].some(value => value && !Number.isFinite(Date.parse(value)))
+    && !(from > time) && !(until <= time) && !(Date.parse(item.publishedAt ?? '') > time)
+    && (!input.requestedVersion || !item.patch || item.patch === input.requestedVersion
+      || item.baselineForPatches?.includes(input.requestedVersion) === true)
+    && (!input.platform || gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform))
+    && (!input.region || item.regions?.some(region => ['all', input.region!.toLowerCase()].includes(region.toLowerCase())) === true)
+    && (!gamingApplicabilityScopeRequired(input, 'platform') || !!input.platform)
+    && (!gamingApplicabilityScopeRequired(input, 'region') || !!input.region)
+    && !(item.metadataUnverified && (input.edition || input.platform || input.region));
+}
+
+function gamingSourceDate(value: string | undefined, now: Date): string | undefined {
+  if (!value || !/^\d{4}-\d{2}-\d{2}(?:T|$)/u.test(value)) return;
+  const parsed = Date.parse(value);
+  if (Number.isFinite(parsed) && parsed <= now.getTime()
+    && new Date(parsed).toISOString().slice(0, 10) === value.slice(0, 10)) return value.slice(0, 10);
+}
+
+/** Render one server-owned notice per selected source set, with explicit date provenance. */
+export function gamingSourceScopedGuideNotice(sources: readonly GamingFreshnessEvidence[], requestedVersion: string | undefined,
+  now: Date, suppliedStableGuide = false): string {
+  const byNotice = new Map<string, number[]>();
+  sources.forEach((source, index) => {
+    const updated = gamingSourceDate(source.sourceDates?.sourceUpdatedAt, now);
+    const published = gamingSourceDate(source.sourceDates?.publishedAt, now);
+    const accessed = gamingSourceDate(source.fetchedAt, now);
+    const dateNotice = updated && published && updated === published ? 'published and last updated on ' + updated + '.'
+      : updated ? 'last updated on ' + updated + '.'
+        : published ? 'published on ' + published + '.'
+          : accessed ? 'accessed on ' + accessed + '. Its publication date could not be verified.'
+            : 'publication date could not be verified.';
+    const notice = dateNotice + (source.sourcePreview
+      ? ' This information comes from pre-release documentation. Features, requirements, and rewards may differ in the released version.' : '');
+    byNotice.set(notice, [...(byNotice.get(notice) ?? []), index + 1]);
+  });
+  const dates = [...byNotice].map(([notice, indices]) => {
+    const label = sources.length === 1 ? 'Source' : indices.length === 1 ? 'Source ' + indices[0] : 'Sources ' + indices.join(', ');
+    return label + ' ' + notice;
+  });
+  if (suppliedStableGuide) return [GAMING_SUPPLIED_GUIDE_WARNING, ...dates].join(' ');
+  const compatibility = requestedVersion && /^\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$/u.test(requestedVersion)
+    ? 'Compatibility with game version ' + requestedVersion + ' has not been independently verified.'
+    : 'Current gameplay compatibility has not been independently verified.';
+  return [...dates, compatibility,
+    'The details below reflect what the cited sources document. Some gameplay details may have changed.'].join(' ');
+}
+
 // A denial governs only its immediate version predicate. Check every sibling.
 const NUMBERED_CURRENTNESS = /\b\d+(?:\.\d+){1,3}\s+(?:is|remains)\s+(?:still\s+)?(?:the\s+)?(?:current|latest|newest|active|live)\b/giu;
 const UNCERTAIN_VERSION = /\b(?:(?:cannot|can['’]t|could not|couldn['’]t)\s+(?:independently\s+)?(?:confirm|verify|establish|tell)|unsure|uncertain|unclear|not sure)\s+(?:whether|if)\s+(?:the\s+)?(?:(?:patch|update|release|version|build)\s+)?$/iu;
@@ -29,7 +87,11 @@ const UNCERTAIN_VERSION = /\b(?:(?:cannot|can['’]t|could not|couldn['’]t)\s+
 export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
   const text = answer.replaceAll(GAMING_UNVERIFIED_GUIDE_WARNING, '').replaceAll(GAMING_STALE_GUIDE_WARNING, '')
     .replace(/\b(?:not|never)\s+(?:(?:yet|been|be)\s+){0,2}(?:(?:verified|confirmed|proven|guaranteed)(?:\s+(?:(?:to\s+be|as)\s+)?compatible)?|compatible|tested|updated|optimized)\b/giu, 'unverified');
-  return /\b(?:verified|confirmed|proven|guaranteed)(?:\s+(?:to\s+be|as))?\s+(?:current|up[- ]to[- ]date|compatible\s+with\s+(?:the\s+)?(?:latest|current)\s+patch)\b/iu.test(text)
+  // A date or preview disclaimer cannot establish a present rollout.
+  // Exclude a player's future/conditional action and explicit denials.
+  return /\b(?:is|are|remains?)\s+(?:(?:now|currently|already|still)\s+)?(?:live|available|enabled|active|released|deployed)\s+(?:on|across|for)\s+(?:(?:the|all|every|most|live|public|production|official|game)\s+){0,3}(?:servers?|realms?|regions?|platforms?)\b/iu.test(text)
+    || /\b(?:is|are|has|have)\s+(?:now|currently|already)\s+(?:live|gone live|launched|rolled out|been released)\b/iu.test(text)
+    || /\b(?:verified|confirmed|proven|guaranteed)(?:\s+(?:to\s+be|as))?\s+(?:current|up[- ]to[- ]date|compatible\s+with\s+(?:the\s+)?(?:latest|current)\s+patch)\b/iu.test(text)
     || /\b(?:this|the|these|my|our)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:is|are|remains?)\s+(?:verified\s+)?(?:current|up[- ]to[- ]date|(?:latest|current)[- ]patch\s+compatible)\b/iu.test(text)
     || /\b(?:this|the|these|my|our)\s+(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:(?:is|are|remains?)\s+)?(?:verified\s+)?(?:current|up[- ]to[- ]date)\b/iu.test(text)
     || /\b(?:here\s+is|this\s+is|these\s+are|use|choose|equip|try|this|these|our|my)\s+(?:an?\s+|the\s+)?(?:current|latest|newest|up[- ]to[- ]date)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|loadout|strategy|meta)\b/iu.test(text)
@@ -58,7 +120,7 @@ export function selectGamingAdvisoryGameplayEvidence(input: {
   evidence: readonly GamingFreshnessEvidence[];
   now: Date;
 }): { selectedEvidenceIds: string[]; status: 'unverified' | 'stale'; qualification: string; conflict: boolean } {
-  const gameplay = input.evidence.filter(item => isGamingGameplayFreshnessEvidence(item)
+  const gameplay = input.evidence.filter(item => !item.sourcePreview && isGamingGameplayFreshnessEvidence(item)
     && item.policyVersion === GAMING_SOURCE_POLICY_VERSION
     && normalizeGamingGameIdentity(item.game) === normalizeGamingGameIdentity(input.game));
   const claims = new Map<string, string>();

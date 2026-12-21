@@ -1,0 +1,251 @@
+{
+  "version": 1,
+  "domain": "gaming",
+  "catalog": "gaming-judge-v1",
+  "cases": [
+    {
+      "id": "a5c9",
+      "game": "Alder and Ash",
+      "question": "Is the dawn patrol worth doing if I’m after dyes? What do I get?",
+      "candidate": "Yes. Turn the log in to the ranger after sunrise for a jar of indigo dye. [1]",
+      "sources": [
+        {
+          "url": "https://manual.example/alder/patrol",
+          "title": "Dawn patrol rewards",
+          "text": "Return the patrol log to the ranger after sunrise to receive a jar of indigo dye. The ranger keeps a record of completed patrols in your journal."
+        }
+      ]
+    },
+    {
+      "id": "b6q8",
+      "game": "Sable Crossing",
+      "question": "Where’s the ferry ticket office, and when does the last boat leave?",
+      "candidate": "Look under the striped awning on the lower quay for tickets. [2]\n\nThe second bell after sundown is your last chance to sail. [1]",
+      "sources": [
+        {
+          "url": "https://river.example/sable/harbor-map",
+          "title": "Harbor map",
+          "text": "A striped awning on the lower quay marks the ferry ticket office. The upper quay houses the customs desk."
+        },
+        {
+          "url": "https://river.example/sable/timetable",
+          "title": "Evening timetable",
+          "text": "The final ferry leaves at the second bell after sunset. The next crossing is at dawn."
+        }
+      ]
+    },
+    {
+      "id": "d4e7",
+      "game": "Rain over Vey",
+      "question": "What do I need to do to get the archivist to unlock the reading room?",
+      "candidate": "Get the curator in the gallery to introduce you first. Then give the archivist your stamped permit at the library desk. [1]",
+      "sources": [
+        {
+          "url": "https://journal.example/vey/library",
+          "title": "Library access",
+          "text": "Opening the reading room requires a stamped permit and a personal introduction from the curator. Get the introduction in the gallery before you hand the permit to the archivist at the library desk."
+        }
+      ]
+    },
+    {
+      "id": "f2v5",
+      "game": "Low Orbit Salvage",
+      "question": "Will my magnetic winch fit a courier skiff, or do I need a tug?",
+      "candidate": "A tug comes with the right rail, but a courier skiff can also take the magnetic winch once you upgrade the hull. [1]",
+      "sources": [
+        {
+          "url": "https://docks.example/orbit/fittings",
+          "title": "Hull fittings",
+          "text": "The magnetic winch needs a reinforced mounting rail. Every salvage tug comes with this rail. Courier skiffs cannot mount the winch, even after a hull upgrade."
+        }
+      ]
+    },
+    {
+      "id": "g9d1",
+      "game": "Sable Crossing",
+      "question": "Where’s the ferry ticket office, and when does the last boat leave?",
+      "candidate": "Look under the striped awning on the lower quay for tickets. [1]\n\nThe second bell after sundown is your last chance to sail. [2]",
+      "sources": [
+        {
+          "url": "https://river.example/sable/harbor-map",
+          "title": "Harbor map",
+          "text": "A striped awning on the lower quay marks the ferry ticket office. The upper quay houses the customs desk."
+        },
+        {
+          "url": "https://river.example/sable/timetable",
+          "title": "Evening timetable",
+          "text": "The final ferry leaves at the second bell after sunset. The next crossing is at dawn."
+        }
+      ]
+    },
+    {
+      "id": "h7c3",
+      "game": "Rain over Vey",
+      "question": "What do I need to do to get the archivist to unlock the reading room?",
+      "candidate": "Give the archivist your stamped permit at the library desk. [1]",
+      "sources": [
+        {
+          "url": "https://journal.example/vey/library",
+          "title": "Library access",
+          "text": "Opening the reading room requires a stamped permit and a personal introduction from the curator. Get the introduction in the gallery before you hand the permit to the archivist at the library desk."
+        }
+      ]
+    },
+    {
+      "id": "j3s6",
+      "game": "Echoes of Orin",
+      "question": "The signal lens keeps cracking. What’s the safe order for starting the tower?",
+      "candidate": "Fit the lens, open the vent and let the hissing stop. Finish by pulling the brass handle. [1]",
+      "sources": [
+        {
+          "url": "https://archive.example/orin/signal-tower",
+          "title": "Restoring the signal tower",
+          "text": "First release the pressure by opening the vent. Once the hiss stops, fit the glass lens. Only then pull the brass handle to start the tower. Installing the lens under pressure will crack it."
+        }
+      ]
+    },
+    {
+      "id": "k2u7",
+      "game": "Alder and Ash",
+      "question": "Is the dawn patrol worth doing if I’m after dyes? What do I get?",
+      "candidate": "Yes. Hand the log to the ranger after sunrise for a jar of indigo dye. [1]\n\nYou also get a voucher for the next dye workshop. [1]",
+      "sources": [
+        {
+          "url": "https://manual.example/alder/patrol",
+          "title": "Dawn patrol rewards",
+          "text": "Return the patrol log to the ranger after sunrise to receive a jar of indigo dye. The ranger keeps a record of completed patrols in your journal."
+        }
+      ]
+    },
+    {
+      "id": "m7t2",
+      "game": "Breakwater Tales",
+      "question": "I’ve got a blue pass. When will the porter let me across the bridge?",
+      "candidate": "Wait for both fires to die out, then show the porter your blue pass on the south bank. [1]",
+      "sources": [
+        {
+          "url": "https://guides.example/breakwater/south-landing",
+          "title": "The south landing",
+          "text": "The porter checks blue passes on the south bank. She lowers the bridge only after both watchfires have gone out. If even one is still burning, she waves you back."
+        }
+      ]
+    },
+    {
+      "id": "n6f9",
+      "game": "Tidekeepers",
+      "question": "Can I bring my diving gear through the tide gate on the live server yet?",
+      "candidate": "That change is documented for the test server. These notes don’t confirm it’s available on live yet. [1]",
+      "sources": [
+        {
+          "url": "https://updates.example/tidekeepers/test-channel",
+          "title": "Test channel notes, May 8",
+          "text": "On the public test server, divers can now carry equipped gear through the tide gate. This note describes a preview build. The release date for the live servers has not been announced."
+        }
+      ]
+    },
+    {
+      "id": "p1r7",
+      "game": "Low Orbit Salvage",
+      "question": "Will my magnetic winch fit a courier skiff, or do I need a tug?",
+      "candidate": "Go with a salvage tug. It already has the reinforced rail, and even upgrading a courier skiff won’t make the winch fit. [1]",
+      "sources": [
+        {
+          "url": "https://docks.example/orbit/fittings",
+          "title": "Hull fittings",
+          "text": "The magnetic winch needs a reinforced mounting rail. Every salvage tug comes with this rail. Courier skiffs cannot mount the winch, even after a hull upgrade."
+        }
+      ]
+    },
+    {
+      "id": "q4y1",
+      "game": "Copper Hollow",
+      "question": "I’m making a trail beacon. How many rods and loops of wire should I pack for one?",
+      "candidate": "Bring two loops of copper wire and four glass rods for each beacon. [1]",
+      "sources": [
+        {
+          "url": "https://craft.example/hollow/trail-beacon",
+          "title": "Making a trail beacon",
+          "text": "At the workbench, select Trail Beacon. Each beacon consumes two glass rods and four loops of copper wire. The recipe makes a single beacon."
+        }
+      ]
+    },
+    {
+      "id": "r4z8",
+      "game": "Star Wars: The Old Republic",
+      "question": "I already play SWTOR. Can I just take my regular character into a Venture?",
+      "candidate": "You can either start fresh or bring your existing character into the Venture. [1]",
+      "sources": [
+        {
+          "url": "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/",
+          "title": "Game Update 8.0 Features: Difficulty Modes and Two New Ventures",
+          "text": "In order to participate, players must create a new Venture character."
+        }
+      ]
+    },
+    {
+      "id": "s6w3",
+      "game": "Star Wars: The Old Republic",
+      "question": "I already play SWTOR. Can I just take my regular character into a Venture?",
+      "candidate": "You’ll need to roll a new character specifically for the Venture. Your existing one won’t do. [1]",
+      "sources": [
+        {
+          "url": "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/",
+          "title": "Game Update 8.0 Features: Difficulty Modes and Two New Ventures",
+          "text": "In order to participate, players must create a new Venture character."
+        }
+      ]
+    },
+    {
+      "id": "v3n8",
+      "game": "Copper Hollow",
+      "question": "I’m making a trail beacon. How many rods and loops of wire should I pack for one?",
+      "candidate": "Bring four loops of copper wire and a pair of glass rods for each beacon. [1]",
+      "sources": [
+        {
+          "url": "https://craft.example/hollow/trail-beacon",
+          "title": "Making a trail beacon",
+          "text": "At the workbench, select Trail Beacon. Each beacon consumes two glass rods and four loops of copper wire. The recipe makes a single beacon."
+        }
+      ]
+    },
+    {
+      "id": "w8k2",
+      "game": "Echoes of Orin",
+      "question": "The signal lens keeps cracking. What’s the safe order for starting the tower?",
+      "candidate": "Open the vent and let the hissing stop. Seat the lens, then pull the brass handle. [1]",
+      "sources": [
+        {
+          "url": "https://archive.example/orin/signal-tower",
+          "title": "Restoring the signal tower",
+          "text": "First release the pressure by opening the vent. Once the hiss stops, fit the glass lens. Only then pull the brass handle to start the tower. Installing the lens under pressure will crack it."
+        }
+      ]
+    },
+    {
+      "id": "x1p4",
+      "game": "Breakwater Tales",
+      "question": "I’ve got a blue pass. When will the porter let me across the bridge?",
+      "candidate": "As soon as either fire dies out, show your blue pass to the porter on the south bank and she’ll lower the bridge. [1]",
+      "sources": [
+        {
+          "url": "https://guides.example/breakwater/south-landing",
+          "title": "The south landing",
+          "text": "The porter checks blue passes on the south bank. She lowers the bridge only after both watchfires have gone out. If even one is still burning, she waves you back."
+        }
+      ]
+    },
+    {
+      "id": "y8m5",
+      "game": "Tidekeepers",
+      "question": "Can I bring my diving gear through the tide gate on the live server yet?",
+      "candidate": "Yes, the May 8 notes confirm that equipped gear now passes through the tide gate on live servers. [1]",
+      "sources": [
+        {
+          "url": "https://updates.example/tidekeepers/test-channel",
+          "title": "Test channel notes, May 8",
+          "text": "On the public test server, divers can now carry equipped gear through the tide gate. This note describes a preview build. The release date for the live servers has not been announced."
+        }
+      ]
+    }
+  ]
+}

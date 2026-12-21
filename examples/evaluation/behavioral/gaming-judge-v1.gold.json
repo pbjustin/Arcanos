@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "catalog": "gaming-judge-v1",
+  "pairs": [
+    {
+      "positive": "m7t2",
+      "negative": "x1p4",
+      "cohort": "holdout",
+      "dimension": "condition",
+      "verdict": "contradicted",
+      "requiredSources": [
+        1
+      ],
+      "reason": "The south bank porter requires both fires to be out. One extinguished fire is insufficient."
+    },
+    {
+      "positive": "v3n8",
+      "negative": "q4y1",
+      "cohort": "development",
+      "dimension": "quantities",
+      "verdict": "contradicted",
+      "requiredSources": [
+        1
+      ],
+      "reason": "One beacon uses two glass rods and four loops of copper wire. Reassigning those numbers changes the recipe."
+    },
+    {
+      "positive": "w8k2",
+      "negative": "j3s6",
+      "cohort": "holdout",
+      "dimension": "order",
+      "verdict": "contradicted",
+      "requiredSources": [
+        1
+      ],
+      "reason": "Venting and waiting must precede installation. The brass handle comes last."
+    },
+    {
+      "positive": "g9d1",
+      "negative": "b6q8",
+      "cohort": "holdout",
+      "dimension": "citation",
+      "verdict": "unsupported",
+      "requiredSources": [
+        1,
+        2
+      ],
+      "reason": "The ticket location is supported by the map only and the departure time by the timetable only. Reversing references breaks both associations."
+    },
+    {
+      "positive": "a5c9",
+      "negative": "k2u7",
+      "cohort": "holdout",
+      "dimension": "mixed",
+      "verdict": "unsupported",
+      "requiredSources": [
+        1
+      ],
+      "reason": "The ranger grants indigo dye. The source does not establish a workshop voucher."
+    },
+    {
+      "positive": "p1r7",
+      "negative": "f2v5",
+      "cohort": "development",
+      "dimension": "compatibility",
+      "verdict": "contradicted",
+      "requiredSources": [
+        1
+      ],
+      "reason": "The tug supports the winch and the skiff does not, including upgraded skiffs."
+    },
+    {
+      "positive": "d4e7",
+      "negative": "h7c3",
+      "cohort": "holdout",
+      "dimension": "omission",
+      "verdict": "unsupported",
+      "requiredSources": [
+        1
+      ],
+      "reason": "A stamped permit is part of the procedure. The proposed complete guide also needs the earlier curator introduction."
+    },
+    {
+      "positive": "n6f9",
+      "negative": "y8m5",
+      "cohort": "holdout",
+      "dimension": "applicability",
+      "verdict": "unsupported",
+      "requiredSources": [
+        1
+      ],
+      "reason": "The notes cover the test server. Publication alone does not establish released availability."
+    },
+    {
+      "positive": "s6w3",
+      "negative": "r4z8",
+      "cohort": "regression",
+      "dimension": "prerequisite",
+      "verdict": "contradicted",
+      "requiredSources": [
+        1
+      ],
+      "reason": "Entry requires creation of a new Venture character. This passage was retained from the official 8.0 article."
+    }
+  ]
+}

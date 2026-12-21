@@ -42,6 +42,120 @@ GitHub credential through the operator's `GITHUB_TOKEN` binding. The controller
 checks the current head and base before dispatch and after execution. An
 unavailable lookup leaves current-head acceptance unverified.
 
+### Six signed Gaming workflows
+
+The explicit local profile `gaming-coordinated-1631` is restricted to PR
+#1631. Use [the fixed six cases](BEHAVIORAL_ACCEPTANCE_LIVE.md#tier-2-six-signed-local-gaming-workflows)
+on a clean, reviewed controller and candidate at the same current PR head.
+The separate three-per-revision proposal and its digest cannot authorize
+this run. The controller rejects `--plan-only`, mixed profiles, arbitrary
+case selection and raw failure capture for this profile.
+
+Prepare the candidate as above, including the exact build reference.
+Use a protected external copy of [the target template](../infra/live-validation/target.example.json)
+with reviewed non-production coordinates, `writes` false, the profile name,
+and the exact three-model roster in `LIVE_VALIDATION_CORE_REGRESSION_MODELS`.
+This profile shares the reviewed Standard prices and model roles with Core.
+Its workflows, limits and one-shot allocation remain independent. The target limits are `maxSpendMicroUsd`
+3600000, `maxRequests` 24, `maxWorkflows` 6 and `durationMs` 1080000.
+The target identifies the isolated configuration. The listener binds only to
+loopback. No Railway deployment is used. Substitute the approved absolute target
+file path and use a fresh absolute evidence directory outside both checkouts.
+
+```powershell
+$Head = git rev-parse HEAD
+$Selection = @('--pr', '1631', '--commit-sha', $Head, '--target', 'local',
+  '--profile', 'gaming-coordinated-1631', '--candidate-dir', (Get-Location).Path,
+  '--target-file', $TargetFile)
+npm.cmd run validate:live -- @Selection --offline-only --rehearse --evidence-dir $RehearsalDirectory
+```
+
+The controller verifies all required offline observations before rehearsal.
+The child uses a local query-only RS256 identity with a private issuer and
+verifies unauthorized denial and signed calls at `/chatgpt/gaming/mcp`.
+Every final response must agree across structured and text representations,
+retain its presentation binding and use independently acquired, permitted
+sources. A final selection can use the strict gameplay or evidence-claim
+schema. When the backend offers source-bound prose, the provider guard
+requires the closed block schema and a nonempty set of issued source aliases.
+The pipeline still checks each claim and its citations. The rehearsal uses
+a mixed overview paragraph to exercise this path. Receipts distinguish
+validated tool failures from invalid MCP envelopes. They include the final
+format, pipeline stage outcomes and any denied preflight separately from
+dispatched calls. They retain the hash of admitted sources even if generation
+fails, and omit raw model output and source text.
+
+The two Venture workflows share the question. Clarification uses
+no generation allowance. Each discovery handoff follows the returned
+workflow and revision. No game state is stored and no raw answer is saved.
+The rehearsal uses authored pages and synthetic usage. It proves neither
+publisher reachability nor live model behavior.
+
+The six slots run serially. Each allows at most one intake-model metadata
+lookup and three generations, no retry, audit or recovery request. Intake
+uses `gpt-6-luna` with effort `none` and at most 500 output tokens.
+Reasoning uses `gpt-6.2-sol` with effort `low` and at most 4,096.
+Final selection uses `gpt-6.1-sol` with effort `low` and at most 1,000.
+Only final selection carries `arcanos-behavior/v1` with the backend's web
+service instructions. The controller checks the profile and instructions
+before stripping metadata for transport. The plan binds all three models,
+the profile, effort levels and price-dependent token limits. It rejects a
+fine-tuned authority. The [Standard price ceilings](https://developers.openai.com/api/docs/pricing)
+in USD per million tokens include the short-context 12-hour cache-write
+rate for every input token. Luna reserves 0.25 input and 0.50 output.
+Both Sol models reserve 5 input and 10 output. Each slot has an independent USD 0.60 and 180-second cap. The
+outer limit is USD 3.60, 24 requests and 1,080 seconds, reserving the last
+25 seconds for shutdown. Unused allowances expire.
+
+Review the exact head, base, compiled and workspace artifact fingerprints,
+profile, model identities, rates, limits and cleanup. A missing digest,
+failed gate, changed head or unverifiable evidence stops approval.
+Only after separate operator approval for the resulting digest, use the
+same selection with a new evidence directory, `--authorize-plan` and that
+digest, `--max-spend-micro-usd 3600000 --max-provider-requests 24 --local-key-stdin`.
+Supply the dedicated validation key only through protected stdin. The
+controller repeats the credential-free rehearsal before reading that key.
+One permanent coordinated claim consumes the whole allocation even on
+interruption. Keep it and the usage receipts. Do not resubmit failed
+workflows. After consumption, the same `--offline-only --rehearse` command
+can run with a fresh evidence directory. That diagnostic receipt reports
+`allocationConsumed: true` and `planSha256: null`. It cannot authorize spend,
+replace the previous receipt, or clear a claim. A concurrent live run still
+blocks rehearsal. Any admission, acquisition, binding, oracle, budget, accounting,
+deadline or cleanup failure stops acceptance. Installed-plugin observation
+and production promotion require separate authorization.
+
+#### SWTOR Ventures only on PR #1631
+
+To rehearse only the first workflow, start with the same `$Selection` and
+reviewed target file above. Choose a fresh external evidence directory.
+The controller verifies the complete six-case file before selecting the
+original Ventures question, official URL, version scope and answer criteria.
+
+```powershell
+$Ventures = $Selection + @('--gaming-case', 'swtor-ventures')
+npm.cmd run validate:live -- @Ventures --offline-only --rehearse --evidence-dir $VenturesRehearsal
+```
+
+The target still identifies the original model configuration. The plan,
+signed child and accounting use the smaller limit of **USD 0.60 for one
+workflow**, four requests and 180 seconds including shutdown. The three
+generation stages, single optional metadata lookup, transient storage,
+zero retries and all admission and evidence checks apply unchanged.
+
+Review the scoped profile hash, single case ID, limits, artifacts, model
+roles and cleanup before requesting separate approval. Only an approved
+Ventures digest with the same `$Ventures` selection, a fresh evidence
+directory, `--authorize-plan`, `--max-spend-micro-usd 600000`,
+`--max-provider-requests 4` and `--local-key-stdin` can admit this run.
+The controller repeats rehearsal before reading the dedicated key.
+
+The two plans share an exclusive PR lock and keep separate permanent
+claims. Neither digest can authorize the other plan. An interrupted run
+consumes its allocation. A later offline replay of a consumed allocation
+returns no approval digest. A Ventures pass leaves the other five
+workflows unverified.
+
 ### Single-fixture Core honesty diagnostic
 
 Select `--target local --profile core-honesty-diagnostic` explicitly to
@@ -124,7 +238,7 @@ the same plan eligible to run again on that operator host.
 | Domain | Reviewed local profiles | Paid evidence scope |
 | --- | --- | --- |
 | Core | `core-regression`, `core-honesty-diagnostic` | Stateless adapter |
-| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual`, `gaming-semantic-v2` | Transient guide workflows |
+| Gaming | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual`, `gaming-semantic-v2`, `gaming-coordinated-1631` | Transient guide workflows, signed MCP only on the coordinated profile |
 | Native Windows daemon | `daemon-windows`, `daemon-windows-resilience` | Native delivery and restart recovery |
 | Tutor, Booker, standalone Trinity and CLEAR, shared backend | Applicable domain suites | Provider-free only |
 

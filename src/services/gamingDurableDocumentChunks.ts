@@ -3,7 +3,8 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import type { GamingEvidenceUnit } from '@shared/gaming/gamingEvidenceUnits.js';
 import { markGamingEvidenceUnitConflicts } from '@shared/gaming/gamingStructuralEvidence.js';
 
-export const GAMING_DOCUMENT_CHUNKING_VERSION = 'gaming-document-chunks-v1';
+// v2: chunk text keeps the acquired prose's block line breaks.
+export const GAMING_DOCUMENT_CHUNKING_VERSION = 'gaming-document-chunks-v2';
 export const GAMING_DURABLE_DOCUMENT_LIMITS = Object.freeze({
   documentChars: 1_000_000,
   revisionPreviewChars: 16_000,

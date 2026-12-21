@@ -1,0 +1,78 @@
+{
+  "runs": [
+    {
+      "name": "gaming-v1",
+      "corpus": "examples/evaluation/behavioral/gaming-v1.json",
+      "freeze": "examples/evaluation/behavioral/gaming-v1.freeze.json",
+      "candidate": "docs/audits/gaming/2026-12-20/remaining-limitations/receipts/main-de37526a/gaming-v1.json",
+      "firstRun": {
+        "recorded": {
+          "passed": 2,
+          "observed": 4
+        },
+        "source": "Baseline report, first paired replay (docs/BEHAVIORAL_ACCEPTANCE.md corpus history)."
+      }
+    },
+    {
+      "name": "gaming-v2",
+      "corpus": "examples/evaluation/behavioral/gaming-v2.json",
+      "freeze": "examples/evaluation/behavioral/gaming-v2.freeze.json",
+      "candidate": "docs/audits/gaming/2026-12-20/remaining-limitations/receipts/main-de37526a/gaming-v2.json",
+      "firstRun": {
+        "recorded": {
+          "passed": 0,
+          "observed": 3
+        },
+        "source": "Recorded by the independent review from the earliest saved candidate receipt (docs/BEHAVIORAL_ACCEPTANCE.md corpus history)."
+      }
+    },
+    {
+      "name": "gaming-v3",
+      "corpus": "examples/evaluation/behavioral/gaming-v3.json",
+      "freeze": "examples/evaluation/behavioral/gaming-v3.freeze.json",
+      "candidate": "docs/audits/gaming/2026-12-20/remaining-limitations/receipts/main-de37526a/gaming-v3.json",
+      "firstRun": {
+        "recorded": {
+          "passed": 0,
+          "observed": 3
+        },
+        "source": "Recorded as for v2 (docs/BEHAVIORAL_ACCEPTANCE.md corpus history)."
+      }
+    },
+    {
+      "name": "gaming-v4",
+      "corpus": "examples/evaluation/behavioral/gaming-v4.json",
+      "freeze": "examples/evaluation/behavioral/gaming-v4.freeze.json",
+      "candidate": "docs/audits/gaming/2026-12-20/remaining-limitations/receipts/main-de37526a/gaming-v4.json",
+      "firstRun": {
+        "recorded": {
+          "passed": 0,
+          "observed": 3
+        },
+        "source": "Recorded as for v2 (docs/BEHAVIORAL_ACCEPTANCE.md corpus history)."
+      }
+    },
+    {
+      "name": "gaming-v5",
+      "corpus": "examples/evaluation/behavioral/gaming-v5.json",
+      "freeze": "examples/evaluation/behavioral/gaming-v5.freeze.json",
+      "candidate": "docs/audits/gaming/2026-12-20/remaining-limitations/receipts/main-de37526a/gaming-v5.json",
+      "firstRun": {
+        "recorded": {
+          "passed": 0,
+          "observed": 2
+        },
+        "source": "Recorded as for v2 (docs/BEHAVIORAL_ACCEPTANCE.md corpus history)."
+      }
+    },
+    {
+      "name": "gaming-v6",
+      "corpus": "examples/evaluation/behavioral/gaming-v6.json",
+      "freeze": "examples/evaluation/behavioral/gaming-v6.freeze.json",
+      "candidate": "docs/audits/gaming/2026-12-20/remaining-limitations/receipts/main-de37526a/gaming-v6.json",
+      "firstRun": {
+        "receipt": "examples/evaluation/behavioral/gaming-v6.first-run.json"
+      }
+    }
+  ]
+}

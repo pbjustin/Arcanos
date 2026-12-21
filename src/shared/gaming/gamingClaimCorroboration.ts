@@ -5,6 +5,7 @@ import { normalizeGamingEvidenceGameIdentity, normalizeGamingEditionIdentity } f
 import { gamingPlatformEvidenceMatchesRequest, normalizeGamingPlatformIdentity } from './gamingPlatformIdentity.js';
 import { assessGamingStructuralUsability, normalizeGamingStructuralFieldLabel, readGamingEvidenceUnits, readGamingStructuralClaimAssertion } from './gamingStructuralEvidence.js';
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
+import { normalizeGamingDocumentTextBlocks } from './gamingDocumentTextNormalization.js';
 import { GAMING_SOURCE_FAMILY_DATA, type GamingSourceFamilyRegistry } from './gamingSourceFamilyData.js';
 
 export const GAMING_CLAIM_CORROBORATION_VERSION = 'gaming-claim-corroboration/v4';
@@ -158,7 +159,7 @@ export function assessGamingClaimCorroboration(input: {
         && gameEstablished && editionEstablished && patchEstablished
         && gamingPlatformEvidenceMatchesRequest(source.platforms, input.platform);
       const support = assessGamingStructuralUsability({ units: [unit], ...input });
-      const safeText = filterGamingDocumentInstructions(unit.text) === unit.text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+      const safeText = filterGamingDocumentInstructions(unit.text) === normalizeGamingDocumentTextBlocks(unit.text.normalize('NFKC'));
       const supported = sourceSupported && safeText && support.claimSupported;
       if (!supported) reasons.add('CLAIM_SCOPE_OR_SUPPORT_UNVERIFIED');
       entry.reports.push({ sourceId: source.sourceId, unitId: unit.id, value: hash(assertion.value),

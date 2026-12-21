@@ -8,7 +8,7 @@ import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEv
 import { checkGamingAnswerIntegrity, gamingAnswerCoversRequest, gamingPatchPassage, gamingRequirementPassages,
   PATCH_EXCERPT_HEADING } from './gamingAnswerIntegrity.js';
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
-import { gamingSelectionFormat, MAX_CATALOG_CHARS, MAX_FACTS, readGamingSelection } from './gamingEvidenceSelection.js';
+import { gamingSelectionFormat, gamingSelectionRejection, MAX_CATALOG_CHARS, MAX_FACTS, readGamingSelection } from './gamingEvidenceSelection.js';
 
 /** Only the verified publisher workflow can construct this transient catalog.
  * Keep complete source sentences, including conditions, numbers and polarity.
@@ -70,7 +70,7 @@ export function createGamingPatchSelection(input: GamingRetrievalPolicyInput, kn
       if (review(release) !== true || lines.some(line => review(line) !== true)
         || checkGamingAnswerIntegrity({ answer, knowledge, prompt: input.prompt, advisory: false })
         || !gamingAnswerCoversRequest(answer, input, knowledge, coverage, index, article)) {
-        throw new Error('Unverified Gaming patch selection');
+        throw gamingSelectionRejection('Unverified Gaming patch selection');
       }
       return answer;
     }

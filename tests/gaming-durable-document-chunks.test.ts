@@ -37,7 +37,7 @@ describe('durable Gaming document chunks', () => {
     const original = hashGamingDocumentRevision(text, '{}');
     expect(hashGamingDocumentRevision(text, '{}')).toBe(original);
     expect(hashGamingDocumentRevision(text.replace(markers.late, 'Different synthetic late objective.'), '{}')).not.toBe(original);
-    expect(hashGamingDocumentRevision(text, '{}', 'gaming-document-chunks-v2')).not.toBe(original);
+    expect(hashGamingDocumentRevision(text, '{}', 'gaming-document-chunks-v1')).not.toBe(original);
   });
 
   it('marks a deterministic bounded prefix when document or record bounds are reached', async () => {

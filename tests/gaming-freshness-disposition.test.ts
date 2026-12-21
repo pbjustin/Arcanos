@@ -1,8 +1,17 @@
 import { describe, expect, it } from '@jest/globals';
-import { resolveGamingFreshnessDisposition, isGamingAdvisoryCurrentnessOperation } from '../src/shared/gaming/gamingFreshnessDisposition.js';
-import { classifyGamingQuestionFreshness, evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION } from '../src/shared/gaming/gamingFreshnessCore.js';
+import { gamingAnswerClaimsVerifiedCurrentness, resolveGamingFreshnessDisposition, isGamingAdvisoryCurrentnessOperation, gamingSourceScopedGuideNotice } from '../src/shared/gaming/gamingFreshnessDisposition.js';
+import { classifyGamingQuestionFreshness, evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
+
+import { allowsGamingSourceScopedDelivery } from '../src/shared/gaming/gamingQuestionFreshnessPolicy.js';
 
 describe('semantic Gaming freshness disposition', () => {
+  it.each(['Features are now live on all servers.', 'Events have now gone live.', 'The changes are available across all regions.'])(
+    'does not let a preview qualification authorize present availability: %s', claim => {
+      expect(gamingAnswerClaimsVerifiedCurrentness('Compatibility has not been verified. ' + claim)).toBe(true);
+      expect(gamingAnswerClaimsVerifiedCurrentness('The features are not live on all servers.')).toBe(false);
+      expect(gamingAnswerClaimsVerifiedCurrentness('The guide describes how to play on live servers.')).toBe(false);
+    }
+  );
   it.each([
     ['How do I solve the observatory puzzle?', 'guide', 'NOT_REQUIRED'],
     ['Recommend a route through the dungeon', 'guide', 'NOT_REQUIRED'],
@@ -145,5 +154,81 @@ describe('semantic Gaming freshness disposition', () => {
     expect(isGamingAdvisoryCurrentnessOperation({ decisions: [] })).toBe(false);
     expect(isGamingAdvisoryCurrentnessOperation({ decisions: [{ decision: 'rejected', reasonCodes: ['INSUFFICIENT_EXTRACTION'] }] })).toBe(true);
     expect(isGamingAdvisoryCurrentnessOperation({ decisions: [{ decision: 'rejected', reasonCodes: ['INSUFFICIENT_GAMEPLAY_EVIDENCE'] }] })).toBe(true);
+  });
+});
+
+
+describe('source-scoped Gaming guides', () => {
+  it.each([
+    ['All right, tell me about ventures in Star Wars: The Old Republic 8.0', true],
+    ['Describe the guide for version 8.0. Only cite the supplied guide.', true],
+    ['Does this guide still work in 8.0?', false],
+    ['Only use evidence independently verified for this version.', false],
+    ['Are these instructions accurate in 8.0?', false],
+    ['Verify this on the current patch.', false],
+    ['Show the route as of an old patch.', false],
+    ['Give a seasonal guide for the arena.', false],
+    ['Describe the guide without any unverified information.', false]
+  ])('checks whether the request permits a separate source report (%s)', (prompt, allowed) => {
+    expect(allowsGamingSourceScopedDelivery({ mode: 'guide', requestedVersion: '8.0', prompt })).toBe(allowed);
+  });
+
+  it.each([
+    'What must I do to release the captive in the Sunken Keep?',
+    'Must I update my map before entering the cave?',
+    'Can you check which merchant sells the live bait?',
+    'What must I do to open the release valve?',
+    'Must I buy the upgraded version of the bow first?'
+  ])('answers a question whose release words describe ordinary play (%s)', prompt => {
+    const input = { mode: 'guide', prompt };
+    expect(classifyGamingQuestionFreshness(input)).toBe('stable');
+    expect(resolveGamingFreshnessDisposition(input)).toBe('NOT_REQUIRED');
+    expect(allowsGamingSourceScopedDelivery(input)).toBe(true);
+  });
+
+  it.each([
+    'Can you verify this guide works on the released version?',
+    'Can you verify this guide works on the released version of the game?',
+    'Only include steps confirmed for this update.',
+    'Check that the route still applies to the live game.',
+    'Verify the route for patch 1.4.'
+  ])('keeps a demand for verified release compatibility strict (%s)', prompt => {
+    const input = { mode: 'guide', prompt };
+    expect(classifyGamingQuestionFreshness(input)).toBe('patch_sensitive');
+    expect(resolveGamingFreshnessDisposition(input)).toBe('REQUIRED');
+    expect(allowsGamingSourceScopedDelivery(input)).toBe(false);
+  });
+
+  it('keeps explicit compatibility verification required when no numeric version is supplied', () => {
+    expect(resolveGamingFreshnessDisposition({ mode: 'guide',
+      prompt: 'Tell me about flasks. Only use information verified for this version.' })).toBe('REQUIRED');
+  });
+
+  it('retains explicit verification restrictions in carried player context', () => {
+    expect(allowsGamingSourceScopedDelivery({ mode: 'guide', prompt: 'Tell me about flasks.',
+      constraints: ['Only use information verified on this version.'] })).toBe(false);
+  });
+
+  const now = new Date('2026-12-18T18:00:00Z');
+  const source = { id: 'g', game: 'Example Game', url: 'https://example.invalid/guide',
+    policyVersion: GAMING_SOURCE_POLICY_VERSION, category: 'specialist_guide', authority: 'specialist',
+    currentness: 'guide', metadataConfidence: 'unknown', fetchedAt: '2026-12-18T16:00:00Z' } satisfies GamingFreshnessEvidence;
+
+  it('uses only bound acquired dates and groups equivalent source notices', () => {
+    const dates = { publishedAt: '2026-12-15T10:00:00Z', sourceUpdatedAt: '2026-12-15T11:00:00Z' };
+    const preview = { ...source, sourcePreview: true as const, sourceDates: dates };
+    const notice = gamingSourceScopedGuideNotice([preview, { ...preview, id: 'other' }], '8.0', now);
+    expect(notice).toContain('Sources 1, 2 published and last updated on 2026-12-15.');
+    expect(notice.match(/pre-release/gu)).toHaveLength(1);
+    expect(notice).toContain('Compatibility with game version 8.0 has not been independently verified.');
+  });
+
+  it('does not promote acquisition, invalid dates or unbound patch metadata into publication proof', () => {
+    const report = gamingSourceScopedGuideNotice([{ ...source, publishedAt: '2026-12-08',
+      sourceDates: { publishedAt: '2026-02-31', sourceUpdatedAt: '2027-02-01' } }], undefined, now);
+    expect(report).toContain('Source accessed on 2026-12-18. Its publication date could not be verified.');
+    expect(report).not.toMatch(/2026-02-31|2026-12-08|2027-02-01/u);
+    expect(gamingSourceScopedGuideNotice([{ ...source, fetchedAt: 'invalid' }], undefined, now))
+      .toContain('Source publication date could not be verified.');
   });
 });

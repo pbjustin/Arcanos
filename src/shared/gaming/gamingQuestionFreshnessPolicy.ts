@@ -2,7 +2,7 @@ export type GamingQuestionFreshness = 'stable' | 'patch_sensitive' | 'seasonal' 
 export type GamingFreshnessDisposition = 'NOT_REQUIRED' | 'ADVISORY' | 'REQUIRED';
 export type GamingFreshnessRequirement = 'current_patch' | 'live_status';
 type GamingFreshnessRequest = { prompt: string; mode?: string; requestedVersion?: string;
-  freshnessRequirement?: GamingFreshnessRequirement };
+  freshnessRequirement?: GamingFreshnessRequirement; constraints?: readonly string[] };
 
 const RECENT_CHANGES = /\bwhat\s+(?:changed|changes)\b[^?!.\n]{0,60}\b(?:today|now|currently)\b/iu;
 export const GAMING_HISTORICAL_SCOPE = /\b(?:as\s+of|historical|previous\s+patch|old\s+patch)\b/iu;
@@ -49,7 +49,7 @@ export function classifyGamingQuestionFreshness(input: GamingFreshnessRequest): 
     || /\b(?:what|which)\b.{0,60}\bevent\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt)) return 'live_status';
   if (/\b(?:season|seasonal|battle\s+pass|current\s+league)\b/iu.test(prompt)) return 'seasonal';
   if (input.freshnessRequirement === 'current_patch' || asksAboutBalanceChanges(prompt) || asksCurrentCompatibility(prompt)
-    || isGamingPatchChangeQuestion(prompt)) return 'patch_sensitive';
+    || requiresIndependentGuideCompatibility(input) || isGamingPatchChangeQuestion(prompt)) return 'patch_sensitive';
   // A build label alone does not turn a basic mechanic or initial attribute
   // decision into a claim about current balance. This only narrows the mode
   // fallback; explicit optimization, version and live-state signals still win.
@@ -118,6 +118,7 @@ export function requiresGamingLiveCurrentness(input: GamingFreshnessRequest): bo
       && !/\b(?:build|loadout|strategy|guide|weapons?|class|meta|recommend(?:ation|ations)?|tactics?)\b/iu.test(object);
   });
   return Boolean(input.freshnessRequirement
+    || !input.requestedVersion && requiresIndependentGuideCompatibility(input)
     || classification === 'live_status'
     || isGamingPatchChangeQuestion(prompt)
     || asksAboutBalanceChanges(prompt)
@@ -137,4 +138,35 @@ export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest)
   if (input.requestedVersion || GAMING_HISTORICAL_SCOPE.test(input.prompt) || requiresGamingLiveCurrentness(input)) return 'REQUIRED';
   const classification = classifyGamingQuestionFreshness(input);
   return classification === 'stable' ? 'NOT_REQUIRED' : 'ADVISORY';
+}
+
+// The words that name a release also describe ordinary play: "release the
+// captive", "update my map", "live bait". A demand for verified compatibility
+// must name the release itself: a numbered release, or a release noun that ends
+// its own phrase ("the released version", "this patch", "the live game").
+const RELEASE_STATE = '(?:current|latest|newest|live|released)';
+const RELEASE_PHRASE_END = "(?![\\p{L}\\p{N}'’-])(?!\\s+(?!(?:for|in|on|at|is|are|was|and|or|only|too|before|after|when|please|notes|of\\s+(?:the|this)\\s+(?:game|guide))\\b)\\p{L})";
+const VERIFIED_RELEASE_DEMAND = new RegExp('\\b(?:only|must|require[sd]?|verify|verifiably|confirmed|verified|confirm|prove|check|validate)\\b[^?!.;\\n]{0,80}'
+  + '(?:\\b(?:compatib\\w*|currentness)\\b'
+  + '|\\b(?:patch|version|update|release)\\s+v?\\d'
+  + `|\\b(?:(?:the|this|that)\\s+(?:${RELEASE_STATE}\\s+)?|${RELEASE_STATE}\\s+)(?:game\\s+)?(?:patch|version|update|release)${RELEASE_PHRASE_END}`
+  + `|\\b(?:live|released)\\s+(?:game|build|client|servers?)${RELEASE_PHRASE_END})`, 'iu');
+
+function requiresIndependentGuideCompatibility(input: GamingFreshnessRequest): boolean {
+  if (input.mode !== 'guide') return false;
+  const prompt = [input.prompt, ...(input.constraints ?? [])].join('\n').replace(/https?:\/\/\S+/giu, ' ');
+  return VERIFIED_RELEASE_DEMAND.test(prompt)
+    || /\b(?:works?|applies?|compatible|valid|accurate|supported)\s+(?:with|in|on|for|to)\s+(?:(?:game\s+)?(?:patch|update|version|release)\s+)?v?\d+(?:\.\d+){1,3}\b/iu.test(prompt);
+}
+
+/** A numbered guide topic is distinct from a request for verified compatibility. */
+export function allowsGamingSourceScopedDelivery(input: GamingFreshnessRequest): boolean {
+  if (input.mode !== 'guide') return false;
+  const prompt = [input.prompt, ...(input.constraints ?? [])].join('\n').replace(/https?:\/\/\S+/giu, ' ');
+  const request = { ...input, prompt };
+  const classification = classifyGamingQuestionFreshness(request);
+  return !requiresGamingLiveCurrentness(request) && !requiresIndependentGuideCompatibility(request)
+    && !GAMING_HISTORICAL_SCOPE.test(prompt)
+    && classification !== 'seasonal' && classification !== 'live_status'
+    && !/\b(?:no|exclude|without|reject|omit)\s+(?:(?:any|all)\s+)?(?:unverified|outdated|historical|pre[ -]?release|preview|planned)\b/iu.test(prompt);
 }

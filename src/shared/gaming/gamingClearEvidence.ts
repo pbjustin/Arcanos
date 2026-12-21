@@ -1,18 +1,19 @@
 import { gamingApplicabilityScopeRequired } from './gamingGuideApplicability.js';
+import { gamingPassageAddressesRequest, hasGamingProseConflict } from './gamingMaterialClaims.js';
 import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent } from './gamingGameIdentity.js';
 import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearContextFingerprint, gamingClearHash,
   type GamingClearAssessment } from './gamingClearPolicy.js';
 import { gamingEditionIdentitiesMatch, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { assessGamingProgressionRequest } from './gamingProgressionPolicy.js';
-import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
+import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingCoverageTermThreshold, gamingRequestRequirementLimitExceeded, gamingRequestScopeUnresolved, gamingRequirementSupported, gamingRecipeIdentity, gamingSubjectDetailSupportsRequirement, gamingObjectiveRowProcedure, hasGamingObjectiveQualificationField, gamingDisembarkationHandoffs, isGamingSemanticCoverageRequirement, gamingTermCoverage, gamingAttributableClaimText, gamingCoverageContainsRequiredCondition, resolveGamingUserDecisionGap, type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { classifyGamingQuestionFreshness, evaluateGamingFreshness, type GamingFreshnessEvaluation, type GamingFreshnessEvidence } from './gamingFreshnessCore.js';
-import type { GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
+import { allowsGamingSourceScopedDelivery, type GamingFreshnessRequirement } from './gamingQuestionFreshnessPolicy.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from './gamingStoredEvidenceCore.js';
 import { assessGamingStructuralUsability, gamingCrossSourceStructuralConflict, gamingStructuralCoverageTerms, gamingSubjectRowValue, normalizeGamingStructuralFieldLabel } from './gamingStructuralEvidence.js';
 import { gamingClearGuideTopicCoverageText, gamingClearIntactProseText } from './gamingClearSource.js';
 import { isGamingDocumentOverviewOnly } from './gamingDocumentIngestionCore.js';
-import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
+import { gamingSourceScopedEvidenceEligible, resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
 
 export interface GamingClearEvidenceOptions {
   freshness?: GamingFreshnessEvaluation;
@@ -23,6 +24,8 @@ export interface GamingClearEvidenceOptions {
   identityVerified?: boolean;
   /** Internal workflow grant; never supplied through a public request. */
   allowAdvisoryFreshness?: boolean;
+  /** Transient, attributed guide information. Does not establish version compatibility. */
+  allowSourceScopedDelivery?: boolean;
   /** Recheck the exact documented patch of every retained source. */
   allowVersionScope?: boolean;
   /** Backend-only opt-in; explicit request requirements apply on every route. */
@@ -109,8 +112,7 @@ export function assessGamingClearEvidence(
     || (input.requestedVersion && item.patch && item.currentness !== 'current_index'
       && item.patch !== input.requestedVersion && !item.baselineForPatches?.includes(input.requestedVersion)))
     || sources.some(source => input.edition && source.edition && !gamingEditionEvidenceMatchesRequest(source.edition, input.edition, input));
-  const compatibilityUnknown = gamingRequestTargetsExtraContent(input) || relevantMetadata.some(item => item.metadataUnverified
-    || (!input.edition && item.edition && !gamingEditionEvidenceMatchesRequest(item.edition, undefined, input))
+  const otherScopeUnknown = gamingRequestTargetsExtraContent(input) || relevantMetadata.some(item => (!input.edition && item.edition && !gamingEditionEvidenceMatchesRequest(item.edition, undefined, input))
     || (!input.platform && gamingApplicabilityScopeRequired(input, 'platform') && item.platforms?.length && !gamingPlatformEvidenceMatchesRequest(item.platforms))
     || (!input.region && gamingApplicabilityScopeRequired(input, 'region') && item.regions?.length && !item.regions.some(region => region.toLowerCase() === 'all'))
     || [item.effectiveFrom, item.effectiveUntil, item.publishedAt].some(value => value && !Number.isFinite(Date.parse(value))))
@@ -118,6 +120,17 @@ export function assessGamingClearEvidence(
     || Boolean(input.edition && input.edition !== 'base-game' && sources.some(source => !source.edition
       && !relevantMetadata.some(item => (item.id === source.sourceId || item.url === source.url) && gamingEditionIdentitiesMatch(item.edition, input.edition))
       && normalizeGamingEvidenceGameIdentity(source.game ?? '') !== normalizeGamingEvidenceGameIdentity(resolveGamingGuideIdentity(input.game, input.edition))));
+  const sourceScopedDelivery = options.allowSourceScopedDelivery === true && allowsGamingSourceScopedDelivery(input)
+    && !otherScopeUnknown && sources.length > 0 && sources.every(source => {
+      const assessment = source.clearSourceAssessment;
+      const item = relevantMetadata.find(entry => entry.id === source.sourceId && entry.url === source.url);
+      return item && assessment && assessment.subjectId === source.sourceId
+        && assessment.gates.identity === 'verified' && assessment.gates.claimSupport === 'verified'
+        && assessment.gates.provenance === 'verified' && assessment.gates.security === 'verified'
+        && assessment.gates.compatibility !== 'conflict' && gamingSourceScopedEvidenceEligible(item, input, evaluatedNow);
+    });
+  const compatibilityUnknown = otherScopeUnknown || sourceScopedDelivery
+    || relevantMetadata.some(item => item.metadataUnverified || item.sourcePreview);
   const identityVerified = !identityConflict && (options.identityVerified === true
     || (sources.length > 0 && sources.every(source => source.game && expected.has(normalizeGamingEvidenceGameIdentity(source.game)))));
   const traceable = selected.length > 0 && selected.every(chunk => chunk.text.trim().length > 0
@@ -158,14 +171,20 @@ export function assessGamingClearEvidence(
   const explicitRequestSupported = requestCoverage?.coverageSatisfied === true && requirements.length > 0;
   const explicitSemanticSupport = explicitRequestSupported && requirements.some(isGamingSemanticCoverageRequirement);
   const hasSupport = gameplayChunks.length > 0 && focusTerms.length > 0
-    && (structuredClaim ? structural.claimSupported || independentProse || explicitRequestSupported : coverage >= 0.5 || explicitSemanticSupport)
+    && (structuredClaim ? structural.claimSupported || independentProse || explicitRequestSupported : coverage >= gamingCoverageTermThreshold(input) || explicitSemanticSupport)
     && !progress.clarificationNeeded
     && !structuralInspectionUnavailable && (!options.requireRequestCoverage || requestCoverage?.coverageSatisfied === true);
   const uniqueText = new Set(selected.map(chunk => gamingClearHash(chunk.text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim())));
   // Identical or syndicated text never earns independent-corroboration credit.
   const duplicate = uniqueText.size < selected.length;
   const claims = new Map<string, string>();
-  let contradictory = fullStructuralConflict === true;
+  const prose = chunks.filter(chunk => !chunk.recordId.endsWith(':verification') && !chunk.evidenceUnits?.length);
+  // A passage and its enclosing context are two views of the same record.
+  // Either view may expose a conflict, but they are not independent reports.
+  let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true
+    || knowledge.materialConflict === true || hasGamingProseConflict(input, prose.map(chunk => chunk.text), true)
+    || prose.some(chunk => chunk.judgeSpan && chunk.judgeSpan.text !== chunk.text)
+      && hasGamingProseConflict(input, prose.map(chunk => chunk.judgeSpan?.text ?? chunk.text), true);
   for (const item of relevantMetadata) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
     if (claims.has(key) && claims.get(key) !== value) contradictory = true;
     claims.set(key, value);
@@ -176,18 +195,20 @@ export function assessGamingClearEvidence(
   if (structuralInspectionUnavailable) finding('STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');
   if (identityConflict) finding('GAME_MISMATCH');
   if (compatibilityConflict) finding('APPLICABILITY_CONFLICT');
-  if (compatibilityUnknown) finding('APPLICABILITY_UNVERIFIED');
+  if (compatibilityUnknown) finding('APPLICABILITY_UNVERIFIED', !sourceScopedDelivery);
   if (contradictory) finding('CONTRADICTORY_EVIDENCE');
   if (progress.clarificationNeeded) finding('PROGRESS_POINT_REQUIRED');
   if (!hasSupport) finding('QUESTION_COVERAGE_INSUFFICIENT');
   if (structuredClaim && !structural.claimSupported && !independentProse && !explicitRequestSupported) for (const reason of structural.reasonCodes) finding(reason);
   if (!traceable) finding('CITATION_PROVENANCE_MISSING');
-  if (patchSensitive && !freshnessCoversSet) finding(advisoryFreshness ? 'ADVISORY_FRESHNESS_UNVERIFIED' : 'REQUIRED_FRESHNESS_UNVERIFIED', !advisoryFreshness);
+  if (patchSensitive && !freshnessCoversSet) finding(sourceScopedDelivery ? 'SOURCE_FRESHNESS_UNVERIFIED'
+    : advisoryFreshness ? 'ADVISORY_FRESHNESS_UNVERIFIED' : 'REQUIRED_FRESHNESS_UNVERIFIED', !advisoryFreshness && !sourceScopedDelivery);
   if (patchSensitive && freshness?.status === 'conflicting') finding('CONFLICTING_CURRENTNESS');
   if (patchSensitive && !freshnessCoversSet) {
     for (const code of ['PATCH_MISMATCH', 'CURRENT_PATCH_COVERAGE_MISSING', 'CURRENT_BUILD_COVERAGE_MISSING', 'CURRENT_UPDATE_CHANGES_GUIDE_MECHANIC']) {
       if (freshness?.reasons.includes(code) || freshness?.guideApplicability?.some(item => item.reasons.includes(code))) {
-        finding(code, !advisoryFreshness || code === 'CURRENT_UPDATE_CHANGES_GUIDE_MECHANIC');
+        finding(code, code === 'CURRENT_UPDATE_CHANGES_GUIDE_MECHANIC'
+          || !advisoryFreshness && (!sourceScopedDelivery || code === 'PATCH_MISMATCH'));
       }
     }
   }
@@ -203,24 +224,26 @@ export function assessGamingClearEvidence(
     reasonCodes: [code], evidenceRefs: refs.slice(0, 8), unresolvedFacts
   });
   const identity = identityConflict ? 'conflict' as const : identityVerified ? 'verified' as const : 'unknown' as const;
-  const applicable = !compatibilityConflict && !contradictory && !compatibilityUnknown;
-  return createGamingClearAssessment({ profile: 'evidence', questionProfile, subjectId: `evidence:${gamingClearHash(refs)}`,
+  const applicable = !compatibilityConflict && !contradictory && (!compatibilityUnknown || sourceScopedDelivery);
+  return createGamingClearAssessment({ profile: 'evidence', allowSourceScopedDelivery: sourceScopedDelivery, questionProfile, subjectId: `evidence:${gamingClearHash(refs)}`,
     subjectHash: gamingClearHash(selected.map(chunk => [chunk.sourceId, chunk.revisionId, chunk.recordId, chunk.text,
-      ...(chunk.evidenceUnits?.length ? [chunk.evidenceUnits] : [])])),
+      ...(chunk.evidenceUnits?.length ? [chunk.evidenceUnits] : []),
+      ...(chunk.judgeSpan ? [chunk.judgeSpan] : [])])),
     contextFingerprint: gamingClearContextFingerprint({ input, actorScopeHash: options.actorScopeHash,
       freshness: freshness ? [freshness.policyVersion, freshness.status, freshness.effectivePatch, freshness.effectiveBuild, freshness.verifiedAsOf] : null,
-      applicability: relevantMetadata, ...(advisoryFreshness ? { freshnessDisposition: 'ADVISORY' } : {}) }), evidenceRefs: refs, assessmentMethod: 'deterministic', assessmentStatus: 'completed',
+      applicability: relevantMetadata, ...(sourceScopedDelivery ? { sourceScopedDelivery: true } : {}),
+      ...(advisoryFreshness ? { freshnessDisposition: 'ADVISORY' } : {}) }), evidenceRefs: refs, assessmentMethod: 'deterministic', assessmentStatus: 'completed',
     ...(options.now ? { evaluatedAt: options.now.toISOString() } : {}),
     gates: { identity, compatibility: compatibilityConflict || contradictory ? 'conflict' : compatibilityUnknown ? 'unknown' : 'verified', claimSupport: hasSupport && bounded ? 'verified' : 'unknown',
-      freshness: !patchSensitive ? 'not_applicable' : freshnessCoversSet ? 'verified' : 'unknown',
+      freshness: sourceScopedDelivery ? 'unknown' : !patchSensitive ? 'not_applicable' : freshnessCoversSet ? 'verified' : 'unknown',
       provenance: traceable ? 'verified' : 'unknown', security: sources.every(source => safePublicUrl(source.url)) && bounded ? 'verified' : 'conflict' },
     dimensions: {
       clarity: dimension(selected.length ? selected.every(chunk => chunk.evidenceUnits?.length
         ? assessGamingStructuralUsability({ units: chunk.evidenceUnits }).hasIntactUsableUnit : chunk.text.trim().length >= 40) ? 4.2 : 3.5 : null, 'INTACT_ATTRIBUTABLE_PASSAGES'),
       leverage: dimension(selected.length ? Math.min(4.5, 2.5 + 2 * coverage) : null, 'COMBINED_TOPIC_COVERAGE', hasSupport ? [] : ['REQUEST_COVERAGE_INCOMPLETE']),
       efficiency: dimension(selected.length ? duplicate ? 3 : 4.2 : null, 'BOUNDED_NONREDUNDANT_SELECTION'),
-      alignment: dimension(identityVerified && applicable ? 4.5 : null, 'REQUEST_APPLICABILITY', identityVerified ? [] : ['GAME_IDENTITY_UNVERIFIED']),
-      resilience: dimension(traceable && applicable && (!patchSensitive || freshnessCoversSet || advisoryFreshness) ? 3.8 : null, 'TRACEABLE_APPLICABLE_EVIDENCE', ['GENERATED_CLAIMS_NOT_EVALUATED'])
+      alignment: dimension(identityVerified && applicable ? 4.5 : null, sourceScopedDelivery ? 'ATTRIBUTED_SOURCE_SCOPE' : 'REQUEST_APPLICABILITY', identityVerified ? [] : ['GAME_IDENTITY_UNVERIFIED']),
+      resilience: dimension(traceable && applicable && (!patchSensitive || freshnessCoversSet || advisoryFreshness || sourceScopedDelivery) ? 3.8 : null, 'TRACEABLE_APPLICABLE_EVIDENCE', ['GENERATED_CLAIMS_NOT_EVALUATED'])
     }, findings });
 }
 
@@ -230,6 +253,7 @@ export interface GamingRequestCoverageAssessment {
   gapAssessmentStatus: 'assessed' | 'unknown' | 'not_assessed';
   requirementSupport: Array<{ requirement: string; candidateIds: string[]; evidenceIds: string[] }>;
   clarification?: string;
+  materialConflict?: boolean;
   /** Internal exact tuple relationships; never copied into public diagnostics. */
   requirementUnitSupport?: Array<{ requirement: string; evidenceUnitIds: string[] }>;
 }
@@ -281,15 +305,22 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   const independentProse = !structural.hasRelevantClaimUnit && structural.hasIndependentProseAnchors
     && coverageProseText.length >= 120 && gamingTermCoverage(coverageProseText, focusTerms) >= 0.5;
   const requirements = buildGamingRequestRequirements(input);
-  const topicSupport = chunks.length > 0 && focusTerms.length > 0
+  const topicSupport = chunks.length > 0 && focusTerms.length > 0 && gamingCoverageContainsRequiredCondition(input, coverageProseText)
     && (structuredClaim && !requirements.length ? structural.claimSupported || independentProse
-      : gamingTermCoverage([coverageProseText, ...coverageUnitText].join('\n'), focusTerms) >= 0.5)
+      : gamingTermCoverage([coverageProseText, ...coverageUnitText].join('\n'), focusTerms) >= gamingCoverageTermThreshold(input))
     && !structural.materialConflict;
   const requirementUnitSupport: Array<{ requirement: string; evidenceUnitIds: string[] }> = [];
   let ambiguousDisembarkation = false;
+  let conflictingRecipes = false;
   const support = requirements.map(requirement => {
     const handoffs = new Set<string>();
+    const recipes = new Set<string>();
     const supportsRequirement = (claims: string, intactProse = '', headingPath?: readonly string[]) => {
+      if (requirement.ingredientQuantities !== undefined) {
+        const recipe = gamingRecipeIdentity(claims, requirement, input.game);
+        if (recipe && recipes.size < 2) recipes.add(recipe);
+        return recipe !== undefined;
+      }
       if (!requirement.disembarkation) return gamingRequirementSupported(claims, requirement, intactProse || claims,
         input.game, input.requestedVersion, headingPath);
       const matching = gamingDisembarkationHandoffs(claims, requirement.disembarkation, intactProse);
@@ -349,6 +380,7 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
       return supportingUnits.length ? [{ ...chunk, evidenceUnits: supportingUnits }] : [];
     });
     if (handoffs.size > 1) ambiguousDisembarkation = true;
+    if (recipes.size > 1) conflictingRecipes = true;
     requirementUnitSupport.push({ requirement: requirement.requirement,
       evidenceUnitIds: [...new Set(supported.flatMap(chunk => chunk.evidenceUnits?.map(unit => unit.id) ?? []))] });
     return { requirement: requirement.requirement,
@@ -357,10 +389,13 @@ export function assessGamingRequestCoverage(input: GamingRetrievalPolicyInput,
   });
   if (ambiguousDisembarkation) return { coverageSatisfied: false, missingCoverage: [], gapAssessmentStatus: 'not_assessed',
     requirementSupport: [], clarification: 'Where did you get off the boat?' };
+  if (conflictingRecipes) return { coverageSatisfied: false, missingCoverage: [], gapAssessmentStatus: 'assessed',
+    requirementSupport: [], materialConflict: true };
   const missingCoverage = support.filter(item => item.evidenceIds.length === 0).map(item => item.requirement);
   const explicitSemanticSupport = !structural.materialConflict && requirements.some((requirement, index) =>
     isGamingSemanticCoverageRequirement(requirement) && support[index].evidenceIds.length > 0);
-  const coverageSatisfied = (topicSupport || explicitSemanticSupport) && missingCoverage.length === 0;
+  const coverageSatisfied = (topicSupport || explicitSemanticSupport) && missingCoverage.length === 0
+    && gamingPassageAddressesRequest(input, chunks.map(chunk => chunk.text).join('\n'));
   // A named overview needs an owner, but the name alone does not tell us
   // which mechanic is missing during discovery.
   if (!coverageSatisfied && requirements[0]?.relation === 'subject' && !requirements[0].facet)

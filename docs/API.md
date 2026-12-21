@@ -148,9 +148,20 @@ request also needs patch or live-status verification. Source links in the
 original question take precedence. A missing required link produces
 `SOURCE_LINK_REQUIRED`. ARCANOS independently acquires and validates the source.
 It must select evidence from every required guide. Pasted text and supplementary
-links cannot replace a required acquisition. A guide can explain a verified
+links cannot replace a required acquisition. During pending discovery, a guide
+submitted with the current caller-owned workflow ID and revision is evaluated
+against its established question. A fresh Semantic V2 guide handoff without a
+gameplay question returns `GUIDE_GAMEPLAY_QUESTION_REQUIRED` and `nextAction: clarify`
+before source acquisition. Submit the question and the guide in a new query.
+An explicit registered game declaration that conflicts with the query game,
+or an explicit instruction excluding a linked guide, can also ask for a fresh,
+unambiguous query. A guide can explain a verified
 numbered version with `freshnessStatus: unverified` and a backend warning about
-later updates. This does not verify the active patch. Requests for the current
+later updates. When applicability remains unknown, a grounded v2 guide can
+report what a cited source documents with source-specific date and compatibility
+qualifications. The response leaves the verified patch, build and verification
+time unset for this delivery. Pre-release sources can establish what was
+documented as planned. Explicit requests for verified compatibility, current
 patch, current meta or live status still require independent proof. Preserve
 the returned answer's qualifications and citations. See
 [documented versions and live currentness](GAMING_GUIDE_ASSISTANCE.md#documented-versions-and-live-currentness).
@@ -174,8 +185,21 @@ Responses separate `sourceKnown`, `evidenceSelected` and `freshnessStatus` from
 the state: `answer_ready`, `clarification_required`, `discovery_required`,
 `temporarily_unavailable`, or `ingestion_pending`. `nextAction` directs the GPT;
 it must not parse prose to decide whether to search. `answer` preserves backend
-citations and request provenance. Structured dates/patch/build and qualifications
-describe verified applicability. Gameplay discovery is capped at one round and
+citations and request provenance. Structured patch, build and verification
+fields describe verified applicability. Source dates in the qualification
+describe publication, last update, or access as labeled. `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`
+identifies a source-bound answer with a visible limitation, for example when
+an optional draft detail was withheld, selected extraction was incomplete, or
+the final selection reported a part of the question as not stated by the
+selected sources. In that last case the result also has `coverageSatisfied: false`,
+the unanswered parts in `missingCoverage`, `gapAssessmentStatus: assessed`, and the
+backend notice at the start of `qualification` and at the end of the answer.
+`nextAction` stays `answer`. Required claims and source bindings still gate delivery.
+`temporarily_unavailable` with `INVALID_GENERATED_ANSWER` means the provider
+answered and the backend's answer check withheld the result. `GENERATION_UNAVAILABLE`
+and the timeout reasons mean generation itself did not complete. See
+[passage selection](GAMING_GUIDE_ASSISTANCE.md#selecting-acquired-passages-for-ordinary-guide-questions).
+Gameplay discovery is capped at one round and
 three candidates for v1. Released v2 permits at most two gameplay submissions
 of three URLs each, six distinct URLs and 24 seconds cumulative acquisition,
 with at most 12 seconds per submission. Recovery requires the backend's
@@ -2209,7 +2233,9 @@ Durable ingestion checks source-game conflicts using the URL, title, and
 headings; ordinary guide prose is not treated as a requested game.
 
 Durable revisions hash all accepted, sanitized document text, normalized identity,
-and the explicit `gaming-document-chunks-v1` policy. The revision's 16,000-character
+and the explicit `gaming-document-chunks-v2` policy. Chunk text keeps the acquired
+prose's block line breaks, so a revision built from earlier flat text never shares
+an identity with one built from block text. The revision's 16,000-character
 `cleaned_content` preview does not define searchable coverage. Each guide revision
 owns up to 500 deterministic knowledge chunks, targeting 1,800 characters with a
 2,000-character maximum and at most 240 characters of local overlap. Segmentation

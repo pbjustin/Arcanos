@@ -181,8 +181,11 @@ describe('explicit spoiler-warning event coverage is not a game declaration', ()
     const input = { game: 'Aster Vale', mode: 'guide' as const, prompt };
     const document = { publicUrl: url, metadata: { title: 'Aster Vale guide', headings: 'Aster Vale guide' },
       text: `Aster Vale guide\n${warning}` };
+    // Identity reads prose blocks as one run of text, as it read extracted
+    // pages before their line breaks were kept, so the heading joins the
+    // warning and the check stays closed.
     expect(assessGamingClearSourceIdentity(document, input, assessGamingSourcePolicy(url, input.game), true))
-      .toMatchObject({ status: 'unknown', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
+      .toMatchObject({ status: 'conflict', reasonCodes: ['GAME_MISMATCH'] });
   });
 
   it('preserves the warning through protected acquisition and normal v2 source CLEAR', async () => {

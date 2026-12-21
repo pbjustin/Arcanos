@@ -10,6 +10,8 @@ import {
   gamingArchiveGuideUrl, gamingArchiveStorageHost, gamingArchiveDerivativePath,
   gamingArchiveGuideText, gamingArchiveMetadata, gamingArchiveLandingHtml,
 } from './testUtils/gamingArchiveFixtures.js';
+import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingPassages,
+  selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 
 const mockAxiosGet = jest.fn();
 const mockProvider = jest.fn();
@@ -17,6 +19,8 @@ const mockAuditResponsesCreate = jest.fn();
 const mockStoredContext = jest.fn();
 const mockRouteGptRequest = jest.fn();
 const mockResolveGptRouting = jest.fn();
+// What the server prints for the passages the model selected.
+let printedPassages: string[] = [];
 
 jest.unstable_mockModule('axios', () => ({ default: gamingAcquisitionAxios(mockAxiosGet) }));
 jest.unstable_mockModule('node:dns/promises', () => ({
@@ -31,7 +35,16 @@ jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({
   // Gaming audit and Responses adapter against the actual extracted passages.
   runTrinityWritingPipeline: async (params: TrinityWritingPipelineRequest) => {
     const candidate = await mockProvider(params) as { result: string };
-    return { ...candidate, gamingPresentationPolicy: params.context.runOptions?.gamingPresentationPolicy };
+    // When the final stage is offered the closed passage contract, the model's
+    // reply is a selection. Trinity then returns the server's rendering of the
+    // offered passages the draft restates, and throws when the selection is rejected.
+    const runOptions = params.context.runOptions;
+    if (runOptions?.gamingEvidenceClaims) {
+      const offered = readOfferedGamingPassages(runOptions.gamingEvidenceClaims.sourceCatalog);
+      printedPassages = printedGamingPassages(offered, selectDraftedGamingPassages(offered, candidate.result));
+    }
+    return { ...candidate, result: deliverDraftedGamingAnswer(runOptions, candidate.result),
+      gamingPresentationPolicy: runOptions?.gamingPresentationPolicy };
   },
   applyTrinityGenerationInvariant: jest.fn(() => { throw new Error('Unexpected non-Gaming invocation'); }),
 }));
@@ -92,6 +105,7 @@ function query(guideUrl = gamingArchiveGuideUrl) {
 describe('Archive guide document reaches the Gaming provider and HTTP envelope', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    printedPassages = [];
     previousEnv = Object.fromEntries(Object.keys(envValues).map(key => [key, process.env[key]]));
     Object.assign(process.env, envValues);
     clearGamingRagCache();
@@ -142,7 +156,14 @@ describe('Archive guide document reaches the Gaming provider and HTTP envelope',
     expect(response.body.result.data.grounding.selectedChunkCount).toBeGreaterThanOrEqual(1);
     expect(mockProvider).toHaveBeenCalledTimes(1);
     expect(mockAuditResponsesCreate).not.toHaveBeenCalled();
-    expect(response.body.result.data.response).toBe('Save at the lantern checkpoint before the boss encounter. [1]');
+    // The closed contract has no prose channel: the server prints the acquired passage
+    // the draft restates, with its own citation. The drafted sentence is not delivered.
+    expect(printedPassages.length).toBeGreaterThan(0);
+    expect(response.body.result.data.response).toBe(printedPassages.join('\n\n'));
+    expect(response.body.result.data.response).toContain('save at the lantern checkpoint. Follow the western path to the courtyard');
+    expect(response.body.result.data.response).toMatch(/ \[1\]$/u);
+    expect(response.body.result.data.response).not.toContain('Save at the lantern checkpoint before the boss encounter.');
+    expect(response.body.result.data.fallbackReason).toBeUndefined();
     const providerPrompt = (mockProvider.mock.calls[0][0] as { input: { prompt: string } }).input.prompt;
     expect(providerPrompt).toContain('Follow the western path to the courtyard');
     expect(providerPrompt).not.toContain('Download Options');
@@ -189,7 +210,11 @@ describe('Archive guide document reaches the Gaming provider and HTTP envelope',
       const response = await baseGameQuery();
       expect(response.status).toBe(200);
       expect(validateResponse(response.body)).toBe(true);
-      expect(response.body.result).toMatchObject({ ok: true, data: { response: providerAnswer, grounding: {
+      // The server prints the acquired base-game record as extracted, with its
+      // own citation. The drafted Markdown about that record is not delivered.
+      const record = `Build: Samurai; Item: Uchigatana; Skill: Unsheathe; ${scopeLabel}: base-game; Description: ${baseDescription} [1]`;
+      expect(printedPassages).toEqual([record]);
+      expect(response.body.result).toMatchObject({ ok: true, data: { response: record, grounding: {
         groundingStatus: 'grounded', fetchedSuppliedSourceCount: 1, suppliedEvidenceSourceCount: 1,
         groundedInSuppliedEvidence: true, selectedChunkCount: 1, citableSourceCount: 1,
       } } });
@@ -281,6 +306,10 @@ describe('Archive guide document reaches the Gaming provider and HTTP envelope',
     const second = await query('https://www.archive.org/details/KH1.5_guide/page/n4/mode/2up');
     expect(second.body.result.error).toBeUndefined();
     expect(second.body.result).toMatchObject({ ok: true, data: { grounding: { groundedInSuppliedEvidence: true } } });
+    // Both requests print the same acquired passage of the one resolved item.
+    expect(printedPassages.length).toBeGreaterThan(0);
+    expect(first.body.result.data.response).toBe(printedPassages.join('\n\n'));
+    expect(second.body.result.data.response).toBe(first.body.result.data.response);
     expect(mockAxiosGet).toHaveBeenCalledTimes(2);
     expect(mockProvider).toHaveBeenCalledTimes(2);
     expect(mockAuditResponsesCreate).not.toHaveBeenCalled();

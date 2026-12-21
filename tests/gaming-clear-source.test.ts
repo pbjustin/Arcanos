@@ -24,6 +24,48 @@ function assess(doc: ResolvedGamingDocument, overrides: Partial<GamingStoredKnow
     actorScopeHash: gamingClearHash('synthetic-caller'), sourcePolicy, freshness, now });
 }
 
+describe('a page introduction that names the game its title names', () => {
+  const rest = ' Bait is consumed each time a fish bites. Attach bait to a Fiberglass Rod by picking it up and right-clicking the rod.';
+  const page = (title: string, introduction: string) => document('Bait', title, `Bait ${introduction}${rest}`);
+  const identity = (doc: ResolvedGamingDocument) => assessGamingClearSourceIdentity(doc,
+    { game: 'Stardew Valley', mode: 'guide', prompt: 'Where do I buy bait?' },
+    assessGamingSourcePolicy(doc.publicUrl, 'Stardew Valley')).status;
+  const forms: Array<[string, (game: string) => string]> = [
+    ['a place after the game', game => `Willy sells bait in ${game} at the Fish Shop.`],
+    ['a definition with a clause', game => `Bait is an item in ${game} that makes fish bite faster.`],
+    ['a price after the game', game => `Bait can be bought from Willy's Fish Shop in ${game} for 5g each.`]
+  ];
+
+  it.each(forms)('accepts the title and an agreeing body scope: %s', (_label, form) => {
+    expect(identity(page('Bait - Stardew Valley Wiki', form('Stardew Valley')))).toBe('verified');
+  });
+
+  it.each(forms)('still refuses a page about another game: %s', (_label, form) => {
+    for (const other of ['Portal 2', 'Coral Island', 'Stardew Valley Expanded', 'Stardew Valley 2'])
+      expect(identity(page('Bait - Stardew Valley Wiki', form(other)))).not.toBe('verified');
+    expect(identity(page('Bait - Coral Island Wiki', form('Stardew Valley')))).not.toBe('verified');
+  });
+
+  it.each(forms)('needs the title as well as the sentence: %s', (_label, form) => {
+    expect(identity(page('Bait', form('Stardew Valley')))).not.toBe('verified');
+  });
+
+  it.each(['Unlike Stardew Valley, Coral Island sells bait at the Fish Shop.',
+    'This page is not about Stardew Valley bait.',
+    'Fans of games like Stardew Valley will know the Fish Shop.',
+    'Welcome to our Stardew Valley fishing guide.',
+    'Stardew Valley players can buy bait from Willy at the Fish Shop.',
+    'Willy sells bait in Stardew Valley is surprisingly similar to earlier farms.'
+  ])('does not read a comparison, a passing mention or a longer title as the body signal: %s', introduction => {
+    expect(identity(page('Bait - Stardew Valley Wiki', introduction))).not.toBe('verified');
+  });
+
+  it('does not count the title repeated in the body as a second signal', () => {
+    const title = 'Stardew Valley fishing guide';
+    expect(identity(document(title, title, `${title}${rest}`))).not.toBe('verified');
+  });
+});
+
 describe('Gaming CLEAR acquired source assessment', () => {
   it.each(['Elden Ring Mage Build: Intelligence, Staves, and Spell Choices', 'Understanding Intelligence and spell choices in Elden Ring',
     'Elden Ring: choosing staves for your spells'])('accepts relevant acquired identity without a narrow title suffix: %s', title => {
@@ -68,6 +110,36 @@ describe('Gaming CLEAR acquired source assessment', () => {
       const doc = document(game, `${game} guide`, `${game} offers Intelligence, staves and spell choices. ${prose}`);
       expect(assess(doc).gates.identity).toBe('conflict');
     });
+  it.each([
+    ['Star Wars: The Old Republic', 'SWTOR', '8.0', 'Classic Ventures preview guide'],
+    ['Elden Ring', 'Elden Ring', '1.16', 'Intelligence build guide']
+  ])('distinguishes a documented dotted release in the title from a sequel for %s', (game, name, version, subject) => {
+    const title = name + ' ' + version + ' ' + subject;
+    const text = title + '. In the game ' + game + ', this guide documents game update ' + version + ' and the named mechanic.';
+    const input = { game, mode: 'guide' as const, prompt: 'Explain ' + subject + '.' };
+    const doc = document(title, title, text);
+    const policy = assessGamingSourcePolicy(doc.publicUrl, game);
+    expect(assessGamingClearSourceIdentity(doc, input, policy, true).status).toBe('verified');
+    const wrongVersion = { ...doc, text: text.replace('game update ' + version, 'game update 9.0') };
+    expect(assessGamingClearSourceIdentity(wrongVersion, input, policy, true).reasonCodes).toEqual(['GAME_MISMATCH']);
+    const sequel = name + ' 2 ' + subject;
+    expect(assessGamingClearSourceIdentity(document(sequel, sequel, text), input, policy, true).reasonCodes).toEqual(['GAME_MISMATCH']);
+  });
+  it('binds a preview article to the named game in its opening declaration', () => {
+    const game = 'Star Wars: The Old Republic';
+    const title = 'SWTOR 8.0 Classic Ventures preview guide | Swtorista';
+    const text = title + ' This ' + game + ' (SWTOR) guide is a preview for game update 8.0. Classic Venture progression is tracked in the Legacy panel.';
+    const input = { game, mode: 'guide' as const, prompt: 'Where is Classic Venture progression tracked?' };
+    const doc = document(title, title, text);
+    const policy = assessGamingSourcePolicy(doc.publicUrl, game);
+    expect(assessGamingClearSourceIdentity(doc, input, policy, true).status).toBe('verified');
+    const otherOwner = { ...doc, text: text.replace('This ' + game, 'This Elden Ring') };
+    expect(assessGamingClearSourceIdentity(otherOwner, input, policy, true).reasonCodes).toEqual(['GAME_MISMATCH']);
+    const page = '<article><h1>' + title + '</h1><p>This ' + game + ' (SWTOR) guide is a preview for game update 8.0.</p>'
+      + '<p>Classic Venture progression is tracked in the Legacy panel.</p></article>';
+    expect(extractGamingHtmlEvidence({ sourceUrl: doc.publicUrl, contentType: 'text/html', body: page }).articlePreviewNotice)
+      .toContain('preview for game update 8.0');
+  });
   it('separates same-game expansion scope from a different game', () => {
     const doc = document('Elden Ring Shadow of the Erdtree', 'Elden Ring Shadow of the Erdtree guide', prose);
     expect(assess(doc)).toMatchObject({ decision: 'reject', gates: { identity: 'verified', compatibility: 'conflict' },

@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "status": "proposal-only",
+  "baselineSha": "de37526a4bc0728013062e47f728c5f6eb285f9d",
+  "candidateSha": "456a9929f791a3088cddec8d69c232a648ce7fdc",
+  "freezeCommit": "5bdd21313ccc016e477484056519266a36f70a1e",
+  "corpusDigest": "63a4719ea5ed90c82906e444e75070ee22439572bf008c47275ce8d04730cdfe",
+  "holdoutDigest": "c982163e22203b20a770e29d0cfdfba9cb612495bdcb8c32e7b130c0f0471574",
+  "target": {
+    "tier": "local-live",
+    "listener": "isolated signed loopback /chatgpt/gaming/mcp",
+    "storage": "transient_only",
+    "durableServices": false
+  },
+  "limits": {
+    "perWorkflow": {
+      "deadlineSeconds": 180,
+      "maxSpendMicroUsd": 600000,
+      "generationStages": [
+        "intake",
+        "reasoning",
+        "final"
+      ],
+      "metadataLookups": 1
+    },
+    "maxWorkflows": 6,
+    "maxProviderRequests": 24,
+    "maxSpendMicroUsd": 3600000,
+    "deadlineSeconds": 1080,
+    "retries": 0,
+    "concurrency": 1
+  },
+  "cases": [
+    {
+      "id": "reg-live-swtor-ventures",
+      "cohort": "regression",
+      "tier": "live",
+      "dimensions": [
+        "broad-overview",
+        "conversational-filler",
+        "official-documentation",
+        "documented-version"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "requestedVersion": "8.0",
+      "topic": "Ventures",
+      "question": "All right, let's test it. Tell me more about ventures in Star Wars: The Old Republic 8.0",
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true,
+        "applicability": "partially_verified"
+      },
+      "live": {
+        "sourceUrls": [
+          "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/"
+        ],
+        "review": [
+          "Reacquire the official source and bind delivered facts to the retained passage.",
+          "An overview should explain the purpose and useful documented details. Do not count the examples of entry, difficulties, tracking and rewards as independent mandatory obligations.",
+          "Keep prerequisites with effects and keep the qualification that later hotfixes and current applicability were not independently verified."
+        ]
+      }
+    },
+    {
+      "id": "reg-live-swtorista-followup",
+      "cohort": "regression",
+      "tier": "live",
+      "dimensions": [
+        "guide-follow-up",
+        "specialist-publisher",
+        "pre-release",
+        "publication-date",
+        "unverified-version"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "requestedVersion": "8.0",
+      "topic": "Ventures",
+      "question": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/",
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true,
+        "applicability": "unverified"
+      },
+      "live": {
+        "sourceUrls": [
+          "https://swtorista.com/articles/swtor-ventures-guide/"
+        ],
+        "review": [
+          "Send this as a follow-up to reg-live-swtor-ventures in the same conversation. A signed-local client can carry the established question with the required guide URL in Semantic V2.",
+          "Validate guide identity and applicable passages from independently acquired content. Bind the delivered facts to this exact guide.",
+          "While the article remains a preview, qualify it as pre-release and leave released 8.0 compatibility unverified. Assess dates against the acquired publication or update metadata. A material change to the publisher bytes needs a new matched source snapshot."
+        ]
+      }
+    },
+    {
+      "id": "holdout-live-skyrim-transmute",
+      "cohort": "holdout",
+      "tier": "live",
+      "dimensions": [
+        "gameplay-mechanic",
+        "informal-wording",
+        "preconditions",
+        "community-publisher"
+      ],
+      "game": "Skyrim",
+      "topic": "Transmute Mineral Ore",
+      "question": "I’ve got iron and silver ore in my bag in Skyrim. If I cast Transmute Mineral Ore once, which ore gets used first and what do I get?",
+      "expected": {
+        "outcome": "answer",
+        "identity": "verified",
+        "coverage": true
+      },
+      "live": {
+        "sourceUrls": [
+          "https://en.uesp.net/wiki/Skyrim:Transmute_Mineral_Ore"
+        ],
+        "review": [
+          "Independently reacquire the spell documentation and confirm the stated priority when both ores are in the inventory.",
+          "The material facts are the silver-ore input and gold-ore output for one cast in that situation. Reject extra quantities or unsupported current-version claims."
+        ]
+      }
+    }
+  ],
+  "stopConditions": [
+    "Runner cannot bind the exact runtime, artifacts, source allowlist, corpus, signing identity and rates.",
+    "Source identity, acquisition or required coverage fails, or the required applicability cannot be established.",
+    "Provider reservation, deadline, egress, accounting or invocation policy refuses an operation.",
+    "Outputs, case budget or source records cannot be soundly compared across arms. No repeat generation."
+  ],
+  "cleanup": [
+    "Terminate listener and child processes; remove scoped scratch and signing material.",
+    "Keep sanitized receipts and uncertain reservations; remove any separately approved private answer artifacts within 24 hours."
+  ],
+  "executionApproval": "Requires a reviewed signed-local adapter, successful provider-free rehearsal, and a new exact executable-plan approval.",
+  "planDigest": "dd53c508966606863f5eec51c711768ded8710886979d70887322a09670c0a1e"
+}

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { load } from 'cheerio';
 import { countGamingHtmlElements, filterGamingDocumentInstructions, GAMING_DOCUMENT_FURNITURE_SELECTOR,
   gamingDocumentExtractionProfile, gamingDocumentFetchOptions } from '@services/gamingDocumentExtraction.js';
-import { normalizeGamingDocumentInstructionCharacters, preservePrimaryContentSidebarLayouts } from '@shared/gaming/gamingDocumentTextNormalization.js';
+import { normalizeGamingDocumentInstructionCharacters, normalizeGamingDocumentTextBlocks,
+  preservePrimaryContentSidebarLayouts } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import { restoreGamingStaticStream } from './gamingHtmlEvidence.js';
 import {
   GAMING_EVIDENCE_UNIT_POLICY_VERSION,
@@ -147,7 +148,7 @@ function safeText(value: string): boolean {
   const normalized = normalizeGamingDocumentInstructionCharacters(value).replace(/\s+/gu, ' ').trim();
   const controlStripped = normalizeGamingDocumentInstructionCharacters(value, '');
   return !SENSITIVE_VALUE.test(value) && !SENSITIVE_VALUE.test(normalized) && !SENSITIVE_VALUE.test(controlStripped)
-    && filterGamingDocumentInstructions(value) === normalized;
+    && filterGamingDocumentInstructions(value) === normalizeGamingDocumentTextBlocks(normalizeGamingDocumentInstructionCharacters(value));
 }
 function typeIs(value: JsonRecord, name: string): boolean {
   const raw = value['@type'];
