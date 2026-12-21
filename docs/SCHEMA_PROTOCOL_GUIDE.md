@@ -8,7 +8,8 @@ OAuth scopes, job and session ownership, and confirmation. Existing GPT Access,
 daemon commands and Python contracts continue to use their established schemas.
 Frontends other than ChatGPT use the approval-save variant of `writeCoreMemory`:
 its input has no `confirmationToken`, and its result can be `ApprovalRequired`,
-which carries the owner's approval link.
+which carries the owner's approval link. The catalog holds ChatGPT's variant, so
+the approval-save one is exported separately, as `chatGptCoreApprovalSaveSchemas`.
 
 Private Core results are read through the scoped `getCoreJobResult`
 tool with the owning principal.

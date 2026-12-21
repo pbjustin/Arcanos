@@ -343,9 +343,10 @@ outside the conversation:
    **Deny**. The page then shows the final status, such as completed or denied.
 6. The owner tells the frontend, which repeats exactly the same call. Core returns
    the session after a save, `CORE_APPROVAL_DECLINED` after a denial, and the same
-   link while the owner has not decided. Core keeps each approval for 30 minutes after
-   the request. After that or a restart, and when the earlier link expired, the same
-   call confirms a saved note and otherwise returns a new link.
+   link while the owner has not decided. Core keeps each approval for up to 30
+   minutes after the request, as the timing and limits below describe. Once Core has
+   forgotten it, after a restart, and when the earlier link expired, the same call
+   confirms a saved note and otherwise returns a new link.
 
 The frontend and its model receive only the link, and the link is not a credential:
 
@@ -399,17 +400,24 @@ Timing and limits:
   expired approval saves nothing, and the same request then creates a new one.
   When a review has expired, the page asks the owner to review the note again
   before deciding.
-- Core keeps each approval for 30 minutes after the request. Until then, the page
-  and repeated requests can read how it ended. After that, Core forgets it: a
-  repeated request confirms a note that was saved, and otherwise asks the owner
-  again.
+- Core keeps each approval for up to 30 minutes after the request, and longer only
+  while its note is still being saved. Until Core forgets it, the page and repeated
+  requests can read how it ended. Core keeps at most 256 approvals. At that limit, a
+  new request makes room by forgetting the oldest approval that was denied, expired,
+  saved or failed, so such an approval can be forgotten sooner. Once Core forgets an
+  approval, a repeated request confirms a note that was saved, and otherwise asks
+  the owner again, with a new link that needs the passkey.
 - A full session refuses new requests with `CORE_MEMORY_LIMIT_REACHED`, but a
   repeated request still reads how its approval stands. When the session fills up
   before the owner approves, the approval ends as failed with
   `CORE_MEMORY_LIMIT_REACHED`, and nothing is saved. A session that was removed, or
   a request key that already saved other text, ends it the same way.
 - At most 16 approvals can wait for each frontend. Core refuses more with
-  `CORE_APPROVAL_UNAVAILABLE` until the owner decides or they expire.
+  `CORE_APPROVAL_UNAVAILABLE` until the owner decides or they expire. Core refuses
+  new requests the same way while every one of the 256 approvals that it keeps is
+  waiting for the owner, or approved with its note not yet saved. Only waiting
+  approvals expire after ten minutes. An approved note keeps its place until it is
+  saved or fails, or until 30 minutes after its request once no save is running.
 - Simultaneous approvals and repeated requests save the note once. The note's
   request key and the session's revision check keep it so, even across web
   processes.
@@ -480,6 +488,9 @@ passkey and pass its user verification. These limits remain:
   deployment's edge provenance, as [CONFIGURATION.md](CONFIGURATION.md) describes.
 - **A frontend can keep up to 16 approvals waiting.** A program with its permissions
   can fill them, and further saves from that frontend then fail until they expire.
+  Waiting approvals from 16 frontends together would fill all 256 places that Core
+  keeps, and saves through the approval page would then fail for every frontend.
+  ChatGPT's saves use their own token and are unaffected.
 - **The model sees the link.** It can repeat it to anyone. Without the passkey, the
   link reveals only the frontend, the operation, the expiry and the status.
 - **Some apps open links in a view without passkeys.** Open the link in Safari,
@@ -529,10 +540,11 @@ Then remove it:
 
 1. Delete its entry from `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` and redeploy the
    web service. Its tokens fail from then on, and the redeploy ends its pending
-   approvals. If it was the only entry, unset the variable. Also remove the
-   platform's origin from `CHATGPT_CORE_ALLOWED_ORIGINS`, and unset
-   `CHATGPT_CORE_INITIAL_SCOPES` and `CHATGPT_CORE_APPROVAL_PASSKEYS` if no other
-   frontend needs them.
+   approvals. If it was the only entry, unset the variable. If no other frontend
+   needs them, also remove the platform's origin from `CHATGPT_CORE_ALLOWED_ORIGINS`
+   and unset `CHATGPT_CORE_INITIAL_SCOPES` and `CHATGPT_CORE_APPROVAL_PASSKEYS`.
+   Keep an origin that another frontend still uses: Core refuses requests from an
+   origin that is not listed.
 2. In Auth0, revoke the application's grant for the owner or delete the
    application. Auth0 alone is not enough for an immediate stop, because an issued
    access token stays valid until it expires.
@@ -699,8 +711,8 @@ parts. None of them uses it yet.
 | Claude asks the owner to sign in again | The renewal grant ended or was revoked. | Sign in again. Check that the first consent included renewal. |
 | A frontend reports too many requests (HTTP 429) | All frontends share 30 requests a minute for the owner. Questions also use one shared budget, by default 20 in 15 minutes. | If every tool is refused, wait a minute. If only questions are refused, wait up to 15 minutes. Then repeat the same request with the same key. |
 | Claude lists every tool except `writeCoreMemory` | No approval passkey is registered, or the setting was rejected, which the startup log reports as `core.approval_passkeys.rejected`. | [Register a passkey](#register-the-approval-passkey), or correct its line, and redeploy the web service. |
-| A save returns `CORE_APPROVAL_UNAVAILABLE` | 16 approvals are already waiting for that frontend. | Decide them on their pages, or wait up to ten minutes until they expire. |
-| The approval page reports the approval as unknown | The web process was restarted, redeployed or replaced, the link reached another replica, or the approval is more than 30 minutes old. | Ask the frontend to repeat the same request. Core confirms a saved note or returns a new link. If this happens often, check that the web service runs one replica. |
+| A save returns `CORE_APPROVAL_UNAVAILABLE` | 16 approvals are already waiting for that frontend. Less often, all 256 approvals that Core keeps are waiting, or approved with their notes not yet saved. | Decide waiting approvals on their pages, or wait up to ten minutes until they expire. Repeat each approved request that has not confirmed its save: Core then finishes it. An approved note that is not finished gives up its place 30 minutes after its request, once no save is running. |
+| The approval page reports the approval as unknown | The web process was restarted, redeployed or replaced, the link reached another replica, or Core forgot the approval: 30 minutes after the request, or sooner once it ended and Core needed its place for a new request. | Ask the frontend to repeat the same request. Core confirms a saved note or returns a new link. If this happens often, check that the web service runs one replica. |
 | The approval page reports that the passkey could not be verified | The log event `approval.verification.failed` names the reason. `user_verification`: the device did not verify the user. `unknown_credential`: the passkey is not registered. `origin` or `relying_party`: the passkey answered a page other than Core's own. `challenge`: the passkey signed a challenge other than the one the request named, which Core's page never does. | Open the link exactly as the frontend returned it, and use the registered passkey. Register one for this host if necessary. |
 | The approval page says that it was out of date | The page used a challenge that another page has used since, for example with the link open on two devices. The log event `approval.verification.failed` has the reason `stale`. Nothing was changed. | Choose the button again: the page fetches a current challenge. |
 | The approval page says that ARCANOS does not take approvals at this address | The page was opened at an address other than Core's own, for example through another domain or a proxy. The log has `approval.origin.denied`. | Open the link exactly as the frontend returned it. |

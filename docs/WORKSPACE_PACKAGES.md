@@ -11,10 +11,13 @@ names and registers all eight tool schemas in `getProtocolSchemaCatalog()`.
 The root `@arcanos/protocol` export provides `CHATGPT_CORE_TOOL_NAMES`,
 `chatGptCoreSchemas`, `chatGptCoreApprovalSaveSchemas`, `CoreMcpInputs`,
 `CoreMcpToolName`, and `CoreDiagnosticArea` for the private Core MCP resource. The
-approval-save schemas are `writeCoreMemory` for frontends whose notes the owner
-approves on Core's approval page: the input has no confirmation token, and the
-result can be the approval link. The contract is registered in the tool catalog
-and introduces no daemon command IDs.
+tool catalog registers `chatGptCoreSchemas`, the schemas that ChatGPT uses, and the
+contract introduces no daemon command IDs. In the catalog, `writeCoreMemory` takes a
+confirmation token, and its result cannot be an approval link. Frontends whose notes
+the owner approves on Core's approval page use the separately exported
+`chatGptCoreApprovalSaveSchemas` for `writeCoreMemory` instead: the input has no
+confirmation token, and the result can be the approval link. Validate their saves
+against that export, not the catalog.
 
 The root `@arcanos/protocol` export also provides the dedicated Booker MCP tool
 names, schemas and TypeScript types from `src/chatgptBooker.ts`. They are

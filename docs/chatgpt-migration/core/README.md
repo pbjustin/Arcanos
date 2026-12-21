@@ -179,7 +179,9 @@ owner's passkey on the approval page does. Where the API's access policy authori
 each application, Claude receives memory write only when the owner grants it, first for
 the preview's memory cases, and has five tools until then. Where the policy allows
 every application, Claude receives memory write when it connects, and lists six tools
-until an approval passkey is registered.
+until an approval passkey is registered. These counts include `readCoreProductivity`.
+Without productivity read, which the [setup guide](../../CORE_FRONTENDS.md#configure-railway)
+leaves out until its mapping is approved, each count is one lower.
 
 - The [ChatGPT baseline](../../../tests/chatgpt-core-baseline.test.ts) replays 65
   exchanges recorded from the base commit. It compares statuses, response
