@@ -641,6 +641,32 @@ describe('the page script, run as served', () => {
     expect([page.passkeyPrompts, await notes()]).toEqual([3, [text]]);
   });
 
+  it('says that the page was out of date, and works on the next tap, after another page used the same challenge', async () => {
+    const clock = { now: Date.now() };
+    const text = 'Reviewed on two devices.';
+    const { app, id, notes } = await waitingNote(text, { approvals: createOwnerApprovals({ now: () => clock.now }) });
+    const html = await servedPage(app);
+    const phone = openApprovalPageScript(html, { hash: `#${id}`, passkey, respond: forwardTo(app), clock });
+    await phone.settle();
+    clock.now += 10_000;
+    const laptop = openApprovalPageScript(html, { hash: `#${id}`, passkey, respond: forwardTo(app), clock });
+    await laptop.settle();
+    await laptop.click('review');
+    expect(laptop.buttons()).toEqual(['approve', 'deny']);
+    clock.now += 20_000;
+    await phone.click('review');
+    expect(phone.message()).toEqual({
+      text: 'This page was out of date, for example because the approval is also open elsewhere. Nothing was changed. Try again.',
+      tone: 'error',
+    });
+    expect([phone.buttons(), phone.passkeyPrompts]).toEqual([['review'], 1]);
+    await phone.click('review');
+    expect(phone.buttons()).toEqual(['approve', 'deny']);
+    await phone.click('approve');
+    expect(phone.message().text).toBe('Approved and completed. Return to your assistant and ask it to check the result.');
+    expect([phone.passkeyPrompts, await notes()]).toEqual([3, [text]]);
+  });
+
   it('reloads when another approval link opens in the same tab', async () => {
     const { app, id } = await waitingNote('First link.');
     const page = openApprovalPageScript(await servedPage(app), { hash: `#${id}`, passkey, respond: forwardTo(app) });

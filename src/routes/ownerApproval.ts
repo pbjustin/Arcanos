@@ -144,8 +144,11 @@ export function createOwnerApprovalRouter(options: {
     req.logger?.warn('approval.verification.failed', {
       operation: failure.approval.operation, frontend: failure.approval.frontend, reason: failure.reason,
     });
-    // A review that lapsed or is missing needs a new review, not another passkey. Saying so reveals nothing.
-    sendError(res, 403, failure.reason === 'review' ? 'APPROVAL_REVIEW_REQUIRED' : 'APPROVAL_VERIFICATION_FAILED', failure.approval);
+    // A review that lapsed or is missing needs a new review, and a challenge that is no longer current needs another tap,
+    // not another passkey. Saying so reveals nothing: anyone with the link can read the current challenge.
+    const code = failure.reason === 'review' ? 'APPROVAL_REVIEW_REQUIRED'
+      : failure.reason === 'stale' ? 'APPROVAL_CHALLENGE_STALE' : 'APPROVAL_VERIFICATION_FAILED';
+    sendError(res, 403, code, failure.approval);
   };
   const invalid = (res: Response) => sendError(res, 400, 'APPROVAL_REQUEST_INVALID');
 

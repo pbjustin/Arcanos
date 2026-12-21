@@ -100,7 +100,7 @@ export type OwnerApprovalFailure =
   | { readonly ok: false; readonly error: 'closed'; readonly approval: OwnerApprovalSummary }
   | {
     readonly ok: false; readonly error: 'verification_failed'; readonly approval: OwnerApprovalSummary;
-    readonly reason: PasskeyRejection | 'review' | 'challenge';
+    readonly reason: PasskeyRejection | 'review' | 'stale';
   };
 
 export const OWNER_APPROVAL_TTL_MS = 10 * 60_000;
@@ -228,21 +228,22 @@ export function createOwnerApprovals(options: { now?: () => number; waitMs?: num
 
   /**
    * Verify the owner's passkey for this record's current challenge of one intent. Success replaces the challenge, so
-   * the same assertion never counts twice. The page names the challenge it answered, so a stale one fails plainly.
+   * the same assertion never counts twice. The page names the challenge it answered, so one that is no longer current,
+   * such as a challenge that another page has used since, fails as stale before any passkey check.
    */
   function verifyOwner(
     record: ApprovalRecord, intent: OwnerApprovalIntent, challenge: unknown, credential: unknown,
     verification: OwnerApprovalVerification,
-  ): PasskeyRejection | 'challenge' | undefined {
+  ): PasskeyRejection | 'stale' | undefined {
     const expected = challengeFor(record, intent);
-    if (challenge !== expected.toString('base64url')) return 'challenge';
+    if (challenge !== expected.toString('base64url')) return 'stale';
     const verified = verifyPasskeyAssertion(credential, { ...verification, challenge: expected });
     if (!verified.ok) return verified.reason;
     record.nonces[intent] = newNonce();
     return undefined;
   }
 
-  const verificationFailed = (record: ApprovalRecord, reason: PasskeyRejection | 'review' | 'challenge') =>
+  const verificationFailed = (record: ApprovalRecord, reason: PasskeyRejection | 'review' | 'stale') =>
     ({ ok: false as const, error: 'verification_failed' as const, approval: summarize(record), reason });
   const closed = (record: ApprovalRecord) => ({ ok: false as const, error: 'closed' as const, approval: summarize(record) });
   const notFound = { ok: false as const, error: 'not_found' as const };

@@ -26,8 +26,9 @@ and `/decide` ignore bearer tokens and cookies. They accept only a same-origin
 they reveal a note or decide only with a verified owner passkey. Every approval
 path returns `404` while Core is disabled and `503` while it is misconfigured. The
 endpoints also return `503` while no valid passkey is registered, `403` for another
-origin, a failed passkey check (`APPROVAL_VERIFICATION_FAILED`) or a missing or
-expired review (`APPROVAL_REVIEW_REQUIRED`), `404` for an unknown approval, `409` for
+origin, a failed passkey check (`APPROVAL_VERIFICATION_FAILED`), a challenge that is
+not current (`APPROVAL_CHALLENGE_STALE`) or a missing or expired review
+(`APPROVAL_REVIEW_REQUIRED`), `404` for an unknown approval, `409` for
 a closed one and `429` after 120 requests a minute from one client address. A body
 of another type returns `415`, an invalid one `400` and a larger one `413`. While
 ARCANOS refuses protected changes, `/challenge` and `/decide` return `503` for

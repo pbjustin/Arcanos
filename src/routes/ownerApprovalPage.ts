@@ -73,6 +73,8 @@ const errorText = {
   APPROVAL_UNAVAILABLE: 'ARCANOS cannot take approvals right now. Nothing was changed. Try again later.',
   APPROVAL_VERIFICATION_FAILED: 'Your passkey could not be verified for this approval. Nothing was changed.',
   APPROVAL_REVIEW_REQUIRED: 'Your review expired. Review the request again before you decide.',
+  APPROVAL_CHALLENGE_STALE: 'This page was out of date, for example because the approval is also open elsewhere. '
+    + 'Nothing was changed. Try again.',
   APPROVAL_RATE_LIMITED: 'Too many attempts. Wait a minute, then try again. Nothing was changed.',
   APPROVAL_DECISION_UNKNOWN: 'ARCANOS did not confirm your decision, so it may have been recorded. Reload this page to see the result.',
 };

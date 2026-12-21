@@ -171,7 +171,8 @@ describe('owner approvals', () => {
     const assertion = passkey.assert(first);
     const reviewed = approvals.review(id, first, assertion, verification);
     expect(reviewed).toMatchObject({ ok: true });
-    expect(approvals.review(id, first, assertion, verification)).toMatchObject({ ok: false, reason: 'challenge' });
+    // The used challenge is no longer current. An assertion over it does not answer the current one either.
+    expect(approvals.review(id, first, assertion, verification)).toMatchObject({ ok: false, reason: 'stale' });
     const next = page.challenge(id, 'review');
     expect(next).not.toBe(first);
     expect(approvals.review(id, next, assertion, verification)).toMatchObject({ ok: false, reason: 'challenge' });
@@ -179,9 +180,11 @@ describe('owner approvals', () => {
     if (!reviewed.ok) throw new Error('Review refused.');
     const approval = page.challenge(id, 'approve', reviewed.review);
     expect(approval).not.toBe(next);
-    for (const [challenge, credential] of [[first, assertion], [approval, assertion], [next, passkey.assert(next)]] as const) {
+    for (const [challenge, credential, reason] of [
+      [first, assertion, 'stale'], [approval, assertion, 'challenge'], [next, passkey.assert(next), 'stale'],
+    ] as const) {
       expect(await approvals.decide(id, { decision: 'approve', review: reviewed.review, challenge, credential }, verification))
-        .toMatchObject({ ok: false, reason: 'challenge' });
+        .toMatchObject({ ok: false, reason });
     }
     expect(await approvals.decide(id, {
       decision: 'approve', review: reviewed.review, challenge: approval, credential: passkey.assert(approval, { flags: USER_PRESENT }),
@@ -199,12 +202,12 @@ describe('owner approvals', () => {
     const page = owner(approvals);
     const challenge = page.challenge(a.id, 'review');
     expect(page.challenge(b.id, 'review')).not.toBe(challenge);
-    expect(approvals.review(b.id, challenge, passkey.assert(challenge), verification)).toMatchObject({ ok: false, reason: 'challenge' });
+    expect(approvals.review(b.id, challenge, passkey.assert(challenge), verification)).toMatchObject({ ok: false, reason: 'stale' });
     const token = page.reviewToken(a.id);
     const approval = page.challenge(a.id, 'approve', token);
     const bToken = page.reviewToken(b.id);
     expect(await approvals.decide(b.id, { decision: 'approve', review: bToken, challenge: approval, credential: passkey.assert(approval) },
-      verification)).toMatchObject({ ok: false, reason: 'challenge' });
+      verification)).toMatchObject({ ok: false, reason: 'stale' });
     expect(fixture.execute).not.toHaveBeenCalled();
   });
 

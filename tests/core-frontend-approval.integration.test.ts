@@ -218,8 +218,10 @@ describe('notes that the owner approves on the ARCANOS page', () => {
     const { challenge } = (await claude.page.challenge(first, 'review').expect(200)).body.passkey;
     const credential = passkey.assert(challenge);
     const { review } = (await claude.page.post('review', { approval: first, challenge, credential }).expect(200)).body;
-    await claude.page.post('review', { approval: first, challenge, credential }).expect(403);
-    await claude.page.post('review', { approval: second, challenge, credential }).expect(403);
+    // A used challenge, or another approval's, is no longer current: the page that sent it was out of date.
+    const stale = 'APPROVAL_CHALLENGE_STALE';
+    expect((await claude.page.post('review', { approval: first, challenge, credential }).expect(403)).body.error).toBe(stale);
+    expect((await claude.page.post('review', { approval: second, challenge, credential }).expect(403)).body.error).toBe(stale);
     const approveChallenge = (await claude.page.challenge(first, 'approve', review).expect(200)).body.passkey.challenge;
     expect(approveChallenge).not.toBe(challenge);
     const decide = (changes: object) => claude.page.post('decide', {
@@ -229,10 +231,10 @@ describe('notes that the owner approves on the ARCANOS page', () => {
     const otherReview = (await claude.page.review(second)).body.review;
     const failed = 'APPROVAL_VERIFICATION_FAILED';
     for (const [changes, error] of [
-      [{ challenge, credential }, failed], [{ credential }, failed], [{ challenge, credential: passkey.assert(challenge) }, failed],
+      [{ challenge, credential }, stale], [{ credential }, failed], [{ challenge, credential: passkey.assert(challenge) }, stale],
       [{ credential: { ...signed, response: { ...signed.response, signature: Buffer.alloc(72, 1).toString('base64url') } } }, failed],
       // Another approval's review is no review of this one.
-      [{ review: otherReview }, 'APPROVAL_REVIEW_REQUIRED'], [{ approval: second, review: otherReview }, failed],
+      [{ review: otherReview }, 'APPROVAL_REVIEW_REQUIRED'], [{ approval: second, review: otherReview }, stale],
     ] as const) {
       const response = await decide(changes);
       expect([changes, response.status, response.body.error]).toEqual([changes, 403, error]);
