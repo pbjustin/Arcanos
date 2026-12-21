@@ -451,10 +451,12 @@ router in [`src/routes/ownerApproval.ts`](../src/routes/ownerApproval.ts). Core'
   ARCANOS verifies against configured public keys and the resource's own origin,
   reveals the content and decides. MCP access tokens, cookies, form answers and
   model-written values never count.
-- The approved operation runs once at a time and again only while its outcome is
-  unknown, so it must be idempotent behind its own durable guard. Core's note key
-  and session revision check supply that guard. A failure that the operation
-  returns is final.
+- The approved operation runs once at a time, and again only after a run ends
+  without an outcome, so it must be idempotent behind its own durable guard. Core's
+  note key and session revision check supply that guard. A failure that the
+  operation returns is final. After 30 seconds the request abort signal asks the
+  operation to stop, but the run lasts until the operation ends, and its outcome is
+  recorded then.
 - A request may pass `admitNew` to refuse new approvals, as Core does for a full
   session. It runs only before an approval would be created, so a repeated request
   still reads how its existing approval stands.

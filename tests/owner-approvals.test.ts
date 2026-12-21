@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { getRequestAbortSignal } from '@arcanos/runtime';
 import {
   OWNER_APPROVAL_TTL_MS, createOwnerApprovals, isOwnerApprovalToken, type OwnerApprovalOperation, type OwnerApprovalOutcome,
   type OwnerApprovals,
@@ -288,6 +289,16 @@ describe('owner approvals', () => {
     await expect(approvals.request(fixture, requestFor('Second.', { binding: 'request-2' }))).resolves.toEqual({ kind: 'completed' });
   });
 
+  it('runs an operation again after it throws before it returns a promise', async () => {
+    const approvals = createOwnerApprovals();
+    const fixture = operation();
+    fixture.execute.mockImplementationOnce(() => { throw new Error('Storage unavailable.'); });
+    const { id } = await pending(approvals, fixture);
+    expect(await owner(approvals).approve(id)).toEqual({ ok: true, approval: expect.objectContaining({ status: 'approved' }) });
+    expect(await approvals.request(fixture, requestFor('Exact content.'))).toEqual({ kind: 'completed' });
+    expect(fixture.execute).toHaveBeenCalledTimes(2);
+  });
+
   it('treats a failure that the operation returns as final', async () => {
     const approvals = createOwnerApprovals();
     const fixture = operation(async () => ({ status: 'failed', code: 'FIXTURE_LIMIT', message: 'Limit reached.' }));
@@ -320,17 +331,108 @@ describe('owner approvals', () => {
     expect(fixture.execute).toHaveBeenCalledTimes(1);
   });
 
-  it('gives an operation thirty seconds, after which a later request runs it again', async () => {
+  it('asks an operation to stop after thirty seconds, but keeps its one run until the operation ends', async () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
-    const fixture = operation(() => new Promise(() => {}));
+    let finish!: (outcome: OwnerApprovalOutcome) => void;
+    let signal: AbortSignal | undefined;
+    const fixture = operation(() => {
+      signal = getRequestAbortSignal();
+      return new Promise(resolve => { finish = resolve; });
+    });
     const approvals = createOwnerApprovals({ waitMs: 1 });
     const { id } = await pending(approvals, fixture);
     const decided = owner(approvals).approve(id);
     await jest.advanceTimersByTimeAsync(1);
     expect(await decided).toMatchObject({ ok: true, approval: { status: 'approved' } });
-    const retried = expect(approvals.request(fixture, requestFor('Exact content.'))).rejects.toThrow('The approved operation timed out.');
+    // A repeated request waits thirty seconds for the run, and then reports that it is still going. The run started a
+    // millisecond earlier, so its deadline comes just before the end of that wait.
+    const waited = expect(approvals.request(fixture, requestFor('Exact content.'))).rejects.toThrow('The approved operation is still running.');
+    await jest.advanceTimersByTimeAsync(29_998);
+    expect(signal?.aborted).toBe(false);
+    await jest.advanceTimersByTimeAsync(2);
+    await waited;
+    expect(signal?.aborted).toBe(true);
+    expect(approvals.status(id)).toMatchObject({ ok: true, approval: { status: 'approved' } });
+    // This operation does not stop, so it may still change something. The next request joins its run.
+    const joined = approvals.request(fixture, requestFor('Exact content.'));
+    await jest.advanceTimersByTimeAsync(1);
+    expect(fixture.execute).toHaveBeenCalledTimes(1);
+    finish({ status: 'completed' });
+    expect(await joined).toEqual({ kind: 'completed' });
+    expect(approvals.status(id)).toMatchObject({ ok: true, approval: { status: 'completed', outcome: { status: 'completed' } } });
+    expect(fixture.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('records how an operation ended when nothing waits for it any more', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    let finish!: (outcome: OwnerApprovalOutcome) => void;
+    const fixture = operation(() => new Promise(resolve => { finish = resolve; }));
+    const approvals = createOwnerApprovals({ waitMs: 1 });
+    const { id } = await pending(approvals, fixture);
+    const decided = owner(approvals).approve(id);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await decided).toMatchObject({ ok: true, approval: { status: 'approved' } });
+    // The page stopped waiting, and the operation outlasts its deadline before it ends.
+    await jest.advanceTimersByTimeAsync(31_000);
+    finish({ status: 'failed', code: 'FIXTURE_LIMIT', message: 'Limit reached.' });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(approvals.status(id)).toMatchObject({ ok: true, approval: {
+      status: 'failed', outcome: { status: 'failed', code: 'FIXTURE_LIMIT', message: 'Limit reached.' },
+    } });
+    expect(await approvals.request(fixture, requestFor('Exact content.'))).toEqual({ kind: 'failed', code: 'FIXTURE_LIMIT' });
+    expect(fixture.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an approval while its operation runs, even past thirty minutes, and forgets it once the operation ends', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    let finish!: (outcome: OwnerApprovalOutcome) => void;
+    const fixture = operation(() => new Promise(resolve => { finish = resolve; }));
+    const approvals = createOwnerApprovals({ waitMs: 1 });
+    const { id } = await pending(approvals, fixture);
+    const decided = owner(approvals).approve(id);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await decided).toMatchObject({ ok: true, approval: { status: 'approved' } });
+    await jest.advanceTimersByTimeAsync(31 * 60_000);
+    expect(approvals.status(id)).toMatchObject({ ok: true, approval: { status: 'approved' } });
+    // The repeated request joins the run instead of asking the owner again.
+    const joined = approvals.request(fixture, requestFor('Exact content.'));
+    await jest.advanceTimersByTimeAsync(1);
+    finish({ status: 'completed' });
+    expect(await joined).toEqual({ kind: 'completed' });
+    expect(fixture.execute).toHaveBeenCalledTimes(1);
+    expect(approvals.status(id)).toEqual({ ok: false, error: 'not_found' });
+  });
+
+  it('forgets an approved approval thirty minutes after its request once no run is under way, so the owner decides again', async () => {
+    const time = clock();
+    const approvals = createOwnerApprovals({ now: time.now });
+    const fixture = operation();
+    fixture.execute.mockRejectedValueOnce(new Error('Storage unavailable.'));
+    const { id } = await pending(approvals, fixture);
+    expect(await owner(approvals).approve(id)).toMatchObject({ ok: true, approval: { status: 'approved' } });
+    time.advance(RETENTION_MS - 1);
+    expect(approvals.status(id)).toMatchObject({ ok: true, approval: { status: 'approved' } });
+    time.advance(1);
+    expect(approvals.status(id)).toEqual({ ok: false, error: 'not_found' });
+    expect(await approvals.request(fixture, requestFor('Exact content.'))).toMatchObject({ kind: 'pending' });
+    expect(fixture.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs an operation again after a run ends without an outcome, such as one that stops at its deadline', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    const fixture = operation(() => new Promise((_resolve, reject) => {
+      const signal = getRequestAbortSignal()!;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }));
+    const approvals = createOwnerApprovals({ waitMs: 1 });
+    const { id } = await pending(approvals, fixture);
+    const decided = owner(approvals).approve(id);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await decided).toMatchObject({ ok: true, approval: { status: 'approved' } });
+    const stopped = expect(approvals.request(fixture, requestFor('Exact content.'))).rejects.toThrow('The approved operation timed out.');
     await jest.advanceTimersByTimeAsync(30_000);
-    await retried;
+    await stopped;
+    expect(approvals.status(id)).toMatchObject({ ok: true, approval: { status: 'approved' } });
     fixture.execute.mockResolvedValueOnce({ status: 'completed' });
     expect(await approvals.request(fixture, requestFor('Exact content.'))).toEqual({ kind: 'completed' });
     expect(fixture.execute).toHaveBeenCalledTimes(2);

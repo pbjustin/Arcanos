@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { runWithRequestAbortTimeout } from '@arcanos/runtime';
+import { createLinkedAbortController, runWithRequestAbortContext } from '@arcanos/runtime';
 import {
   decodeBase64url, verifyPasskeyAssertion,
   type PasskeyCredential, type PasskeyRejection, type PasskeyRelyingParty,
@@ -13,8 +13,9 @@ import {
  * derived from the approval's transaction digest, which commits to the owner, the verified frontend registration, the
  * operation, its request identity, the exact content and the expiry, and from a nonce that a successful verification
  * replaces. Anyone holding the link may read the challenge, as the page does, but a failed attempt neither spends nor
- * replaces it. An approved operation runs once at a time, and again only while its outcome is unknown, so operations
- * must be idempotent and keep their own durable guards.
+ * replaces it. An approved operation runs once at a time, and again only after a run ended without an outcome, so
+ * operations must be idempotent and keep their own durable guards. A run lasts until the operation itself ends, even
+ * past its deadline, and how it ended is recorded then.
  *
  * Approvals live in this web process. A restart, a redeploy or another replica has none of them, and then nothing is
  * approved: a repeated request creates a new approval.
@@ -41,7 +42,10 @@ export interface OwnerApprovalOperation<Payload> {
   /** What the approval page calls the operation. */
   readonly title: string;
   present(payload: Payload): OwnerApprovalPresentation;
-  /** Run the approved operation. A returned failure is final. A thrown error leaves the outcome unknown. */
+  /**
+   * Run the approved operation. A returned failure is final. A thrown error leaves the outcome unknown, and a later
+   * request runs the operation again. The request abort signal asks the operation to stop at its deadline.
+   */
   execute(payload: Payload): Promise<OwnerApprovalOutcome>;
 }
 
@@ -104,7 +108,10 @@ export type OwnerApprovalFailure =
   };
 
 export const OWNER_APPROVAL_TTL_MS = 10 * 60_000;
-/** Decisions stay readable after the approval window, so the page and the frontend can still read the outcome. */
+/**
+ * Decisions stay readable after the approval window, so the page and the frontend can still read the outcome. An approval
+ * whose operation is running stays until the operation ends.
+ */
 const RETENTION_MS = 30 * 60_000;
 /** A review lets the owner read the content and then decide, so it lasts a few minutes. */
 const REVIEW_TTL_MS = 5 * 60_000;
@@ -112,7 +119,10 @@ const MAX_PENDING_PER_FRONTEND = 16;
 const MAX_RECORDS = 256;
 const MAX_REVIEWS = 8;
 const ID_BYTES = 32;
-/** An operation that has not finished by then has an unknown outcome, and a later request runs it again. */
+/**
+ * When the abort signal asks an approved operation to stop. Its run lasts until the operation ends, and a repeated request
+ * waits this long for it.
+ */
 const EXECUTION_TIMEOUT_MS = 30_000;
 
 interface ApprovalRecord {
@@ -170,6 +180,24 @@ function close(record: ApprovalRecord, status: OwnerApprovalStatus): void {
   record.reviews.clear();
 }
 
+/** Whether an approved operation's run is under way. */
+const isRunning = (record: ApprovalRecord) => record.status === 'approved' && record.execution !== undefined;
+
+/** Run an approved operation once, with its own deadline rather than that of the request that started it. */
+async function runOperation(record: ApprovalRecord): Promise<OwnerApprovalOutcome> {
+  const deadline = createLinkedAbortController({ timeoutMs: EXECUTION_TIMEOUT_MS, abortMessage: 'The approved operation timed out.' });
+  try {
+    const outcome = await runWithRequestAbortContext({
+      controller: deadline.controller, signal: deadline.signal, deadlineAt: deadline.deadlineAt, timeoutMs: EXECUTION_TIMEOUT_MS,
+    }, () => record.operation.execute(record.payload));
+    record.outcome = outcome;
+    record.status = outcome.status;
+    return outcome;
+  } finally {
+    deadline.cleanup();
+  }
+}
+
 function keepNewest<Value>(entries: Map<string, Value>, limit: number): void {
   for (const key of entries.keys()) {
     if (entries.size <= limit) return;
@@ -193,7 +221,8 @@ export function createOwnerApprovals(options: { now?: () => number; waitMs?: num
     for (const record of records.values()) {
       if (record.status === 'pending' && record.expiresAt <= at) close(record, 'expired');
       for (const [key, expiresAt] of record.reviews) if (expiresAt <= at) record.reviews.delete(key);
-      if (record.createdAt + RETENTION_MS <= at) forget(record);
+      // A running operation keeps its approval, so that no second run can start beside it.
+      if (record.createdAt + RETENTION_MS <= at && !isRunning(record)) forget(record);
     }
   }
 
@@ -203,23 +232,29 @@ export function createOwnerApprovals(options: { now?: () => number; waitMs?: num
     return isOwnerApprovalToken(id) ? records.get(id) : undefined;
   }
 
-  /** Run an approved operation, joining a run already under way. A thrown error lets a later request retry it. */
+  /**
+   * Run an approved operation, joining a run already under way. Only the operation's end ends the run: an operation that
+   * outlasts its deadline may still change something, so no second run starts meanwhile, and its outcome still counts.
+   * A thrown error ends the run without an outcome, and lets a later request run the operation again.
+   */
   function run(record: ApprovalRecord): Promise<OwnerApprovalOutcome> {
     if (record.outcome) return Promise.resolve(record.outcome);
-    record.execution ??= (async () => {
-      try {
-        // The operation keeps its own deadline, not that of whichever request started it.
-        const outcome = await runWithRequestAbortTimeout(
-          { timeoutMs: EXECUTION_TIMEOUT_MS, abortMessage: 'The approved operation timed out.' },
-          () => record.operation.execute(record.payload));
-        record.outcome = outcome;
-        record.status = outcome.status;
-        return outcome;
-      } finally {
-        if (!record.outcome) record.execution = undefined;
-      }
-    })();
+    // The callback runs only after the run is stored, even when the operation throws before it returns a promise.
+    record.execution ??= runOperation(record).finally(() => { if (!record.outcome) record.execution = undefined; });
     return record.execution;
+  }
+
+  /** Wait for an approved operation's run for at most `ms`. A run that outlasts the wait goes on, and records its outcome. */
+  async function waitForRun(record: ApprovalRecord, ms: number): Promise<OwnerApprovalOutcome | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        run(record),
+        new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), ms); timer.unref?.(); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function hasReview(record: ApprovalRecord, review: unknown): boolean {
@@ -251,7 +286,9 @@ export function createOwnerApprovals(options: { now?: () => number; waitMs?: num
   return {
     /**
      * Create an approval, or report the one that already exists for the same request. A repeated request is how a
-     * frontend reads the outcome: it never decides anything.
+     * frontend reads the outcome: it never decides anything. For an approved operation it waits up to
+     * EXECUTION_TIMEOUT_MS from its own start for the run, and it rejects if the run ends without an outcome or is
+     * still going when that wait ends.
      */
     async request<Payload>(
       operation: OwnerApprovalOperation<Payload>, request: OwnerApprovalRequest<Payload>,
@@ -267,7 +304,8 @@ export function createOwnerApprovals(options: { now?: () => number; waitMs?: num
         if (!same && ['pending', 'approved', 'completed'].includes(existing.status)) return { kind: 'conflict' };
         if (existing.status === 'pending') return { kind: 'pending', id: existing.id, expiresAt: existing.expiresAt };
         if (existing.status === 'approved') {
-          const outcome = await run(existing);
+          const outcome = await waitForRun(existing, EXECUTION_TIMEOUT_MS);
+          if (!outcome) throw new Error('The approved operation is still running.');
           return outcome.status === 'completed' ? { kind: 'completed' } : { kind: 'failed', code: outcome.code };
         }
         if (existing.status === 'completed') return { kind: 'completed' };
@@ -369,13 +407,7 @@ export function createOwnerApprovals(options: { now?: () => number; waitMs?: num
       const rejected = verifyOwner(record, 'approve', decision.challenge, decision.credential, verification);
       if (rejected) return verificationFailed(record, rejected);
       close(record, 'approved');
-
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([
-        run(record).catch(() => undefined),
-        new Promise(resolve => { timer = setTimeout(resolve, waitMs); timer.unref?.(); }),
-      ]);
-      clearTimeout(timer);
+      await waitForRun(record, waitMs).catch(() => undefined);
       return { ok: true, approval: summarize(record) };
     },
   };
