@@ -117,6 +117,17 @@ if (!readMode) {
       if (finalGeneration) {
         assert.ok(presentationApplied, 'The final provider request must carry the server-owned presentation policy.');
         lane = 'gaming-presentation-final';
+        // The final stage of a guide question has no prose channel. Select the
+        // acquired route from the catalog this request offered, or fail.
+        assert.equal(schemaName, 'gaming_evidence_claims_v1', 'The final stage must ask for an evidence selection.');
+        const lines = requestText.split('\n');
+        const catalogHeading = lines.indexOf('Verified claim evidence:');
+        assert.ok(catalogHeading >= 0, 'The final stage must offer its verified evidence catalog.');
+        const route = JSON.parse(lines[catalogHeading + 1]).filter(entry => entry.text.toLowerCase().includes('rotate the silver telescope'));
+        assert.ok(route.length > 0, 'The offered catalog must contain the acquired route.');
+        text = JSON.stringify({ claims: route.map(({ id, subjectId }) => ({ evidenceId: id, subjectId, relation: 'passage',
+          attribute: '', value: '', unit: '', condition: '' })),
+          ...((body.text?.format?.schema ?? body.response_format?.json_schema?.schema)?.required?.includes('notStated') ? { notStated: [] } : {}) });
       }
       providerRequests.push({ path: req.url, model: body.model, schemaName, lane,
         ...(grounded ? { selectedEvidenceReceived: true } : {}), ...(presentationApplied ? { presentationApplied } : {}) });
@@ -598,6 +609,7 @@ try {
     check('real compiled grounded response', () => assert.equal(answer.result.data.grounding.groundingStatus, 'grounded'));
     check('presentation-only generation did not dispatch an answer audit', () => assert.ok(generated > 0 && audited === 0));
     check('real answer is completed without fallback', () => assert.equal(answer.result.data.fallbackReason, undefined));
+    check('real answer prints the acquired route', () => assert.ok(answer.result.data.response.includes('rotate the silver telescope')));
     check('grounded response includes exact source', () => assert.ok(answer.result.data.sources.some(source => source.url === verified.canonicalUrl || source.sourceId === verified.sourceId)));
     for (const state of states) {
       const source = await repository.getGamingSourceById(state.sourceId);

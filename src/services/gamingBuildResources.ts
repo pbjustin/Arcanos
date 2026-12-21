@@ -1,5 +1,5 @@
 import { filterGamingDocumentInstructions } from "@services/gamingDocumentExtraction.js";
-import { normalizeGamingDocumentInstructionCharacters } from "@shared/gaming/gamingDocumentTextNormalization.js";
+import { normalizeGamingDocumentInstructionCharacters, normalizeGamingDocumentTextBlocks } from "@shared/gaming/gamingDocumentTextNormalization.js";
 import { GAMING_SOURCE_USE_RESTRICTION } from "@services/gamingHtmlEvidence.js";
 import { createHash } from "node:crypto";
 import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
@@ -141,7 +141,7 @@ function hasBuildSourceInstructions(value: unknown): boolean {
   // Keep every field character and line boundary visible to both inspection
   // views. A links marker must not suppress the remainder of a consumed field.
   const withoutLinks = value.replace(/\[LINKS\]/gi, " ");
-  const normalized = normalizeGamingDocumentInstructionCharacters(withoutLinks).replace(/\s+/gu, " ").trim();
+  const normalized = normalizeGamingDocumentTextBlocks(normalizeGamingDocumentInstructionCharacters(withoutLinks));
   return filterGamingDocumentInstructions(withoutLinks) !== normalized;
 }
 

@@ -5,6 +5,8 @@ import { gamingUniversalIdentityFixtures, gamingUniversalIdentityHtml } from './
 import { gamingIndependentWorkflowFixtures } from './fixtures/gaming-independent-workflow.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
+import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { resolveGamingRegistryGame } from '../src/shared/gaming/gamingGameRegistry.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -19,6 +21,10 @@ let answerSentences: readonly string[] = [];
 let expectedQuestion = '';
 let currentHtml = '';
 let invalidCitation = false;
+// Set when the final stage is offered the closed evidence contract: the
+// passages it was shown and the selection the simulated model returned.
+let finalCatalog: OfferedGamingPassage[] = [];
+let finalSelection = '';
 let clock = Date.parse('2026-10-14T12:00:00.000Z');
 
 // These are synthetic acquisition/provider transports and empty corpus/memory
@@ -76,6 +82,7 @@ function providerInputText(payload: any): string {
 
 beforeEach(() => {
   jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0; invalidCitation = false;
+  finalCatalog = []; finalSelection = '';
   mockHttp.mockReset(); mockProvider.mockReset();
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
@@ -100,7 +107,8 @@ beforeEach(() => {
     const input = providerInputText(payload);
     const answer = `${answerSentences.join(' ')} [Source 1]`;
     let text: string;
-    if (payload.text?.format?.type === 'json_schema') {
+    const selectsEvidence = payload.text?.format?.name === 'gaming_evidence_claims_v1';
+    if (payload.text?.format?.type === 'json_schema' && !selectsEvidence) {
       stages.push('reasoning');
       expect(input).toContain(expectedQuestion);
       for (const sentence of answerSentences) expect(input).toContain(sentence);
@@ -122,6 +130,12 @@ beforeEach(() => {
       expect(input).toContain(expectedQuestion);
       for (const sentence of answerSentences) expect(input).toContain(sentence);
       text = invalidCitation ? answer.replace('[Source 1]', '[Source 99]') : answer;
+      if (selectsEvidence) {
+        // The closed contract has no prose channel. A model that drafted this
+        // answer returns the offered passages its draft restates.
+        finalCatalog = readOfferedGamingPassages(input);
+        text = finalSelection = selectDraftedGamingPassages(finalCatalog, text);
+      }
     }
     return { id: `synthetic-universal-${stages.at(-1)}`, model: payload.model, status: 'completed',
       output_text: text, output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
@@ -170,7 +184,13 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     const final = await run.submit(initial.body);
     expect(final.body).toMatchObject({ contractVersion, revision: 1, nextAction: 'answer', state: 'answer_ready',
       coverageSatisfied: true, evidenceSelected: true, missingCoverage: [], answer: { provenance: 'arcanos-trinity' } });
-    expect(final.body.answer!.response).toContain('[Source 1]');
+    if (fixture.mode === 'guide') {
+      // A guide answer is the acquired passage the model selected, printed by
+      // the server with its own source number. The draft's marker is not delivered.
+      expect(final.body.answer!.response).toBe(printedGamingPassages(finalCatalog, finalSelection).join('\n\n'));
+      expect(final.body.answer!.response).toMatch(/ \[1\]$/u);
+      expect(final.body.answer!.response).not.toContain('[Source 1]');
+    } else expect(final.body.answer!.response).toContain('[Source 1]');
     for (const sentence of answerSentences) expect(final.body.answer!.response).toContain(sentence);
     expect(final.body.answer!.sources).toEqual([expect.objectContaining({ url, sourceId: final.body.selectedCandidateIds![0] })]);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
@@ -349,6 +369,9 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     expect(final.body.candidates![1]).toMatchObject({ decision: 'rejected', reasonCodes: ['GAME_MISMATCH'] });
     expect(final.body.selectedCandidateIds).toEqual([final.body.candidates![0].candidateId]);
     expect(final.body.answer!.sources).toEqual([expect.objectContaining({ url })]);
+    // The answer is only the selected passage acquired from the accepted source.
+    expect(final.body.answer!.response).toBe(printedGamingPassages(finalCatalog, finalSelection).join('\n\n'));
+    expect(final.body.answer!.response).not.toContain(fixture.unrelatedGame);
     expect(JSON.stringify(finalRequests[0].evidence)).not.toContain(fixture.unrelatedGame);
     expect(finalRequests[0].evidence.every(chunk => chunk.url === url)).toBe(true);
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(3);

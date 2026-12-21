@@ -100,12 +100,19 @@ async function stopWorker(running: ReturnType<typeof startWorker>) {
 
 async function observation() {
   const result = await administrator.query<{
-    worker_id: string; started_at: Date; last_seen_at: Date; snapshot: Record<string, unknown>; updated_at: Date; history_count: number;
+    worker_id: string; started_at: Date; last_seen_at: Date; snapshot: Record<string, unknown>; updated_at: Date;
+    history_since_state: number; state_history_recorded: boolean;
   }>(`SELECT snapshot.worker_id, snapshot.started_at, liveness.last_seen_at,
-       snapshot.snapshot, snapshot.updated_at,
-       (SELECT count(*)::int FROM worker_runtime_history WHERE worker_id = $1) AS history_count
+       snapshot.snapshot, snapshot.updated_at, history.history_since_state, history.state_history_recorded
      FROM worker_runtime_snapshots AS snapshot
      INNER JOIN worker_liveness AS liveness USING (worker_id)
+     INNER JOIN worker_runtime_state AS state USING (worker_id)
+     CROSS JOIN LATERAL (
+       SELECT count(*)::int AS history_since_state,
+         COALESCE(bool_or(entry.state_hash = state.state_hash AND entry.changed_at = state.changed_at), false) AS state_history_recorded
+       FROM worker_runtime_history AS entry
+       WHERE entry.worker_id = state.worker_id AND entry.changed_at >= state.changed_at
+     ) AS history
      WHERE snapshot.worker_id = $1`, [owner]);
   return result.rows[0] ?? null;
 }
@@ -201,12 +208,15 @@ withDatabase('actual compiled worker process on dedicated disposable PostgreSQL 
       if (first.child.exitCode !== null || first.child.signalCode !== null) throw new Error(`Worker exited before readiness: ${first.output().slice(-6000)}`);
       return first.output();
     }, value => value.includes('ARCANOS_WORKER_BOOTSTRAP_READY_V1'), 'real worker bootstrap');
-    const before = await until(observation, value => Boolean(value?.snapshot.dispatcherStarted && value.snapshot.lastClaimResult === 'no_job_available' && value.history_count > 0), 'first durable idle state');
+    // History commits separately. Wait for the idle snapshot's own history
+    // row and compare by state time so delayed boot history cannot affect the interval.
+    const before = await until(observation, value => Boolean(value?.snapshot.dispatcherStarted
+      && value.snapshot.lastClaimResult === 'no_job_available' && value.state_history_recorded), 'first durable idle state and history');
     const advanced = await until(observation, value => Boolean(value && value.last_seen_at > before!.last_seen_at), 'continuous heartbeat');
     expect(advanced?.worker_id).toBe(before?.worker_id);
     expect(advanced?.snapshot.lastClaimResult).toBe('no_job_available');
     expect(advanced?.updated_at).toEqual(before?.updated_at);
-    expect(advanced?.history_count).toBe(before?.history_count);
+    expect(advanced?.history_since_state).toBe(before?.history_since_state);
     await stopWorker(first);
     const second = startWorker();
     await until(async () => {

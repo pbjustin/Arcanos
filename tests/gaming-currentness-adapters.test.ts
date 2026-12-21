@@ -53,6 +53,16 @@ describe('reviewed publisher paths and a real-layout Elden Ring index', () => {
     expect(officialIndex.currentnessMetadata?.status).toBe('incomplete');
     expect(completed.durableAllowed).toBe(false);
   });
+  test('a preview article cannot complete a reviewed index or satisfy a released-version requirement', () => {
+    const officialIndex = index();
+    const previewArticle = article(undefined, { metadata: { title: 'Elden Ring – Patch Notes Version 1.10', articlePreview: true } });
+    expect(previewArticle).toMatchObject({ patch: '1.10', sourcePreview: true, currentnessMetadata: { releaseActive: true } });
+    expect(combineGamingCurrentnessEvidence([officialIndex, previewArticle], NOW)[0]).toBe(officialIndex);
+    for (const question of ['What changes in latest Elden Ring patch 1.10?', 'Where is the Site of Grace?']) {
+      expect(evaluateGamingFreshness({ game: 'Elden Ring', platform: 'PC', question, evidence: [previewArticle], now: NOW }))
+        .toMatchObject({ usable: false, selectedEvidenceIds: [], reasons: ['PRE_RELEASE_SOURCE'] });
+    }
+  });
   test('a factual patch question can report the exact reviewed release scope without guessing the player platform', () => {
     const question = 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.';
     const input = { game: 'Elden Ring', question, evidence: [index(), article()], now: NOW };

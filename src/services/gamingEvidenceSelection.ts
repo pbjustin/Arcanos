@@ -3,10 +3,17 @@ import type { GamingEvidenceSelection } from '@core/logic/trinityTypes.js';
 export const MAX_FACTS = 8;
 export const MAX_CATALOG_CHARS = 4096;
 
+/** The server refused the final selection. The provider did answer, so the
+ * answer was rejected. It is not an outage. */
+export const GAMING_SELECTION_REJECTED = 'GAMING_SELECTION_REJECTED';
+export function gamingSelectionRejection(message: string): Error {
+  return Object.assign(new Error(message), { code: GAMING_SELECTION_REJECTED });
+}
+
 /** The provider only nominates IDs. Revalidate the entire carrier locally,
  * including duplicate keys (JSON.parse alone silently keeps the last value). */
 export function readGamingSelection(candidate: string, ids: readonly string[]): string[] {
-  const invalid = new Error('Invalid Gaming evidence selection');
+  const invalid = gamingSelectionRejection('Invalid Gaming evidence selection');
   // Neither the sole key nor a catalog ID contains a colon. Each extra
   // property, even a duplicate with an escaped spelling, adds a separator.
   if (candidate.length > 1024 || candidate.split(':').length !== 2) throw invalid;

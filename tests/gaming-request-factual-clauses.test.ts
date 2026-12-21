@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { filterGamingDocumentInstructions } from '../src/services/gamingDocumentExtraction.js';
+import { assessGamingAnswerCoverage, hasGamingAnswerClaimCoverage } from '../src/services/gamingAnswerIntegrity.js';
+import { filterGamingDocumentInstructionLine } from '../src/services/gamingDocumentExtraction.js';
 import { selectGamingHybridEvidence } from '../src/services/gamingHybridCandidates.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { buildGamingRequestRequirements, gamingAttributableClaimText, gamingRequestScopeUnresolved, gamingRequirementSupported, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
@@ -33,6 +34,127 @@ function knowledge(texts: string[], game = 'Elite Dangerous'): GamingStoredKnowl
     publicUrl: source.url, text, lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt }
   })) };
 }
+
+describe('cited opening routes', () => {
+  const opening = '1. Visit the colonisation contact. 2. Select an uninhabited system. '
+    + '3. Register the system colonisation claim using credits.';
+
+  function verify(answer: string, sources = [firstThree]) {
+    const input = request(actionQuestion);
+    const evidence = knowledge(sources);
+    evidence.sources.push({ ...evidence.sources[0], sourceId: 'unrelated', url: 'https://guides.example.org/unrelated' });
+    const coverage = assessGamingRequestCoverage(input, evidence);
+    return hasGamingAnswerClaimCoverage(assessGamingAnswerCoverage(answer, input, evidence, coverage));
+  }
+
+  it.each([
+    opening,
+    opening.replace('Select an uninhabited system.', 'Select an uninhabited system on the colonisation map.'),
+    opening.replace(/ (?=[23]\. )/gu, '\n')
+  ])('binds each unchanged action to one acquired sequence: %s', answer => {
+    expect(verify(answer + ' [1]')).toBe(true);
+  });
+
+  it.each([
+    opening.replace(/^1\./u, '2.'),
+    '1. Select an uninhabited system. 2. Visit the colonisation contact. 3. Register the system colonisation claim using credits.',
+    opening.replace('uninhabited', 'inhabited'),
+    opening.replace('uninhabited system.', 'uninhabited system on the trading map.'),
+    opening.replace(' using credits', ''),
+    opening + ' Teleport to the new system.',
+    opening.replace('colonisation contact.', 'colonisation contact. [2]')
+  ])('rejects a changed sequence, target, method, action, or citation: %s', answer => {
+    expect(verify(answer + ' [1]')).toBe(false);
+  });
+
+  it('does not borrow an action from one route to contradict an acquired restriction', () => {
+    expect(verify(opening + ' [1]', ['Obtain a survey permit before visiting the colonisation contact. ' + firstThree])).toBe(false);
+    expect(verify(opening + ' [1]', [firstThree + ' Never register the claim before receiving an inspection.'])).toBe(false);
+    expect(verify(opening + ' [1]', [firstThree + ' To start system colonisation, activate a permit instead.'])).toBe(false);
+    expect(verify(opening + ' [2]')).toBe(false);
+  });
+});
+
+describe('cited crafting-tool recipe claims', () => {
+  const game = 'Subnautica';
+  const input = request('How do I make the Scanner in the Fabricator?', { game });
+  const source = 'In Subnautica, use the Fabricator to craft the Scanner with one Battery and one Titanium.';
+  const supported = 'Use the Fabricator with one Titanium and one Battery to make the Scanner.';
+
+  function decisions(answer: string, texts = [source], citation = 1) {
+    const evidence = knowledge(texts, game);
+    if (citation === 2) {
+      evidence.sources.push({ ...evidence.sources[0], sourceId: 'other-guide', url: 'https://guides.example.org/other' });
+    }
+    const coverage = assessGamingRequestCoverage(input, evidence);
+    expect(coverage.coverageSatisfied).toBe(true);
+    return assessGamingAnswerCoverage(answer + ' [' + citation + ']', input, evidence, coverage, undefined, undefined, [], undefined, true);
+  }
+
+  it('preserves the tool, target and complete ingredient tuple across word order and numeral changes', () => {
+    expect(hasGamingAnswerClaimCoverage(decisions(supported.replace('one Titanium', '1 Titanium')))).toBe(true);
+  });
+
+  it.each([
+    supported.replace('Fabricator', 'Habitat Builder'),
+    supported.replace('Scanner', 'Repair Tool'),
+    supported.replace('one Battery', 'two Batteries'),
+    supported.replace(' and one Battery', ''),
+    supported.replace(' and one Battery', ' and one Battery; then jump')
+  ])('withholds a tool, target, ingredient or action change: %s', answer => {
+    expect(hasGamingAnswerClaimCoverage(decisions(answer))).toBe(false);
+  });
+
+  it('does not let an admitted recipe excuse a citation to another source', () => {
+    expect(decisions(supported, [source], 2)).toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+  });
+
+  it.each([
+    'Making the Scanner requires two Batteries and one Titanium.',
+    'Use the Fabricator to make the Scanner only after turning on backup power.',
+    'Do not use the Fabricator to make the Scanner.'
+  ])('withholds rather than discarding a contradiction or condition: %s', limit => {
+    expect(hasGamingAnswerClaimCoverage(decisions(supported, [source + ' ' + limit]))).toBe(false);
+    expect(hasGamingAnswerClaimCoverage(decisions(source.replace(/^In Subnautica, /u, ''), [source + ' ' + limit]))).toBe(false);
+  });
+});
+
+describe('directly executing a named mechanic', () => {
+  const game = 'Elden Ring';
+  const input = request('How do I perform a guard counter in Elden Ring?', { game });
+
+  it.each([
+    ['Elden Ring', 'How do I perform a guard counter in Elden Ring?', ['guard', 'counter']],
+    ['Skyrim', 'Explain how to execute a shield bash.', ['shield', 'bash']]
+  ])('binds the named mechanic to its requested actions in %s', (game, prompt, terms) => {
+    expect(buildGamingRequestRequirements(request(prompt, { game }))).toEqual([
+      { execution: true, requirement: 'requested mechanic instructions', terms }
+    ]);
+  });
+
+  it.each([
+    'In the game Elden Ring, the guard counter tutorial is in the Cave of Knowledge. The guard counter tutorial location is near the beginning of the game.',
+    'To perform a guard counter, open the tutorial near the Cave of Knowledge.',
+    'To perform a guard counter tutorial, press the action button.',
+    'To perform a guard counter, consult the combat guide.',
+    'Start a guard counter with the training guide.',
+    'To perform a parry, block an enemy attack. The guard counter tutorial is in the Cave of Knowledge.'
+  ])('does not count a location, pointer, or different action as coverage', text => {
+    expect(assessGamingRequestCoverage(input, knowledge([text], game))).toMatchObject({
+      coverageSatisfied: false, missingCoverage: ['requested mechanic instructions']
+    });
+  });
+
+  it.each([
+    'To perform a guard counter, block an enemy attack, then immediately use a strong attack.',
+    'Start a guard counter with a block. Use a strong attack immediately afterwards.'
+  ])('credits an explicit same-mechanic instruction', acquired => {
+    const retained = knowledge([acquired], game);
+    expect(assessGamingRequestCoverage(input, retained)).toMatchObject({
+      coverageSatisfied: true, requirementSupport: [{ requirement: 'requested mechanic instructions', evidenceIds: ['factual-passage-0'] }]
+    });
+  });
+});
 
 describe('factual request clauses retain subject, relation and requested count', () => {
   it('covers the first three acquired actions without demanding literal first/three/needed wording', () => {
@@ -239,7 +361,8 @@ describe('factual request clauses retain subject, relation and requested count',
     const requirement = buildGamingRequestRequirements(input)[0];
     expect(requirement.minimumActions).toBe(count);
     expect(gamingRequirementSupported(passage, requirement)).toBe(true);
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    // Stored passage selection filters the scoped sentences as one line, as before.
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(steps.slice(0, count).join(' '));
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
@@ -260,7 +383,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const start = `${marker} to start fishing, equip a fishing rod.`;
     const continuation = 'Next, use the rod.';
     const passage = `To start mining, equip a pickaxe. Then use the fishing boat. ${start} ${continuation}`;
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(`${start} ${continuation}`);
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
@@ -283,7 +406,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const input = request('Explain the first two actions needed for system colonisation.');
     const passage = `To start system colonisation, visit the colonisation contact. Next, select an uninhabited system ${relationship}.`;
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(true);
-    expect(filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input))).toBe(passage);
+    expect(filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input))).toBe(passage);
   });
 
   it.each(['2)', 'Then,', 'Next,'])('binds a definite short object to the one previously named route object after %s', marker => {
@@ -292,7 +415,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const passage = `To start fishing, equip a fishing rod. ${marker} Inspect the rod. ${last} Use the rod.`;
     expect(gamingRequirementSupported(passage, buildGamingRequestRequirements(input)[0])).toBe(true);
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(true);
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(passage);
   });
 
@@ -312,7 +435,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const passage = 'To start fishing, equip a rod. 2. Use the rod.';
     expect(gamingRequirementSupported(passage, buildGamingRequestRequirements(input)[0])).toBe(true);
     expect(gamingAttributableClaimText(passage, input.game)).toContain('2. Use the rod.');
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
 
@@ -327,7 +450,7 @@ describe('factual request clauses retain subject, relation and requested count',
     const input = request('Explain the first two actions needed for fishing.');
     const passage = '1) To start fishing, equip a rod. 2) Inspect the rod at the pond.';
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(true);
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(scoped).toBe(passage);
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(true);
   });
@@ -379,7 +502,7 @@ describe('factual request clauses retain subject, relation and requested count',
   it.each(['This guide provides a glossary.', '\n\n'])('does not attach an orphan ordinal across a removed clause or paragraph: %s', gap => {
     const input = request('Explain the first two actions needed for fishing.');
     const passage = 'To start fishing, equip a rod. ' + gap + ' 2) Use the rod for fishing.';
-    const scoped = filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(passage, input));
+    const scoped = filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(passage, input));
     expect(assessGamingRequestCoverage(input, knowledge([passage])).coverageSatisfied).toBe(false);
     expect(assessGamingRequestCoverage(input, knowledge([scoped])).coverageSatisfied).toBe(false);
   });

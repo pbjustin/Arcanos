@@ -25,9 +25,10 @@ import {
   resolveGamingArchiveResource,
   type GamingArchiveResolutionTelemetry
 } from "@services/gamingArchiveResources.js";
-import { filterGamingDocumentInstructions, gamingDocumentFetchOptions } from "@services/gamingDocumentExtraction.js";
+import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions, gamingDocumentFetchOptions } from "@services/gamingDocumentExtraction.js";
 import { projectGamingDocumentText } from "@shared/gaming/gamingDocumentProjectionCore.js";
-import { gamingArticleContinuationIsRetained, normalizeGamingDocumentInstructionCharacters } from '@shared/gaming/gamingDocumentTextNormalization.js';
+import { gamingArticleContinuationIsRetained, normalizeGamingDocumentInstructionCharacters,
+  normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import { gamingApplicabilityAssertionContext, gamingApplicabilityAssertionText } from '@shared/gaming/gamingGameRegistry.js';
 import { hasStandaloneGamingArticleAssertion } from '@shared/gaming/gamingGameDeclaration.js';
 import { sanitizeGamingDiscoveryCandidateUrl, sanitizeGamingStructuredDocumentUrl } from "@services/gamingSourceDiscovery.js";
@@ -36,8 +37,9 @@ import { extractGamingDocumentEvidence } from './gamingDocumentEvidence.js';
 import { isGamingArticlePlatformUnit } from './gamingHtmlEvidence.js';
 import { extractGamingCurrentnessDocument } from './gamingCurrentnessDocument.js';
 import type { GamingCurrentnessDocumentMetadata } from '@shared/gaming/gamingCurrentnessAdapters.js';
+import type { GamingAcquiredSourceDates } from '@shared/gaming/gamingFreshnessCore.js';
 
-export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v15";
+export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v18";
 const acquisitionAttestations = new WeakMap<GamingDocumentAcquisition, string>();
 const documentBinding = (document: ResolvedGamingDocument): string => createHash("sha256")
   .update(JSON.stringify({ requestedUrl: document.requestedUrl, canonicalUrl: document.canonicalUrl,
@@ -88,6 +90,8 @@ export interface ResolvedGamingDocument {
   contentType?: string;
   rawDocument?: FetchAndCleanRawDocument;
   metadata: { title?: string; headings?: string; articleScope?: FetchAndCleanExtractionMetrics['articleScope']; applicabilityUnverified?: true;
+    articleDates?: GamingAcquiredSourceDates;
+    articlePreview?: true;
     /** Original article declarations are eligible only for contradiction checks. */
     articleScopeAssertions?: string[];
     localTopicReferences?: Array<{ start: number; length: number; contentHash: string; gameHash: string }> };
@@ -385,8 +389,8 @@ export async function resolveGamingDocument(
       }
     }
     const safeMetadata = {
-      ...(effectiveExtraction.documentTitle ? { title: filterGamingDocumentInstructions(effectiveExtraction.documentTitle).slice(0, 240) } : {}),
-      ...(effectiveExtraction.headingText ? { headings: filterGamingDocumentInstructions(effectiveExtraction.headingText).slice(0, 240) } : {}),
+      ...(effectiveExtraction.documentTitle ? { title: filterGamingDocumentInstructionLine(effectiveExtraction.documentTitle).slice(0, 240) } : {}),
+      ...(effectiveExtraction.headingText ? { headings: filterGamingDocumentInstructionLine(effectiveExtraction.headingText).slice(0, 240) } : {}),
       ...(acquired.structure?.applicabilityUnverified || articleRestrictionsBound && acquired.structure?.articleScopeUnverified
         ? { applicabilityUnverified: true as const } : {}),
       ...(projectedReferences.length ? { localTopicReferences: projectedReferences } : {})
@@ -396,7 +400,7 @@ export async function resolveGamingDocument(
       articleScope?.label, articleScope?.heading, articleScope?.lead,
       articleScope?.continuation?.heading, articleScope?.continuation?.text]
       .some(value => value !== undefined && filterGamingDocumentInstructions(value)
-        !== normalizeGamingDocumentInstructionCharacters(value).replace(/\s+/gu, ' ').trim());
+        !== normalizeGamingDocumentTextBlocks(normalizeGamingDocumentInstructionCharacters(value)));
     // Specialized resolvers can return selected prose shorter than their fully
     // acquired raw document. Inspect that accepted body before an omitted tail
     // can become a clean source merely through the selected-text ceiling.
@@ -425,6 +429,11 @@ export async function resolveGamingDocument(
     const documentTruncated = projection.truncated || acquired.structure?.diagnostics.truncationStages.includes('extraction') === true;
     const sourceUseRestricted = acquired.structure?.sourceUseRestricted || rawEvidence?.sourceUseRestricted || decodedSourceUseRestricted;
     const earlyProse = projection.text.slice(0, 2_048);
+    // Dates are acquired article attribution. A preview notice must also survive
+    // in selected prose with its full wording and opening boundary intact.
+    const articleMetadata = acquired.finalUrl && !instructionFiltered && !sourceUseRestricted ? acquired.structure : undefined;
+    const previewStart = articleMetadata?.articlePreviewNotice ? earlyProse.indexOf(articleMetadata.articlePreviewNotice) : -1;
+    const articlePreview = previewStart >= 0 && (previewStart === 0 || /\s/u.test(earlyProse[previewStart - 1]));
     const leadStart = articleScope?.lead ? earlyProse.indexOf(articleScope.lead) : -1;
     const leadRetained = leadStart >= 0 && (leadStart === 0 || /\s/u.test(earlyProse[leadStart - 1]));
     // The protected structural scan covers the full accepted body. Only actual
@@ -452,15 +461,21 @@ export async function resolveGamingDocument(
     const canonicalUrl = resolver.publicUrl(url) ?? acquired.finalUrl ?? description.publicUrl;
     const publicUrl = acquired.finalUrl ? projectGamingDocumentPublicUrl(canonicalUrl) : canonicalUrl;
     const relatedCards = new Map<string, number>();
+    // A card's title and date can sit on separate lines. Match cards in the
+    // flat view, which has the same offsets as the projected text.
+    const flatView = () => projection.text.replace(/\n/gu, ' ');
+    const flatProjection = flatView();
     const currentnessDocument = extractGamingCurrentnessDocument(canonicalUrl, boundedRaw, undefined, (title, date) => {
-      const card = title + (projection.text.includes(title + ' Video ' + date) ? ' Video ' : ' ') + date;
+      const card = title + (flatProjection.includes(title + ' Video ' + date) ? ' Video ' : ' ') + date;
       relatedCards.set(card, (relatedCards.get(card) ?? 0) + 1);
     });
     // Keep offsets and full-body security inspection. Ambiguous repeats outside
     // the publisher's sibling cards must still reach the identity checks.
     for (const [card, count] of relatedCards) {
-      if (projection.text.split(card).length === count + 1)
-        projection.text = projection.text.replaceAll(card, ' '.repeat(card.length));
+      const flat = flatView();
+      if (flat.split(card).length !== count + 1) continue;
+      for (let index = flat.indexOf(card); index >= 0; index = flat.indexOf(card, index + card.length))
+        projection.text = projection.text.slice(0, index) + ' '.repeat(card.length) + projection.text.slice(index + card.length);
     }
     const acquisition: GamingDocumentAcquisition | undefined = acquired.finalUrl ? {
       policyVersion: GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, requestedUrl: description.publicUrl,
@@ -492,6 +507,8 @@ export async function resolveGamingDocument(
       ...(contentType ? { contentType } : {}),
       ...(boundedRaw ? { rawDocument: boundedRaw } : {}),
       metadata: { ...safeMetadata, ...(retainedArticleScope ? { articleScope: retainedArticleScope } : {}),
+        ...(articleMetadata?.articleDates ? { articleDates: articleMetadata.articleDates } : {}),
+        ...(articlePreview ? { articlePreview: true } : {}),
         ...(retainedArticleAssertions?.length ? { articleScopeAssertions: retainedArticleAssertions } : {}) },
       ...(currentnessDocument ? { currentnessDocument } : {}),
       extraction: safeExtraction,

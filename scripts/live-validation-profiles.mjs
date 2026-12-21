@@ -1,7 +1,8 @@
 /** Checked-in profile files shared by the controller and isolated runtime. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { LIVE_VALIDATION_CONVERSATIONAL_CASE, LIVE_VALIDATION_SEMANTIC_PROFILE, VERSION_CASE } from './live-validation-budget.mjs';
+import { COORDINATED_PROFILE, COORDINATED_SWTOR_CASE, LIVE_VALIDATION_CONVERSATIONAL_CASE,
+  LIVE_VALIDATION_SEMANTIC_PROFILE, VERSION_CASE } from './live-validation-budget.mjs';
 import { LIVE_PREVIEW_PRESENTATION_PROFILE } from './live-pr-preview-verifier.mjs';
 import { LiveValidationBootstrapError, requireValidation, validationHash } from './live-validation-bootstrap.mjs';
 import { LIVE_VALIDATION_CORE_DIAGNOSTIC_PROFILE, LIVE_VALIDATION_CORE_DIAGNOSTIC_SUITE,
@@ -27,6 +28,7 @@ const PROFILE_FILES = Object.freeze({
 export const LIVE_VALIDATION_PROFILE_NAMES = Object.freeze(Object.keys(PROFILE_FILES));
 // The semantic suite is explicit and local only. Keep it out of both Railway profile lists.
 const SEMANTIC_PROFILE_DIGEST = 'eab08543786309994b39630650bf969c3132b5d8ba1c4faf62f95b8f980b996d'; // gitleaks:allow -- public profile digest
+const COORDINATED_PROFILE_DIGEST = '3838f421bc0f37c3613dba6f00c442f0732da572945ef07d07ebc48c858fa5fc'; // gitleaks:allow -- public profile digest
 const CORE_DIAGNOSTIC_PROFILE_DIGEST = '324efcdfc8c0be957ead9939079711c2cc88b293cf2796074dcb1ae4294fe441'; // gitleaks:allow -- public profile digest
 const CORE_PROFILE_DIGESTS = Object.freeze({
   [LIVE_VALIDATION_CORE_PROFILE]: 'c91f481f776ff5000f0f2117ed3df647abca9bf5ceb608383a6791a91cf50a6a', // gitleaks:allow -- public profile digest
@@ -66,7 +68,10 @@ export function isSemanticLiveValidationSuite(suite) {
  * resulting suite at both ends of local admission, before any acquisition. */
 export function scopedLiveValidationSuite(suite, gamingCase) {
   if (gamingCase === undefined) return suite;
-  requireValidation(isSemanticLiveValidationSuite(suite), 'LIVE_VALIDATION_PROFILE_INVALID');
+  if (suite?.acceptanceProfile === COORDINATED_PROFILE) {
+    requireValidation(validationHash(suite) === COORDINATED_PROFILE_DIGEST, 'LIVE_VALIDATION_PROFILE_INVALID');
+    requireValidation(gamingCase === COORDINATED_SWTOR_CASE, 'LIVE_VALIDATION_GAMING_CASE_INVALID');
+  } else requireValidation(isSemanticLiveValidationSuite(suite), 'LIVE_VALIDATION_PROFILE_INVALID');
   if (gamingCase === VERSION_CASE) {
     // Opt-in only. Keep the default suite and existing hosted receipts unchanged.
     const entry = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
@@ -117,6 +122,11 @@ export function isLiveValidationProfileSuite(suite) {
 }
 
 export function readLiveValidationProfiles(root, name) {
+  if (name === COORDINATED_PROFILE) {
+    const suite = JSON.parse(readFileSync(path.join(root, 'examples/live-validation', name + '-profiles.json'), 'utf8'));
+    requireValidation(validationHash(suite) === COORDINATED_PROFILE_DIGEST, 'LIVE_VALIDATION_PROFILE_INVALID');
+    return suite;
+  }
   if (name === LIVE_VALIDATION_CORE_HONESTY_PROFILE) {
     const regression = readLiveValidationProfiles(root, LIVE_VALIDATION_CORE_REGRESSION_PROFILE);
     const suite = {

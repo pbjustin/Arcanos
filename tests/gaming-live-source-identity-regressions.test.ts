@@ -25,6 +25,45 @@ function nativeDocument(body: string) {
 }
 
 describe('live source identity failure regressions (synthetic publisher-shaped documents)', () => {
+  // Authored reductions preserve the grammatical frames from the independently
+  // acquired reports. They do not supply publisher content or authority.
+  const embeddedPredicates = [
+    ['Elden Ring', 'The appearance editor in Elden Ring is surprisingly similar to earlier editors.'],
+    ['Grand Theft Auto IV', 'New in GTA IV is dash-mounted navigation which highlights the next turn.'],
+    ['Grand Theft Auto IV', 'Most weapons in GTA IV have two entries per category.']
+  ] as const;
+
+  it.each(embeddedPredicates)('keeps an embedded predicate separate from the %s game name', (game, sentence) => {
+    const title = game + ' beginner guide';
+    const request = { ...input, game, edition: undefined };
+    const body = 'In ' + game + ', select a character and follow the starting route. ' + sentence;
+    expect(assessGamingClearSourceIdentity(document(title, body), request, assessGamingSourcePolicy(url, game)))
+      .toMatchObject({ status: 'verified', gameIdentityVerified: true });
+  });
+
+  it.each([
+    'The appearance editor in Elden Ring is surprisingly similar to earlier editors.',
+    '"The appearance editor in Elden Ring is surprisingly similar to earlier editors."',
+    'This comparison does not explain whether the appearance editor in Elden Ring is similar to earlier editors.',
+  ])('does not turn %s into independent identity proof', prose => {
+    expect(assessGamingClearSourceIdentity(document('Elden Ring beginner guide', prose), input, policy)).toMatchObject({
+      status: 'unknown', reasonCodes: ['GAME_IDENTITY_UNVERIFIED']
+    });
+  });
+
+  it.each([
+    ['The navigation controls in Elden Ring Has Fallen work differently.', 'unknown'],
+    ['The appearance editor in "Elden Ring is surprisingly similar to earlier editors" requires a controller.', 'unknown'],
+    ['This guide covers Elden Ring is surprisingly similar to earlier editors.', 'unknown'],
+    ['The navigation controls in Elden Ring Nightreign have two settings per layout.', 'conflict'],
+    ['The appearance editor in Skyrim is surprisingly similar to earlier editors.', 'conflict'],
+    ['The appearance editor in the game Elden Ring is surprisingly similar to earlier editors.', 'conflict']
+  ] as const)('preserves independent scope for %s', (sentence, status) => {
+    const title = 'Elden Ring beginner guide';
+    const body = 'In Elden Ring, select a character and follow the starting route. ' + sentence;
+    expect(assessGamingClearSourceIdentity(document(title, body), input, policy)).toMatchObject({ status });
+  });
+
   it.each(['early game:', 'mid game:', 'late game:', 'end game:'])('does not interpret gameplay wording %s as a Game metadata field', phrase => {
     const doc = document(undefined, prose.replace('early game:', phrase));
     expect(assessGamingClearSourceIdentity(doc, input, policy).status).toBe('verified');
@@ -126,7 +165,7 @@ describe('live source identity failure regressions (synthetic publisher-shaped d
       <p>Use the listed starting weapon for close combat and preserve stamina for a dodge after each attack.</p>
       <p>Game: Elden Ring.</p><p>Edition: base-game.</p><p>${prose}</p></article></body></html>`);
     expect(doc.metadata.headings).toBe(heading);
-    expect(doc.text).toContain(`${heading} Use the listed starting weapon`);
+    expect(doc.text).toContain(`${heading}\nUse the listed starting weapon`);
     expect(assessGamingClearSourceIdentity(doc, input, policy)).toMatchObject({ status: 'conflict', reasonCodes: ['GAME_MISMATCH'],
       diagnostic: { ruleId: 'gaming.identity.distinct_primary_heading_scope', evidenceCategory: 'body_heading' } });
   });

@@ -1882,9 +1882,9 @@ the same exact SHA to the web service. Worker-first ordering avoids a new web
   web upload, while protected booking remains unavailable until the bounded
   authority status is `current_complete`.
 
-For the Gaming CLEAR v9 to v10 transition, follow the
-[Gaming write pause and queue drain](GAMING_GUIDE_ASSISTANCE.md#drain-gaming-writes-before-clear-v10-promotion)
-before deploying the worker. A v10 worker would fail an accepted v9 hybrid
+For the Gaming CLEAR v10 to v11 transition, follow the
+[Gaming write pause and queue drain](GAMING_GUIDE_ASSISTANCE.md#drain-gaming-writes-before-clear-v11-promotion)
+before deploying the worker. A v11 worker would fail an accepted v10 hybrid
 ingestion with an obsolete execution approval. The deployment workflow's
 hold confirmation does not inspect the Gaming queue. Keep writes paused
 until every old producer has left service and the new pair is verified.
@@ -2800,12 +2800,14 @@ Rollback:
    checks. Do not use the normal worker-first workflow for that old-code revert.
    If the gate cannot be proved, forward-complete or retain the sealed-capable
    revision.
-4. If Gaming could have queued CLEAR v10 approvals, apply the
+4. If Gaming could have queued CLEAR v11 approvals, apply the
    [ingestion status rollback gate](GAMING_GUIDE_ASSISTANCE.md#ingestion-status-during-rollback)
    before changing either role. Keep compatible workers through the drain and a
-   compatible reader on every web replica while any v10 job or result is retained.
-   The original v9 web release cannot read those receipts. If the inventory is
-   unknown, keep the compatible release and fix forward.
+   compatible reader on every web replica while any v11 job or result is retained.
+   Before downgrading Gaming generation, apply the separate
+   [active evidence rollback gate](GAMING_GUIDE_ASSISTANCE.md#stored-gaming-evidence-during-policy-rollback).
+   Active v11 source revisions can outlast all v11 receipts. If either inventory
+   is unknown, keep the compatible release and fix forward.
 5. In each confirmed target's deployment history, identify the exact approved
    deployment for that recovery decision.
 6. Redeploy only those approved versions, then repeat exact web/worker role,

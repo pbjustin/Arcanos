@@ -603,3 +603,34 @@ export function assessGamingStructuralUsability(input: {
       : [candidates.some(item => item.relevant && contradictory(item.unit)) ? 'CONTRADICTORY_STRUCTURAL_RECORDS'
         : candidates.some(item => item.qualified) ? 'QUALIFIED_RECORD_NOT_AFFIRMATIVE' : missingFields.length ? 'STRUCTURAL_CLAIM_FIELDS_MISSING' : 'QUESTION_COVERAGE_INSUFFICIENT'] };
 }
+
+/** Match a source-attributed location tuple without constructing one from separate rows. */
+export function matchingGamingLocationReportRows(statement: string, input: {
+  prompt: string; game?: string; mode?: 'guide' | 'build' | 'meta'; units: readonly GamingEvidenceUnit[];
+}): GamingEvidenceUnit[] {
+  const report = /^this source reports ([^\r\n]+?)\.?$/iu.exec(statement);
+  const values = report?.[1].split('→').map(normal);
+  if (!values || values.length !== 4 || values.some(value => !value)) return [];
+
+  // Coverage identifies supporting rows by ID. A different row sharing the ID
+  // cannot borrow that decision, even when it appears in another source.
+  const fingerprints = new Map<string, string>();
+  for (const unit of input.units) {
+    const fingerprint = JSON.stringify(unit);
+    const previous = fingerprints.get(unit.id);
+    if (previous !== undefined && previous !== fingerprint) return [];
+    fingerprints.set(unit.id, fingerprint);
+  }
+
+  const { claimShape, claimSupported, materialConflict, supportingUnitIds } =
+    assessGamingStructuralUsability({ ...input, compareAcrossSources: true });
+  if (claimShape !== 'location' || !claimSupported || materialConflict) return [];
+
+  return input.units.filter(unit => {
+    if (!supportingUnitIds.includes(unit.id) || unit.fields.length !== values.length) return false;
+    const claim = readGamingStructuralClaimAssertion(unit);
+    if (claim?.kind !== 'location') return false;
+    const acquired = [...claim.identity, ...claim.value];
+    return acquired.length === values.length && acquired.every((value, index) => value === values[index]);
+  });
+}

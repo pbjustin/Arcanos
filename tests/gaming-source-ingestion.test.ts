@@ -1051,6 +1051,25 @@ describe('gaming source ingestion', () => {
     }));
   });
 
+  it.each([false, true])('retains acquired guide prose with release eligibility (preview=%s)', async preview => {
+    const url = 'https://example.com/guide';
+    const text = 'In Borderlands 4, cross the canyon and activate the tower to open the eastern route. '.repeat(6).trim();
+    const metadata = { title: 'Borderlands 4 progression guide', ...(preview ? { articlePreview: true } : {}) };
+    resolveGamingDocumentMock.mockResolvedValueOnce(resolvedDocument(url, text, { metadata }));
+    ingestGamingBuildResourceMock.mockResolvedValueOnce(genericNormalizedGamingSource(text));
+    const result = await executeQueuedGamingSourceIngestion('019fe3cd-8c01-7f01-8d2d-caa951bc4b9b', {
+      action: 'ingest', schemaVersion: '1', submittedCount: 1, rejectedSources: [],
+      sources: [{ submittedIndex: 0, canonicalUrl: url, game: 'Borderlands 4', gameKey: 'borderlands-4', origin: 'user_supplied' }]
+    });
+    const classification = preview ? 'stored_unverified' : 'verified';
+    expect(result.output.sources[0]).toMatchObject({ status: 'stored', classification, generationEligible: !preview,
+      reasonCodes: preview ? ['PRE_RELEASE_SOURCE'] : ['ACQUIRED_SOURCE_VERIFIED'] });
+    expect(persistGamingSourceRevisionMock).toHaveBeenCalledWith(expect.objectContaining({
+      cleanedContent: text, provenance: expect.objectContaining({ classification, generationEligible: !preview,
+        acquiredApplicability: expect.objectContaining({ ...(preview ? { metadataUnverified: true } : {}) }) })
+    }));
+  });
+
   it('reports a sanitized storage failure separately from acquisition', async () => {
     persistGamingSourceRevisionMock.mockRejectedValueOnce(new Error('postgres://private-credential/source Publisher raw content'));
     const result = await executeQueuedGamingSourceIngestion('019fe3cd-8c01-7f01-8d2d-caa951bc4b9b', {
@@ -1435,16 +1454,21 @@ describe('gaming source ingestion', () => {
     expect(findOrCreateGptJobMock).not.toHaveBeenCalled();
   });
 
-  it.each(['completed', 'failed'] as const)('requires a rollback reader to preserve the actor-bound v10 %s receipt', async status => {
+  it.each([
+    ['v10', 'completed'], ['v10', 'failed'], ['v11', 'completed'], ['v11', 'failed']
+  ] as const)('requires a rollback reader to preserve the actor-bound %s %s receipt', async (policy, status) => {
     // Keep the producing version fixed even when testing a different execution policy.
     const job = retainedPolicyV5Job(status);
-    job.input.body.sources[0].hybridApproval.gamingClear.policyProfile = 'gaming-clear-policy/v10:walkthrough:source';
+    job.input.body.sources[0].hybridApproval.gamingClear.policyProfile = `gaming-clear-policy/${policy}:walkthrough:source`;
     getJobByIdMock.mockResolvedValue(job);
     const response = await getGamingSourceIngestionStatus(job.id, { actorKey: 'actor-a' });
     expect(response).toMatchObject({ statusCode: 200, payload: { action: 'status', ingestionId: job.id, status,
       sources: job.output.sources, counts: job.output.counts } });
     expect(JSON.stringify(response.payload)).not.toMatch(/hybridApproval|gamingClear|actorScopeHash|contentHash/u);
     expect((await getGamingSourceIngestionStatus(job.id, { actorKey: 'another-actor' })).statusCode).toBe(404);
+    if (policy === 'v10') {
+      await expect(executeQueuedGamingSourceIngestion(job.id, job.input.body)).rejects.toMatchObject({ code: 'GAMING_SOURCE_JOB_INVALID' });
+    }
     expect(findOrCreateGptJobMock).not.toHaveBeenCalled();
     expect(resolveGamingDocumentMock).not.toHaveBeenCalled();
     expect(persistGamingSourceRevisionMock).not.toHaveBeenCalled();

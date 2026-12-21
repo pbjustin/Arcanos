@@ -90,8 +90,11 @@ databaseTest('compiled authenticated MCP, real SQL queue/worker, protected loopb
   expect(receipt.audited).toBe(0);
   expect(receipt.checks).toContain('presentation-only generation did not dispatch an answer audit');
   expect(receipt.checks).toContain('presentation policy reached both final provider requests');
-  expect(receipt.providerRequests.filter((request: { lane: string; presentationApplied?: boolean }) =>
-    request.lane === 'gaming-presentation-final' && request.presentationApplied === true)).toHaveLength(2);
+  const finalRequests = receipt.providerRequests.filter((request: { lane: string; presentationApplied?: boolean }) =>
+    request.lane === 'gaming-presentation-final' && request.presentationApplied === true);
+  expect(finalRequests).toHaveLength(2);
+  expect(finalRequests.every((request: { schemaName?: string }) => request.schemaName === 'gaming_evidence_claims_v1')).toBe(true);
+  expect(receipt.checks).toContain('real answer prints the acquired route');
   console.info('GAMING_HTTP_TEST_RECEIPT ' + JSON.stringify({ sourceIdentity: receipt.sourceIdentity,
     checks: receipt.checks.length, freshChecks: receipt.freshProcess.checks.length,
     generated: receipt.generated, audited: receipt.audited, providerRequests: receipt.providerRequests }));

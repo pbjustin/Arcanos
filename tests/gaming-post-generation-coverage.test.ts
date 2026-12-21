@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from '@jest/globals';
-import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest,
+import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
   type GamingAnswerRequirementDecision } from '../src/services/gamingAnswerIntegrity.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingGameplaySelection } from '../src/services/gamingGameplaySelection.js';
-import { gamingMechanicClaims, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+import { gamingAttributableClaimText, gamingMechanicClaims, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { buildGamingSourceEditionQualification } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -644,5 +644,77 @@ describe('post-generation coverage of cited gameplay instructions', () => {
     expect(covers(steps + ' [1]')).toBe(true);
     expect(covers(steps + ' For best results, drop the parcel. [1]')).toBe(false);
     expect(covers(steps.replace('drop the parcel', 'drop the seal') + ' [1]')).toBe(false);
+  });
+});
+
+describe('prose checked against the acquired sentences of its cited source', () => {
+  // One page can be acquired as several records. Each text in `records` is one record of the same page.
+  function acquired(input: { game: string; prompt: string; mode?: 'guide' | 'build' }, records: string[], other?: string) {
+    const fetchedAt = '2026-12-15T00:00:00Z';
+    const pages = [records, ...(other ? [[other]] : [])];
+    const sources = pages.map((texts, i) => ({ sourceId: 'page-' + i, game: input.game, url: guide + '-' + i,
+      sourceType: 'supplied', fetchedAt, snippet: texts.join(' ') }));
+    const knowledge: GamingStoredKnowledgeContext = { context: pages.flat().join('\n'), sources,
+      evidence: pages.flatMap((texts, i) => texts.map((text, part) => ({ sourceId: sources[i].sourceId, publicUrl: sources[i].url, text,
+        recordId: `record-${i}:${part}`, revisionId: 'revision-' + i, recordType: 'guide', lexicalScore: 1, combinedScore: 1,
+        provenance: { fetchedAt } }))) };
+    const pipeline = { mode: 'guide' as const, ...input };
+    const coverage = assessGamingRequestCoverage(pipeline, knowledge);
+    expect(coverage.coverageSatisfied).toBe(true);
+    return (answer: string) => {
+      const decisions = assessGamingAnswerCoverage(answer, pipeline, knowledge, coverage);
+      // A guide answer written as prose is delivered only when every row is supported.
+      return { reasons: decisions.map(row => row.reason), delivered: hasGamingAnswerClaimCoverage(decisions) };
+    };
+  }
+
+  const stages = 'Classic Ventures span five stages and Expert Ventures span eight.';
+  const challenges = 'Classic Ventures and Expert Ventures are subscriber challenges.';
+  const rewards = 'Players earn Origin Story gear as rewards for completing Venture stages.';
+  const ventures = () => acquired({ game: 'Star Wars: The Old Republic', prompt: 'Tell me more about ventures in Star Wars: The Old Republic' },
+    [`In the game Star Wars: The Old Republic, ${challenges} ${stages} ${rewards}`],
+    'In the game Star Wars: The Old Republic, Ventures require a subscription.');
+
+  test('a sentence that no claim pattern reads is supported as a complete sentence of the source it cites', () => {
+    const assess = ventures();
+    // The stage sentence has no verb the claim patterns know. Its support is the acquired sentence itself.
+    expect(gamingAttributableClaimText(stages, 'Star Wars: The Old Republic')).toBe('');
+    expect(assess(stages + ' [1]')).toEqual({ reasons: ['COVERED'], delivered: true });
+    expect(assess(`${challenges} ${stages} ${rewards} [1]`)).toEqual({ reasons: ['COVERED', 'COVERED', 'COVERED'], delivered: true });
+  });
+
+  test.each([
+    ['a changed number', stages.replace('five', 'six') + ' [1]', ['NOT_ASSESSED']],
+    ['a shortened sentence', 'Classic Ventures span five stages. [1]', ['UNSUPPORTED_CLAIM']],
+    ['an added clause', stages.replace('eight.', 'eight on every difficulty.') + ' [1]', ['NOT_ASSESSED']],
+    ['a citation to another source', stages + ' [2]', ['NOT_ASSESSED']],
+    ['no citation', stages, ['NOT_ASSESSED']],
+    ['an added sentence that no source holds', `${stages} [1] Expert Ventures span ten stages on the hardest setting. [1]`,
+      ['COVERED', 'NOT_ASSESSED']]
+  ])('the same sentence with %s is not delivered', (_name, answer, reasons) => {
+    expect(ventures()(answer)).toEqual({ reasons, delivered: false });
+  });
+
+  const setup = 'In Elden Ring, the base-game solo PvE Samurai Uchigatana bleed setup uses the starting katana and Unsheathe.';
+  const limit = 'Repeated attacks build bleed only against vulnerable enemies;';
+  const action = 'preserve stamina to dodge safely.';
+  const vigor = 'For Elden Ring base-game Samurai solo PvE, Vigor allocation through level 50 prioritizes survival before Dexterity.';
+  const samurai = () => acquired({ game: 'Elden Ring', mode: 'build', prompt: 'Explain Uchigatana bleed setup; Vigor allocation through level 50.' },
+    [`${setup} ${limit} ${action}`, `${vigor} This allocation assumes the starting Uchigatana requirements are already met.`]);
+
+  test('a restriction in another clause of the action’s own sentence stays beside it in a paragraph drawn from two records', () => {
+    // Citation parsing splits the sentence at its semicolon, and the paragraph is no single record's text.
+    expect(samurai()(`${setup} ${limit} ${action} ${vigor} [1]`))
+      .toEqual({ reasons: ['COVERED', 'COVERED', 'COVERED', 'COVERED'], delivered: true });
+  });
+
+  test.each([
+    ['is dropped', `${setup} Preserve stamina to dodge safely. ${vigor} [1]`, ['COVERED', 'MISSING_RESTRICTION', 'COVERED']],
+    ['is moved behind another sentence', `${limit.replace(';', '.')} ${vigor} Preserve stamina to dodge safely. [1]`,
+      ['COVERED', 'MISSING_RESTRICTION', 'NOT_ASSESSED']],
+    ['is reworded', `${setup} Repeated attacks build bleed against most enemies; ${action} ${vigor} [1]`,
+      ['COVERED', 'MISSING_RESTRICTION', 'COVERED', 'NOT_ASSESSED']]
+  ])('the action is rejected when that clause %s', (_name, answer, reasons) => {
+    expect(samurai()(answer)).toEqual({ reasons, delivered: false });
   });
 });

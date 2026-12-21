@@ -7,6 +7,8 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingPassages,
+  selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const question = "I'm at the beginning of Elden Ring. I'm a Samurai. I just got out of the tutorial area. I want a Samurai blade build.";
@@ -141,16 +143,12 @@ beforeEach(() => {
   mockBackendSearch.mockImplementation((input: any) => discovery.discoverGamingSources({ ...input,
     provider: { id: 'synthetic-acceptance-search', version: 'v1', isConfigured: () => true, search: mockSearchProvider as never }
   }) as never);
-  mockTrinity.mockImplementation(async (providerRequest: any) => {
-    const blocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
-    const result = blocks.flatMap(block => {
-      const number = /^\[Source (\d+)\]/u.exec(block)?.[1];
-      const url = /^URL: (.+)$/mu.exec(block)?.[1] ?? /^\[Source \d+\] (https?:\/\/\S+)/u.exec(block)?.[1];
-      const answer = url && pages.get(url)?.answer;
-      return answer && number ? [`${answer} [Source ${number}]`] : [];
-    }).join('\n\n');
-    return { result, gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
-  });
+  // Where passage selection is offered the drafted text is not the reply: the
+  // run returns the server's rendering of the passages the draft restates.
+  mockTrinity.mockImplementation(async (providerRequest: any) => ({
+    result: deliverDraftedGamingAnswer(providerRequest.context.runOptions, draftedAnswer(providerRequest)),
+    gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } }
+  }));
 });
 afterEach(() => {
   expect(mockIngest).not.toHaveBeenCalled();
@@ -162,6 +160,17 @@ afterEach(() => {
   else process.env.WEB_FETCH_MAX_BYTES = previousByteLimit;
   jest.restoreAllMocks(); jest.useRealTimers(); resetSafetyRuntimeStateForTests();
 });
+
+/** The answer a model drafts from the sources it is shown: each published page's answer with a prose citation. */
+function draftedAnswer(providerRequest: any): string {
+  const blocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
+  return blocks.flatMap(block => {
+    const number = /^\[Source (\d+)\]/u.exec(block)?.[1];
+    const url = /^URL: (.+)$/mu.exec(block)?.[1] ?? /^\[Source \d+\] (https?:\/\/\S+)/u.exec(block)?.[1];
+    const answer = url && pages.get(url)?.answer;
+    return answer && number ? [`${answer} [Source ${number}]`] : [];
+  }).join('\n\n');
+}
 
 function harness() {
   // No stored evidence, SQL, jobs, or player persistence service is part of this
@@ -205,6 +214,13 @@ interface AcquisitionFixture {
 const manifest = JSON.parse(readFileSync(new URL('./fixtures/gamingAcceptance/manifest.json', import.meta.url), 'utf8')) as {
   provenance: 'synthetic'; capturedPublicResponses: false; fixtures: AcquisitionFixture[];
 };
+// What each published page states for its scenario, in the words of the acquired passage.
+const publishedFacts: Record<string, RegExp> = {
+  'church-elleh': /rest at the Site of Grace inside Church of Elleh to replenish health and flask charges/u,
+  'equipment-load': /keep your equipped weight below 70 percent of your maximum equipment load/u,
+  'weapon-upgrade': /improve your weapon at the smithing table inside Church of Elleh/u,
+  'non-elden-mechanic': /water planted parsnip seeds with the watering can each morning when it is not raining/u
+};
 function publish(id: string): AcquisitionFixture {
   const fixture = manifest.fixtures.find(item => item.id === id)!;
   expect(fixture.provenance).toBe('synthetic');
@@ -239,15 +255,33 @@ function assertGroundedHandoff(answer: { response: string; sources: Array<{
   expected: AcquisitionFixture[], questionText: string, selectedIds?: string[], selectedEvidenceIds?: string[]) {
   const citedSources = answer.sources.filter(source => source.sourceId || isCitableGamingWebSource(source));
   expect(citedSources.map(source => source.url).sort()).toEqual(expected.map(fixture => fixture.url).sort());
-  expected.forEach(fixture => expect(answer.response).toContain(fixture.answer));
-  expect(answer.response).toContain('[Source 1]');
-  const citedNumbers = [...answer.response.matchAll(/\[Source (\d+)\]/gu)].map(match => Number(match[1]));
-  expect(citedNumbers.length).toBeGreaterThan(0);
-  expect(citedNumbers.every(index => index > 0 && index <= citedSources.length)).toBe(true);
-  citedNumbers.forEach(index => expect(expected.map(fixture => fixture.url)).toContain(answer.sources[index - 1].url));
   expect(mockTrinity).toHaveBeenCalledTimes(1);
   expect(mockAuditCompletion).not.toHaveBeenCalled();
   const provider = mockTrinity.mock.calls[0][0] as any;
+  const selection = provider.context.runOptions.gamingEvidenceClaims;
+  // Passage selection is offered for every guide request and for no build request.
+  expect(Boolean(selection)).toBe(provider.input.body.mode === 'guide');
+  if (selection) {
+    // A guide answer is the passages the model selected, printed by the server
+    // with its own citations. The draft's wording and "[Source n]" markers have no channel.
+    const catalog = readOfferedGamingPassages(selection.sourceCatalog);
+    const printed = printedGamingPassages(catalog, selectDraftedGamingPassages(catalog, draftedAnswer(provider)));
+    expect(answer.response).toBe(printed.join('\n\n'));
+    expect(answer.response).not.toContain('[Source ');
+    for (const fixture of expected) {
+      // Each page's fact is printed in a passage that cites that page.
+      const number = answer.sources.findIndex(source => source.url === fixture.url) + 1;
+      expect(printed.filter(passage => passage.endsWith(` [${number}]`)).join(' ')).toMatch(publishedFacts[fixture.id]);
+    }
+  } else {
+    // Build advice is not offered passage selection; its cited prose is delivered.
+    expected.forEach(fixture => expect(answer.response).toContain(fixture.answer));
+    expect(answer.response).toContain('[Source 1]');
+  }
+  const citedNumbers = [...answer.response.matchAll(selection ? /\[(\d+)\]/gu : /\[Source (\d+)\]/gu)].map(match => Number(match[1]));
+  expect(citedNumbers.length).toBeGreaterThan(0);
+  expect(citedNumbers.every(index => index > 0 && index <= citedSources.length)).toBe(true);
+  citedNumbers.forEach(index => expect(expected.map(fixture => fixture.url)).toContain(answer.sources[index - 1].url));
   expect(provider.input.prompt).toContain(questionText);
   answer.sources.filter(source => source.error).forEach(source => expect(provider.input.prompt).not.toContain(source.url));
   expect(provider.context.runOptions).toMatchObject({ disableOptionalSideEffects: true, redactAuditContent: true });
@@ -362,7 +396,8 @@ describe.each(['gaming-hybrid-v1', v2])('ordinary gameplay authenticated served 
     }
     assertGroundedHandoff(final.result.answer!, [load, upgrade], multipart,
       final.result.selectedCandidateIds, final.result.selectedEvidenceIds);
-    expect(final.result.answer!.response).toContain('[Source 2]');
+    // The second topic's passage carries the server's citation of the second source.
+    expect(final.result.answer!.response).toContain('[2]');
   });
 });
 
@@ -407,6 +442,7 @@ describe('ordinary gameplay through the supported legacy Gaming MCP query', () =
       response: string; sources: Array<{ url: string; sourceId?: string }> } };
     expect(result.ok).toBe(true);
     assertGroundedHandoff(result.data, [load, upgrade], multipart);
-    expect(result.data.response).toContain('[Source 2]');
+    // Both topics' passages are printed, each with the server's citation of its source.
+    expect(result.data.response).toContain('[2]');
   });
 });

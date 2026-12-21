@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "catalog": "gaming-judge-v1",
+  "inputsDigest": "8886ce514a1cfcd55ce73f4fc97706954fa032222b9a15b210afee2a13e2901f",
+  "goldDigest": "37b8c94d7a2e0edd28675fa8686595baf4c6b22f1e491e45f6bb01a2007d0fac",
+  "corpusDigest": "dbde90aa49717a80da04c1a18edfed27fa7182789b43da6a1dee1a1de89236f2",
+  "holdoutDigest": "8b461104782849cd8d5e70216a9e8a86b2b6923b9476cff0df0a0fd695e2cfa3"
+}

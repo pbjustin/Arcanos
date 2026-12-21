@@ -11,6 +11,7 @@ jest.unstable_mockModule('@platform/logging/structuredLogging.js', () => ({ logg
 const { buildStoredGamingLexicalQuery, selectStoredGamingEvidence, formatStoredGamingEvidence, retrieveStoredGamingKnowledge } =
   await import('../src/services/gamingStoredKnowledge.js');
 const storedEvidenceCore = await import('../src/shared/gaming/gamingStoredEvidenceCore.js');
+const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
 const { GAMING_STORED_APPLICABILITY_VERSION } = storedEvidenceCore;
 
 const input = { game: 'Synthetic Quest', prompt: 'Where is the Zephyrglass Compass?', mode: 'guide' as const };
@@ -65,6 +66,28 @@ describe('bounded stored Gaming chunk evidence', () => {
     expect(selected).toHaveLength(1);
     expect(selected[0].evidence).toMatchObject({ sourceId: 'source-one', revisionId: 'revision-one', recordId: 'record-end', publicUrl: best.publicUrl, ordinal: 399,
       provenance: { resolverId: 'archive-org', resolverVersion: 'archive-text-v1', resolutionStrategy: 'archive_djvu_text' } });
+  });
+
+  test('binds the selected excerpt to contiguous active records, excluding withheld or unrelated neighbors', () => {
+    const step = 'The Zephyrglass Compass is hidden inside the locked cabinet.';
+    const before = 'First obtain the brass key.\n';
+    const after = '\nIt requires a permit from the gatekeeper.';
+    const row = (ordinal: number, start: number, text: string) => record('chapter-' + ordinal, text, {
+      normalized: { text, chunk: { ordinal, totalChunks: 3, startChar: start, endChar: start + text.length } }
+    });
+    const first = row(0, 0, before);
+    const middle = row(1, before.length, step);
+    const last = row(2, before.length + step.length, after);
+    const project = (neighbor: GamingKnowledgeProvenanceRecord) => {
+      const selected = selectStoredGamingEvidence([neighbor, middle, first], input);
+      expect(selected.map(item => item.evidence.recordId)).toEqual([middle.recordId]);
+      return buildGamingJudgeEvidence(formatStoredGamingEvidence(selected, {}));
+    };
+    expect(project(last)).toMatchObject([{ text: before + step + after, recordId: middle.recordId,
+      startChar: 0, endChar: before.length + step.length + after.length }]);
+    expect(project({ ...last, authorityReassessmentRequired: true })).toBeUndefined();
+    expect(project({ ...last, revisionId: 'older' })).toBeUndefined();
+    expect(project({ ...last, sourceId: 'unrelated' })).toBeUndefined();
   });
 
   test('uses explicit core budgets independently from disabled runtime retrieval settings', () => {

@@ -17,6 +17,59 @@ export function normalizeGamingDocumentInstructionCharacters(text: string, repla
       character => replacement === '' && (character === '\v' || character === '\f') ? character : replacement);
 }
 
+/** Shared document whitespace: one space inside a line, one line break between
+ * blocks such as headings, paragraphs and list items, and trimmed lines. Only
+ * CR and LF break lines. Text without a line break normalizes exactly as
+ * `replace(/\s+/g, ' ').trim()`, and replacing each line break with a space
+ * gives that flat view at the same offsets. */
+export function normalizeGamingDocumentTextBlocks(text: string): string {
+  return text.replace(/[^\S\r\n]+/gu, ' ').replace(/ ?[\r\n][\r\n ]*/gu, '\n').trim();
+}
+
+/** The flat prose view of projected document text. Projection puts the prose
+ * first and each structured record after a blank line; the prose keeps one
+ * line break per block. This view turns those prose line breaks into spaces at
+ * the same offsets and leaves the records, and a leading record, unchanged.
+ * Rules written for prose read as one run of text read this view. */
+export function gamingDocumentFlatProse(text: string, records: readonly { text: string }[] = []): string {
+  const end = text.indexOf('\n\n');
+  const prose = end < 0 ? text : text.slice(0, end);
+  if (!prose.includes('\n') || records.some(record => record.text && prose.startsWith(record.text))) return text;
+  return prose.replace(/\n/gu, ' ') + text.slice(prose.length);
+}
+
+/** Give a passage chosen from the flat view its source's block line breaks.
+ * Each sentence found in the source keeps the source's own line breaks, and
+ * two found sentences that a block boundary separates are never joined on
+ * one line. Text the source does not contain keeps its form. A source without
+ * a line break returns the passage unchanged. */
+export function restoreGamingDocumentBlocks(passage: string, source: string): string {
+  if (!passage || !/[\r\n]/u.test(source)) return passage;
+  const blocks = normalizeGamingDocumentTextBlocks(normalizeGamingDocumentInstructionCharacters(source));
+  const flat = blocks.replace(/\n/gu, ' ');
+  const parts = passage.split(/((?<=[.!?]) +| *\n\s*)/u);
+  let restored = '';
+  let cursor = 0;
+  let previous: { start: number; end: number } | undefined;
+  for (let index = 0; index < parts.length; index += 2) {
+    const sentence = parts[index];
+    const separator = index ? parts[index - 1] : '';
+    let start = sentence ? flat.indexOf(sentence, cursor) : -1;
+    if (start < 0 && sentence) start = flat.indexOf(sentence);
+    const found = start >= 0 ? { start, end: start + sentence.length } : undefined;
+    let joiner = separator.includes('\n') ? '\n' : separator && ' ';
+    if (joiner === ' ' && previous && found) {
+      const [first, second] = previous.start <= found.start ? [previous, found] : [found, previous];
+      joiner = first.end + 1 === second.start && second === found ? blocks[first.end]
+        : blocks.slice(first.end, second.start).includes('\n') ? '\n' : ' ';
+    }
+    restored += joiner + (found ? blocks.slice(found.start, found.end) : sentence);
+    previous = found;
+    if (found) cursor = found.end;
+  }
+  return restored;
+}
+
 export interface GamingArticleScope {
   label: string;
   heading: string;
@@ -80,6 +133,41 @@ function isArticleShareBlock($: ReturnType<typeof load>, node: cheerio.Element):
     && normalizeArticleLead(element.text()) === 'Share';
 }
 
+/** The destination of a lead whose last sentence affirms an approach to it. */
+function articleRouteDestination(lead: string): string | undefined {
+  const lastSentence = /(?:^|[.!?]\s+)([^.!?]{1,220}\.)$/u.exec(lead)?.[1];
+  if (!lastSentence || ARTICLE_ROUTE_NON_AFFIRMING.test(lastSentence)) return undefined;
+  return ARTICLE_ROUTE_APPROACH.exec(lastSentence)?.[1];
+}
+
+function articleRouteHeadingNames(heading: string, destination: string): boolean {
+  return heading.length <= 120 && ARTICLE_ROUTE_HEADING.exec(heading)?.[1]?.toLowerCase() === destination.toLowerCase();
+}
+
+/** The retained route: an affirmed route action and an optional detail,
+ * unless a later sentence qualifies the route itself. */
+function articleRouteText(prose: string): string | undefined {
+  const normalized = normalizeArticleLead(prose);
+  const first = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(normalized)?.[0];
+  if (!first || !ARTICLE_ROUTE_ACTION.test(first) || ARTICLE_ROUTE_NON_AFFIRMING.test(first)) return undefined;
+  const rest = normalized.slice(first.length).trimStart();
+  // Inspect all later sentences for qualifications of the route itself.
+  if (rest.match(/[^.!?]+[.!?]?/gu)?.some(sentence => ARTICLE_ROUTE_LATER_INVALIDATION.test(sentence)
+    || ARTICLE_ROUTE_LATER_GUIDANCE.test(sentence) && ARTICLE_ROUTE_NON_AFFIRMING.test(sentence))) return undefined;
+  const detail = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(rest)?.[0];
+  return detail && ARTICLE_ROUTE_DETAIL.test(detail) && !ARTICLE_ROUTE_NON_AFFIRMING.test(detail)
+    ? first + ' ' + detail : first;
+}
+
+/** The route text that the article scope keeps as the continuation of a lead:
+ * the lead's last sentence affirms an approach to a destination, the section
+ * heading names it, and the section's prose begins with an affirmed route
+ * action. The same rules decide the acquired article scope. */
+export function gamingArticleRouteContinuation(lead: string, heading: string, prose: string): string | undefined {
+  const destination = articleRouteDestination(normalizeArticleLead(lead));
+  return destination && articleRouteHeadingNames(normalizeArticleLead(heading), destination) ? articleRouteText(prose) : undefined;
+}
+
 /** Retain only literal contiguous text from the authored opening and its route section. */
 export function gamingArticleContinuationIsRetained(scope: GamingArticleScope, text: string): boolean {
   const { lead, continuation } = scope;
@@ -120,9 +208,7 @@ function readArticleLead($: ReturnType<typeof load>, article: cheerio.Element, h
   const readContinuation = (nodes: cheerio.Element[], start: number, introHeading: cheerio.Element | undefined,
     lead: string): GamingArticleScope['continuation'] => {
     if (!introHeading) return undefined;
-    const lastSentence = /(?:^|[.!?]\s+)([^.!?]{1,220}\.)$/u.exec(lead)?.[1];
-    if (!lastSentence || ARTICLE_ROUTE_NON_AFFIRMING.test(lastSentence)) return undefined;
-    const destination = ARTICLE_ROUTE_APPROACH.exec(lastSentence)?.[1];
+    const destination = articleRouteDestination(lead);
     if (!destination) return undefined;
     let next = start;
     while (next < nodes.length && ++visited <= 96 && insignificant(nodes[next])) next++;
@@ -130,8 +216,7 @@ function readArticleLead($: ReturnType<typeof load>, article: cheerio.Element, h
     if (visited > 96 || !sectionHeading || sectionHeading.parent !== introHeading.parent
       || !$(sectionHeading).is($(introHeading).is('h2') ? 'h2' : 'h3')) return undefined;
     const routeHeading = normalizeArticleLead(proseElementText(sectionHeading) ?? '');
-    if (routeHeading.length > 120 || ARTICLE_ROUTE_HEADING.exec(routeHeading)?.[1]?.toLowerCase() !== destination.toLowerCase())
-      return undefined;
+    if (!articleRouteHeadingNames(routeHeading, destination)) return undefined;
     let prose = '';
     for (; next < nodes.length && ++visited <= 96; next++) {
       const part = nodes[next];
@@ -147,17 +232,8 @@ function readArticleLead($: ReturnType<typeof load>, article: cheerio.Element, h
       if (prose.length > ARTICLE_LEAD_MAX_CHARS * 2) return undefined;
     }
     if (visited > 96 || prose.length > ARTICLE_LEAD_MAX_CHARS * 2) return undefined;
-    const normalized = normalizeArticleLead(prose);
-    const first = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(normalized)?.[0];
-    if (!first || !ARTICLE_ROUTE_ACTION.test(first) || ARTICLE_ROUTE_NON_AFFIRMING.test(first)) return undefined;
-    const rest = normalized.slice(first.length).trimStart();
-    // Inspect all later sentences for qualifications of the route itself.
-    if (rest.match(/[^.!?]+[.!?]?/gu)?.some(sentence => ARTICLE_ROUTE_LATER_INVALIDATION.test(sentence)
-      || ARTICLE_ROUTE_LATER_GUIDANCE.test(sentence) && ARTICLE_ROUTE_NON_AFFIRMING.test(sentence))) return undefined;
-    const detail = /^[^.!?]{1,160}\.(?=\s|$)/u.exec(rest)?.[0];
-    const route = detail && ARTICLE_ROUTE_DETAIL.test(detail) && !ARTICLE_ROUTE_NON_AFFIRMING.test(detail)
-      ? first + ' ' + detail : first;
-    return { heading: routeHeading, text: route };
+    const route = articleRouteText(prose);
+    return route ? { heading: routeHeading, text: route } : undefined;
   };
   const withContinuation = (lead: string, leadAnchor: cheerio.Element, nodes: cheerio.Element[], start: number,
     introHeading?: cheerio.Element): GamingArticleOpening => {

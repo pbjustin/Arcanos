@@ -1,8 +1,12 @@
 import { truncateTextByCharacters } from '@shared/http/clientResponseCommon.js';
+import { hasGamingProseConflict } from './gamingMaterialClaims.js';
 import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
-import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
+import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
+import { gamingDocumentFlatProse, normalizeGamingDocumentTextBlocks, restoreGamingDocumentBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
-import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
+import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
+import { scopeGamingGuideBlocks } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
 import type { GamingClearAssessment } from './gamingClearPolicy.js';
 import type { GamingClaimCorroborationSummary } from './gamingClaimCorroboration.js';
@@ -64,6 +68,7 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   hybridRetrieval?: boolean;
   semanticTerms?: readonly string[];
   procedureFocus?: string;
+  coverageIntent?: GamingCoverageIntent;
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;
   /** Server-only preservation of explicitly required supplied sources. */
@@ -95,6 +100,15 @@ export interface GamingStoredEvidenceChunk {
   endChar?: number;
   headingPath?: string[];
   evidenceUnits?: GamingEvidenceUnit[];
+  /** Server-only context for judging the selected excerpt. Record offsets above
+   * still address the indexed record. Null means no intact witness was found. */
+  judgeSpan?: {
+    text: string;
+    startChar: number;
+    endChar: number;
+    headingPath?: string[];
+    binding: string;
+  } | null;
   text: string;
   lexicalScore: number;
   combinedScore: number;
@@ -148,6 +162,7 @@ export type GamingStoredEvidenceCandidate = { evidence: GamingStoredEvidenceChun
 /** A pure policy callback keeps selection independent of its CLEAR consumer. */
 export type GamingCoverageEvidenceAssessor = (input: GamingStoredKnowledgeInput, knowledge: GamingStoredKnowledgeContext) => {
   coverageSatisfied: boolean;
+  materialConflict?: boolean;
   gapAssessmentStatus: 'assessed' | 'unknown' | 'not_assessed';
   requirementSupport: Array<{ evidenceIds: string[] }>;
 };
@@ -195,7 +210,9 @@ function chunkMetadata(normalized: Record<string, unknown>): Pick<GamingStoredEv
     ...(headingPath.length ? { headingPath } : {}) };
 }
 
-function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record: RecordType, terms: string[], input: GamingStoredKnowledgeInput, limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType>): GamingStoredEvidenceCandidate | null {
+function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record: RecordType, terms: string[], input: GamingStoredKnowledgeInput,
+  limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType>,
+  requestRequirements: () => readonly GamingRequestRequirement[]): GamingStoredEvidenceCandidate | null {
   if (!Number.isFinite(record.relevance) || record.relevance <= 0) return null;
   // Catalog-scoped retrieval remains authoritative. Defense in depth rejects an
   // explicitly different record even if its prose happens to match every term.
@@ -209,7 +226,11 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   const metadata = chunkMetadata(normalized);
   if (!metadata) return null;
   if (normalized.chunk !== undefined && typeof normalized.text !== 'string') return null;
-  const documentText = typeof normalized.text === 'string' ? normalized.text : record.searchText;
+  const sourceText = typeof normalized.text === 'string' ? normalized.text : record.searchText;
+  // Passage selection reads prose records as one run of text, as before their
+  // block line breaks were kept; the selected prose gets them back below.
+  // Structured records keep their own text.
+  const documentText = normalized.evidenceUnits === undefined ? gamingDocumentFlatProse(sourceText) : sourceText;
   let evidenceUnits = readGamingEvidenceUnits(normalized.evidenceUnits, record.publicUrl, documentText);
   // A malformed structural record must never fall through to legacy flattened prose.
   if (normalized.evidenceUnits !== undefined && (!Array.isArray(normalized.evidenceUnits)
@@ -281,17 +302,28 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     && !(input.requireRequestCoverage && structural.hasIntactUsableUnit
       && !structural.reasonCodes.includes('CONTRADICTORY_STRUCTURAL_RECORDS'))) return null;
   // Historical lexical-only records remain readable through passage selection.
-  const body = [editionScoped.status === 'verified' ? editionScoped.text : gameScoped.document.text,
+  // Bind eligibility to the acquired block scope before excerpt selection
+  // removes context. Never reintroduce text cut by game or edition scoping.
+  const scopedBody = editionScoped.status === 'verified' ? editionScoped.text : gameScoped.document.text;
+  let proseBody = scopedBody;
+  if (!evidenceUnits.length && input.mode === 'guide') {
+    const blocks = scopedBody === documentText ? sourceText : restoreGamingDocumentBlocks(scopedBody, sourceText);
+    const eligible = scopeGamingGuideBlocks(blocks, input, metadata.headingPath);
+    if (!eligible) return null;
+    if (eligible !== blocks) proseBody = gamingDocumentFlatProse(eligible);
+  }
+  const body = [proseBody,
     typeof normalized.structuredEvidence === 'string'
       ? normalized.structuredEvidence.slice(0, limits.structuredEvidenceChars) : ''].filter(Boolean).join('\n\n');
   const structuralText = evidenceUnits.map(unit => unit.text).join('\n\n');
-  if (structuralText && filterGamingDocumentInstructions(structuralText) !== structuralText.normalize('NFKC').replace(/\s+/gu, ' ').trim()) return null;
-  const safeText = structuralText || filterGamingDocumentInstructions(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath));
+  if (structuralText && filterGamingDocumentInstructions(structuralText) !== normalizeGamingDocumentTextBlocks(structuralText.normalize('NFKC'))) return null;
+  const requirements = input.requireRequestCoverage || (!structuralText && input.mode === 'guide') ? requestRequirements() : [];
+  const safeText = structuralText || filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath, requirements));
   const query = terms.join(' ');
   const excerptLimit = Math.min(1_200, limits.chunkChars);
   let prose = structuralText ? '' : selectGamingDocumentExcerpt(safeText, query, excerptLimit);
   if (!structuralText && input.mode === 'guide') prose = preserveGamingSelectionAdjacency(prose, body, input.game);
-  const overviewTerms = !structuralText && input.requireRequestCoverage ? gamingGuideOverviewTerms(input) : undefined;
+  const overviewTerms = !structuralText && input.requireRequestCoverage ? gamingGuideOverviewTerms(input, requirements) : undefined;
   if (overviewTerms) {
     const details = gamingGuideOverviewFacts(safeText, overviewTerms, input.requestedVersion, metadata.headingPath);
     if (details.length && safeText.length <= excerptLimit) prose = safeText;
@@ -302,7 +334,6 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     }
   }
   if (!structuralText && input.mode === 'guide' && input.requireRequestCoverage) {
-    const requirements = buildGamingRequestRequirements(input);
     for (const requirement of requirements) {
       const { completionTitle } = requirement;
       if (!completionTitle) continue;
@@ -323,14 +354,16 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       }
     }
   }
-  const text = (structuralText ? structuralText.length <= Math.min(2_000, limits.chunkChars) ? structuralText : '' : prose)
+  const flatText = (structuralText ? structuralText.length <= Math.min(2_000, limits.chunkChars) ? structuralText : '' : prose)
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu, '');
-  const contentTokens = new Set(tokens(text));
+  const contentTokens = new Set(tokens(flatText));
   const coverage = terms.filter(term => contentTokens.has(term)).length / Math.max(1, terms.length);
-  if (!text || coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
-    && (hasGamingRelevantGuideContribution(text, input)
-      || overviewTerms && gamingGuideOverviewFacts(text, overviewTerms, input.requestedVersion, metadata.headingPath).length
-      || buildGamingRequestRequirements(input).some(requirement => gamingTermCoverage(text, requirement.terms) === 1)))) return null;
+  if (!flatText || coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
+    && (hasGamingRelevantGuideContribution(flatText, input, requirements)
+      || overviewTerms && gamingGuideOverviewFacts(flatText, overviewTerms, input.requestedVersion, metadata.headingPath).length
+      || requirements.some(requirement => gamingTermCoverage(flatText, requirement.terms) === 1)))) return null;
+  // Headings, paragraphs and list items of the selected prose keep their own lines.
+  const text = structuralText ? flatText : restoreGamingDocumentBlocks(flatText, sourceText);
   const patch = resolvePatch(record);
   if (input.requestedVersion && patch && patch !== input.requestedVersion) return null;
   const title = record.title ? safeGamingEvidenceMetadata(record.title, input, 240) : '';
@@ -397,10 +430,14 @@ export function projectStoredGamingEvidenceCandidates<RecordType extends GamingS
   const requiredRecordIds = new Set(requiredRecords.map(record => record.recordId));
   const boundedRecords = requiredRecords.length ? [...requiredRecords, ...records.filter(record => !requiredRecordIds.has(record.recordId))] : records;
   const projectionRecords = input.requireRequestCoverage ? boundedRecords : boundedRecords.slice(0, MAX_STORED_GAMING_CANDIDATES);
+  // The player request is fixed for this batch. Source applicability, passage
+  // scope and factual support still run independently for each record.
+  let requirements: readonly GamingRequestRequirement[] | undefined;
+  const requestRequirements = () => requirements ??= buildGamingRequestRequirements(input);
   for (const record of projectionRecords) {
     input.signal?.throwIfAborted();
     if (excluded.has(record.publicUrl)) continue;
-    const candidate = projectCandidate(record, terms, input, limits, resolvePatch);
+    const candidate = projectCandidate(record, terms, input, limits, resolvePatch, requestRequirements);
     if (!candidate) continue;
     const previous = byRecord.get(record.recordId);
     if (!previous || candidate.evidence.lexicalScore > previous.evidence.lexicalScore) byRecord.set(record.recordId, candidate);
@@ -428,6 +465,7 @@ export function selectStoredGamingEvidence<RecordType extends GamingStoredEviden
   limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType> = () => undefined,
   assessCoverage?: GamingCoverageEvidenceAssessor): GamingStoredEvidenceCandidate[] {
   const pool = projectStoredGamingEvidenceCandidates(records, input, limits, resolvePatch);
+  if (!input.requireRequestCoverage && hasGamingProseConflict(input, pool.map(item => item.evidence.text), true)) return [];
   if (input.requireRequestCoverage) return selectGamingCoverageEvidence(pool, input, limits, assessCoverage);
   const selected: GamingStoredEvidenceCandidate[] = [];
   const selectedUrls = new Set<string>();
@@ -475,17 +513,24 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   for (const candidate of prioritized) if (!unique.has(identity(candidate))) unique.set(identity(candidate), candidate);
   const pool = [...unique.values()];
   if (requiredIds.some(id => !pool.some(candidate => candidate.source.sourceId === id))) return [];
+  if (hasGamingProseConflict(input, pool.filter(item => !item.evidence.evidenceUnits?.length
+    && !item.evidence.recordId.endsWith(':verification')).map(item => item.evidence.text), true)) return [];
   const requirements = buildGamingRequestRequirements(input);
-  // A bare checkpoint can match different routes across the eligible pool.
-  // Choosing one candidate first would hide the need for player clarification.
-  if (requirements.some(requirement => requirement.disembarkation)) {
+  // Inspect whole acquired relationships before a subset can hide conflicting
+  // recipes or the need to clarify which checkpoint the player meant.
+  if (requirements.some(requirement => requirement.disembarkation || requirement.ingredientQuantities !== undefined)) {
     const sourcesByIdentity = new Map(pool.map(({ source }) => [`${source.sourceId}\u0000${source.url}`, source]));
-    if (assessCoverage(input, { context: '', sources: [...sourcesByIdentity.values()],
-      evidence: pool.map(candidate => candidate.evidence) }).gapAssessmentStatus === 'not_assessed') return [];
+    const fullCoverage = assessCoverage(input, { context: '', sources: [...sourcesByIdentity.values()],
+      evidence: pool.map(candidate => candidate.evidence) });
+    if (fullCoverage.gapAssessmentStatus === 'not_assessed' || fullCoverage.materialConflict) return [];
   }
   // Clarification gates depend on the request, so no subset can bypass them.
   const requestAssessable = assessCoverage(input, { context: '', sources: [] }).gapAssessmentStatus !== 'not_assessed';
   const focusTerms = buildGamingRetrievalTerms(input).focusTerms;
+  const broadOverview = !requirements.length && focusTerms.length === 1 && requestsGamingGuideOverview(input);
+  const overviewTerm = focusTerms[0];
+  // A regular singular can rank an already complete coverage passage; it cannot admit that passage.
+  const relatedOverviewTerm = overviewTerm?.replace(/(?<=[a-z]{4})s$/u, '');
   // Prose-only topic support needs half the focus terms. Using all passage
   // text is optimistic; excluded source roles cannot make this bound smaller.
   const proseCoverageRequired = !requirements.length && pool.every(candidate => !candidate.evidence.evidenceUnits?.length);
@@ -511,7 +556,12 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
       return formatted.evidence?.length === 1 ? formatted.context.length : Number.POSITIVE_INFINITY;
     });
     const focusMask = focusTerms.reduce((mask, term, index) => gamingTermCoverage(candidate.evidence.text, [term]) === 1 ? mask | (1 << index) : mask, 0);
-    return { candidate, coverageMask, focusMask, structural,
+    const overviewClaims = broadOverview && support.coverageSatisfied && !units.length
+      ? new Set(gamingAttributableClaimText(candidate.evidence.text, input.game, {
+        title: candidate.source.title, headings: candidate.evidence.headingPath?.join(' | ')
+      }).toLowerCase().split('\n').filter(claim => !claim.endsWith('?')
+        && (gamingTermCoverage(claim, [overviewTerm]) === 1 || gamingTermCoverage(claim, [relatedOverviewTerm]) === 1))) : undefined;
+    return { candidate, coverageMask, focusMask, structural, overviewClaims, overviewDetails: overviewClaims?.size ?? 0,
       hasUnits: Boolean(candidate.evidence.evidenceUnits?.length),
       unitsValid: units.length > 0 && units.length === candidate.evidence.evidenceUnits?.length,
       relevantStructural: structural.some(assessment => assessment.hasRelevantClaimUnit),
@@ -526,6 +576,7 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   // Pure lexical frequency cannot crowd a late supporting passage out.
   const rankedEntries = [...assessedEntries].sort((left, right) => Number(right.complete) - Number(left.complete)
     || Number(right.structuralSupport) - Number(left.structuralSupport)
+    || right.overviewDetails - left.overviewDetails
     // Several supported topics in one passage can make a cover fit the chunk
     // limit; higher-scored singleton alternatives must not displace that row.
     || countBits(requirements.length ? right.coverageMask : right.focusMask)
@@ -575,16 +626,17 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   const chosen: GamingStoredEvidenceCandidate[] = [];
   const sourceNumbers = new Map<string, number>();
   let winner: { candidates: GamingStoredEvidenceCandidate[]; cost: number; fit: number; ids: string; details: number } | undefined;
-  // Compare only independently complete, formatted covers. Keep the minimum
-  // cost and record count first. Advisory fit precedes the stable ID tie-break.
-  const consider = (selection: GamingStoredEvidenceCandidate[], cost: number) => {
+  // Compare only independently complete, formatted covers. A brief mention
+  // must not displace acquired overview details. Keep the cost, record count,
+  // and advisory fit ordering when the independently attributed detail ties.
+  const consider = (selection: GamingStoredEvidenceCandidate[], cost: number, overviewDetails = 0) => {
     const ids = selection.map(identity).sort(compareIds).join('\u0001');
     const fit = input.semanticTerms?.length
       ? gamingTermCoverage(selection.map(item => item.evidence.text).join(' '), input.semanticTerms) : 0;
     // A short mention must not displace the owner's enumerated details.
     // Compare complete single passages before applying the normal cost bound.
     const details = requirements[0]?.relation === 'subject' && selection.length === 1
-      ? selection[0].evidence.text.match(/(?:^|[.!?:]\s+)(?:[\p{L}\p{N}'’-]+\s+){1,6}[-–—]\s+/gu)?.length ?? 0 : 0;
+      ? selection[0].evidence.text.match(/(?:^|[.!?:]\s+)(?:[\p{L}\p{N}'’-]+\s+){1,6}[-–—]\s+/gu)?.length ?? 0 : overviewDetails;
     if (!winner || details > winner.details || details === winner.details
       && (cost < winner.cost || cost === winner.cost && (selection.length < winner.candidates.length
         || selection.length === winner.candidates.length && (fit > winner.fit || fit === winner.fit && compareIds(ids, winner.ids) < 0))))
@@ -601,7 +653,7 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   for (const entry of entries.filter(item => item.complete)) {
     const knowledge = intact([entry.candidate]);
     if (!knowledge || !preservesRequired(knowledge) || !assessCoverage(input, knowledge).coverageSatisfied) continue;
-    consider([entry.candidate], knowledge.context.length);
+    consider([entry.candidate], knowledge.context.length, entry.overviewDetails);
   }
   const visit = (index: number, coverageMask: number, requiredMask: number, focusMask: number, structuralSupport: number,
     relevantStructural: boolean, shapedStructural: boolean, cost: number): void => {
@@ -638,8 +690,33 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   if (requestAssessable) visit(0, 0, 0, 0, 0, false, false, 0);
   if (winner) {
     const selected = winner.candidates;
+    if (selected.length >= limit) return selected;
+    const fits = (candidate: GamingStoredEvidenceCandidate) => {
+      if (selected.includes(candidate)) return false;
+      const urls = new Set(selected.map(entry => entry.source.url));
+      if (!urls.has(candidate.source.url) && urls.size >= limits.maxSources) return false;
+      const knowledge = intact([...selected, candidate]);
+      return knowledge && preservesRequired(knowledge) && assessCoverage(input, knowledge).coverageSatisfied;
+    };
+    // A short section can win on cost even when another part of the same
+    // guide explains how to begin. Keep one complementary, independently
+    // covering passage. A duplicate or a passing mention adds no context.
+    if (broadOverview && selected.length === 1) {
+      const anchor = selected[0].evidence;
+      const claims = assessedEntries.find(item => item.candidate === selected[0])?.overviewClaims;
+      if (!claims?.size) return selected;
+      const extra = assessedEntries.filter(({ candidate: { evidence }, overviewClaims }) => overviewClaims?.size
+        && evidence.sourceId === anchor.sourceId && evidence.revisionId === anchor.revisionId
+        && evidence.publicUrl === anchor.publicUrl && evidence.recordId !== anchor.recordId)
+        .map(entry => ({ ...entry, added: [...entry.overviewClaims!].filter(claim => !claims.has(claim)).length }))
+        .filter(entry => entry.added > 1)
+        .sort((a, b) => b.added - a.added || a.minimumCost - b.minimumCost || compareIds(a.id, b.id))
+        .find(entry => fits(entry.candidate));
+      if (extra) selected.push(extra.candidate);
+      return selected;
+    }
     const overviewTerms = gamingGuideOverviewTerms(input);
-    if (!overviewTerms || selected.length >= limit) return selected;
+    if (!overviewTerms) return selected;
     const facets = (candidate: GamingStoredEvidenceCandidate) =>
       gamingGuideOverviewFacts(candidate.evidence.text, overviewTerms, input.requestedVersion, candidate.evidence.headingPath);
     const covered = new Set(selected.flatMap(candidate => facets(candidate).map(fact => fact.kind))
@@ -648,13 +725,6 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
     // explicitly supported facet within the original size and source budgets.
     const supplements = assessedEntries.filter(entry => !selected.includes(entry.candidate))
       .map(entry => ({ ...entry, facts: facets(entry.candidate) })).filter(entry => entry.facts.length);
-    const fits = (candidate: GamingStoredEvidenceCandidate) => {
-      if (selected.includes(candidate)) return false;
-      const urls = new Set(selected.map(entry => entry.source.url));
-      if (!urls.has(candidate.source.url) && urls.size >= limits.maxSources) return false;
-      const knowledge = intact([...selected, candidate]);
-      return knowledge && preservesRequired(knowledge) && assessCoverage(input, knowledge).coverageSatisfied;
-    };
     while (selected.length < limit && covered.size < 4) {
       input.signal?.throwIfAborted();
       const next = supplements.map(entry => ({ ...entry,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingFreshnessEvidence, GamingReviewedSourceRule } from '../src/shared/gaming/gamingFreshnessCore.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -70,7 +71,10 @@ beforeEach(() => {
   });
   trinity.mockImplementation(async (request: any) => {
     const result = `${prose} [Source 1]`;
-    return { result, gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+    // Where passage selection is offered the drafted text is not the reply: the
+    // run returns the server's rendering of the passages the draft restates.
+    return { result: deliverDraftedGamingAnswer(request.context.runOptions, result),
+      gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
 afterEach(() => {
@@ -190,7 +194,8 @@ describe('question platform aliases preserve acquired applicability', () => {
     const answer = await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: initial.body.workflowId,
       expectedRevision: 0, idempotencyKey: 'platform-workflow-source', candidates: [{ url }] }, actor);
     expect(answer).toMatchObject({ status: 200, body: { state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true } });
-    expect(answer.body.answer!.response).toContain(prose);
+    // The answer is the selected passage as the server prints it; the draft's "[Source 1]" has no channel.
+    expect(answer.body.answer!.response).toBe(`${prose} [1]`);
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(trinity).toHaveBeenCalledTimes(1);
     expect(audit).not.toHaveBeenCalled();

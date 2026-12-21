@@ -1,7 +1,7 @@
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { assessGamingAnswerCoverage, checkGamingAnswerIntegrity, createGamingEvidenceClaims, createGamingProseCitations, gamingAnswerCoversRequest, hasGamingAnswerClaimCoverage,
-  permitsGamingAnswerDelivery, retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingGuideOverviewFacts, gamingTermCoverage, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
+  retainGamingSubjectClaims } from '../src/services/gamingAnswerIntegrity.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingGuideOverviewFacts, gamingTermCoverage, resolveGamingCoverageIntent, scopeGamingEvidenceParagraphs } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { selectStoredGamingEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import type { GamingClaimCounts } from '../src/shared/gaming/liveValidationObservation.js';
@@ -21,6 +21,20 @@ function knowledge(texts: string[], requestedGame = game): GamingStoredKnowledge
 
 
 describe('evidence-bound delivery safeguards', () => {
+  it('requires the citation that supplies the condition for an action and its purpose', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'How do I escape the storm with the Moon Gate?' };
+    const claim = 'Enter the Moon Gate to escape the storm only when the beacon is lit.';
+    const data = knowledge([claim, 'The Moon Gate is in the city that borders the storm. The lighthouse keeps the beacon lit.'], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage.coverageSatisfied).toBe(true);
+    expect(assessGamingAnswerCoverage(claim + ' [1]', input, data, coverage))
+      .toEqual([expect.objectContaining({ accepted: true, evidenceIds: ['record-0'], reason: 'COVERED' })]);
+    for (const citation of ['[2]', '[1, 2]']) {
+      expect(assessGamingAnswerCoverage(claim + ' ' + citation, input, data, coverage))
+        .toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+    }
+  });
+
   const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Explain Night Circuit.' };
   const text = 'Night Circuit has eight stages. It uses a separate timer for each stage.';
   const overview = [
@@ -29,16 +43,89 @@ describe('evidence-bound delivery safeguards', () => {
     'Night Circuit lets players track stages and objectives in the Legacy Window (Y).',
     'Night Circuit rewards include a trophy, a mount, and a banner when the entire Night Circuit is complete.'
   ].join(' ');
-  const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = [], input = request) => {
+  const plan = (data: GamingStoredKnowledgeContext, requiredSourceIds: string[] = [],
+    input: Parameters<typeof createGamingEvidenceClaims>[0] = request, sourceScoped = false) => {
     const traces: GamingClaimCounts[] = [];
     const selector = createGamingEvidenceClaims(input, data, assessGamingRequestCoverage(input, data), requiredSourceIds,
-      () => undefined, counts => traces.push(counts), false);
+      () => undefined, counts => traces.push(counts), sourceScoped, sourceScoped);
     expect(selector).toBeDefined();
     const rows = JSON.parse(selector!.sourceCatalog.split('\n')[1]) as Array<{ id: string; subjectId: string }>;
     const claims = rows.map(row => ({ evidenceId: row.id, subjectId: row.subjectId,
       relation: 'passage', attribute: '', value: '', unit: '', condition: '' }));
     return { selector: selector!, traces, claims };
   };
+
+  it('binds a broad qualified gameplay overview to intact relevant source passages', () => {
+    const input = { game: 'Star Wars: The Old Republic', mode: 'guide' as const, requestedVersion: '8.0',
+      prompt: 'All right, let’s test it. Tell me more about Ventures in Star Wars: The Old Republic 8.0.' };
+    const gameplay = 'SWTOR Classic Ventures require a new character and begin with a sequence of class objectives on Veteran difficulty.';
+    const data = knowledge([gameplay + '\n\nStarships are available after the prologue.'], input.game);
+    expect(assessGamingRequestCoverage(input, data)).toMatchObject({ coverageSatisfied: true });
+    const { selector, traces, claims } = plan(data, ['candidate-0'], input, true);
+    expect(claims).toHaveLength(1);
+    expect(selector.render(JSON.stringify({ claims }))).toBe(gameplay + ' [1]');
+    expect(traces.at(-1)).toMatchObject({ supported: 1, qualifications: 'preserved' });
+    expect(selector.delivery).toBe('VERIFIED');
+    expect(() => selector.render(JSON.stringify({ claims: [{ ...claims[0], value: 'eight objectives' }] }))).toThrow();
+    expect(() => selector.render(JSON.stringify({ claims: [{ ...claims[0], evidenceId: 'another-guide' }] }))).toThrow();
+    expect(() => selector.render('Guide published on November 23, 2026. ' + gameplay + ' [1]')).toThrow();
+  });
+
+  it('refuses a qualified passage catalog built from title or location mentions for a mechanic question', () => {
+    const input = { ...request, prompt: 'What does the Prism Ward do?' };
+    const data = knowledge(['Prism Ward is at the west end of the archive.'], input.game);
+    expect(createGamingEvidenceClaims(input, data, assessGamingRequestCoverage(input, data), [],
+      () => undefined, () => undefined, true, true)).toBeUndefined();
+  });
+
+  it('keeps adjacent prerequisites and warnings on a qualified overview passage', () => {
+    const input = { ...request, prompt: 'Tell me more about Circuits.' };
+    const prerequisite = 'An active subscription is required before creating a character.';
+    const gameplay = 'Circuits begin with a sequence of class objectives on Expert difficulty.';
+    const warning = 'They can only be started on a new character.';
+    const { selector, claims } = plan(knowledge([[prerequisite, gameplay, warning].join('\n\n')], input.game), [], input, true);
+    expect(selector.render(JSON.stringify({ claims }))).toBe([prerequisite, gameplay, warning].join(' ') + ' [1]');
+  });
+
+  it('keeps acquired source date labels out of the qualified gameplay catalog', () => {
+    const input = { ...request, prompt: 'Tell me more about Circuits.' };
+    const gameplay = 'Circuits begin with a sequence of class objectives on Expert difficulty.';
+    const data = knowledge(['Source updated at: 2024-04-15. ' + gameplay], input.game);
+    const { selector, claims } = plan(data, [], input, true);
+    expect(selector.render(JSON.stringify({ claims }))).toBe(gameplay + ' [1]');
+  });
+
+  it('preserves material conflicts between known facts on a qualified request', () => {
+    const input = { ...request, requestedVersion: '8.0' };
+    const { selector, claims, traces } = plan(knowledge([text, 'Night Circuit has five stages.'], input.game), [], input, true);
+    expect(() => selector.render(JSON.stringify({ claims }))).toThrow();
+    expect(traces.at(-1)).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
+  });
+
+  it('accepts a semantically equivalent supported count without dropping its condition', () => {
+    const input = { ...request, prompt: 'How many stages does Night Circuit have?' };
+    const gameplay = 'Night Circuit has eight stages if the silver gate is open.';
+    const { selector, claims } = plan(knowledge([gameplay], input.game), [], input, true);
+    const count = { ...claims[0], relation: 'count', value: '8', unit: 'stages', condition: 'if the silver gate is open' };
+    expect(selector.render(JSON.stringify({ claims: [count] }))).toBe(gameplay + ' [1]');
+    for (const unsupported of [{ ...count, value: '9' }, { ...count, condition: '' }]) {
+      expect(() => selector.render(JSON.stringify({ claims: [unsupported] }))).toThrow();
+    }
+  });
+
+  it('requires the exact trusted qualification and disallows independent assertions about date and release compatibility', () => {
+    const notice = 'Source [1] was last updated on 2026-10-11. Compatibility with game version 8.0 has not been independently verified.';
+    const data = knowledge([text], request.game);
+    const check = (answer: string) => checkGamingAnswerIntegrity({ answer, prompt: request.prompt, knowledge: data, advisory: false,
+      leadingQualifications: [notice], sourceScopedNotice: notice, requireCitation: true });
+    const gameplay = text + ' [1]';
+    expect(check(notice + '\n\n' + gameplay)).toBeUndefined();
+    expect(check(notice.replace('2026-10-11', '2026-10-12') + '\n\n' + gameplay)).toBe('FRESHNESS_WARNING_REQUIRED');
+    expect(check(gameplay)).toBe('FRESHNESS_WARNING_REQUIRED');
+    expect(check(notice + '\n\n' + gameplay + '\n\nThe guide was published on 2026-10-12.')).toBe('UNSUPPORTED_CURRENTNESS_CLAIM');
+    expect(check(notice + '\n\n' + gameplay + '\n\nThis setup works in 8.0.')).toBe('UNSUPPORTED_CURRENTNESS_CLAIM');
+    expect(check(notice + '\n\n' + gameplay.replace('[1]', '[2]'))).toBe('CITATION_NOT_FOUND');
+  });
 
   it.each(['It has five stages.', 'It does not have eight stages.'])('rejects a conflicting count in the same passage: %s', conflict => {
     const data = knowledge(['Night Circuit has eight stages. ' + conflict], request.game);
@@ -58,7 +145,10 @@ describe('evidence-bound delivery safeguards', () => {
 
   it('continues to retain an independent binding beside an unambiguous malformed row', () => {
     const { selector, traces, claims } = plan(knowledge([text], request.game));
-    expect(selector.render(JSON.stringify({ claims: [...claims, {}] }))).toContain(text + ' [1]');
+    const answer = selector.render(JSON.stringify({ claims: [...claims, {}] }));
+    expect(answer).toContain(text + ' [1]');
+    expect(answer).toContain('Some details could not be verified');
+    expect(selector.delivery).toBe('PARTIAL');
     expect(traces[0]).toMatchObject({ supported: 1, notAssessed: 1, substantiveContentSurvived: true });
   });
 
@@ -118,6 +208,26 @@ describe('evidence-bound delivery safeguards', () => {
     expect(coverage.requirementUnitSupport?.[0].evidenceUnitIds).toEqual(['count-unit-1']);
     const { selector, claims } = plan(data, [], input);
     expect(selector.render(JSON.stringify({ claims }))).toBe('Night Circuit has six stages. [2]');
+  });
+
+  it('binds literal overview mechanics to each selected source that actually supports them', () => {
+    const input = { ...request, prompt: 'Tell me more about Circuits in Tidal Archive.' };
+    const mechanic = 'Players join Circuits by creating a new Circuit character.';
+    const progression = 'Circuits use a separate timer for each objective.';
+    const data = knowledge([mechanic, progression], input.game);
+    const coverage = assessGamingRequestCoverage(input, data);
+    expect(coverage).toMatchObject({ coverageSatisfied: true, requirementSupport: [{ evidenceIds: ['record-0', 'record-1'] }] });
+    const binding = createGamingProseCitations(input, data, () => undefined, true);
+    expect(binding).toBeDefined();
+    const catalog = JSON.parse(binding!.sourceCatalog.split('\n')[1]) as { id: string }[];
+    const bind = (ids: string[]) => binding!.render(JSON.stringify({ blocks: [{ text: mechanic, sourceIds: ids }] }));
+    expect(retainGamingSubjectClaims(bind([catalog[0].id]), input, data, [], undefined, true)).toBe(mechanic + ' [1]');
+    for (const ids of [[catalog[1].id], catalog.map(row => row.id)]) {
+      const answer = bind(ids);
+      expect(assessGamingAnswerCoverage(answer, input, data, coverage, undefined, undefined, [], undefined, true))
+        .toEqual([expect.objectContaining({ accepted: false, reason: 'CITATION_MISMATCH' })]);
+      expect(retainGamingSubjectClaims(answer, input, data, [], undefined, true)).toBeUndefined();
+    }
   });
 
   it('uses the complete structured citation group for its own paragraph only', () => {
@@ -185,6 +295,43 @@ describe('evidence-bound delivery safeguards', () => {
     expect(incomplete).not.toMatch(/Its primary categories are /iu);
   });
 
+  it('separates a confirmed conflict in complete category lists from missing labels', () => {
+    const categories = 'Night Circuit has eight stages. There are three primary categories: Sprint - Race the clock. '
+      + 'Endurance - Finish every lap. Drift - Earn points on turns.';
+    const { selector, traces, claims } = plan(knowledge([
+      categories, categories.replace('Drift - Earn points on turns.', 'Precision - Pass every checkpoint.')
+    ], request.game));
+    expect(claims).toHaveLength(2);
+    expect(() => selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
+  });
+
+  it('keeps an independent count when two non-exhaustive category lists give different examples', () => {
+    const count = 'Night Circuit has eight stages.';
+    const examples = (rows: string) => 'Night Circuit primary categories include ' + rows;
+    const { selector, traces, claims } = plan(knowledge([
+      count,
+      examples('Sprint - Race the clock. Endurance - Finish every lap.'),
+      examples('Precision - Pass every checkpoint. Drift - Earn points on turns.')
+    ], request.game));
+    expect(claims).toHaveLength(3);
+    expect(selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toContain(count + ' [1]');
+    expect(traces[0]).toMatchObject({ contradicted: 0, substantiveContentSurvived: true });
+  });
+
+  it('withholds conflicting explicit totals even when the category lists are non-exhaustive', () => {
+    const count = 'Night Circuit has eight stages.';
+    const description = 'primary categories include Sprint - Race the clock. Endurance - Finish every lap.';
+    const { selector, traces, claims } = plan(knowledge([
+      count,
+      `Night Circuit has three ${description}`,
+      `Night Circuit has four ${description}`
+    ], request.game));
+    expect(claims).toHaveLength(3);
+    expect(() => selector.render(JSON.stringify({ claims: claims.slice(0, 1) }))).toThrow('Gaming evidence claims rejected');
+    expect(traces[0]).toMatchObject({ contradicted: 1, substantiveContentSurvived: false });
+  });
+
   it('keeps overview facts within the release inherited from the stored heading', () => {
     const terms = ['night', 'circuit'];
     expect(gamingGuideOverviewFacts(overview, terms, '8.0', ['Patch 8.0', 'Mode details'])).toHaveLength(4);
@@ -216,16 +363,16 @@ describe('subject ownership in a single verified guide', () => {
   const good = 'Expert Venture has eight stages [1]. Its primary categories are Exploration, Heroic Missions and High Value Targets [1].';
   const entries = 'Exploration, Heroic Missions and High Value Targets';
 
-  it('requires an explicit delivery decision and preserves the distinction between advice and claim support', () => {
+  it('does not deliver guidance whose factual support could not be assessed on either route', () => {
     const request = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'Any low-spoiler advice before entering?' };
     const data = knowledge(['Follow the lanterns into the courtyard.'], request.game);
-    const decisions = assessGamingAnswerCoverage('Follow the lanterns into the courtyard. [1]', request, data,
-      assessGamingRequestCoverage(request, data));
+    const draft = 'Follow the lanterns into the courtyard. [1]';
+    const decisions = assessGamingAnswerCoverage(draft, request, data, assessGamingRequestCoverage(request, data));
     expect(decisions).toEqual([expect.objectContaining({ accepted: false, reason: 'NOT_ASSESSED' })]);
     expect(hasGamingAnswerClaimCoverage(decisions)).toBe(false);
-    expect(permitsGamingAnswerDelivery(decisions)).toBe(true);
     expect(hasGamingAnswerClaimCoverage([])).toBe(false);
-    expect(permitsGamingAnswerDelivery([])).toBe(false);
+    // One rule serves the older direct route and the hybrid route.
+    for (const hybrid of [false, true]) expect(retainGamingSubjectClaims(draft, request, data, [], undefined, hybrid)).toBeUndefined();
   });
 
   it.each([
@@ -605,6 +752,53 @@ describe('subject ownership in a single verified guide', () => {
 });
 
 describe('ordinary gameplay request coverage', () => {
+  test('binds a location relationship to the named subject rather than a neighboring object', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'I just got past the Overseer fight. Whereabouts is the Lantern Lift?' };
+    const coverageIntent = resolveGamingCoverageIntent(input, 'Lantern Lift', ['where Lantern Lift is located']);
+    expect(coverageIntent).toBeDefined();
+    const request = { ...input, coverageIntent };
+    const matched = 'The Lantern Lift is below the Overseer arena.';
+    expect(assessGamingRequestCoverage(request, knowledge([matched], input.game)).coverageSatisfied).toBe(true);
+    for (const wrong of ['The Harbor Lift is below the Overseer arena.',
+      'The marker beside Lantern Lift is below the Overseer arena.',
+      'Walk to Lantern Lift below the Overseer arena and turn north.']) {
+      expect(assessGamingRequestCoverage(request, knowledge([wrong], input.game))).toMatchObject({
+        coverageSatisfied: false, missingCoverage: ['requested location']
+      });
+    }
+  });
+  test('requires an amount for the requested ingredient in the acquired recipe', () => {
+    const input = { game: 'Tidal Archive', mode: 'guide' as const,
+      prompt: 'How much copper goes into a craftable chest in Tidal Archive?' };
+    const source = 'Crafting a chest requires 12 copper and resin.';
+    expect(assessGamingRequestCoverage(input, knowledge([source], input.game))).toMatchObject({ coverageSatisfied: true });
+    for (const wrong of [source.replace('12 copper', 'copper'), source.replace('12 copper', '12 iron'),
+      source.replace('a chest', 'a crate')]) {
+      expect(assessGamingRequestCoverage(input, knowledge([wrong], input.game))).toMatchObject({
+        coverageSatisfied: false, missingCoverage: ['required ingredient quantity']
+      });
+    }
+  });
+  test.each([
+    ['Minecraft', 'spyglass', 'In Minecraft, crafting a spyglass requires two copper ingots and one amethyst shard.'],
+    ['Minecraft', 'spyglass', 'To craft a spyglass, you’ll need two copper ingots and an amethyst shard.'],
+    ['Lantern Voyage', 'marsh lamp', 'A marsh lamp is crafted from 4 reeds and 1 lamp wick.']
+  ])('uses complete subject-bound amounts in %s with compat request parsing', (requestedGame, item, passage) => {
+    const input = { game: requestedGame, mode: 'guide' as const,
+      prompt: 'Quick ' + requestedGame + ' question: what goes into crafting a ' + item + ', and how many of each do I need?' };
+    expect(assessGamingRequestCoverage(input, knowledge([passage], requestedGame))).toMatchObject({
+      coverageSatisfied: true, missingCoverage: [], requirementSupport: [{ requirement: 'required ingredients and quantities' }]
+    });
+    expect(assessGamingRequestCoverage(input, knowledge([passage.replace(/(?:two|4) /u, '')], requestedGame)))
+      .toMatchObject({ coverageSatisfied: false, missingCoverage: ['required ingredients and quantities'] });
+    const unrelated = passage.replace(item, 'wooden stool') + ' This guide also mentions the ' + item + '.';
+    expect(assessGamingRequestCoverage(input, knowledge([unrelated], requestedGame))).toMatchObject({ coverageSatisfied: false });
+    const conflicting = passage.replace(/(?:two|4) /u, '3 ');
+    const conflict = knowledge([passage, conflicting], requestedGame);
+    expect(assessGamingRequestCoverage(input, conflict)).toMatchObject({ coverageSatisfied: false, materialConflict: true });
+    expect(assessGamingClearEvidence(input, conflict).blockingFindings.map(finding => finding.code)).toContain('CONTRADICTORY_EVIDENCE');
+  });
   test('requires the starting procedure without making a matched patch label part of its subject', () => {
     const input = { game: 'Tidal Archive', mode: 'guide' as const, requestedVersion: '8.0',
       prompt: 'How do I start Expert Venture in patch 8.0?' };
@@ -997,4 +1191,351 @@ describe('ordinary gameplay request coverage', () => {
     expect(assessGamingClearEvidence(current, partial).gates.freshness).toBe('unknown');
   });
 
+});
+
+describe('provider-free cross-game claim matching matrix', () => {
+  const swtor = 'Star Wars: The Old Republic';
+  const eldenRing = 'Elden Ring';
+  const skyrim = 'The Elder Scrolls V: Skyrim';
+  const gta = 'Grand Theft Auto IV';
+  const stageCount = 'Expert Venture has eight stages.';
+  const competingCount = 'Expert Venture has seven stages.';
+  const siblingCount = 'Classic Venture has five stages.';
+  const flaskEffect = 'Cerulean Flasks restore focus.';
+  const differentFlask = 'Crimson Flasks restore health.';
+  const shoutRequirement = 'Unrelenting Force requires two dragon souls if the stone is active.';
+  const missionStart = 'To finish The Cousins Bellic, drive Roman to Hove Beach by following the yellow GPS route and park in the destination marker.';
+  const missionEnd = 'The mission is complete after the cutscene.';
+  const missionRoute = 'To finish The Cousins Bellic, drive Roman to Hove Beach along the yellow GPS route and park in the destination marker.';
+  const group = {
+    swtor: { game: swtor, prompt: 'How many stages does Expert Venture have?', requestedVersion: '8.0' },
+    eldenRing: { game: eldenRing, prompt: 'What are Cerulean Flasks used for?' },
+    skyrim: { game: skyrim, prompt: 'Explain Unrelenting Force.' },
+    gta: { game: gta, prompt: 'How do I complete the mission The Cousins Bellic?' }
+  };
+  // These are authored passages. Expected outcomes describe the pair's
+  // entailment and citation, independent of live publisher facts.
+  it.each([
+    ['SW1 word and numeric count', group.swtor, [stageCount], 'Expert Venture has 8 stages [1].', true],
+    ['SW2 progression wording', group.swtor, [stageCount], 'Expert Venture progresses through eight stages [1].', true],
+    ['SW3 existential count wording', group.swtor, [stageCount], 'There are eight stages in Expert Venture [1].', true],
+    ['SW4 changed count', group.swtor, [stageCount], 'There are nine stages in Expert Venture [1].', false],
+    ['SW5 changed subject', group.swtor, [stageCount, siblingCount], 'There are eight stages in Classic Venture [1].', false],
+    ['SW6 unverified version', group.swtor, [stageCount], 'In SWTOR 8.1, Expert Venture has eight stages [1].', false],
+    ['SW7 conflicting evidence', group.swtor, [stageCount, competingCount], 'Expert Venture has eight stages [1].', false],
+    ['SW8 negated count', group.swtor, [stageCount], 'There are not eight stages in Expert Venture [1].', false],
+    ['SW9 wrong citation', group.swtor, [stageCount, siblingCount], 'There are eight stages in Expert Venture [2].', false],
+    ['SW10 hypothetical count', group.swtor, [stageCount], 'There might be eight stages in Expert Venture [1].', false],
+    ['SW11 extra prerequisite after count', group.swtor, [stageCount], 'There are eight stages in Expert Venture if you have a silver pass [1].', false],
+    ['ER1 equivalent recovery action', group.eldenRing, [flaskEffect], 'Use Cerulean Flasks to replenish focus [1].', true],
+    ['ER2 equivalent ability frame', group.eldenRing, [flaskEffect], 'Cerulean Flasks let you restore focus [1].', true],
+    ['ER3 changed outcome', group.eldenRing, [flaskEffect, differentFlask], 'Cerulean Flasks restore health [1].', false],
+    ['ER4 wrong citation', group.eldenRing, [flaskEffect, differentFlask], 'Cerulean Flasks restore focus [2].', false],
+    ['ER5 negated action', group.eldenRing, [flaskEffect], 'Cerulean Flasks cannot restore focus [1].', false],
+    ['ER6 extra unsupported effect', group.eldenRing, [flaskEffect], 'Cerulean Flasks restore focus [1]. They grant immunity [1].', false],
+    ['SK1 equivalent conditional prerequisite', group.skyrim, [shoutRequirement], 'If the stone is active, Unrelenting Force needs 2 dragon souls [1].', true],
+    ['SK2 dropped condition', group.skyrim, [shoutRequirement], 'Unrelenting Force needs two dragon souls [1].', false],
+    ['SK3 changed condition', group.skyrim, [shoutRequirement], 'Unrelenting Force needs two dragon souls unless the stone is active [1].', false],
+    ['SK4 negated prerequisite', group.skyrim, [shoutRequirement], 'Unrelenting Force does not require two dragon souls if the stone is active [1].', false],
+    ['SK5 changed prerequisite object', group.skyrim, [shoutRequirement], 'Unrelenting Force requires two gold coins if the stone is active [1].', false],
+    ['GT1 equivalent route wording', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] ' + missionEnd + ' [1]', true],
+    ['GT2 equivalent terminal outcome', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] The mission is completed after the cutscene. [1]', true],
+    ['GT3 invented outcome reward', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] You earn fifty dollars. [1]', false],
+    ['GT4 changed destination', group.gta, [missionStart + ' ' + missionEnd], missionRoute.replace('Hove Beach', 'Algonquin') + ' [1]', false],
+    ['GT5 reversed temporal condition', group.gta, [missionStart + ' ' + missionEnd], missionRoute + ' [1] The mission is completed before the cutscene. [1]', false]
+  ] as const)('%s', (_label, request, passages, answer, expected) => {
+    const input = { mode: 'guide' as const, ...request };
+    const evidence = knowledge([...passages], input.game);
+    if ('requestedVersion' in input) for (const source of evidence.sources) source.verifiedPatchVersion = input.requestedVersion;
+    const coverage = assessGamingRequestCoverage(input, evidence);
+    expect(coverage.coverageSatisfied).toBe(true);
+    const valid = !checkGamingAnswerIntegrity({ answer, knowledge: evidence, prompt: input.prompt, advisory: false, requireCitation: true })
+      && retainGamingSubjectClaims(answer, input, evidence, [], undefined, true) === answer;
+    expect(valid).toBe(expected);
+  });
+});
+
+describe('answer-style directives in a gameplay request', () => {
+  const quest = 'Fixture Quest';
+  const question = 'How do I beat the temple boss?';
+  const boss = 'In Fixture Quest, beat the temple boss by striking after it lowers its guard. Turn the canal valve to open the door.';
+  const read = (prompt: string, texts = [boss]) => {
+    const input = { game: quest, mode: 'guide' as const, prompt };
+    const data = knowledge(texts, quest);
+    return { requirements: buildGamingRequestRequirements(input), requestTerms: buildGamingRetrievalTerms(input).requestTerms,
+      covered: assessGamingRequestCoverage(input, data).coverageSatisfied,
+      decision: assessGamingClearEvidence(input, data, { requireRequestCoverage: true }).decision };
+  };
+
+  it.each([
+    'Answer directly. Do not simulate, no role-play, no hypothetical runs. ' + question,
+    'Please answer directly and do not simulate. ' + question,
+    'Don’t role-play! ' + question,
+    'Answer directly: how do I beat the temple boss?',
+    question + ' Just answer.',
+    'How do I beat the temple boss without simulation?',
+    'How do I beat the temple boss, no role-play, no hypothetical runs?',
+    'All right, let’s test it. Answer directly. ' + question
+  ])('reads "%s" as the gameplay question alone', prompt => {
+    // The directive says how to answer. It names nothing the evidence has to cover.
+    expect(read(prompt)).toEqual(read(question));
+    expect(read(prompt)).toEqual({ requirements: [], requestTerms: ['temple'], covered: true, decision: 'accept' });
+  });
+
+  it('still requires every gameplay topic asked beside a directive', () => {
+    const gate = 'Answer directly. How do I beat the temple boss and repair the moon gate?';
+    expect(read(gate).requirements.map(requirement => requirement.terms)).toEqual(read(gate.replace('Answer directly. ', ''))
+      .requirements.map(requirement => requirement.terms));
+    expect(read(gate)).toMatchObject({ covered: false, decision: 'reject' });
+  });
+
+  it.each([
+    ['a quoted name', 'How do I beat the boss in the quest "Answer directly."?', 'directly'],
+    ['a topic that uses the same words', 'Are there no role-play servers near the temple boss?', 'servers']
+  ])('keeps %s as part of the request', (_name, prompt, term) => {
+    expect(read(prompt).requestTerms).toContain(term);
+    expect(read(prompt).requestTerms).not.toEqual(['temple']);
+  });
+});
+
+describe('passage selection for an ordinary guide question', () => {
+  const input = { game: 'Tidal Archive', mode: 'guide' as const, prompt: 'How do I repair the bridge and open the gate?' };
+  const bridge = 'Repair the bridge by placing three planks on the broken span.';
+  const gate = 'Open the gate by pulling the lever in the guard house.';
+  const route = bridge.replace(/\.$/u, ', then open the gate by pulling the lever in the guard house.');
+  const parts = [{ part: 'requested topic 1', words: 'repair bridge' }, { part: 'requested topic 2', words: 'open gate' }];
+  const unverified = 'Some details could not be verified from the selected evidence.';
+  type Row = { id: string; subjectId: string; sourceNumber: number; covers?: string[]; text: string };
+  const claim = (row: Row) => ({ evidenceId: row.id, subjectId: row.subjectId, relation: 'passage', attribute: '', value: '', unit: '', condition: '' });
+
+  function offer(texts: string[], request: Parameters<typeof createGamingEvidenceClaims>[0] = input, sourceScoped = false,
+    requiredSources = sourceScoped ? ['candidate-0'] : []) {
+    const data = knowledge(texts, request.game);
+    const traces: GamingClaimCounts[] = [];
+    const citations: string[] = [];
+    const selector = createGamingEvidenceClaims(request, data, assessGamingRequestCoverage(request, data), requiredSources,
+      resolution => citations.push(resolution), counts => traces.push(counts), false, sourceScoped);
+    const [, rows, , listed] = selector?.sourceCatalog.split('\n') ?? [];
+    return { data, selector: selector!, offered: Boolean(selector), traces, citations, rows: rows ? JSON.parse(rows) as Row[] : [],
+      listed: listed ? JSON.parse(listed) as Array<{ part: string; words?: string }> : [] };
+  }
+  // A rejected selection delivers nothing, and the caller can tell the answer check from a provider failure.
+  function expectWithheld(offered: ReturnType<typeof offer>, reply: string, counts: Partial<GamingClaimCounts> = {}) {
+    expect(() => offered.selector.render(reply)).toThrow(expect.objectContaining({ code: 'GAMING_SELECTION_REJECTED' }));
+    expect(offered.selector.delivery).toBe('WITHHELD');
+    expect(offered.selector.notStatedNotice).toBeUndefined();
+    expect(offered.traces.at(-1)).toMatchObject({ substantiveContentSurvived: false, ...counts });
+  }
+
+  it('offers each approved passage once, with the parts of the question it answers', () => {
+    const { selector, rows, listed } = offer([route, gate]);
+    expect(rows).toEqual([
+      expect.objectContaining({ sourceNumber: 1, covers: ['requested topic 1', 'requested topic 2'], text: route }),
+      expect.objectContaining({ sourceNumber: 2, covers: ['requested topic 2'], text: gate })]);
+    expect(listed).toEqual(parts);
+    const schema = selector.format.json_schema.schema as { required: string[]; properties: {
+      claims: { items: { properties: { evidenceId: { enum: string[] } } } }; notStated: { items: { enum: string[] } } } };
+    expect(schema.required).toEqual(['claims', 'notStated']);
+    // The model can name only offered evidence and listed parts.
+    expect(schema.properties.claims.items.properties.evidenceId.enum).toEqual(rows.map(row => row.id));
+    expect(schema.properties.notStated.items.enum).toEqual(parts.map(({ part }) => part));
+  });
+
+  it('prints the selected passages as acquired, in the selected order, with the server citations', () => {
+    const offered = offer([bridge, gate]);
+    const [first, second] = offered.rows;
+    const answer = offered.selector.render(JSON.stringify({ claims: [claim(second), claim(first)], notStated: [] }));
+    expect(answer).toBe(`${gate} [2]\n\n${bridge} [1]`);
+    expect(offered.selector.delivery).toBe('VERIFIED');
+    expect(offered.traces.at(-1)).toMatchObject({ supported: 2, coverageGaps: 0, substantiveContentSurvived: true, rejectionReasons: [] });
+    expect(offered.citations.at(-1)).toBe('RESOLVED_ASSOCIATION_WITHOUT_MARKER');
+    // Only that exact rendering is the approved answer.
+    expect(offered.selector.matches(answer)).toBe(true);
+    expect(offered.selector.matches(answer + ' Jump the gap instead.')).toBe(false);
+    // A selection without the optional report states that no part is missing.
+    expect(offered.selector.render(JSON.stringify({ claims: [claim(first), claim(second)] }))).toBe(`${bridge} [1]\n\n${gate} [2]`);
+    expect(offered.selector.notStated).toEqual([]);
+  });
+
+  it('accepts one passage for every part of the question it answers', () => {
+    const offered = offer([route]);
+    expect(offered.rows).toHaveLength(1);
+    expect(offered.selector.render(JSON.stringify({ claims: [claim(offered.rows[0])], notStated: [] }))).toBe(`${route} [1]`);
+    expect(offered.selector.delivery).toBe('VERIFIED');
+  });
+
+  it('offers no selection while a part of the question has no approved passage', () => {
+    expect(offer([bridge]).offered).toBe(false);
+  });
+
+  it('withholds a selection that leaves a part of the question without a passage', () => {
+    const offered = offer([bridge, gate]);
+    expectWithheld(offered, JSON.stringify({ claims: [claim(offered.rows[0])], notStated: [] }),
+      { supported: 1, coverageGaps: 1, rejectionReasons: ['COVERAGE_GAP'] });
+    expect(offered.selector.notStated).toEqual([]);
+  });
+
+  it.each([
+    ['faithful cited prose', () => `${bridge} [1] ${gate} [2]`],
+    ['malformed JSON', () => '{"claims": ['],
+    ['a bare list of claims', (rows: Row[]) => JSON.stringify(rows.map(claim))],
+    ['an empty selection', () => JSON.stringify({ claims: [], notStated: [] })],
+    ['an extra field beside the selection', (rows: Row[]) => JSON.stringify({ claims: rows.map(claim), notStated: [], answer: 'Jump the gap instead.' })]
+  ])('withholds %s in place of a selection', (_name, reply) => {
+    const offered = offer([bridge, gate]);
+    expectWithheld(offered, reply(offered.rows), { supported: 0, citationBindingFailures: 1, rejectionReasons: ['EVIDENCE_BINDING'] });
+    expect(offered.citations.at(-1)).toBe('MISSING_EVIDENCE_ASSOCIATION');
+  });
+
+  it.each([
+    ['evidence that was never offered', (row: Row) => JSON.stringify({ ...claim(row), evidenceId: 'evidence_never_offered' }),
+      { citationBindingFailures: 1 }, 'UNKNOWN_EVIDENCE_IDENTIFIER'],
+    ['a passage bound to another subject', (row: Row, other: Row) => JSON.stringify({ ...claim(row), subjectId: other.subjectId }),
+      { subjectBindingFailures: 1 }, undefined],
+    ['an added field', (row: Row) => JSON.stringify({ ...claim(row), note: 'Jump the gap instead.' }), { notAssessed: 1 }, undefined],
+    ['a repeated field', (row: Row) => JSON.stringify(claim(row)).replace('"value":""', '"value":"Jump the gap instead.","value":""'),
+      { notAssessed: 1 }, undefined]
+  ])('withholds a complete selection that also carries %s', (_name, forged, counts, resolution) => {
+    const offered = offer([bridge, gate]);
+    const [first, second] = offered.rows;
+    // Both parts have a valid passage. One fabricated row still invalidates the whole output.
+    const reply = `{"claims":[${JSON.stringify(claim(first))},${JSON.stringify(claim(second))},${forged(first, second)}],"notStated":[]}`;
+    expect(() => JSON.parse(reply)).not.toThrow();
+    expectWithheld(offered, reply, counts);
+    if (resolution) expect(offered.citations.at(-1)).toBe(resolution);
+  });
+
+  it('omits a detail it cannot verify from a complete selection and says so', () => {
+    const offered = offer([bridge, gate]);
+    const [first, second] = offered.rows;
+    // A passage claim has no text channel, so text in a typed field is an unsupported detail.
+    const answer = offered.selector.render(JSON.stringify({ claims: [claim(first), claim(second),
+      { ...claim(first), value: 'Jump the gap instead.' }], notStated: [] }));
+    expect(answer).toBe(`${bridge} [1]\n\n${gate} [2]\n\n${unverified}`);
+    expect(answer).not.toContain('Jump the gap');
+    expect(offered.selector.delivery).toBe('PARTIAL');
+    expect(offered.traces.at(-1)).toMatchObject({ supported: 2, unsupported: 1, coverageGaps: 0, rejectionReasons: ['UNSUPPORTED'] });
+  });
+
+  it('withholds a selection once the evidence it was offered from has changed', () => {
+    const offered = offer([bridge, gate]);
+    const reply = JSON.stringify({ claims: offered.rows.map(claim), notStated: [] });
+    offered.data.evidence![1].text = 'Open the gate by breaking the lock.';
+    expect(offered.selector.matchesEvidence()).toBe(false);
+    expectWithheld(offered, reply, { citationBindingFailures: 1 });
+    expect(offered.citations.at(-1)).toBe('EVIDENCE_BINDING_CONFLICT');
+  });
+
+  describe('parts of the question the selected sources do not state', () => {
+    const notice = (words: string) => `This answer does not cover this part of your question: ${words}.`;
+
+    it('prints the passages for the other parts and names the missing part in the player\'s words', () => {
+      const offered = offer([bridge, gate]);
+      const answer = offered.selector.render(JSON.stringify({ claims: [claim(offered.rows[0])], notStated: ['requested topic 2'] }));
+      expect(answer).toBe(`${bridge} [1]\n\n${notice('open gate')}`);
+      expect(offered.selector.delivery).toBe('PARTIAL');
+      expect(offered.selector.notStated).toEqual(['requested topic 2']);
+      expect(offered.selector.notStatedNotice).toBe(notice('open gate'));
+      expect(offered.selector.matches(answer)).toBe(true);
+      expect(offered.traces.at(-1)).toMatchObject({ supported: 1, coverageGaps: 0, substantiveContentSurvived: true });
+      // The report is read anew for each reply.
+      offered.selector.render(JSON.stringify({ claims: offered.rows.map(claim), notStated: [] }));
+      expect(offered.selector.notStated).toEqual([]);
+      expect(offered.selector.notStatedNotice).toBeUndefined();
+    });
+
+    it('rejects a choice that selects and disclaims the same passage', () => {
+      const offered = offer([bridge, gate]);
+      expectWithheld(offered, JSON.stringify({ claims: offered.rows.map(claim), notStated: ['requested topic 2'] }),
+        { rejectionReasons: ['COVERAGE_GAP'] });
+    });
+
+    it('cannot hide a supplied guide behind an unstated part and take credit for its citation', () => {
+      const offered = offer([bridge, gate], input, false, ['candidate-0']);
+      expectWithheld(offered, JSON.stringify({ claims: offered.rows.map(claim), notStated: ['requested topic 1'] }),
+        { coverageGaps: 1, rejectionReasons: ['COVERAGE_GAP'] });
+      expect(offered.selector.render(JSON.stringify({ claims: offered.rows.map(claim), notStated: [] })))
+        .toBe(`${bridge} [1]\n\n${gate} [2]`);
+    });
+
+    it.each([
+      ['with no passage selected', () => [] as Row[]],
+      ['with every passage selected', (rows: Row[]) => rows]
+    ])('delivers nothing when every part is reported as not stated, %s', (_name, selected) => {
+      const offered = offer([bridge, gate]);
+      expectWithheld(offered, JSON.stringify({ claims: selected(offered.rows).map(claim), notStated: parts.map(({ part }) => part) }),
+        { supported: 0, coverageGaps: 2, rejectionReasons: ['COVERAGE_GAP'] });
+      // The caller reports the gap by part instead of an invalid answer.
+      expect(offered.selector.notStated).toEqual(['requested topic 1', 'requested topic 2']);
+    });
+
+    it.each([
+      ['a part that was not listed', ['requested topic 9']],
+      ['words in place of a listed part', ['open gate']],
+      ['the same part twice', ['requested topic 2', 'requested topic 2']],
+      ['a value that is not a part', [2]],
+      ['a report that is not a list', 'requested topic 2']
+    ])('withholds a selection that reports %s', (_name, notStated) => {
+      const offered = offer([bridge, gate]);
+      expectWithheld(offered, JSON.stringify({ claims: offered.rows.map(claim), notStated }),
+        { supported: 0, citationBindingFailures: 1, rejectionReasons: ['EVIDENCE_BINDING'] });
+      expect(offered.selector.notStated).toEqual([]);
+    });
+
+    it('withholds a report of one missing part that selects nothing for the other', () => {
+      const offered = offer([bridge, gate]);
+      expectWithheld(offered, JSON.stringify({ claims: [], notStated: ['requested topic 2'] }), { citationBindingFailures: 1 });
+      expect(offered.selector.notStated).toEqual([]);
+    });
+
+    it('accepts no report where the catalog lists no parts of the question', () => {
+      const request = { game: 'Star Wars: The Old Republic', mode: 'guide' as const, requestedVersion: '8.0',
+        prompt: 'All right, let’s test it. Tell me more about Ventures in Star Wars: The Old Republic 8.0.' };
+      const gameplay = 'SWTOR Classic Ventures require a new character and begin with a sequence of class objectives on Veteran difficulty.';
+      const offered = offer([gameplay], request, true);
+      expect(offered.listed).toEqual([]);
+      expect((offered.selector.format.json_schema.schema as { required: string[] }).required).toEqual(['claims']);
+      expectWithheld(offered, JSON.stringify({ claims: offered.rows.map(claim), notStated: [] }), { citationBindingFailures: 1 });
+      expect(offered.selector.render(JSON.stringify({ claims: offered.rows.map(claim) }))).toBe(`${gameplay} [1]`);
+    });
+
+    it('lists the parts of a hinted question in the player\'s words and excuses no passage of its subject', () => {
+      const request = { game: 'Larkspur Workshop', mode: 'guide' as const,
+        prompt: 'I have almost no room in storage. For the sail repair kit in Larkspur Workshop, can you tell me each ingredient and how many to pack?' };
+      const kit = 'The sail repair kit is assembled at the workbench from canvas patches and waxed thread.';
+      // Read on the player's words alone, no part of this question is supported, so nothing can be selected.
+      expect(offer([kit], request).offered).toBe(false);
+      const coverageIntent = resolveGamingCoverageIntent(request, 'sail repair kit crafting recipe', ['recipe ingredients and the amount of each']);
+      expect(coverageIntent).toMatchObject({ hintedSubject: true });
+      const offered = offer([kit], { ...request, coverageIntent });
+      // The hint decides that the passage is about the question. The parts stay the server's reading of the question.
+      expect(offered.rows).toEqual([expect.objectContaining({ covers: ['requested topic'], text: kit })]);
+      expect(offered.listed).toEqual([{ part: 'requested topic 1', words: 'almost no room storage sail repair kit each' },
+        { part: 'requested topic 2', words: 'many pack' }]);
+      expect(offered.selector.sourceCatalog).not.toContain('crafting recipe');
+      const answer = offered.selector.render(JSON.stringify({ claims: offered.rows.map(claim), notStated: ['requested topic 2'] }));
+      expect(answer).toBe(`${kit} [1]\n\n${notice('many pack')}`);
+      expect(offered.selector.delivery).toBe('PARTIAL');
+      expectWithheld(offered, JSON.stringify({ claims: [], notStated: ['requested topic 2'] }), { citationBindingFailures: 1 });
+      expectWithheld(offered, JSON.stringify({ claims: [], notStated: ['requested topic 1', 'requested topic 2'] }),
+        { coverageGaps: 2, rejectionReasons: ['COVERAGE_GAP'] });
+      expect(offered.selector.notStated).toEqual(['requested topic 1', 'requested topic 2']);
+    });
+  });
+});
+
+describe('delivery rule for checked prose', () => {
+  const accepted = { requirement: 'requested topic', evidenceIds: ['record-0'], accepted: true, reason: 'COVERED' as const };
+  const unread = { requirement: 'factual integrity', evidenceIds: [], accepted: false, reason: 'NOT_ASSESSED' as const };
+  const mismatch = { requirement: 'factual integrity', evidenceIds: [], accepted: false, reason: 'CITATION_MISMATCH' as const };
+
+  // Guide, build and meta prose share one rule. A statement that no check
+  // could assess withholds the answer, because nothing verified it.
+  it('delivers checked prose in any mode only when every assessment accepts it', () => {
+    expect(hasGamingAnswerClaimCoverage([accepted])).toBe(true);
+    expect(hasGamingAnswerClaimCoverage([accepted, unread])).toBe(false);
+    expect(hasGamingAnswerClaimCoverage([accepted, mismatch])).toBe(false);
+    expect(hasGamingAnswerClaimCoverage([{ ...accepted, accepted: false, reason: 'UNSUPPORTED_CLAIM' as const }])).toBe(false);
+    expect(hasGamingAnswerClaimCoverage([])).toBe(false);
+  });
 });

@@ -17,6 +17,8 @@ import {
   type GamingStoredEvidenceRecord, type GamingStoredEvidenceChunk, type GamingStoredKnowledgeContext, type GamingStoredKnowledgeInput
 } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
+import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
+import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
 import { describeGamingDocumentSource, resolveGamingDocument, isResolvedGamingDocumentIdentityVerified, projectGamingDocumentPublicUrl,
   GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, type ResolvedGamingDocument } from './gamingDocumentResolution.js';
 import { chunkGamingDocument, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
@@ -179,7 +181,7 @@ function isReviewedOfficialCurrentnessSource(policy: ReturnType<typeof assessGam
 function unsafeHints(candidate: GamingHybridCandidateInput): boolean {
   return Object.entries(candidate).some(([key, value]) => key !== 'url' && value !== undefined
     && (typeof value !== 'string' || value.length > 240
-      || filterGamingDocumentInstructions(value) !== value.normalize('NFKC').replace(/\s+/gu, ' ').trim()));
+      || filterGamingDocumentInstructions(value) !== normalizeGamingDocumentTextBlocks(value.normalize('NFKC'))));
 }
 
 /** Safe acquisition happens once. Full documents stay internal; existing chunks and selection bound context. */
@@ -227,6 +229,7 @@ export async function evaluateGamingHybridCandidates(
   let currentnessFailureBlocksAdvisory = false;
   const allRecords: GamingStoredEvidenceRecord[] = [];
   const terms = buildGamingRetrievalTerms(input).focusTerms;
+  let requirements: ReturnType<typeof buildGamingRequestRequirements> | undefined;
   const queue: Array<{ candidate: GamingHybridCandidateInput; submittedIndex: number; origin?: 'required_official_article' }> =
     submittedCandidates.map((candidate, submittedIndex) => ({ candidate, submittedIndex }));
   try {
@@ -531,7 +534,7 @@ export async function evaluateGamingHybridCandidates(
         ? await captureGamingSourceAuthorityRestrictionCount(storageGame, document.canonicalUrl, signal, remainingMs) : undefined;
       const sourceAssessment = assessGamingClearSource(input, document, { subjectId: candidateId, subjectHash: contentHash,
         actorScopeHash: actorHash(context.actorKey), sourcePolicy: policy, freshness, now: now(),
-        onIdentityAssessment: identity => { identityDiagnostic = identity.diagnostic; }, ...(v2 ? { allowPartialCoverage: true } : {}) });
+        onIdentityAssessment: identity => { identityDiagnostic = identity.diagnostic; }, ...(v2 ? { allowPartialCoverage: true, allowSourceScopedDelivery: input.discoveryType !== 'currentness_verification' } : {}) });
       sourceAssessed = true;
       if (sourceAssessment.gates.identity === 'verified') updateGamingSourceEvaluation(evaluation, 'identity', 'passed', 'ACQUIRED_IDENTITY_VERIFIED', {
         identityRuleId: identityDiagnostic?.ruleId, identityCategory: identityDiagnostic?.evidenceCategory,
@@ -581,6 +584,7 @@ export async function evaluateGamingHybridCandidates(
       // after identity, applicability, CLEAR and the relevance floor. Never
       // copy a submitted label into source metadata or evidence.
       const suggested = v2 && candidate.title ? terms.filter(term => gamingTermCoverage(candidate.title!, [term]) === 1) : [];
+      const requestRequirements = v2 ? (requirements ??= buildGamingRequestRequirements(input)) : [];
       const records = chunks.chunks.filter(chunk => chunk.evidenceUnits?.length
         || !isGamingDocumentOverviewOnly(chunk.text, document.metadata, input.game)).map(chunk => ({
         recordId: `${candidateId}:${chunk.ordinal}`, recordType: input.mode === 'guide' ? 'guide' as const : input.mode === 'build' ? 'build' as const : 'meta' as const,
@@ -593,8 +597,8 @@ export async function evaluateGamingHybridCandidates(
           resolverVersion: document.resolution.resolverVersion, resolutionStrategy: document.resolution.strategy,
           gameName: input.game, edition: freshness.edition ?? input.edition, gamingClear: sourceAssessment,
           approvedContentHash: contentHash, hybridFreshness: { ...freshness } },
-        relevance: Math.max(gamingTermCoverage(chunk.text, terms), v2 && (hasGamingRelevantGuideContribution(chunk.text, input)
-          || buildGamingRequestRequirements(input).some(requirement => gamingTermCoverage(chunk.text, requirement.terms) === 1)) ? 0.25 : 0)
+        relevance: Math.max(gamingTermCoverage(chunk.text, terms), v2 && (hasGamingRelevantGuideContribution(chunk.text, input, requestRequirements)
+          || requestRequirements.some(requirement => gamingTermCoverage(chunk.text, requirement.terms) === 1)) ? 0.25 : 0)
       })).filter(record => record.relevance >= 0.25);
       if (suggested.length) for (const record of records)
         record.relevance = Math.min(1, record.relevance + 0.04 * gamingTermCoverage(record.searchText, suggested));
@@ -606,6 +610,7 @@ export async function evaluateGamingHybridCandidates(
       const sourceContext = { ...pickGamingPlayerContext(input), game: input.game, prompt: input.prompt, mode: input.mode,
         // Membership reprojects the exact same independently owned passage.
         ...(input.procedureFocus ? { procedureFocus: input.procedureFocus } : {}),
+        ...(input.coverageIntent ? { coverageIntent: input.coverageIntent } : {}),
         requestedVersion: input.requestedVersion, region: input.region,
         ...(input.freshnessRequirement ? { freshnessRequirement: input.freshnessRequirement } : {}) };
       const artifact: GamingHybridAcceptedCandidate = { candidateId, actorScopeHash: actorHash(context.actorKey),
@@ -676,6 +681,7 @@ export async function evaluateGamingHybridCandidates(
   const selected = (dependencies.selectEvidence ?? selectStoredGamingEvidence)(allRecords, v2 ? { ...selectionInput,
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) } : selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
+  retainHybridJudgeSpans(knowledge, accepted);
   knowledge.context = knowledge.context.replaceAll('Origin: stored gaming knowledge;', 'Origin: backend-validated transient Gaming evidence;');
   const selectedIds = new Set(knowledge.sources.map(source => source.sourceId));
   for (const evaluation of evaluations) {
@@ -739,9 +745,8 @@ function requiredGamingHybridSourceIds(input: GamingStoredKnowledgeInput,
 }
 
 /** Rebuild the record's text boundary from acquisition and the bound source assessment. */
-function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate): { text: string; articleScoped: boolean } {
-  if (!candidate.sourceAssessment.dimensionScores.alignment.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY'))
-    return { text: gamingClearIntactSourceText(candidate.document), articleScoped: false };
+function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate): { text: string; articleScoped: boolean; prose?: string } {
+  const articleScoped = candidate.sourceAssessment.dimensionScores.alignment.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
   const { document, sourceContext, freshness } = candidate;
   const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game);
   if (gameScoped.status === 'conflict' || gameScoped.status === 'unverified') return { text: '', articleScoped: true };
@@ -750,8 +755,21 @@ function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate)
   if (scoped.status === 'conflict' || scoped.status === 'unverified' && scoped.reasonCodes.length) return { text: '', articleScoped: true };
   const prose = gamingClearIntactProseText(scoped.status === 'verified'
     ? { ...selected, text: scoped.text, evidenceUnits: scoped.units } : selected);
+  if (!articleScoped) return { text: gamingClearIntactSourceText(document), articleScoped, prose };
   const text = normalizeGamingDocumentChunkText(gamingClearScopedArticleText(document, prose, sourceContext.game)).text;
-  return { text, articleScoped: true };
+  return { text, articleScoped, prose: text };
+}
+
+/** Retain governing context from the same assessed acquisition, including
+ * neighbors without query hits. Neither submitted labels nor snippets qualify. */
+function retainHybridJudgeSpans(knowledge: GamingStoredKnowledgeContext, accepted: readonly GamingHybridAcceptedCandidate[]) {
+  for (const candidate of accepted) {
+    const selected = knowledge.evidence?.filter(chunk => chunk.sourceId === candidate.candidateId
+      && chunk.publicUrl === candidate.publicUrl && chunk.revisionId === candidate.contentHash && !chunk.evidenceUnits?.length);
+    if (!selected?.length) continue;
+    const { prose } = gamingHybridRecordTextBinding(candidate);
+    for (const chunk of selected) chunk.judgeSpan = gamingJudgeSpan(chunk, prose ?? '', candidate.sourceContext);
+  }
 }
 
 function isGamingHybridRecordTextBound(record: GamingStoredEvidenceRecord,
@@ -802,6 +820,7 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
   const selected = selectStoredGamingEvidence(records, { ...input, requireRequestCoverage: true,
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) }, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
+  retainHybridJudgeSpans(knowledge, accepted);
   knowledge.materialConflict = hasGamingMaterialConflict(fullAssessment);
   knowledge.structuralConflictAssessmentUnavailable = fullAssessment.blockingFindings
     .some(finding => finding.code === 'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');
@@ -892,10 +911,13 @@ export function selectGamingHybridEvidence(input: GamingStoredKnowledgeInput,
 function isGamingHybridChunkBound(chunk: GamingStoredEvidenceChunk, candidate: GamingHybridAcceptedCandidate): boolean {
   const record = candidate.evidenceRecords?.find(item => item.recordId === chunk.recordId
     && item.sourceId === candidate.candidateId && item.revisionId === candidate.contentHash && item.publicUrl === candidate.publicUrl);
-  if (!record || !isGamingHybridRecordTextBound(record, gamingHybridRecordTextBinding(candidate))) return false;
+  if (!record) return false;
+  const binding = gamingHybridRecordTextBinding(candidate);
+  if (!isGamingHybridRecordTextBound(record, binding)) return false;
   const projected = projectStoredGamingEvidenceCandidates([record], { ...candidate.sourceContext, requireRequestCoverage: true }, hybridEvidenceLimits())[0]?.evidence;
-  return projected?.text === chunk.text && (chunk.evidenceUnits ?? []).every(unit => projected.evidenceUnits
-    ?.some(approved => gamingClearHash(approved) === gamingClearHash(unit)));
+  if (!projected || projected.text !== chunk.text
+    || gamingClearHash(projected.evidenceUnits ?? []) !== gamingClearHash(chunk.evidenceUnits ?? [])) return false;
+  return gamingClearHash([chunk.judgeSpan]) === gamingClearHash([gamingJudgeSpan(projected, binding.prose ?? '', candidate.sourceContext)]);
 }
 
 /** Defense in depth at both generation and citation return boundaries. */
