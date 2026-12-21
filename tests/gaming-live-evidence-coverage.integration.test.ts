@@ -306,7 +306,6 @@ async function answer(urls: string[], overrides: Record<string, unknown> = {}) {
   const initial = await run.query(overrides);
   expect(initial.result).toMatchObject({ state: 'discovery_required', nextAction: 'search' });
   const final = await run.submit(initial.result, urls);
-  if (final.result.state !== 'answer_ready') process.stderr.write(`LIVE_EVIDENCE_DIAGNOSTIC ${JSON.stringify(final.result)}\n`);
   return { run, initial: initial.result, result: final.result, statusCode: final.statusCode };
 }
 
