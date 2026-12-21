@@ -6,8 +6,12 @@ import type { FindOrCreateGptJobOptions } from '@core/db/repositories/jobReposit
 import type { JobData } from '@core/db/schema.js';
 import { readSessionContext } from '@platform/runtime/sessionContext.js';
 import {
-  CORE_MCP_PATH, CORE_QUERY_SCOPE, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE,
+  CORE_APPROVAL_PATH, CORE_MCP_PATH, CORE_QUERY_SCOPE, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE,
 } from '@shared/chatgpt/coreMcpContract.js';
+import { readPasskeyCredentials } from '@shared/security/passkeyAssertion.js';
+import {
+  FIXTURE_APPROVAL_ORIGIN, FIXTURE_RELYING_PARTY, createFixturePasskey, ownerSide,
+} from './helpers/fixturePasskey.js';
 
 const jobs = new Map<string, JobData>();
 const sessions = new Map<string, { owner: string; revision: string; envelope: string }>();
@@ -63,6 +67,7 @@ jest.unstable_mockModule('@services/chatgptCoreDiagnostics.js', () => ({ inspect
 jest.unstable_mockModule('@services/chatgptCoreProductivity.js', () => ({ inspectChatGptCoreProductivity: jest.fn() }));
 
 const { executeCoreMcp } = await import('../src/chatgpt/core.js');
+const { createOwnerApprovals } = await import('@services/ownerApprovals.js');
 const { createCoreTokenVerifier } = await import('../src/chatgpt/coreAuth.js');
 const { executeCoreQueuedJob } = await import('../src/services/chatgptCoreJobs.js');
 
@@ -145,35 +150,45 @@ describe('private Core canonical execution', () => {
       .resolves.toEqual({ ok: true, sessionId, notes: [save.text] });
   });
 
-  it('takes an approval for another client only from outside the tool arguments, and never for ChatGPT', async () => {
+  it('saves a note for another client only after the owner approves it on the approval page, and never asks for ChatGPT', async () => {
     const owner = await principal();
     const added = await principal('fixture-owner', memoryScopes, additionalClientId);
     const sessionId = getId(await executeCoreMcp(owner, 'startCoreSession', { idempotencyKey: 'owned-session' }), 'sessionId');
-    const save = { sessionId, text: 'An exact fixture note.', idempotencyKey: 'form-save' };
-    const ask = async (args: object = save) => {
-      const asked = await executeCoreMcp(added, 'writeCoreMemory', args, { approval: { canAsk: true } });
-      if (!('approvalRequest' in asked)) throw new Error('Approval request missing.');
-      return asked.approvalRequest;
+    const save = { sessionId, text: 'An exact fixture note.', idempotencyKey: 'page-save' };
+    const approvals = createOwnerApprovals();
+    const approval = { page: `${FIXTURE_APPROVAL_ORIGIN}${CORE_APPROVAL_PATH}`, approvals };
+    const passkey = createFixturePasskey();
+    const verification = {
+      relyingParty: { origin: FIXTURE_APPROVAL_ORIGIN, rpId: FIXTURE_RELYING_PARTY }, credentials: readPasskeyCredentials(passkey.line)!,
     };
-    const { challengeId, message } = await ask();
-    expect(message).toMatch(new RegExp(` ([A-Z]{6}) ${save.text.replaceAll('.', '\\.')} \\1$`));
+    const asked = await executeCoreMcp(added, 'writeCoreMemory', save, { approval });
+    expect(asked).toEqual({
+      ok: false, error: { code: 'CORE_APPROVAL_REQUIRED', message: expect.stringContaining('approvalUrl') },
+      approvalUrl: expect.stringMatching(/^https:\/\/core-resource\.invalid\/chatgpt\/core\/approve#[\w-]{43}$/),
+      approvalExpiresAt: expect.any(String),
+    });
+    const approvalUrl = (asked as { approvalUrl: string }).approvalUrl;
+    await expect(executeCoreMcp(added, 'writeCoreMemory', save, { approval })).resolves.toEqual(asked);
     saveChatGptCoreSessionMemory.mockClear();
 
-    // A token among the arguments is invalid even when the call can ask and the token is the real challenge.
-    await expect(executeCoreMcp(added, 'writeCoreMemory', { ...save, confirmationToken: challengeId }, { approval: { canAsk: true } }))
-      .resolves.toMatchObject({ ok: false, error: { code: 'CORE_INPUT_INVALID' } });
-    // ChatGPT keeps its own flow. An approval object changes nothing there.
-    await expect(executeCoreMcp(owner, 'writeCoreMemory', save, { approval: { canAsk: true, challengeId, answer: 'approved' } }))
+    // A token among the arguments is invalid, whether it is a ChatGPT confirmation or the approval itself.
+    for (const confirmationToken of [randomUUID(), new URL(approvalUrl).hash.slice(1)]) {
+      await expect(executeCoreMcp(added, 'writeCoreMemory', { ...save, confirmationToken }, { approval }))
+        .resolves.toMatchObject({ ok: false, error: { code: 'CORE_INPUT_INVALID' } });
+    }
+    // ChatGPT keeps its own flow. An approval channel changes nothing there.
+    await expect(executeCoreMcp(owner, 'writeCoreMemory', save, { approval }))
       .resolves.toMatchObject({ ok: false, error: { code: 'CORE_CONFIRMATION_REQUIRED' }, confirmationToken: expect.any(String) });
     expect(saveChatGptCoreSessionMemory).not.toHaveBeenCalled();
 
-    await expect(executeCoreMcp(added, 'writeCoreMemory', save, { approval: { canAsk: true, challengeId, answer: 'approved' } }))
-      .resolves.toEqual({ ok: true, sessionId });
+    await expect(ownerSide(approvals, passkey, verification).approve(new URL(approvalUrl).hash.slice(1)))
+      .resolves.toMatchObject({ ok: true, approval: { status: 'completed', frontend: 'added' } });
     expect(saveChatGptCoreSessionMemory).toHaveBeenCalledTimes(1);
+    await expect(executeCoreMcp(added, 'writeCoreMemory', save, { approval })).resolves.toEqual({ ok: true, sessionId });
+    await expect(executeCoreMcp(added, 'readCoreMemory', { sessionId })).resolves.toEqual({ ok: true, sessionId, notes: [save.text] });
+    // Another owner cannot ask for a note in this session.
     const otherOwner = await principal('fixture-other-owner', memoryScopes, additionalClientId);
-    const next = await ask({ ...save, idempotencyKey: 'next-form-save' });
-    await expect(executeCoreMcp(otherOwner, 'writeCoreMemory', { ...save, idempotencyKey: 'next-form-save' },
-      { approval: { canAsk: true, challengeId: next.challengeId, answer: 'approved' } }))
+    await expect(executeCoreMcp(otherOwner, 'writeCoreMemory', { ...save, idempotencyKey: 'next-page-save' }, { approval }))
       .resolves.toMatchObject({ ok: false, error: { code: 'CORE_SESSION_NOT_FOUND' } });
     expect(saveChatGptCoreSessionMemory).toHaveBeenCalledTimes(1);
   });

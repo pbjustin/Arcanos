@@ -5,6 +5,8 @@ import { afterAll, beforeAll, expect, it, jest } from '@jest/globals';
 import { generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import request from 'supertest';
+import { approvalIdOf, approvalPage } from '../helpers/approvalPage.js';
+import { createFixturePasskey } from '../helpers/fixturePasskey.js';
 import { statelessMcpRequest } from '../helpers/statelessMcpRequest.js';
 import { assertDisposablePostgresTestDatabaseUrl, resolvePostgresTestDatabaseUrl } from './postgresTestDatabase.js';
 
@@ -46,6 +48,9 @@ const { claimNextPendingJob, updateClaimedJobTerminal } = await import('@core/db
 const { loadMemory, saveMemory, deleteMemory, getMemoryRecordByKey } = await import('@core/db/repositories/memoryRepository.js');
 const { executeCoreQueuedJob } = await import('@services/chatgptCoreJobs.js');
 const { createChatGptCoreMcpRouter } = await import('../../src/routes/chatgptCoreMcp.js');
+const { createChatGptCoreApprovalRouter } = await import('../../src/routes/chatgptCoreApproval.js');
+const { createOwnerApprovals } = await import('@services/ownerApprovals.js');
+const { readPasskeyCredentials } = await import('@shared/security/passkeyAssertion.js');
 const { CORE_MCP_PATH, CORE_METADATA_PATH, CORE_SCOPES } = await import('@shared/chatgpt/coreMcpContract.js');
 const { computeGptJobLifecycleDeadlines } = await import('@shared/gpt/gptJobLifecycle.js');
 
@@ -80,16 +85,24 @@ afterAll(async () => {
 
 withDatabase('serves learning aggregates and enforces ownership, confirmation and continuity through PostgreSQL', async () => {
   const issuer = 'https://core-issuer.example.test/';
-  const resource = `https://arcanos.example.test${CORE_MCP_PATH}`;
+  const site = { origin: 'https://arcanos.example.test', rpId: 'arcanos.example.test' };
+  const resource = `${site.origin}${CORE_MCP_PATH}`;
   const oauthClientId = 'core-fixture-client';
   const claudeClientId = 'claude-fixture-client';
   const { publicKey, privateKey } = await generateKeyPair('ES256');
-  async function makeClient(ownerSubject: string, clientId = oauthClientId) {
+  const passkey = createFixturePasskey();
+  /** The approvals of one web process. A second store stands for a second process. */
+  const approvals = createOwnerApprovals();
+  async function makeClient(ownerSubject: string, clientId = oauthClientId, processApprovals = approvals) {
     const app = express();
+    const configuration = { status: 'ready' as const, issuer, resource, ownerSubject, oauthClientId,
+      additionalClients: [{ frontend: 'claude', oauthClientId: claudeClientId }],
+      approvalPasskeys: readPasskeyCredentials(passkey.line)!,
+      jwksUrl: new URL('jwks', issuer).href, metadataUrl: new URL(CORE_METADATA_PATH, resource).href };
+    app.use(createChatGptCoreApprovalRouter({ configuration, approvals: processApprovals, isUnsafe: () => false }));
     app.use(createChatGptCoreMcpRouter({
-      configuration: { status: 'ready', issuer, resource, ownerSubject, oauthClientId,
-        additionalClients: [{ frontend: 'claude', oauthClientId: claudeClientId }],
-        jwksUrl: new URL('jwks', issuer).href, metadataUrl: new URL(CORE_METADATA_PATH, resource).href },
+      configuration,
+      approvals: processApprovals,
       verification: { keyResolver: async () => publicKey, readEnvironmentValue: () => undefined },
       isUnsafe: () => false,
       providerAdmission: (_req, _res, next) => next()
@@ -104,17 +117,19 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
       expect(response.status).toBe(200);
       return response.body.result;
     }
-    /** A save from an app that shows Core's form. `fromApp` is what the app adds beside its model's arguments. */
-    async function saveWithForm(args: Record<string, unknown>, fromApp: Record<string, unknown> = {}) {
-      const { body, headers } = statelessMcpRequest('tools/call', { name: 'writeCoreMemory', arguments: args, ...fromApp });
+    /** The same call over MCP 2026-07-28. */
+    async function callStateless(name: string, args: Record<string, unknown>) {
+      const { body, headers } = statelessMcpRequest('tools/call', { name, arguments: args });
       const response = await request(app).post(CORE_MCP_PATH)
         .set({ Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream', ...headers }).send(body);
       expect(response.status).toBe(200);
-      return response.body.result;
+      return response.body.result.structuredContent;
     }
     return {
       callResult,
-      saveWithForm,
+      callStateless,
+      /** The owner's browser on this process's approval page. */
+      page: approvalPage(app, passkey, site),
       async call(name: string, args: Record<string, unknown>) {
         return (await callResult(name, args)).structuredContent;
       },
@@ -229,7 +244,7 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   expect(model).toHaveBeenCalledTimes(3);
 
   // A second frontend that picks the same keys stays separate until the owner supplies the exact session.
-  const { call: claude, callResult: claudeResult, saveWithForm } = await makeClient('fixture-owner', claudeClientId);
+  const { call: claude, callResult: claudeResult, callStateless: claudeStateless, page } = await makeClient('fixture-owner', claudeClientId);
   const separate = await claude('startCoreSession', { idempotencyKey: 'core-fixture-session' });
   expect(separate).toEqual({ ok: true, sessionId: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(separate.sessionId).not.toBe(sessionId);
@@ -238,7 +253,7 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   const secondSave = { sessionId, text: 'synthetic detail pending approval', idempotencyKey: 'core-fixture-note-two' };
   const challenge = await core('writeCoreMemory', secondSave);
   expect(await claudeResult('writeCoreMemory', { ...secondSave, confirmationToken: challenge.confirmationToken })).toEqual({
-    isError: true, content: [{ type: 'text', text: 'CORE_TOOL_UNAVAILABLE' }],
+    isError: true, content: [{ type: 'text', text: 'CORE_INPUT_INVALID' }],
   });
   expect(await core('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text] });
   const confirmed = { ...secondSave, confirmationToken: challenge.confirmationToken };
@@ -246,22 +261,55 @@ withDatabase('serves learning aggregates and enforces ownership, confirmation an
   expect(await core('writeCoreMemory', confirmed)).toEqual({ ok: true, sessionId });
   expect(await claude('readCoreMemory', { sessionId })).toMatchObject({ ok: true, notes: [save.text, secondSave.text] });
 
-  // Claude saves only with the owner's answer from its form. Simultaneous answers still write one row version.
-  const formSave = { sessionId, text: 'synthetic detail approved in a form', idempotencyKey: 'core-fixture-note-two' };
-  const declined = await saveWithForm(formSave);
-  expect(declined).toMatchObject({ resultType: 'input_required', requestState: expect.any(String) });
-  await saveWithForm(formSave, { inputResponses: { approval: { action: 'decline' } }, requestState: declined.requestState });
+  // Claude saves only after the owner approves on the ARCANOS page with their passkey.
+  const link = expect.stringMatching(/^https:\/\/arcanos\.example\.test\/chatgpt\/core\/approve#[\w-]{43}$/);
+  const deniedSave = { sessionId, text: 'synthetic detail that the owner denies', idempotencyKey: 'core-fixture-note-two' };
+  const denied = await claude('writeCoreMemory', deniedSave);
+  expect(denied).toEqual({ ok: false, error: { code: 'CORE_APPROVAL_REQUIRED', message: expect.any(String) }, approvalUrl: link,
+    approvalExpiresAt: expect.any(String) });
+  expect((await page.deny(approvalIdOf(denied.approvalUrl))).body.approval.status).toBe('denied');
+  expect(await claudeStateless('writeCoreMemory', deniedSave)).toMatchObject({ ok: false, error: { code: 'CORE_APPROVAL_DECLINED' } });
   const revision = async () => (await admin!.query(
     "SELECT value->'payload'->>'revision' AS revision FROM memory WHERE strpos(key, $1) > 0", [sessionId])).rows[0].revision;
+  const notesBefore = [save.text, secondSave.text];
+  expect(await core('readCoreMemory', { sessionId })).toMatchObject({ notes: notesBefore });
+
+  // Simultaneous decisions and requests write one row version.
+  const pageSave = { sessionId, text: 'synthetic detail approved on the page', idempotencyKey: 'core-fixture-note-three' };
+  const asked = await claudeStateless('writeCoreMemory', pageSave);
+  expect(asked).toMatchObject({ error: { code: 'CORE_APPROVAL_REQUIRED' }, approvalUrl: link });
+  const id = approvalIdOf(asked.approvalUrl);
+  const reviews: string[] = [];
+  for (let tab = 0; tab < 3; tab += 1) reviews.push((await page.review(id)).body.review);
+  const { challenge: approveChallenge } = (await page.challenge(id, 'approve', reviews[0]).expect(200)).body.passkey;
   const before = await revision();
-  const asked = await saveWithForm(formSave);
-  const approved = { inputResponses: { approval: { action: 'accept', content: { approve: true } } }, requestState: asked.requestState };
-  const outcomes = await Promise.all([saveWithForm(formSave, approved), saveWithForm(formSave, approved), saveWithForm(formSave, approved)]);
-  expect(outcomes.map(outcome => outcome.structuredContent)).toContainEqual({ ok: true, sessionId });
+  const [decisions, replies] = await Promise.all([
+    Promise.all(reviews.map(review => page.post('decide', {
+      approval: id, decision: 'approve', review, challenge: approveChallenge,
+      credential: passkey.assert(approveChallenge, { origin: site.origin, rpId: site.rpId }),
+    }))),
+    Promise.all([claude('writeCoreMemory', pageSave), claudeStateless('writeCoreMemory', pageSave)]),
+  ]);
+  expect(decisions.map(decision => decision.status).sort()).toEqual([200, 409, 409]);
+  for (const reply of replies) expect([true, 'CORE_APPROVAL_REQUIRED']).toContain(reply.ok || reply.error.code);
   expect(await revision()).toBe(String(BigInt(before) + 1n));
-  expect((await saveWithForm(formSave, approved)).structuredContent).toEqual({ ok: true, sessionId });
+  expect(await claude('writeCoreMemory', pageSave)).toEqual({ ok: true, sessionId });
+  expect(await claudeStateless('writeCoreMemory', pageSave)).toEqual({ ok: true, sessionId });
+
+  // Two processes that each hold an approval for the same request, as during a rolling deploy, still store it once.
+  const [left, right] = [await makeClient('fixture-owner', claudeClientId, createOwnerApprovals()),
+    await makeClient('fixture-owner', claudeClientId, createOwnerApprovals())];
+  const replicated = { sessionId, text: 'synthetic detail approved in two processes', idempotencyKey: 'core-fixture-note-four' };
+  const [leftAsked, rightAsked] = [await left.call('writeCoreMemory', replicated), await right.call('writeCoreMemory', replicated)];
+  expect(leftAsked.approvalUrl).not.toBe(rightAsked.approvalUrl);
+  const beforeBoth = await revision();
+  const both = await Promise.all([left.page.approve(approvalIdOf(leftAsked.approvalUrl)),
+    right.page.approve(approvalIdOf(rightAsked.approvalUrl))]);
+  expect(both.map(decided => decided.body.approval.status)).toEqual(['completed', 'completed']);
+  expect(await revision()).toBe(String(BigInt(beforeBoth) + 1n));
+  expect(await left.call('writeCoreMemory', replicated)).toEqual({ ok: true, sessionId });
   expect(await core('readCoreMemory', { sessionId }))
-    .toMatchObject({ ok: true, notes: [save.text, secondSave.text, formSave.text] });
+    .toMatchObject({ ok: true, notes: [...notesBefore, pageSave.text, replicated.text] });
   const continued = await claude('coreAsk', { sessionId, prompt: followUpPrompt, idempotencyKey: first.idempotencyKey });
   expect(continued.jobId).not.toBe(admitted.jobId);
   expect(await complete(continued.jobId)).toMatchObject({

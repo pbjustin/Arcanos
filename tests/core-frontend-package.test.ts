@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from '@jest/globals';
 import {
-  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_SCOPES, coreMcpTools,
+  CORE_APPROVAL_PATH, CORE_MCP_PATH, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_SCOPES, coreMcpTools,
 } from '@shared/chatgpt/coreMcpContract.js';
 
 const root = new URL('../integrations/arcanos-core/', import.meta.url);
@@ -46,6 +46,8 @@ describe('portable Core package', () => {
       'show the user the proposed save and wait for their approval',
       'Only the user can approve a note',
       'Do not ask for approval in the conversation as well, answer for the user, or say that they approved',
+      'give the user that link exactly as returned, without opening, shortening, or rewriting it',
+      'repeat exactly the same save with the same request key',
       'Keep conversations separate by default, including between frontends',
       'A result read never requires another generation request',
     ]) expect(skill).toContain(rule);
@@ -65,16 +67,19 @@ describe('portable Core package', () => {
         chatgpt: { authorizationChallenge: 'tool_result_metadata', memorySaveApproval: 'confirmation_token' },
         claude: {
           authorizationChallenge: 'http_403_insufficient_scope', clientRegistration: 'pre_registered_public_client',
-          memorySaveApproval: 'elicitation_form', memorySaveProtocolVersion: '2026-07-28',
+          memorySaveApproval: 'approval_page_passkey', approvalPath: CORE_APPROVAL_PATH, approvalSetting: 'CHATGPT_CORE_APPROVAL_PASSKEYS',
           connector: { redirectUris: ['https://claude.ai/api/mcp/auth_callback'], keepApprovalFor: ['writeCoreMemory'] },
         },
       },
     });
+    // The page works over every protocol version, so no frontend depends on one for saves.
+    expect(record.frontends.claude).not.toHaveProperty('memorySaveProtocolVersion');
     const documented = readFileSync(new URL('../docs/CONFIGURATION.md', import.meta.url), 'utf8');
     const example = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
-    for (const { clientSetting } of Object.values(record.frontends) as { clientSetting: string }[]) {
-      expect(documented).toContain(`\`${clientSetting}\``);
-      expect(example).toContain(`${clientSetting}=`);
+    for (const setting of (Object.values(record.frontends) as { clientSetting: string; approvalSetting?: string }[])
+      .flatMap(({ clientSetting, approvalSetting }) => approvalSetting ? [clientSetting, approvalSetting] : [clientSetting])) {
+      expect(documented).toContain(`\`${setting}\``);
+      expect(example).toContain(`${setting}=`);
     }
   });
 

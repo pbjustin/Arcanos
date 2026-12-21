@@ -10,6 +10,7 @@ import {
   GENERATED_AT, PRIVATE_DETAIL, backend, coreApp, coreConfiguration, coreToken, initializeRequest, settleCoreJob,
   toolCall, toolsList, type CoreConfiguration,
 } from './helpers/coreMcpBackend.js';
+import { createFixturePasskey } from './helpers/fixturePasskey.js';
 
 const { createPublicProviderRateLimitMiddleware } = await import('../src/transport/http/middleware/publicProviderAdmission.js');
 
@@ -275,6 +276,12 @@ it('stops an operation after 35 seconds, or earlier when its access token expire
 
 it('is unchanged for ChatGPT when another frontend is approved', async () => {
   expect(await transcribe(coreConfiguration(anotherFrontend))).toEqual(readBaseline());
+}, 60_000);
+
+it('is unchanged for ChatGPT when the owner has registered an approval passkey too', async () => {
+  const configuration = coreConfiguration({ ...anotherFrontend, CHATGPT_CORE_APPROVAL_PASSKEYS: createFixturePasskey().line });
+  expect(configuration.approvalPasskeys).toHaveLength(1);
+  expect(await transcribe(configuration)).toEqual(readBaseline());
 }, 60_000);
 
 it('changes only the scopes requested before a client is known when broader initial consent is configured', async () => {

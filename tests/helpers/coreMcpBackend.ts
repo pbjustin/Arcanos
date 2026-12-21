@@ -6,8 +6,10 @@ import type { FindOrCreateGptJobOptions } from '@core/db/repositories/jobReposit
 import type { JobData } from '@core/db/schema.js';
 import { CORE_MCP_PATH, CORE_SCOPES } from '@shared/chatgpt/coreMcpContract.js';
 
+export { approvalIdOf, approvalPage } from './approvalPage.js';
+
 /**
- * The real Core route, OAuth verifier, executor, job, session, confirmation and redaction code over
+ * The real Core route, OAuth verifier, executor, job, session, confirmation, approval page and redaction code over
  * in-memory storage. Only persistence, the model provider and host observations are replaced, so every
  * provider call or stored record a test observes was caused by the code under test.
  */
@@ -40,6 +42,8 @@ export const backend = {
   events: [] as { level: string; event: string; data?: Record<string, unknown> }[],
   queueAvailable: true,
   providerOutcome: undefined as undefined | (() => Promise<unknown>),
+  /** What the host's safety state reports to code that reads it directly, such as an approved operation. */
+  unsafe: false,
   reset() {
     this.jobs.clear();
     this.sessions.clear();
@@ -49,6 +53,7 @@ export const backend = {
     this.events.length = 0;
     this.queueAvailable = true;
     this.providerOutcome = undefined;
+    this.unsafe = false;
     process.env.ARCANOS_CHATGPT_CORE_STORAGE_KEY = storageKey;
     Object.assign(process.env, productivityEnvironment);
   },
@@ -126,7 +131,7 @@ jest.unstable_mockModule('@core/db/repositories/memoryRepository.js', () => ({
   },
 }));
 // The real safety state is loaded from a file that other suites write, so it must not decide these results.
-jest.unstable_mockModule('@services/safety/runtimeState.js', () => ({ hasUnsafeBlockingConditions: () => false }));
+jest.unstable_mockModule('@services/safety/runtimeState.js', () => ({ hasUnsafeBlockingConditions: () => backend.unsafe }));
 jest.unstable_mockModule('@services/openai/clientBridge.js', () => ({ getOpenAIClientOrAdapter: () => ({ client: {} }) }));
 jest.unstable_mockModule('@services/arcanos-core.js', () => ({
   runArcanosCoreQuery: async ({ client: _client, ...input }: Record<string, unknown>) => {
@@ -172,6 +177,7 @@ jest.unstable_mockModule('@services/arcanos-productivity.js', () => ({
 
 const { readSessionContext } = await import('@platform/runtime/sessionContext.js');
 const { createChatGptCoreMcpRouter } = await import('../../src/routes/chatgptCoreMcp.js');
+const { createChatGptCoreApprovalRouter } = await import('../../src/routes/chatgptCoreApproval.js');
 export const coreAuth = await import('../../src/chatgpt/coreAuth.js');
 const { executeCoreQueuedJob } = await import('../../src/services/chatgptCoreJobs.js');
 export type CoreConfiguration = NonNullable<NonNullable<Parameters<typeof createChatGptCoreMcpRouter>[0]>['configuration']>;
@@ -207,16 +213,22 @@ const recordEvents: RequestHandler = (req, _res, next) => {
   next();
 };
 
+/** The Core routes as the application mounts them: the owner's approval page, then the MCP resource. */
 export function coreApp(options: Parameters<typeof createChatGptCoreMcpRouter>[0] = {}) {
   const application = express();
   application.use(recordEvents);
+  const configuration = options.configuration ?? coreConfiguration();
+  const isUnsafe = options.isUnsafe ?? (() => false);
+  application.use(createChatGptCoreApprovalRouter({
+    configuration, isUnsafe, ...(options.approvals ? { approvals: options.approvals } : {}),
+  }));
   application.use(createChatGptCoreMcpRouter({
-    configuration: coreConfiguration(),
     verification: { keyResolver, readEnvironmentValue: () => undefined },
     providerAdmission: (_req, _res, next) => { backend.providerAdmissions += 1; next(); },
-    isUnsafe: () => false,
     timeoutMs: FIXTURE_OPERATION_TIMEOUT_MS,
     ...options,
+    configuration,
+    isUnsafe,
   }));
   return application;
 }
@@ -226,7 +238,7 @@ export async function settleCoreJob(jobId: string) {
   const job = backend.jobs.get(jobId);
   if (!job) throw new Error('Fixture job missing.');
   const result = await executeCoreQueuedJob(jobId, job.input);
-  Object.assign(job, { status: result.status, output: result.output, error_message: result.errorMessage ?? null });
+  Object.assign(job, { status: result.status, output: result.output, error_message: 'errorMessage' in result ? result.errorMessage ?? null : null });
   return result;
 }
 

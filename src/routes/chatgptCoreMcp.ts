@@ -2,10 +2,7 @@ import express, { type RequestHandler, type Response } from 'express';
 import { TextDecoder } from 'node:util';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import {
-  CLIENT_CAPABILITIES_META_KEY, Server as StatelessServer, classifyInboundRequest, createMcpHandler, inputRequired, inputResponse,
-  type ServerContext,
-} from '@modelcontextprotocol/server';
+import { Server as StatelessServer, classifyInboundRequest, createMcpHandler } from '@modelcontextprotocol/server';
 import {
   CallToolRequestSchema, ErrorCode, JSONRPCRequestSchema, ListToolsRequestSchema, McpError, SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -14,19 +11,20 @@ import { apiLogger } from '@platform/logging/structuredLogging.js';
 import { config as runtimeConfig } from '@platform/runtime/config.js';
 import { createRateLimitMiddleware } from '@platform/runtime/security.js';
 import {
-  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE, coreMcpFormTools, coreMcpTools,
+  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_MEMORY_READ_SCOPE, CORE_MEMORY_WRITE_SCOPE, coreMcpApprovalTools, coreMcpTools,
   coreMcpToolScope, isCoreMcpInput, isCoreMcpMutation, isCoreMcpOutput, isCoreMcpToolName, type CoreMcpToolName, type CoreScope,
 } from '@shared/chatgpt/coreMcpContract.js';
 import { createClientDisconnectAbortScope } from '@shared/http/clientDisconnectAbort.js';
-import { isRecord } from '@shared/typeGuards.js';
 import { hasUnsafeBlockingConditions } from '@services/safety/runtimeState.js';
 import {
   publicProviderRateLimit, resolvePublicProviderClientIdentity,
 } from '@transport/http/middleware/publicProviderAdmission.js';
 import type { ChatGptPrincipal } from '../chatgpt/auth.js';
-import type { CoreApproval, CoreApprovalRequest, executeCoreMcp } from '../chatgpt/core.js';
+import type { OwnerApprovals } from '@services/ownerApprovals.js';
+import type { CoreApprovalChannel, executeCoreMcp } from '../chatgpt/core.js';
+import { coreApprovals } from '../chatgpt/coreApprovals.js';
 import {
-  CHATGPT_FRONTEND, coreAuthChallenge, corePrincipalActorKey, corePrincipalFrontend, coreProtectedResourceMetadata,
+  CHATGPT_FRONTEND, coreApprovalPage, coreAuthChallenge, corePrincipalActorKey, corePrincipalFrontend, coreProtectedResourceMetadata,
   createCoreTokenVerifier, hasCorePermission, isCoreToolAvailableForFrontend, readCoreAuthConfiguration,
   type CoreAuthConfiguration, type ReadyCoreAuthConfiguration,
 } from '../chatgpt/coreAuth.js';
@@ -45,10 +43,7 @@ function missingScopes(principal: ChatGptPrincipal, name: CoreMcpToolName, args:
 /** The first MCP version that sends every request on its own. A client with a newer one is told to use this one. */
 const STATELESS_PROTOCOL_VERSION = '2026-07-28';
 
-/**
- * Only the stateless protocol lets Core ask the owner in a form. ChatGPT keeps the protocol and the save flow that
- * its installed app uses.
- */
+/** Frontends other than ChatGPT may use the stateless protocol. ChatGPT keeps the protocol that its installed app uses. */
 function usesStatelessMcp(req: express.Request, frontend: string): boolean {
   const version = req.get('mcp-protocol-version');
   return frontend !== CHATGPT_FRONTEND && req.body?.method !== 'initialize'
@@ -96,39 +91,6 @@ function isRunnableStatelessCall(req: express.Request, name: string): boolean {
     && (requestState === undefined || typeof requestState === 'string');
 }
 
-const APPROVAL_REQUEST = 'approval';
-
-/** Ask the owner through the app. The app returns the challenge as state, and its model sees neither. */
-function askOwner({ message, challengeId }: CoreApprovalRequest['approvalRequest']) {
-  return inputRequired({
-    inputRequests: {
-      [APPROVAL_REQUEST]: inputRequired.elicit({
-        message,
-        requestedSchema: {
-          type: 'object', properties: { approve: { type: 'boolean', title: 'Save this exact note', default: false } },
-        },
-      }),
-    },
-    requestState: challengeId,
-  });
-}
-
-/** Read the owner's answer from where the app puts it, beside the tool arguments. Only a ticked box approves. */
-function readApproval({ mcpReq }: ServerContext): CoreApproval {
-  const declared = (mcpReq.envelope as Record<string, unknown> | undefined)?.[CLIENT_CAPABILITIES_META_KEY];
-  const elicitation = isRecord(declared) ? declared.elicitation : undefined;
-  const reply = inputResponse(mcpReq.inputResponses, APPROVAL_REQUEST);
-  return {
-    // An empty declaration means forms. One that names only links does not.
-    canAsk: isRecord(elicitation) && (isRecord(elicitation.form) || elicitation.url === undefined),
-    challengeId: mcpReq.requestState<string>(),
-    ...(reply.kind !== 'elicit' ? {} : {
-      answer: reply.action === 'cancel' ? 'unanswered'
-        : reply.action === 'accept' && reply.content?.approve === true ? 'approved' : 'declined',
-    }),
-  };
-}
-
 /** Answer one stateless request. Core has already authenticated, bounded and parsed it. */
 async function answerStatelessRequest(req: express.Request, res: Response, server: StatelessServer, signal: AbortSignal) {
   // Core has already accepted the body as JSON.
@@ -163,6 +125,8 @@ export function createChatGptCoreMcpRouter(options: {
   providerAdmission?: RequestHandler;
   isUnsafe?: typeof hasUnsafeBlockingConditions;
   timeoutMs?: number;
+  /** The approvals that the owner's approval page decides. */
+  approvals?: OwnerApprovals;
 } = {}) {
   const router = express.Router({ caseSensitive: true, strict: true });
   const configuration = options.configuration ?? readCoreAuthConfiguration();
@@ -174,6 +138,9 @@ export function createChatGptCoreMcpRouter(options: {
     ?? (async (...args) => (await import('../chatgpt/core.js')).executeCoreMcp(...args));
   const providerAdmission = options.providerAdmission ?? publicProviderRateLimit;
   const isUnsafe = options.isUnsafe ?? hasUnsafeBlockingConditions;
+  // Frontends other than ChatGPT save notes only through the owner's approval page, which shares these approvals.
+  const approvalPage = coreApprovalPage(configuration);
+  const approvals = options.approvals ?? coreApprovals;
   const principals = new WeakMap<express.Request, ChatGptPrincipal>();
   const providerAdmitted = new WeakSet<express.Request>();
   const clientLimit = createRateLimitMiddleware({
@@ -273,8 +240,8 @@ export function createChatGptCoreMcpRouter(options: {
     }
     // The SDK's version error echoes the header. Keep arbitrary header values out of replies.
     const protocol = req.get('mcp-protocol-version');
-    const hasApprovalForm = usesStatelessMcp(req, frontend);
-    if (req.body?.method !== 'initialize' && protocol !== undefined && !hasApprovalForm
+    const stateless = usesStatelessMcp(req, frontend);
+    if (req.body?.method !== 'initialize' && protocol !== undefined && !stateless
       && !SUPPORTED_PROTOCOL_VERSIONS.includes(protocol)) {
       res.status(400).json({ error: 'CORE_PROTOCOL_UNSUPPORTED' });
       return;
@@ -286,7 +253,7 @@ export function createChatGptCoreMcpRouter(options: {
     const name: unknown = req.body?.params?.name;
     const args: unknown = req.body?.params?.arguments;
     if (req.body?.method !== 'tools/call' || !isCoreMcpToolName(name)
-      || !isCoreToolAvailableForFrontend(frontend, name, hasApprovalForm)
+      || !isCoreToolAvailableForFrontend(frontend, name, approvalPage !== undefined)
       || !JSONRPCRequestSchema.safeParse(req.body).success) {
       next();
       return;
@@ -299,7 +266,7 @@ export function createChatGptCoreMcpRouter(options: {
       return;
     }
     if (name !== 'coreAsk' || missing.length || !isCoreMcpInput(name, args)
-      || (hasApprovalForm && !isRunnableStatelessCall(req, name))) {
+      || (stateless && !isRunnableStatelessCall(req, name))) {
       next();
       return;
     }
@@ -320,7 +287,10 @@ export function createChatGptCoreMcpRouter(options: {
   router.post(CORE_MCP_PATH, boundedParser, admitQuery, async (req, res) => {
     const principal = principals.get(req)!;
     const frontend = corePrincipalFrontend(principal);
-    const hasApprovalForm = usesStatelessMcp(req, frontend);
+    const stateless = usesStatelessMcp(req, frontend);
+    const approval: CoreApprovalChannel | undefined = frontend !== CHATGPT_FRONTEND && approvalPage !== undefined
+      ? { page: approvalPage, approvals } : undefined;
+    const canApprove = approval !== undefined;
     const disconnect = createClientDisconnectAbortScope(req, res, 'Core client disconnected.');
     const serverInfo = { name: 'arcanos-core-private', version: '1.0.0' };
     const serverOptions = {
@@ -328,8 +298,8 @@ export function createChatGptCoreMcpRouter(options: {
       instructions: 'Use Core for backend-dependent questions. Preserve the original prompt and the same idempotency key for an uncertain submission. Continue an accepted job by polling getCoreJobResult for that job ID only, up to three times per turn. If still pending, report it as pending. Present a Core answer only after backend completion. Use only an owned Core session for backend memory.'
         + (frontend === CHATGPT_FRONTEND
           ? ' Obtain explicit user approval after a memory save challenge before returning its token with the exact original request.'
-          : hasApprovalForm
-            ? ' To save a memory note, send its exact text once. Core asks the owner to approve it in a form, and only that answer counts.'
+          : canApprove
+            ? ' To save a memory note, send its exact text. Core replies with an approval link: give it to the user unchanged. Only the owner can approve the note, on that ARCANOS page with their passkey, and nothing said in the conversation counts. After the user decides, repeat the same request with the same idempotency key to read the result.'
             : ' Saving memory notes is unavailable on this connection.'),
     };
     const listTools = async () => {
@@ -337,15 +307,13 @@ export function createChatGptCoreMcpRouter(options: {
         throw new McpError(ErrorCode.InternalError, 'CORE_TIMEOUT');
       }
       return {
-        tools: (hasApprovalForm ? coreMcpFormTools : coreMcpTools).filter(tool =>
-          isCoreToolAvailableForFrontend(frontend, tool.name, hasApprovalForm)
+        tools: (canApprove ? coreMcpApprovalTools : coreMcpTools).filter(tool =>
+          isCoreToolAvailableForFrontend(frontend, tool.name, canApprove)
           && hasCorePermission(principal, coreMcpToolScope(tool.name))),
       };
     };
-    const callTool = async (
-      { name, arguments: args }: { name: string; arguments?: unknown }, requestSignal: AbortSignal, approval?: CoreApproval,
-    ) => {
-      if (!isCoreMcpToolName(name) || !isCoreToolAvailableForFrontend(frontend, name, hasApprovalForm)) {
+    const callTool = async ({ name, arguments: args }: { name: string; arguments?: unknown }, requestSignal: AbortSignal) => {
+      if (!isCoreMcpToolName(name) || !isCoreToolAvailableForFrontend(frontend, name, canApprove)) {
         return toolError('CORE_TOOL_UNAVAILABLE');
       }
       const [missingScope] = missingScopes(principal, name, args);
@@ -361,7 +329,7 @@ export function createChatGptCoreMcpRouter(options: {
           },
         };
       }
-      if (!isCoreMcpInput(name, args)) return toolError('CORE_INPUT_INVALID');
+      if (!isCoreMcpInput(name, args, canApprove)) return toolError('CORE_INPUT_INVALID');
       if (name === 'coreAsk' && !providerAdmitted.has(req)) return toolError('CORE_UNAVAILABLE');
       if (isCoreMcpMutation(name) && isUnsafe()) return toolError('CORE_UNAVAILABLE');
 
@@ -380,21 +348,19 @@ export function createChatGptCoreMcpRouter(options: {
         }, () => execute(principal, name, args, {
           requestId: req.requestId, traceId: req.traceId, ...(approval ? { approval } : {}),
         }));
-        if ('approvalRequest' in output) {
-          observe('approval_requested');
-          return output;
-        }
-        if (!isCoreMcpOutput(name, output)) {
+        if (!isCoreMcpOutput(name, output, canApprove)) {
           observe('CORE_OUTPUT_INVALID');
           return toolError('CORE_OUTPUT_INVALID');
         }
         observe(!output.ok ? output.error.code : 'status' in output ? output.status : 'ok');
         // Only ChatGPT's model handles the save token, and only in its structured reply.
         const { confirmationToken: _token, ...withoutToken } = output as Record<string, unknown>;
+        // A note that waits for the owner is a result to pass on, not a failed call.
+        const awaitsOwner = !output.ok && output.error.code === 'CORE_APPROVAL_REQUIRED';
         return {
           structuredContent: frontend === CHATGPT_FRONTEND ? { ...output } : withoutToken,
           content: [{ type: 'text' as const, text: JSON.stringify(withoutToken) }],
-          ...(!output.ok ? { isError: true } : {}),
+          ...(!output.ok && !awaitsOwner ? { isError: true } : {}),
         };
       } catch {
         const code = aborted ? (signal.aborted ? 'CORE_CANCELLED' : 'CORE_TIMEOUT') : 'CORE_UNAVAILABLE';
@@ -402,13 +368,11 @@ export function createChatGptCoreMcpRouter(options: {
         return toolError(code);
       }
     };
-    if (hasApprovalForm) {
+    if (stateless) {
       const server = new StatelessServer(serverInfo, serverOptions);
       server.setRequestHandler('tools/list', listTools);
-      server.setRequestHandler('tools/call', async (request, context) => {
-        const reply = await callTool(request.params, context.mcpReq.signal, readApproval(context));
-        return 'approvalRequest' in reply ? askOwner(reply.approvalRequest) : reply;
-      });
+      // Core asks the client for nothing, so an answer that a client sends beside the arguments changes nothing.
+      server.setRequestHandler('tools/call', (request, context) => callTool(request.params, context.mcpReq.signal));
       res.once('close', () => {
         disconnect.cleanup();
         void server.close().catch(() => {});
@@ -424,10 +388,7 @@ export function createChatGptCoreMcpRouter(options: {
     const server = new Server(serverInfo, serverOptions);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     server.setRequestHandler(ListToolsRequestSchema, listTools);
-    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-      const reply = await callTool(request.params, extra.signal);
-      return 'approvalRequest' in reply ? toolError('CORE_TOOL_UNAVAILABLE') : reply;
-    });
+    server.setRequestHandler(CallToolRequestSchema, (request, extra) => callTool(request.params, extra.signal));
     res.once('close', () => {
       disconnect.cleanup();
       void server.close().catch(() => {});

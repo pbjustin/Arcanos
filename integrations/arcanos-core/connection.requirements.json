@@ -45,8 +45,9 @@
       "clientSetting": "CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS",
       "package": ".claude-plugin/plugin.json",
       "authorizationChallenge": "http_403_insufficient_scope",
-      "memorySaveApproval": "elicitation_form",
-      "memorySaveProtocolVersion": "2026-07-28",
+      "memorySaveApproval": "approval_page_passkey",
+      "approvalPath": "/chatgpt/core/approve",
+      "approvalSetting": "CHATGPT_CORE_APPROVAL_PASSKEYS",
       "clientRegistration": "pre_registered_public_client",
       "connector": {
         "name": "ARCANOS Core",

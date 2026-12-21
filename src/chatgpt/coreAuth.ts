@@ -3,8 +3,11 @@ import { createRemoteJWKSet } from 'jose';
 import { parseCorsAllowedOrigins } from '@platform/runtime/corsConfig.js';
 import { getEnv } from '@platform/runtime/env.js';
 import {
-  CORE_MCP_PATH, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_SCOPES, type CoreMcpToolName, type CoreScope,
+  CORE_APPROVAL_PATH, CORE_MCP_PATH, CORE_METADATA_PATH, CORE_QUERY_SCOPE, CORE_SCOPES, type CoreMcpToolName, type CoreScope,
 } from '@shared/chatgpt/coreMcpContract.js';
+import {
+  readPasskeyCredentials, type PasskeyCredential, type PasskeyRelyingParty,
+} from '@shared/security/passkeyAssertion.js';
 import {
   createScopedChatGptTokenVerifier, hasVerifiedChatGptPermission, readHttpsIdentifier,
   type ChatGptPrincipal, type EnvironmentReader, type ReadyChatGptAuthConfiguration,
@@ -13,10 +16,16 @@ import {
 /** The original registration. Its stored sessions and jobs predate frontend labels. */
 export const CHATGPT_FRONTEND = 'chatgpt';
 
-/** ChatGPT keeps its own save flow. Any other frontend may save only where Core can ask the owner in a form. */
-export function isCoreToolAvailableForFrontend(frontend: string, name: CoreMcpToolName, hasApprovalForm = false): boolean {
-  return name !== 'writeCoreMemory' || frontend === CHATGPT_FRONTEND || hasApprovalForm;
+/**
+ * ChatGPT keeps its own save flow. Any other frontend may save only where the owner can approve notes on the ARCANOS
+ * approval page, which needs at least one registered approval passkey.
+ */
+export function isCoreToolAvailableForFrontend(frontend: string, name: CoreMcpToolName, approvalsAvailable = false): boolean {
+  return name !== 'writeCoreMemory' || frontend === CHATGPT_FRONTEND || approvalsAvailable;
 }
+
+/** The setting that registers the owner's approval passkeys. */
+export const CORE_APPROVAL_PASSKEYS_SETTING = 'CHATGPT_CORE_APPROVAL_PASSKEYS';
 
 /** An approved OAuth registration. The label is server configuration, never a request value. */
 interface CoreFrontendClient {
@@ -35,6 +44,10 @@ export interface ReadyCoreAuthConfiguration extends ReadyChatGptAuthConfiguratio
   readonly allowedOrigins?: readonly string[];
   /** A malformed optional setting left only the independently valid ChatGPT configuration active. */
   readonly optionalFrontendConfigurationRejected?: true;
+  /** The owner's approval passkeys. Without one, frontends other than ChatGPT cannot save notes. */
+  readonly approvalPasskeys?: readonly PasskeyCredential[];
+  /** The passkey setting was malformed, so no passkey is registered. */
+  readonly approvalPasskeysRejected?: true;
 }
 
 export type CoreAuthConfiguration = { status: 'disabled' | 'misconfigured' } | ReadyCoreAuthConfiguration;
@@ -89,8 +102,11 @@ export function readCoreAuthConfiguration(read: EnvironmentReader = getEnv): Cor
   if (oauthClientId === undefined && (rejectOptionalConfiguration || additionalClients.length === 0)) {
     return { status: 'misconfigured' };
   }
+  const approvalPasskeys = readPasskeyCredentials(read(CORE_APPROVAL_PASSKEYS_SETTING));
   return Object.freeze({
     status: 'ready', issuer, resource, jwksUrl, ownerSubject, oauthClientId,
+    approvalPasskeys: Object.freeze(approvalPasskeys ?? []),
+    ...(approvalPasskeys ? {} : { approvalPasskeysRejected: true as const }),
     ...(rejectOptionalConfiguration ? {
       additionalClients: [],
       initialScopes: [CORE_QUERY_SCOPE] as const,
@@ -151,6 +167,18 @@ export function corePrincipalFrontend(principal: ChatGptPrincipal): string {
 export function corePrincipalActorKey(principal: ChatGptPrincipal): string {
   if (!hasCorePermission(principal)) throw new Error('CORE_PERMISSION_DENIED');
   return 'chatgpt-core:' + createHash('sha256').update(JSON.stringify([principal.issuer, principal.subject])).digest('hex');
+}
+
+/** Approval passkeys belong to the Core resource's own host: its origin is the only page that can use them. */
+export function coreApprovalRelyingParty(config: ReadyCoreAuthConfiguration): PasskeyRelyingParty {
+  const { origin, hostname } = new URL(config.resource);
+  return { origin, rpId: hostname };
+}
+
+/** The approval page, when the owner has a passkey to approve with. */
+export function coreApprovalPage(config: CoreAuthConfiguration): string | undefined {
+  return config.status === 'ready' && config.approvalPasskeys?.length
+    ? coreApprovalRelyingParty(config).origin + CORE_APPROVAL_PATH : undefined;
 }
 
 export function coreProtectedResourceMetadata(config: ReadyCoreAuthConfiguration) {

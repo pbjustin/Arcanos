@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { createFixturePasskey } from './helpers/fixturePasskey.js';
 
 const coreSettings = {
   CHATGPT_CORE_ENABLED: 'true', CHATGPT_CORE_ISSUER: 'https://composition-issuer.invalid/',
@@ -21,7 +22,7 @@ const fixtureEnvironment: Record<string, string | undefined> = {
   MCP_BEARER_TOKEN: 'isolated-composition-operator-credential-for-test-only',
   MCP_ALLOWED_ORIGINS: '', JSON_LIMIT: '256kb',
   CHATGPT_MCP_ENABLED: undefined, CHATGPT_MCP_ISSUER: undefined,
-  CHATGPT_MCP_RESOURCE: undefined, CHATGPT_MCP_JWKS_URL: undefined,
+  CHATGPT_MCP_RESOURCE: undefined, CHATGPT_MCP_JWKS_URL: undefined, CHATGPT_CORE_APPROVAL_PASSKEYS: undefined,
   ...Object.fromEntries(Object.keys(coreSettings).map(name => [name, undefined])),
 };
 const originalEnvironment = new Map(Object.keys(fixtureEnvironment).map(name => [name, process.env[name]]));
@@ -101,7 +102,7 @@ function configureNewIntegration(mode: 'disabled' | 'misconfigured' | 'enabled')
 beforeEach(() => {
   jest.clearAllMocks();
   for (const name of ['CHATGPT_MCP_ENABLED', 'CHATGPT_MCP_ISSUER', 'CHATGPT_MCP_RESOURCE', 'CHATGPT_MCP_JWKS_URL',
-    ...Object.keys(coreSettings)]) {
+    'CHATGPT_CORE_APPROVAL_PASSKEYS', ...Object.keys(coreSettings)]) {
     delete process.env[name];
   }
 });
@@ -221,6 +222,45 @@ describe('ChatGPT integration in the real application composition', () => {
       .expect(503, { error: 'CORE_INTEGRATION_UNAVAILABLE' });
     expect(warn.mock.calls.filter(([event]) => event === 'core.frontend_configuration.rejected'))
       .toEqual([['core.frontend_configuration.rejected', { fallback: 'chatgpt' }]]);
+    expect(buildOperatorServerMock).not.toHaveBeenCalled();
+    expect(routeGptRequestMock).not.toHaveBeenCalled();
+  });
+
+  it('serves the owner approval page before CORS and the shared parsers, and decides nothing without valid passkeys', async () => {
+    const page = '/chatgpt/core/approve';
+    const origin = new URL(coreSettings.CHATGPT_CORE_RESOURCE).origin;
+    const post = (app: ReturnType<typeof createApp>, body: string, from = origin) => request(app).post(`${page}/status`)
+      .set({ Origin: from, 'Content-Type': 'application/json' }).send(body);
+    const unknown = JSON.stringify({ approval: 'A'.repeat(43) });
+    Object.assign(process.env, coreSettings, { CHATGPT_CORE_APPROVAL_PASSKEYS: createFixturePasskey().line });
+    const app = createApp();
+    const html = await request(app).get(page).expect(200);
+    expect(html.headers).toMatchObject({ 'x-frame-options': 'DENY', 'cache-control': 'no-store' });
+    expect(html.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    for (const [path, allow] of [[page, 'GET, HEAD'], [`${page}/decide`, 'POST']]) {
+      const preflight = await request(app).options(path).set({ Origin: origin, 'Access-Control-Request-Method': 'POST' });
+      expect([preflight.status, preflight.headers.allow]).toEqual([405, allow]);
+      expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
+    }
+    // The page's own parser and limit answer, not the application's.
+    await post(app, '{malformed JSON').expect(400, { error: 'APPROVAL_REQUEST_INVALID' });
+    await post(app, JSON.stringify({ approval: 'x'.repeat(20_000) })).expect(413, { error: 'APPROVAL_REQUEST_INVALID' });
+    await post(app, unknown).expect(404, { error: 'APPROVAL_NOT_FOUND' });
+    await post(app, unknown, 'https://browser.invalid').expect(403, { error: 'APPROVAL_ORIGIN_DENIED' });
+
+    const warn = jest.spyOn(apiLogger, 'warn');
+    for (const [passkeys, warned] of [[undefined, false], ['ES256:broken', true]] as const) {
+      warn.mockClear();
+      if (passkeys) process.env.CHATGPT_CORE_APPROVAL_PASSKEYS = passkeys;
+      else delete process.env.CHATGPT_CORE_APPROVAL_PASSKEYS;
+      const unconfigured = createApp();
+      await request(unconfigured).get(page).expect(200);
+      await post(unconfigured, unknown).expect(503, { error: 'APPROVAL_UNAVAILABLE' });
+      expect(warn.mock.calls.filter(([event]) => event === 'core.approval_passkeys.rejected'))
+        .toEqual(warned ? [['core.approval_passkeys.rejected', { setting: 'CHATGPT_CORE_APPROVAL_PASSKEYS' }]] : []);
+    }
+    delete process.env.CHATGPT_CORE_ENABLED;
+    await request(createApp()).get(page).expect(404, { error: 'APPROVAL_UNAVAILABLE' });
     expect(buildOperatorServerMock).not.toHaveBeenCalled();
     expect(routeGptRequestMock).not.toHaveBeenCalled();
   });

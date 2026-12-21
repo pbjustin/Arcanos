@@ -117,6 +117,7 @@ import { mcpHttpBodyParser } from './mcp/httpBodyParser.js';
 import { createChatGptMcpRouter } from './routes/chatgptMcp.js';
 import { createChatGptGamingMcpRouter } from './routes/chatgptGamingMcp.js';
 import { createChatGptBookerMcpRouter } from './routes/chatgptBookerMcp.js';
+import { createChatGptCoreApprovalRouter } from './routes/chatgptCoreApproval.js';
 import { createChatGptCoreMcpRouter } from './routes/chatgptCoreMcp.js';
 
 const SERVICE_NAME = 'arcanos-backend';
@@ -208,6 +209,9 @@ export function createApp(): Express {
   // generic GPT Access bearer remains valid and retains backend confirmation.
   // Establish both authentication lanes before broad request parsing.
   app.use('/gpt-access', backstageBookerHttpBoundary);
+  // The owner's Core approval page answers every method on its own paths,
+  // preflight included, so no other origin is ever granted access to it.
+  app.use(createChatGptCoreApprovalRouter());
   app.use(cors(config.cors));
   // Memory and durable-session payloads share one trust domain. Authenticate
   // every HTTP prefix before broad parsers can allocate or expose stored data.

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T21:02:01.805Z",
+  "generatedAt": "2026-12-21T06:24:39.177Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -387,6 +387,9 @@
         },
         {
           "relativePath": "src/chatgpt/core.ts"
+        },
+        {
+          "relativePath": "src/chatgpt/coreApprovals.ts"
         },
         {
           "relativePath": "src/chatgpt/coreAuth.ts"
@@ -1379,6 +1382,9 @@
           "relativePath": "src/routes/chatgptBookerMcpCore.ts"
         },
         {
+          "relativePath": "src/routes/chatgptCoreApproval.ts"
+        },
+        {
           "relativePath": "src/routes/chatgptCoreMcp.ts"
         },
         {
@@ -1458,6 +1464,12 @@
         },
         {
           "relativePath": "src/routes/orchestration.ts"
+        },
+        {
+          "relativePath": "src/routes/ownerApproval.ts"
+        },
+        {
+          "relativePath": "src/routes/ownerApprovalPage.ts"
         },
         {
           "relativePath": "src/routes/plans.ts"
@@ -2349,6 +2361,9 @@
         },
         {
           "relativePath": "src/services/orchestrationShell.ts"
+        },
+        {
+          "relativePath": "src/services/ownerApprovals.ts"
         },
         {
           "relativePath": "src/services/persistenceManager.ts"
@@ -3287,6 +3302,9 @@
           "relativePath": "src/shared/security/opaqueSecret.ts"
         },
         {
+          "relativePath": "src/shared/security/passkeyAssertion.ts"
+        },
+        {
           "relativePath": "src/shared/security/purposeBoundCredential.ts"
         },
         {
@@ -3306,6 +3324,9 @@
         },
         {
           "relativePath": "src/shared/text/intentModeClassifier.ts"
+        },
+        {
+          "relativePath": "src/shared/text/unseenCharacters.ts"
         },
         {
           "relativePath": "src/shared/tokenParameterHelper.ts"
@@ -4339,10 +4360,13 @@
           "relativePath": "tests/converge-plan.test.ts"
         },
         {
-          "relativePath": "tests/core-authority-output.test.ts"
+          "relativePath": "tests/core-approval-loading.test.ts"
         },
         {
-          "relativePath": "tests/core-frontend-approval-mark.test.ts"
+          "relativePath": "tests/core-approval-page.test.ts"
+        },
+        {
+          "relativePath": "tests/core-authority-output.test.ts"
         },
         {
           "relativePath": "tests/core-frontend-approval.integration.test.ts"
@@ -5500,10 +5524,19 @@
           "relativePath": "tests/heartbeat-http-boundary.test.ts"
         },
         {
+          "relativePath": "tests/helpers/approvalPage.ts"
+        },
+        {
+          "relativePath": "tests/helpers/approvalPageScript.ts"
+        },
+        {
           "relativePath": "tests/helpers/coreAuthorizationServer.ts"
         },
         {
           "relativePath": "tests/helpers/coreMcpBackend.ts"
+        },
+        {
+          "relativePath": "tests/helpers/fixturePasskey.ts"
         },
         {
           "relativePath": "tests/helpers/gptAccessDeviceRepository.ts"
@@ -5983,7 +6016,13 @@
           "relativePath": "tests/orchestration-route-security.test.ts"
         },
         {
+          "relativePath": "tests/owner-approvals.test.ts"
+        },
+        {
           "relativePath": "tests/package-script-safety.test.ts"
+        },
+        {
+          "relativePath": "tests/passkey-assertion.test.ts"
         },
         {
           "relativePath": "tests/performance-test.ts"
