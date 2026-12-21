@@ -160,6 +160,8 @@ async function runtime(target, fixture, suite) {
   const { runGameplayPipeline } = await import('../dist/services/gamingPipeline.js');
   const { createGamingMcpExecutor } = await import('../dist/chatgpt/gaming.js');
   const { hasBoundGamingPresentedAnswer, GAMING_PRESENTED_ANSWER } = await import('../dist/shared/gaming/gamingPresentedAnswerBinding.js');
+  const { GAMING_GENERATION_FAILURES, gamingIntegrityFailure, projectGamingCitationResolution } =
+    await import('../dist/shared/gaming/liveValidationObservation.js');
   const { assertGenerativeModelResponseIdentity } = await import('../dist/shared/gpt/generativeModelPolicyCore.js');
   const { getRequestRemainingMs } = await import('../packages/arcanos-runtime/dist/index.js');
   const guard = createLiveValidationSourceGuard({ forbiddenOrigins: [target.publicOrigin],
@@ -172,11 +174,18 @@ async function runtime(target, fixture, suite) {
       ...(fixture ? { fetchImplementation: fixture.simulatedGamingProvider } : {}) });
     const client = createOpenAIAdapter({ apiKey: 'validation-provider-placeholder', maxRetries: 0, timeout: 120_000,
       fetch: provider.fetch }).getClient();
-    let acquired, generated, assessment, evidenceHash, deniedHop = false;
+    let acquired, generated, assessment, evidenceHash, generationFailure, deniedHop = false;
     const pipeline = {};
-    const onStage = ({ stage, phase, timedOut }) => {
+    const onStage = ({ stage, phase, timedOut, generationFailure: kind, integrityFailure, citationResolution }) => {
       if (['selection', 'intake', 'reasoning', 'final', 'generation'].includes(stage)
         && ['started', 'completed', 'failed'].includes(phase)) pipeline[stage] = timedOut ? 'timed_out' : phase;
+      // Retain only server-owned diagnostic categories in the receipt.
+      if (stage === 'generation' && phase === 'failed' && !timedOut && GAMING_GENERATION_FAILURES.includes(kind)) {
+        const integrity = gamingIntegrityFailure(integrityFailure, kind);
+        const citation = projectGamingCitationResolution(citationResolution, 'failed');
+        generationFailure = { kind, ...(integrity ? { integrityFailure: integrity } : {}),
+          ...(citation ? { citationResolution: citation } : {}) };
+      }
     };
     const workflow = createGamingHybridWorkflow({
       retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }), ingest: denied,
@@ -202,7 +211,8 @@ async function runtime(target, fixture, suite) {
       }
     });
     const execute = createGamingMcpExecutor({ hybridQuery: workflow.query, candidates: workflow.candidates });
-    return { provider, execute, pipeline, get evidenceHash() { return evidenceHash; }, verify(body) {
+    return { provider, execute, pipeline, get evidenceHash() { return evidenceHash; },
+      get generationFailure() { return generationFailure; }, verify(body) {
       const answer = body.answer;
       const binding = generated?.data?.[GAMING_PRESENTED_ANSWER];
       requireValidation(body.state === 'answer_ready' && body.nextAction === 'answer' && body.evidenceSelected
@@ -290,6 +300,7 @@ export async function runCoordinatedGaming({ target: input, identity, credential
         active = undefined;
         const { usage, stages, finalFormat, preflightFailure } = slot.provider.snapshot();
         item.pipeline = slot.pipeline;
+        if (slot.generationFailure) item.generationFailure = slot.generationFailure;
         if (slot.evidenceHash) item.evidenceHash = slot.evidenceHash;
         if (finalFormat) item.finalFormat = finalFormat;
         if (preflightFailure) item.preflightFailure = preflightFailure;

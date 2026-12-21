@@ -6,7 +6,7 @@ import { createConnection } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from './live-validation-core-policy.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { COORDINATED_CASES as ids, COORDINATED_LIMITS as limits, COORDINATED_PROFILE as profile,
@@ -33,12 +33,36 @@ const singleArgs = ['--gaming-case', swtor];
 const offline = ['--offline-only', '--rehearse'];
 const authorization = (hash, caps) => ['--authorize-plan', hash, '--max-provider-requests', String(caps.maxRequests),
   '--max-spend-micro-usd', String(caps.maxSpendMicroUsd), '--local-key-stdin'];
+const unknownSourceAlias = 'source_' + 'b'.repeat(24);
+const unsupportedClaim = 'Expert Ventures award exactly 750 crystals to free accounts after every boss.';
+const generationFailureCases = new Map([
+  ['--unknown-source', { kind: 'citation_rejected', integrityFailure: 'CITATION_NOT_FOUND', citationResolution: 'UNKNOWN_SOURCE_IDENTIFIER' }],
+  ['--unsupported-claim', { kind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM', citationResolution: 'RESOLVED_ASSOCIATION_WITHOUT_MARKER' }]
+]);
 
 if (process.argv[2] === '--fixture-child' && process.send) {
-  const gamingCase = process.argv[3] === swtor ? swtor : undefined;
+  const mode = process.argv[3];
+  if (generationFailureCases.has(mode)) {
+    const fixtures = await import('./live-validation-gaming-fixtures.mjs');
+    mock.module(new URL('./live-validation-gaming-fixtures.mjs', import.meta.url), { exports: {
+      installGamingRehearsal: fixtures.installGamingRehearsal,
+      async simulatedGamingProvider(url, init) {
+        const reply = await fixtures.simulatedGamingProvider(url, init);
+        if (init.method === 'GET' || JSON.parse(init.body).text?.format?.name !== 'gaming_prose_citations_v1') return reply;
+        const output = await reply.json();
+        const content = output.output[0].content[0];
+        const candidate = JSON.parse(content.text);
+        if (mode === '--unknown-source') candidate.blocks[0].sourceIds = [unknownSourceAlias];
+        else candidate.blocks[0].text = unsupportedClaim;
+        content.text = JSON.stringify(candidate);
+        return Response.json(output);
+      }
+    } });
+  }
+  const gamingCase = mode === swtor || generationFailureCases.has(mode) ? swtor : undefined;
   const result = await runCoordinatedGaming({ target, gamingCase, identity: { target: 'local', role: 'runtime',
     sourceCommit: head, deploymentId: randomUUID() }, profileHash: validationHash(gamingCase ? singleSuite : suite),
-    signal: process.argv[3] === '--cancelled' ? AbortSignal.abort() : AbortSignal.timeout(60_000),
+    signal: mode === '--cancelled' ? AbortSignal.abort() : AbortSignal.timeout(60_000),
     deadline: Date.now() + 90_000 });
   await new Promise(resolve => process.send(result, resolve));
   process.exit(0);
@@ -423,24 +447,32 @@ for (const first of ['single', 'six']) test('Ventures and the six-case plan have
   assert.deepEqual(dispatches, plans.map(plan => [plan.gamingCase, validationHash(plan.selected), true]));
 });
 
+async function readSignedRehearsal(t, mode) {
+  const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-coordinated-child-'));
+  const child = fork(import.meta.filename, ['--fixture-child', mode], { cwd: directory,
+    env: localValidationChildEnvironment(process.env, directory), windowsHide: true,
+    execArgv: generationFailureCases.has(mode) ? ['--experimental-test-module-mocks'] : [],
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  t.after(() => { if (child.exitCode === null) child.kill(); rmSync(directory, { recursive: true, force: true }); });
+  const closed = once(child, 'close');
+  const [receipt] = await Promise.race([once(child, 'message'), closed.then(() => { throw new Error('No child receipt'); })]);
+  const [exitCode] = await closed;
+  assert.equal(exitCode, 0);
+  const socket = createConnection({ host: '127.0.0.1', port: Number(new URL(receipt.origin).port) });
+  try { await assert.rejects(once(socket, 'connect'), { code: 'ECONNREFUSED' }); }
+  finally { socket.destroy(); }
+  return receipt;
+}
+
+const signedFixtureOptions = { skip: !existsSync(path.join(root, 'dist/routes/chatgptGamingMcp.js')), timeout: 90_000 };
+
 for (const [mode, title] of [
   ['--success', 'compiled signed MCP rehearsal exercises all six workflows and stops its credential-free child'],
   [swtor, 'compiled signed MCP rehearsal runs only the reviewed Ventures workflow in one slot'],
   ['--cancelled', 'cancelled rehearsal grants no authentication, case or usage credit']
 ]) test(title,
-  { skip: !existsSync(path.join(root, 'dist/routes/chatgptGamingMcp.js')), timeout: 90_000 }, async t => {
-    const directory = mkdtempSync(path.join(tmpdir(), 'arcanos-coordinated-child-'));
-    const child = fork(import.meta.filename, ['--fixture-child', mode], { cwd: directory,
-      env: localValidationChildEnvironment(process.env, directory), windowsHide: true, execArgv: [],
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-    t.after(() => { if (child.exitCode === null) child.kill(); rmSync(directory, { recursive: true, force: true }); });
-    const closed = once(child, 'close');
-    const [receipt] = await Promise.race([once(child, 'message'), closed.then(() => { throw new Error('No child receipt'); })]);
-    const [exitCode] = await closed;
-    assert.equal(exitCode, 0);
-    const socket = createConnection({ host: '127.0.0.1', port: Number(new URL(receipt.origin).port) });
-    try { await assert.rejects(once(socket, 'connect'), { code: 'ECONNREFUSED' }); }
-    finally { socket.destroy(); }
+  signedFixtureOptions, async t => {
+    const receipt = await readSignedRehearsal(t, mode);
     if (mode === '--cancelled') {
       assert.equal(receipt.status, 'FAILED');
       assert.equal(receipt.unauthenticatedAdmissionDenied, false);
@@ -465,6 +497,7 @@ for (const [mode, title] of [
     assert.deepEqual(receipt.cases.map(item => item.caseId), single ? [swtor] : ids);
     for (const item of receipt.cases) {
       assert.equal(item.status, 'PASS');
+      assert.equal(item.generationFailure, undefined);
       assert.equal(item.usage.generationCalls, 3);
       assert.deepEqual(item.providerStages.filter(s => s.stage === 'generation').map(s => s.actualModel),
         ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol']);
@@ -481,3 +514,24 @@ for (const [mode, title] of [
     assert.ok(receipt.syntheticUsage.reservedSpendMicroUsd <= caps.maxSpendMicroUsd);
     assert.ok(!JSON.stringify(receipt).includes('Source accessed'));
   });
+
+test('compiled signed MCP rehearsal retains redacted reasons for distinct generation rejections', signedFixtureOptions, async t => {
+  for (const [mode, failure] of generationFailureCases) {
+    const receipt = await readSignedRehearsal(t, mode);
+    assert.equal(receipt.status, 'FAILED');
+    assert.equal(receipt.code, 'LIVE_VALIDATION_GAMING_INVALID_GENERATED_ANSWER');
+    assert.equal(receipt.unauthenticatedAdmissionDenied, true);
+    assert.equal(receipt.listenerClosed, true);
+    assert.equal(receipt.actualUsage, undefined);
+    assert.equal(receipt.syntheticUsage.providerCalls, 3);
+    assert.equal(receipt.cases.length, 1);
+    const [item] = receipt.cases;
+    assert.equal(item.caseId, swtor);
+    assert.equal(item.status, 'FAILED');
+    assert.equal(item.pipeline.generation, 'failed');
+    assert.deepEqual(item.generationFailure, failure);
+    assert.equal(item.deliveryHash, undefined);
+    assert.ok(!JSON.stringify(receipt).includes(unknownSourceAlias));
+    assert.ok(!JSON.stringify(receipt).includes(unsupportedClaim));
+  }
+});
