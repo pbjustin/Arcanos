@@ -418,7 +418,8 @@ Timing and limits:
   page asks for a passkey to approve only with a challenge that it fetched shortly
   before the refusal began, and ARCANOS refuses that approval without changing
   anything. If the refusal starts between the owner's approval and the save, the
-  note waits. Repeating the request saves it once ARCANOS accepts changes again,
+  note waits. Until ARCANOS accepts changes again, Core answers every repeated
+  request with `CORE_UNAVAILABLE`. Then repeating the request saves the note,
   but only within 30 minutes of the request. After that, Core has forgotten the
   approval, and a repeated request asks the owner again.
 - The page says that nothing changed only when ARCANOS refused the request, or when
@@ -537,8 +538,10 @@ Then remove it:
    access token stays valid until it expires.
 3. In Claude, remove the connector and the uploaded package.
 
-ChatGPT is not affected. The removed frontend's sessions and jobs remain, and the
-owner can still open them from another frontend by ID.
+ChatGPT keeps its tools and flow. As with every redeploy, a ChatGPT save that was
+waiting for its confirmation is not saved, and ChatGPT's next request receives a
+new token. The removed frontend's sessions and jobs remain, and the owner can still
+open them from another frontend by ID.
 
 ## Roll back the release
 
@@ -547,7 +550,9 @@ owner can still open them from another frontend by ID.
    `writeCoreMemory` only to ChatGPT and refuses the call from every other frontend.
    The redeploy ends every approval that has not saved its note. Notes already
    saved stay saved.
-   ChatGPT is not affected.
+   ChatGPT keeps its tools and flow. As with every redeploy, a ChatGPT save that
+   was waiting for its confirmation is not saved, and ChatGPT's next request
+   receives a new token.
 2. Unset `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, `CHATGPT_CORE_INITIAL_SCOPES`,
    `CHATGPT_CORE_ALLOWED_ORIGINS` and `CHATGPT_CORE_APPROVAL_PASSKEYS`, then redeploy
    the web service. Core then behaves as it did with ChatGPT alone. This is enough
@@ -699,7 +704,7 @@ parts. None of them uses it yet.
 | The approval page reports that the passkey could not be verified | The log event `approval.verification.failed` names the reason. `user_verification`: the device did not verify the user. `unknown_credential`: the passkey is not registered. `origin` or `relying_party`: the passkey answered a page other than Core's own. `challenge`: the passkey signed a challenge other than the one the request named, which Core's page never does. | Open the link exactly as the frontend returned it, and use the registered passkey. Register one for this host if necessary. |
 | The approval page says that it was out of date | The page used a challenge that another page has used since, for example with the link open on two devices. The log event `approval.verification.failed` has the reason `stale`. Nothing was changed. | Choose the button again: the page fetches a current challenge. |
 | The approval page says that ARCANOS does not take approvals at this address | The page was opened at an address other than Core's own, for example through another domain or a proxy. The log has `approval.origin.denied`. | Open the link exactly as the frontend returned it. |
-| The approval page says that the review expired | More than five minutes passed after the review. For **Approve**, the page itself asks for a new review, and nothing is logged. For **Deny**, the log event `approval.verification.failed` has the reason `review`. | Choose **Review with passkey** again, then decide within five minutes. |
+| The approval page says that the review expired | More than five minutes passed between the review and ARCANOS receiving the decision. If they had passed before the owner chose **Approve**, the page asks for a new review without a passkey prompt, and nothing is logged. Otherwise, for example when they ran out while the passkey prompt was open, and always for **Deny**, the log event `approval.verification.failed` has the reason `review`. | Choose **Review with passkey** again, then decide, passkey prompt included, within five minutes. |
 | The approval page says that ARCANOS did not confirm the decision | The answer to approving or denying was lost, for example when the network changed. The decision may have been recorded. | Reload the page to see how the approval stands. Do not ask for a new link first. |
 | The approval page says that it could not check whether the operation completed | The approval was recorded, but checking its result failed. | Reload the page, or ask the frontend to repeat the same request. |
 | The approval page says that ARCANOS has not yet confirmed that the operation completed | The approval was recorded, but the operation did not finish while the page waited, for example because ARCANOS began refusing protected changes. | Ask the frontend to repeat the same request. Core then saves the waiting note if it can, and reports the result. |

@@ -418,7 +418,7 @@ receive only the approval link, which approves nothing, in a reply without
 the identical call returns the same link. It returns `CORE_APPROVAL_DECLINED` after
 a denial, for 30 minutes after the request. After expiry, after those 30 minutes or
 after a restart, it confirms a saved note and otherwise returns a new link. It
-returns `CORE_APPROVAL_UNAVAILABLE` while 16 approvals are waiting. Check the result status before presenting an answer. See the
+returns `CORE_APPROVAL_UNAVAILABLE` instead of a new link while 16 approvals from that frontend are waiting. Check the result status before presenting an answer. See the
 [MCP route](../src/routes/chatgptCoreMcp.ts),
 [owned job implementation](../src/services/chatgptCoreJobs.ts) and
 [execution tests](../tests/chatgpt-core-execution.test.ts).
