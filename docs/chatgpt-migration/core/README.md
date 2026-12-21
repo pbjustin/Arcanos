@@ -159,7 +159,7 @@ observations. [Existing App refresh precedent](../TUTOR_RUNTIME_ACCEPTANCE.md)
 
 Core session records and job payloads use the existing durable storage with a dedicated encryption key. Conversation hydration draws from up to eight completed, retained Core jobs for the same owner and session, plus bounded saved notes. The existing GPT job retention window limits conversation history. Generic job lookups and generic worker detail views conceal private Core records.
 
-Explicit saves reuse the existing process-local confirmation challenge, bound to the exact note, request key, session, and owner. A retry that reaches another web process or a restarted, redeployed or replaced process requires a fresh challenge, so Core requires exactly one web replica. A repeated request with the same key confirms a note that was already saved, so no note is saved twice. Actual human approval handling remains an installed-client acceptance case.
+ChatGPT's explicit saves reuse the existing process-local confirmation challenge, bound to the exact note, request key, session, and owner. Other frontends' saves wait for the owner's passkey on the ARCANOS [approval page](../../CORE_FRONTENDS.md#saving-a-note), whose pending approvals also live in the web process. A retry that reaches another web process or a restarted, redeployed or replaced process requires a fresh challenge or approval, so Core requires exactly one web replica. A repeated request with the same key confirms a note that was already saved, so no note is saved twice. Actual human approval handling remains an installed-client acceptance case.
 
 ## Additional frontends
 
@@ -168,21 +168,26 @@ The Core resource can approve other OAuth clients beside ChatGPT. The
 installation, memory policy, acceptance and removal. This section records the
 evidence.
 
-| Frontend | Source | Provider-free tests on December 20, 2026 | Installed and live |
+| Frontend | Source | Provider-free tests on December 21, 2026 | Installed and live |
 | --- | --- | --- | --- |
-| ChatGPT | Unchanged client setting and reply format | Every exchange recorded at `de37526a4bc0728013062e47f728c5f6eb285f9d` is unchanged, with and without Claude approved. Records stored by that commit stay usable. | The dated observations below still apply. They were not repeated for this change. |
-| Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | All seven tools passed, with note saves approved in a form over MCP 2026-07-28. Older connections passed with six. | **Not run.** No Auth0 application, deployment or connector was created. |
+| ChatGPT | Unchanged client setting and reply format | Every exchange recorded at `de37526a4bc0728013062e47f728c5f6eb285f9d` is unchanged, with and without Claude approved, and with an approval passkey registered. Records stored by that commit stay usable. | The dated observations below still apply. They were not repeated for this change. |
+| Claude | Labelled OAuth client, HTTP permission challenges, shared skill and Claude manifest | All seven tools passed over MCP 2026-07-28 and older versions, with note saves approved on the approval page with a synthetic passkey. Without a registered passkey, the six other tools were listed and `writeCoreMemory` was refused. | **Not run.** No Auth0 application, passkey, deployment or connector was created. |
 
-The connector also reaches Claude Code, where a program can answer the form. Claude
-receives memory write only if [Core is kept out of Claude Code](../../CORE_FRONTENDS.md#keep-core-out-of-claude-code).
-Otherwise it has five tools.
+The connector also reaches [Claude Code](../../CORE_FRONTENDS.md#claude-code). Programs
+there can request saves but, like Claude's model, cannot approve them, because only the
+owner's passkey on the approval page does. Where the API's access policy authorizes
+each application, Claude receives memory write only when the owner grants it, first for
+the preview's memory cases, and has five tools until then. Where the policy allows
+every application, Claude receives memory write when it connects, and lists six tools
+until an approval passkey is registered.
 
 - The [ChatGPT baseline](../../../tests/chatgpt-core-baseline.test.ts) replays 65
   exchanges recorded from the base commit. It compares statuses, response
   headers, the tool catalog, replies, stored identifiers and provider requests.
   It also opens a session, a note and two jobs that the base commit encrypted.
-  With broader initial scopes configured, only the scope list in the five
-  connection-level challenges changes.
+  The replay is identical with another frontend approved and with an approval
+  passkey registered. With broader initial scopes configured, only the scope list
+  in the five connection-level challenges changes.
 - The [client suite](../../../tests/core-frontend-clients.test.ts) covers
   configuration errors, signed client claims, rejected tokens, signing-key
   requests, independent removal, permission challenges and browser origins.
@@ -191,19 +196,30 @@ Otherwise it has five tools.
   authenticates before parsing.
 - The [compatibility suite](../../../tests/core-frontend-flow.integration.test.ts)
   takes the current MCP client through PKCE sign-in and all seven tools over
-  2026-07-28. It takes the 1.x SDK client through discovery, the six tools of an
-  older connection, renewal with rotation, permission requests, shared sessions and
-  durable jobs, also after a frontend is removed. Its authorization server, model
+  2026-07-28. It takes the 1.x SDK client through discovery, all seven tools,
+  renewal with rotation, permission requests, shared sessions and durable jobs, also
+  after a frontend is removed. Both save notes only after a synthetic passkey
+  approves them on the page. Its authorization server, model
   and owner are synthetic. The 1.x client asks for a missing permission only when it
   holds no refresh token. With one, the owner must reconnect. How hosted Claude
   behaves there is open.
 - The [approval suite](../../../tests/core-frontend-approval.integration.test.ts)
-  tries to save a note without the owner's ticked box: refused, unanswered, expired,
-  repeated and simultaneous answers, answers for another request or frontend, and
-  everything that a model could write. It also checks what the owner sees.
+  tries to save a note without the owner's verified passkey: denial, expiry, missing,
+  stale, defective, foreign and replayed assertions, simultaneous approvals, changed
+  sessions, keys, frontends or text, forged confirmation tokens, form answers such as
+  a Claude Code hook's, and bearer tokens or cookies on the page. It also covers
+  recovery after a restart and while ARCANOS refuses changes, and the logs.
+- The [page suite](../../../tests/core-approval-page.test.ts) checks that link
+  previews and other fetches change nothing, the origin, content-type, size and
+  method rules that stop cross-site requests, the security headers, and that the
+  owner sees each note exactly, including invisible and look-alike characters.
+- The [passkey suite](../../../tests/passkey-assertion.test.ts) and the
+  [approval service suite](../../../tests/owner-approvals.test.ts) check the
+  passkey verification and the approval state on their own.
 - The [PostgreSQL fixture](../../../tests/integration/chatgpt-core.pg18.integration.test.ts)
   checks separate and continued sessions for two frontends over real SQL, and that
-  simultaneous approvals save one note.
+  simultaneous approvals save one note, also when two web processes approve the same
+  request.
 - The [package suite](../../../tests/core-frontend-package.test.ts) checks the
   shared skill, both manifests and the connection record.
 
@@ -211,8 +227,9 @@ The independent review identified a failure mode in optional frontend settings,
 an overlap between OAuth renewal and step-up, and a gap in generic memory save
 approval. Core preserves a valid ChatGPT registration when it rejects optional
 settings and separates renewal from step-up for other clients. It first withheld
-note saves from other clients, and now offers them with the owner's approval in a
-form that their models cannot answer.
+note saves from other clients, and now offers them only with the owner's passkey on
+the ARCANOS approval page, which neither their models nor programs such as Claude
+Code hooks can provide.
 
 These tests do not show how the hosted Claude app behaves. Claude support stays
 unverified until the [live acceptance plan](../../CORE_FRONTENDS.md#live-acceptance)
@@ -305,7 +322,7 @@ node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-mcp.integration.te
 Run the suites for additional frontends the same way:
 
 ```sh
-node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-baseline.test.ts tests/core-frontend-clients.test.ts tests/core-frontend-flow.integration.test.ts tests/core-frontend-approval.integration.test.ts tests/core-frontend-package.test.ts tests/chatgpt-app-composition.test.ts --coverage=false --runInBand
+node scripts/run-jest.mjs --runTestsByPath tests/chatgpt-core-baseline.test.ts tests/core-frontend-clients.test.ts tests/core-frontend-flow.integration.test.ts tests/core-frontend-approval.integration.test.ts tests/core-approval-page.test.ts tests/owner-approvals.test.ts tests/passkey-assertion.test.ts tests/core-frontend-package.test.ts tests/chatgpt-app-composition.test.ts --coverage=false --runInBand
 ```
 
 Run the guarded PostgreSQL 18 fixture with

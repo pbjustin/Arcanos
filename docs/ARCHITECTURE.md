@@ -435,3 +435,36 @@ own resource-bound credential and scopes before tool dispatch. Tutor's
 session continuity, and accepts several separately approved
 [frontends](CORE_FRONTENDS.md) for one owner. Gaming and Booker apply their own
 source or universe authorization. [Resource paths and lifecycle](CUSTOM_GPTS.md)
+
+### Owner approvals
+
+A protected operation that a frontend may request but must never authorize goes
+through the owner approval service in
+[`src/services/ownerApprovals.ts`](../src/services/ownerApprovals.ts) and its page
+router in [`src/routes/ownerApproval.ts`](../src/routes/ownerApproval.ts). Core's
+`writeCoreMemory` for frontends other than ChatGPT is the first such operation.
+
+- The request creates a pending approval bound to the verified owner, the frontend
+  registration, the operation, its request identity, the exact content and the
+  expiry. The frontend receives only a link to an ARCANOS-hosted page.
+- Only a WebAuthn passkey assertion with user presence and user verification, which
+  ARCANOS verifies against configured public keys and the resource's own origin,
+  reveals the content and decides. MCP access tokens, cookies, form answers and
+  model-written values never count.
+- The approved operation runs once at a time and again only while its outcome is
+  unknown, so it must be idempotent behind its own durable guard. Core's note key
+  and session revision check supply that guard. A failure that the operation
+  returns is final.
+- A request may pass `admitNew` to refuse new approvals, as Core does for a full
+  session. It runs only before an approval would be created, so a repeated request
+  still reads how its existing approval stands.
+- The router takes `isUnsafe`. While ARCANOS refuses protected changes, it issues
+  no challenge to approve and accepts no approval, but it still reports an unknown
+  or closed approval and accepts a denial.
+- Approvals live in the web process. A restart ends them without effect, so the
+  resource needs one web replica.
+
+Another resource reuses the service by adding its own operation, page path and
+passkey setting, and by mounting its router before CORS and the shared body
+parsers. See [saving a note](CORE_FRONTENDS.md#saving-a-note) and the
+[security limitations](CORE_FRONTENDS.md#security-limitations).

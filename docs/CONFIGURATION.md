@@ -761,7 +761,7 @@ Protected queued generation is independent of the originating HTTP connection. `
 | `ALLOW_ALL_GPTS` | unset | Exact `true` enables global allow-all confirmation. Effective allow-all is `TRUSTED_GPT_IDS` containing a standalone `*` **or** `ALLOW_ALL_GPTS=true`; `false` cannot override the wildcard. Ordinary requests need no confirmation header or token, and supplied tokens are not validated or consumed. Challenge-only routes still require their issued one-use challenge. Independent route authentication and scopes remain required. |
 | `ARCANOS_AUTOMATION_SECRET` | empty | Shared secret for automation bypass. |
 | `ARCANOS_AUTOMATION_HEADER` | `x-arcanos-automation` | Header carrying automation secret. |
-| `CONFIRMATION_CHALLENGE_TTL_MS` | `120000` (2 minutes) | Lifetime of ordinary in-memory one-use backend confirmation challenges. It must be positive; invalid values fall back to the 2-minute default. This setting still applies to Phase One Backstage mutations, generic GPT Access credentials, and direct/control-plane/legacy aliases. It also applies to ChatGPT's private Core saves. The [approval form](CORE_FRONTENDS.md#saving-a-note) of other Core frontends lasts at least five minutes. The dedicated Backstage canon Action lane does not issue this second challenge, so changing this TTL is neither required nor recommended for that Builder flow. |
+| `CONFIRMATION_CHALLENGE_TTL_MS` | `120000` (2 minutes) | Lifetime of ordinary in-memory one-use backend confirmation challenges. It must be positive; invalid values fall back to the 2-minute default. This setting still applies to Phase One Backstage mutations, generic GPT Access credentials, and direct/control-plane/legacy aliases. It also applies to ChatGPT's private Core saves. It does not apply to the [owner's approval page](CORE_FRONTENDS.md#saving-a-note), where other Core frontends' notes wait ten minutes. The dedicated Backstage canon Action lane does not issue this second challenge, so changing this TTL is neither required nor recommended for that Builder flow. |
 | `ASK_ROUTE_MODE` | `gone` | Legacy ask-style migration switch. Set `compat` only while temporarily supporting old `/brain` callers. |
 
 To require ordinary confirmation, remove standalone `*` entries from
@@ -2469,6 +2469,7 @@ must support authorization code with PKCE S256.
 | `CHATGPT_CORE_INITIAL_SCOPES` | Optional. Scopes that Core asks a client to request when it first connects, separated by single spaces. The list must include `arcanos:core:query`, which is the default. It never grants a scope. |
 | `CHATGPT_CORE_ALLOWED_ORIGINS` | Optional. Comma-separated exact HTTPS `Origin` values accepted besides the resource's own, for frontends other than ChatGPT. ChatGPT accepts only the resource's own. Leave unset unless a frontend sends one. This does not change the backend's CORS policy, which a client running in a browser would also need. |
 | `CHATGPT_CORE_OWNER_SUBJECT` | Exact authorized issuer subject for this private resource, shared by every approved client. |
+| `CHATGPT_CORE_APPROVAL_PASSKEYS` | Optional. The owner's approval passkeys, as up to eight comma-separated `ALGORITHM:credentialId:publicKey` lines from the [setup page](CORE_FRONTENDS.md#register-the-approval-passkey). `ALGORITHM` is `ES256`, `EdDSA` or `RS256`. Unset, frontends other than ChatGPT cannot save notes. Each passkey belongs to the host name of `CHATGPT_CORE_RESOURCE`, so every preview host needs its own. It holds public keys only, but keep it with the other private deployment values. |
 | `ARCANOS_CHATGPT_CORE_STORAGE_KEY` | Same distinct key on web and worker, encoded as 32 random bytes in unpadded canonical base64url. It protects queued inputs and outputs and private memory. Existing records depend on this key. |
 | `CHATGPT_CORE_PRODUCTIVITY_PRINCIPAL_ID` and `CHATGPT_CORE_PRODUCTIVITY_WORKSPACE_ID` | Optional exact server-selected Productivity tenant for summary and focus reads. Grant the separate scope only after verifying owner access to that tenant. |
 
@@ -2489,9 +2490,13 @@ A blank value counts as unset. The result of a wrong value depends on the settin
   valid key, existing sessions return `CORE_UNAVAILABLE`.
 - A missing or malformed productivity setting: only `readCoreProductivity` fails,
   with `CORE_PRODUCTIVITY_UNAVAILABLE`.
+- A malformed or unsupported approval passkey line: Core registers no passkey and
+  logs `core.approval_passkeys.rejected` when the web service starts. Frontends
+  other than ChatGPT then cannot save notes, the approval page refuses every
+  decision, and every other setting keeps working.
 
-The web service reads the enabled, OAuth, client, scope and origin settings when it
-starts. See [Core frontends](CORE_FRONTENDS.md) to connect or remove Claude, and
+The web service reads the enabled, OAuth, client, scope, origin and passkey settings
+when it starts. See [Core frontends](CORE_FRONTENDS.md) to connect or remove Claude, and
 [Core migration and acceptance](chatgpt-migration/core/README.md).
 
 ## Optional private ChatGPT Booker resource

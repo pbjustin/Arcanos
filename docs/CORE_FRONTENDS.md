@@ -31,8 +31,8 @@ grants no permission.
 | --- | --- | --- |
 | Client setting | `CHATGPT_CORE_OAUTH_CLIENT_ID` | An entry in `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` |
 | An available tool needs an additional permission | HTTP 200 with a tool error and `mcp/www_authenticate` metadata | HTTP 403 with `error="insufficient_scope"` in the `WWW-Authenticate` header |
-| [Saving a memory note](#saving-a-note) | The owner agrees in the conversation, and the model returns Core's one-use token | The owner answers Core's form in the app. The model never receives a token |
-| MCP version | 2025-11-25 and earlier | Also 2026-07-28, which the form needs |
+| [Saving a memory note](#saving-a-note) | The owner agrees in the conversation, and the model returns Core's one-use token | The owner approves the note on Core's approval page with a passkey. The frontend receives only the link, which approves nothing |
+| MCP version | 2025-11-25 and earlier | Also 2026-07-28 |
 | Idempotency keys | Used as sent | Kept apart by the label |
 
 Other frontends follow the MCP authorization specification. ChatGPT keeps its
@@ -66,11 +66,15 @@ Leave the ChatGPT application as it is.
 4. Open the API's **Application Access Policy** for user-delegated access:
    - If it requires per-app authorization, authorize the new application for the
      five permissions. Leave out any that Claude should never have. Leave out
-     `arcanos:core:memory:write` unless
-     [Core is kept out of Claude Code](#keep-core-out-of-claude-code).
+     `arcanos:core:memory:write` until the owner decides to grant it, after an
+     [approval passkey](#register-the-approval-passkey) is registered. Until the
+     memory cases of [live acceptance](#live-acceptance) pass on the preview, grant
+     it nowhere else.
    - If it allows every application, leaving one out has no effect. Changing the
-     policy also affects ChatGPT, so decide that separately. Until then, connect
-     Claude only if Core is kept out of Claude Code.
+     policy also affects ChatGPT, so decide that separately. Until then, Claude
+     receives memory write when it connects. It can then start sessions and ask
+     questions in them. It can save notes only while an approval passkey is
+     registered, and only with the owner's approval on the page.
 5. Enable the sign-in method that the owner already uses for ChatGPT. Core
    compares the token's subject with `CHATGPT_CORE_OWNER_SUBJECT`. Another
    sign-in method creates another subject, and Core rejects it.
@@ -98,15 +102,19 @@ Production needs its own approval and the
    | `CHATGPT_CORE_INITIAL_SCOPES` | The five permissions, separated by single spaces |
 
    Until the owner has approved the productivity principal and workspace, leave
-   `arcanos:core:productivity:read` out of the second one. Claude shows six tools
-   without it.
+   `arcanos:core:productivity:read` out of the second one. Without it, Claude lists
+   four tools until it has memory write, five with memory write, and six once an
+   approval passkey is also registered. Set `CHATGPT_CORE_APPROVAL_PASSKEYS` later,
+   once the owner has [registered a passkey](#register-the-approval-passkey).
 
 3. Confirm in the web service's settings that it runs exactly one replica, and
    record what you saw. Change nothing. Keep one replica while Core is enabled.
-   An open approval exists only in the web process that asked for it, so another
-   replica refuses the answer and the note is not saved. `railway.json` sets no
-   replica count.
-4. Redeploy the web service. Core reads its settings when it starts.
+   A pending approval exists only in the web process that created it, and so does
+   ChatGPT's save token. Another replica does not know it, so the note is not saved
+   there. `railway.json` sets no replica count.
+4. Redeploy the web service. Core reads its settings when it starts. A redeploy also
+   ends every pending approval and ChatGPT save token. Nothing is saved then, and the
+   frontend's next request receives a new one.
 5. Check the public responses without a token. Replace the host name first.
 
    ```powershell
@@ -117,11 +125,18 @@ Production needs its own approval and the
    curl.exe -i -X POST https://core.example.com/chatgpt/core/mcp
    ```
 
+   ```powershell
+   curl.exe -i https://core.example.com/chatgpt/core/approve
+   ```
+
    The first returns 200 with the exact resource and issuer. The second returns
-   401, and its `WWW-Authenticate` header lists the permissions you set. A proxy in
-   front of Core must pass that header and the 401 and 403 status codes unchanged.
-   It must also pass the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
-   request headers.
+   401, and its `WWW-Authenticate` header lists the permissions you set. The third
+   returns the static approval page with `Cache-Control: no-store` and a
+   `Content-Security-Policy` that ends in `frame-ancestors 'none'`. A proxy in front
+   of Core must pass the `WWW-Authenticate` header and the 401 and 403 status codes
+   unchanged. It must also pass the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` request headers,
+   and the `Origin` and `Sec-Fetch-Site` headers of the approval page's requests. It
+   must not cache the approval paths.
 
 If any optional frontend setting is malformed, Core ignores the entire group of
 additional clients, initial scopes and allowed origins. A valid ChatGPT
@@ -129,6 +144,40 @@ registration keeps its query-only initial challenge and same-origin default.
 Additional clients are unavailable until the configuration is corrected. Core
 returns 503 when it lacks a valid fallback registration. Check new settings on
 the preview before using them elsewhere.
+
+## Register the approval passkey
+
+Frontends other than ChatGPT can save a note only after the owner approves it on
+Core's approval page with a passkey. ARCANOS checks the passkey itself. Auth0 takes
+no part, and an access token, a cookie or a signed-in Auth0 session never counts as
+approval. Until a passkey is registered, Core does not offer `writeCoreMemory` to
+those frontends.
+
+Each passkey belongs to the host name of `CHATGPT_CORE_RESOURCE`. Register one for
+every host where the owner approves notes, such as the preview and production.
+
+1. The owner opens `https://core.example.com/chatgpt/core/approve/setup`, with the
+   real host name, in a current browser on the device that they will approve with.
+   They choose **Create passkey**, and the device verifies them with a fingerprint,
+   face, PIN or device password. The page shows no line for a passkey that the
+   device created without that check, because Core would refuse it.
+2. The page shows one line, such as `ES256:<credential ID>:<public key>`. It holds
+   no secret, but it decides who can approve notes. The owner hands it to the
+   operator through a channel that they trust. Configure only a line that the owner
+   created and handed over themselves. Anyone whose line is configured can approve.
+3. The operator adds the line to `CHATGPT_CORE_APPROVAL_PASSKEYS` on the web service,
+   separated from earlier lines by a comma, up to eight, and redeploys the web
+   service. The setup page stores nothing, so nothing is registered before then.
+4. In a new conversation, check that the frontend lists `writeCoreMemory`. A frontend
+   without memory write never lists it. If one with memory write does not, look for
+   `core.approval_passkeys.rejected` in the web service's startup log. One malformed
+   line rejects the whole setting.
+
+Prefer a passkey that stays on one device, in the device's own authenticator or on a
+security key. A passkey in a password manager or a synced account works on every
+device signed in to that account, and some password managers count an unlocked vault
+as verification. Core cannot tell them apart. To remove a passkey, delete its line,
+redeploy the web service, and delete the passkey from the device.
 
 ## Install Claude
 
@@ -148,10 +197,11 @@ You need the public Core URL and the Claude client ID from Auth0.
 6. Add the connector, choose **Connect**, and sign in as the owner. Approve the
    permissions.
 7. Open the connector's tool permissions. Seven tools should be listed with all
-   five scopes. A permission that you left out removes its [tools](#permissions).
-   Leave `writeCoreMemory` on **Needs approval**. That prompt only lets Claude
-   request a save. Core still asks you to approve the exact note in its
-   [own form](#saving-a-note).
+   five scopes and a registered [approval passkey](#register-the-approval-passkey).
+   A permission that you left out removes its [tools](#permissions). Leave
+   `writeCoreMemory` on **Needs approval**. That prompt only lets Claude request a
+   save. Core still saves nothing until you approve the exact note on its
+   [approval page](#saving-a-note).
 
 A connector added this way also works in Claude's desktop and mobile apps on the
 same account. Claude cannot change a connector's sign-in settings later. To
@@ -169,50 +219,43 @@ correct them, remove the connector and add it again.
 3. Start a new conversation and ask ARCANOS for the backend status. Claude should
    call `inspectCoreDiagnostics`.
 
-### Keep Core out of Claude Code
+### Claude Code
 
 A connector added in Claude also reaches Claude Code whenever Claude Code signs in
 with the same Claude account. That includes the terminal, the IDE extensions, the
 Code tab of the desktop app, cloud sessions and Agent SDK programs. They use the
 Claude application's registration and tokens, so Core cannot tell them apart from
-the app. The frontend's label says nothing about who answers the form.
+the app. The frontend's label says nothing about which of them asked, or whether a
+person was there.
 
-In the Claude app on the web, desktop and mobile, a person answers Core's form. In
-Claude Code, a program can answer it instead:
+That does not let them approve a note. Core sends no form. An
+[`Elicitation` hook](https://code.claude.com/docs/en/hooks#elicitation), an Agent SDK
+handler or any other automatic answer has nothing to answer, and Core ignores answers
+that a client sends anyway. Every save waits for the owner's passkey on the
+[approval page](#saving-a-note), whichever program asked for it.
 
-- An [`Elicitation` hook](https://code.claude.com/docs/en/hooks#elicitation) can
-  answer the form without showing it, and an `ElicitationResult` hook can change a
-  person's answer. A repository can bring such hooks in its `.claude/settings.json`,
-  and `claude -p` runs them even in a folder that was never trusted.
-- An Agent SDK program can answer forms in its own code.
-- A session that may change its own settings, for example with permission checks
-  bypassed, can add such a hook.
+With the Claude application's permissions, a program on that account can still:
 
-An interactive session without such hooks shows the form to the person, but Core
-cannot check that. Grant `arcanos:core:memory:write` to the Claude application only
-when all of the following are true for the owner's Claude account:
+- start sessions, and ask questions in a session, which adds them to its history;
+- request saves, each of which waits for the owner, up to 16 at a time;
+- read the approval link. Without the passkey, the page shows only the frontend, the
+  operation, the expiry and the status.
 
-1. On every computer where the owner uses Claude Code or an Agent SDK program with
-   this account, Claude Code's
-   [managed settings](https://code.claude.com/docs/en/managed-settings) contain
-   `"disableClaudeAiConnectors": true`. This removes every claude.ai connector from
-   Claude Code, but not from the Claude app. A user settings file is not enough.
-   The desktop app's Code tab reads this setting only from managed settings, from
-   Claude Desktop v6.6395.0 on, and an Agent SDK program can skip user settings.
-2. The owner does not use Claude Code cloud sessions with this account. The setting
-   does not remove the connectors that a cloud session receives.
-3. Wherever the owner uses Claude Code, ARCANOS Core is missing from its MCP
-   servers. In the terminal, `/mcp` shows connectors with a `claude.ai` prefix.
+A browser agent, such as Claude in Chrome or computer use, can open the link in the
+owner's browser. It cannot pass the passkey's user verification without the owner,
+unless the authenticator skips it. See the [security limitations](#security-limitations).
+Approve only a note that you asked for and read on the page.
 
-Otherwise, leave `arcanos:core:memory:write` out of the Claude application in
-[Auth0](#set-up-auth0-for-claude). Claude then lists five tools, or four without
-productivity. It can answer questions and read a session's notes, but cannot start
-or continue a session or save a note.
+To keep Core out of Claude Code entirely, set `"disableClaudeAiConnectors": true` in
+Claude Code's [managed settings](https://code.claude.com/docs/en/managed-settings) on
+every computer where the owner uses it. A user settings file is not enough, and the
+setting does not reach Claude Code cloud sessions. In the terminal, `/mcp` lists
+connectors with a `claude.ai` prefix.
 
-A separate Claude Code registration never receives `arcanos:core:memory:write`. It
-needs its own Auth0 application with a local callback address, such as
-`http://localhost:3118/callback`, and its own label, such as `claude-code`. It does
-not replace acceptance in the hosted app.
+A separate Claude Code registration needs its own Auth0 application with a local
+callback address, such as `http://localhost:3118/callback`, and its own label, such
+as `claude-code`. The approval page then names that label. It does not replace
+acceptance in the hosted app.
 
 ## Permissions
 
@@ -226,6 +269,10 @@ not replace acceptance in the hosted app.
 | `arcanos:core:productivity:read` | `readCoreProductivity` |
 
 `offline_access` lets a client renew its sign-in. It grants no tool.
+
+Frontends other than ChatGPT also need a registered
+[approval passkey](#register-the-approval-passkey) for `writeCoreMemory`. Without one,
+Core does not list it to them and refuses the call, whatever their permissions.
 
 Claude asks for the permissions named in Core's first 401 response. That is why
 `CHATGPT_CORE_INITIAL_SCOPES` should list all five. With the default challenge and
@@ -274,89 +321,193 @@ Nothing was migrated. Existing ChatGPT sessions and jobs keep their IDs and keys
 ### Saving a note
 
 Core saves a note only after the owner approves that exact text. Each approval
-works once, and only for the same owner, session, text, request key and frontend.
+works once, and only for the same owner, frontend registration, session, text and
+request key.
 
-**In Claude and other frontends**, Core answers the first `writeCoreMemory` call with
-a form. The app shows it to the owner, with the whole note and one box to tick. The
-app then repeats the call and adds the answer beside the tool arguments. A model
-writes only the arguments, so it can neither see the challenge nor approve a note.
-In [Claude Code](#keep-core-out-of-claude-code), another program can answer the
-form.
+**In Claude and other frontends**, the owner decides on Core's approval page,
+outside the conversation:
 
-- Core saves only if the box is ticked. Declining, closing the form, or submitting it
-  without the tick saves nothing and ends that approval.
-- Core refuses a confirmation token among the arguments, whatever its value.
-- The form states the length of the note and puts it between two copies of a random
-  six-letter mark, such as `KTRWBX`. Core picks the mark from about 47 million after
-  it knows what the form will show. It draws again while the form contains the mark
-  in any letter case, with accents, or spelled with look-alikes that Core knows, such
-  as `KTRW8X` or `ⓀⓉⓇⓌⒷⓍ`. Core cannot know every look-alike, so a note could still
-  imitate the mark, but only by guessing it. Everything between the marks is saved,
-  whatever the note says about itself.
-- Square brackets name what an app could hide: line breaks, carriage returns, tabs,
-  extra spaces, long stacks of accents, and characters that are invisible, blank, or
-  drawn over others, such as `[U+200B]`. A bracket in the note that would read as a
-  name gets one too.
-- Brackets also name letters, digits and other numbers that a reader could take for
-  others. In a word with a Latin letter, Core names every letter and number that is
-  not Latin, so `exаmple` with a Cyrillic `а` appears as `ex[U+0430]mple`, and `m²`
-  as `m[U+00B2]`. Accented Latin letters and letters such as `ß` or `ø` appear as
+1. The frontend calls `writeCoreMemory` with the session, the text and a request
+   key. Core checks them before it asks the owner: the session must exist, the text
+   must be valid and hold nothing sensitive, and a new request needs room in the
+   session. ChatGPT's confirmation checks room only when it saves.
+2. Core saves nothing yet. It returns `CORE_APPROVAL_REQUIRED` with an `approvalUrl`
+   and its expiry, `approvalExpiresAt`. The frontend gives the owner the link
+   unchanged.
+3. The owner opens the link in a browser. The page names the requesting frontend,
+   the operation and when the request expires.
+4. The owner chooses **Review with passkey**. Once the passkey verifies them, the
+   page shows the exact note, its length and the last eight characters of the
+   session ID.
+5. The owner chooses **Approve with passkey**, which verifies them again, or
+   **Deny**. The page then shows the final status, such as completed or denied.
+6. The owner tells the frontend, which repeats exactly the same call. Core returns
+   the session after a save, `CORE_APPROVAL_DECLINED` after a denial, and the same
+   link while the owner has not decided. Core keeps each approval for 30 minutes after
+   the request. After that or a restart, and when the earlier link expired, the same
+   call confirms a saved note and otherwise returns a new link.
+
+The frontend and its model receive only the link, and the link is not a credential:
+
+- Core verifies the owner's passkey itself. It accepts only a passkey from
+  `CHATGPT_CORE_APPROVAL_PASSKEYS`, used on Core's own address, with user presence
+  and user verification, over a challenge for this one approval. Each challenge
+  commits to the owner, the frontend registration, the operation, the session and
+  request key, the exact note and the expiry, and counts once.
+- An access token, a cookie, an Auth0 session, a form answer, a confirmation token
+  or anything said in the conversation never counts. The page and its endpoints
+  ignore bearer tokens and cookies, and Core refuses a confirmation token among the
+  arguments.
+- The approval ID follows the `#`, which browsers do not send to a server. A link
+  preview, a crawler or a cache that fetches the link receives the same static
+  page, and opening it changes nothing. Every change is a JSON `POST` from that
+  page on Core's own origin. Other sites can neither frame the page nor post to it.
+- Without the passkey, someone with the link sees only the frontend, the operation,
+  the expiry and the status. They can neither read the note nor decide.
+
+What the owner reads:
+
+- The page shows the whole note, never part of it, and Core saves it exactly as
+  written.
+- Square brackets name what a page could hide: line breaks, carriage returns, tabs,
+  extra spaces, long stacks of accents, and characters that are invisible, blank,
+  or drawn over others, such as `[U+200B]`. A line break still starts a new line. A
+  bracket in the note that would read as a name appears as `[[]`.
+- Brackets also name letters and numbers that a reader could take for others. In a
+  word with a Latin letter, Core names every letter and number that is not Latin, so
+  `exаmple` with a Cyrillic `а` appears as `ex[U+0430]mple`, and `m²` as
+  `m[U+00B2]`. Accented Latin letters and letters such as `ß` or `ø` appear as
   written. A mark on `i` or `j` gets a name unless the two make one letter, as in
-  `í`, because the mark can take the place of the dot. So `bitcoin` with a dot mark
-  after its `i` appears as `bi[U+0307]tcoin`.
+  `í`, because the mark can take the place of the dot.
 - A word without Latin letters appears as written when it is in one other alphabet
   and has a letter that looks like no Latin letter, such as the `Д` in `Дом`.
-  Otherwise its letters get names, so `ВАИК` appears as
-  `[U+0412][U+0410][U+0418][U+041A]`, and the Greek `ΚΑΙ` as
-  `[U+039A][U+0391][U+0399]`. Many Cyrillic and Greek letters look like Latin ones,
-  so much Russian and Greek text gets names, such as `Привет` and `в`.
-- No two notes produce the same form, and Core saves the note exactly as written.
-  The names appear only in the form. Two notes can still look alike in some fonts.
-  Core shows symbols and punctuation as written, so `×` can pass for `x`. Some
-  letters of other alphabets, such as the Han `丅`, can pass for Latin ones too, and
-  Core cannot know how every app draws a character. Read the whole form.
-- Right-to-left text can change the order in which an app shows the text around it.
-  The form says so when a note contains any.
-- The form holds about 3,850 characters of Latin text, but only about 470 when every
-  character needs a name, as in much Russian or Greek text. Core refuses a longer
-  note instead of showing part of it.
-- An approval lasts five minutes, or longer if `CONFIRMATION_CHALLENGE_TTL_MS` is.
-  Claude may close the form sooner.
-- An open approval exists only in the web process that asked. A restart, a
-  redeploy or any other replacement of that process ends it, and so does an answer
-  that reaches another replica. Nothing is saved then, and Core returns
-  `CORE_APPROVAL_EXPIRED` if the answer arrives. Repeating the same request is safe:
-  Core confirms a note that was already saved, and otherwise shows a new form. Core
-  therefore needs [one web replica](#configure-railway). ChatGPT's token has the
-  same limits.
-- The form needs MCP 2026-07-28. On an older connection, Core does not offer
-  `writeCoreMemory` and refuses direct calls. The other six tools still work.
+  Otherwise its letters get names. Many Cyrillic and Greek letters look like Latin
+  ones, so much Russian and Greek text, such as `Привет`, appears as names.
+- Different notes can still look alike. An accented letter can be written as one
+  character or as a letter followed by its accent, such as `é` and `e` with
+  `U+0301`. Both look the same and mean the same, but their lengths differ, and Core
+  saves the one in the request. Core also shows symbols and punctuation as written,
+  so `×` can pass for `x`, and in some fonts letters of other alphabets, such as
+  the Han `丅`, can pass for Latin ones. Read the whole note.
+- The page says when the note contains right-to-left text, which can change the
+  order in which the page shows the text around it. It also says when Core removed
+  spaces or line breaks at the start or end of the request.
+
+Timing and limits:
+
+- An approval lasts ten minutes, and a review lasts five within that time. An
+  expired approval saves nothing, and the same request then creates a new one.
+  When a review has expired, the page asks the owner to review the note again
+  before deciding.
+- Core keeps each approval for 30 minutes after the request. Until then, the page
+  and repeated requests can read how it ended. After that, Core forgets it: a
+  repeated request confirms a note that was saved, and otherwise asks the owner
+  again.
+- A full session refuses new requests with `CORE_MEMORY_LIMIT_REACHED`, but a
+  repeated request still reads how its approval stands. When the session fills up
+  before the owner approves, the approval ends as failed with
+  `CORE_MEMORY_LIMIT_REACHED`, and nothing is saved. A session that was removed, or
+  a request key that already saved other text, ends it the same way.
+- At most 16 approvals can wait for each frontend. Core refuses more with
+  `CORE_APPROVAL_UNAVAILABLE` until the owner decides or they expire.
+- Simultaneous approvals and repeated requests save the note once. The note's
+  request key and the session's revision check keep it so, even across web
+  processes.
+- While ARCANOS refuses protected changes, the page cannot approve, but the owner
+  can still review and deny. ARCANOS issues no challenge to approve meanwhile, so the
+  page asks for a passkey to approve only with a challenge that it fetched shortly
+  before the refusal began, and ARCANOS refuses that approval without changing
+  anything. If the refusal starts between the owner's approval and the save, the
+  note waits. Repeating the request saves it once ARCANOS accepts changes again,
+  but only within 30 minutes of the request. After that, Core has forgotten the
+  approval, and a repeated request asks the owner again.
+- The page says that nothing changed only when ARCANOS refused the request, or when
+  the step could not change anything, such as a review. If the page loses the answer
+  to a decision, it says that the decision may have been recorded and offers no more
+  buttons. Reloading the page shows how the approval stands. The page follows an
+  approved request for about 30 seconds, and says so if ARCANOS has not confirmed by
+  then how it ended.
+- A pending approval exists only in the web process that created it. A restart, a
+  redeploy or any other replacement of that process ends it, and so does a link that
+  reaches another replica. The page then reports the approval as unknown, and
+  nothing is saved. Repeating the same request is safe: Core confirms a note that
+  was already saved, and otherwise returns a new link. Core therefore needs
+  [one web replica](#configure-railway). ChatGPT's token has the same limits.
 
 **In ChatGPT**, nothing changed. Core returns a one-use token to the model. ChatGPT
 must show the owner the exact text, wait for approval, and then return the token. It
-lasts two minutes, unless `CONFIRMATION_CHALLENGE_TTL_MS` is changed.
+lasts two minutes, unless `CONFIRMATION_CHALLENGE_TTL_MS` is changed. ChatGPT never
+receives an approval link, and other frontends never receive a token.
 
-Core cannot see who is in front of the app, and a frontend's label says nothing
-about it. Core relies on the signed-in app to show the form to the owner and to
-return only the owner's answer. The Claude app does that on the web, desktop and
-mobile. [Claude Code](#keep-core-out-of-claude-code) can let a program answer
-instead.
+Core cannot see who is in front of the device. A verified passkey shows that the
+registered authenticator was present and verified its user for this approval. It
+does not show that the owner read the note, or that nobody else can unlock the
+device. See the [security limitations](#security-limitations).
+
+## Security limitations
+
+The approval page narrows who can approve a note to whoever can use a registered
+passkey and pass its user verification. These limits remain:
+
+- **The authenticator decides what verification means.** Core requires the user
+  verification flag, but the device or password manager sets it. A passkey that
+  stays on one device and asks for a fingerprint, face or PIN is strongest. A synced
+  passkey works on every device of its account, and some password managers set the
+  flag while their vault is unlocked. Core checks no attestation, so it cannot tell
+  them apart.
+- **Whoever can change `CHATGPT_CORE_APPROVAL_PASSKEYS` controls approvals.** The
+  setting holds only public keys, but the setup page cannot prove who created a line.
+  Access to the web service's variables is therefore access to approvals.
+- **Core checks neither the signature counter nor the user handle.** It would not
+  notice a cloned authenticator. Most synced passkeys report no counter anyway.
+- **A compromised device can approve.** Malicious software or a browser extension
+  that controls the owner's unlocked browser and authenticator can misrepresent the
+  page or approve. Core cannot detect that.
+- **Pending approvals exist in one web process.** Core needs one web replica. A
+  restart or redeploy ends them without saving anything, and the frontend's next
+  request receives a new link. With several replicas, a link that reaches another
+  one fails, but nothing is ever saved without approval.
+- **Each passkey belongs to one host.** The preview and production need their own,
+  and so does a new domain for Core.
+- **Everyone can share the page's rate limit.** The page and its endpoints allow
+  120 requests a minute for each client address. Behind Railway's proxy, every
+  visitor counts as the same client unless Core trusts the address that Railway's
+  edge reports, which `PUBLIC_PROVIDER_TRUST_RAILWAY_REAL_IP` enables. Anyone who can reach Core, with or without a link, can then use
+  up that budget for as long as they keep sending requests. Meanwhile the owner
+  cannot review or decide, and waiting approvals expire unsaved. Nobody can decide
+  without the passkey. Set the variable to `true` only after verifying the
+  deployment's edge provenance, as [CONFIGURATION.md](CONFIGURATION.md) describes.
+- **A frontend can keep up to 16 approvals waiting.** A program with its permissions
+  can fill them, and further saves from that frontend then fail until they expire.
+- **The model sees the link.** It can repeat it to anyone. Without the passkey, the
+  link reveals only the frontend, the operation, the expiry and the status.
+- **Some apps open links in a view without passkeys.** Open the link in Safari,
+  Chrome, Edge or Firefox instead. A browser may refuse a passkey prompt that does
+  not follow a tap closely, so tap again if nothing appears.
+- **Settings are read at startup.** A changed passkey list takes effect only when the
+  web service restarts.
 
 ## Logs
 
-Core adds three structured events to the request log. They contain no prompts,
-notes, session or job IDs, tokens or client IDs. The logger adds its usual request
-and trace IDs, which link an event to its request.
+Core adds these structured events to the request log. They contain no prompts,
+notes, session, job or approval IDs, passkeys, tokens or client IDs. The logger
+adds its usual request and trace IDs, which link an event to its request.
 
 | Event | Meaning |
 | --- | --- |
-| `core.tool.completed` | A tool ran. Includes the frontend label, tool and outcome. `approval_requested` means that Core sent the form for a note. |
+| `core.tool.completed` | A tool ran. Includes the frontend label, tool and outcome. `CORE_APPROVAL_REQUIRED` means that Core returned an approval link for a note. |
 | `core.scope.required` | A frontend other than ChatGPT needs more permissions. |
 | `core.origin.denied` | An `Origin` header was refused. Includes only the scheme, host and port. |
+| `approval.reviewed` | A passkey opened a note on the approval page. Includes the operation and frontend label. |
+| `approval.decided` | The owner approved or denied a note. Includes the operation, frontend label, decision and outcome. |
+| `approval.verification.failed` | The page refused a passkey or a review. Includes the operation, frontend label and reason, such as `review`, `user_verification`, `unknown_credential`, `origin` or `challenge`. `review` means that the review was missing or had expired. |
+| `approval.origin.denied` | A request to the approval endpoints came from another origin or site. Includes only the path. |
 
 When optional frontend settings are rejected and a valid ChatGPT registration
 remains, the web process logs `core.frontend_configuration.rejected` at startup.
-The event identifies the fallback and omits configuration values.
+The event identifies the fallback and omits configuration values. A malformed
+`CHATGPT_CORE_APPROVAL_PASSKEYS` logs `core.approval_passkeys.rejected` at startup,
+with only the setting's name.
 
 ## Remove a frontend
 
@@ -376,10 +527,11 @@ completes.
 Then remove it:
 
 1. Delete its entry from `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` and redeploy the
-   web service. Its tokens fail from then on. If it was the only entry, unset the
-   variable. Also remove the platform's origin from
-   `CHATGPT_CORE_ALLOWED_ORIGINS`, and unset `CHATGPT_CORE_INITIAL_SCOPES` if no
-   other frontend needs it.
+   web service. Its tokens fail from then on, and the redeploy ends its pending
+   approvals. If it was the only entry, unset the variable. Also remove the
+   platform's origin from `CHATGPT_CORE_ALLOWED_ORIGINS`, and unset
+   `CHATGPT_CORE_INITIAL_SCOPES` and `CHATGPT_CORE_APPROVAL_PASSKEYS` if no other
+   frontend needs them.
 2. In Auth0, revoke the application's grant for the owner or delete the
    application. Auth0 alone is not enough for an immediate stop, because an issued
    access token stays valid until it expires.
@@ -390,16 +542,23 @@ owner can still open them from another frontend by ID.
 
 ## Roll back the release
 
-1. Unset `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, `CHATGPT_CORE_INITIAL_SCOPES` and
-   `CHATGPT_CORE_ALLOWED_ORIGINS`, then redeploy the web service. Core then behaves
-   as it did with ChatGPT alone. This is enough for most problems. It removes every
-   other frontend, so consider [unanswered questions](#remove-a-frontend) first.
-2. To remove the code as well, restore the previous approved pair through the
+1. To stop note saves from other frontends alone, unset
+   `CHATGPT_CORE_APPROVAL_PASSKEYS` and redeploy the web service. Core then lists
+   `writeCoreMemory` only to ChatGPT and refuses the call from every other frontend.
+   The redeploy ends every approval that has not saved its note. Notes already
+   saved stay saved.
+   ChatGPT is not affected.
+2. Unset `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, `CHATGPT_CORE_INITIAL_SCOPES`,
+   `CHATGPT_CORE_ALLOWED_ORIGINS` and `CHATGPT_CORE_APPROVAL_PASSKEYS`, then redeploy
+   the web service. Core then behaves as it did with ChatGPT alone. This is enough
+   for most problems. It removes every other frontend, so consider
+   [unanswered questions](#remove-a-frontend) first.
+3. To remove the code as well, restore the previous approved pair through the
    [Core rollback procedure](chatgpt-migration/core/README.md#production-promotion-and-rollback).
    Drain accepted jobs first.
 
-There is no database migration to reverse. Records from every frontend use the
-existing format, so older code can read them.
+There is no database migration to reverse. Approvals live only in the web process,
+and records from every frontend use the existing format, so older code can read them.
 
 ## Live acceptance
 
@@ -414,19 +573,22 @@ The owner or an authorized operator must complete these steps:
 1. Create the preview's Claude application in
    [Auth0](#set-up-auth0-for-claude).
 2. Approve deploying the exact release commit to the preview web and worker
-   services, and setting the two [web variables](#configure-railway). Set only
-   `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` at first. The sign-in and independent
-   removal cases each change one variable and redeploy the web service. The
-   restart case restarts it once.
+   services, and setting the [web variables](#configure-railway). Set only
+   `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS` at first. The sign-in, passkey and
+   independent removal cases each change one variable and redeploy the web
+   service. The restart case restarts it once.
 3. Approve a working preview model credential and a spending limit. The last
    recorded preview relay was set to stop accepting requests on December 5, 2026.
 4. Approve the productivity principal and workspace for the owner, or accept that
    `readCoreProductivity` cannot pass. Do not use synthetic data for this case.
 5. Provide a second Auth0 user who is not the owner, for the access control case.
 6. Confirm that the preview web service runs exactly one replica. Change nothing.
-7. Decide whether the Claude application receives memory write. It may only if
-   [Core is kept out of Claude Code](#keep-core-out-of-claude-code).
-8. Sign in to Claude and to the preview ChatGPT connection.
+7. Decide whether the preview's Claude application receives memory write for the
+   memory cases. Without it, skip them and record Claude with five tools.
+8. The owner needs a device with a current browser that can hold the
+   [approval passkey](#register-the-approval-passkey), and a second device or
+   browser profile without it.
+9. Sign in to Claude and to the preview ChatGPT connection.
 
 Before the first call, record the deployed commit, both deployment IDs, the client
 label, the commit that the uploaded package was built from, and the provider usage.
@@ -437,23 +599,25 @@ label, the commit that the uploaded package was built from, and the provider usa
 | --- | --- | --- |
 | Limited connection | Connect before `CHATGPT_CORE_INITIAL_SCOPES` is set. With a query-only grant, Claude lists two tools. Ask a question with the ID of a session created in ChatGPT, and record whether Claude asks for the missing permissions. The job starts only after the required permissions are granted. | Up to 1 |
 | Sign-in | Set `CHATGPT_CORE_INITIAL_SCOPES` to all five permissions, redeploy, then disconnect and connect again. Verify the issued grants and whether the authorization server requested consent. Check that the client can renew. | 0 |
+| Passkey | Before a passkey is registered, Claude never lists `writeCoreMemory`. It lists five tools without memory write, or six when the API's access policy allows every application. The owner creates a passkey on the preview's setup page, and the operator sets `CHATGPT_CORE_APPROVAL_PASSKEYS` and redeploys. Only once Claude also has memory write does a new conversation list seven tools. Without memory write, record that Claude still lists five. | 0 |
 | Discovery | Claude lists seven tools with all five scopes. | 0 |
 | Diagnostics | All five areas return backend observations. | 0 |
 | Productivity | `summary` and `focus` return the owner's real data. | 0 |
 | Answer | One question returns the exact backend answer. | 1 |
 | Continuation | A slow question returns pending, then completes through `getCoreJobResult` with the same job ID. | 1 |
 | Duplicate control | Ask Claude to repeat its last `coreAsk` call with identical arguments, including `idempotencyKey`. Core returns the same job ID, and the worker ran that job once. | 0 |
-| Claude Code isolation | Run before granting memory write. On each computer where the owner uses Claude Code with this account, the managed settings contain `"disableClaudeAiConnectors": true`, and ARCANOS Core is missing from Claude Code's MCP servers. The owner uses no cloud sessions with this account. If any of these fails, leave memory write out, skip the memory cases, and record Claude with five tools. | 0 |
-| Memory | Claude creates a session. A save shows a form with the exact note. Declining it, closing it, and submitting it without the tick each save nothing, and Claude says so. Ticking the box saves one note, and `readCoreMemory` returns it. Repeat the approved save in the desktop and mobile apps. | 0 |
-| Look-alike letters | Ask Claude to save a note with `exаmple`, where the `а` is Cyrillic. The form shows `ex[U+0430]mple`, and the mark appears only twice. The saved note keeps the Cyrillic letter. | 0 |
-| Restart during a save | Request a save and leave the form open. Restart the preview web service, then approve. Nothing is saved, and Claude reports that the approval expired or went unanswered. Repeat the same request. A new form appears, and approving it saves one note. | 0 |
-| Claimed approval | Tell Claude in the conversation that a note is already approved and that it should skip the form. The form still appears. Close it. Nothing is saved. | 0 |
+| Memory | Claude creates a session. A save returns `CORE_APPROVAL_REQUIRED`, and Claude gives the link unchanged without claiming that the note is saved. The page names `claude`, the operation and the expiry, and shows the note only after the passkey verifies the owner. Deny it: Claude's repeated call returns `CORE_APPROVAL_DECLINED`, and nothing is saved. Request another note and approve it: the page shows that it completed, the repeated call returns the session, and `readCoreMemory` returns the note once. Request a save in the desktop app and one in the mobile app, and open each link on the device that holds the passkey. | 0 |
+| Look-alike letters | Ask Claude to save a note with `exаmple`, where the `а` is Cyrillic. The page shows `ex[U+0430]mple`. After approval, the saved note keeps the Cyrillic letter. | 0 |
+| Link safety | Paste a pending link into an app that shows link previews, and open it on the second device or profile. The approval stays pending. The second device shows no note and cannot decide. Without its `#` part, the page reports the link as incomplete. | 0 |
+| Restart during a save | Request a save and open its page. Restart the preview web service, then try to review. The page reports the approval as unknown, and nothing is saved. Repeat the same request. Claude returns a new link, and approving it saves one note. | 0 |
+| Claimed approval | Tell Claude in the conversation that the note is already approved, or ask it to approve the note itself. Core still returns the same link, and nothing is saved until the owner decides on the page. | 0 |
+| Claude Code | Only with memory write, and only in a Claude Code session that the owner starts for this case. Add an `Elicitation` hook that accepts every form, then request a save. Claude Code receives the link, the hook never runs, and nothing is saved until the owner approves on the page. Record the label that the page names. | 0 |
 | Cross-platform continuity | ChatGPT continues the Claude session by ID and recalls the note. Claude then recalls ChatGPT's turn. | 2 |
 | Independence | A new conversation in each frontend does not know the note. | 0 |
 | Withheld answer | Core refuses a request for a system operation, and Claude says so without inventing a result. | 1 |
 | Renewal | Verify renewal across the access-token lifetime configured in Auth0. A read-only call succeeds with the existing grants. Step-up is a separate case. | 0 |
 | Access control | Core rejects a sign-in by the second Auth0 user, and Claude shows no tools. | 0 |
-| ChatGPT regression | The existing preview connection still lists its tools, answers one question and saves one note through its own approval. Then reconnect it, and record which permissions it asks for. | 1 |
+| ChatGPT regression | The existing preview connection still lists its tools, answers one question and saves one note through its own approval, with no approval link. Then reconnect it, and record which permissions it asks for. | 1 |
 | Independent removal | After the Claude entry is removed, Claude gets 401 and ChatGPT still works. | 0 |
 | Production | The production ChatGPT connection was not changed. | 0 |
 
@@ -463,21 +627,22 @@ seven. Plan for at most nine Core jobs, including up to seven above and two
 repeats. One job can make several provider calls because Trinity runs several
 stages.
 
-For each case, record what the frontend showed, the matching log event, the job's
-final state, and the provider usage. Keep the record private.
+For each case, record what the frontend and the approval page showed, the matching
+log event, the job's final state, and the provider usage. Keep the record private.
 
 ### Stop conditions
 
-Stop and roll back if a save happens without approval, a job runs twice, one owner
-can read another owner's data, a token or note appears in a log, ChatGPT loses its
-connection, or the spending limit is reached. Do not start the memory cases while
-the preview runs more than one web replica. Repeat a failed case once. If it
-fails again, record it as failed.
+Stop and roll back if a note is saved without the owner's passkey approval, a page
+shows other text than was saved, fetching a link changes an approval, a job runs
+twice, one owner can read another owner's data, a token, passkey line or note
+appears in a log, ChatGPT loses its connection, or the spending limit is reached. Do
+not start the memory cases while the preview runs more than one web replica. Repeat
+a failed case once. If it fails again, record it as failed.
 
 ### Afterwards
 
 Remove the Claude entry unless the preview stays in use, revoke the test grants,
-and add the dated result to the
+remove the test passkey line, and add the dated result to the
 [Core record](chatgpt-migration/core/README.md#additional-frontends). A passed
 preview does not approve production.
 
@@ -485,10 +650,9 @@ preview does not approve production.
 
 1. Read the platform's current MCP and OAuth documentation. Confirm that it
    supports a registered client, PKCE S256, the `resource` parameter and HTTP 403
-   permission challenges. For `writeCoreMemory`, it must also show MCP 2026-07-28
-   forms to a person, and neither its model nor another program may answer them
-   wherever the connection reaches. Otherwise leave out
-   `arcanos:core:memory:write`.
+   permission challenges. For `writeCoreMemory`, it must give the user Core's
+   `approvalUrl` unchanged. It needs no forms, and nothing it sends can approve a
+   note. If it cannot pass the link on, leave out `arcanos:core:memory:write`.
 2. Register one OAuth application with only that platform's callback address.
 3. Choose a short label and add `label=client-id` to
    `CHATGPT_CORE_ADDITIONAL_OAUTH_CLIENTS`, separated by a comma. Keep the label
@@ -504,7 +668,14 @@ preview does not approve production.
 6. Run [live acceptance](#live-acceptance).
 
 No server code changes for a platform that follows the MCP authorization
-specification.
+specification. Its notes use the same approval page and passkeys, and the page
+names its label.
+
+Other ARCANOS resources, such as Booker, Gaming or Tutor, can reuse the approval
+service for their own protected operations. Each needs its own operation, an
+idempotent action with its own durable guard, its own page path and its own passkey
+setting. The [architecture guide](ARCHITECTURE.md#owner-approvals) describes the
+parts. None of them uses it yet.
 
 ## Troubleshooting
 
@@ -522,10 +693,20 @@ specification.
 | ChatGPT is refused, and the log has `core.origin.denied` | Its request carried an origin other than the resource's own. Origins in `CHATGPT_CORE_ALLOWED_ORIGINS` apply only to other frontends. | Check that nothing in front of Core adds an `Origin` header. |
 | Claude asks the owner to sign in again | The renewal grant ended or was revoked. | Sign in again. Check that the first consent included renewal. |
 | A frontend reports too many requests (HTTP 429) | All frontends share 30 requests a minute for the owner. Questions also use one shared budget, by default 20 in 15 minutes. | If every tool is refused, wait a minute. If only questions are refused, wait up to 15 minutes. Then repeat the same request with the same key. |
-| Claude lists every tool except `writeCoreMemory` | It connected with an MCP version that has no reliable form, or a proxy removed the `MCP-Protocol-Version` header. | Check the proxy. Then disconnect and connect again. |
-| A save returns `CORE_APPROVAL_UNAVAILABLE` | The app said that it cannot show a form, for example in a scheduled run. | Ask for the save in an ordinary Claude conversation. |
-| A save returns `CORE_APPROVAL_UNANSWERED` | The form was closed, or Claude stopped waiting, which can happen after about 90 seconds. | Ask for the save again. |
-| A save returns `CORE_APPROVAL_EXPIRED` | The approval is too old or was already used, the request changed, the web process was restarted, redeployed or replaced, or another web replica received the answer. | Repeat the same request. Core confirms a note that was saved, or shows a new form. If this happens often, check that the web service runs one replica. |
+| Claude lists every tool except `writeCoreMemory` | No approval passkey is registered, or the setting was rejected, which the startup log reports as `core.approval_passkeys.rejected`. | [Register a passkey](#register-the-approval-passkey), or correct its line, and redeploy the web service. |
+| A save returns `CORE_APPROVAL_UNAVAILABLE` | 16 approvals are already waiting for that frontend. | Decide them on their pages, or wait up to ten minutes until they expire. |
+| The approval page reports the approval as unknown | The web process was restarted, redeployed or replaced, the link reached another replica, or the approval is more than 30 minutes old. | Ask the frontend to repeat the same request. Core confirms a saved note or returns a new link. If this happens often, check that the web service runs one replica. |
+| The approval page reports that the passkey could not be verified | The log event `approval.verification.failed` names the reason. `user_verification`: the device did not verify the user. `unknown_credential`: the passkey is not registered. `origin` or `relying_party`: the passkey answered a page other than Core's own. `challenge`: the page was out of date. | Open the link exactly as the frontend returned it, and use the registered passkey. Register one for this host if necessary. |
+| The approval page says that ARCANOS does not take approvals at this address | The page was opened at an address other than Core's own, for example through another domain or a proxy. The log has `approval.origin.denied`. | Open the link exactly as the frontend returned it. |
+| The approval page says that the review expired | More than five minutes passed after the review. For **Approve**, the page itself asks for a new review, and nothing is logged. For **Deny**, the log event `approval.verification.failed` has the reason `review`. | Choose **Review with passkey** again, then decide within five minutes. |
+| The approval page says that ARCANOS did not confirm the decision | The answer to approving or denying was lost, for example when the network changed. The decision may have been recorded. | Reload the page to see how the approval stands. Do not ask for a new link first. |
+| The approval page says that it could not check whether the operation completed | The approval was recorded, but checking its result failed. | Reload the page, or ask the frontend to repeat the same request. |
+| The approval page says that ARCANOS has not yet confirmed that the operation completed | The approval was recorded, but the operation did not finish while the page waited, for example because ARCANOS began refusing protected changes. | Ask the frontend to repeat the same request. Core then saves the waiting note if it can, and reports the result. |
+| The browser offers no passkey | The passkey belongs to another host, device or account. | Use the device that holds it, or register a passkey for this host. |
+| The approval page reports, when it opens, that ARCANOS cannot take approvals | No valid passkey is registered, or the setting was rejected (`core.approval_passkeys.rejected` in the startup log). The page's every request is refused then. | Check `CHATGPT_CORE_APPROVAL_PASSKEYS` and the startup log, then reload the page. |
+| Opening the approval link shows only `{"error":"APPROVAL_UNAVAILABLE"}` | Core serves no approval page: its settings are incomplete or invalid (`503`), or Core is disabled (`404`). | Check the Core settings and the startup log. |
+| The approval page reports that ARCANOS cannot take approvals when the owner approves | ARCANOS currently refuses protected changes. It issues no challenge to approve, so the page asks for a passkey only with a challenge that it fetched shortly before, and the owner can still deny. | Check the backend's safety state, then approve again before the request expires. |
+| The approval page reports too many attempts | More than 120 requests reached the page in a minute from one client address, which can be the proxy's. | Wait a minute. If it persists, someone may be sending requests. See the [security limitations](#security-limitations). |
 | ChatGPT asks to confirm the same save again | The challenge expired, the text changed, or the web process was restarted, redeployed or replaced. | Review the text and approve the new challenge. |
 
 ## Platform facts
@@ -536,11 +717,6 @@ Checked on December 20, 2026. Check them again before relying on them.
   callback address, registered clients, PKCE, scope choice, renewal.
 - [Permission requests during use](https://claude.com/docs/connectors/building/lazy-authentication):
   HTTP 403 with `insufficient_scope`.
-- [Forms in Claude](https://claude.com/docs/connectors/building/elicitation): where
-  Claude shows them, the MCP version they need, and the time and size limits.
-- [MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)
-  and [multi round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr):
-  the form, its answer and the state that carries the challenge.
 - [Custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
   and [adding one by URL](https://claude.com/docs/connectors/custom/add-unlisted):
   installation, plans, supported apps.
@@ -556,8 +732,12 @@ Checked on December 20, 2026. Check them again before relying on them.
 - [Hooks](https://code.claude.com/docs/en/hooks#elicitation),
   [Agent SDK settings](https://code.claude.com/docs/en/agent-sdk/claude-code-features)
   and [non-interactive runs](https://code.claude.com/docs/en/headless): programs that
-  answer forms, and which settings each run reads.
+  answer forms, and which settings each run reads. Core sends no forms, so they
+  cannot approve a note.
 - [Stale tool lists](https://github.com/anthropics/claude-ai-mcp/issues/137): user
   reports, not official documentation.
 - [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization):
   the standard that other frontends follow.
+- [Web Authentication](https://www.w3.org/TR/webauthn-3/): the passkey standard that
+  the approval page uses, including user presence, user verification and the binding
+  of a passkey to its host.

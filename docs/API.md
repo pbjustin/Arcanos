@@ -13,8 +13,25 @@ available tool with missing permissions returns a tool error with
 `insufficient_scope` challenge to other clients. If a verified token for another
 client expires before MCP dispatch, HTTP 401 requests renewal with its existing
 grants. Saving a note needs the owner's approval: ChatGPT returns a one-use token,
-and other clients show [Core's form](CORE_FRONTENDS.md#saving-a-note) over MCP
-2026-07-28.
+and other clients return a link to Core's
+[approval page](CORE_FRONTENDS.md#saving-a-note), where the owner decides with a
+passkey.
+
+`GET /chatgpt/core/approve` serves the owner's static approval page, and
+`GET /chatgpt/core/approve/setup` a static page that creates an approval passkey.
+Neither holds an approval, note or credential, so fetching them changes nothing.
+The page's endpoints `POST /chatgpt/core/approve/status`, `/challenge`, `/review`
+and `/decide` ignore bearer tokens and cookies. They accept only a same-origin
+`application/json` body of at most 16 KiB with exactly the expected fields, and
+they reveal a note or decide only with a verified owner passkey. Every approval
+path returns `404` while Core is disabled and `503` while it is misconfigured. The
+endpoints also return `503` while no valid passkey is registered, `403` for another
+origin, a failed passkey check (`APPROVAL_VERIFICATION_FAILED`) or a missing or
+expired review (`APPROVAL_REVIEW_REQUIRED`), `404` for an unknown approval, `409` for
+a closed one and `429` after 120 requests a minute from one client address. A body
+of another type returns `415`, an invalid one `400` and a larger one `413`. While
+ARCANOS refuses protected changes, `/challenge` and `/decide` return `503` for
+approving a pending approval, and denying still works. Other methods return `405`.
 
 | Tool | Effect | Required scope in addition to `arcanos:core:query` |
 | --- | --- | --- |
