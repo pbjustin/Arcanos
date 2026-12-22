@@ -357,8 +357,8 @@ test('a rehearsal fails when the guard refused a request, or when the reviewer s
 test('spends only under the exact digest and both exact ceilings, once', async t => {
   const { execute, approve, pay, calls, reads, retained, claims, base } = setup(t);
   const { receipt: { planSha256 } } = await execute('first', ['--rehearse']);
-  for (const [name, extra] of [['digest', approve(digest('0'))], ['spend', approve(planSha256).map(value => value === '6340000' ? '6340001' : value)],
-    ['requests', approve(planSha256).map(value => value === '599' ? '600' : value)], ['stages', [...approve(planSha256), '--stages', 'reviewer']]]) {
+  for (const [name, extra] of [['digest', approve(digest('0'))], ['spend', approve(planSha256).map(value => value === String(SEMANTIC_LIVE_LIMITS.maxSpendMicroUsd) ? String(SEMANTIC_LIVE_LIMITS.maxSpendMicroUsd + 1) : value)],
+    ['requests', approve(planSha256).map(value => value === String(SEMANTIC_LIVE_LIMITS.maxRequests) ? String(SEMANTIC_LIVE_LIMITS.maxRequests + 1) : value)], ['stages', [...approve(planSha256), '--stages', 'reviewer']]]) {
     await assert.rejects(execute(name, extra), { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
   }
   assert.equal(reads.length, 0);
