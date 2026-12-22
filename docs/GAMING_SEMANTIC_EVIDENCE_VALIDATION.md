@@ -662,16 +662,16 @@ a model.
 Simulated careless models still answer the control correctly and approve
 everything else. Unsupported answers delivered:
 
-| Careless | Corpus, 194 negatives | Holdout, 60 negatives |
-| --- | ---: | ---: |
-| None | 0 | 0 |
-| Reading | 1 | 0 |
-| Answer review | 0 | 0 |
-| Counter-review | 0 | 0 |
-| Reading and answer review | 11 | 2 |
-| Reading and counter-review | 1 | 0 |
-| Both reviews | 33 | 14 |
-| All three | 88 | 39 |
+| Careless | Corpus, 205 negatives | First holdout, 60 negatives | Sealed holdout, 72 negatives |
+| --- | ---: | ---: | ---: |
+| None | 0 | 0 | 0 |
+| Reading | 0 | 0 | 0 |
+| Answer review | 0 | 0 | 0 |
+| Counter-review | 0 | 0 | 0 |
+| Reading and answer review | 0 | 0 | 0 |
+| Reading and counter-review | 1 | 0 | 0 |
+| Both reviews | 47 | 14 | 22 |
+| All three | 86 | 31 | 39 |
 
 One careless model is absorbed. Two that fail together are not. All three are
 the same routine audit model, so their errors can agree.

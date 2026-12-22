@@ -1,0 +1,174 @@
+{
+ "version": 1,
+ "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+ "database": "PostgreSQL 18.6",
+ "target": "two disposable clusters on the loopback address, created for the run and removed after it",
+ "skipsFail": true,
+ "suites": [
+  {
+   "suite": "backstage-authority-wait.pg18.integration.test.ts",
+   "passed": 17,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "backstage-canon-storyline.pg18.integration.test.ts",
+   "passed": 17,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "backstage-notion-authority-http.pg18.integration.test.ts",
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "backstage-notion-partition-storage.pg18.integration.test.ts",
+   "passed": 17,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "backstage-notion-rag-candidate-search.pg18.integration.test.ts",
+   "passed": 8,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "backstage-roster-atomicity.pg18.integration.test.ts",
+   "passed": 10,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "backstage-storyline-atomicity.pg18.integration.test.ts",
+   "passed": 27,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "chatgpt-core.pg18.integration.test.ts",
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "daemon-conversation-continuation-pg18.e2e.test.ts",
+   "passed": 10,
+   "failed": 4,
+   "skipped": 1
+  },
+  {
+   "suite": "dag-accounting-e2e.test.ts",
+   "passed": 4,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "dag-snapshot-generation.pg18.integration.test.ts",
+   "passed": 21,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "dag-token-accounting.pg18.integration.test.ts",
+   "passed": 4,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gaming-authority-http.pg18.integration.test.ts",
+   "passed": 2,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gaming-authority-read.pg18.integration.test.ts",
+   "passed": 6,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gaming-cr2-source-hold.pg18.integration.test.ts",
+   "passed": 30,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gaming-durable-rag.pg18.integration.test.ts",
+   "passed": 31,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gaming-heldout-lexical.pg18.integration.test.ts",
+   "passed": 26,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gaming-historical-status.pg18.integration.test.ts",
+   "passed": 98,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gaming-hybrid-authority-revocation.pg18.integration.test.ts",
+   "passed": 4,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "gpt-access-device-auth.pg18.integration.test.ts",
+   "passed": 8,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "job-claim-fencing.pg18.integration.test.ts",
+   "passed": 22,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "job-stale-recovery-batching.pg18.integration.test.ts",
+   "passed": 9,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "job-worker-budget-identity.pg18.integration.test.ts",
+   "passed": 35,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "non-gpt-terminal-retention.pg18.integration.test.ts",
+   "passed": 10,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "self-heal-preview-ownership.pg18.integration.test.ts",
+   "passed": 69,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "worker-runtime-persistence.pg18.integration.test.ts",
+   "passed": 13,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "suite": "worker-runtime-process.pg18.integration.test.ts",
+   "passed": 7,
+   "failed": 0,
+   "skipped": 0
+  }
+ ],
+ "passed": 507,
+ "failed": 4,
+ "skipped": 1
+}

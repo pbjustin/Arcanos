@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "revision": "7d7e0eab98cbc1965f16d44e436581ef310779c1",
+  "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
   "adapter": {
-    "digest": "fbc7eb7580945c9650d1625a0ee6595d0f2db04ef1233dbd7ea9e3a98380ab74",
+    "digest": "71af7659573a6f3222ca2fb91190d2bba190fd5cd2721317e8445d01620fe21c",
     "files": 6
   },
   "tier": "provider-free",
@@ -24,13 +24,13 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 493,
+      "elapsedMs": 507,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
       "candidateShape": "prose",
       "fingerprints": {
-        "request": "a1b8a86746bee27255a451c467c4543b388eb400a7735d04ae4c7a0e28756090",
-        "workflow": "a9ce3652fcdc76c8368d1b84e5e4c24ba3f0db71a22f77bf880e2a00996cfb56",
+        "request": "93bfc1a73887da2d42200f16b2f33630af9d9d6161e0eb2289ae88742c39aa2a",
+        "workflow": "39ba24fd23d1ce83d530b6381b199c688b695a9766c54814faf14750c1427e64",
         "evidence": "acbb87ddf071adafc930a76fc72d784c0f34d11afe85e0f68dbb34658eadeb14"
       },
       "stages": [
@@ -87,13 +87,13 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 120,
+      "elapsedMs": 116,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
       "candidateShape": "prose",
       "fingerprints": {
-        "request": "fcfc559c6f0ebed441e7e2ee9140818f29e7cac75f9bf6988dd55c9fd416a825",
-        "workflow": "bf7e5a2ca76729b85efa9c36c7cd77aa8a2f5b36f344193ea9912d0a61783e32",
+        "request": "2adf217a4b62ec1dd4e5eed16b5ce1942e16ac212603cf6c1b51937e3593e12c",
+        "workflow": "3853fb6d9807b0b82dd7bf4fdc30472dc65faa42be623195369f3f798663cde1",
         "evidence": "076f7449dc661ff45488bce3819e53e00f1a761f4e4e3c60216281e9fa7a45a6"
       },
       "stages": [
@@ -156,8 +156,8 @@
       "finalCandidateObserved": true,
       "candidateShape": "prose",
       "fingerprints": {
-        "request": "bfcdef75b2324ec088cf089b305281672148f277f2f80d2ed2f5890edbf9b443",
-        "workflow": "32f1aa0a20bbe86ba7c3bfc1e3faae69fd9fcf1f1e6a677e276b3c23a92e28e4",
+        "request": "7c6cdb4f27e8650f093ae4ddea7fd891a984e7b752ce5985d4aa804fe741cac2",
+        "workflow": "afe166b4cc45aadf9109b6f631a04d01274bf7bb9a66ee6f3f2c05a9c1041c68",
         "evidence": "076f7449dc661ff45488bce3819e53e00f1a761f4e4e3c60216281e9fa7a45a6"
       },
       "stages": [
@@ -210,13 +210,13 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 86,
+      "elapsedMs": 89,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
       "candidateShape": "prose",
       "fingerprints": {
-        "request": "b7e5f73f08259f9371d038ae9e3d3b63d282fe4c628f8771de7e1fa5d4be6962",
-        "workflow": "08235815e2e72c8533c5c92b90e15a981ec08029e7bf91c5484b4a4b88a3cee9",
+        "request": "6aaf90b6645f6d85366b39aa57a97c5480611a2e125c20c0d145502c0ec474ea",
+        "workflow": "3edf0c6463f0c746903d42d347b6ed56c9faee15a50b2751d1a9eca1956d60a0",
         "evidence": "5da6f3ab7b69bb319899158187ebebef06f8fcfff0f025f7af6b2187c632fb44"
       },
       "stages": [
@@ -274,13 +274,13 @@
       },
       "boundary": "claim_validation",
       "reason": "INVALID_GENERATED_ANSWER",
-      "elapsedMs": 91,
+      "elapsedMs": 94,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
       "candidateShape": "prose",
       "fingerprints": {
-        "request": "73e7002a37567414e3555cdcc7f18d996655e1f470a46bb74ce56f9d5e8ccd63",
-        "workflow": "f269cc5c9117282e0cede4d75f04bb848e36f9c050c8ef59e8e307a22fde4064",
+        "request": "520c60655f6789ffdda02da56153898a165a7c878fba01f6c8934c43f6a56a26",
+        "workflow": "954e47e3ab50864ded14484cef819d52c7e48133a25dddc1f89627eb6aa910cc",
         "evidence": "5da6f3ab7b69bb319899158187ebebef06f8fcfff0f025f7af6b2187c632fb44"
       },
       "stages": [
@@ -333,13 +333,13 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 86,
+      "elapsedMs": 90,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
       "candidateShape": "prose",
       "fingerprints": {
-        "request": "4af5b345524d1fa16b0e5163785aad65ab9da6a914443fec45b7266992db0f9f",
-        "workflow": "3e58acc4f4b5936f4951c139c4219466865a6dc867744592fd01148abfb6bf91",
+        "request": "c11491ae0984cd4d8e56d92704476e3f83eddf3a868e700b44b52eae8eef880d",
+        "workflow": "464786d17d6075bffd07f58b5afaeee8806c50ad79c9976e27f3e4fa916d7362",
         "evidence": "68a73ae92e0d884fbf6631bf782751fd193cf6c6da012abaa011d435a9322ee5"
       },
       "stages": [
@@ -397,13 +397,13 @@
       },
       "boundary": "claim_validation",
       "reason": "INVALID_GENERATED_ANSWER",
-      "elapsedMs": 74,
+      "elapsedMs": 76,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
       "candidateShape": "prose",
       "fingerprints": {
-        "request": "75c8e59fd2c69ccce12d14cf4e4d6b7dd8716d749d0a4fa822e7cab67d53b4f6",
-        "workflow": "e3b5f93de0183fb3ef18b4c047078acef1d47df15d0d03553d7cface164fca61",
+        "request": "68f8162cb6d552a7ed5ed8cdb5b4529fe24865809a2ed3c69302d9866adcd89e",
+        "workflow": "f3ec2ac65089b81d8d4f629b53776d7a8c39b1ae1ff44711f3b4a50fe42c9437",
         "evidence": "68a73ae92e0d884fbf6631bf782751fd193cf6c6da012abaa011d435a9322ee5"
       },
       "stages": [

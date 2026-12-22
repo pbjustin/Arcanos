@@ -1,40 +1,162 @@
 {
- "version": 2,
- "recorded": "2026-12-22",
+ "version": 3,
+ "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
  "platform": "Windows 11, Node 24.18.1, npm 11.16.0",
- "revision": "7d7e0eab9",
- "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "provider": "none; the provider address was a closed local port",
  "checks": [
-  {
-   "name": "type-check",
-   "command": "npx tsc --noEmit -p tsconfig.json",
-   "exitCode": 0
-  },
-  {
-   "name": "lint",
-   "command": "npx eslint src scripts --quiet",
-   "exitCode": 0,
-   "errors": 0
-  },
   {
    "name": "build",
    "command": "npm run build",
    "exitCode": 0
   },
   {
-   "name": "jest",
-   "command": "node scripts/run-jest.mjs, all suites in ten groups, coverage off",
-   "passed": 31971,
-   "skipped": 461,
-   "failed": 36,
-   "failedOnMain": 36,
-   "note": "Run at d72fd1f82. Three more failures were outdated expectations, corrected and passed at the revision."
+   "name": "type-check",
+   "command": "tsc --noEmit -p tsconfig.json",
+   "exitCode": 0
   },
   {
-   "name": "live-plan",
+   "name": "lint",
+   "command": "npm run lint",
+   "exitCode": 0
+  },
+  {
+   "name": "docs-check",
+   "command": "npm run docs:check",
+   "exitCode": 0
+  },
+  {
+   "name": "docs-links",
+   "command": "npm run docs:links -- --local-only",
+   "exitCode": 0
+  },
+  {
+   "name": "guard",
+   "command": "npm run guard:commit",
+   "exitCode": 0
+  },
+  {
+   "name": "sync",
+   "command": "npm run sync:check",
+   "exitCode": 0
+  },
+  {
+   "name": "railway",
+   "command": "npm run validate:railway",
+   "exitCode": 0
+  },
+  {
+   "name": "backend-cli",
+   "command": "npm run validate:backend-cli:contract",
+   "exitCode": 0
+  },
+  {
+   "name": "tutor-package",
+   "command": "npm run validate:tutor-package",
+   "exitCode": 0
+  },
+  {
+   "name": "live-semantic",
    "command": "node --test scripts/live-validation-semantic-evidence*.test.mjs",
-   "passed": 39,
-   "failed": 0
+   "exitCode": 0,
+   "passed": 41,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "name": "live-validation",
+   "command": "npm run test:live-validation:offline",
+   "exitCode": 1,
+   "passed": 523,
+   "failed": 120,
+   "skipped": 9
+  },
+  {
+   "name": "live-pr-preview",
+   "command": "npm run test:live-pr-preview:offline",
+   "exitCode": 0,
+   "passed": 20,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "name": "evaluation",
+   "command": "node --test scripts/evaluation/*.test.mjs",
+   "exitCode": 0,
+   "passed": 83,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "name": "native-preview",
+   "command": "npm run test:native-pr-preview-e2e",
+   "exitCode": 0,
+   "passed": 67,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "name": "preview",
+   "command": "npm run test:preview-e2e",
+   "exitCode": 0,
+   "passed": 18,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "name": "stacked-preview",
+   "command": "npm run test:stacked-draft-preview",
+   "exitCode": 1,
+   "passed": 122,
+   "failed": 18,
+   "skipped": 0
+  },
+  {
+   "name": "gaming-preview",
+   "command": "node --test scripts/gaming-preview-*.test.mjs scripts/gaming-scoped-preview-*.test.mjs",
+   "exitCode": 1,
+   "passed": 66,
+   "failed": 1,
+   "skipped": 1
+  },
+  {
+   "name": "model-policy",
+   "command": "npm run test:model-policy:app:e2e",
+   "exitCode": 0,
+   "passed": 4,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "name": "heartbeat",
+   "command": "npm run test:heartbeat:app:e2e",
+   "exitCode": 0,
+   "passed": 6,
+   "failed": 0,
+   "skipped": 0
+  },
+  {
+   "name": "jest",
+   "command": "node scripts/run-jest.mjs --coverage=false, every suite in 5 shards",
+   "passed": 32607,
+   "failed": 36,
+   "skipped": 463,
+   "suites": 1136,
+   "failedOnMainToo": 36,
+   "newFailures": [],
+   "failingSuites": [
+    "action-plan-execution-schema-contract.test.ts",
+    "arcanos-code-analysis-workflow.test.js",
+    "daemon-conversation-continuation-http.e2e.test.ts",
+    "production-git-source-proof.test.js"
+   ]
+  },
+  {
+   "name": "postgresql",
+   "command": "the suites of test:postgres-fencing and the PostgreSQL suites that CI runs on their own",
+   "suites": 27,
+   "passed": 507,
+   "failed": 4,
+   "skipped": 1
   }
  ]
 }

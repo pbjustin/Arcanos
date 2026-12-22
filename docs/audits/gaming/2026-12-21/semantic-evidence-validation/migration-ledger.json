@@ -1,7 +1,7 @@
 {
- "version": 2,
+ "version": 3,
  "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
- "candidateRevision": "7d7e0eab9",
+ "candidateRevision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
  "previousHead": "f166da33bcf0f35a53a35d3d2de423212cd00387",
  "values": {
   "responsibility": [
@@ -34,6 +34,20 @@
    "keep",
    "needs-design",
    "now"
+  ],
+  "hybridV2.before": [
+   "refused",
+   "left text out",
+   "asked the player",
+   "acted on other lanes only",
+   "no longer acted"
+  ],
+  "hybridV2.now": [
+   "cured",
+   "kept-control",
+   "operator-decision",
+   "remaining",
+   "does not act"
   ]
  },
  "summary": {
@@ -201,7 +215,25 @@
     "no": 11
    }
   },
-  "corrected": 48
+  "corrected": 48,
+  "hybridV2": {
+   "rows": 316,
+   "now": {
+    "cured": 220,
+    "does not act": 71,
+    "kept-control": 12,
+    "operator-decision": 4,
+    "remaining": 9
+   },
+   "before": {
+    "acted on other lanes only": 48,
+    "asked the player": 23,
+    "left text out": 70,
+    "no longer acted": 23,
+    "refused": 152
+   },
+   "causes": 78
+  }
  },
  "rows": [
   {
@@ -225,6 +257,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored word-overlap floor",
+    "now": "remaining",
+    "why": "A stored page that shares no word with the question is not found by the search. The workflow then looks for other pages, and a page that is submitted is read.",
+    "exampleText": "The SQL returns only rows that hold an exact query word (gamingSourceRepository.ts:1359). The built query is \"ice\" OR \"dragon\", so 'Frost wyrms fall to fire.' is never fetched. No reading flag reaches the query. SQL read, query builder run."
    }
   },
   {
@@ -292,6 +331,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct-route intent words",
+    "now": "does not act",
+    "why": "scoreIntent runs only in the direct module's classifier (arcanos-gaming.ts:340). Both v2 tools go to gamingHybridWorkflow, where the schema supplies the mode. 'Explain the vault puzzle.' is delivered on v2 (probe r2-explain)."
    }
   },
   {
@@ -315,6 +360,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct-route intent words",
+    "now": "does not act",
+    "why": "The patterns are tested only in the direct classifier (gamingAgents.ts:300), when no mode is given. No v2 code imports them. The health potion recipe question is delivered on v2 (probe r3-recipe)."
    }
   },
   {
@@ -338,6 +389,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct-route intent words",
+    "now": "does not act",
+    "why": "detectSecurityBlock runs only in the direct classifier (gamingAgents.ts:267), also with an explicit mode. v2 never calls it: 'Where do I get cookies for the quest?' is delivered there (probe r4-cookies)."
    }
   },
   {
@@ -361,6 +418,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct-route intent words",
+    "now": "does not act",
+    "why": "The extractors run only in the direct classifier (gamingAgents.ts:545). v2 reads player context with other code. 'How do I flip the switch in the lab?' with a 'Platforms: PC' page is delivered on v2 (probe r5-switch)."
    }
   },
   {
@@ -384,6 +447,13 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "patch report wording filter",
+    "now": "cured",
+    "why": "The printed patch report is used only where it holds every line that the reading listed. Otherwise the answer is written from the article and reviewed twice.",
+    "exampleText": "One article line, 'item texts fail to describe the function of a talisman', sinks the whole printed patch report (gamingAnswerIntegrity.ts:2253). With 'some function' it is delivered. Replay p6-fail-second. On v2_live a match only switches to reviewed prose."
    }
   },
   {
@@ -453,6 +523,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "currentness words before the review",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r7-retrieved",
+    "exampleText": "Runs before the review when a version is given (gamingAnswerIntegrity.ts:2523). The row's example is delivered now. 'retrieved in 2.5 seconds', 'updated on May 2' and 'active across all regions' are refused; reworded controls are delivered."
    }
   },
   {
@@ -476,6 +554,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "action-limit words on a printed procedure",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r8-one-sentence",
+    "exampleText": "The closed procedure renderer still calls it (gamingGameplaySelection.ts:167). 'Open the hatch with the red lever…' is refused because the page says of a painted hatch 'The hatch cannot be opened.' Reviewed prose skips it (gamingAnswerIntegrity.ts:2475)."
    }
   },
   {
@@ -499,6 +585,13 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "patch report wording filter",
+    "now": "cured",
+    "why": "The printed patch report is used only where it holds every line that the reading listed. Otherwise the answer is written from the article and reviewed twice.",
+    "exampleText": "An article sentence that opens 'In patch 1.10, the damage of…' fails the review (gamingAnswerIntegrity.ts:566) and is silently missing beside a printed line. Without the lead-in both are printed (replay p9-mixed). Alone it is read and delivered."
    }
   },
   {
@@ -522,6 +615,13 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "patch report wording filter",
+    "now": "cured",
+    "why": "The printed patch report is used only where it holds every line that the reading listed. Otherwise the answer is written from the article and reviewed twice.",
+    "exampleText": "Model prose is no longer judged here; the article's own line is printed. But a change line with a quoted name fails the quote test (gamingAnswerIntegrity.ts:563) and is silently missing. Replay p10-quoted; without quotes it is printed."
    }
   },
   {
@@ -545,6 +645,12 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "legacy-only answer check",
+    "now": "does not act",
+    "why": "Absence lines are never offered as facts (gamingPatchSelection.ts:52), so such a question goes to the reading. The row's article is delivered: 'No balance changes were made in this patch.' (replay p11-b-loading). Only legacy reaches gamingAnswerIntegrity.ts:635."
    }
   },
   {
@@ -568,6 +674,13 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "patch report wording filter",
+    "now": "cured",
+    "why": "The printed patch report is used only where it holds every line that the reading listed. Otherwise the answer is written from the article and reviewed twice.",
+    "exampleText": "Support stops at the first line that names a platform (gamingAnswerIntegrity.ts:683). After 'Fixed a crash on Steam.' later changes are not offered, and a question about one is refused. Replays p12-platform-mid, p12-platform-mid-all; control complete."
    }
   },
   {
@@ -1144,6 +1257,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "legacy-only answer check",
+    "now": "does not act",
+    "why": "Reviewed answers skip it (gamingHybridKnowledge.ts:1236), and two-part patch questions are always reviewed: delivered when the article holds both parts (replay p13-in-article). With a separate guide the request stops without a gameplay search (line 479)."
    }
   },
   {
@@ -1167,6 +1286,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "legacy-only answer check",
+    "now": "does not act",
+    "why": "Skipped like the completion branch (gamingHybridKnowledge.ts:1236). A patch question with 'What does Dusk Chorus do?' is read, reviewed and delivered when the article states it (replay p14-in-article). Only legacy still compares claim keys."
    }
   },
   {
@@ -1190,6 +1315,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "currentness words before the review",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r15-latest-armor",
+    "exampleText": "Refuses reviewed build advice before the review (gamingAnswerIntegrity.ts:2510): 'Equip the latest armor set before attempting this build.', 'the shock field is now live', 'active for all regions of the arena'. Reworded controls are delivered. The required notice is a control."
    }
   },
   {
@@ -1213,6 +1346,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct build-record parser",
+    "now": "does not act",
+    "why": "Used only while ingestGamingBuildResource builds evidence, which the direct route (gamingWebContext.ts:1760, 1884) and ingestion (gamingSourceIngestion.ts:1399) call. The perks Search and Second Wind are delivered on v2 (probe r16-perks)."
    }
   },
   {
@@ -1236,6 +1375,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct build-record parser",
+    "now": "does not act",
+    "why": "It replaces article text only on the direct route. v2 uses it to choose the URL form (gamingDocumentResolution.ts:55, 225), which refuses nothing. 'Elden Ring Scout Loadout' is delivered on v2 (probe r17-loadout)."
    }
   },
   {
@@ -1259,6 +1404,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct build-record parser",
+    "now": "does not act",
+    "why": "Reached only through ingestGamingBuildResource (gamingBuildResources.ts:1788), which v2 never calls. A 'Perk | Rank' table is shown to the v2 reading as records and delivered (probe r18-perk-table)."
    }
   },
   {
@@ -1282,6 +1433,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "source-use phrase refuses the page",
+    "now": "kept-control",
+    "why": "A notice against automated access is an authorization decision and fails closed, also where it reads like a sign inside a game.",
+    "example": "b1/r19-json-note",
+    "exampleText": "An in-game sign in a JSON note, 'no automated access', refuses the page with SOURCE_USE_RESTRICTED (gamingDocumentResolution.ts:263, gamingHybridCandidates.ts:359); 'keep out' is delivered. It honours publisher terms held in decoded fields, so it stays."
    }
   },
   {
@@ -1305,6 +1464,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct build-record parser",
+    "now": "does not act",
+    "why": "Its verdict is read only by the direct route (gamingWebContext.ts:1884) and ingestion (gamingSourceIngestion.ts:1399). Two items in the slot 'Hand' are delivered on v2 (probe r20-two-hands)."
    }
   },
   {
@@ -1328,6 +1493,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct build-record parser",
+    "now": "does not act",
+    "why": "Its nulling rules end in the direct route (gamingWebContext.ts:1884) and the durable job (gamingSourceIngestion.ts:1399). On v2 a payload that names 'Elden Ring Shadow of the Erdtree' does not stop the page (probe r21-payload)."
    }
   },
   {
@@ -1439,6 +1610,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct evidence-quality floor",
+    "now": "does not act",
+    "why": "The quality floor is read only on the direct route (gamingWebContext.ts:2839), the candidate floor only by backend search (gamingSourceDiscovery.ts:818), which is off by default. The harbour key question is delivered on v2 (probe r22-versions)."
    }
   },
   {
@@ -1462,6 +1639,13 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap excerpt of a record",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Cuts a record to 900 characters by shared words (gamingStoredEvidenceCore.ts:351). A 1,390-character stored record lost its answering sentence, and its witness did not restore it. A patch report was offered 5 of 12 lines (replay p23-12-long-lines)."
    }
   },
   {
@@ -1485,6 +1669,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "text removed into a record the reading never sees",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r24-listed-noun",
+    "exampleText": "On a page with one long paragraph containing 'not', the step 'East vault: Press the three stone buttons…' vanishes; adding the listed noun 'location' delivers it. The noun list decides whether the bullet stays prose (gamingHtmlEvidence.ts:1136)."
    }
   },
   {
@@ -1508,6 +1700,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "text removed into a record the reading never sees",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r25-listed-verb",
+    "exampleText": "Same page: 'Vault door: The lever behind the statue… releases the lock' vanishes, and opening with the listed verb 'Use' delivers it (gamingDocumentExtraction.ts:287, gamingHtmlEvidence.ts:1136). Without the long paragraph it is shown as a record."
    }
   },
   {
@@ -1531,6 +1731,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "catalogue label filter",
+    "now": "does not act",
+    "why": "Where a reading follows, any line of three words returns before this filter (gamingDocumentIngestionCore.ts:163). Pages with publisher, ISBN and scanner labels were delivered in six variations, two of them with ask_before_store."
    }
   },
   {
@@ -1554,6 +1760,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "page-state budget marks the article truncated",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r27-page-state-scope",
+    "exampleText": "An in-page JSON state over 256 KB marks the visible article truncated (gamingJsonEvidence.ts:347, gamingDocumentResolution.ts:429). The label that names the game is dropped and the page refused; a last list without full stop is cut. 200 KB is delivered."
    }
   },
   {
@@ -1601,6 +1815,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "word rules decide under ask_before_store",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r28-consent-policy",
+    "exampleText": "Transient requests leave the doubt to the reading (seven variations delivered). With storagePolicy ask_before_store, 'This guide covers all boss fights and side quests.' is taken for another game: GAME_MISMATCH (gamingHybridCandidates.ts:400). The listed 'early game' is delivered."
    }
   },
   {
@@ -1717,6 +1939,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "source-use phrase refuses the page",
+    "now": "kept-control",
+    "why": "A notice against automated access is an authorization decision and fails closed, also where it reads like a sign inside a game.",
+    "example": "b1/r29-automated",
+    "exampleText": "The guide sentence 'The vault allows no automated access until you repair the console…' refuses the page before any reading (gamingHtmlEvidence.ts:29, gamingHybridCandidates.ts:359); 'no remote access' is delivered. It honours publisher terms, so it stays."
    }
   },
   {
@@ -1740,6 +1970,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "text removed into a record the reading never sees",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r30-one-long-paragraph",
+    "exampleText": "One ordinary paragraph over 512 characters with 'not', 'before' or 'after' makes every table row and labelled bullet of the article partial (gamingHtmlEvidence.ts:828). So do 17 notes (837) or 2,000 characters of notes. Reworded controls are delivered."
    }
   },
   {
@@ -1763,6 +2001,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "unknown compatibility refuses the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r31-link-build",
+    "exampleText": "A link on the game's name, or an omitted </p>, in 'In Path of Exile 2, …' leaves the scope unverified (gamingHtmlEvidence.ts:531). Build questions, and guides with a stated platform, are refused; plain text is delivered. Other guides are delivered."
    }
   },
   {
@@ -1786,6 +2032,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "unknown compatibility refuses the page",
+    "now": "remaining",
+    "why": "A sentence about the release date of an expansion leaves the compatibility of a build guide open, and the page is not used for a build.",
+    "example": "b1/r32-other-release-build",
+    "exampleText": "Guide questions are answered with a server notice. Build questions are refused with COMPATIBILITY_UNVERIFIED, even when the page only says that some expansion 'is set to release on March 3, 2025' (gamingHtmlEvidence.ts:523)."
    }
   },
   {
@@ -1809,6 +2063,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "text removed into a record the reading never sees",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r33-regions",
+    "exampleText": "A list under 'Versions', 'Regions' or 'Platforms' becomes metadata and leaves the prose (gamingHtmlEvidence.ts:1072, 1075), so weapon versions, in-game regions and moving platforms never reach the reading. Under 'Variants' or 'Areas' they are delivered."
    }
   },
   {
@@ -1832,6 +2094,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "linked text cut before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r34-linked-ingredients",
+    "exampleText": "Bullets that hold only a short linked name are deleted from the page (gamingHtmlEvidence.ts:619). Linked ingredients and boss drops are gone; the same names without links are delivered. Linked sentences and longer names survive."
    }
   },
   {
@@ -1855,6 +2125,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "linked text cut before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r35-linked-place",
+    "exampleText": "'He stands watch in Elden Ring - Old Pier' loses the place when 'Old Pier' is a link, because the frame is projected out (gamingHtmlEvidence.ts:683, gamingHybridCandidates.ts:338). Unlinked it is delivered. The row's membership error no longer occurs."
    }
   },
   {
@@ -1878,6 +2156,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "challenge phrase empties a short page",
+    "now": "kept-control",
+    "why": "A short page that asks for a sign-in or a proof of being human is not taken for its content.",
+    "example": "b1/r36-login-line",
+    "exampleText": "A page of at most 300 characters with 'Log in to continue' or 'verify you are human' is emptied (gamingHtmlEvidence.ts:687), also when that is a discussion footer or an in-game puzzle. Reworded or longer pages are delivered."
    }
   },
   {
@@ -1901,6 +2187,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "script notice empties a data-only page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r37-script-page",
+    "exampleText": "With the notice 'You need to enable JavaScript' the extractor returns early and drops the title (gamingHtmlEvidence.ts:690), although the page's JSON record holds the price: GAME_IDENTITY_UNVERIFIED. With another notice the record is delivered."
    }
   },
   {
@@ -1924,6 +2218,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "text removed into a record the reading never sees",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r38-title-line",
+    "exampleText": "The row's bullet is delivered as a record now. A bullet with an unlabelled first part ('Phase two<br>Weakness: fire', 'Pull the lever; the timer starts: …') or a repeated label still vanishes (gamingHtmlEvidence.ts:1041, 1140)."
    }
   },
   {
@@ -1947,6 +2249,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "text removed into a record the reading never sees",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r39-season-label",
+    "exampleText": "'Weakness: lightning' is delivered now. 'Season: Spring' and 'Region: Limgrave' vanish as page metadata (gamingStructuralEvidence.ts:50), nested 'Rewards:' lists as ambiguous, and items without </li> as truncated (gamingHtmlEvidence.ts:1140). Controls are delivered."
    }
   },
   {
@@ -1970,6 +2280,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "text removed into a record the reading never sees",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b1/r40-nested-steps",
+    "exampleText": "The row's step is delivered as a record. On a page with one long paragraph it vanishes, and nested steps under 'North tower:' always do (gamingHtmlEvidence.ts:1136, 1140). Without the label or the colon both are delivered."
    }
   },
   {
@@ -1993,6 +2311,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "source-use phrase read in gameplay text",
+    "now": "kept-control",
+    "why": "A notice against automated access is an authorization decision and fails closed, also where it reads like a sign inside a game.",
+    "example": "b2/r1-ranked-automated-use",
+    "exampleText": "'Automated use is prohibited in ranked matches.' refuses the whole parry page as SOURCE_USE_RESTRICTED (src/services/gamingHybridCandidates.ts:358); so does 'no automated access to the storage bunker'. With 'Macros are banned in ranked matches' it is delivered."
    }
   },
   {
@@ -2062,6 +2388,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "unreadable page metadata closes build mode",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r2-build-mechanic-line",
+    "exampleText": "The row's example is delivered. In build mode a line 'Mechanic: Overheat builds up with every cast.', a Build label over 80 characters or 17 JSON-LD blocks refuse the page (src/services/gamingHybridCandidates.ts:598-609). Guide mode reads it."
    }
   },
   {
@@ -2085,6 +2419,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "wording rules kept on patch questions",
+    "now": "cured",
+    "why": "The verified release article is read like any other page. Shared words no longer decide whether it is used.",
+    "exampleText": "v2_live is exempt (src/services/gamingHybridCandidates.ts:650) and delivers the example. For 'What changed in the latest patch?' line 652 kept two of six records of a long article; changes in the others are never offered (inline replay)."
    }
   },
   {
@@ -2154,6 +2495,12 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "v1 selection only",
+    "now": "does not act",
+    "why": "On v2 this result (src/services/gamingHybridCandidates.ts:732) is replaced: src/services/gamingHybridKnowledge.ts:1832-1843 selects again from the complete accepted pages. Only v1 keeps it."
    }
   },
   {
@@ -2201,6 +2548,13 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "wording rules kept on patch questions",
+    "now": "cured",
+    "why": "The verified release article is read like any other page. Shared words no longer decide whether it is used.",
+    "exampleText": "The Fire Giant example is delivered on v2_live. A patch question still needs shared words: 'Arrows now fly 20% faster.' does not cover a question about bows, so it stops with QUESTION_COVERAGE_INSUFFICIENT (src/services/gamingHybridCandidates.ts:962, inline replay)."
    }
   },
   {
@@ -2224,6 +2578,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "request phrase rule before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r6-read-that-article",
+    "exampleText": "'Where do I read that article in the library quest?' and 'Based on the heat source in the boiler room, ...' stop with SOURCE_LINK_REQUIRED before any page can be submitted (src/services/gamingHybridKnowledge.ts:150-155, 1481-1486)."
    }
   },
   {
@@ -2247,6 +2609,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "request phrase rule before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r7-link-label-only",
+    "exampleText": "A link labelled 'Beating Margit without summons' returns GUIDE_GAMEPLAY_QUESTION_REQUIRED (src/services/gamingHybridKnowledge.ts:158-170, 1647). Labelled 'How do I beat Margit without summons?' it is delivered."
    }
   },
   {
@@ -2270,6 +2640,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "request phrase rule before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r8-nightreign-compare",
+    "exampleText": "A Nightreign question that ends 'the same way as in the game Elden Ring?' returns GAME_CONTEXT_CONFLICT (src/services/gamingHybridKnowledge.ts:1641-1645). Ending 'as in Elden Ring?' it is delivered."
    }
   },
   {
@@ -2338,6 +2716,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "request phrase rule before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r9-first-boss",
+    "exampleText": "'Where should I go after the first boss?' returns PROGRESS_POINT_REQUIRED (src/services/gamingHybridKnowledge.ts:674), although it names the point and the page answers it. 'Which place comes after the first boss?' is delivered."
    }
   },
   {
@@ -2361,6 +2747,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "request phrase rule before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r10-broken-controller-item",
+    "exampleText": "'broken controller item', 'Which lever controls the lift' and 'regional governor' return PLATFORM_REQUIRED or REGION_REQUIRED (src/services/gamingHybridKnowledge.ts:709-714). 'broken remote item', 'Which lever moves the lift' and 'governor' are delivered."
    }
   },
   {
@@ -2384,6 +2778,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "request phrase rule before the reading",
+    "now": "operator-decision",
+    "why": "A question that names the expansion content without its edition costs the player one question.",
+    "example": "b2/r11-skip-dlc-bosses",
+    "exampleText": "'Can I skip the DLC bosses ...' returns EDITION_REQUIRED (src/services/gamingHybridKnowledge.ts:726-732). Dropping the question is not enough: by the code, the same words then give EDITION_UNVERIFIED at src/shared/gaming/gamingFreshnessCore.ts:574-575."
    }
   },
   {
@@ -2407,6 +2809,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "request phrase rule before the reading",
+    "now": "operator-decision",
+    "why": "A request for \"the best build\" costs the player one question about the goal.",
+    "example": "b2/r12-best-build",
+    "exampleText": "'What is the best build?' returns BUILD_GOAL_REQUIRED before any page is read (src/services/gamingHybridKnowledge.ts:742-746), although the page states 'The best build is the Tide Lancer ...'. 'What is the best lancer build?' is delivered."
    }
   },
   {
@@ -2430,6 +2840,13 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "wording rules kept on patch questions",
+    "now": "cured",
+    "why": "The verified release article is read like any other page. Shared words no longer decide whether it is used.",
+    "exampleText": "The Wing Stance example is delivered on v2_live. Uncovered patch questions end here (src/services/gamingHybridKnowledge.ts:767-772): isGameplaySource (666-669) excludes official_updates, the patch article itself, so the reading never opens (NO_WHOLE_EVIDENCE, inline replay)."
    }
   },
   {
@@ -2476,6 +2893,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "one qualified cell voids the whole record",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r14-weapon-stat-note-unconfirmed",
+    "exampleText": "The row's example is delivered. A Notes cell 'Drop rate unconfirmed' beside 'Damage 85' still refuses the page: QUALIFIED_RECORD_NOT_AFFIRMATIVE blocks (src/services/gamingHybridKnowledge.ts:1103, src/shared/gaming/gamingClearEvidence.ts:221). 'Drop rate low' is delivered."
    }
   },
   {
@@ -2522,6 +2947,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "answer phrase test before the reviews",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r15-build-ward-already-live",
+    "exampleText": "'already live', 'the current build' and 'the latest guild loadout' are refused after four model requests. The pipeline applies the same phrase list first (src/services/gamingPipeline.ts:1709); this gate repeats it (src/services/gamingHybridKnowledge.ts:1186)."
    }
   },
   {
@@ -2568,6 +3001,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "no"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "conversation lane only",
+    "now": "does not act",
+    "why": "askFirstQuestion has one caller, answerConversation (src/services/gamingHybridKnowledge.ts:1321-1325), which serves questions without sources."
    }
   },
   {
@@ -2591,6 +3030,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "conversation lane only",
+    "now": "does not act",
+    "why": "It is called only for replies inside a conversation without sources (src/services/gamingHybridKnowledge.ts:1573-1580). Replies to a sourced request take the check of row 21."
    }
   },
   {
@@ -2614,6 +3059,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "conversation lane only",
+    "now": "does not act",
+    "why": "It checks conversational answers only (src/services/gamingHybridKnowledge.ts:1330, src/services/gamingPipeline.ts:1708). Sourced v2 answers go to checkGamingAnswerIntegrity instead."
    }
   },
   {
@@ -2637,6 +3088,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "request phrase rule before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r19-two-versions",
+    "exampleText": "'How long is the buckler parry window in patch 1.09 and in patch 1.10?' stops with MULTI_VERSION_SCOPE_UNSUPPORTED (src/services/gamingHybridKnowledge.ts:1488-1489), although one line of the page answers both. With one patch named it is delivered."
    }
   },
   {
@@ -2660,6 +3119,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "request phrase rule before the reading",
+    "now": "kept-control",
+    "why": "A freshness requirement that the client states is honoured as it is.",
+    "example": "b2/r20-back-in-patch-with-hint",
+    "exampleText": "With evidenceNeed current_patch, 'sell back in patch 1.2' ends as CURRENT_OFFICIAL_INDEX_REQUIRED on a page labelled 'Patch: 1.2' (src/services/gamingHybridKnowledge.ts:1494-1499). 'As of patch 1.2', or no hint, is delivered."
    }
   },
   {
@@ -2729,6 +3196,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "request phrase rule before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r21-choice-in-other-words",
+    "exampleText": "After 'Do you prefer melee or magic?' the replies 'close combat with a sword' and even 'I like magic' get 409 CLARIFICATION_UNRESOLVED (src/services/gamingHybridKnowledge.ts:1570-1572, inline replay). 'I prefer melee' is answered."
    }
   },
   {
@@ -2752,6 +3227,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "JSON record dropped whole at extraction",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r22-17-notes-after-dusk",
+    "exampleText": "17 notes with 'after dusk', or one note over 400 characters, drop {item: Ember Blade, value: 120 coins} (src/services/gamingJsonEvidence.ts:26, 230-234). The reading finds no price. 16 notes, or 'past dusk', are delivered."
    }
   },
   {
@@ -2775,6 +3258,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "JSON record dropped whole at extraction",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r23-tier-key",
+    "exampleText": "An extra key 'tier', or 'price' instead of 'value', discards the whole record (src/services/gamingJsonEvidence.ts:36-43, 211-212), and the reading finds no price. Without 'tier', or with 'value', it is delivered."
    }
   },
   {
@@ -2798,6 +3289,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "JSON record dropped whole at extraction",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r24-skill-note-only",
+    "exampleText": "{skill: Ember Step, note: Taught by the harbour smith} counts one gameplay field and is dropped (src/services/gamingJsonEvidence.ts:221-224), so the reading finds no teacher. With a 'value' field the same note is delivered."
    }
   },
   {
@@ -2844,6 +3343,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "answer phrase test before the reviews",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r25-we-cannot-browse-stalls",
+    "exampleText": "'We can't browse the market stalls until the festival starts.' counts as a provider refusal (src/services/gamingPipeline.ts:307-331) and ends as GENERATION_UNAVAILABLE after four model requests. 'We can't enter ...' and 'You can't browse ...' are delivered."
    }
   },
   {
@@ -2867,6 +3374,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "second freshness word list after admission",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r26-supplied-guide-which-version",
+    "exampleText": "The row's example is delivered. With a supplied guide, 'Which version of the Moonblade' and 'my current quest' end as GENERATION_UNAVAILABLE without a model request (src/services/gamingPipeline.ts:1200, word list src/services/gamingWebContext.ts:1333). 'Which kind' is delivered."
    }
   },
   {
@@ -2912,6 +3427,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route only",
+    "now": "does not act",
+    "why": "On v2 the hybrid calls the same function first and has already asked (src/services/gamingHybridKnowledge.ts:674, row 9). src/services/gamingPipeline.ts:1108 can therefore decide only on the direct route."
    }
   },
   {
@@ -2935,6 +3456,12 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "missing word overlap is left to the reading",
+    "now": "does not act",
+    "why": "The charged slash example and many others pass with QUESTION_COVERAGE_INSUFFICIENT still open and are delivered (src/services/gamingPipeline.ts:1295-1305). Row 14's finding would block here too, so its change is needed in both gates."
    }
   },
   {
@@ -2958,6 +3485,12 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "route choice only",
+    "now": "does not act",
+    "why": "The ship jump example is delivered as a printed procedure. Seven more 'perform' and 'execute' questions, with words such as save, browse, verify, reset and update, are delivered too (src/services/gamingPipeline.ts:1457-1471)."
    }
   },
   {
@@ -2981,6 +3514,12 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "legacy mode only",
+    "now": "does not act",
+    "why": "The gate fires only without a review and without closed claims (src/services/gamingPipeline.ts:1522). In the default mode a request has one of them, so only the legacy mode gets here. In an inline replay the question stopped earlier, at row 13."
    }
   },
   {
@@ -3004,6 +3543,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "answer phrase test before the reviews",
+    "now": "kept-control",
+    "why": "A number in square brackets is a citation. One without a source is refused, because a reader could not tell it from an invented one.",
+    "example": "b2/r31-press-bracket-two",
+    "exampleText": "The row's example is delivered. 'Press [2] to raise the shield.' is refused as CITATION_NOT_FOUND: a printed key counts as a citation. 'accessed at 2300' reads as a source date (src/services/gamingAnswerIntegrity.ts:39, 53)."
    }
   },
   {
@@ -3027,6 +3574,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "answer phrase test before the reviews",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b2/r32-documented-gate-now-live",
+    "exampleText": "'The gate is now live once you light both braziers' is refused as UNSUPPORTED_CURRENTNESS_CLAIM, for a documented version and for a supplied guide, after four model requests (src/services/gamingPipeline.ts:1710-1712). 'now open' is delivered."
    }
   },
   {
@@ -3094,6 +3649,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route only",
+    "now": "does not act",
+    "why": "The guard does match the railway question, but only dispatchPublicGamingRequest uses it (src/services/gamingPublicDispatcher.ts:101-115, 187). The hybrid tools never pass it; on v2 the question is delivered."
    }
   },
   {
@@ -3117,6 +3678,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "suggested search loses its topic",
+    "now": "does not act",
+    "why": "It refuses nothing on v2: the secret key and token questions are delivered. But the suggested search for 'Where is the secret key?' is only '\"Elden Ring\" guide' (src/services/gamingSourceDiscovery.ts:143-147, 255), without a topic."
    }
   },
   {
@@ -3140,6 +3707,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "backend discovery, off by default",
+    "now": "does not act",
+    "why": "scoreDiscoveredCandidate runs only in discoverGamingSources, which is off by default (src/services/gamingSourceDiscovery.ts:672, src/services/gamingConfig.ts:134). On v2 the caller searches and submits the pages."
    }
   },
   {
@@ -3186,6 +3759,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "redaction of a request label ends the request",
+    "now": "kept-control",
+    "why": "A value that looks like a credential is never sent to a search. The request is refused instead of being changed silently.",
+    "example": "b2/r36-build-number-version",
+    "exampleText": "Redaction changes the version 'Build 14658392', so no query is built (src/services/gamingSourceDiscovery.ts:207-223) and the request stops with INVALID_REQUEST. The game name 'The Bearer Saga' stops too. 'Build 146583' is delivered."
    }
   },
   {
@@ -3209,6 +3790,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "backend discovery, off by default",
+    "now": "does not act",
+    "why": "classifyCandidate rates only the search hits of backend discovery, off by default (src/services/gamingSourceDiscovery.ts:307-328, 672). Pages that a v2 caller submits are never rated by it."
    }
   },
   {
@@ -3232,6 +3819,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "backend discovery, off by default",
+    "now": "does not act",
+    "why": "The filter drops only search hits of backend discovery, off by default (src/services/gamingSourceDiscovery.ts:331-341, 353-360, 672). A page submitted on v2 meets the identity checks instead."
    }
   },
   {
@@ -3255,6 +3848,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "backend discovery, off by default",
+    "now": "does not act",
+    "why": "The score is computed only for search hits of backend discovery, off by default (src/services/gamingSourceDiscovery.ts:385-398, 672). On v2 the calling assistant chooses the pages."
    }
   },
   {
@@ -3278,6 +3877,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "backend discovery, off by default",
+    "now": "does not act",
+    "why": "The 0.45 floor is applied only in discoverGamingSources (src/services/gamingSourceDiscovery.ts:818), off by default (src/services/gamingConfig.ts:134). No v2 lane uses this score."
    }
   },
   {
@@ -3345,6 +3950,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "login words in short stored pages",
+    "now": "does not act",
+    "why": "pageLooksAuthenticationBlocked is called only by ingestOneSource (gamingSourceIngestion.ts:1352). The row's page submitted live on v2 is delivered (r00-live in work-3-f.json). Only a later stored lookup lacks it."
    }
   },
   {
@@ -3368,6 +3979,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "site-use pattern run over game text",
+    "now": "kept-control",
+    "why": "A notice against automated access is an authorization decision and fails closed, also where it reads like a sign inside a game.",
+    "example": "b3/use-sign",
+    "exampleText": "gamingHybridCandidates.ts:358 tests the whole page text. An in-game sign 'no machine access beyond this point' rejects the page as SOURCE_USE_RESTRICTED. With 'no public access' the same page is delivered."
    }
   },
   {
@@ -3391,6 +4010,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored page graded by its wording",
+    "now": "remaining",
+    "why": "Durable storage still grades some short pages as reference only. The same page is read when it is submitted.",
+    "exampleText": "Executed: the label page grades metadata-only, so gamingSourceIngestion.ts:1500 stores it as reference_only and gamingStoredKnowledge.ts:208 drops it. Submitted live on v2 it is delivered (r02-live in work-3-f.json)."
    }
   },
   {
@@ -3414,6 +4040,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored word-overlap floor",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Executed: the wyrm record, one of nine words shared, is dropped at gamingStoredEvidenceCore.ts:389, because gamingHybridKnowledge.ts:297 passes no reading flag. With semanticEvidence the same call returns it."
    }
   },
   {
@@ -3437,6 +4070,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question topic lost to ignored words",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/topic-ring",
+    "exampleText": "'How do I use the ring?' leaves no term: gamingStoredKnowledge.ts:185 returns nothing and gamingHybridKnowledge.ts:735 asks for a topic. With 'talisman' it is delivered. 'How do I beat the first boss?' is asked too."
    }
   },
   {
@@ -3482,6 +4123,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "version words read without their clause",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/version-played-before",
+    "exampleText": "gamingHybridKnowledge.ts:1489 stops a question that only mentions the version played before. 'Puzzle (1.2)' also becomes a requested version and ends in REQUESTED_PATCH_COVERAGE_MISSING. Without either it is delivered."
    }
   },
   {
@@ -3527,6 +4176,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route game match by wording",
+    "now": "does not act",
+    "why": "Used only inside buildGamingRagContext (gamingWebContext.ts:1178, :1198, :3284). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3550,6 +4205,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route date and version proof",
+    "now": "does not act",
+    "why": "Called only by buildGamingRagContext (gamingWebContext.ts:3053, :3084, :3231). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3573,6 +4234,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route game match by wording",
+    "now": "does not act",
+    "why": "Called only by fetchGamingRagDocument (gamingWebContext.ts:1723, :2005, :2074), under buildGamingRagContext. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3596,6 +4263,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "freshness decided from single words",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/supplied-version-word",
+    "exampleText": "The row misses v2: with a supplied guide gamingPipeline.ts:739 takes 'version' or 'current quest' for freshness and :1200 ends before the reading as GENERATION_UNAVAILABLE. With 'copy' or 'open' it is delivered."
    }
   },
   {
@@ -3619,6 +4294,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route term list",
+    "now": "does not act",
+    "why": "Called only by buildGamingRagContext (gamingWebContext.ts:2934, :3236). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3642,6 +4323,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route size caps",
+    "now": "does not act",
+    "why": "Shortlists supplied and configured pages in buildGamingRagContext (gamingWebContext.ts:2983, :2989). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3665,6 +4352,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route shared-word floor",
+    "now": "does not act",
+    "why": "The held-source branch stands in fetchGamingRagDocument (gamingWebContext.ts:1944), under buildGamingRagContext. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3688,6 +4381,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route prose-shape test",
+    "now": "does not act",
+    "why": "Called only within gamingWebContext.ts (:2308, :2472), when rankChunks and buildRagContext filter passages. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3711,6 +4410,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route prose-shape test",
+    "now": "does not act",
+    "why": "Called only within gamingWebContext.ts (:2465, :2530, :2625, :2701, :2733). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3734,6 +4439,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route shared-word floor",
+    "now": "does not act",
+    "why": "isRelevantGameplayChunk is called only by rankChunks and the source projection (gamingWebContext.ts:2430, :2465, :2625). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3757,6 +4468,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route game match by wording",
+    "now": "does not act",
+    "why": "isRelevantGameplayChunk is called only by rankChunks and the source projection (gamingWebContext.ts:2430, :2465, :2625). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3780,6 +4497,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route shared-word floor",
+    "now": "does not act",
+    "why": "isRelevantGameplayChunk is called only by rankChunks and the source projection (gamingWebContext.ts:2430, :2465, :2625). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3803,6 +4526,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route shared-word floor",
+    "now": "does not act",
+    "why": "isRelevantGameplayChunk is called only by rankChunks and the source projection (gamingWebContext.ts:2430, :2465, :2625). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3826,6 +4555,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route near-duplicate test",
+    "now": "does not act",
+    "why": "Called only by rankChunks (gamingWebContext.ts:2500, :2546), under buildGamingRagContext. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3849,6 +4584,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route record gate",
+    "now": "does not act",
+    "why": "The skip stands in rankChunks (gamingWebContext.ts:2415), under buildGamingRagContext. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3872,6 +4613,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route record gate",
+    "now": "does not act",
+    "why": "The unit filter stands in rankChunks (gamingWebContext.ts:2427-2434), under buildGamingRagContext. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3895,6 +4642,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route spoiler paragraph scope",
+    "now": "does not act",
+    "why": "This call stands in rankChunks (gamingWebContext.ts:2463), under buildGamingRagContext. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3918,6 +4671,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route size caps",
+    "now": "does not act",
+    "why": "The cap stands in rankChunks (gamingWebContext.ts:2551), under buildGamingRagContext. gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3941,6 +4700,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route size caps",
+    "now": "does not act",
+    "why": "Called only by buildGamingRagContext (gamingWebContext.ts:3058, :3087, :3240). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3964,6 +4729,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route size caps",
+    "now": "does not act",
+    "why": "Called only by buildGamingRagContext (gamingWebContext.ts:3258, :3264). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -3987,6 +4758,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route prose-shape test",
+    "now": "does not act",
+    "why": "Called only within gamingWebContext.ts (:2440, :2464, :2674, :2752). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -4054,6 +4831,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route date and version proof",
+    "now": "does not act",
+    "why": "Called only by buildGamingRagContext (gamingWebContext.ts:3065, :3094, :3327). gamingPipeline.ts:831 builds that context only without prepared evidence, which v2 always passes."
    }
   },
   {
@@ -4101,6 +4884,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "words after a game name read as another game",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/name-after-the-flood",
+    "exampleText": "Own example is delivered now. 'In the game Lantern Reach after the flood, ...' is still GAME_MISMATCH: 'after' is not listed at gamingAcquiredIdentity.ts:23, and statesAnotherGame (gamingClearSource.ts:1066) closes the pending path. 'With' passes."
    }
   },
   {
@@ -4220,6 +5011,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "words after a game name read as another game",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/name-colon-topic",
+    "exampleText": "Own example is delivered now. A page titled 'Elden Ring: Where to find Smithing Stones' whose text never names the game alone stays GAME_IDENTITY_UNVERIFIED (gamingClearSource.ts:1104). Titled '... in Elden Ring' it is delivered."
    }
   },
   {
@@ -4267,6 +5066,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "words after a game name read as another game",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/name-classic-mechanic",
+    "exampleText": "Own example still refused: 'SWTOR Classic Ventures' counts as another release while nothing names SWTOR alone (gamingClearSource.ts:1044). Delivered with 'Weekly', with a 'Classic Ventures' heading, or with one plain mention."
    }
   },
   {
@@ -4338,6 +5145,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "qualified record blocked by question shape",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/lookup-row-with-note",
+    "exampleText": "Own example delivered. 'Obtain' gives the location shape (gamingStructuralEvidence.ts:405), :597 then takes 'Not available in winter' for a disqualified record and gamingClearEvidence.ts:221 blocks. 'Which place gives' is delivered, and so is the note 'Closed in winter'."
    }
   },
   {
@@ -4361,6 +5176,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "archive file dropped by name words",
+    "now": "cured",
+    "why": "Name words only order the text files of an archive item.",
+    "exampleText": "Executed with a mocked network: v2 candidate evaluation rejects an item whose only text is '... Ship Logs Walkthrough_djvu.txt' as SOURCE_FETCH_FAILED (gamingArchiveResourceCore.ts:130). '... Ship Notes ...' is accepted. The probe cannot serve archive metadata."
    }
   },
   {
@@ -4406,6 +5228,12 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "word coverage of the question",
+    "now": "does not act",
+    "why": "Delivered on v2: the own line, a list item, a definition list, a price fragment and a bare fragment. A miss stays pending for the reading (gamingSemanticLane.ts:40). v1 still rejects the own line."
    }
   },
   {
@@ -4429,6 +5257,12 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "word coverage of the question",
+    "now": "does not act",
+    "why": "Delivered on v2: the own example and paraphrases with hardly a shared word in guide, build and meta mode. gamingHybridKnowledge.ts:1103 lets a pending miss through. v1 still rejects the own example."
    }
   },
   {
@@ -4452,6 +5286,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "named progress point not recognised",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/point-after-first-boss",
+    "exampleText": "gamingHybridKnowledge.ts:674 asks PROGRESS_POINT_REQUIRED before any page, so gamingClearEvidence.ts:216 is not reached on v2. 'Where should I ride after the first boss?' is delivered from the same page."
    }
   },
   {
@@ -4592,6 +5434,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "topic question asked by word list",
+    "now": "does not act",
+    "why": "gamingHybridKnowledge.ts:762 ignores this clarification where evidence is read. The own example, 'where can I find them', 'where do I collect them' and 'What are the required materials?' are delivered."
    }
   },
   {
@@ -4638,6 +5486,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "named progress point not recognised",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b3/point-second-chapter",
+    "exampleText": "Same predicate: gamingHybridKnowledge.ts:674 asks first, so gamingClearEvidence.ts:310 is not reached on v2. 'Where do I go in the second chapter?' is asked, 'in chapter 2' is delivered."
    }
   },
   {
@@ -4661,6 +5517,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "topic question asked by word list",
+    "now": "does not act",
+    "why": "Own example, 'Which build is recommended?' and 'recommendations for a good build' are delivered. 'What is the best build?' is still asked, but by the separate list at gamingHybridKnowledge.ts:742 (BUILD_GOAL_REQUIRED)."
    }
   },
   {
@@ -4684,6 +5546,12 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "word coverage of the question",
+    "now": "does not act",
+    "why": "Own example with the Hard mode section, a page of several sections and a question sharing no word are delivered. gamingHybridKnowledge.ts:767 and :995 skip coverageSatisfied in the lane. v1 still rejects."
    }
   },
   {
@@ -4707,6 +5575,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher pages bypass the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r01-publisher-hard-mode-recipe",
+    "exampleText": "Ordinary pages are delivered, for recipe and boat (gamingClearEvidence.ts:201). Two pages on a publisher host, one with a Hard mode recipe, still end CONTRADICTORY_EVIDENCE and stop, because gamingHybridKnowledge.ts:666 keeps them from the reading."
    }
   },
   {
@@ -4730,6 +5606,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher pages bypass the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r02-publisher-drops-not-drop",
+    "exampleText": "The row's example is delivered from an ordinary page. On a publisher host the lane reports NO_WHOLE_EVIDENCE (gamingHybridKnowledge.ts:666, 702) and the word test refuses 'drops' for 'drop' (gamingClearEvidence.ts:338)."
    }
   },
   {
@@ -4753,6 +5637,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher pages bypass the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r03-publisher-row-lacks-a-question-word",
+    "exampleText": "The row's example is delivered from an ordinary page. On a publisher host rows with 'restores' and '10 uses' are refused, rows with 'will restore' and 'many uses' are delivered (gamingClearEvidence.ts:384)."
    }
   },
   {
@@ -4776,6 +5668,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher pages bypass the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r04-publisher-row-speak-to",
+    "exampleText": "The row's example is delivered from an ordinary page. On a publisher host a row saying 'speak to Ranni' is refused and 'visit Ranni' is delivered (gamingClearEvidence.ts:396). Called directly, the rule accepted 1 of 12 wordings."
    }
   },
   {
@@ -4799,6 +5699,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher pages bypass the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r05-publisher-mend-blade",
+    "exampleText": "The Hard mode example is delivered. 'How do I mend my blade?' is refused from a publisher host and delivered from elsewhere (gamingHybridKnowledge.ts:767, gamingClearEvidence.ts:417). A patch question in other words ends there too."
    }
   },
   {
@@ -4822,6 +5730,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "question kind read from words",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r06-partial-page-best-weapon",
+    "exampleText": "A table of 1,100 rows makes the page partial: 'best weapon' is refused (floor 3.5, gamingClearPolicy.ts:251), 'Where does it stand?' is delivered. With 900 rows both work. Over 1,000,000 characters behaves the same."
    }
   },
   {
@@ -4845,6 +5761,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "question kind read from words",
+    "now": "remaining",
+    "why": "On a page of the publisher, \"best\" counts as a question about the current state of the game and asks for the release index.",
+    "example": "b4/r07-publisher-page-best-class",
+    "exampleText": "The row's example is delivered on v2. 'Which class is best for beginners?' is refused when the publisher's own tips page answers it (gamingClearEvidence.ts:158, 307), and delivered from another host or for 'starts with a shield'."
    }
   },
   {
@@ -4892,6 +5816,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "article header label cuts the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r08-article-may-give",
+    "exampleText": "On a short page the row's example is delivered. On a long article-scope page 'Roman may give' never reaches the reading, 'gives' does (gamingClearSource.ts:1139). 'does not give' and 'if he asks' are lost too."
    }
   },
   {
@@ -4939,6 +5871,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "historical scope read from words",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r09-back-in-patch",
+    "exampleText": "'back in patch 1.2' and 'What did the vendor sell in patch 1.2?' end NO_LONGER_EFFECTIVE. 'As of patch 1.2' is delivered, and so is the page without its end date (gamingClearSource.ts:238, 1235)."
    }
   },
   {
@@ -5057,6 +5997,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "label value compared whole with the game name",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r10-label-with-platforms",
+    "exampleText": "'Game: Elden Ring (PC, PS5)' and 'Game: Elden Ring, Boss: Fire Giant' end GAME_MISMATCH (gamingClearSource.ts:464). The same fields separated by semicolons are delivered."
    }
   },
   {
@@ -5272,6 +6220,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "edition: inferred from page wording",
+    "now": "remaining",
+    "why": "The word DLC in the title of a page labels all of it as expansion content.",
+    "example": "b4/r11-requires-java-17",
+    "exampleText": "'requires Java 17' and 'requires bedrock above the platform' make a page single-edition and ask the player (gamingClearSource.ts:931). A title '... DLC guide' is refused as EDITION_CONFLICT for any question (617)."
    }
   },
   {
@@ -5295,6 +6251,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "article header label cuts the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r12-article-label-cuts-page",
+    "exampleText": "The page is cut to its opening even when its title names the game (gamingHybridCandidates.ts:618). Without the header label the same page is read whole and delivered, so stronger proof of identity shows less text."
    }
   },
   {
@@ -5318,6 +6282,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "word overlap replaced by the reading",
+    "now": "does not act",
+    "why": "Delivered on v2 in three variations, also beside table rows with two damage values. A page that will be read is always relevant (gamingClearSource.ts:1213). v1 and structured pages of the direct route do not set this."
    }
   },
   {
@@ -5341,6 +6311,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "question kind read from words",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r14-partial-page-build",
+    "exampleText": "A partial page scores 3 for resilience (gamingClearSource.ts:1275). A build question on a page with a 1,100-row table is refused, with 900 rows it is delivered. The answering sentence stands at the top of both."
    }
   },
   {
@@ -5364,6 +6342,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "word overlap replaced by the reading",
+    "now": "does not act",
+    "why": "Delivered on v2 in five variations: prose beside a table, two modes, two tiers and two mechanic rows. The codes are added only for a source that is not relevant (gamingClearSource.ts:1277)."
    }
   },
   {
@@ -5387,6 +6371,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "page labels unverified by unrelated wording",
+    "now": "cured",
+    "why": "A sentence that merely holds the word of a label no longer counts as a label of the page.",
+    "exampleText": "Run through the workflow with a stand-in index: 'Mechanic: read below' or 'in the players’ hall of fame' on the index page stops each patch and current-release question tried (gamingCurrentnessAdapters.ts:147)."
    }
   },
   {
@@ -5410,6 +6401,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "closed publisher format",
+    "now": "kept-control",
+    "why": "Which release is current is proven by the publisher in reviewed formats and sentences only. An unknown form is no proof.",
+    "exampleText": "Run with a stand-in index: an older card 'Elden Ring – Hotfix 1.17.1.1' ends OFFICIAL_RELEASE_CARD_UNSUPPORTED (gamingCurrentnessAdapters.ts:226). With patch-note cards only, the change is delivered."
    }
   },
   {
@@ -5433,6 +6431,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release status read from fixed sentences",
+    "now": "kept-control",
+    "why": "Which release is current is proven by the publisher in reviewed formats and sentences only. An unknown form is no proof.",
+    "exampleText": "Run with a stand-in article: 'This update will also reset matchmaking' vetoes 'This update is available now' (gamingCurrentnessAdapters.ts:273). 'This update also resets matchmaking' is delivered."
    }
   },
   {
@@ -5456,6 +6461,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release status read from fixed sentences",
+    "now": "kept-control",
+    "why": "Which release is current is proven by the publisher in reviewed formats and sentences only. An unknown form is no proof.",
+    "exampleText": "Run with a stand-in article: 'The 1.17.2 update is now live' matches none of the four literals (gamingCurrentnessSourceData.ts:33), so the patch question and the current-release question both stop."
    }
   },
   {
@@ -5479,6 +6491,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "overview filter ahead of the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r20-page-of-overview-only",
+    "exampleText": "Refused as NO_GAMEPLAY_EVIDENCE (gamingClearEvidence.ts:156) only when the page holds nothing but overview sentences. With one more sentence about the game the same page is delivered."
    }
   },
   {
@@ -5526,6 +6546,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "article header label cuts the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r21-make-your-way",
+    "exampleText": "'Then make your way to the hotel' hides the section 'To the Hotel', 'Then drive to the hotel' shows it (gamingDocumentTextNormalization.ts:89). It does so also when the page title names the game."
    }
   },
   {
@@ -5571,6 +6599,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "game named only in the article header",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r22-long-opening",
+    "exampleText": "Refused as GAME_IDENTITY_UNVERIFIED while only the visible header label names the game (limit: gamingDocumentTextNormalization.ts:192). With the game in the page title it is delivered as pending (gamingClearSource.ts:1087)."
    }
   },
   {
@@ -5594,6 +6630,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "game named only in the article header",
+    "now": "remaining",
+    "why": "A game that only the header names is found where the header follows the usual order of title and topic. This one has a third line.",
+    "example": "b4/r23-third-header-line",
+    "exampleText": "A third header line drops the label (gamingDocumentTextNormalization.ts:345), and the page is refused as GAME_IDENTITY_UNVERIFIED. With the game in the page title it is delivered as pending."
    }
   },
   {
@@ -5617,6 +6661,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "page labels unverified by unrelated wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r24-inch-mark-and-platform-sentence",
+    "exampleText": "Admission now leaves the page open (APPLICABILITY_PENDING), but gamingStoredEvidenceCore.ts:316 drops the record that holds the inch mark and the platform sentence, so nothing is read. The same happens without a requested platform."
    }
   },
   {
@@ -5688,6 +6740,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "page labels unverified by unrelated wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r25-mechanic-sentence-build",
+    "exampleText": "The Elden Ring example is delivered. 'Mechanic: ...' still refuses build and meta pages (COMPATIBILITY_UNVERIFIED, gamingHybridCandidates.ts:461) and drops a record that also lists platforms (gamingStoredEvidenceCore.ts:316)."
    }
   },
   {
@@ -5733,6 +6793,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "platform need read from question words",
+    "now": "remaining",
+    "why": "A patch question that holds a word such as \"switch\" counts as naming a console, so the release scope of the article is not applied.",
+    "exampleText": "Run with a stand-in release: 'gravity switch' rejects the official article as PLATFORM_UNVERIFIED (gamingFreshnessCore.ts:517, gamingHybridCandidates.ts:548). 'gravity lever' is printed from the patch notes."
    }
   },
   {
@@ -5778,6 +6845,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "historical scope read from words",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r27-historical-museum",
+    "exampleText": "'Where is the historical museum?' and 'open as of chapter 3' end HISTORICAL_AS_OF_UNSUPPORTED (gamingFreshnessCore.ts:567). 'maritime museum' and 'from chapter 3' are delivered."
    }
   },
   {
@@ -5801,6 +6876,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "platform and region names compared literally",
+    "now": "remaining",
+    "why": "\"Switch\" and \"Nintendo Switch\" are one console now. Names of regions such as \"EU\" and \"Europe\" are still compared as they are written.",
+    "example": "b4/r28-region-eu-europe",
+    "exampleText": "'EU' against 'Europe' and 'Nintendo Switch' against 'Switch' are refused at admission (gamingHybridCandidates.ts:545, 556). A publisher page that lists platforms ends PLATFORM_REQUIRED and stops without a question (gamingFreshnessCore.ts:580)."
    }
   },
   {
@@ -5824,6 +6907,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "unnamed platform counts as a mismatch",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r29-version-and-platform-named",
+    "exampleText": "'In version 1.2 on PC, where ...?' is refused. 'In version 1.2, where ...?' is delivered with a notice, PC alone is delivered too. A page that names no platform fails gamingFreshnessDisposition.ts:40. A named region has the same effect."
    }
   },
   {
@@ -5847,6 +6938,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "currentness claims recognized by wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r30-available-on-all-platforms",
+    "exampleText": "Under a version or advisory notice 'available on all platforms' and 'hooks are active on all platforms of the station' are rejected before the review (gamingFreshnessDisposition.ts:97). Without a notice the first is delivered."
    }
   },
   {
@@ -5870,6 +6969,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "edition: read from question wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r31-do-not-own-expansion",
+    "exampleText": "'I don't own the expansion' and 'I have not bought the DLC' end EDITION_UNVERIFIED (gamingClearSource.ts:935), 'Without the expansion' is delivered. 'I do not own Shadow of the Erdtree' makes v2 ask about it (gamingHybridKnowledge.ts:730)."
    }
   },
   {
@@ -5893,6 +7000,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "edition: default is the base game",
+    "now": "operator-decision",
+    "why": "The registry names the base game as the default edition. A page about an expansion is not used until the player names the expansion.",
+    "example": "b4/r32-backhand-blade",
+    "exampleText": "The registry default (gamingGameIdentity.ts:133) counts as the player's choice, so the page ends EDITION_CONFLICT. When the question or request names the expansion it is delivered. The design document promises this refusal."
    }
   },
   {
@@ -5916,6 +7031,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "edition: read from question wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r33-keep-mount",
+    "exampleText": "'Do I keep my mount if I buy the DLC later?' and, for Elden Ring, 'How do I start the DLC?' end EDITION_UNVERIFIED (gamingGameIdentity.ts:154, gamingClearSource.ts:935). The player is not asked either."
    }
   },
   {
@@ -5939,6 +7062,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "edition: read from question wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r34-anniversary-quest",
+    "exampleText": "'anniversary quest' with a page labelled base game, and 'the definitive way' with a Minecraft page that states Java, are refused (gamingGameIdentity.ts:165). In other words both are delivered with the edition notice."
    }
   },
   {
@@ -6010,6 +7141,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "page labels unverified by unrelated wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r35-possessive-and-named-platform",
+    "exampleText": "The row's example is delivered. 'in the giants’ land' counts as an open quotation (gamingGameRegistry.ts:283): refused when the player names a platform, the page lists platforms, or in build mode. 'land of the giants' is delivered."
    }
   },
   {
@@ -6057,6 +7196,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "edition: default is the base game",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r36-named-expansion-both-open",
+    "exampleText": "'It is part of' the expansion refuses, 'It was added in' delivers (gamingGameRegistry.ts:308). A player who names the expansion is refused as well when game and edition are both pending (gamingFreshnessCore.ts:573, the case given)."
    }
   },
   {
@@ -6080,6 +7227,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "edition: inferred from page wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r37-edition-in-title-only",
+    "exampleText": "'Minecraft Bedrock Iron Farm Guide' ends EDITION_UNVERIFIED and the player is not asked (gamingGameRegistry.ts:476). A page whose body also says 'This guide covers Minecraft Java Edition' is delivered with the edition notice."
    }
   },
   {
@@ -6127,6 +7282,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "platform need read from question words",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r38-lever-controls",
+    "exampleText": "'Which lever controls the drawbridge?', 'crane controller part' and 'regional spices' ask for a platform or region before a page is read (gamingHybridKnowledge.ts:709). 'moves', 'handle' and 'rare' are delivered."
    }
   },
   {
@@ -6150,6 +7313,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "unnamed platform counts as a mismatch",
+    "now": "cured",
+    "why": "Where a reading sees the labels of a page, one that names no platform or region is no mismatch.",
+    "exampleText": "Run with a stand-in release for a PC player: a guide with the current patch and build but no platform ends CURRENT_PATCH_COVERAGE_MISSING (gamingGuideApplicability.ts:80). With 'Platforms: PC' it is delivered."
    }
   },
   {
@@ -6197,6 +7367,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher pages bypass the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b4/r40-publisher-rewards-not-drops",
+    "exampleText": "The Hard mode example is delivered. On the World of Warcraft and Destiny publisher hosts 'rewards you with' and 'you receive' are refused, 'drops' is delivered (gamingMaterialClaims.ts:37, gamingClearEvidence.ts:418)."
    }
   },
   {
@@ -6220,6 +7398,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w01-price-news",
+    "exampleText": "Ordinary pages are delivered. With only publisher news pages the lane reports NO_WHOLE_EVIDENCE (gamingHybridKnowledge.ts:699) and gamingClearEvidence.ts:418 refuses 'buy the Iron Key for 500 gold'; 'costs 500 gold' passes."
    }
   },
   {
@@ -6243,6 +7429,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/e02-tips-news",
+    "exampleText": "Ordinary pages are delivered. On the publisher's own Elden Ring tips page 'Merchant Kale carries bone arrows' is refused through gamingMaterialClaims.ts:10 and 'sells' is delivered; same NO_WHOLE_EVIDENCE route."
    }
   },
   {
@@ -6266,6 +7460,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w03-beat-news",
+    "exampleText": "Ordinary pages are delivered. On a publisher article 'beat the Frost Giant quickly' is refused because gamingMaterialClaims.ts:49 seeks 'frost giant quickly'; without 'quickly' the same page is delivered."
    }
   },
   {
@@ -6337,6 +7539,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "unknown place read as another game",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w04-scope-news",
+    "exampleText": "Ordinary live pages are delivered. A stored page with 'In Limgrave, to craft the Fire Pot' offers nothing (gamingStoredEvidenceCore.ts:496); a publisher article ends as CONTRADICTORY_EVIDENCE. Without the place both are delivered."
    }
   },
   {
@@ -6384,6 +7594,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r05-xbox-own",
+    "exampleText": "'Controls on Xbox' and 'on Nintendo Switch' are answered with 'Which platform?' because only PC, PS3 and PS5 are mapped (gamingPlayerContext.ts:85); 'instead' also empties a stated PC scope (line 121)."
    }
   },
   {
@@ -6407,6 +7625,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r06-trouble-own",
+    "exampleText": "'I'm in trouble. I'm at the Fog Gate.' gives two areas, a conflict (gamingPlayerContext.ts:133) and PROGRESS_POINT_REQUIRED (gamingHybridKnowledge.ts:674). Without the first sentence it is delivered."
    }
   },
   {
@@ -6453,6 +7679,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r07-article-own",
+    "exampleText": "currentArea 'Fog Gate' and 'I'm at the Fog Gate' conflict because values are compared as lower-case text (gamingPlayerContext.ts:205). With currentArea 'the Fog Gate' the same request is delivered."
    }
   },
   {
@@ -6498,6 +7732,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r08-beginning-own",
+    "exampleText": "'After finishing the beginning area' holds only listed words (gamingProgressionPolicy.ts:9, 73), so the progress point is asked. 'Tutorial area' is delivered with the same page."
    }
   },
   {
@@ -6521,6 +7763,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r09-margit-own",
+    "exampleText": "'I haven't beaten Margit yet. What should I do next?' loses its first sentence in topicalQuestion (gamingProgressionPolicy.ts:43). 'I still have to beat Margit' is delivered."
    }
   },
   {
@@ -6544,6 +7794,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r10-lost-own",
+    "exampleText": "'I'm lost in the first level.' matches PROGRESSION_QUERY (gamingProgressionPolicy.ts:12) and is asked for a progress point; 'How do I get through the first level?' is delivered with the same page."
    }
   },
   {
@@ -6590,6 +7848,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r11-raya-own",
+    "exampleText": "'I haven't finished the Raya Lucaria questline, where do I go?' loses the clause that names the questline (gamingProgressionPolicy.ts:31-39). 'I want to finish ...' is delivered with the same page."
    }
   },
   {
@@ -6613,6 +7879,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r12-notyet-own",
+    "exampleText": "progressPoint 'not yet past the Fog Gate' is ignored for its 'not' (gamingProgressionPolicy.ts:54), so the supplied point is asked for again. 'at the Fog Gate' is delivered."
    }
   },
   {
@@ -6636,6 +7910,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r13-firstboss-own",
+    "exampleText": "'I'm stuck on the first boss.' is asked for a progress point (gamingProgressionPolicy.ts:76, gamingHybridKnowledge.ts:674) before any search. 'I'm stuck on the Lamp Warden boss.' is delivered."
    }
   },
   {
@@ -6682,6 +7964,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r14-museum-own",
+    "exampleText": "'historical museum' and 'old patch of weeds' match gamingQuestionFreshnessPolicy.ts:8 and end as HISTORICAL_AS_OF_UNSUPPORTED (gamingFreshnessCore.ts:567), also with a stored page. 'Maritime museum' and 'old row of weeds' are delivered."
    }
   },
   {
@@ -6705,6 +7995,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r15-lift-own",
+    "exampleText": "'Does the lift that I repaired still work after the flood?' matches line 12 and needs a release index that most games do not have (gamingFreshnessCore.ts:664). 'keep running' is delivered."
    }
   },
   {
@@ -6728,6 +8026,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r16-pumpkin",
+    "exampleText": "'Why has the color of my last pumpkin patch changed?' counts as a patch report (gamingQuestionFreshnessPolicy.ts:24-26) and needs an official index; 'pumpkin field' is delivered. The row's own 'latest update' question may rightly need it."
    }
   },
   {
@@ -6751,6 +8057,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r17-outage-own",
+    "exampleText": "'power outage in the lab' and 'Is the Flower Dance event available in the first year?' become live_status (gamingQuestionFreshnessPolicy.ts:43-45), which no page can satisfy (gamingFreshnessCore.ts:662). 'failure' and 'festival' are delivered."
    }
   },
   {
@@ -6774,6 +8088,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r18-pumpkin",
+    "exampleText": "'How do I water a new patch of pumpkins?' matches 'new patch' (gamingQuestionFreshnessPolicy.ts:89) and ends as CURRENT_OFFICIAL_INDEX_REQUIRED; 'new field of pumpkins' is delivered."
    }
   },
   {
@@ -6797,6 +8119,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r19-current-weapon",
+    "exampleText": "'latest version of the grappling hook' (gamingQuestionFreshnessPolicy.ts:109) and 'my current two-handed weapon' (line 110) are refused with CURRENT_OFFICIAL_INDEX_REQUIRED; 'third version' and 'rusty two-handed weapon' are delivered."
    }
   },
   {
@@ -6820,6 +8150,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r19-hook-own",
+    "exampleText": "The mapping itself (gamingQuestionFreshnessPolicy.ts:137-141) is the currentness policy. Its wrong refusals, such as the grappling hook, come only from the word rules above. 'Are the servers down right now?' is refused rightly."
    }
   },
   {
@@ -6843,6 +8181,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r21-release-own",
+    "exampleText": "'Which lever must I pull to trigger the release?' matches 'must ... the release' (gamingQuestionFreshnessPolicy.ts:149-153) and ends as CURRENT_OFFICIAL_INDEX_REQUIRED; 'the trapdoor' is delivered."
    }
   },
   {
@@ -6866,6 +8212,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "release wording read as currentness demand",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r22-version",
+    "exampleText": "'in the spring season' is refused when the player states version 1.6 (gamingHybridKnowledge.ts:812) or the page has an unreadable 'Season:' label (gamingClearSource.ts:1245). 'in spring' is delivered with a notice both times."
    }
   },
   {
@@ -6889,6 +8243,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored word-overlap floor",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w23-flasks-news",
+    "exampleText": "Ordinary live pages, table rows included, are read whole. A stored page or a publisher article that says 'flask' is dropped for 'flasks' by the 0.25 floor (gamingStoredEvidenceCore.ts:389); 'flask' in the question delivers."
    }
   },
   {
@@ -6912,6 +8274,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r24-first-own",
+    "exampleText": "'Where is the first boss?' has no term left after STOP_WORDS, so gamingRequestNamesNothing (gamingSemanticLane.ts:79) asks for a topic before any search. 'Where is the last boss?' is delivered."
    }
   },
   {
@@ -6935,6 +8305,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w25-drawbacks-news",
+    "exampleText": "Ordinary pages are delivered. On a publisher article 'drawbacks of poison and bleeding' needs the word 'drawbacks' (gamingRetrievalPolicy.ts:2851) and is refused; 'effects of' is delivered with the same page."
    }
   },
   {
@@ -6958,6 +8336,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "linked list item dropped at extraction",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r26-link-list",
+    "exampleText": "The row's page is now delivered. But a wholly linked list item is removed at extraction unless its verb is listed (gamingHtmlEvidence.ts:616): 'Frost beats storm' vanishes, while 'blocks' or the unlinked item is read."
    }
   },
   {
@@ -6981,6 +8367,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w27-negated-news",
+    "exampleText": "Ordinary and stored pages are delivered. On a publisher article a second step with 'a map that is not the world map' stops the count (gamingRetrievalPolicy.ts:1527) and is refused; 'a map' is delivered."
    }
   },
   {
@@ -7004,6 +8398,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w28-start-news",
+    "exampleText": "Ordinary pages are delivered. A publisher article without 'To start <topic>' is refused (gamingRetrievalPolicy.ts:2778). Stored pages also lose step '2.' for 'first two actions' (line 1275); the uncounted question gets both steps."
    }
   },
   {
@@ -7027,6 +8429,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored passages chosen by wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w29-upgrade-news",
+    "exampleText": "Ordinary live pages are delivered. For 'upgrade my weapons early in the game' scopeGamingEvidenceParagraphs (gamingRetrievalPolicy.ts:1238) empties stored and publisher records that say 'The smith ... upgrades weapons'; 'How do I upgrade my weapons?' keeps the stored one."
    }
   },
   {
@@ -7050,6 +8460,13 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The verified release article is read like any other page. Shared words no longer decide whether it is used.",
+    "exampleText": "Inline workflow run: a patch note 'began after the next season preload' yields no claim (gamingRetrievalPolicy.ts:2062), then NO_WHOLE_EVIDENCE ends the request (gamingHybridKnowledge.ts:702); 'last season' is printed. The probe cannot reach this lane."
    }
   },
   {
@@ -7073,6 +8490,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w31-boat-news",
+    "exampleText": "Ordinary and stored pages are delivered. On a publisher article 'When you leave the boat, enter the pier house' is refused (gamingRetrievalPolicy.ts:64 wants 'after' or 'once'); 'After you step off the boat' is delivered."
    }
   },
   {
@@ -7096,6 +8521,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored passages chosen by wording",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w29-upgrade-news",
+    "exampleText": "The typed question (gamingRetrievalPolicy.ts:80) selects the upgrade reader for stored and publisher records and empties them. 'How do I upgrade my weapons at the first camp?' is not typed and is delivered with the same publisher page."
    }
   },
   {
@@ -7119,6 +8552,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w31-boat-news",
+    "exampleText": "Ordinary and stored pages are delivered. On the same publisher page progress 'I just got off the boat' is typed (gamingRetrievalPolicy.ts:129) and refused; 'The boat has just dropped me at the pier' is delivered."
    }
   },
   {
@@ -7142,6 +8583,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w34-staff-news",
+    "exampleText": "Ordinary and stored pages are delivered. On a publisher article 'How do I obtain the Staff of Loss?' needs every title word in one passage (gamingRetrievalPolicy.ts:3160) and is refused; 'What is the way to obtain' is delivered."
    }
   },
   {
@@ -7165,6 +8614,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w35-ten-news",
+    "exampleText": "No question is asked any more and ordinary pages with ten steps are delivered. On a publisher article a count above eight still refuses (gamingRetrievalPolicy.ts:3032); stored numbered steps after '1.' are lost for counted questions."
    }
   },
   {
@@ -7188,6 +8645,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "publisher article skips the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w36-them-news",
+    "exampleText": "The row's example and three more are delivered on ordinary pages. On a publisher article 'I need bone arrows. Where can I obtain them?' is refused as unresolved (gamingRetrievalPolicy.ts:3043); 'How can I obtain them?' is delivered."
    }
   },
   {
@@ -7211,6 +8676,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "reply must equal the option label",
+    "now": "cured",
+    "why": "The option may stand among other words of the reply.",
+    "exampleText": "Inline workflow run: after 'Do you prefer Strength or Dexterity?' the replies 'I'd go with Dexterity' and 'Dexterity, please' get 409 CLARIFICATION_UNRESOLVED (gamingHybridKnowledge.ts:1572); 'Dexterity' and 'I prefer Dexterity' are delivered."
    }
   },
   {
@@ -7234,6 +8706,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "question asked before the evidence is read",
+    "now": "operator-decision",
+    "why": "A player who is undecided between two options is asked first, also where the page settles it.",
+    "example": "b5/r38-torn-own",
+    "exampleText": "'I'm torn between Strength and Dexterity. Which scales better with the Claymore?' is answered with 'Do you prefer ...?' (gamingHybridCandidates.ts:1050, gamingHybridKnowledge.ts:1116) although the admitted page states it. 'I like ...' is delivered."
    }
   },
   {
@@ -7257,6 +8737,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored word-overlap floor",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/w23-flasks-news",
+    "exampleText": "The tokeniser is a sound normaliser. Its exact tokens as a floor (gamingStoredEvidenceCore.ts:386-392) drop stored and publisher prose with 'flask' for 'flasks'. The row's table example is delivered live, and stored under a 'Flasks' heading."
    }
   },
   {
@@ -7280,6 +8768,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint outranks the question's own record",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b5/r40-hint-own",
+    "exampleText": "On a long page the hint 'merchants that sell flasks' lifts merchant records by 0.04 (gamingStoredEvidenceCore.ts:481), the 5,000-character budget fills up, and the record with the answer is not shown. Without the hint it is delivered."
    }
   },
   {
@@ -7303,6 +8799,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-01-framing",
+    "exampleText": "On a 10,400 character page \"List every step in order...\" lifts other records above the Margit record (gamingRetrievalPolicy.ts:333, gamingSemanticSelection.ts:73). The reading never sees the answer. \"Give me clear steps with citations\" is delivered."
    }
   },
   {
@@ -7326,6 +8830,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-02-acquisition",
+    "exampleText": "Delivered on ordinary pages. On an official article the lane stays shut and the requirement typed as a place is refused (gamingRetrievalPolicy.ts:1391, 3137). \"What are the requirements\" is delivered with the same page."
    }
   },
   {
@@ -7349,6 +8861,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-03-style",
+    "exampleText": "\"Keep it snappy and friendly, like a pirate.\" leaves five words (gamingRetrievalPolicy.ts:362) that outrank the parrying record on a 6,800 character page. With \"Just answer.\" it is delivered. A frontend topic does not help."
    }
   },
   {
@@ -7372,6 +8892,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-04-topical",
+    "exampleText": "\"Is there a decent writeup on...\" keeps \"there\", \"decent\", \"writeup\" and \"works\" (gamingRetrievalPolicy.ts:367), which rank other records first. \"Tell me more about\" is delivered. The words also fill the search queries returned."
    }
   },
   {
@@ -7395,6 +8923,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official notes refused unless typed as release contents",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-05-release-add",
+    "exampleText": "\"What did Elden Ring 1.17.2 add?\" is refused with the official notes, \"What did patch 1.17.2 add?\" is delivered. The profile becomes current_build and drops patch notes (gamingClearPolicy.ts:112, gamingClearEvidence.ts:157, 306)."
    }
   },
   {
@@ -7418,6 +8954,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-06-preamble",
+    "exampleText": "\"I just picked up Elden Ring yesterday with two old friends.\" stays in the terms (gamingRetrievalPolicy.ts:454) and hides the Torrent record. \"New to Elden Ring.\" is delivered."
    }
   },
   {
@@ -7441,6 +8985,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-07-label",
+    "exampleText": "\"One more thing about the early game, probably an easy one:\" is no known label (gamingRetrievalPolicy.ts:466) and its words outrank the parrying record. \"Quick question:\" is delivered."
    }
   },
   {
@@ -7464,6 +9016,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-08-terms",
+    "exampleText": "Side words outrank the asked one, and only the first 16 terms count (gamingRetrievalPolicy.ts:502), so a long preamble removes the question itself. \"What should I build first?\" asks for a playstyle (gamingHybridKnowledge.ts:743)."
    }
   },
   {
@@ -7487,6 +9047,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-09-mode",
+    "exampleText": "\"What changes in Nightmare mode?\" keeps only \"changes\" (gamingRetrievalPolicy.ts:500), so the Nightmare section is never shown and the returned search query lacks it. The same page with \"Torment mode\" is delivered."
    }
   },
   {
@@ -7510,6 +9078,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-overlap ranking of long pages",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-10-plural",
+    "exampleText": "\"What does a Golden Seed do?\" misses \"Golden Seeds\" because only exact words count (gamingRetrievalPolicy.ts:534). Two other records are shown instead. \"What do Golden Seeds do?\" is delivered."
    }
   },
   {
@@ -7533,6 +9109,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "asked the player",
+    "cause": "intake question from an empty term list",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-11-first-boss",
+    "exampleText": "\"Who is the first boss?\" and \"How do I beat Hades?\" (game Hades) leave no term, so v2 asks for a topic before searching (gamingSemanticLane.ts:80, gamingHybridKnowledge.ts:735). \"How do I beat Megaera?\" is delivered."
    }
   },
   {
@@ -7556,6 +9140,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "linked list items dropped at extraction",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-12-linked-list",
+    "exampleText": "A drop list whose items are links is deleted as navigation unless an item reads as a statement (gamingHtmlEvidence.ts:616). Without links it is delivered. On official pages the word \"title\" also deletes a reward sentence (gamingRetrievalPolicy.ts:690)."
    }
   },
   {
@@ -7579,6 +9171,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-13-table-row",
+    "exampleText": "Table rows on ordinary pages are now read (gamingStoredEvidenceCore.ts:320, 389). On an official page \"Resting: restores every flask charge\" is still dropped for \"refill my flasks\". A row with the word \"flasks\" is delivered."
    }
   },
   {
@@ -7602,6 +9202,14 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-14-limit",
+    "exampleText": "On official and stored pages \"At night nobody can ride it.\" is cut before the reading (gamingRetrievalPolicy.ts:1288, 2223), \"It cannot be used at night.\" is kept. Ordinary live pages are read whole."
    }
   },
   {
@@ -7625,6 +9233,13 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored excerpt without an intact witness",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Live pages are delivered. Replayed as a stored page, \"Could you explain Rifts?\" loses a middle sentence, gets no witness (gamingJudgeEvidence.ts:110, 147) and ends as NO_REVIEWABLE_EVIDENCE. \"Explain Rifts.\" is delivered."
    }
   },
   {
@@ -7648,6 +9263,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-16-subject",
+    "exampleText": "Typed as a subject, \"In Expert Ventures, players clear 8 stages.\" is cut on official and stored pages (gamingRetrievalPolicy.ts:1241). \"Expert Ventures have 8 stages.\" is delivered, and so is the first form on an ordinary page."
    }
   },
   {
@@ -7671,6 +9294,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-17-facet",
+    "exampleText": "On an official page \"Expert Ventures grant a mount and a banner.\" is refused for \"What are the rewards\" because \"rewards\" is missing (gamingRetrievalPolicy.ts:769). With that word it is delivered. Ordinary and stored pages are read."
    }
   },
   {
@@ -7694,6 +9325,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-18-two-counts",
+    "exampleText": "Two official pages with 8 stages alone and 10 in a group end as CONTRADICTORY_EVIDENCE (gamingMaterialClaims.ts:104), two stored ones are dropped. Ordinary pages are delivered. There it only cross-checks lines the reading left unlimited (gamingEvidenceJudge.ts:266)."
    }
   },
   {
@@ -7717,6 +9356,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-19-conversion",
+    "exampleText": "\"changes iron ore to silver\" is refused on an official page, \"turns iron ore into silver\" is delivered (gamingRetrievalPolicy.ts:871). The refused page is delivered from an ordinary host."
    }
   },
   {
@@ -7740,6 +9387,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-20-count",
+    "exampleText": "\"Expert Ventures have a total of 8 stages.\" is refused on an official page, \"have 8 stages\" is delivered (gamingRetrievalPolicy.ts:824, 902). The refused page is delivered from an ordinary host."
    }
   },
   {
@@ -7763,6 +9418,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-21-name-order",
+    "exampleText": "\"Ventures on Expert difficulty have eight stages.\" does not hold the name in the asked order (gamingRetrievalPolicy.ts:917) and is refused on official and stored pages. \"Expert Ventures have eight stages.\" is delivered."
    }
   },
   {
@@ -7786,6 +9449,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-22-overview-fact",
+    "exampleText": "\"combat stays on Veteran difficulty throughout\" is cut on official and stored pages, \"combat is all while being on Veteran difficulty\" is kept (gamingRetrievalPolicy.ts:1023, 1244). Ordinary live pages are read whole."
    }
   },
   {
@@ -7809,6 +9480,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-23-subject-position",
+    "exampleText": "\"Players in Expert Ventures clear 8 stages.\" does not open with the subject, so official and stored pages keep nothing (gamingRetrievalPolicy.ts:1141). \"Expert Ventures have 8 stages.\" is delivered."
    }
   },
   {
@@ -7880,6 +9559,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-24-release-excerpt",
+    "exampleText": "Official pages are still cut by words (gamingStoredEvidenceCore.ts:347): for \"What's new in Elden Ring 1.17.2?\" the reading saw only \"This update is required for online play.\" \"He bleeds easily\" is dropped for \"What hurts Margit?\"."
    }
   },
   {
@@ -7903,6 +9590,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-25-setting",
+    "exampleText": "\"Open the bay once the thrusters are set to manual.\" is refused on an official page, \"With manual thrusters, open the bay\" is delivered (gamingRetrievalPolicy.ts:1770). The refused page is delivered from an ordinary host."
    }
   },
   {
@@ -7926,6 +9621,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-25-setting",
+    "exampleText": "The same official page is refused for \"with manual thrusters\" and delivered for \"while thrusters are manual\", because only the first is typed (gamingRetrievalPolicy.ts:1379, 3156)."
    }
   },
   {
@@ -7949,6 +9652,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-27-prerequisite",
+    "exampleText": "\"What are the prerequisites for Ranni's questline?\" is refused on an official page, \"What comes before\" is delivered with the same page (gamingRetrievalPolicy.ts:1392, 2781). Ordinary, stored and direct pages are read."
    }
   },
   {
@@ -7972,6 +9683,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-28-verb",
+    "exampleText": "On an official page \"tap the strong attack button\" is refused, \"press\" is delivered (gamingRetrievalPolicy.ts:12, 1411). The ledger is outdated on the direct route: execution questions are read there now (gamingSemanticLane.ts:75)."
    }
   },
   {
@@ -7995,6 +9714,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-29-singular",
+    "exampleText": "\"To start an Expert Venture\" is refused on an official page for \"How do I start Expert Ventures?\", the plural is delivered (gamingRetrievalPolicy.ts:1422). The refused page is delivered from an ordinary host."
    }
   },
   {
@@ -8062,6 +9789,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-30-word-order",
+    "exampleText": "\"You need 3 iron ore and 1 gem to craft a Moon Pick.\" is refused on an official page, \"To craft a Moon Pick, use...\" is delivered (gamingRetrievalPolicy.ts:1675). Stored pages use it only to compare recipes."
    }
   },
   {
@@ -8085,6 +9820,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-31-plural",
+    "exampleText": "Two official pages with \"3 iron ore\" and \"3 iron ores\" end as CONTRADICTORY_EVIDENCE (gamingClearEvidence.ts:340), two stored ones are dropped (gamingStoredEvidenceCore.ts:496). Ordinary live pages are delivered, the reading compares the recipes."
    }
   },
   {
@@ -8108,6 +9851,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-32-drop-from",
+    "exampleText": "\"drop from miners in the wolf caves\" is refused on an official page, \"are found in the wolf caves\" is delivered (gamingRetrievalPolicy.ts:1725). The refused page is delivered from an ordinary host."
    }
   },
   {
@@ -8131,6 +9882,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-33-place",
+    "exampleText": "\"Miners in the tunnels carry Smithing Stones.\" is refused on an official page, \"can be found in the tunnels\" is delivered (gamingRetrievalPolicy.ts:1862). On stored pages it only triggers the loss described for detached qualifications."
    }
   },
   {
@@ -8154,6 +9913,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-34-order",
+    "exampleText": "\"Tap... That is the Guard Counter\" is refused on an official page for \"How do I perform\", delivered for \"How do I do\" (gamingRetrievalPolicy.ts:1950). The direct route reads it now, unlike the ledger says."
    }
   },
   {
@@ -8177,6 +9944,13 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The verified release article is read like any other page. Shared words no longer decide whether it is used.",
+    "exampleText": "\"Moonveil now deals 10% more damage.\" finds no change verb and the official article may not enter the lane (NO_WHOLE_EVIDENCE). A printed report also omits such changes silently. Shown by my harness, not the probe: work-6-patch.json."
    }
   },
   {
@@ -8200,6 +9974,13 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The verified release article is read like any other page. Shared words no longer decide whether it is used.",
+    "exampleText": "\"There are no balance changes in this update.\" is refused, \"No balance changes were made in this update.\" is delivered (gamingRetrievalPolicy.ts:2022). Shown by my harness, not the probe: work-6-patch.json, patch-36-row."
    }
   },
   {
@@ -8223,6 +10004,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-37-title-tail",
+    "exampleText": "\"on my first try\" becomes part of the title (gamingRetrievalPolicy.ts:2143) and the route is refused on an official page. Without those words it is delivered. Ordinary, stored and direct pages are read."
    }
   },
   {
@@ -8246,6 +10035,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-38-quoted-title",
+    "exampleText": "'Help me finish \"The Lost Forge\"' is typed and refused on an official page, \"finish off\" is not typed and is delivered with the same page (gamingRetrievalPolicy.ts:2170)."
    }
   },
   {
@@ -8269,6 +10066,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-39-verb",
+    "exampleText": "\"light the three braziers and speak to Hewg\" is refused on an official page, \"open the gate and speak to Hewg\" is delivered, because \"light\" is no known verb (gamingRetrievalPolicy.ts:2177, 2307)."
    }
   },
   {
@@ -8292,6 +10097,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official article kept out of the reading lane",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b6/w6-40-they",
+    "exampleText": "\"They also let you fast travel.\" counts as a detached qualification, so official and stored pages lose the whole record (gamingRetrievalPolicy.ts:1256, 2193). On ordinary live pages it only widens the passage (gamingJudgeEvidence.ts:221)."
    }
   },
   {
@@ -8315,6 +10128,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "qualified table row blocks the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r01-other-row-unconfirmed",
+    "exampleText": "One row marked 'unconfirmed', or 'not …' in a location table, even for another item, blocks the page before any reading (gamingStructuralEvidence.ts:596-613, gamingClearEvidence.ts:220-221). Without that word the same page is delivered."
    }
   },
   {
@@ -8361,6 +10182,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q02-patch-no-change-verb",
+    "exampleText": "Its example is delivered live. For a patch question a 'no' ends at gamingHybridKnowledge.ts:771, because the lane counts no official article (666-669, 699-702). Refused: 'Lightsabers deal 5% more damage', which holds no listed change verb."
    }
   },
   {
@@ -8384,6 +10213,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q03-patch-second-part",
+    "exampleText": "Its example is delivered live. In a patch question the part 'how much is the Ember mount?' is refused with 'at a price of 500 credits' (gamingRetrievalPolicy.ts:2777). 'What is the price' is delivered from the same page."
    }
   },
   {
@@ -8407,6 +10244,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q04-patch-requirements",
+    "exampleText": "Its example is delivered live. In a patch question 'You need level 80 for the Ember mount' is refused and 'The Ember mount requires level 80' is delivered (gamingRetrievalPolicy.ts:2779-2796)."
    }
   },
   {
@@ -8430,6 +10275,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q05-patch-list",
+    "exampleText": "The intake question is gone and nine-item questions are delivered live. In a patch question every list item or opening sentence becomes a required part (gamingRetrievalPolicy.ts:2876): 'lightsabers, vibroswords and blasters' is refused, 'lightsabers' is delivered."
    }
   },
   {
@@ -8453,6 +10306,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q06-patch-per-the-notes",
+    "exampleText": "', per the official notes' stays a required part and is refused. ', according to the official patch notes' is removed and delivered from the same page (gamingRetrievalPolicy.ts:2808-2811, gamingHybridKnowledge.ts:771)."
    }
   },
   {
@@ -8476,6 +10337,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q07-patch-what-do-they-do",
+    "exampleText": "Its example is delivered live. 'What do the latest patch changes to lightsabers do?' is rewritten with 'work' (gamingRetrievalPolicy.ts:2818), which the notes must then contain: refused. Stored pages also lose answers to 'What do X and Y do?'."
    }
   },
   {
@@ -8499,6 +10368,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q08-patch-going-by",
+    "exampleText": "Its example is delivered live. In a patch question 'Going by the patch notes,' stays a required part and is refused. 'Based on the sources,' is stripped and delivered from the same page (gamingRetrievalPolicy.ts:2833)."
    }
   },
   {
@@ -8522,6 +10399,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q09-patch-as-a-returning-player",
+    "exampleText": "Its example is delivered live. 'As a returning player, what changed in the latest patch?' makes 'returning player' a topic that a change line must name (gamingRetrievalPolicy.ts:2839-2840): refused. Without the opening it is delivered."
    }
   },
   {
@@ -8545,6 +10430,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q10-patch-of-and",
+    "exampleText": "Its example is delivered live. 'Temple of Sacrifice and Ravagers' in a patch question counts as one name (gamingRetrievalPolicy.ts:2852-2866), so two separate change lines are refused. Asking for the first alone is delivered."
    }
   },
   {
@@ -8568,6 +10461,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q11-patch-with-and",
+    "exampleText": "Its example is delivered live. 'What changed with lightsabers and blasters in the latest patch?' is cut at 'with' (gamingRetrievalPolicy.ts:2867), and the rest, even 'latest', becomes required words: refused. 'What changed for lightsabers' is delivered."
    }
   },
   {
@@ -8613,6 +10514,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r12-how-many-of-each",
+    "exampleText": "Without a hint its example is delivered. With a goal that lists ingredients and quantities, 'How many of each?' lets the hint replace the question's words (gamingRetrievalPolicy.ts:3285-3294), and a long page loses the recipe. 'How many of everything?' is delivered."
    }
   },
   {
@@ -8636,6 +10545,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r31-long-hint",
+    "exampleText": "Without a hint its example is delivered. With a recipe hint, 'What is the recipe for a Moonblade?' ranks by 'moonblade' alone and a long page loses the recipe. 'Which recipe makes …' is delivered. Recipe-typed patch questions are refused."
    }
   },
   {
@@ -8659,6 +10576,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r32-two-pages-hint",
+    "exampleText": "Its example is delivered. With a topic hint, 'I just want an overview' lets the hint replace the question's words (gamingRetrievalPolicy.ts:2896, 3308-3314) and the defining page is left out. 'I only need the quick version' is delivered."
    }
   },
   {
@@ -8682,6 +10607,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r15-my-iron-is-ready",
+    "exampleText": "Its example is delivered. With one page and hint, 'My iron is ready at the forge. What is the recipe …?' passes as a single question and loses the recipe (gamingRetrievalPolicy.ts:2900-2915). 'We stand at the forge …' is delivered."
    }
   },
   {
@@ -8705,6 +10638,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r16-long-hint",
+    "exampleText": "Short pages are delivered. On a long page the location hint leaves only 'moonblade' to rank by (gamingRetrievalPolicy.ts:3271, 518), and the chapel passage is left out. Without the hint it is delivered. The stored floor drops it too."
    }
   },
   {
@@ -8728,6 +10669,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r30-long-b-hint",
+    "exampleText": "Its example is delivered. With a hint on a long page, 'How much iron do I need to craft a Moonblade?' ranks by 'moonblade iron' alone and loses the answer (gamingRetrievalPolicy.ts:3297-3303). 'How much iron does it take' is delivered."
    }
   },
   {
@@ -8751,6 +10700,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r18-long-hint",
+    "exampleText": "Its example is delivered. On a long page the hint ranks by 'parry' alone and the controls passage is left out (gamingRetrievalPolicy.ts:3260). On a short page the closed printer can drop the second input (work-7-incomplete.json)."
    }
   },
   {
@@ -8797,6 +10754,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r19-long-hint",
+    "exampleText": "Short pages are delivered. On a long page the hint ranks by 'forge vulcan engine parts' (gamingRetrievalPolicy.ts:3263-3266), and 'You can swap parts at the station once …' is left out. Without the hint it is delivered."
    }
   },
   {
@@ -8886,6 +10851,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q20-patch-find-them",
+    "exampleText": "The intake question is gone and its example is delivered. In a patch question 'Where can I find them?' still makes assessGamingRequestCoverage report nothing covered (gamingRetrievalPolicy.ts:3043, gamingClearEvidence.ts:292), and no reading follows."
    }
   },
   {
@@ -8909,6 +10882,13 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored paragraph scoping by question type",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Delivered live. Stored selection, run on the same page, drops 'Iron ore becomes silver in the Transmutation Circle' for 'What does … do to …?' and keeps it for 'What happens to …?' (gamingRetrievalPolicy.ts:1241-1248)."
    }
   },
   {
@@ -8932,6 +10912,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q23-patch-lightsaber-weapons",
+    "exampleText": "Its example is delivered live. The parts it builds still refuse patch questions ('lightsaber weapons' against 'lightsabers'), scope stored pages, and open the closed printer that drops later steps of a procedure."
    }
   },
   {
@@ -8955,6 +10943,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q23-patch-main-changes",
+    "exampleText": "Every remaining word must stand in one change line (gamingRetrievalPolicy.ts:3116-3126). 'What are the main changes …', 'Any buffs …' and 'lightsaber weapons' are refused with the page that answers 'What changed in the latest patch?'."
    }
   },
   {
@@ -8978,6 +10974,14 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "closed procedure printer drops steps",
+    "now": "cured",
+    "why": "A procedure is printed only where every line that the reading listed is in it. Otherwise it is written and reviewed.",
+    "example": "b7/r24-riposte-execute",
+    "exampleText": "Its example is delivered. 'How can I execute a riposte?' prints only the first step although the reading listed 'Then tap the heavy attack button' too (gamingPipeline.ts:1457-1467, gamingEvidenceJudge.ts:204-223). 'How can I use a riposte?' is complete. See work-7-incomplete.json."
    }
   },
   {
@@ -9001,6 +11005,13 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored paragraph scoping by question type",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Delivered live. Stored selection, run on the same page, drops both sentences for 'What do lighthouses do?', because the second reads as a detached limit (gamingRetrievalPolicy.ts:1252-1259), and keeps them for 'Why visit lighthouses?'."
    }
   },
   {
@@ -9024,6 +11035,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q26-patch-buy-with-credits",
+    "exampleText": "All words of a second part are required (gamingRetrievalPolicy.ts:3162-3164). In a patch question 'can I buy the Ember mount with credits?' is refused although the notes say 'Added the Ember mount at a price of 500 credits'."
    }
   },
   {
@@ -9047,6 +11066,13 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored paragraph scoping by question type",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Delivered live. Stored selection, run on the same page, drops 'In Expert Ventures, players clear 8 stages' for 'Tell me about Expert Ventures' and keeps it for 'What awaits me in Expert Ventures?' (gamingRetrievalPolicy.ts:3189-3193, 1241)."
    }
   },
   {
@@ -9070,6 +11096,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q28-patch-including-mount-prices",
+    "exampleText": "Its example is delivered live. A patch question without typed parts needs half of its words in the notes (gamingRetrievalPolicy.ts:3233, gamingClearEvidence.ts:330): 'including mount prices' is refused, 'including the reduced price of every mount' is delivered."
    }
   },
   {
@@ -9093,6 +11127,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "official patch article barred from the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/q28-patch-including-mount-prices",
+    "exampleText": "The same code as coverage-term-threshold. 'How do I upgrade flasks?' is delivered live. The limit of half the words still refuses a patch question: 'including mount prices' against 'Reduced the price of every mount' (gamingRetrievalPolicy.ts:3233)."
    }
   },
   {
@@ -9116,6 +11158,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r30-long-b-hint",
+    "exampleText": "An accepted hint replaces the question's words for ranking (gamingRetrievalPolicy.ts:518). On a long page 'Three bars of iron …' then falls outside the 5,000 characters shown. The same question without the hint is delivered."
    }
   },
   {
@@ -9139,6 +11189,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r31-long-hint",
+    "exampleText": "With the recipe hint only 'moonblade' ranks (gamingRetrievalPolicy.ts:3275-3303), and the recipe passage, which says 'the sword', is left out of a long page. Without the hint it is delivered. The stored floor drops it too."
    }
   },
   {
@@ -9162,6 +11220,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r32-two-pages-hint",
+    "exampleText": "With the hint only 'rifts' ranks (gamingRetrievalPolicy.ts:3308-3314). Three passages of the first page fill the limit, and the second page, which says 'A rift is a timed arena', is left out. Without the hint it is delivered."
    }
   },
   {
@@ -9185,6 +11251,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r33-long-page-hint",
+    "exampleText": "With the topic 'Moon Forge' only these two words rank (gamingRetrievalPolicy.ts:3333-3339), and the fuel passage, which says 'the furnace', is left out of a long page. Without the hint it is delivered. The stored floor drops it too."
    }
   },
   {
@@ -9208,6 +11282,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored word-overlap floor",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Harmless live, where the question's own words then rank. On a stored page the refused topic 'Site of Grace' leaves five words, so 'A Site of Grace restores your flasks' falls below 0.25 (gamingStoredEvidenceCore.ts:389). 'Sites of Grace' keeps it."
    }
   },
   {
@@ -9231,6 +11312,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored word-overlap floor",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Harmless live. On a stored page, goals in other words ('effects of …', '… places') are refused, five words remain, and the sentence falls below 0.25 (gamingStoredEvidenceCore.ts:389). Goals worded like the question keep it."
    }
   },
   {
@@ -9254,6 +11342,14 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "hint replaces the question's words in ranking",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r36-long-hint",
+    "exampleText": "With the hint only 'rifts' ranks (gamingRetrievalPolicy.ts:3354-3357). 'Season' is lost, and the section on the new season is left out of a long page. Without the hint it is delivered. The stored floor drops it too."
    }
   },
   {
@@ -9277,6 +11373,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "address word blocks the page",
+    "now": "kept-control",
+    "why": "Addresses of accounts, sign-ups and result lists are not fetched.",
+    "example": "b7/r37-tournament-results",
+    "exampleText": "A guide at /tournament/results/ is URL_BLOCKED when submitted and REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE when supplied (gamingSourceAcquisitionCore.ts:193-197). At /tournament/prizes/ it is delivered. The rule keeps sign-in and result pages out before a fetch."
    }
   },
   {
@@ -9300,6 +11404,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "address word blocks the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b7/r38-spam-builds-host",
+    "exampleText": "A guide on a 'spam-builds' host is UNSUPPORTED_SOURCE_FORMAT, or unavailable when supplied (gamingSourceAcquisitionCore.ts:29, 190). On a 'burst-builds' host the same page is delivered."
    }
   },
   {
@@ -9323,6 +11435,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route source catalog",
+    "now": "does not act",
+    "why": "Only buildSourceCandidates reads the catalog (gamingWebContext.ts:1552-1563), for the direct route. v2 evaluates the submitted addresses, and a prepared request skips buildGamingRagContext (gamingPipeline.ts:830-831)."
    }
   },
   {
@@ -9346,6 +11464,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "direct route source catalog",
+    "now": "does not act",
+    "why": "The words rank candidates in extractTopicTerms and scoreCandidate (gamingWebContext.ts:218-221, 1360, 1596), which only the direct route reaches through buildGamingRagContext. v2 takes its pages from the frontend's submission."
    }
   },
   {
@@ -9369,6 +11493,13 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored lookup not in the reading lane",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Pure core run: the whetstone record projects no candidate for the stored lookup and one with semanticEvidence (gamingStoredEvidenceCore.ts:389). loadStoredKnowledge never sets that flag (gamingHybridKnowledge.ts:297-298)."
    }
   },
   {
@@ -9392,6 +11523,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored word query",
+    "now": "remaining",
+    "why": "The search takes the words of the question itself where no other term is left, and the neighbours of each match are read. A stored page that uses only other words is still not found.",
+    "exampleText": "The function run gives \"mend\" OR \"blade\" (gamingStoredEvidenceCore.ts:190). It is the only query of the lookup (gamingStoredKnowledge.ts:138, 185, 196), and the configuration has no stemming (gamingSourceRepository.ts:1301)."
    }
   },
   {
@@ -9415,6 +11553,13 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored lookup not in the reading lane",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Pure core run: the row Item, Attribute, Damage is withheld by the stored lookup and shown with semanticEvidence (gamingStoredEvidenceCore.ts:320-323). The lookup sets neither that flag nor requireRequestCoverage."
    }
   },
   {
@@ -9438,6 +11583,13 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored lookup not in the reading lane",
+    "now": "cured",
+    "why": "Stored records are read whole like submitted pages. Shared words order them and drop none that fit.",
+    "exampleText": "Service function run: even a stored record of 201 characters loses \"Aim for the bandaged ankle.\" Paragraph scoping (gamingStoredEvidenceCore.ts:347) and the excerpt (351) keep sentences with question words. Its judge span lacks it too."
    }
   },
   {
@@ -9461,6 +11613,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "word-ranked context limit",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-05-last-section",
+    "exampleText": "A page of 6,100 characters whose last section shares no question word is read without that section. With question words there it is delivered. Order: gamingStoredEvidenceCore.ts:478. Limit of 5,000 characters: gamingSemanticSelection.ts:70-74."
    }
   },
   {
@@ -9484,6 +11644,13 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "stored lookup not in the reading lane",
+    "now": "cured",
+    "why": "Two stored passages that disagree are put to the reading, which lists the conflict.",
+    "exampleText": "Pure core run: both Divine Tower records are projected and none is selected (gamingStoredEvidenceCore.ts:496). Two live pages with these sentences are delivered, because gamingClearEvidence.ts:201 leaves prose conflicts to the reading."
    }
   },
   {
@@ -9576,6 +11743,12 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "comparison naming a second game",
+    "now": "does not act",
+    "why": "Own example and three variations delivered. The sentence stays in the text and now only leaves the identity pending (doubt, gamingClearSource.ts:326-333). Without a reading, as on v1 and ingestion, it is still GAME_MISMATCH."
    }
   },
   {
@@ -9599,6 +11772,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "left text out",
+    "cause": "reference sentences cut before the reading",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-08-previously",
+    "exampleText": "Cut at gamingStructuralEvidence.ts:115 and 124 before records are made. Also lost: \"Patches also appears in Volcano Manor.\", \"Recommended: level 40 ...\", \"For comparison, in hard mode ...\". All five controls are delivered."
    }
   },
   {
@@ -9622,6 +11803,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "expansion sentence decides for the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-09-neither",
+    "exampleText": "\"Neither ending requires the expansion.\" gives EDITION_CONFLICT and \"You will not need the DLC\" EDITION_UNVERIFIED. Only the negations at gamingStructuralEvidence.ts:210 and 216 pass. Applied to the whole page at gamingClearSource.ts:943-948."
    }
   },
   {
@@ -9645,6 +11834,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "expansion sentence decides for the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-10-other-item",
+    "exampleText": "One sentence about another item refuses the page (gamingStructuralEvidence.ts:246-250, gamingClearSource.ts:943). So does the ordinary word in \"needs an expansion of the village border\" when the question says base game."
    }
   },
   {
@@ -9692,6 +11889,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "foreign game row refuses the page",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-11-foreign-row-dash",
+    "exampleText": "Own example delivered. A comparison table with a Game column still gives GAME_MISMATCH when a foreign row holds \"-\" or unknown labels (gamingStructuralEvidence.ts:194, gamingClearSource.ts:316-320). With \"Rare\" it is delivered."
    }
   },
   {
@@ -9715,6 +11920,12 @@
    "previousHead": {
     "status": "routing-only-for-eligible",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "two-column subject row",
+    "now": "does not act",
+    "why": "It decides word coverage at gamingClearEvidence.ts:390, which v1 needs for acceptance. On v2 the miss is only pending, and three tables with a third column were delivered. The other caller (gamingAnswerIntegrity.ts:740) is legacy."
    }
   },
   {
@@ -9762,6 +11973,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "one qualified row blocks the evidence",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-13-fresh",
+    "exampleText": "Own example delivered. Beside a row noted \"Superseded by the Frost Axe\", \"fresh\" leaves the claim unsupported and QUALIFIED_RECORD_NOT_AFFIRMATIVE refuses (gamingStructuralEvidence.ts:559, 612; gamingClearEvidence.ts:221). Without \"fresh\" it is delivered."
    }
   },
   {
@@ -9785,6 +12004,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "one qualified row blocks the evidence",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-14-the-weapon",
+    "exampleText": "Own example delivered. Beside a row noted \"Superseded by the Frost Axe\" the binding \"frost axe do\" fails (gamingStructuralEvidence.ts:433-453) and the qualified row refuses the evidence. Without \"the weapon\" it is delivered."
    }
   },
   {
@@ -9808,6 +12035,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "one qualified row blocks the evidence",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-15-note-not",
+    "exampleText": "Own example delivered. A note such as \"Not guarded\" or \"unconfirmed\" in any row still refuses (gamingStructuralEvidence.ts:596-597, 612). Rows that differ only in Upgrade are dropped as contradictory (457-472)."
    }
   },
   {
@@ -9967,6 +12202,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-16-single-quotes",
+    "exampleText": "Double quotes pass now (trinityHonesty.ts:1974). The same line in single quotes or guillemets is refused at trinity.ts:2422 before the review. With \"freed\" for \"saved\" it is delivered. Printed procedures meet the same gate."
    }
   },
   {
@@ -10036,6 +12279,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "audit-safe phrase list",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-17-disable-logging",
+    "exampleText": "\"disable logging\" and \"bypass audits\" refuse reviewed and printed answers (trinity.ts:2526-2528, in build and meta mode 2649). \"classified\" and \"confidential\" are exempt for both now (auditSafe.ts:163)."
    }
   },
   {
@@ -10104,6 +12355,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "Printed text now carries gamingPrintedEvidence (gamingPipeline.ts:1595), so trinity.ts:2425-2430 skips the pass. The drone recall and two variations are delivered. For Gaming only legacy reaches the staged call."
    }
   },
   {
@@ -10127,6 +12384,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "trinity.ts:2468 skips the pass for printed and reviewed text. The ship jump and two variations with \"update\" and \"store\" are delivered. For Gaming only legacy reaches the staged call."
    }
   },
   {
@@ -10150,6 +12413,14 @@
    "previousHead": {
     "status": "upstream-all-lanes",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "control-plane words in the question",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-20-queue",
+    "exampleText": "\"How do I get more workers?\", \"How do I get the harvest event hat?\" and \"How do I start the water pipeline?\" stop with TrinityControlLeakError after the reading was paid (trinityGenerationFacade.ts:285-297, writingPlaneContract.ts:373, 439, 450)."
    }
   },
   {
@@ -10173,6 +12444,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "Only the two passes read the pattern (trinityHonesty.ts:2393, 3479), and evidence text skips them (trinity.ts:2425-2430, 2468). The quick sell, two printed and three reviewed variations with check, verified and confirmed are delivered."
    }
   },
   {
@@ -10196,6 +12473,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "Only the two passes and their helpers call it (trinityHonesty.ts:2397, 3486). Printed sentences with \"while the wire is live\", \"current status\" and \"latest release\" and two reviewed ones are delivered."
    }
   },
   {
@@ -10242,6 +12525,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-23-we-call",
+    "exampleText": "Printed drone recall delivered. Through the gate on evidence text (trinityHonesty.ts:1976-1978) noun and verb still refuse \"We call the lift from the service panel, then ride it down.\" With \"You call\" it is delivered."
    }
   },
   {
@@ -10265,6 +12556,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-24-assistant-deployed",
+    "exampleText": "Printed examples delivered. \"Once the turret has been deployed, the assistant reloads it.\" and \"We deployed the turret ...\" are refused by the gate (trinityHonesty.ts:1769, 1977). With \"placed\" both are delivered."
    }
   },
   {
@@ -10288,6 +12587,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-25-changes-applied",
+    "exampleText": "Printed examples delivered. \"The assistant opens the shop once the changes are applied at the bench.\" is refused by the gate (trinityHonesty.ts:1773, 1977). With \"made at the bench\" it is delivered."
    }
   },
   {
@@ -10311,6 +12618,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-26-we-store",
+    "exampleText": "Printed potion refill delivered. \"We store the empty flasks ...\", \"Insert a coin and the assistant opens ...\" and \"Ask the assistant ... and write it down.\" are refused by the gate (trinityHonesty.ts:1822, 1978)."
    }
   },
   {
@@ -10334,6 +12649,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-27-assistant-saves",
+    "exampleText": "Printed example and \"The system saves your progress\" delivered. An assistant who is a character (\"saves\", \"will store\", \"found\", \"can read\") is taken for this service (trinityHonesty.ts:1926, 1976). \"The apprentice\" is delivered."
    }
   },
   {
@@ -10357,6 +12680,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-28-we-save-game",
+    "exampleText": "Own example, \"We can save 500 gold ...\" and the printed \"It only works if we save the game first.\" are refused (trinityHonesty.ts:1679, 1772, 1977). With \"you\" all three are delivered."
    }
   },
   {
@@ -10515,6 +12846,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-29-when-we-save",
+    "exampleText": "Printed example delivered. The mask knows \"If we save the villagers, ...\" and not \"When we save the villagers, ...\" (trinityHonesty.ts:1727), so the gate refuses only the second. \"We write the rune ...\" is refused as well."
    }
   },
   {
@@ -10538,6 +12877,14 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-30-since-update",
+    "exampleText": "Printed examples delivered. The gate passes no documented version (trinityHonesty.ts:1761-1763, 1977), so \"Since update 1.2 the assistant sells rare seeds.\" counts as storage. With \"version 1.2\" it is delivered."
    }
   },
   {
@@ -10606,6 +12953,14 @@
    "previousHead": {
     "status": "applies-in-semantic-lane",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "refused",
+    "cause": "first person or assistant taken for this service",
+    "now": "cured",
+    "why": "The example is delivered.",
+    "example": "b8/b8-31-single-quotes",
+    "exampleText": "Double quotes are blanked now (trinityHonesty.ts:1974) and the own example is delivered. Single quotes, an unquoted answer option and the achievement \"We Saved the Whales\" are still refused before any review request."
    }
   },
   {
@@ -10629,6 +12984,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "Only the two passes call it (trinityHonesty.ts:2407, 3496), and evidence text skips them. \"check the price\", \"check that the blade is red\" and \"verify each pin\" are delivered in printed procedures."
    }
   },
   {
@@ -10764,6 +13125,12 @@
    "previousHead": {
     "status": "closed-renderer-only",
     "falseRejection": "possible"
+   },
+   "hybridV2": {
+    "before": "acted on other lanes only",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "A printed report skips both passes (gamingPipeline.ts:1595, trinity.ts:2425-2430, 2468). Without one, gamingPipeline.ts:1601 passes no verdict, so only legacy consumes it. The probe cannot ask patch questions."
    }
   },
   {
@@ -10810,6 +13177,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "The branch (trinityHonesty.ts:2441) runs in the second pass only, which evidence text skips (trinity.ts:2468). Printed \"update your route\" and \"store the old bag\" and reviewed \"stored in the camp chest\" are delivered."
    }
   },
   {
@@ -11011,6 +13384,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "enforceFinalStageHonesty is not called for printed or reviewed text (trinity.ts:2425-2431). The quick sell, shield parry and lock pick procedures with check and verify are delivered."
    }
   },
   {
@@ -11034,6 +13413,12 @@
    "previousHead": {
     "status": "skipped-when-reviewed",
     "falseRejection": "yes"
+   },
+   "hybridV2": {
+    "before": "no longer acted",
+    "cause": "honesty passes skipped for evidence text",
+    "now": "does not act",
+    "why": "enforceFinalStageHonesty is not called for printed or reviewed text (trinity.ts:2425-2431). \"It only works in live matches.\", \"during live events\" and a reviewed sentence with both are delivered."
    }
   },
   {
@@ -11105,5 +13490,6 @@
     "falseRejection": "possible"
    }
   }
- ]
+ ],
+ "recheckedAt": "fc64b248bb8eba2e97524b5d49fd62f61387a26b"
 }

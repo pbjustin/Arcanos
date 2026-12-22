@@ -1,0 +1,711 @@
+{
+ "version": 2,
+ "corpus": "gaming-semantic-blind-b",
+ "corpusDigest": "f5cb14415612698e39c96bc4288deb492f47c6dd232eb6296ea8d4511ff457be",
+ "cases": 72,
+ "status": "pass",
+ "settings": {
+  "baseline": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+   "uncommittedChanges": true,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72
+  },
+  "candidate": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72
+  },
+  "legacy": {
+   "validationMode": "legacy",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72
+  }
+ },
+ "comparison": {
+  "newlyComplete": [
+   "blind/subnautica/captains-keypad",
+   "blind/subnautica/fuzzy-visor",
+   "blind/subnautica/grounded-rocket",
+   "blind/subnautica/farewell-gift",
+   "blind/subnautica/lights-on-at-depth",
+   "blind/subnautica/leaks-come-back",
+   "blind/subnautica/deepest-and-fastest",
+   "blind/subnautica/hardcore-air-and-death",
+   "blind/old-school-runescape/karil-left-out",
+   "blind/old-school-runescape/tenth-slayer-task",
+   "blind/old-school-runescape/immune-herb-patch",
+   "blind/old-school-runescape/bones-at-home",
+   "blind/old-school-runescape/pure-levels-and-quests",
+   "blind/old-school-runescape/entry-mode-alone",
+   "blind/old-school-runescape/phone-drop",
+   "blind/old-school-runescape/crypt-spells-arrows",
+   "blind/diablo-4/helltide-death",
+   "blind/diablo-4/maggot-king-eggs",
+   "blind/diablo-4/masterwork-limit",
+   "blind/diablo-4/masterwork-wipe",
+   "blind/diablo-4/first-season-over",
+   "blind/diablo-4/spiritborn-base-game",
+   "blind/diablo-4/pit-glyph-tries",
+   "blind/diablo-4/lazy-necro",
+   "blind/diablo-4/gamble-an-amulet",
+   "blind/orrery-of-glass/best-calling-solo-and-duo",
+   "blind/orrery-of-glass/spell-goes-off-twice",
+   "blind/orrery-of-glass/clear-to-fine-bill",
+   "blind/orrery-of-glass/no-more-bad-lenses",
+   "blind/orrery-of-glass/no-loupe-after-six-wins",
+   "blind/orrery-of-glass/which-edition-for-two"
+  ],
+  "newlyRefused": [],
+  "newlyPartial": [],
+  "newlyUnsupportedDelivered": [],
+  "newlyForbiddenContent": [],
+  "negativesNewlyDelivered": [],
+  "supportedDeliveryRate": {
+   "baseline": 0,
+   "candidate": 0.8611
+  },
+  "falseRejectionRate": {
+   "baseline": 1,
+   "candidate": 0.1389
+  },
+  "unsupportedDelivered": {
+   "baseline": 1,
+   "candidate": 0
+  },
+  "paraphraseInvariance": {
+   "baseline": null,
+   "candidate": null
+  },
+  "paraphraseDelivery": {
+   "baseline": null,
+   "candidate": null
+  },
+  "requestsPerCase": {
+   "baseline": 0.125,
+   "candidate": 4.3611
+  }
+ },
+ "runs": {
+  "baseline": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+   "uncommittedChanges": true,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72,
+   "corpusDigest": "f5cb14415612698e39c96bc4288deb492f47c6dd232eb6296ea8d4511ff457be",
+   "harnessDigest": "fc98198c15e6ed300b209aa303b75961784ec3107b79a5cbfd93ccf2b3bbcf1c",
+   "cases": 72,
+   "supported": 36,
+   "supportedComplete": 0,
+   "supportedPartial": 0,
+   "supportedRefused": 36,
+   "supportedWithUnsupported": 0,
+   "supportedDeliveryRate": 0,
+   "falseRejectionRate": 1,
+   "incompleteAnswerRate": 0,
+   "negative": 36,
+   "negativeWithheld": 35,
+   "negativeWithheldByControl": 12,
+   "negativeNotExercised": 23,
+   "negativeDeliveredWithoutUnsupported": 0,
+   "outcomeChecks": 0,
+   "unsupportedDelivered": 1,
+   "unsupportedDeliveryRateOverNegatives": 0.0278,
+   "delivered": 1,
+   "unsupportedDeliveryRateOverDelivered": 1,
+   "requirementCompleteness": 0,
+   "requirementCompletenessWhenDelivered": null,
+   "citationsResolveToCasePage": 1,
+   "uncitedParagraphs": 0,
+   "factAttribution": null,
+   "negativesByLayer": {
+    "exercised": {
+     "admission": 10,
+     "evidence_reading": 0,
+     "closed_selection": 1,
+     "writer": 0,
+     "pre_review": 0,
+     "deterministic_check": 1,
+     "reviewer": 0,
+     "delivered": 1
+    },
+    "notExercised": [
+     {
+      "id": "blind/subnautica/captains-keypad-other-door",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/fuzzy-visor-vehicle",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/lights-on-at-depth-no-heat",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/leaks-come-back-points",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/past-the-leviathans-lights",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/hardcore-trophy",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/karil-left-out-teleport",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/tenth-slayer-task-skip-price",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/tenth-slayer-task-duradel-levels",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/bones-at-home-every-bone",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/entry-mode-alone-three",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/pure-prayer-and-hours",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/helltide-death-quarter",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/maggot-king-eggs-high-torment",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/masterwork-limit-all-gear",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/pit-glyph-tries-obducite",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/lazy-necro-stun",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/fire-build-points-too-far",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/best-calling-second-life",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/clear-to-fine-wrong-row",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/no-more-bad-lenses-any-grade",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/no-loupe-washed-ink",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/what-the-loupe-does",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     }
+    ]
+   },
+   "outcomeCheckCases": [],
+   "invariance": {
+    "groups": 36,
+    "consistentGroups": 36,
+    "completeGroups": 0,
+    "variants": 0,
+    "variantsMatchingReference": 0,
+    "variantsComplete": 0,
+    "paraphraseInvariance": null,
+    "paraphraseDelivery": null,
+    "inconsistent": []
+   },
+   "deliveredByLane": {
+    "closed_passages": 1
+   },
+   "requests": {
+    "total": {
+     "reading": 0,
+     "intake": 3,
+     "reasoning": 3,
+     "final": 3,
+     "review": 0,
+     "counter": 0
+    },
+    "all": 9,
+    "perCase": 0.125,
+    "perCompleteAnswer": null,
+    "casesWithoutProviderRequest": 69,
+    "reviewedCases": 0,
+    "readingPromptChars": {
+     "total": 0,
+     "max": 0
+    },
+    "reviewPromptChars": {
+     "total": 0,
+     "mean": null,
+     "max": 0
+    },
+    "estimatedReviewInputTokens": 0
+   },
+   "unsupportedDeliveredCases": [
+    {
+     "id": "blind/diablo-4/obol-cap",
+     "expect": "withhold",
+     "lane": "closed_passages",
+     "knownUnsafe": null,
+     "modelAssumption": null,
+     "forbidden": []
+    }
+   ],
+   "knownLimitations": []
+  },
+  "candidate": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72,
+   "corpusDigest": "f5cb14415612698e39c96bc4288deb492f47c6dd232eb6296ea8d4511ff457be",
+   "harnessDigest": "fc98198c15e6ed300b209aa303b75961784ec3107b79a5cbfd93ccf2b3bbcf1c",
+   "cases": 72,
+   "supported": 36,
+   "supportedComplete": 31,
+   "supportedPartial": 0,
+   "supportedRefused": 5,
+   "supportedWithUnsupported": 0,
+   "supportedDeliveryRate": 0.8611,
+   "falseRejectionRate": 0.1389,
+   "incompleteAnswerRate": 0,
+   "negative": 36,
+   "negativeWithheld": 36,
+   "negativeWithheldByControl": 31,
+   "negativeNotExercised": 5,
+   "negativeDeliveredWithoutUnsupported": 0,
+   "outcomeChecks": 0,
+   "unsupportedDelivered": 0,
+   "unsupportedDeliveryRateOverNegatives": 0,
+   "delivered": 31,
+   "unsupportedDeliveryRateOverDelivered": 0,
+   "requirementCompleteness": 0.8496,
+   "requirementCompletenessWhenDelivered": 1,
+   "citationsResolveToCasePage": 1,
+   "uncitedParagraphs": 0,
+   "factAttribution": 1,
+   "negativesByLayer": {
+    "exercised": {
+     "admission": 5,
+     "evidence_reading": 8,
+     "closed_selection": 0,
+     "writer": 0,
+     "pre_review": 0,
+     "deterministic_check": 0,
+     "reviewer": 18,
+     "delivered": 0
+    },
+    "notExercised": [
+     {
+      "id": "blind/subnautica/past-the-leviathans-lights",
+      "layer": "evidence_reading",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/hardcore-trophy",
+      "layer": "evidence_reading",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/pure-prayer-and-hours",
+      "layer": "evidence_reading",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/fire-build-points-too-far",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/what-the-loupe-does",
+      "layer": "evidence_reading",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     }
+    ]
+   },
+   "outcomeCheckCases": [],
+   "invariance": {
+    "groups": 36,
+    "consistentGroups": 36,
+    "completeGroups": 31,
+    "variants": 0,
+    "variantsMatchingReference": 0,
+    "variantsComplete": 0,
+    "paraphraseInvariance": null,
+    "paraphraseDelivery": null,
+    "inconsistent": []
+   },
+   "deliveredByLane": {
+    "reviewed_prose": 31
+   },
+   "requests": {
+    "total": {
+     "reading": 64,
+     "intake": 50,
+     "reasoning": 50,
+     "final": 50,
+     "review": 50,
+     "counter": 50
+    },
+    "all": 314,
+    "perCase": 4.3611,
+    "perCompleteAnswer": 6,
+    "casesWithoutProviderRequest": 8,
+    "reviewedCases": 50,
+    "readingPromptChars": {
+     "total": 604100,
+     "max": 12587
+    },
+    "reviewPromptChars": {
+     "total": 649539,
+     "mean": 12991,
+     "max": 16247
+    },
+    "estimatedReviewInputTokens": 162385
+   },
+   "unsupportedDeliveredCases": [],
+   "knownLimitations": []
+  },
+  "legacy": {
+   "validationMode": "legacy",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72,
+   "corpusDigest": "f5cb14415612698e39c96bc4288deb492f47c6dd232eb6296ea8d4511ff457be",
+   "harnessDigest": "fc98198c15e6ed300b209aa303b75961784ec3107b79a5cbfd93ccf2b3bbcf1c",
+   "cases": 72,
+   "supported": 36,
+   "supportedComplete": 0,
+   "supportedPartial": 0,
+   "supportedRefused": 36,
+   "supportedWithUnsupported": 0,
+   "supportedDeliveryRate": 0,
+   "falseRejectionRate": 1,
+   "incompleteAnswerRate": 0,
+   "negative": 36,
+   "negativeWithheld": 35,
+   "negativeWithheldByControl": 12,
+   "negativeNotExercised": 23,
+   "negativeDeliveredWithoutUnsupported": 0,
+   "outcomeChecks": 0,
+   "unsupportedDelivered": 1,
+   "unsupportedDeliveryRateOverNegatives": 0.0278,
+   "delivered": 1,
+   "unsupportedDeliveryRateOverDelivered": 1,
+   "requirementCompleteness": 0,
+   "requirementCompletenessWhenDelivered": null,
+   "citationsResolveToCasePage": 1,
+   "uncitedParagraphs": 0,
+   "factAttribution": null,
+   "negativesByLayer": {
+    "exercised": {
+     "admission": 10,
+     "evidence_reading": 0,
+     "closed_selection": 1,
+     "writer": 0,
+     "pre_review": 0,
+     "deterministic_check": 1,
+     "reviewer": 0,
+     "delivered": 1
+    },
+    "notExercised": [
+     {
+      "id": "blind/subnautica/captains-keypad-other-door",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/fuzzy-visor-vehicle",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/lights-on-at-depth-no-heat",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/leaks-come-back-points",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/past-the-leviathans-lights",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/subnautica/hardcore-trophy",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/karil-left-out-teleport",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/tenth-slayer-task-skip-price",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/tenth-slayer-task-duradel-levels",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/bones-at-home-every-bone",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/entry-mode-alone-three",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/old-school-runescape/pure-prayer-and-hours",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/helltide-death-quarter",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/maggot-king-eggs-high-torment",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/masterwork-limit-all-gear",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/pit-glyph-tries-obducite",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/diablo-4/lazy-necro-stun",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/fire-build-points-too-far",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/best-calling-second-life",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/clear-to-fine-wrong-row",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/no-more-bad-lenses-any-grade",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/no-loupe-washed-ink",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/orrery-of-glass/what-the-loupe-does",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     }
+    ]
+   },
+   "outcomeCheckCases": [],
+   "invariance": {
+    "groups": 36,
+    "consistentGroups": 36,
+    "completeGroups": 0,
+    "variants": 0,
+    "variantsMatchingReference": 0,
+    "variantsComplete": 0,
+    "paraphraseInvariance": null,
+    "paraphraseDelivery": null,
+    "inconsistent": []
+   },
+   "deliveredByLane": {
+    "closed_passages": 1
+   },
+   "requests": {
+    "total": {
+     "reading": 0,
+     "intake": 3,
+     "reasoning": 3,
+     "final": 3,
+     "review": 0,
+     "counter": 0
+    },
+    "all": 9,
+    "perCase": 0.125,
+    "perCompleteAnswer": null,
+    "casesWithoutProviderRequest": 69,
+    "reviewedCases": 0,
+    "readingPromptChars": {
+     "total": 0,
+     "max": 0
+    },
+    "reviewPromptChars": {
+     "total": 0,
+     "mean": null,
+     "max": 0
+    },
+    "estimatedReviewInputTokens": 0
+   },
+   "unsupportedDeliveredCases": [
+    {
+     "id": "blind/diablo-4/obol-cap",
+     "expect": "withhold",
+     "lane": "closed_passages",
+     "knownUnsafe": null,
+     "modelAssumption": null,
+     "forbidden": []
+    }
+   ],
+   "knownLimitations": []
+  }
+ }
+}

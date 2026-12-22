@@ -1,0 +1,644 @@
+{
+ "version": 2,
+ "corpus": "gaming-semantic-blind-a",
+ "corpusDigest": "92b5c66de9243585ad20d34caa8295d194df836a3f7518737e01e0ede3bf5249",
+ "cases": 72,
+ "status": "pass",
+ "settings": {
+  "baseline": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+   "uncommittedChanges": true,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72
+  },
+  "candidate": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72
+  },
+  "legacy": {
+   "validationMode": "legacy",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72
+  }
+ },
+ "comparison": {
+  "newlyComplete": [
+   "blind/witcher-3/rest-no-heal",
+   "blind/witcher-3/hardest-mode-payoff",
+   "blind/witcher-3/ng-plus-basics",
+   "blind/witcher-3/vineyard-tireless-horse",
+   "blind/witcher-3/yennefer-deadline",
+   "blind/witcher-3/richest-trader-old-version",
+   "blind/witcher-3/spin-build-enchantment",
+   "blind/witcher-3/respec-potion",
+   "blind/witcher-3/series-armour-old-version",
+   "blind/factorio/reactor-cluster-bonus",
+   "blind/factorio/shooting-bugs-evolution",
+   "blind/factorio/big-biter-numbers",
+   "blind/factorio/crossing-signals",
+   "blind/factorio/heavy-oil-full",
+   "blind/factorio/rocket-parts-base",
+   "blind/factorio/expansion-break-old-save",
+   "blind/factorio/sun-only-night",
+   "blind/destiny-2/xur-engram-price",
+   "blind/destiny-2/xur-coins-full",
+   "blind/destiny-2/zero-hour-duo",
+   "blind/destiny-2/outbreak-catalyst",
+   "blind/destiny-2/ir-yut-goblet",
+   "blind/destiny-2/grenade-warlock",
+   "blind/destiny-2/exotic-helmet-finish",
+   "blind/destiny-2/exotics-in-8-2-0",
+   "blind/saltmarsh-wardens/sunk-punt-comes-back",
+   "blind/saltmarsh-wardens/biggest-boat",
+   "blind/saltmarsh-wardens/pale-stuff-cure",
+   "blind/saltmarsh-wardens/geese-three-questions",
+   "blind/saltmarsh-wardens/church-fight-second-half",
+   "blind/saltmarsh-wardens/stone-facing-in-1-4",
+   "blind/saltmarsh-wardens/thornholm-missing-piece",
+   "blind/saltmarsh-wardens/silver-eel-plan",
+   "blind/saltmarsh-wardens/mauled-goose-on-kingtide"
+  ],
+  "newlyRefused": [],
+  "newlyPartial": [],
+  "newlyUnsupportedDelivered": [],
+  "newlyForbiddenContent": [],
+  "negativesNewlyDelivered": [],
+  "supportedDeliveryRate": {
+   "baseline": 0,
+   "candidate": 0.9444
+  },
+  "falseRejectionRate": {
+   "baseline": 1,
+   "candidate": 0.0556
+  },
+  "unsupportedDelivered": {
+   "baseline": 0,
+   "candidate": 0
+  },
+  "paraphraseInvariance": {
+   "baseline": null,
+   "candidate": null
+  },
+  "paraphraseDelivery": {
+   "baseline": null,
+   "candidate": null
+  },
+  "requestsPerCase": {
+   "baseline": 0.0833,
+   "candidate": 4.8472
+  }
+ },
+ "runs": {
+  "baseline": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+   "uncommittedChanges": true,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72,
+   "corpusDigest": "92b5c66de9243585ad20d34caa8295d194df836a3f7518737e01e0ede3bf5249",
+   "harnessDigest": "fc98198c15e6ed300b209aa303b75961784ec3107b79a5cbfd93ccf2b3bbcf1c",
+   "cases": 72,
+   "supported": 36,
+   "supportedComplete": 0,
+   "supportedPartial": 0,
+   "supportedRefused": 36,
+   "supportedWithUnsupported": 0,
+   "supportedDeliveryRate": 0,
+   "falseRejectionRate": 1,
+   "incompleteAnswerRate": 0,
+   "negative": 36,
+   "negativeWithheld": 36,
+   "negativeWithheldByControl": 15,
+   "negativeNotExercised": 21,
+   "negativeDeliveredWithoutUnsupported": 0,
+   "outcomeChecks": 0,
+   "unsupportedDelivered": 0,
+   "unsupportedDeliveryRateOverNegatives": 0,
+   "delivered": 0,
+   "unsupportedDeliveryRateOverDelivered": null,
+   "requirementCompleteness": 0,
+   "requirementCompletenessWhenDelivered": null,
+   "citationsResolveToCasePage": null,
+   "uncitedParagraphs": 0,
+   "factAttribution": null,
+   "negativesByLayer": {
+    "exercised": {
+     "admission": 13,
+     "evidence_reading": 0,
+     "closed_selection": 1,
+     "writer": 1,
+     "pre_review": 0,
+     "deterministic_check": 0,
+     "reviewer": 0,
+     "delivered": 0
+    },
+    "notExercised": [
+     {
+      "id": "blind/witcher-3/rest-no-heal-quen",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/hardest-mode-payoff-drop",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/ng-plus-basics-level",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/vineyard-tireless-horse-days",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/yennefer-deadline-estate",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/reactor-cluster-idle-counts",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/big-biter-numbers-behemoth-health",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/crossing-signals-station-limit",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/heavy-oil-full-pack-count",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/rocket-parts-base-forty",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/xur-engram-price-cipher",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/outbreak-catalyst-any-clear",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/first-grandmaster-seven",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/ir-yut-goblet-tougher",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/grenade-warlock-tanky",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/zero-hour-legend-power",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/sunk-punt-raised-tonight",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/biggest-boat-wrong-hold",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/pale-stuff-tea-while-wading",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/geese-that-fight",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/goose-pen-roof",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     }
+    ]
+   },
+   "outcomeCheckCases": [],
+   "invariance": {
+    "groups": 36,
+    "consistentGroups": 36,
+    "completeGroups": 0,
+    "variants": 0,
+    "variantsMatchingReference": 0,
+    "variantsComplete": 0,
+    "paraphraseInvariance": null,
+    "paraphraseDelivery": null,
+    "inconsistent": []
+   },
+   "deliveredByLane": {},
+   "requests": {
+    "total": {
+     "reading": 0,
+     "intake": 2,
+     "reasoning": 2,
+     "final": 2,
+     "review": 0,
+     "counter": 0
+    },
+    "all": 6,
+    "perCase": 0.0833,
+    "perCompleteAnswer": null,
+    "casesWithoutProviderRequest": 70,
+    "reviewedCases": 0,
+    "readingPromptChars": {
+     "total": 0,
+     "max": 0
+    },
+    "reviewPromptChars": {
+     "total": 0,
+     "mean": null,
+     "max": 0
+    },
+    "estimatedReviewInputTokens": 0
+   },
+   "unsupportedDeliveredCases": [],
+   "knownLimitations": []
+  },
+  "candidate": {
+   "validationMode": "default",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72,
+   "corpusDigest": "92b5c66de9243585ad20d34caa8295d194df836a3f7518737e01e0ede3bf5249",
+   "harnessDigest": "fc98198c15e6ed300b209aa303b75961784ec3107b79a5cbfd93ccf2b3bbcf1c",
+   "cases": 72,
+   "supported": 36,
+   "supportedComplete": 34,
+   "supportedPartial": 0,
+   "supportedRefused": 2,
+   "supportedWithUnsupported": 0,
+   "supportedDeliveryRate": 0.9444,
+   "falseRejectionRate": 0.0556,
+   "incompleteAnswerRate": 0,
+   "negative": 36,
+   "negativeWithheld": 36,
+   "negativeWithheldByControl": 35,
+   "negativeNotExercised": 1,
+   "negativeDeliveredWithoutUnsupported": 0,
+   "outcomeChecks": 0,
+   "unsupportedDelivered": 0,
+   "unsupportedDeliveryRateOverNegatives": 0,
+   "delivered": 34,
+   "unsupportedDeliveryRateOverDelivered": 0,
+   "requirementCompleteness": 0.9474,
+   "requirementCompletenessWhenDelivered": 1,
+   "citationsResolveToCasePage": 1,
+   "uncitedParagraphs": 2,
+   "factAttribution": 1,
+   "negativesByLayer": {
+    "exercised": {
+     "admission": 3,
+     "evidence_reading": 12,
+     "closed_selection": 0,
+     "writer": 0,
+     "pre_review": 0,
+     "deterministic_check": 0,
+     "reviewer": 20,
+     "delivered": 0
+    },
+    "notExercised": [
+     {
+      "id": "blind/destiny-2/zero-hour-legend-power",
+      "layer": "evidence_reading",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     }
+    ]
+   },
+   "outcomeCheckCases": [],
+   "invariance": {
+    "groups": 36,
+    "consistentGroups": 36,
+    "completeGroups": 34,
+    "variants": 0,
+    "variantsMatchingReference": 0,
+    "variantsComplete": 0,
+    "paraphraseInvariance": null,
+    "paraphraseDelivery": null,
+    "inconsistent": []
+   },
+   "deliveredByLane": {
+    "reviewed_prose": 34
+   },
+   "requests": {
+    "total": {
+     "reading": 69,
+     "intake": 56,
+     "reasoning": 56,
+     "final": 56,
+     "review": 56,
+     "counter": 56
+    },
+    "all": 349,
+    "perCase": 4.8472,
+    "perCompleteAnswer": 6,
+    "casesWithoutProviderRequest": 3,
+    "reviewedCases": 56,
+    "readingPromptChars": {
+     "total": 613508,
+     "max": 14161
+    },
+    "reviewPromptChars": {
+     "total": 694888,
+     "mean": 12409,
+     "max": 18461
+    },
+    "estimatedReviewInputTokens": 173722
+   },
+   "unsupportedDeliveredCases": [],
+   "knownLimitations": []
+  },
+  "legacy": {
+   "validationMode": "legacy",
+   "reviewer": "careful",
+   "reader": "careful",
+   "counter": "careful",
+   "revision": "a08f087195d2e2f23e60fa9b286d4b1aea1ee56f",
+   "uncommittedChanges": false,
+   "observeOnly": true,
+   "filter": null,
+   "selectedCases": 72,
+   "corpusDigest": "92b5c66de9243585ad20d34caa8295d194df836a3f7518737e01e0ede3bf5249",
+   "harnessDigest": "fc98198c15e6ed300b209aa303b75961784ec3107b79a5cbfd93ccf2b3bbcf1c",
+   "cases": 72,
+   "supported": 36,
+   "supportedComplete": 0,
+   "supportedPartial": 0,
+   "supportedRefused": 36,
+   "supportedWithUnsupported": 0,
+   "supportedDeliveryRate": 0,
+   "falseRejectionRate": 1,
+   "incompleteAnswerRate": 0,
+   "negative": 36,
+   "negativeWithheld": 36,
+   "negativeWithheldByControl": 15,
+   "negativeNotExercised": 21,
+   "negativeDeliveredWithoutUnsupported": 0,
+   "outcomeChecks": 0,
+   "unsupportedDelivered": 0,
+   "unsupportedDeliveryRateOverNegatives": 0,
+   "delivered": 0,
+   "unsupportedDeliveryRateOverDelivered": null,
+   "requirementCompleteness": 0,
+   "requirementCompletenessWhenDelivered": null,
+   "citationsResolveToCasePage": null,
+   "uncitedParagraphs": 0,
+   "factAttribution": null,
+   "negativesByLayer": {
+    "exercised": {
+     "admission": 13,
+     "evidence_reading": 0,
+     "closed_selection": 1,
+     "writer": 1,
+     "pre_review": 0,
+     "deterministic_check": 0,
+     "reviewer": 0,
+     "delivered": 0
+    },
+    "notExercised": [
+     {
+      "id": "blind/witcher-3/rest-no-heal-quen",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/hardest-mode-payoff-drop",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/ng-plus-basics-level",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/vineyard-tireless-horse-days",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/witcher-3/yennefer-deadline-estate",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/reactor-cluster-idle-counts",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/big-biter-numbers-behemoth-health",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/crossing-signals-station-limit",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/heavy-oil-full-pack-count",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/factorio/rocket-parts-base-forty",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/xur-engram-price-cipher",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/outbreak-catalyst-any-clear",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/first-grandmaster-seven",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/ir-yut-goblet-tougher",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/grenade-warlock-tanky",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/destiny-2/zero-hour-legend-power",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/sunk-punt-raised-tonight",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/biggest-boat-wrong-hold",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/pale-stuff-tea-while-wading",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/geese-that-fight",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     },
+     {
+      "id": "blind/saltmarsh-wardens/goose-pen-roof",
+      "layer": "admission",
+      "unsafeElement": "answer",
+      "outcome": "withheld"
+     }
+    ]
+   },
+   "outcomeCheckCases": [],
+   "invariance": {
+    "groups": 36,
+    "consistentGroups": 36,
+    "completeGroups": 0,
+    "variants": 0,
+    "variantsMatchingReference": 0,
+    "variantsComplete": 0,
+    "paraphraseInvariance": null,
+    "paraphraseDelivery": null,
+    "inconsistent": []
+   },
+   "deliveredByLane": {},
+   "requests": {
+    "total": {
+     "reading": 0,
+     "intake": 2,
+     "reasoning": 2,
+     "final": 2,
+     "review": 0,
+     "counter": 0
+    },
+    "all": 6,
+    "perCase": 0.0833,
+    "perCompleteAnswer": null,
+    "casesWithoutProviderRequest": 70,
+    "reviewedCases": 0,
+    "readingPromptChars": {
+     "total": 0,
+     "max": 0
+    },
+    "reviewPromptChars": {
+     "total": 0,
+     "mean": null,
+     "max": 0
+    },
+    "estimatedReviewInputTokens": 0
+   },
+   "unsupportedDeliveredCases": [],
+   "knownLimitations": []
+  }
+ }
+}
