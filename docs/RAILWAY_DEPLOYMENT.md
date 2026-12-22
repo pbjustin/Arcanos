@@ -257,7 +257,7 @@ Launcher behavior:
   authentication, consent, acquisition, SQL, queues, or active workers. The
   [public HTTP fixture](../tests/gaming-archive-provider-http.integration.test.ts),
   [pipeline tests](../tests/gaming-clear-pipeline.test.ts), and
-  [audit tests](../tests/gaming-clear-answer-audit.test.ts) separately exercise
+  [review adapter tests](../tests/gaming-judge-provider.test.ts) separately exercise
   the real orchestration and adapter boundaries using mocked external calls.
 - The sealed Gaming guide request also executes the production hybrid schemas,
   reviewed source-policy and freshness cores, and the pure retry-admission,

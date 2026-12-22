@@ -42,7 +42,7 @@ passages, then the real audit parser and delivery gate handle the verdict.
 
 Standalone refusal text is withheld before audit dispatch. A capability
 limitation followed by supported, cited instructions still receives one audit.
-The [citation regressions](../../../../tests/gaming-clear-answer-audit.test.ts)
+The [citation regressions](https://github.com/pbjustin/Arcanos/blob/10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2/tests/gaming-clear-answer-audit.test.ts)
 also cover descriptive Markdown labels and numbered links that disagree with
 their URL. Unknown numeric references continue to fail.
 

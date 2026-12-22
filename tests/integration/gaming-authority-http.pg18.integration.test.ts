@@ -83,7 +83,8 @@ databaseTest('compiled authenticated MCP, real SQL queue/worker, protected loopb
   expect(receipt.checks).toContain('every grounded generation request received selected evidence');
   const groundedRequests = receipt.providerRequests.filter((request: { lane: string; model: string }) =>
     request.lane === 'structured-reasoning' || request.model === 'ft:gpt-4.1:synthetic:gaming-http-authority');
-  expect(groundedRequests).toHaveLength(4);
+  // Three answers are written: two from community guides and one from the publisher's article for the requested release.
+  expect(groundedRequests).toHaveLength(6);
   expect(groundedRequests.every((request: { selectedEvidenceReceived?: boolean }) => request.selectedEvidenceReceived === true)).toBe(true);
   expect(receipt.provider).toBe('synthetic loopback HTTP; real SDK/adapter/Trinity');
   expect(receipt.providerRequests).toHaveLength(receipt.generated + receipt.audited + receipt.evidenceReadings + receipt.answerReviews);
@@ -94,10 +95,11 @@ databaseTest('compiled authenticated MCP, real SQL queue/worker, protected loopb
     request.schemaName === 'gaming_prose_citations_v1').length);
   expect(receipt.audited).toBe(0);
   expect(receipt.checks).toContain('presentation-only generation did not dispatch an answer audit');
-  expect(receipt.checks).toContain('presentation policy reached both final provider requests');
+  expect(receipt.checks).toContain('presentation policy reached every final provider request');
   const finalRequests = receipt.providerRequests.filter((request: { lane: string; presentationApplied?: boolean }) =>
     request.lane === 'gaming-presentation-final' && request.presentationApplied === true);
-  expect(finalRequests).toHaveLength(2);
+  expect(finalRequests).toHaveLength(3);
+  expect(receipt.checks).toContain('publisher article answers for its own release');
   // A final answer is printed from the evidence or written in citation blocks. The reviews of written prose are counted above.
   for (const request of finalRequests) expect(['gaming_evidence_claims_v1', 'gaming_prose_citations_v1']).toContain(request.schemaName);
   expect(receipt.checks).toContain('real answer prints the acquired route');

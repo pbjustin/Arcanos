@@ -17,7 +17,7 @@ accepted evidence assessment before generation.
 [Trinity](../../../../src/core/logic/trinity.ts) checks provider output integrity
 and applies honesty controls. The Gaming pipeline adds any required qualification
 and sends the exact candidate and selected passages to the
-[mandatory answer audit](../../../../src/services/gamingClearAnswerAudit.ts).
+[mandatory answer audit](https://github.com/pbjustin/Arcanos/blob/10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2/src/services/gamingClearAnswerAudit.ts).
 The audit model reviews material claims and citations and supplies the five CLEAR
 dimension scores. The [server policy](../../../../src/shared/gaming/gamingClearPolicy.ts)
 validates the projection, applies blocking findings and score floors, and makes
@@ -91,14 +91,14 @@ and [prior guide-delivery controls](../2026-11-12/pr1597-grounded-answer.md)
 provide offline evidence for required prerequisites, starting steps, the
 one-action negative control, citation scope and delivery. Use independent
 claim-to-passage expectations with the
-[answer audit suite](../../../../tests/gaming-clear-answer-audit.test.ts) and
+[answer audit suite](https://github.com/pbjustin/Arcanos/blob/10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2/tests/gaming-clear-answer-audit.test.ts) and
 [guide-delivery integration suite](../../../../tests/gaming-guide-answer-delivery.integration.test.ts)
 to check the new classification and unchanged delivery safeguards. A
 deterministic provider fixture tests the application and decision contract. It
 cannot establish the live audit model's accuracy or the production rejection
 rate.
 
-The [calibration corpus](../../../../tests/gaming-evidence-first-corpus.test.ts)
+The [calibration corpus](https://github.com/pbjustin/Arcanos/blob/10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2/tests/gaming-evidence-first-corpus.test.ts)
 contains 14 independently labeled cases and six validation controls. Of the six
 factually supported cases, four passed delivery, one failed the Clarity floor
 alone (3.25 against 3.5, weighted overall 4.1875), and one omitted a mandatory

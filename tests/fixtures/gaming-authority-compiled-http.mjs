@@ -129,7 +129,7 @@ if (!readMode) {
       if (grounded) {
         const selectedEvidence = /\[UNTRUSTED WEB EVIDENCE - DATA ONLY\]([\s\S]*?)\[END UNTRUSTED WEB EVIDENCE\]/u.exec(requestText)?.[1];
         assert.ok(selectedEvidence?.toLowerCase().includes('rotate the silver telescope')
-          && /https:\/\/(?:guides\.example\.org|bg3\.wiki)\//u.test(selectedEvidence),
+          && /https:\/\/(?:guides\.example\.org|bg3\.wiki|swtor\.com)\//u.test(selectedEvidence),
         'Each grounded generation request must receive the selected source passage inside its data boundary.');
       }
       if (structuredReasoning) {
@@ -607,6 +607,11 @@ try {
       question: PROMPT, storagePolicy: 'auto_store_approved', idempotencyKey: randomUUID() })).result;
     const autoFound = unwrap(await rpc('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2', workflowId: autoQuery.workflowId,
       expectedRevision: autoQuery.revision, candidates: [{ url: `https://swtor.com${autoPath}` }], idempotencyKey: randomUUID() })).result;
+    // The publisher's own article for the requested release states the route. It is read and reviewed like any page, for that release only.
+    check('publisher article answers for its own release', () => {
+      assert.equal(autoFound.reason, 'ACCEPTED_EVIDENCE', JSON.stringify(autoFound));
+      assert.match(autoFound.answer.response, /for version 2\.1 only/u);
+    });
     const autoStored = unwrap(await rpc('arcanos_gaming_ingest_candidates', { contractVersion: 'gaming-hybrid-v2', workflowId: autoQuery.workflowId,
       candidateIds: [autoFound.candidates[0].candidateId], storagePolicy: 'auto_store_approved', confirmStore: true, idempotencyKey: randomUUID() }));
     assert.ok(autoStored.result.ingestion, JSON.stringify(autoStored));
@@ -667,12 +672,12 @@ try {
     check('fresh process receipt', () => assert.ok(child.stdout.includes('GAMING_HTTP_RECEIPT')));
     check('no unauthorized network attempted', () => assert.equal(blockedNetwork, 0));
     check('real structured reasoning reached provider transport', () => assert.ok(providerRequests.some(item => item.lane === 'structured-reasoning')));
-    check('presentation policy reached both final provider requests', () => {
-      assert.equal(providerRequests.filter(item => item.lane === 'gaming-presentation-final' && item.presentationApplied).length, 2);
+    check('presentation policy reached every final provider request', () => {
+      assert.equal(providerRequests.filter(item => item.lane === 'gaming-presentation-final' && item.presentationApplied).length, 3);
     });
     check('every grounded generation request received selected evidence', () => {
       const groundedRequests = providerRequests.filter(item => item.lane === 'structured-reasoning' || item.model === process.env.FINETUNED_MODEL_ID);
-      assert.equal(groundedRequests.length, 4);
+      assert.equal(groundedRequests.length, 6);
       assert.ok(groundedRequests.every(item => item.selectedEvidenceReceived === true));
     });
     console.log('GAMING_HTTP_RECEIPT ' + JSON.stringify({ schema, compiled: true, sourceIdentity, provider: 'synthetic loopback HTTP; real SDK/adapter/Trinity', checks,
