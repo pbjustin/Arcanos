@@ -444,6 +444,36 @@ describe('the records a reading is offered', () => {
     return { pageChars, shown: knowledge.evidence!.map(chunk => chunk.judgeSpan?.text ?? chunk.text).join('\n') };
   };
   const answer = 'Bring a golden seed to a lamp shrine and one more charge is yours.';
+  /** What a reading is shown of several submitted pages. */
+  const offerPages = async (asked: { prompt: string } & Record<string, unknown>, pages: ReadonlyArray<{ path: string; title: string; body: string }>) => {
+    fetchPage.mockImplementation(async url => {
+      const { title, body } = pages.find(page => String(url).endsWith(page.path))!;
+      return { status: 200, headers: { 'content-type': 'text/html' }, data: `<html><title>${title}</title><body><article><h1>${title}</h1>${body}</article></body></html>` };
+    });
+    const request = { game: 'Elden Ring', mode: 'guide' as const, ...asked };
+    const actor = { actorKey: 'actor', workflowId: 'workflow', requestId: 'request' };
+    const { accepted } = await evaluateGamingHybridCandidates({ ...request, protocolVersion: 'gaming-hybrid-v2',
+      candidates: pages.map(({ path }) => ({ url: 'https://guides.example.org' + path })) }, { ...actor, evidenceReading: true });
+    expect(accepted).toHaveLength(pages.length);
+    const { evidence } = selectGamingHybridAcceptedEvidence({ ...request, semanticEvidence: true }, accepted, actor);
+    return evidence!.map(chunk => chunk.judgeSpan?.text ?? chunk.text).join('\n');
+  };
+
+  it('include a short page beside a long one that names the thing in every section, because the two may disagree', async () => {
+    const uses = ['Throw a Fire Pot at the crabs of the west pier before they reach the ladder', 'A Fire Pot lights every lantern of the drowned chapel',
+      'Keep a Fire Pot ready when the tide comes in, because the eels hate the glare', 'The keeper of the salt cave trades a Fire Pot for two candles and a rope',
+      'A Fire Pot melts the ice on the northern stair', 'Hold a Fire Pot for a moment longer and it flies as far as the bell loft'];
+    const section = (number: number) => `<h2>Use ${number + 1}</h2>` + Array.from({ length: 9 }, (_, line) => `<p>${uses[(number + line) % uses.length]}. Step back `
+      + `afterwards, wait ${line + 2} seconds until the smoke is gone, and pick up what the fire has left behind on plank ${number}.</p>`).join('');
+    const long = { path: '/long', title: 'Elden Ring Fire Pot guide', body: '<p>This Elden Ring guide covers the Fire Pot.</p><h2>Recipe</h2><p>To craft a Fire Pot, use 1 Clay Pot and 3 Embers.</p>'
+      + Array.from({ length: 9 }, (_, number) => section(number)).join('') };
+    const short = { path: '/short', title: 'Elden Ring crafting notes', body: '<p>These notes cover crafting in Elden Ring.</p><p>To craft a Fire Pot, use 1 Clay Pot and 4 Embers.</p>' };
+    for (const pages of [[long, short], [short, long]]) {
+      const shown = await offerPages({ prompt: 'How do I make a Fire Pot?' }, pages);
+      expect(shown).toContain('use 1 Clay Pot and 3 Embers');
+      expect(shown).toContain('use 1 Clay Pot and 4 Embers');
+    }
+  });
 
   it('are the whole of an ordinary guide page, whatever words the question shares with it', async () => {
     const { pageChars, shown } = await offer('How do I drink more often before resting?', [['Wardens', filler(24, 'warden')],

@@ -444,7 +444,8 @@ function redundancy(left: GamingStoredEvidenceChunk, right: GamingStoredEvidence
   return Math.max(textOverlap, intersection / Math.min(left.endChar! - left.startChar, right.endChar! - right.startChar));
 }
 
-// A neighbour on the page takes this share of a record's weight: the answer often stands beside the passage that names the thing.
+// A record takes this share of what a heavier neighbour on its page has more: the answer often stands beside the passage that names
+// the thing. One that is as heavy itself gains nothing. A page that names the thing throughout would leave no seat for a short one.
 const READING_NEIGHBOUR_SHARE = 0.3;
 /** Inflected forms of a word rank alike. This orders records and refuses none, so a coarse form is enough. */
 const rankingForm = (word: string) => word.replace(/(?<=\p{L}{3})(?:ing|ed|es|s)$/u, '').slice(0, 6);
@@ -466,7 +467,7 @@ function rankGamingRecordsForReading(pool: readonly GamingStoredEvidenceCandidat
   for (const [index, { evidence }] of pool.entries()) {
     const beside = evidence.ordinal === undefined ? [] : [evidence.ordinal - 1, evidence.ordinal + 1]
       .map(ordinal => at.get(evidence.sourceId + '\u0000' + ordinal) ?? 0);
-    evidence.combinedScore = own[index] + READING_NEIGHBOUR_SHARE * Math.max(0, ...beside);
+    evidence.combinedScore = own[index] + READING_NEIGHBOUR_SHARE * Math.max(0, ...beside.map(weight => weight - own[index]));
   }
 }
 
