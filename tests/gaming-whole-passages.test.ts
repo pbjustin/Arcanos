@@ -141,6 +141,15 @@ describe('the passages of a direct request that both readings can be shown', () 
     expect(selectGamingReviewableEvidence(knowledge([hidden]), {}, limits, [])).toBeUndefined();
   });
 
+  it('breaks a tie between live passages by their record, as before, because they have no place on a page', () => {
+    const tied = [['b', 'live:1'], ['a', 'live:2']].map(([id, recordId]) => {
+      const chunk = excerpt(id, long(id), { recordId });
+      return { ...chunk, judgeSpan: gamingJudgeSpan(chunk, chunk.text, input) };
+    });
+    const kept = selectGamingReviewableEvidence(knowledge(tied), {}, { ...limits, maxContextChars: 2_600 }, []);
+    expect(kept?.evidence?.map(chunk => chunk.recordId)).toEqual(['live:1']);
+  });
+
   it('keeps the best passage of a supplied guide before better ranked ones, and nothing without it', () => {
     const evidence = [witnessed('a', long('a'), 3), witnessed('b', long('b'), 2), witnessed('guide', step, 1)];
     expect(evidence.every(chunk => chunk.judgeSpan)).toBe(true);

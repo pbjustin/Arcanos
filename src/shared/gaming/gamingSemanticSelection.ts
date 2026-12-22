@@ -8,8 +8,7 @@ const isGamingProofRow = (candidate: GamingStoredEvidenceCandidate) => candidate
 
 /** Records of equal rank are taken from the top of their pages, one page after the other. */
 const comparePagePosition = (left: GamingStoredEvidenceChunk, right: GamingStoredEvidenceChunk) => (left.ordinal ?? 0) - (right.ordinal ?? 0)
-  || compareText(left.sourceId, right.sourceId) || compareText(left.recordId, right.recordId);
-const compareText = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
+  || (left.recordId < right.recordId ? -1 : left.recordId > right.recordId ? 1 : 0);
 
 /** The first selection works with the whole context limit. The last one, before
  * generation, has less: the qualification text and a dated notice for each
