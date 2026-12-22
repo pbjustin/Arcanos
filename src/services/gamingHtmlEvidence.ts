@@ -45,6 +45,8 @@ export interface GamingReadingLayout {
 export interface GamingHtmlEvidenceExtractionResult extends GamingEvidenceExtractionResult {
   /** Text taken out of the prose that no whole record shows. See placeGamingText. */
   readingUnits?: GamingEvidenceUnit[];
+  /** The page prints text of its own. */
+  printsText?: true;
   /** Original accepted HTML with structural candidates removed from the prose fallback. */
   proseBody?: string;
   originalArticleScope?: GamingArticleScope;
@@ -836,10 +838,14 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
   if (visibleText.length <= 300 && /\b(?:verify (?:that )?you are human|checking your browser|enable javascript and cookies to continue|sign in to continue|log in to continue)\b/iu.test(visibleText)) {
     result.proseBody = ''; fail('access_challenge'); return result;
   }
-  if (!visibleText && $('noscript').text().match(/\b(?:enable|requires?|needs?)\b.{0,40}\bjavascript\b/iu)) {
+  if (visibleText) result.printsText = true;
+  const carriesData = $('script[type="application/json"],script[type="application/ld+json"]').length > 0;
+  // A page that prints nothing can still carry its records as data. They are read on their own, and need the title that says what they
+  // are about.
+  if (!visibleText && !(input.reading && carriesData) && $('noscript').text().match(/\b(?:enable|requires?|needs?)\b.{0,40}\bjavascript\b/iu)) {
     result.proseBody = ''; fail('script_rendering_required'); return result;
   }
-  if (!visibleText && $('body img,body canvas').length && !$('script[type="application/json"],script[type="application/ld+json"]').length) {
+  if (!visibleText && $('body img,body canvas').length && !carriesData) {
     result.proseBody = ''; fail('image_only_content'); return result;
   }
   const elementIndex = new Map<Element, number>();

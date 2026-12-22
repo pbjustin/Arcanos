@@ -266,3 +266,47 @@ describe('a name that is linked behind the name of the game', () => {
     expect(selectGamingGameScopedDocument(document, 'Elden Ring').document.text).not.toContain('Old Pier');
   });
 });
+
+describe('a budget or a notice of the data inside of a page', () => {
+  const data = (value: unknown) => `<script type="application/json">${JSON.stringify(value)}</script>`;
+  /** Page state that is longer than the extraction of embedded data reads. */
+  const state = data({ assets: Array.from({ length: 300 }, () => ['chunk']) });
+  const long = data({ description: 'x'.repeat(5_000) });
+  const recipe = `${intro}<p>Brew the tonic with these ingredients:</p><ul><li>Moonpetal root</li><li>Silver dust</li></ul>`;
+  const acquire = (html: string) => { serve(html); return resolveGamingDocument(url, 1_000_000, { documentPurpose: 'durable' }); };
+
+  it.each([['a long list of assets', state], ['a long string', long]])('leaves the text that the page prints whole: %s', async (_label, embedded) => {
+    const document = await acquire(page(recipe + embedded));
+    expect([document.metrics.truncated, document.structureDiagnostics?.truncationStages]).toEqual([false, expect.arrayContaining(['embedded_data'])]);
+    // The last list of a page that counts as cut off is not shown.
+    expect((await read(page(recipe + embedded), 'Which ingredients does the tonic need?')).lines).toEqual(expect.arrayContaining(['Moonpetal root', 'Silver dust']));
+    // The direct route and the rollback setting keep their mark.
+    expect((await resolveGamingDocument(url)).metrics.truncated).toBe(true);
+    process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy';
+    try { expect((await acquire(page(recipe + embedded))).metrics.truncated).toBe(true); } finally { delete process.env.ARCANOS_GAMING_EVIDENCE_JUDGE; }
+  });
+
+  it.each([
+    ['records were made of that data', page(recipe + data({ item: 'Rope', value: '5 coins' }) + state)],
+    ['the page prints nothing else', `<!doctype html><html><head><title>${game} notes</title></head><body>${state}</body></html>`],
+    ['the page itself is longer than its budget', page(recipe + '<i></i>'.repeat(30_001) + state)]
+  ])('still marks the page as partly read where %s', async (_label, html) => {
+    expect((await acquire(html)).metrics.truncated).toBe(true);
+  });
+
+  it('never hides a restriction that stands behind it', async () => {
+    const restricted = data({ assets: Array.from({ length: 300 }, () => ['chunk']), terms: 'No automated access.' });
+    expect((await acquire(page(recipe + restricted))).sourceUseRestricted).toBe(true);
+    expect((await read(page(recipe + restricted))).passages).toEqual([]);
+  });
+
+  it('keeps the title of a page that prints nothing and carries its records as data', async () => {
+    const shell = (title: string, embedded: string) => `<!doctype html><html><head><title>${title}</title></head><body><div id="root"></div><noscript>You need to enable JavaScript to run this app.</noscript>${embedded}</body></html>`;
+    const record = data({ item: 'Ember Blade', value: '120 coins' });
+    const { reasons, lines } = await read(shell(`${game} Ember Blade guide`, record), 'What does the Ember Blade cost?');
+    expect([reasons, lines.join('\n')]).toEqual([['GAME_IDENTITY_PENDING'], expect.stringContaining('value: 120 coins')]);
+    // The title of another game, or no data at all, is refused as before.
+    expect((await read(shell('Elden Ring Ember Blade guide', record), 'What does the Ember Blade cost?')).passages).toEqual([]);
+    expect((await read(shell(`${game} Ember Blade guide`, ''), 'What does the Ember Blade cost?')).passages).toEqual([]);
+  });
+});

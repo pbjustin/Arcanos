@@ -66,7 +66,10 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
   const sourceUseRestricted = html.sourceUseRestricted === true
     || json.units.some(unit => GAMING_SOURCE_USE_RESTRICTION.test(normalize(unit.text)))
     || GAMING_SOURCE_USE_RESTRICTION.test(stripGamingHtmlTags(input.body));
-  const truncated = html.truncated || json.truncated || capped;
+  // A budget on the data inside of a page says nothing about the text that the page prints. It marks the document where records were
+  // made of that data, since one that is missing could contradict them, and where the page prints nothing else.
+  const besideText = input.reading !== undefined && html.printsText === true && !json.units.length;
+  const truncated = html.truncated || capped || json.truncated && !besideText;
   // Whole records that contradict each other prove nothing by their fields. The reading is shown them side by side.
   const contradicting = units.filter(unit => unit.integrity.reasons.join() === 'contradictory_structural_records');
   const readingUnits = accessChallenge || !input.reading ? [] : [...(html.readingUnits ?? []), ...(contradicting.length ? placeGamingText([{
@@ -94,7 +97,7 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
     completeUnits: units.filter(unit => unit.integrity.status === 'complete').length,
     partialUnits: units.filter(unit => unit.integrity.status === 'partial').length,
     ambiguousUnits: units.filter(unit => unit.integrity.status === 'ambiguous').length,
-    truncationStages: [...(input.transportTruncated ? ['transport'] : []), ...(truncated ? ['extraction'] : [])],
+    truncationStages: [...(input.transportTruncated ? ['transport'] : []), ...(truncated ? ['extraction'] : json.truncated ? ['embedded_data'] : [])],
     subreasons, elapsedMs: Date.now() - startedAt,
     budgetOutcome: subreasons.includes('extraction_budget_exhausted') ? 'exhausted' : 'within_budget'
   } };
