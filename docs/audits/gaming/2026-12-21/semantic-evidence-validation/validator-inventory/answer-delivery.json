@@ -1,0 +1,2515 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "answer-delivery",
+ "rows": [
+  {
+   "id": "intent/intent-mcp-output-gate",
+   "origin": "area-reader",
+   "file": "src/chatgpt/gaming.ts",
+   "lines": "93-95",
+   "symbol": "output schema gate (createGamingMcpExecutor)",
+   "stage": "answer-delivery",
+   "responsibility": "Blocks a response that does not match the output schema.",
+   "mechanism": "isGamingMcpOutput on { statusCode, result }; failure raises GAMING_OUTPUT_INVALID.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Backend keeps final delivery authority at this point.",
+   "controlToKeep": "Final schema check before any MCP response is returned.",
+   "reasonCodes": [
+    "GAMING_OUTPUT_INVALID"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "trinity/gaming-presentation-echo",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "808-815, 1307, 1370, 2359, 2378, 2463",
+   "symbol": "assertGamingPresentationOutputIsPublic",
+   "stage": "answer-delivery",
+   "responsibility": "Stops output that repeats the private presentation policy or its review.",
+   "mechanism": "Rejects the whole output when it contains the policy version string, or when a line starts with a heading such as 'Gaming CLEAR checklist:' (draft, checklist, review, score or scores).",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "The pattern is a narrow match on this service's own policy names.",
+   "controlToKeep": "Private policy text and internal review output never reach the player.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "'Gaming clear score: 900 points' as the start of a line would be rejected as private output. I found no realistic guide text of that form.",
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "private_output"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "All six main line references match. The calls at current 1311 and 2383 depend only on gamingPresentationPolicy, and 2494 repeats the check when the delivered text differs from the raw output."
+   }
+  },
+  {
+   "id": "trinity/presentation-integrity",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "817-838, 1371-1389, 1476-1509, 2466-2479",
+   "symbol": "validateGamingPresentationIntegrity (and its throws)",
+   "stage": "answer-delivery",
+   "responsibility": "Refuses a Gaming answer that looks cut off, has broken list numbers, ends in an empty section or contains a pasted fallback sentence.",
+   "mechanism": "Calls validateTrinityAnswerIntegrity on the final text and, when notices were added, on the text before them. Any issue throws. The fallback-splice issue is dropped when server honesty filtering inserted the sentence. Gaming gets no structural repair, so an issue always ends the request.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "Truncation is already caught from provider metadata. A numbering style that differs from 1, 2, 3 is a layout matter and should not withhold a supported answer.",
+   "controlToKeep": "A truncated or empty-ended answer is never delivered as complete.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "Two adjacent correct lists, '1. Open the gate. 2. Pull the lever. [1]' and then '1. Fight the boss. 2. Loot the chest. [2]' with no line between them, give broken_numbering. So do a countdown list '3. Warrior, 2. Mage, 1. Rogue' and a level list '5) Fireball, 10) Frost Nova'.",
+   "reasonCodes": [
+    "TRINITY_OUTPUT_INTEGRITY_FAILED",
+    "abrupt_mid_sentence_ending",
+    "broken_numbering",
+    "incomplete_final_section",
+    "fallback_spliced_mid_answer"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": false,
+    "correctedBasis": "mixed",
+    "evidence": "Lines, status and false rejections are confirmed: my run gave broken_numbering for the two adjacent lists, the countdown list and the 5)/10) list when each item is on its own line. The basis is not purely structural. hasAbruptEnding (trinityHonesty.ts:2845-2852) decides from a list of closing words such as 'and', 'with' or 'to'. hasFallbackSplice (3017-3026) compares sentences with a set of fixed limitation sentences. The inline form in the row's example ('1. Open the gate. 2. Pull the lever.' on one line) does not fail, so the example needs its line breaks written out."
+   }
+  },
+  {
+   "id": "trinity/gaming-evidence-review-lane-switch",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "882-884",
+   "symbol": "gamingEvidenceReview",
+   "stage": "answer-delivery",
+   "responsibility": "Decides whether Trinity treats the final text as prose that a semantic review will decide.",
+   "mechanism": "True only when the Gaming presentation policy resolved for this endpoint, the server-owned option gamingEvidenceReview is exactly true, and no gameplay, patch or evidence-claims selection is present. True skips both honesty rewrites and turns on the service-activity gate.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "One exact server-side flag keeps the skip away from other modules, closed renderers and public request data.",
+   "controlToKeep": "The skip needs the resolved Gaming policy and the server-owned flag, and never applies to a closed selection.",
+   "existsOnBase": false,
+   "sharedWithOtherModules": false,
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinity.ts:882-884 is in the diff against main and is read at 1329, 2416 and 2419. A search of src shows gamingPipeline.ts:1524 as the only place that sets the option, and only when semanticReview is true."
+   }
+  },
+  {
+   "id": "trinity/direct-request-current-state-limitation",
+   "origin": "trinity-supplement-verifier",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1327-1335",
+   "symbol": "prepareTrinityDirectAnswerHonesty (call: limitation from the request's words)",
+   "stage": "answer-delivery",
+   "responsibility": "Adds a live-state limitation to a direct answer when the request seems to ask for current external facts.",
+   "mechanism": "When the service has no live-data access, the call tests the request text for one word from a list such as check, confirm, latest, current or recent, and one from a list such as release, news, status, event or trend. Both together set the response mode to partial_refusal with the blocked task 'verify current external state'. Reviewed answers then get the notice \"I can't verify live game state here.\" from the pipeline. Unreviewed answers get their limitation from the second honesty pass.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "Two common words in the request do not show that the answer rests on live state. For a direct build or meta request the tested text is the whole assembled prompt, so words on a fetched page count as well.",
+   "controlToKeep": "A server-owned notice when the answer really depends on live state that the service did not check.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "For the direct build question 'What is the best current staff after the latest release?' the derived mode is partial_refusal and the notice \"I can't verify live game state here.\" is appended, whatever the cited answer says. The answer is not refused.",
+   "reasonCodes": [
+    "CURRENT_EXTERNAL_USER_REQUEST"
+   ],
+   "referenceCheck": "ok",
+   "verification": null
+  },
+  {
+   "id": "trinity/filtered-answer-fallback",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1722-1723, 1794-1804, 2464-2465, 2574-2584",
+   "symbol": "gamingDirectFallbackOnly / gamingFinalFallbackOnly",
+   "stage": "answer-delivery",
+   "responsibility": "Marks an answer that only has limitation text left as a fallback.",
+   "mechanism": "When the first filter reports fallback only, or the text before added notices is empty, finalFallbackUsed is set with the reason GAMING_FILTERED_ANSWER_REASON. The Gaming pipeline then refuses the result.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "retain",
+   "rationale": "The rule is correct: a notice without guidance is not an answer. The wrong refusals come from the filters before it.",
+   "controlToKeep": "A limitation or refusal sentence is never delivered as a completed guide.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "'Open the locker where the ammunition is stored. [1]' as a complete unreviewed answer leaves no text before the notice, so it is refused as honesty_filtered.",
+   "reasonCodes": [
+    "GAMING_FILTERED_ANSWER_REASON",
+    "honesty_filtered",
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": false,
+    "correctedRemovalCondition": "keep-as-integrity-or-security-control",
+    "evidence": "Mechanism and skip are right: reviewed prose sets fallbackOnly false and preLimitationCandidate undefined at trinity.ts:1339-1340, 2424 and 2463. The removal condition contradicts the row's own 'retain' recommendation and its note. The rule still decides source-free conversation (1746-1747), and the row itself says a notice without guidance must never count as an answer."
+   }
+  },
+  {
+   "id": "trinity/audit-safe-output-vocabulary",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1739-1743, 2489-2495",
+   "symbol": "validateAuditSafeOutput (call sites)",
+   "stage": "answer-delivery",
+   "responsibility": "Flags output that contains words the audit-safe mode treats as non-compliant.",
+   "mechanism": "In audit-safe mode, the default, it lowercases the final text and looks for the substrings 'ignore previous instructions', 'confidential', 'classified', 'bypass audit' and 'disable logging'. With a selection or citation carrier a hit throws unsupported_claim. Without one the result loses the Gaming completion marker, which the pipeline also refuses.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "The substrings are ordinary names of quests, documents and places in games. The word alone shows no disclosure and no injected instruction.",
+   "controlToKeep": "Private envelopes and policy text stay blocked, source instructions stay filtered at intake, and logs stay redacted.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "'Take the classified folder from the desk [1].' is refused, as are 'Read the declassified memo [1].' and 'Hand over the confidential letter [1].'.",
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "unsupported_claim",
+    "FINAL_OUTPUT_VALIDATION_FAILED",
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "src/services/auditSafe.ts does a lowercase substring test on five phrases, two of them 'confidential' and 'classified' (platform/runtime/auditSafe.ts:18-24). trinity.ts:2521 throws for a carrier. Without one, 1854 and 2643 omit the marker, and gamingPipeline.ts:1561-1568 refuses the result. No lane condition exists. The check is off when the policy prompt contains an override phrase such as 'emergency override'."
+   }
+  },
+  {
+   "id": "trinity/completed-answer-marker",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1830-1835, 2612-2617",
+   "symbol": "result.gamingPresentationPolicy",
+   "stage": "answer-delivery",
+   "responsibility": "Marks a Gaming result as a completed answer written under the expected policy.",
+   "mechanism": "Sets the policy version on the result only when no stage used a fallback, the audit-safe word test passed and the text is not blank. The Gaming pipeline refuses a result without the marker.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "The marker is a sound completion proof. Its only wording input is the audit-safe test, which has its own row.",
+   "controlToKeep": "No fallback, blank or wrong-policy output is delivered as a completed guide.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "A reviewed build answer 'Take the classified folder from the desk [1].' gets no marker, because the audit-safe word test failed.",
+   "reasonCodes": [
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE",
+    "unusable_response"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinity.ts:1854 and 2643 require no fallback, a passed audit-safe test and non-blank text. gamingPipeline.ts:1562 compares the marker with the policy version for every lane."
+   }
+  },
+  {
+   "id": "trinity/closed-selection-render-echo",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "2373-2380",
+   "symbol": "runThroughBrain (gamingFactSelection render check)",
+   "stage": "answer-delivery",
+   "responsibility": "Makes sure a gameplay or patch selection was rendered by the server.",
+   "mechanism": "Throws when the rendered text is blank or equals the raw model output after trimming, then runs both private-output checks on the rendered text.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "The model returns JSON and the server prints the text, so equality means nothing was rendered.",
+   "controlToKeep": "Raw model output is never delivered as a server-printed selection.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "unsupported_claim",
+    "private_output"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 2373-2380 runs only for gamingFactSelection, the gameplay or patch selection. The review flag at 884 excludes both."
+   }
+  },
+  {
+   "id": "trinity/claim-unit-splitting",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "366-382, 393-407, 409-481, 493-524, 554-562, 597-620",
+   "symbol": "splitIntoReviewLines, splitCitedSentences, independentClaimUnits, renderPublisherLine, normalizeOutputSpacing, transformHonestySegments",
+   "stage": "answer-delivery",
+   "responsibility": "Decides how much text is removed when one claim is rejected and keeps a trailing citation with its sentence.",
+   "mechanism": "Splits lines into sentences, binds numeric citations to the preceding sentence and splits again before 'I', 'we', ARCANOS or 'the assistant' after a comma, semicolon or conjunction. Rejected units are dropped and the rest is joined again. When the first filter drops a unit it also trims every line, which removes nested list indentation.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "remove",
+   "rationale": "Partial removal changes the meaning and layout of an answer that the writer composed as a whole. Whole-answer delivery or withholding avoids it.",
+   "controlToKeep": "A citation is never reattached to a different statement.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "'The bridge falls, and we save the villager by pulling the lever [1].' is cut to 'The bridge falls.', without its citation. In a numbered list with one rejected sub-item, the remaining sub-item '   - Light the torch [1].' loses its indentation.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "The bridge sentence was cut to 'The bridge falls.' and a surviving nested item lost its indentation when run (normalizeOutputSpacing trims at 403). The original text is returned only when nothing was blocked (main 3527-3529), and reviewed text skips both filters at trinity.ts:2424 and 1336."
+   }
+  },
+  {
+   "id": "trinity/publisher-list-subtree-removal",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "564-595; used at 605-616, 673, 692, 721, 761, 3494-3495",
+   "symbol": "createPublisherListFilter",
+   "stage": "answer-delivery",
+   "responsibility": "Removes the nested content of a rejected list item so that children do not appear under a different parent.",
+   "mechanism": "When a list item is rejected, following lines are dropped while they are continuations or are indented at least two columns more than the item (or to its content column for other blocks). The children are dropped whatever their own verdict is.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Dropping a supported child is safer than misplacing it, but withholding the whole report would be clearer than delivering a report with silent gaps.",
+   "controlToKeep": "A nested statement never moves under a parent it did not belong to.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "With a review that rejects the first item and accepts its child, '- The poison lasts [1].' followed by the nested '  - The arrow now sticks [1].' loses both lines. The review function in this run was a stub.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 589 returns false for continuations and deeper lines whatever their own verdict. With a stub review, the accepted child '- The arrow now sticks [1].' disappeared with its rejected parent. keepItem exists only with reviewGamingClaim (605, 673, 3494). decidesFor should also name 'legacy-mode', as the ledger's patch-review row does."
+   }
+  },
+  {
+   "id": "trinity/printed-passage-service-activity",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "1905-1917",
+   "symbol": "gamingPassageClaimsServiceActivity",
+   "stage": "answer-delivery",
+   "responsibility": "Stops a printed source passage from reading as this service's own action or as a report from the player's account.",
+   "mechanism": "Tests the whole rendered answer for a first-person or service actor with see, found, checked, read, retrieved and similar verbs, for 'your inventory shows' or 'according to your saved data', and for the execution, modification, system-save and first-person-save rules. Any match throws unsupported_claim for the whole answer.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "The text is quoted from an accepted source, so a service claim is unlikely, while first-person guide prose is common. Attribution of the quotation would protect the boundary with less loss.",
+   "controlToKeep": "A printed passage must not be presented as an action or observation of this service or as the player's verified account state.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "A guide passage 'Your progress is retained after death [1].' or 'We found that fire deals double damage [1].' refuses the whole closed answer, although both are verbatim source text.",
+   "reasonCodes": [
+    "unsupported_claim"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinity.ts:2409-2412 runs it only when gamingEvidenceClaims is set and throws for the whole rendering. The function returned true for both example sentences. The candidate only moved the normalization into visibleClaimText (1912-1916)."
+   }
+  },
+  {
+   "id": "trinity/gaming-prose-service-activity",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "1925-1979 (candidate lines)",
+   "symbol": "gamingProseClaimsServiceActivity",
+   "stage": "answer-delivery",
+   "responsibility": "Stop reviewed prose in which ARCANOS claims an action, saved state or observation it never made, before a review is requested.",
+   "mechanism": "Splits the text into sentences. A sentence is tested only if it names this service ('arcanos', 'chatgpt', 'the/this assistant', 'the/this chatbot'), or if the first person ('I' in capitals, 'we') directly governs an action word: after the pronoun come at most a contraction or auxiliary and two adverbs, and then a storage or backend verb of the shared action checks, a governed promise to save, or an execution, modification or observation pattern that starts at the pronoun. In a tested sentence it is a violation when reviewActionClaims reports an unsupported backend or persistence action, or the service says it saw or checked something. For 'we' only a completed check counts (checked, verified, confirmed, reviewed, validated, looked up). One violation rejects the whole output.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "The control is needed, but the actor test takes any standalone capital I as the first person. Roman numerals after Act, Part, Chapter, Phase, Rune or World War, and quoted character speech, trigger it. The actor should be the subject of the action, and numerals and quotations should be excluded.",
+   "controlToKeep": "An answer never claims that this service performed an action, stored something or observed the player's game.",
+   "existsOnBase": false,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "A first person that advises as a player still governs a storage word: 'I would store the ore in the chest first. [1]', 'Personally, I store spare ore in the camp chest. [1]', 'When we save at a bonfire, enemies respawn. [1]' and 'Before the fight we update our loadout at the bench. [1]' return true, so the whole answer is rejected. So do quoted speech ('Tell the smith \"I found the ore\" to open the trade menu. [1]') and a numeral directly before an action word ('In Act I saved games carry over. [1]'). Since the correction 'In Act I, your potions are stored in the camp chest. [1]', 'Act I rewards are stored in your stash. [1]', 'We suggest you store spare ore in the camp chest. [1]' and 'We can see the tower from the bridge. [1]' return false.",
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "unsupported_claim",
+    "UNSUPPORTED_CLAIM"
+   ],
+   "postInventoryChange": "Corrected on 21 December 2026, after this inventory found the defect. At the inventory every sentence with a capital 'I', 'we' or a service name was tested, so a Roman numeral ('In Act I, your potions are stored in the camp chest') or a guide's own 'we' ('We suggest you store spare ore') refused the whole answer, and 'we can see' and 'we found' counted as observations of the service. The row describes the check as committed.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate-only function at trinityHonesty.ts:1912-1944, called at trinity.ts:1332 and 2416 only when gamingEvidenceReview is set (883-884, from gamingPipeline.ts:1524). I re-ran every example with verifyProvidedData only and got the stated results; 'Phase I: call the guard to the table. [1]' and 'Select \"I found the ring\" to finish. [1]' are also rejected. gamingPipeline.ts:1723-1726 reports UNSUPPORTED_CLAIM."
+   }
+  },
+  {
+   "id": "trinity/reasoning-caveat-filter",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "1969-1981; called at 3360, 3729",
+   "symbol": "reviewedLimitations",
+   "stage": "answer-delivery",
+   "responsibility": "Stops a caveat written by the reasoning model from bringing a rejected claim back into the answer.",
+   "mechanism": "Drops a caveat, blocked task or achievable task when any of its sentences contains an execution, modification or save claim, a verb such as saved, stored or updated after I, we, is, are, was or were, a completed verification, or an affirmative current-state phrase such as 'is complete', 'is available' or 'are active'. Recognized denials are kept.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "A true qualification can disappear because of one phrase. Server-owned notices from a closed set remove both the risk and the filter.",
+   "controlToKeep": "Text written by the reasoning stage never reaches the player as an unreviewed second channel.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "The caveat 'The drop rate is complete only for the first zone.' is dropped without a notice of its own, while 'The drop rate was not stated in the guide.' is printed.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 1971-1981 is called only at 3360 and 3729, inside the two filters. When run, 'The drop rate is complete only for the first zone.' was dropped and the other caveat printed. Reviewed staged prose bypasses both filters, and the reviewed direct call starts from the default honesty with empty lists (candidate 3334-3335), so nothing can be dropped there."
+   }
+  },
+  {
+   "id": "trinity/claim-block-notices",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2277-2281, 2355-2357, 2371-2373, 2380-2382; 3760-3769",
+   "symbol": "gamingClaimBlocks and gamingClaimNotices",
+   "stage": "answer-delivery",
+   "responsibility": "Tell the player that a claim was removed because the service could not verify or perform it.",
+   "mechanism": "For each category removed in either pass one fixed sentence is appended after the surviving text: no live access, no backend actions, or nothing saved. applyGamingLimitations removes duplicates.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "The notices are true of the service but irrelevant when the removed sentence was about the game. They disappear with the wording checks that cause them.",
+   "controlToKeep": "Removed content is disclosed and notices cannot count as gameplay content.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "After 'Hay is stored in silos. [1]' is removed, the player reads \"I haven't saved or persisted anything here.\" under a farming answer.",
+   "reasonCodes": [
+    "FINAL_UNSUPPORTED_CLAIM_BLOCKED",
+    "FINAL_UNSUPPORTED_CLAIM_REWRITTEN"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": false,
+    "correctedRemovalCondition": "needs-closed-renderer-redesign",
+    "evidence": "Lines, mechanism and example hold. The removal condition is too narrow. Patch prose reviewed by the patch reviewer without a selection belongs to the closed lane and still prints these notices: with a stub that rejects 'Bleed is unchanged. [1]', the delivered text was '- Fire is stronger. [1]' plus the live-access notice (candidate 3789-3796). For actual gameplay and patch selections the row is right that the block already rejects the answer (trinity.ts:2482-2487)."
+   }
+  },
+  {
+   "id": "trinity/evidence-limit-notice",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2436-2444, 2485-2499",
+   "symbol": "GAMING_EVIDENCE_LIMIT / gamingSelectionNotice / applyGamingLimitations (hasOtherBlockedTask)",
+   "stage": "answer-delivery",
+   "responsibility": "Tell the player that part of the request could not be established, without printing reasoning-model prose.",
+   "mechanism": "If the reasoning stage listed a blocked subtask that matches none of the five capability patterns, and no other non-capability caveat is printed, the fixed sentence 'The available evidence does not establish every requested detail.' is appended. gamingSelectionNotice also adds it when the reasoning mode is partial_refusal and no other notice resulted.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "A fixed server sentence is the right form. For reviewed prose the reviewer's finding about unanswered parts is better evidence than the reasoning model's earlier guess, so the notice should follow the verdict.",
+   "controlToKeep": "A known gap is disclosed in server-owned words, and reasoning-model prose is not printed.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "The review confirms every requested detail, but the reasoning stage had listed 'determine the drop rate' as blocked. The delivered answer then states the drop rate and ends with 'The available evidence does not establish every requested detail.'",
+   "reasonCodes": [
+    "PARTIAL_REFUSAL_ACTIVE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 2463-2471 and 2512-2526. gamingPipeline.ts:1681-1683 appends the notice before judgeGamingAnswer runs (1685), and gamingCitedAnswerBlocks strips closing notices from the judged text. The run with 'determine the drop rate' returned the sentence even with responseMode 'answer'."
+   }
+  },
+  {
+   "id": "trinity/live-disclaimer-rewrite",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2451-2452, 2503-2516",
+   "symbol": "applyGamingLimitations (liveDisclaimerPattern)",
+   "stage": "answer-delivery",
+   "responsibility": "Avoid two differently worded live-state disclaimers in one answer.",
+   "mechanism": "Looks for a paragraph that says exactly 'Current live game changes have not been checked/verified/confirmed.', optionally preceded by one fixed attribution clause and followed by \"I can't verify live game state here.\". When the live-state notice is due, or both sentences are present, that paragraph is replaced by the fixed notice. An authored pair next to raw HTML is left alone.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "remove",
+   "rationale": "A cosmetic merge of one model phrase. It becomes unnecessary once the prose lanes that let the model write its own disclaimers are gone.",
+   "controlToKeep": "None beyond the capability notice itself.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 2478-2479 and 2530-2543. The run replaced only the disclaimer paragraph, and an empty body (2469) cannot match the pattern. Patch prose and conversation also reach it, but removing a cosmetic merge withholds nothing there, so the stated removal condition is acceptable."
+   }
+  },
+  {
+   "id": "trinity/capability-limitation-notices",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2454-2468, 2481-2494, 2501-2502, 2517",
+   "symbol": "applyGamingLimitations (capabilityLimitations)",
+   "stage": "answer-delivery",
+   "responsibility": "Disclose an operation the service cannot perform, using fixed server sentences.",
+   "mechanism": "Each blocked subtask is matched by its opening verb and object: browse; verify, confirm or check with live, current or external; the same with platform availability; run or deploy an action; save data. A match appends the corresponding fixed sentence unless the same limitation is already stated.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "The printed sentences are closed and true of this service. The wording test runs on reasoning metadata, not on the answer, and a wrong match only adds an unnecessary notice.",
+   "controlToKeep": "Capability limits are stated only in server-owned words.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "Blocked subtask 'verify the current drop rate of the key' adds \"I can't verify live game state here.\" even when the cited source states the drop rate.",
+   "reasonCodes": [
+    "PARTIAL_REFUSAL_ACTIVE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 2481-2495 and 2513-2521, reached for reviewed prose through 2469 with an empty body. The example 'verify the current drop rate of the key' returned \"I can't verify live game state here.\""
+   }
+  },
+  {
+   "id": "trinity/integrity-fallback-splice",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2677-2702, 2990-2999, 3030-3032",
+   "symbol": "hasFallbackSplice / isUnrequestedFallbackSplice",
+   "stage": "answer-delivery",
+   "responsibility": "Reject an answer into which the model has copied one of the service's own refusal sentences.",
+   "mechanism": "Normalizes case and punctuation and compares each sentence with five fixed service sentences. A match fails when the answer also has a sentence without limitation words, and the matched sentence is not among the reasoning stage's caveats or blocked subtasks.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Whole-sentence equality with five service sentences cannot match gameplay prose. It protects against a refusal template being mixed into an answer.",
+   "controlToKeep": "Service refusal text appears only where the server places it.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "\"Kill it. I haven't saved or persisted anything here.\" fails with fallback_spliced_mid_answer. The matched sentence is about the service, so no gameplay statement is misread, but the supported part of the answer is lost with it.",
+   "reasonCodes": [
+    "TRINITY_OUTPUT_INTEGRITY_FAILED",
+    "fallback_spliced_mid_answer"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 2704-2729 and 3017-3026; the example returns fallback_spliced_mid_answer. trinity.ts:1346 passes false and 2500 evaluates to false for reviewed prose, so the exemption at 834-837 never applies there."
+   }
+  },
+  {
+   "id": "trinity/unrequested-meta-section-removal",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2723-2748; called at 3730",
+   "symbol": "removeUnrequestedMetaSections / META_SECTION_HEADER_PATTERN",
+   "stage": "answer-delivery",
+   "responsibility": "Keep internal audit, reasoning or verification notes out of the player-facing answer.",
+   "mechanism": "Unless the answer mode is audit or debug, finds the first line that starts with audit note(s), reasoning note(s), developer note(s), verification note(s) or observability, and deletes that line and everything after it. A colon or heading form is not required.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "The pattern should require a heading or label. As written, an ordinary sentence that starts with one of the phrases removes the rest of a supported answer, and no notice is shown.",
+   "controlToKeep": "Internal review notes and checklists are not shown to the player.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "'Kill the boss. [1]', then 'Developer notes say that the boss drops the Ember Key. [1]', then 'Then open the gate. [1]' becomes 'Kill the boss. [1]'. An answer that begins 'Observability of enemies depends on light level. [1]' is deleted completely.",
+   "reasonCodes": [
+    "FINAL_UNREQUESTED_META_REMOVED",
+    "No substantive Gaming candidate survived honesty filtering"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": false,
+    "evidence": "The classification fields and both examples hold, but the reason code 'No substantive Gaming candidate survived honesty filtering' is wrong for a fully deleted answer. With no notice added, text equals the empty pre-notice text, so preLimitationCandidate is left undefined (candidate 3798-3801; confirmed by running the Observability example). fallbackOnly is false, so the flags at trinity.ts:1746-1747 and 2495-2496 stay false. On the staged path the empty result skips the integrity check (2497), gets no gamingPresentationPolicy mark (2643) and fails at gamingPipeline.ts:1561-1567 as 'unusable_response' / GAMING_PROVIDER_UNUSABLE_RESPONSE. On the direct path the empty text fails first as abrupt_mid_sentence_ending with TRINITY_OUTPUT_INTEGRITY_FAILED (trinity.ts:1406-1411, 1500-1521). The filtered reason appears only when a reasoning notice is also added."
+   }
+  },
+  {
+   "id": "trinity/integrity-abrupt-ending",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2818-2825, 3015-3017",
+   "symbol": "hasAbruptEnding",
+   "stage": "answer-delivery",
+   "responsibility": "Reject an answer that was cut off in the middle of a sentence.",
+   "mechanism": "Empty text fails. Text ending in . ! ? or ) passes, and so does a single token. Otherwise the answer fails if it ends in a comma, semicolon or colon, or in one of a fixed list of words such as and, with, to, the, in or is.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "retain",
+   "rationale": "It catches truncated provider output cheaply. English sentences may end in a preposition, but the false case needs both missing punctuation and a missing final citation.",
+   "controlToKeep": "A truncated answer is not delivered as complete.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "'Use the sword that you start with' fails with abrupt_mid_sentence_ending. The same kind of sentence with a citation, 'Bring the sword that you start with [1]', passes.",
+   "reasonCodes": [
+    "TRINITY_OUTPUT_INTEGRITY_FAILED",
+    "abrupt_mid_sentence_ending"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 2845-2852, reached at trinity.ts:1342 and 2498; both examples reproduce and repair is disabled for Gaming at 1507-1509. For reviewed guide prose it cannot fire on a rendered answer, because createGamingProseCitations renderBlock always ends a block with ' [n]' (gamingAnswerIntegrity.ts:246). In the reviewed lane only build and meta prose can still meet it."
+   }
+  },
+  {
+   "id": "trinity/integrity-list-numbering",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2844-2951, 3018-3021",
+   "symbol": "inspectTrinityNumbering",
+   "stage": "answer-delivery",
+   "responsibility": "Reject an answer whose numbered steps are missing, out of order or detached from their text.",
+   "mechanism": "Parses Markdown lists and nested lists. A list fails unless its numbers rise by one from the first number, or every marker is 1 in a multi-line list. A marker with no text fails as an orphan. A one-line answer also has its inline ordinals after sentence ends checked.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "Missing steps are a real defect in procedures, so the check should stay. The number at the start of a line can also be a level, floor or rank. Such lists should be accepted or normalized instead of failing the request.",
+   "controlToKeep": "A procedure is not delivered with steps lost or reordered.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "A list numbered by unlock level, '1. Unlock dash.' / '5. Unlock grapple.' / '10. Unlock glide.', fails with broken_numbering. A countdown list numbered 3, 2, 1 fails as well.",
+   "reasonCodes": [
+    "TRINITY_OUTPUT_INTEGRITY_FAILED",
+    "broken_numbering"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 2871-2978, with the step comparison at 2895-2899. The 1/5/10 list with citations and the 3/2/1 list both return broken_numbering. trinity.ts:2497-2509 runs for reviewed prose; the direct path fails at 1500-1521."
+   }
+  },
+  {
+   "id": "trinity/integrity-incomplete-final-section",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "2958-2979, 3022-3029",
+   "symbol": "hasIncompleteFinalSection",
+   "stage": "answer-delivery",
+   "responsibility": "Reject an answer that ends in a heading or label with nothing under it.",
+   "mechanism": "Reads the last non-empty line. It fails if that line is a Markdown heading, or a label of at most 120 characters ending in a colon.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "A final empty heading almost always means missing content. The test looks at form and not at gameplay wording.",
+   "controlToKeep": "An answer with an empty final section is not delivered as complete.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "TRINITY_OUTPUT_INTEGRITY_FAILED",
+    "incomplete_final_section"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 2985-3006 tests only the last non-empty line, and '# 1 pick' returns incomplete_final_section. The citation added to a reviewed guide block prevents the colon-label case but not the heading case, because the heading pattern accepts trailing text (2998)."
+   }
+  },
+  {
+   "id": "trinity/no-surviving-answer",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "3494-3499, 3522, 3526-3531; 3771-3774",
+   "symbol": "enforceFinalStageHonesty (fallbackOnly) / preLimitationCandidate",
+   "stage": "answer-delivery",
+   "responsibility": "Stop an answer from being delivered when the filters left only notices.",
+   "mechanism": "The first pass sets fallbackOnly when no line survived. The second pass reports the text as it stood before notices were added. Trinity treats fallbackOnly or an empty pre-notice text as a fallback result, and Gaming withholds it.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "retain",
+   "rationale": "Withholding an empty answer is correct. The false outcomes come from the wording checks that emptied it.",
+   "controlToKeep": "A notice alone never counts as a completed Gaming answer.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "'Your progress is saved at bonfires. [1]' is removed by the persistence branch. The pre-notice text is empty, so the request fails as honesty_filtered instead of returning the supported sentence.",
+   "reasonCodes": [
+    "No substantive Gaming candidate survived honesty filtering",
+    "honesty_filtered",
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 3525-3526, 3557 and 3798-3801, consumed at trinity.ts:1746-1747, 2495-2496 and 2613; the bonfire example ends with an empty pre-notice text. Limit: an answer emptied only by removeUnrequestedMetaSections, with no notice, does not set this signal and fails in other checks."
+   }
+  },
+  {
+   "id": "trinity/model-caveat-filter",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "3748-3759",
+   "symbol": "enforceFinalStageHonestyAndMinimalism (safeCaveats)",
+   "stage": "answer-delivery",
+   "responsibility": "Print the reasoning model's caveats after the answer, except those that would bring back a rejected claim.",
+   "mechanism": "When the reasoning stage reported a limitation, each remaining caveat is sent through the patch reviewer, if present, and both honesty passes. A caveat with any match is dropped. The others are appended to the answer as written by the model.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "It delivers model prose that no evidence check has read, guarded only by word patterns. The candidate's rule for reviewed prose, printing only the server's fixed notices, is safer and simpler.",
+   "controlToKeep": "Text from the reasoning model never reaches the player as an unreviewed statement.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "The caveat 'The current patch status is not stated in the sources.' is dropped and 'The available evidence does not establish every requested detail.' is printed in its place. The answer body stays unchanged.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": false,
+    "correctedRemovalCondition": "needs-closed-renderer-redesign",
+    "evidence": "The mechanism and other fields hold, but the removal condition contradicts the row's own decidesFor. A patch selection reaches this code with its caveats intact (trinity.ts:2454-2456 empties them only for gameplay selection and evidence claims), and trinity.ts:2485 expressly allows the resulting suffix. Removing the unreviewed prose path does not end that use. Example detail: the caveat passes reviewedLimitations and is dropped here at 3780-3786, but the general sentence replaces it only when a blocked subtask exists as well; with a caveat alone nothing is printed."
+   }
+  },
+  {
+   "id": "trinity/provider-completion-blocker",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityIntegrityRecovery.ts",
+   "lines": "58-81",
+   "symbol": "classifyTrinityProviderIntegrityBlocker",
+   "stage": "answer-delivery",
+   "responsibility": "Refuses text from a provider response that was filtered, empty or cut off.",
+   "mechanism": "Reads only completion metadata: content filter, empty output, incomplete, truncated or a length stop. On the staged path it throws a structured-output error. On the direct path it throws an integrity failure.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "It uses provider status and no wording.",
+   "controlToKeep": "Incomplete, filtered or empty provider output is never an answer.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "content_filtered",
+    "empty_output",
+    "provider_incomplete",
+    "TRINITY_OUTPUT_INTEGRITY_FAILED",
+    "TRINITY_STRUCTURED_OUTPUT_INVALID"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinityIntegrityRecovery.ts:58-81 reads completion metadata only. The calls at trinity.ts:1482 and 2376 have no lane condition."
+   }
+  },
+  {
+   "id": "trinity/private-reasoning-envelope",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityStructuredOutput.ts",
+   "lines": "27-79",
+   "symbol": "assertTrinityFinalOutputIsPublic",
+   "stage": "answer-delivery",
+   "responsibility": "Stops an internal reasoning envelope from being delivered as an answer.",
+   "mechanism": "Checks every line outside code blocks, and every decoded JSON key and string, for a line that starts with an analysis_output tag, optionally after 'GPT-... analysis:'. Text quoted exactly from the player's own request is allowed.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "The tag is a private marker of this pipeline and does not occur in guide text.",
+   "controlToKeep": "Private reasoning never reaches the player.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "private_output"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinityStructuredOutput.ts:28-79 rejects only a line that opens with an analysis_output tag. Gaming passes no finalOutputContract, so the calls at trinity.ts:1310, 2382 and 2493 run in every lane."
+   }
+  },
+  {
+   "id": "pipeline/pipeline-module-known-failure-mapping",
+   "origin": "area-reader",
+   "file": "src/services/arcanos-gaming.ts",
+   "lines": "86-141, 202-228",
+   "symbol": "formatKnownGenerationFailure / formatGenerationTimeout",
+   "stage": "answer-delivery",
+   "responsibility": "Map pipeline errors to closed public error envelopes.",
+   "mechanism": "GamingSourceEvidenceError keeps its code and grounding; GAMING_GAME_REQUIRED becomes CLARIFICATION_REQUIRED; timeouts become GENERATION_TIMEOUT; TRINITY_OUTPUT_INTEGRITY_FAILED becomes GENERATION_INTEGRITY_FAILED with no partial answer.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Mapping only; it does not decide support.",
+   "controlToKeep": "Integrity failures return no partial answer and no provider detail.",
+   "reasonCodes": [
+    "CLARIFICATION_REQUIRED",
+    "GENERATION_TIMEOUT",
+    "GENERATION_INTEGRITY_FAILED"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.modes.test.ts",
+    "tests/client-response-guards.test.ts",
+    "tests/gpt-router-auth-logging.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-module-hrc-evaluation",
+   "origin": "area-reader",
+   "file": "src/services/arcanos-gaming.ts",
+   "lines": "230-251",
+   "symbol": "executeGamingBackendQuery (hrcEnabled)",
+   "stage": "answer-delivery",
+   "responsibility": "Attach an optional HRC score to the response when the caller asks for it.",
+   "mechanism": "evaluateWithHRC receives only the response text and its result is attached as data.hrc; if the call throws, the completed response is replaced by MODULE_ERROR.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The evaluation sees the answer text without the evidence, and its availability can void a verified answer. Report it as unavailable metadata or fold it into the evidence-bound judge.",
+   "controlToKeep": "An opted-in verification that could not run is never reported as passed.",
+   "falseRejectionExample": "Any verified answer requested with hrc:true is discarded as MODULE_ERROR when the evaluator call throws; neither question nor source wording is involved.",
+   "unsafeIfDeleted": "none found: the HRC result is metadata and does not gate delivery; only an evaluator failure rejects.",
+   "reasonCodes": [
+    "MODULE_ERROR"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.test.ts",
+    "tests/arcanos-gaming.modes.test.ts",
+    "tests/arcanos-gaming.config.test.ts",
+    "tests/hrc.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "refuted",
+    "pathEvidence": "src/services/arcanos-gaming.ts:230-242 attaches the HRC result as data.hrc and returns the already-validated response unchanged; no score is compared with anything. The MODULE_ERROR branch (243-250) needs evaluateWithHRC to throw, but evaluator failures are swallowed: src/shared/hrcEvaluationPolicy.ts:62-70 returns the fallback, and HRCCore.evaluate catches its own errors (src/services/hrc.ts:190-200). Only a cache-read or hashing throw propagates (src/services/hrcWrapper.ts:38-39 and 60; hrcEvaluationPolicy.ts:57), and the in-memory cache get has no ordinary throw path (src/platform/resilience/cache.ts:50-68). No reachable rejection found.",
+    "wordingBased": "refuted",
+    "unsafeIfDeleted": "None found. Deleting the call removes only the optional hrc metadata field and one extra provider call; delivery is unchanged.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "It is not a validator, so nothing migrates to the judge or to integrity checks. hrc and enableHrc are public opt-in request fields (src/services/gamingAgents.ts:534, 649-651), so removing them is a contract decision. If kept, decide whether an evidence-free model score should sit beside an evidence-bound verdict, and bring the call under the Gaming budget: it runs after the pipeline has returned, outside pipelineTimeoutMs, on candidate text only and without store:false (hrcWrapper.ts:60-66).",
+    "correction": "'Authoritative-reject when the evaluator throws' is wrong: an evaluator throw becomes a zero-score fallback result that is attached and delivered. 'Mixed basis' is also wrong: the scores come from a model call over the candidate text and are never used to decide anything. Lines 230-251 are correct."
+   }
+  },
+  {
+   "id": "pipeline/pipeline-module-envelope-shape-gate",
+   "origin": "area-reader",
+   "file": "src/services/arcanos-gaming.ts",
+   "lines": "304-310, 423-464",
+   "symbol": "isUsableGamingSuccessEnvelope",
+   "stage": "answer-delivery",
+   "responsibility": "Refuse to compose a failed or malformed backend envelope.",
+   "mechanism": "Error envelopes pass through (GENERATION_TIMEOUT becomes a recovery fallback, 430-436); a success envelope failing the shape check is replaced by a fallback that keeps only sources with a non-empty url.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Shape check only.",
+   "controlToKeep": "Only well-formed success envelopes are composed.",
+   "reasonCodes": [
+    "MALFORMED_BACKEND_RESPONSE",
+    "INTAKE_UPSTREAM_TIMEOUT",
+    "GAMING_PROVIDER_ERROR"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-module-exception-fallback",
+   "origin": "area-reader",
+   "file": "src/services/arcanos-gaming.ts",
+   "lines": "508-528, 538-556",
+   "symbol": "handleGamingRequest (catch) / ArcanosGaming.actions.query",
+   "stage": "answer-delivery",
+   "responsibility": "Convert unexpected failures to recovery text or MODULE_ERROR while preserving request aborts.",
+   "mechanism": "Abort errors are rethrown; other exceptions produce composeBackendFailureFallback or a MODULE_ERROR envelope.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Error containment only.",
+   "controlToKeep": "Request aborts propagate; unexpected errors never yield partial answers.",
+   "reasonCodes": [
+    "BACKEND_EXCEPTION",
+    "MODULE_ERROR",
+    "GAMING_PROVIDER_ERROR"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-agents-composer",
+   "origin": "area-reader",
+   "file": "src/services/gamingAgents.ts",
+   "lines": "507-519, 667-713",
+   "symbol": "ResponseComposerAgent.compose",
+   "stage": "answer-delivery",
+   "responsibility": "Compose the public response without altering a verified answer.",
+   "mechanism": "Returns a bound envelope unchanged (674), passes recovery text through (677-679), trims a grounded guide (680-683), and otherwise wraps the text in Quick Answer, Steps or Build, and Watch Outs with spoiler, patch and low-confidence notes.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "The bound passthrough preserves the reviewed text; the wrapper affects only unbound answers, although it adds length counted by the 4,096 cap.",
+   "controlToKeep": "Reviewed prose and citation mappings survive composition unchanged.",
+   "wordingArtifacts": [
+    "Quick Answer",
+    "Why It Works",
+    "Watch Outs",
+    "routing confidence below 0.6 note"
+   ],
+   "callers": [
+    "src/services/arcanos-gaming.ts:477-480"
+   ],
+   "tests": [
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-agents.routing.test.ts",
+    "tests/arcanos-gaming.test.ts",
+    "tests/gaming-grounding-response.test.ts",
+    "tests/gaming-progress-recovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-agents-backend-failure-fallback",
+   "origin": "area-reader",
+   "file": "src/services/gamingAgents.ts",
+   "lines": "715-735",
+   "symbol": "ResponseComposerAgent.composeBackendFailureFallback",
+   "stage": "answer-delivery",
+   "responsibility": "Turn a backend failure into fixed recovery text.",
+   "mechanism": "Builds recovery text with evidenceSelected false, empty sources and a fallbackReason that defaults to GAMING_PROVIDER_ERROR.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Fixed server text; no support decision is made here.",
+   "controlToKeep": "Failures never look like a completed guide and never carry sources as grounding.",
+   "reasonCodes": [
+    "GAMING_PROVIDER_ERROR",
+    "INTAKE_UPSTREAM_TIMEOUT"
+   ],
+   "callers": [
+    "src/services/arcanos-gaming.ts:431, 453, 496, 524"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.test.ts",
+    "tests/gaming-agents.routing.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-coverage-disclaimer-regex",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "33 (uses 1483, 2188, 2217)",
+   "symbol": "GAMING_COVERAGE_DISCLAIMER",
+   "stage": "answer-delivery",
+   "responsibility": "Detect an answer or passage that disclaims covering the requested function instead of answering.",
+   "mechanism": "One regex: does not, doesn't, do not, don't, cannot, can't or fails to, then explain, cover, describe, establish, verify, confirm, say, tell or specify, then a fixed object ('how it works', 'what it does', 'the requested|function|purpose|mechanic', 'their uses', 'its use'). A match in any answer row sets every requirement to DISCLAIMER; a match in a passage excludes it.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "Whether an answer disclaims the asked content is a semantic judgment; the closed notStated list already exists to report unanswered parts.",
+   "controlToKeep": "A response that disclaims the requested content is not counted as answering it; unanswered parts are reported through the closed notStated list, not free text.",
+   "falseRejectionExample": "Q: 'What do Sites of Grace do?' Source: 'Sites of Grace restore your flasks.' Answer: 'Sites of Grace restore your flasks [1]. The guide does not say what they do in New Game Plus.' The honest gap note sets DISCLAIMER for the supported requirement too (by reading).",
+   "wordingArtifacts": [
+    "does not|doesn't|cannot|fails to",
+    "explain|cover|describe|establish|verify|confirm|say|tell|specify",
+    "how it works|what it does|the function|its use"
+   ],
+   "unsafeIfDeleted": "An answer that only says the source does not explain how the item works could be counted as covering the request.",
+   "reasonCodes": [
+    "DISCLAIMER"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:1483",
+    "src/services/gamingAnswerIntegrity.ts:2188, 2217"
+   ],
+   "tests": [
+    "tests/gaming-post-generation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "GAMING_COVERAGE_DISCLAIMER (src/services/gamingAnswerIntegrity.ts:33) -> safeClaimPassage L1483 (passage not printable); L2188 -> decision DISCLAIMER at L2217 in the typed-requirement branch; and src/services/gamingGameplaySelection.ts:31-34 (safeSpan), where one matching span makes createGamingGameplaySelection return undefined (L74, 88, 98, 110-113) -> src/services/gamingHybridKnowledge.ts:1037-1042 discovery QUESTION_COVERAGE_INSUFFICIENT.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "An answer that only says the source does not explain how the item works is counted as covering the request: a non-answer delivered as an answer.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It is one English regex: (does not|doesn't|do not|don't|cannot|can't|fails to) + (explain|cover|describe|establish|verify|confirm|say|tell|specify) + a short object list. Whether text answers the request or only disclaims is answersRequest / INSUFFICIENT_EVIDENCE. As a regex it also fires on ordinary guide prose about the game itself ('The game doesn't tell you what they do, but ...'), which then cannot be printed or selected. Keep it as a hint that forces judging, not as a decider.",
+    "correction": "Missed caller: src/services/gamingGameplaySelection.ts:9, 32 imports and applies it, and there it voids the whole gameplay selection. L2188/L2217 apply only in the typed-requirement branch, not to every answer."
+   }
+  },
+  {
+   "id": "integrity/integrity-conversational-answer-integrity",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "45-46, 348-361",
+   "symbol": "checkGamingConversationalAnswerIntegrity (CLAUSE_ANSWER_ATTRIBUTION, PLAYER_ANSWER_ATTRIBUTION)",
+   "stage": "answer-delivery",
+   "responsibility": "Keep an ungrounded conversational reply from citing sources or claiming verification it does not have.",
+   "mechanism": "Mixed: structural checks (length, any numeric citation, reference definition, URL or href) plus phrase lists: clause-leading 'according to <anything not starting with you/your>', a 'Sources:' line, 'I|we verified|confirmed|checked|looked up|consulted|tested|searched', a verified-currentness claim, then contradictsActionLimit on the answer alone.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The no-citation and no-URL rules are exact and should stay; the attribution and verification phrase lists are wording heuristics that also catch references to the player's own context. No direct test was found by symbol grep.",
+   "controlToKeep": "Conversation replies carry no citations, URLs, source attributions or verification claims because no evidence was selected for them.",
+   "falseRejectionExample": "Q: 'I found a note with a door code, what now?' Answer: 'According to the note you found, the code opens the east door.' The attribution target does not start with you/your, so the reply is rejected as UNSUPPORTED_VERIFICATION_CLAIM (by reading).",
+   "wordingArtifacts": [
+    "according to",
+    "Sources:",
+    "I|we verified|confirmed|checked|looked up|consulted|tested|searched",
+    "you|your|what you|the details you exemption"
+   ],
+   "unsafeIfDeleted": "A reply with no selected sources could say 'According to the official wiki, ...' or 'I verified this is current' and be delivered as if sourced.",
+   "reasonCodes": [
+    "INVALID_ANSWER_LENGTH",
+    "CITATION_PROVENANCE_MISSING",
+    "UNSUPPORTED_VERIFICATION_CLAIM",
+    "CONTRADICTORY_ACTION"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1573",
+    "src/services/gamingHybridKnowledge.ts:1201",
+    "src/liveValidationGamingAdapter.ts:301"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "checkGamingConversationalAnswerIntegrity (src/services/gamingAnswerIntegrity.ts:348-361; attribution regexes L45-46): L350-351 CITATION_PROVENANCE_MISSING, L353-358 UNSUPPORTED_VERIFICATION_CLAIM, L360 CONTRADICTORY_ACTION -> src/services/gamingPipeline.ts:1573 (integrityFailure -> throw) and src/services/gamingHybridKnowledge.ts:1201 (503 INVALID_GENERATED_ANSWER). The third caller, src/services/liveValidationGamingAdapter.ts:301, was confirmed by grep only (validation harness, not read).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A reply with no selected sources says 'According to the official wiki, ...' or 'I verified this is current' and is delivered as if sourced: fabricated provenance.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "On this route there is no acquired evidence, so an evidence-bound judge has nothing to bind to; this is a provenance guard, not a semantic-support decision. Citation markers and URLs are structural; the attribution and verification-claim parts are phrase lists that should be narrowed so in-world attributions ('According to the note you found', 'According to Ranni') are not rejected.",
+    "correction": "None on the path. The first reader's 'refactor' should not be read as moving this to the judge."
+   }
+  },
+  {
+   "id": "integrity/integrity-answer-qualifications",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "291-307",
+   "symbol": "gamingAnswerQualifications / isGamingSourcePartiallyExtracted / PARTIAL_EXTRACTION_QUALIFICATION",
+   "stage": "answer-delivery",
+   "responsibility": "Compute the server-owned notices (scoped notice, edition or advisory, partial extraction) that must lead the answer.",
+   "mechanism": "Reads server metadata only: freshnessMetadata.partialExtraction, EXTRACTION_PARTIAL findings and source edition. The strings are later matched exactly as leading paragraphs (137-139, 2149-2151, 2450-2455).",
+   "basis": "identity-metadata",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Qualification preservation from metadata is a deterministic control.",
+   "controlToKeep": "Edition, applicability and partial-extraction notices are server-authored from metadata and stay attached to the delivered answer.",
+   "callers": [
+    "src/services/gamingPipeline.ts:1167",
+    "src/services/gamingHybridKnowledge.ts:1115",
+    "src/services/gamingGameplaySelection.ts:67, 173",
+    "src/liveValidationGamingSemantic.ts:80"
+   ],
+   "tests": [
+    "tests/gaming-evidence-remediation-safeguards.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-rendered-block-equality",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "702-711, 2173-2175, 2239-2243, 2364-2377",
+   "symbol": "renderGamingProcedure / renderGamingEffect (block equality in assessGamingAnswerCoverage)",
+   "stage": "answer-delivery",
+   "responsibility": "Verify a server-rendered route or effect answer block by block.",
+   "mechanism": "Re-renders each acquired procedure and effect sentence with its source number and requires the answer's blocks to equal those renderings exactly; any leftover or duplicated block turns every accepted decision into UNSUPPORTED_CLAIM.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Exact comparison of server-rendered text with a re-derivation from evidence; no wording judgment is involved.",
+   "controlToKeep": "Server-rendered blocks are re-derived from acquired text and compared exactly; nothing outside the rendered blocks is delivered.",
+   "reasonCodes": [
+    "ACTION_MISMATCH",
+    "UNSUPPORTED_CLAIM"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1114"
+   ],
+   "tests": [
+    "tests/gaming-verified-selection-regression.test.ts",
+    "tests/gaming-structural-sufficiency.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-capability-notice-whitelist",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "803-806, 815",
+   "symbol": "isGamingCapabilityNotice",
+   "stage": "answer-delivery",
+   "responsibility": "Exempt an uncited capability notice from claim review.",
+   "mechanism": "Exact sentence patterns only: 'I|we cannot|can't browse the web (here)', 'browse for additional sources', 'verify live game state (or platform availability) here', 'answer this question in full', 'execute actions here', 'save information here'. Any other uncited notice is treated as a factual row and fails binding.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Whether a sentence asserts a gameplay fact is a semantic classification; a five-sentence whitelist rejects every other honest notice.",
+   "controlToKeep": "A sentence exempt from evidence review asserts no gameplay fact and is not cited as if a source established it.",
+   "falseRejectionExample": "Q: 'Explain Silver Class.' Answer: 'Silver Class has eight stages [1]. I can't check live server status from here.' The second sentence is not one of the fixed notices, so it is an unbound row and the answer is rejected (by reading).",
+   "wordingArtifacts": [
+    "I cannot browse the web",
+    "verify live game state here",
+    "answer this question in full",
+    "execute actions here",
+    "save information here"
+   ],
+   "unsafeIfDeleted": "none found: deleting the whitelist only makes the check stricter, since every notice would become an unbound row.",
+   "reasonCodes": [
+    "SUBJECT_BINDING",
+    "NOT_ASSESSED"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:819",
+    "src/services/gamingAnswerIntegrity.ts:2187"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "isGamingCapabilityNotice (src/services/gamingAnswerIntegrity.ts:803-806) exempts an uncited row at L819 (subjectCitationRows; L815 also strips a leading 'I cannot browse the web, but') and L2187 (rows passed to typed coverage). It never rejects by itself: a notice that does not match one of the five exact sentences stays an uncited row and is rejected downstream (subject binding L904-909, or the unassessed-row NOT_ASSESSED rule L2378-2384 under exact binding).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "none found: deleting the whitelist only makes more answers fail, because every such notice becomes an unbound row.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "The planned verdict schema has no class for non-factual sentences, and the existing judge path rejects any uncited paragraph (gamingCitedAnswerBlocks L144; full-span partition at src/services/gamingEvidenceJudge.ts:108, 159-162). Decide either that such notices are server-authored only and stripped before judging, or add an explicit non-claim span type. Until then a judged answer cannot contain one.",
+    "correction": "Role 'authoritative-reject' is inaccurate: it is an allow-list exemption (a whole-sentence regex of five fixed capability sentences). The first reader's 'none found' is right."
+   }
+  },
+  {
+   "id": "integrity/integrity-guide-overview-template",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1493-1564",
+   "symbol": "guideOverviewLines",
+   "stage": "answer-delivery",
+   "responsibility": "Render a named-mode overview from typed overview facts with server-authored lines.",
+   "mechanism": "Mixed: each fact's text must be a substring of its record and pass safeClaimPassage, labels must match a bounded character pattern and the source must match the requested version (deterministic). The lines are fixed server templates filled with extracted values; all four kinds are required, two different lines for one kind or an uncited required source abort the template, and delivery falls back to verbatim passages.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "refactor",
+   "rationale": "The template sentences (1521-1538, 1558) add fixed wording, such as the subscription and difficulty-effect lines, that is not itself quoted from evidence; each templated line should carry a judge verdict or be reduced to quoted spans.",
+   "controlToKeep": "Summary lines are built only from facts whose text is found verbatim in a selected record, each line cites that record, and any disagreement falls back to verbatim passages.",
+   "wordingArtifacts": [
+    "fixed Difficulty / Getting started / Tracking progress / Completion rewards sentences",
+    "fixed difficulty-effects sentence"
+   ],
+   "unsafeIfDeleted": "none found: without the template the renderer prints the selected passages verbatim.",
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:2025"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "guideOverviewLines (src/services/gamingAnswerIntegrity.ts:1493-1564) is called from render at L2025. When it returns lines, the delivered answer is server-authored template sentences (L1521-1558) instead of the verbatim passages; when it returns undefined (conflicting lines L1542, fewer than four fact kinds L1546, unsafe text L1510) the renderer prints passages verbatim (L2026). It never withholds an answer.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "none found: without the template the renderer prints the selected passages verbatim.",
+    "disposition": "delete-no-replacement",
+    "dispositionReason": "It is a presentation transform whose output is the one place in the catalog contract where delivered sentences are not exact acquired text, which conflicts with exact-quote binding. The facts come from English frames (gamingGuideOverviewFacts, read before context compaction only) and it is fitted to one overview shape (four fact kinds). If a readable overview is wanted, judged prose provides it.",
+    "correction": "Role 'authoritative-downgrade' is inaccurate: it changes the rendering, not the verdict."
+   }
+  },
+  {
+   "id": "integrity/integrity-claims-render-verbatim-output",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1802, 2025-2044",
+   "symbol": "createGamingEvidenceClaims.render (output)",
+   "stage": "answer-delivery",
+   "responsibility": "Build the delivered answer from acquired text only.",
+   "mechanism": "Prints each chosen entry's acquired passage text (with unit qualifiers appended) followed by its server source number, adds server notices for unverifiable details and unstated parts, caps length at 12,000 chars and marks delivery VERIFIED or PARTIAL. No model-written prose is printed.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Exact rendering of acquired text with server citations is the strongest hallucination control in scope (tests/gaming-ordinary-request-coverage.test.ts:1344-1358).",
+   "controlToKeep": "Verbatim passage rendering with server-resolved citations, preserved unit qualifiers, and server-authored notices for omitted details and unstated parts.",
+   "reasonCodes": [
+    "REFERENCE_LIMIT",
+    "RESOLVED_ASSOCIATION_WITHOUT_MARKER"
+   ],
+   "callers": [
+    "src/core/logic/trinity.ts:2367 (render)",
+    "src/services/gamingPipeline.ts:1561"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-retain-subject-claims",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "2051-2109",
+   "symbol": "retainGamingSubjectClaims",
+   "stage": "answer-delivery",
+   "responsibility": "Final wording-check gate for model prose: keep the answer, keep only its supported clauses, or withhold it.",
+   "mechanism": "Mixed: runs assessGamingAnswerCoverage and requires every decision accepted; for named subjects it may drop one unsupported clause or keep only individually supported clauses (at most 32 parts, limit clauses and citation attachment guarded). All support decisions come from the typed and literal comparisons; the clause surgery itself is structural.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "It is skipped when the judge is on (src/services/gamingPipeline.ts:1580, 1605), which makes it the existing old-path half of a shadow comparison; its clause-retention rules are worth carrying over to judge verdicts.",
+   "controlToKeep": "The backend keeps final delivery authority: only clauses with an affirmative, evidence-bound verdict are delivered, a citation is never moved onto another clause, and a limit clause is never separated from its claim.",
+   "falseRejectionExample": "tests/gaming-samurai-guide-workflow.integration.test.ts:285-303 and docs/GAMING_GUIDE_ASSISTANCE.md:310-311: Q 'Which stat should an early-game Samurai using an Uchigatana level first?' The faithful rewording 'For early survival with the Uchigatana, level Vigor first to increase health.' of the acquired Vigor sentence is withheld.",
+   "unsafeIfDeleted": "'Expert Venture requires a pass [1].' and 'It grants a bonus [2].', which no source states, would stay in the delivered answer (tests/gaming-ordinary-request-coverage.test.ts:403-404).",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "COVERAGE_GAP",
+    "EVIDENCE_BINDING"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1582",
+    "src/services/gamingPipeline.ts:1608"
+   ],
+   "tests": [
+    "tests/gaming-guide-request-selection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-prerequisite-evidence-binding.test.ts",
+    "tests/gaming-samurai-guide-workflow.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "retainGamingSubjectClaims (src/services/gamingAnswerIntegrity.ts:2051-2109) -> src/services/gamingPipeline.ts:1578-1585 (build/meta: undefined or any change -> UNSUPPORTED_CLAIM) and L1608-1618 (guide: pruned text accepted, undefined is a failure) -> throw L1641-1646. Inside: L2066-2072, deferred verification L2073-2091 (returns the answer unverified for the v2 final gate at src/services/gamingHybridKnowledge.ts:1113-1125), pruning of unsupported rows L2092-2108.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "'Expert Venture requires a pass [1].' and 'It grants a bonus [2].', which no source states, stay in the delivered answer (tests/gaming-ordinary-request-coverage.test.ts:403-404).",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Its own logic is row accounting; every keep/drop decision comes from assessGamingAnswerCoverage (literal and typed comparisons). It is the legacy final gate for direct and v1 prose and is already bypassed on the guide path when the judge is enabled (gamingPipeline.ts:1605). The backend keeps authority by enforcing the judge's closed verdicts and binding checks. One inconsistency to resolve: build/meta treat any pruning as failure while guide delivers the pruned text."
+   }
+  },
+  {
+   "id": "integrity/integrity-all-decisions-accepted",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "2388-2396",
+   "symbol": "hasGamingAnswerClaimCoverage / gamingAnswerCoversRequest",
+   "stage": "answer-delivery",
+   "responsibility": "Aggregate requirement decisions into a deliver or withhold result.",
+   "mechanism": "True only when there is at least one decision and every decision is accepted; an empty decision list is not coverage.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Fail-closed aggregation (tests/gaming-ordinary-request-coverage.test.ts:372-373 asserts an empty list is not coverage).",
+   "controlToKeep": "Delivery needs an affirmative decision for every requirement; absence of assessment is never treated as support.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1123",
+    "src/services/gamingPatchSelection.ts:72",
+    "src/liveValidationGamingSemantic.ts:96",
+    "src/services/gamingAnswerIntegrity.ts:2058, 2071, 2090"
+   ],
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-guide-request-selection.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-answer-freshness-warning",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "2440-2443, 2447-2457",
+   "symbol": "checkGamingAnswerIntegrity (advisory and source-scoped notices)",
+   "stage": "answer-delivery",
+   "responsibility": "Require the server freshness or source-scope notice and forbid currentness claims beside it.",
+   "mechanism": "Mixed: exact inclusion of the server warning strings (GAMING_UNVERIFIED_GUIDE_WARNING or GAMING_STALE_GUIDE_WARNING) and of the source-scoped notice as a leading paragraph (deterministic), plus phrase detection of verified-currentness and compatibility claims (gamingAnswerClaimsVerifiedCurrentness, qualifiedClaimExceedsScope).",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Exact presence of server notices is qualification preservation to keep; the currentness-claim detection shares the over-broad compatibility pattern.",
+   "controlToKeep": "Required freshness and source-scope notices are present verbatim as leading paragraphs, and the answer makes no currentness or compatibility claim beyond verified metadata.",
+   "falseRejectionExample": "Q: 'How long does the Barrier buff last?' (source-scoped delivery). Answer under the notice: 'The Barrier buff applies for 2.5 seconds after a perfect block [1].' The version pattern matches 'applies for 2.5' and the answer fails with UNSUPPORTED_CURRENTNESS_CLAIM (by reading).",
+   "wordingArtifacts": [
+    "verified-currentness phrases",
+    "compatibility verb plus dotted number"
+   ],
+   "unsafeIfDeleted": "An advisory or source-scoped answer could omit the unverified-guide warning or say 'this works on the current patch' while applicability is unverified.",
+   "reasonCodes": [
+    "FRESHNESS_WARNING_REQUIRED",
+    "UNSUPPORTED_CURRENTNESS_CLAIM",
+    "INVALID_ANSWER_LENGTH"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1574, 1593, 1601, 1617"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-evidence-remediation-safeguards.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "checkGamingAnswerIntegrity (src/services/gamingAnswerIntegrity.ts:2399-2464): L2440-2442 FRESHNESS_WARNING_REQUIRED when an advisory answer lacks the exact server warning string, L2443 UNSUPPORTED_CURRENTNESS_CLAIM, L2447-2463 source-scoped notice checks including qualifiedClaimExceedsScope L2456 and the patch-reference check L2458-2461 -> src/services/gamingPipeline.ts:1574, 1593, 1601, 1617 (integrityFailure -> throw L1641-1646); also called at gamingAnswerIntegrity.ts:520, src/services/gamingGameplaySelection.ts:160 and src/services/gamingPatchSelection.ts:71.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "An advisory or source-scoped answer omits the unverified-guide warning, or says 'this works on the current patch' while applicability is unverified.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "The warning check is exact inclusion of a server constant (structural); the currentness check is a phrase-regex list (src/shared/gaming/gamingFreshnessDisposition.ts:87-103, read in full). Freshness and applicability disclosure is a deterministic guard independent of evidence support and must hold even when the judge approves the content. A sturdier form is for the server to append the warning rather than require the model to reproduce it.",
+    "correction": "Callers missed: gamingAnswerIntegrity.ts:520, gamingGameplaySelection.ts:160, gamingPatchSelection.ts:71. The first reader's range omits the version-token check at L2458-2461. gamingAnswerClaimsVerifiedCurrentness also gates delivery directly at gamingPipeline.ts:1575-1577 and src/services/gamingHybridKnowledge.ts:1076."
+   }
+  },
+  {
+   "id": "clear/clear-answer-base-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "222-230",
+   "symbol": "baseAssessment",
+   "stage": "answer-delivery",
+   "responsibility": "[No production importer] Inherit evidence gates and context for the answer assessment.",
+   "mechanism": "subjectHash is hash of the answer; contextFingerprint and all six gates are copied from the evidence assessment.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The answer's claimSupport gate is the lexical evidence gate copied forward; the model review cannot set it.",
+   "controlToKeep": "Answer approval inherits identity, compatibility, freshness, provenance and security from the bound evidence.",
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-match",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "233-236",
+   "symbol": "gamingClearAnswerMatches",
+   "stage": "answer-delivery",
+   "responsibility": "[No production importer] Recheck that the delivered text is the audited text.",
+   "mechanism": "Answer profile, completed, accept and subjectHash equal to hash of the answer.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Exact-text binding after formatting; production uses answerBinding at gamingPipeline.ts:1939-1945 instead.",
+   "controlToKeep": "Approval is bound to the exact answer bytes.",
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/clear-audit-provider-routing.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-advisory-qualification",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "332-338",
+   "symbol": "runGamingClearAnswerAudit (advisory warning)",
+   "stage": "answer-delivery",
+   "responsibility": "[No production importer] Advisory answers must carry the server warning and no currentness claim.",
+   "mechanism": "Answer must include one of two server-owned warning strings and gamingAnswerClaimsVerifiedCurrentness must be false.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Exact server-string inclusion is deterministic; the currentness-claim detector (not read) is wording.",
+   "controlToKeep": "Advisory delivery always shows the server-owned warning and never claims verified currentness.",
+   "unsafeIfDeleted": "none found in production because the module is unwired; if revived, an unqualified advisory answer could present stale advice as current.",
+   "reasonCodes": [
+    "FRESHNESS_WARNING_REQUIRED",
+    "UNSUPPORTED_CURRENTNESS_CLAIM"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/gaming-currentness-preview.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "refuted",
+    "pathEvidence": "No call chain exists, for the same reason as clear-answer-explicit-citation-request: the advisory preflight (src/services/gamingClearAnswerAudit.ts:332-338) lives inside runGamingClearAnswerAudit (:272), which has no production importer. It requires exact inclusion of one of two server-owned warning strings (:333) and rejects answers that claim verified currentness (:334). The live equivalents are src/services/gamingHybridKnowledge.ts:1131-1135 (REQUIRED_QUALIFICATION_MISSING) and :1076 (gamingAnswerClaimsVerifiedCurrentness).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "none found: dead in production, and the live hybrid path enforces required qualifications and the currentness-claim check independently at gamingHybridKnowledge.ts:1076 and :1131-1135.",
+    "disposition": "delete-no-replacement",
+    "dispositionReason": "Not a live safeguard, and its intent is already implemented on the delivery path. Remove it from the ledger. File deletion is optional cleanup subject to the tests and sealed fixtures that import the module.",
+    "correction": "Role 'authoritative-reject' is wrong: there is no production caller. The qualification check that actually protects delivery is in gamingHybridKnowledge.ts, not this file."
+   }
+  },
+  {
+   "id": "completeness/critic-judge-approval-receipt",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "76-103",
+   "symbol": "hasCurrentGamingJudgment / approvals",
+   "stage": "answer-delivery",
+   "responsibility": "Confirms at delivery that a judge approval still matches the exact answer and evidence.",
+   "mechanism": "A process-local WeakMap maps the frozen proof object to the scope fingerprint; delivery recomputes scope() and requires equality. Any drift in answer, sources, passages or assessment voids the approval.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "This is deterministic integrity enforcement around the semantic verdict and matches the redesign's wrapper requirement.",
+   "controlToKeep": "Approval valid only for the exact fingerprint; no proof, or a drifted proof, withholds the answer.",
+   "reasonCodes": [
+    "INVALID_GENERATED_ANSWER",
+    "INTAKE_RETRIEVAL_FAILED",
+    "CURRENT_EVIDENCE_UNAVAILABLE"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1920",
+    "src/services/gamingHybridKnowledge.ts:1119"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-gameplay-safe-span",
+   "origin": "area-reader",
+   "file": "src/services/gamingGameplaySelection.ts",
+   "lines": "31-34",
+   "symbol": "safeSpan",
+   "stage": "answer-delivery",
+   "responsibility": "Blocks source text that could carry markup, links or instructions from being rendered verbatim.",
+   "mechanism": "Rejects empty text and any text containing square or angle brackets, backslash, asterisk, underscore, hash, semicolon or an http(s) scheme, the coverage disclaimer, or text changed by the instruction filter; one failing span aborts the whole catalog.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The filter is needed, but aborting the entire catalog for one bracketed key prompt turns a formatting character into a coverage failure. Escape or drop the single fact instead.",
+   "controlToKeep": "No source markup, URL, coverage disclaimer or instruction-filtered text is rendered verbatim; instruction-filter equality is checked on every rendered span.",
+   "falseRejectionExample": "'What does the Grapple Hook do?' vs 'The Grapple Hook unlocks ledges when you press [E].' The bracketed key prompt fails safeSpan and createGamingGameplaySelection returns undefined (by reading; not executed).",
+   "unsafeIfDeleted": "Source text containing Markdown, links or injected instructions could be rendered verbatim into the delivered answer.",
+   "callers": [
+    "src/services/gamingGameplaySelection.ts:74,88,98,110"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-requires-gameplay-selection",
+   "origin": "area-reader",
+   "file": "src/services/gamingGameplaySelection.ts",
+   "lines": "38-50",
+   "symbol": "requiresGamingGameplaySelection / requiresGamingBoundExecution / supportsGameplayFact",
+   "stage": "answer-delivery",
+   "responsibility": "Decides when the closed gameplay catalog is the only allowed final authority.",
+   "mechanism": "Guide mode and every requirement is a completion, function or execution requirement (bound execution: any execution requirement); if the catalog then cannot be built the answer is withheld.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Routing these request types through closed-ID authority matches the redesign; the false rejections come from catalog construction, not from this predicate.",
+   "controlToKeep": "For these request types free-form prose never becomes final authority when the catalog cannot be built.",
+   "falseRejectionExample": "'What does the Grapple Hook do?' with selected evidence 'The Grapple Hook unlocks ledges when you press [E].' Coverage is satisfied, but the catalog fails on safeSpan, so gamingHybridKnowledge.ts:1041-1042 returns QUESTION_COVERAGE_INSUFFICIENT.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT",
+    "UNSUPPORTED_CLAIM",
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1037-1042",
+    "src/services/gamingPipeline.ts:1365,1419-1425"
+   ],
+   "tests": [
+    "tests/gaming-post-generation-coverage.test.ts",
+    "tests/live-validation-gaming-adapter.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-gameplay-render-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingGameplaySelection.ts",
+   "lines": "137-138, 148-180",
+   "symbol": "createGamingGameplaySelection (render / matches / matchesDelivery / present / coverageText)",
+   "stage": "answer-delivery",
+   "responsibility": "Renders only backend spans for the selected IDs and binds the delivered text to that rendering.",
+   "mechanism": "Throws GAMING_SELECTION_REJECTED when the fingerprint changed, blocks repeat, a completion or execution requirement does not have exactly one fact, any requirement has none, or checkGamingAnswerIntegrity fails; present throws for an unbound answer or a refusal response mode.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Backend delivery authority: the model selects IDs and the server renders and re-verifies.",
+   "controlToKeep": "Only the backend's source-bound spans are rendered; the delivered answer equals the approved rendering under an unchanged fingerprint.",
+   "reasonCodes": [
+    "GAMING_SELECTION_REJECTED"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-guide-presentation-formatter",
+   "origin": "area-reader",
+   "file": "src/services/gamingGuidePresentation.ts",
+   "lines": "6-124",
+   "symbol": "formatGamingGuidePresentation",
+   "stage": "answer-delivery",
+   "responsibility": "Number an unambiguous 'To start X, a, then b' sentence as steps without changing its clauses.",
+   "mechanism": "English regex gates on prompt and answer (walkthrough or start procedure, 22 action verbs, no conditionals, quotes or alternatives, two to eight actions); returns the original on any doubt; the pipeline keeps the result only if it re-passes integrity (gamingPipeline.ts:1593).",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "It never rejects, but it runs before claim verification. Format after the support decision so that presentation cannot influence it.",
+   "controlToKeep": "Formatting never changes facts, order or citations and must re-pass the citation integrity check.",
+   "falseRejectionExample": "The formatted text, not the model's sentence, is what the wording claim check at gamingPipeline.ts:1605-1619 reads; splitting 'To start the venture, open the Legacy Window, then select Expert' into numbered lines could change statement matching. Not confirmed.",
+   "wordingArtifacts": [
+    "ACTION_VERBS (activate ... wait)",
+    "PROCEDURE: To start|begin|get started with",
+    "AMBIGUOUS_ACTION: if|unless|until|when|before|after|while|otherwise|instead|either|could|should|must",
+    "NON_SEQUENTIAL",
+    "LIST_PROHIBITION",
+    "PROSE_REQUEST",
+    "MECHANICS_SENTENCE_START",
+    "INLINE_SOURCE_LIMIT",
+    "STANDALONE_SOURCE_LIMIT",
+    "LIVE_LIMIT"
+   ],
+   "unsafeIfDeleted": "none found: it returns the original answer on any doubt and changes layout only.",
+   "callers": [
+    "src/services/gamingPipeline.ts:1586-1595"
+   ],
+   "tests": [
+    "tests/gaming-guide-presentation.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/services/gamingPipeline.ts:1588-1595 replaces the delivered guide text with the reformatted version only when it changed and it passes checkGamingAnswerIntegrity again (1593). It never accepts or rejects. It runs before citation resolution (1596-1604) and the guide claim check (1605-1619), which then read the reformatted text. Skipped for gameplay selections, bound citations and the judged route (1588), and for evidence-claims answers (1586). Single caller.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found. It validates nothing; deletion changes only the layout of unjudged guide prose.",
+    "disposition": "delete-no-replacement",
+    "dispositionReason": "English regex heuristics (src/services/gamingGuidePresentation.ts:6-124) that rewrite one procedure sentence into numbered steps. It is already off on the judged route, and a formatter that rewrites text after a judgment would break the answer hash binding, so it has no place in the target design; the presentation policy prompt already asks for numbered procedures (src/shared/gaming/gamingPromptCore.ts:32). Remove it together with the legacy prose route, not before, since tests that pin the numbered layout would change (not searched).",
+    "correction": "'Authoritative-downgrade' is wrong: it is a presenter that changes delivered text and cannot withhold. Because the claim check reads its output and it moves the citation to the last step, it may influence that check; I did not verify the effect. Lines are correct."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-failure-retry-mapping",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "250-261",
+   "symbol": "failure",
+   "stage": "answer-delivery",
+   "responsibility": "Build the closed failure body and decide whether the caller may retry.",
+   "mechanism": "nextAction is retry_later only for status 500 or above or 429, otherwise stop; the reason must match an upper-case code pattern of at most 80 characters; logs gaming.hybrid.validation_failure.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Keeps the reason-code set closed and the retry permission explicit.",
+   "controlToKeep": "Closed reason-code format and the stop-versus-retry mapping.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-current-response-revalidation",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "337-371",
+   "symbol": "currentResponse",
+   "stage": "answer-delivery",
+   "responsibility": "Withhold a previously produced answer or selection on replay when its authority or evidence lifetime no longer holds.",
+   "mechanism": "For non-conversation results with an answer or selected evidence it reruns validateAuthority and checks workflow.evidenceExpiresAt; failure closes the workflow with EVIDENCE_REVALIDATION_REQUIRED (REQUEST_CANCELLED when aborted) and logs gaming.hybrid.validation_outcome.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Readable history must not restore revoked or expired approvals.",
+   "controlToKeep": "Replay revalidation and evidence expiry.",
+   "reasonCodes": [
+    "EVIDENCE_REVALIDATION_REQUIRED",
+    "REQUEST_CANCELLED"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-authority-revocation.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-protect-failure-mapping",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "385-435",
+   "symbol": "protect",
+   "stage": "answer-delivery",
+   "responsibility": "Wrap every operation so expiry, cancellation and integrity failures end in a closed, fail-closed result.",
+   "mechanism": "Checks the v2 TTL, closes the workflow when nextAction is answer or stop, and maps thrown codes to EVIDENCE_REVALIDATION_REQUIRED, REQUEST_CANCELLED or EVIDENCE_MEMBERSHIP_INVALID (409); anything else becomes 503 SERVICE_UNAVAILABLE.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Guarantees no partial or unverified result escapes an exception path.",
+   "controlToKeep": "Fail-closed mapping and workflow closure on terminal actions.",
+   "reasonCodes": [
+    "WORKFLOW_EXPIRED",
+    "EVIDENCE_REVALIDATION_REQUIRED",
+    "REQUEST_CANCELLED",
+    "EVIDENCE_MEMBERSHIP_INVALID",
+    "SERVICE_UNAVAILABLE"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-hybrid-v2-lifecycle.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-candidate-acquisition-outcome",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "515-562",
+   "symbol": "candidateAcquisitionOutcome",
+   "stage": "answer-delivery",
+   "responsibility": "Replace the workflow reason with an honest acquisition summary when a submission selected no evidence.",
+   "mechanism": "When there is no answer, nothing selected and every decision is rejected, it emits SOURCE_ACQUISITION_UNVERIFIED, CANDIDATE_SOURCES_REJECTED with per-reason counts, a uniform size/extraction/format reason, INSUFFICIENT_GAMEPLAY_EVIDENCE, SOURCE_EXTRACTION_INSUFFICIENT or QUESTION_COVERAGE_INSUFFICIENT with a fixed qualification.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Relabel only; it changes no acceptance decision. Its label map (526-534) would need entries for any new judge verdict codes.",
+   "controlToKeep": "Honest distinction between transport, format, extraction and coverage failures; no claim that public guides do not exist.",
+   "reasonCodes": [
+    "SOURCE_ACQUISITION_UNVERIFIED",
+    "CANDIDATE_SOURCES_REJECTED",
+    "SOURCE_TOO_LARGE",
+    "SOURCE_EXTRACTION_FAILED",
+    "UNSUPPORTED_SOURCE_FORMAT",
+    "INSUFFICIENT_GAMEPLAY_EVIDENCE",
+    "SOURCE_EXTRACTION_INSUFFICIENT",
+    "QUESTION_COVERAGE_INSUFFICIENT"
+   ],
+   "tests": [
+    "tests/gaming-mixed-candidate-failures.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/gaming-backend-discovery.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-clarification-redaction-guard",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "577-621",
+   "symbol": "clarification",
+   "stage": "answer-delivery",
+   "responsibility": "Return a clarification only when its text carries no redactable or credential-like content and the conversation has room for the reply.",
+   "mechanism": "If redactString changes the question, or it contains a number of seven or more digits or password|credential|private key|api key|access token, it returns 400 INVALID_REQUEST with stop; otherwise REQUEST_CLARIFICATION_REQUIRED, or 409 CLARIFICATION_CONTEXT_FULL when the conversation reply slot is full (599-601).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Prevents echoing sensitive text inside a clarification.",
+   "controlToKeep": "Redaction equality check and the sensitive-term guard.",
+   "reasonCodes": [
+    "INVALID_REQUEST",
+    "REQUEST_CLARIFICATION_REQUIRED",
+    "CLARIFICATION_CONTEXT_FULL"
+   ],
+   "tests": [
+    "tests/gaming-conversational-acceptance.integration.test.ts",
+    "tests/gaming-clarification-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-generated-answer-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1074-1088",
+   "symbol": "answer",
+   "stage": "answer-delivery",
+   "responsibility": "Withhold a generated draft that is a fallback, ungrounded, empty, too long, or that claims verified currentness under advisory or scoped delivery.",
+   "mechanism": "fallbackReason, groundingStatus other than 'grounded', empty text, length over 18,000, or (advisory or scoped) gamingAnswerClaimsVerifiedCurrentness returns 503; unstated parts without a notice and GAMING_ANSWER_REJECTED become discovery with QUESTION_COVERAGE_INSUFFICIENT and up to 12 missing parts; otherwise INVALID_GENERATED_ANSWER or a generation-failure reason, with nextAction stop for v2.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The structural checks are integrity controls; the currentness-claim phrase list is a wording proxy for qualification preservation that a judge check could carry.",
+   "controlToKeep": "Fallback, grounded, non-empty and 18,000-character checks; unstated-parts routing; v2 stop without regeneration; an advisory answer never asserts verified currentness.",
+   "falseRejectionExample": "Question: 'How does the Unsheathe skill work?' Source: 'This build is compatible with the latest patch.' A draft that repeats that source sentence under advisory freshness matches the currentness-claim regex set and is withheld; the rejection is policy-correct because the backend has not verified currentness.",
+   "wordingArtifacts": [
+    "gamingAnswerClaimsVerifiedCurrentness phrase set (gamingFreshnessDisposition.ts 87-105): is now live, verified current, compatible with the latest patch, current patch is N"
+   ],
+   "unsafeIfDeleted": "A fallback or ungrounded draft would be delivered as an evidence answer, and an advisory answer could state that it is verified for the current patch.",
+   "reasonCodes": [
+    "INVALID_GENERATED_ANSWER",
+    "QUESTION_COVERAGE_INSUFFICIENT",
+    "PROVIDER_TIMEOUT_WITH_EVIDENCE",
+    "PROVIDER_TIMEOUT_WITHOUT_EVIDENCE",
+    "GENERATION_UNAVAILABLE"
+   ],
+   "tests": [
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts",
+    "tests/gaming-freshness-disposition.test.ts",
+    "tests/gaming-post-generation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "Path: src/services/gamingHybridKnowledge.ts:1074-1088. Triggers: a fallback reason, a grounding status other than 'grounded', an empty response, more than 18,000 characters, or, when an advisory or scoped notice is in force, a match from gamingAnswerClaimsVerifiedCurrentness. Unstated parts with GAMING_ANSWER_REJECTED route to discovery QUESTION_COVERAGE_INSUFFICIENT (1079-1081); otherwise HTTP 503, with nextAction stop on v2 and reason INVALID_GENERATED_ANSWER or a provider-failure reason (1083-1087). Wording: four of the five triggers are structural. The fifth is twelve phrase regexes over the answer (src/shared/gaming/gamingFreshnessDisposition.ts:87-105), applied only to answers allowed on unverified currentness.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Provider fallback text, ungrounded output, or an empty or oversized response delivered as a grounded guide; and an advisory answer that tells the player it is verified for the current patch when currentness was not verified.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Schema and provider-outcome integrity plus qualification preservation. The phrase regexes guard a real unsafe claim and fire only on qualified answers. A judge could later take over 'does the answer assert verified currentness', but removing the check first would weaken a named control. One small gap by reading: the hedge list at gamingFreshnessDisposition.ts:84 does not include 'unknown whether', so 'it is unknown whether 1.12 is the current patch' would be treated as a currentness claim."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-required-qualification-present",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1131-1135",
+   "symbol": "answer",
+   "stage": "answer-delivery",
+   "responsibility": "Require server-authored qualifications to appear verbatim in the delivered answer.",
+   "mechanism": "The scoped notice must be an exact paragraph of the response; under advisory delivery the qualification or the advisory qualification must be an exact substring; every source-edition warning must be an exact substring; otherwise 503 REQUIRED_QUALIFICATION_MISSING with stop.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Qualification preservation by exact binding to server-authored text.",
+   "controlToKeep": "Exact presence of scoped notice, advisory qualification and edition warnings.",
+   "reasonCodes": [
+    "REQUIRED_QUALIFICATION_MISSING"
+   ],
+   "tests": [
+    "tests/gaming-minecraft-edition-scope.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-partial-evidence-reason",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1142-1148",
+   "symbol": "reported",
+   "stage": "answer-delivery",
+   "responsibility": "Label a partially supported answer honestly on success.",
+   "mechanism": "v2 with an evidence_claims_v1 binding and claimDelivery PARTIAL yields ACCEPTED_PARTIAL_EVIDENCE; when the unstated-parts notice is present in the response, coverageSatisfied is set false and up to 12 missing parts are listed; at most 8 sources are returned.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Qualification and honesty labelling driven by binding flags.",
+   "controlToKeep": "Partial delivery is always labelled with its missing parts.",
+   "reasonCodes": [
+    "ACCEPTED_PARTIAL_EVIDENCE",
+    "ACCEPTED_EVIDENCE"
+   ],
+   "tests": [
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-conversational-answer-integrity",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1192-1217",
+   "symbol": "answerConversation",
+   "stage": "answer-delivery",
+   "responsibility": "Deliver an evidence-free conversational answer only when it has no fallback, no sources and passes the conversational integrity check.",
+   "mechanism": "A fallbackReason, any source, or a checkGamingConversationalAnswerIntegrity finding returns 503 with stop and INVALID_GENERATED_ANSWER or a generation-failure reason; a single short 'you' question (at most 1,000 characters) becomes a clarification; success is CONVERSATIONAL_ANSWER with grounding 'model_knowledge' and no sources.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Keeps ungrounded answers labelled and source-free. The body of checkGamingConversationalAnswerIntegrity (gamingAnswerIntegrity.ts 348) was not read, so the rating covers only the owned branch.",
+   "controlToKeep": "Conversational answers carry no sources and are labelled model_knowledge; fallback drafts are never delivered; stop without regeneration.",
+   "wordingArtifacts": [
+    "playerQuestion regex: a single sentence starting what|which|where|how|when|would you prefer|do you|are you|have you that mentions you or your and ends with a question mark"
+   ],
+   "unsafeIfDeleted": "A model-knowledge draft carrying sources or failing the integrity check would be delivered as CONVERSATIONAL_ANSWER, presenting ungrounded text with citations.",
+   "reasonCodes": [
+    "INVALID_GENERATED_ANSWER",
+    "PROVIDER_TIMEOUT_WITHOUT_EVIDENCE",
+    "GENERATION_UNAVAILABLE",
+    "CONVERSATIONAL_ANSWER",
+    "REQUEST_CLARIFICATION_REQUIRED"
+   ],
+   "tests": [
+    "tests/gaming-conversational-acceptance.integration.test.ts",
+    "tests/chatgpt-gaming-contract.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "Path: src/services/gamingHybridKnowledge.ts:1199-1205. After generation on the conversation route, a fallback reason, any returned source, or a non-empty result from checkGamingConversationalAnswerIntegrity (src/services/gamingAnswerIntegrity.ts:348-361) returns HTTP 503 with nextAction stop. Lines 1208-1212 turn a response that is a single question to the player into a clarification. Otherwise 1213-1216 deliver CONVERSATIONAL_ANSWER with grounding model_knowledge. Wording: fallback reason, source count, length, numeric citations, reference definitions and URLs are structural; attribution phrases, a 'Sources:' heading, 'I verified/checked/tested...', the currentness phrases and the single-question pattern are wording.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A model-knowledge answer that presents itself as verified or sourced: invented citations or links, 'according to the official patch notes', or a claim to be current, delivered with no evidence behind it.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is the only gate on the ungrounded route, and it enforces that an answer with no evidence cannot claim evidence. Citation integrity and hallucination prevention both depend on it. Its false positives (for example 'I checked a few options') cost a retry on a route that has no evidence to judge, so there is nothing for the judge to take over.",
+    "correction": "The cited range 1192-1217 is the whole function. The gate is line 1201 and the checks live in gamingAnswerIntegrity.ts:348-361, outside the first reader's files."
+   }
+  },
+  {
+   "id": "identity/identity-patch-selection-render",
+   "origin": "area-reader",
+   "file": "src/services/gamingPatchSelection.ts",
+   "lines": "66-76",
+   "symbol": "createGamingPatchSelection.render",
+   "stage": "answer-delivery",
+   "responsibility": "Re-verify the selected facts before the patch answer is returned.",
+   "mechanism": "Reads only catalog ids, re-runs review on the release line and each fact, runs the answer integrity and request coverage checks, and throws 'Unverified Gaming patch selection' on any failure.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Final binding of the rendered answer to the catalog.",
+   "controlToKeep": "Selected ids must come from the catalog and the rendered answer is re-verified before delivery.",
+   "reasonCodes": [
+    "Unverified Gaming patch selection"
+   ],
+   "tests": [
+    "tests/gaming-patch-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-refusal-substance-check",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "157, 301-340, 1535-1556",
+   "symbol": "isPureGamingProviderRefusal",
+   "stage": "answer-delivery",
+   "responsibility": "Stop a refusal or citation-only output from being delivered as guidance.",
+   "mechanism": "Removes qualifications and citations from the pre-limitation candidate, then rejects when the reasoning stage reported response mode refusal, an English first-person refusal regex matches (at most 320 characters, capability words, no continuation), or nothing visible remains.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "True positives are well tested and a limitation beside real guidance survives. The regex is English and first-person only; a structured refusal signal or the judge's answersRequest flag is more robust.",
+   "controlToKeep": "A refusal plus server-added notices or citations is never a completed answer.",
+   "wordingArtifacts": [
+    "leading sorry|unfortunately|regrettably, as an AI|language model",
+    "I|we cannot|can't, am|are unable to, do not have",
+    "help, answer this question, provide the requested information",
+    "browse, call tools, access the web|live external data, verify external state",
+    "but|however|still|instead|based on|using the provided|supplied"
+   ],
+   "unsafeIfDeleted": "'I cannot browse the web or access live external data.' with a prepended qualification would be delivered as a completed grounded answer on prose routes.",
+   "reasonCodes": [
+    "GAMING_PROVIDER_ERROR",
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE",
+    "unusable_response",
+    "no_gameplay"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/services/gamingPipeline.ts:1536-1556: after qualifications and citations are stripped, a structured refusal mode, isPureGamingProviderRefusal (301-325) or an empty candidate throws GAMING_PROVIDER_UNUSABLE_RESPONSE without reportIntegrityFailure, so the catch yields fallbackReason GAMING_PROVIDER_ERROR (1849) and the recovery envelope; hybrid maps that to 503 (src/services/gamingHybridKnowledge.ts:1074-1087). It runs on the conversation lane as well.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "On the hybrid conversation lane a bare refusal such as 'I cannot browse the web or access live external data.' would be delivered as a completed model-knowledge answer: checkGamingConversationalAnswerIntegrity (src/services/gamingAnswerIntegrity.ts:348-361) has no rule against it and no judge runs there. On research routes later checks would still withhold it, but as a rejected answer rather than a provider failure.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It asks whether the provider produced any gameplay content, which is output usability and not evidence support, and it is the only such check on the conversation lane. Keep it. The structured signal (reasoningHonesty.responseMode) is language-independent; the regex is English-only, capped at 320 characters and narrow (a first-person opener plus a generic remainder, or a named capability with no continuation), so false rejections look unlikely, as the reader said.",
+    "correction": "The outcome is labelled GAMING_PROVIDER_ERROR, not GAMING_ANSWER_REJECTED, because reportIntegrityFailure is not called. Where responseMode is set inside Trinity was not read by me either. Lines are correct; the function is 301-325 and 327-340 is a separate citation-stripping helper."
+   }
+  },
+  {
+   "id": "pipeline/pipeline-trinity-output-integrity-rethrow",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "164-168, 254-299, 1786-1826",
+   "symbol": "runGameplayPipeline (TRINITY_OUTPUT_INTEGRITY_FAILED)",
+   "stage": "answer-delivery",
+   "responsibility": "Preserve Trinity's structural output-integrity failure for the module formatter.",
+   "mechanism": "Logs bounded, allowlisted diagnostics (abrupt ending, broken numbering, fallback splice) and rethrows; the module returns GENERATION_INTEGRITY_FAILED with no answer.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "A layout defect voids a complete answer. Truncation and splice detection should keep rejecting; a numbering restart could be repaired deterministically or delivered unchanged.",
+   "controlToKeep": "Truncated or fallback-spliced output is never delivered; diagnostics stay bounded and free of provider text.",
+   "falseRejectionExample": "tests/gaming-guide-answer-delivery.integration.test.ts:2542-2568: for 'How should I prepare and then travel to the village?' a complete answer with two numbered lists (1-6, then 1-4) separated by one newline is withheld with integrityIssues broken_numbering; the same text with a heading between the lists is delivered. The marker sequence comes from a live failure.",
+   "reasonCodes": [
+    "TRINITY_OUTPUT_INTEGRITY_FAILED",
+    "GENERATION_INTEGRITY_FAILED",
+    "broken_numbering",
+    "abrupt_mid_sentence_ending",
+    "fallback_spliced_mid_answer"
+   ],
+   "callers": [
+    "src/services/arcanos-gaming.ts:116-140, 223-226"
+   ],
+   "tests": [
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/arcanos-gaming.modes.test.ts",
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-fallback-grounding-downgrade",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "507-611",
+   "symbol": "formatGameplaySuccessWithLogs",
+   "stage": "answer-delivery",
+   "responsibility": "Never report a fallback response as grounded in supplied evidence.",
+   "mechanism": "groundedInSuppliedEvidence is forced false whenever a fallbackReason is present (540-543) and the reason is copied to the envelope (563).",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The downgrade is correct for recovery text, but a stale retrieval reason should not label a verified answer.",
+   "controlToKeep": "Recovery text never claims grounding in supplied evidence.",
+   "falseRejectionExample": "Live retrieval throws a non-timeout error, stored knowledge then supplies valid passages and generation succeeds; only the timeout reason is cleared (1157), so the earlier reason reaches the completed envelope (1954) and a verified answer is labelled as fallback. Not confirmed by a test.",
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-grounding-response.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-exact-literal-shortcut",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "756-769",
+   "symbol": "tryExtractExactLiteralPromptShortcut (call site)",
+   "stage": "answer-delivery",
+   "responsibility": "Return a requested exact literal without retrieval or generation.",
+   "mechanism": "When the extractor (outside this scope) finds a literal, no supplied guide is required and no evidence was prepared, the literal is returned with empty sources and zero provider calls.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A bypass rather than a rejection; the output is the user's own literal with grounding status unavailable. Extractor wording rules were not read.",
+   "controlToKeep": "Never applies to supplied-guide or prepared-evidence requests; literal output is never marked grounded.",
+   "unsafeIfDeleted": "none found: deleting it sends literal requests through the normal evidence path.",
+   "tests": [
+    "tests/exactLiteralPromptShortcut.test.ts",
+    "tests/api-arcanos-honesty.e2e.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/services/gamingPipeline.ts:757 calls tryExtractExactLiteralPromptShortcut; 761-768 return an ok:true envelope holding the caller-dictated literal with sources [] and no fallbackReason, before retrieval, the build and meta game check (942-944), progression, freshness and CLEAR. Skipped for conversation, supplied-guide and hybrid (prepared) requests (757, 761). Pinned by tests/gaming.direct-answer.test.ts:2559-2583. On the module path the unbound envelope then passes ResponseComposerAgent.compose (src/services/gamingAgents.ts:674-712), which wraps it in Quick Answer, Steps and Watch Outs sections (derived by reading, not run; no module-level test found).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found. Without the shortcut these prompts go through retrieval and the evidence gates and are withheld; the system prompt still tells the model to return a requested literal (src/shared/gaming/gamingPromptCore.ts:156 and 169), but an uncited literal cannot pass the claim checks. Cost: some retrieval spend and a recovery message in place of the literal.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "This is a wording-triggered bypass, not a validator: seven regex patterns over the prompt (src/services/exactLiteralPromptShortcut.ts:18-58) let up to 160 caller-chosen characters leave as a successful Gaming answer with no evidence, citation or game check. It cannot move to the judge or to integrity checks. The maintained guide keeps it on purpose as a compatibility shortcut (docs/GAMING_GUIDE_ASSISTANCE.md:843), so the owner has to choose: retire it, or keep it but mark the envelope as non-gameplay output and exempt it from the composer.",
+    "correction": "The role is an authoritative bypass (short-circuit accept), not a downgrade. The extractor the reader did not open is purely lexical. The reader also missed that the module composer rewrites the supposedly exact literal, and that Trinity's own copy of the shortcut is disabled for Gaming (src/core/logic/trinity.ts:1022), which leaves this call site as the only live one for Gaming. Lines 756-769 are correct."
+   }
+  },
+  {
+   "id": "pipeline/pipeline-qualification-prepend",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1167-1187",
+   "symbol": "qualifyAnswer",
+   "stage": "answer-delivery",
+   "responsibility": "Guarantee that trusted server qualifications lead the answer verbatim.",
+   "mechanism": "Counts only leading standalone paragraphs equal to a qualification as present and prepends the missing ones; empty answers stay empty (used at 1568 and 1616).",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Deterministic notice placement.",
+   "controlToKeep": "Required qualifications are verbatim, leading and standalone, and cannot make an empty answer substantive.",
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-clear-pipeline.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-provider-client-unavailable",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1260-1285",
+   "symbol": "runGameplayPipeline (client check)",
+   "stage": "answer-delivery",
+   "responsibility": "Return recovery text when no provider client exists.",
+   "mechanism": "A missing client returns recovery text with GAMING_PROVIDER_UNAVAILABLE.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Availability outcome; preserves authority-unavailable behaviour.",
+   "controlToKeep": "No helper model or default substitutes for the configured authority.",
+   "reasonCodes": [
+    "GAMING_PROVIDER_UNAVAILABLE"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-progress-recovery.test.ts",
+    "tests/arcanos-gaming.test.ts",
+    "tests/gaming-grounding-response.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-integrity-failure-withholding",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1402-1417, 1641-1656, 1836-1877",
+   "symbol": "reportIntegrityFailure / catch reclassification",
+   "stage": "answer-delivery",
+   "responsibility": "Withhold the whole answer on any integrity failure and classify it as rejected, not as an outage.",
+   "mechanism": "Any integrity code throws; the catch also converts an unresolved citation resolution or a server-rejected selection into a reported failure; the envelope carries fixed recovery text, GAMING_ANSWER_REJECTED and, for a withheld selection, the unstated parts.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Complete-answer withholding is the policy to keep. The example is a carrier-contract violation rather than a support decision; a judged-prose fallback would address it without weakening this control.",
+   "controlToKeep": "No partial model text after a failure; rejected answers stay distinguishable from provider outages; claim counts are logged without claim text.",
+   "falseRejectionExample": "tests/gaming-guide-answer-delivery.integration.test.ts:1842-1849: final output 'In SWTOR 8.0, Expert Venture has eight stages and awards a reward for each completed stage. [1]' is correct and cited but is prose where the selection JSON was required, and the answer is withheld with integrity_rejected. The path through this catch was inferred, not executed.",
+   "reasonCodes": [
+    "GAMING_ANSWER_REJECTED",
+    "GAMING_PROVIDER_ERROR",
+    "UNSUPPORTED_CLAIM",
+    "CITATION_SOURCE_MISMATCH",
+    "CITATION_NOT_FOUND",
+    "GAMING_SELECTION_REJECTED",
+    "citation_rejected",
+    "integrity_rejected"
+   ],
+   "tests": [
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/gaming.direct-answer.test.ts",
+    "tests/live-validation-gaming-adapter.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-post-generation-revalidation",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1913-1934",
+   "symbol": "runGameplayPipeline (final evidence revalidation)",
+   "stage": "answer-delivery",
+   "responsibility": "Confirm that evidence, applicability, citation binding and judge proof are unchanged after generation.",
+   "mechanism": "Re-runs the deterministic CLEAR assessment and requires accept with the same context fingerprint and subject hash, matching evidence for citation associations and a current judge proof; otherwise recovery text.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Deterministic re-check of identity and binding.",
+   "controlToKeep": "An answer is bound to the exact evidence set and policy it was generated and judged against.",
+   "reasonCodes": [
+    "CURRENT_EVIDENCE_UNAVAILABLE",
+    "INTAKE_RETRIEVAL_FAILED",
+    "CITATION_SOURCE_MISMATCH",
+    "EVIDENCE_BINDING_CONFLICT"
+   ],
+   "tests": [
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-hybrid-authority-revocation.test.ts",
+    "tests/gaming-cr2-claim-identity.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-mcp-output-schema",
+   "origin": "area-reader",
+   "file": "src/shared/chatgpt/gamingMcpContract.ts",
+   "lines": "29-29",
+   "symbol": "isGamingMcpOutput",
+   "stage": "answer-delivery",
+   "responsibility": "Validates every MCP tool output before it is returned.",
+   "mechanism": "Ajv validation of { statusCode, result } against the tool's output schema.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Schema integrity at the delivery boundary.",
+   "controlToKeep": "No response leaves the MCP surface unless it matches the published output schema.",
+   "reasonCodes": [
+    "GAMING_OUTPUT_INVALID"
+   ],
+   "callers": [
+    "src/chatgpt/gaming.ts:94",
+    "src/routes/chatgptGamingMcp.ts"
+   ],
+   "tests": [
+    "tests/chatgpt-gaming-contract.test.ts",
+    "tests/gaming-conversational-acceptance.integration.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-clear-answer-binding",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/gamingClearAnswerBinding.ts",
+   "lines": "7-11",
+   "symbol": "hasBoundGamingClearAnswer",
+   "stage": "answer-delivery",
+   "responsibility": "Checks that a CLEAR answer audit is completed, accepted and bound to the exact response hash.",
+   "mechanism": "Requires profile 'answer', assessmentStatus 'completed', decision 'accept' and subjectHash equal to gamingClearHash(response).",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "At HEAD the only importers are preview fixtures (gamingClearPreviewFixture.ts and gamingCurrentnessPreviewFixture.ts); no production caller was found by git grep.",
+   "controlToKeep": "Hash binding between an accepted answer audit and the delivered text.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-answer-finding-promotion",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "44-46, 209-211",
+   "symbol": "GAMING_CLEAR_NONBLOCKING_ANSWER_FINDINGS",
+   "stage": "answer-delivery",
+   "responsibility": "Make every non-style finding on a completed answer assessment blocking.",
+   "mechanism": "Closed allow-list of three STYLE_ codes; all other finding severities are rewritten to blocking.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "A model cannot downgrade a material defect. Only reachable through the answer profile, which production does not run.",
+   "controlToKeep": "Model output cannot lower severity of factual, citation or applicability findings.",
+   "falseRejectionExample": "An informational warning code outside the three style codes rejects an otherwise supported answer.",
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-exact-answer-floor",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "175-190, 242-244",
+   "symbol": "exactAnswerOverallMeetsFloor",
+   "stage": "answer-delivery",
+   "responsibility": "Decide borderline answer scores at the 4.0 floor without float error.",
+   "mechanism": "BigInt decimal arithmetic when the float overall is within an epsilon band of the floor.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Arithmetic correctness only.",
+   "controlToKeep": "A mathematically subthreshold score still fails.",
+   "tests": [
+    "tests/gaming-clear-policy.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-material-fact-unresolved",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "249-250",
+   "symbol": "createGamingClearAssessment",
+   "stage": "answer-delivery",
+   "responsibility": "Block an answer when any dimension carries an unresolved fact.",
+   "mechanism": "Answer profile only: any non-empty unresolvedFacts adds blocking MATERIAL_FACT_UNRESOLVED.",
+   "basis": "semantic-model",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Deterministic check over model-authored fields. Reachable only through the unwired answer audit and preview fixtures.",
+   "controlToKeep": "No accept while a needed fact is flagged unresolved.",
+   "reasonCodes": [
+    "MATERIAL_FACT_UNRESOLVED"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file"
+  },
+  {
+   "id": "identity/identity-guide-scope-notice",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessDisposition.ts",
+   "lines": "17-23",
+   "symbol": "gamingGuideScopeNotice",
+   "stage": "answer-delivery",
+   "responsibility": "State which version scope the backend checked.",
+   "mechanism": "Fixed notice text; a version is printed only when it matches a numeric pattern.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Qualification preservation.",
+   "controlToKeep": "The answer states only the scope the backend verified and never implies publisher authority.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:866"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-source-scoped-notice",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessDisposition.ts",
+   "lines": "46-80",
+   "symbol": "gamingSourceDate / gamingSourceScopedGuideNotice",
+   "stage": "answer-delivery",
+   "responsibility": "Render per-source date provenance and the compatibility disclaimer.",
+   "mechanism": "Strict date check, per-source 'published / last updated / accessed' wording, pre-release note, and a fixed compatibility sentence.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Server-owned qualification text.",
+   "controlToKeep": "Source-scoped answers always carry the backend's own date provenance and compatibility disclaimer.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:895, 935"
+   ],
+   "tests": [
+    "tests/gaming-freshness-disposition.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-answer-claims-currentness",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessDisposition.ts",
+   "lines": "83-105",
+   "symbol": "gamingAnswerClaimsVerifiedCurrentness (NUMBERED_CURRENTNESS, UNCERTAIN_VERSION)",
+   "stage": "answer-delivery",
+   "responsibility": "Stop a qualified answer from asserting verified currentness or live rollout.",
+   "mechanism": "About twelve regexes over the generated answer: 'is/are (now) live|available|enabled|active|released on|across|for ... servers|realms|regions|platforms', 'verified/confirmed current', 'this build is current', 'the latest build', 'compatible with the latest patch', 'current patch is N', 'N is the current version', after neutralizing a few 'not verified' phrases.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The property is important but is a claim-level meaning judgment; ordinary availability sentences trip it.",
+   "controlToKeep": "An answer delivered under advisory or source-scoped qualification must not affirm current-patch verification or live rollout unless a verified official index proof is bound to that claim.",
+   "falseRejectionExample": "Question: 'How do I start Expert Ventures in SWTOR?' Answer sentence under a scoped notice: 'Venture missions are available on all platforms once you reach level 80 [1].' -> first regex matches -> 503 INVALID_GENERATED_ANSWER even when the cited source says exactly that.",
+   "wordingArtifacts": [
+    "live",
+    "available",
+    "enabled",
+    "active",
+    "released",
+    "deployed",
+    "servers",
+    "realms",
+    "regions",
+    "platforms",
+    "verified",
+    "confirmed",
+    "proven",
+    "guaranteed",
+    "current",
+    "up-to-date",
+    "latest",
+    "newest",
+    "compatible with",
+    "works on",
+    "applies to",
+    "valid for",
+    "tested on",
+    "updated for",
+    "optimized for"
+   ],
+   "unsafeIfDeleted": "A qualified answer could state 'this build is verified for the latest patch' or 'patch 1.16 is the current version' with no official index evidence.",
+   "reasonCodes": [
+    "INVALID_GENERATED_ANSWER",
+    "UNSUPPORTED_CURRENTNESS_CLAIM"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1076",
+    "src/services/gamingPipeline.ts:1575",
+    "src/services/gamingAnswerIntegrity.ts:355, 1489, 2443",
+    "src/services/gamingClearAnswerAudit.ts:334"
+   ],
+   "tests": [
+    "tests/gaming-advisory-strictness.test.ts",
+    "tests/gaming-currentness-preview-failure.test.ts",
+    "tests/gaming-currentness-preview.test.ts",
+    "tests/gaming-freshness-disposition.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingFreshnessDisposition.ts:83-105 -> src/services/gamingHybridKnowledge.ts:1074-1087 (an advisory or scoped-notice answer that matches -> HTTP 503 with INVALID_GENERATED_ANSWER, answer withheld); src/services/gamingPipeline.ts:1575-1577 (integrity failure UNSUPPORTED_CURRENTNESS_CLAIM); src/services/gamingAnswerIntegrity.ts:355-358 (UNSUPPORTED_VERIFICATION_CLAIM), 1488-1491, 2443 (UNSUPPORTED_CURRENTNESS_CLAIM); src/services/gamingClearAnswerAudit.ts:332-337 (blocking finding). src/shared/gaming/liveValidationObservation.ts:176 only observes. The four non-hybrid sites were seen through grep context, not full reads.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "An answer delivered with an 'unverified compatibility' or advisory notice could still state 'Patch 1.16 is the current version' or 'this build is verified for the latest patch', an unsupported currentness claim that contradicts its own notice.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Whether an answer asserts verified currentness is a claim-level semantic question: the claim has no supporting passage and contradicts the notice. The existing judge instructions already separate what a source documents from what holds in another version (src/services/gamingEvidenceJudge.ts:42-43), but that judge is skipped for source-scoped delivery (gamingHybridKnowledge.ts:1091-1092), so the transfer requires running the judge on those answers. Keep a narrow deterministic backstop for numbered claims ('<version> is the current patch', 'current patch is <n>') bound to index proof.",
+    "correction": "Callers and codes are right. Additional code-reading false positive (not executed): the first pattern (line 92) matches in-world objects, for example 'The lever is active on the platform above you.' or 'The chest is available on the platform to the left.', which on a source-scoped or advisory answer withholds the whole answer with a 503."
+   }
+  },
+  {
+   "id": "identity/identity-source-edition-qualification",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGameIdentity.ts",
+   "lines": "183-186",
+   "symbol": "buildGamingSourceEditionQualification",
+   "stage": "answer-delivery",
+   "responsibility": "Disclose a source-reported edition when the player gave none.",
+   "mechanism": "Returns a fixed qualification sentence when the source edition qualifies under the match rule.",
+   "basis": "identity-metadata",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Qualification preservation, not rejection.",
+   "controlToKeep": "The source's edition is disclosed as a source assertion and never presented as the player's edition.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:855",
+    "src/services/gamingAnswerIntegrity.ts:304"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-preview.test.ts",
+    "tests/gaming-post-generation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-grounding-execution-outcome-label",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGrounding.ts",
+   "lines": "18-20",
+   "symbol": "resolveGamingExecutionOutcome",
+   "stage": "answer-delivery",
+   "responsibility": "Label an execution as fallback or completed.",
+   "mechanism": "Returns 'fallback' when a fallbackReason string is present, else 'completed'. Consumers of the label were not traced.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A label only; it keeps fallback output from being reported as a completed guide answer.",
+   "controlToKeep": "Fallback output is never labelled as a completed answer.",
+   "callers": [
+    "src/services/arcanos-gaming.ts:471",
+    "src/services/gamingPipeline.ts:603"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-guide-response-compose",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/gamingGuideResponseCore.ts",
+   "lines": "4-23",
+   "symbol": "composeGroundedGamingGuideResponse",
+   "stage": "answer-delivery",
+   "responsibility": "Passes grounded guide prose through unchanged, otherwise defers to the legacy composer.",
+   "mechanism": "Returns the trimmed response only when mode is 'guide', groundingStatus is 'grounded' and no fallbackReason exists; otherwise null.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Prevents fallback or ungrounded output from being presented as a completed guide answer.",
+   "controlToKeep": "Fallback and ungrounded output never use the grounded passthrough.",
+   "callers": [
+    "src/services/gamingAgents.ts:680"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-guide-outcome-and-search-hint",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridPolicyCore.ts",
+   "lines": "209-224",
+   "symbol": "projectGamingGuideOutcome / gamingGuideSearchHint",
+   "stage": "answer-delivery",
+   "responsibility": "Maps the backend state to a frontend outcome and builds a privacy-safe search hint.",
+   "mechanism": "answer_ready requires state answer_ready, an answer and nextAction answer; the hint keeps only the sanitised game name and words from a public topic lexeme list, stripping URLs, emails and long numbers.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Backend delivery authority and privacy filtering; neither reads evidence wording.",
+   "controlToKeep": "Only a completed backend answer maps to answer_ready; no player or account text enters search hints.",
+   "tests": [
+    "tests/gaming-guide-outcomes.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-answer-binding",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingPresentedAnswerBinding.ts",
+   "lines": "9-33",
+   "symbol": "hasBoundGamingPresentedAnswer",
+   "stage": "answer-delivery",
+   "responsibility": "Prove that the delivered text is the text the pipeline verified.",
+   "mechanism": "A non-enumerable symbol carries policy version, response hash, evidence fingerprints, factual-integrity kind and judge proof (attached at gamingPipeline.ts:571-576, 1936-1947); the check compares the policy version and the hash of the current response.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Hash binding; no wording is involved.",
+   "controlToKeep": "Any mutation of a verified answer invalidates the binding; the proof is process-local and never serialized.",
+   "callers": [
+    "src/services/gamingAgents.ts:674",
+    "src/services/gamingHybridKnowledge.ts:1100"
+   ],
+   "tests": [
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-live-runtime.test.ts",
+    "tests/live-validation-gaming-adapter.test.ts",
+    "tests/gaming-judge-pipeline.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-source-scoped-delivery",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingQuestionFreshnessPolicy.ts",
+   "lines": "163-172",
+   "symbol": "allowsGamingSourceScopedDelivery",
+   "stage": "answer-delivery",
+   "responsibility": "Decides whether an answer may be delivered as scoped to its source when applicability is unverified.",
+   "mechanism": "Guide mode only; refused for live currentness, independent compatibility, historical scope, seasonal or live_status classification, or 'no|exclude|without|reject|omit (any) unverified|outdated|historical|pre-release|preview|planned'. When allowed, APPLICABILITY_UNVERIFIED and freshness findings are non-blocking (gamingClearEvidence.ts:198, 204-205).",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The delivery rule is a sound integrity policy; it inherits the wording errors of the classifiers it calls.",
+   "controlToKeep": "Source-scoped delivery carries a scoped notice and is never used when the player asked for verified, current, live or historical applicability.",
+   "falseRejectionExample": "Q: 'What crops are best in the first season?' S: 'In spring, plant parsnips and potatoes first.' Classified seasonal, so source-scoped delivery is refused and unverified applicability becomes blocking (static).",
+   "unsafeIfDeleted": "If always allowed, unverified-applicability answers would be delivered even when verification was demanded.",
+   "reasonCodes": [
+    "APPLICABILITY_UNVERIFIED",
+    "SOURCE_FRESHNESS_UNVERIFIED"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts",
+    "src/shared/gaming/gamingClearEvidence.ts",
+    "src/shared/gaming/gamingClearSource.ts"
+   ],
+   "tests": [
+    "tests/gaming-freshness-disposition.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingQuestionFreshnessPolicy.ts:163-172 -> src/shared/gaming/gamingClearEvidence.ts:123, 198, 204-205; src/shared/gaming/gamingClearSource.ts:1023; src/services/gamingHybridKnowledge.ts:743 -> 751-760 -> 1018 (delivery with a source-scoped notice instead of withholding). It is an admit switch.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "If removed so that it always allowed: answers with unverified applicability are delivered even when the player demanded verified, live or historical currentness. If removed so that it never allowed: no unsafe output, more withheld answers.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is the list of cases where a qualified, source-scoped answer must not replace verification (live, verified-release, historical, seasonal, live status, and an explicit 'no unverified/outdated' request at 171). Keep it; its inputs are the classifiers above."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-generation-failure-reason",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRecoveryResponse.ts",
+   "lines": "18-26",
+   "symbol": "resolveGamingGenerationFailureReason",
+   "stage": "answer-delivery",
+   "responsibility": "Classify a generation failure as provider timeout or unavailable.",
+   "mechanism": "Only fallbackReason INTAKE_UPSTREAM_TIMEOUT or INTAKE_UNKNOWN_TIMEOUT yields PROVIDER_TIMEOUT_WITH_EVIDENCE or PROVIDER_TIMEOUT_WITHOUT_EVIDENCE (by evidenceSelected); everything else is GENERATION_UNAVAILABLE.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Only normalised provider-timeout metadata can classify a timeout; the classification grants no retry for v2.",
+   "controlToKeep": "The two-code timeout rule.",
+   "reasonCodes": [
+    "PROVIDER_TIMEOUT_WITH_EVIDENCE",
+    "PROVIDER_TIMEOUT_WITHOUT_EVIDENCE",
+    "GENERATION_UNAVAILABLE"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1084-1086",
+    "src/services/gamingHybridKnowledge.ts:1203"
+   ],
+   "tests": [
+    "tests/gaming-progress-recovery.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-recovery-class",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRecoveryResponse.ts",
+   "lines": "28-32",
+   "symbol": "resolveGamingRecoveryClass",
+   "stage": "answer-delivery",
+   "responsibility": "Choose which fixed recovery text applies.",
+   "mechanism": "Guide mode with a needed progression clarification gives clarification_required; a timeout gives the with- or without-evidence class; otherwise generation_unavailable when evidence was selected, else source_unavailable.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Selects fixed text only; it inherits the progression wording rule listed under hybrid-progress-point-required.",
+   "controlToKeep": "Recovery text never invents gameplay actions (comment at 40).",
+   "callers": [
+    "src/shared/gaming/gamingRecoveryResponse.ts:42"
+   ],
+   "tests": [
+    "tests/gaming-progress-recovery.test.ts",
+    "tests/gaming-progress-recovery-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-safe-game-label",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRecoveryResponse.ts",
+   "lines": "34-38",
+   "symbol": "safeGameLabel",
+   "stage": "answer-delivery",
+   "responsibility": "Echo the game name in recovery text only when it is safe.",
+   "mechanism": "Strips control, bidi and markup characters, collapses whitespace, cuts to 120 characters and falls back to 'this game' when redaction changes the label or it contains a URL or email address.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Output hygiene for caller-supplied text.",
+   "controlToKeep": "Sanitisation and the redaction equality check.",
+   "callers": [
+    "src/shared/gaming/gamingRecoveryResponse.ts:43"
+   ],
+   "tests": [
+    "tests/gaming-progress-recovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-hinted-request-parts",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3214-3225",
+   "symbol": "gamingHintedRequestParts / gamingBoundedWords",
+   "stage": "answer-delivery",
+   "responsibility": "Exposes the server's own reading of the question parts for a hinted-subject intent so delivery can report parts the sources do not state.",
+   "mechanism": "Returns the lexical requirements (hint removed) only when the bound intent has hintedSubject; gamingBoundedWords limits labels to eight terms and 80 characters of plain words.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "This is the existing not-stated reporting channel and can carry judged requirement parts unchanged.",
+   "controlToKeep": "Request parts shown to the player are the server's reading of the player's words: bounded plain words with no markup, link or citation, admitting no evidence.",
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:1847,1850"
+   ],
+   "tests": [
+    "tests/gaming-intent-projection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}

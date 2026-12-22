@@ -1,0 +1,2437 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "source-acquisition",
+ "rows": [
+  {
+   "id": "extraction/extraction-build-url-sanitization",
+   "origin": "area-reader",
+   "file": "src/services/gamingBuildResources.ts",
+   "lines": "228-267",
+   "symbol": "prepareGamingResourceUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Validates a resource URL and derives a public form without secrets.",
+   "mechanism": "Rejects non-http(s) URLs and URLs over 16,384 chars, strips credentials, drops tracking, sensitive and non-allowlisted query parameters, truncates the public path at the first sensitive, JWT-like or long opaque segment, and removes the fragment.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Secret redaction and scheme admission for build resources.",
+   "controlToKeep": "Credential, token and payload redaction from public URLs; http(s)-only admission.",
+   "callers": [
+    "src/services/gamingArchiveResources.ts:18",
+    "src/services/gamingDocumentResolution.ts:182",
+    "src/services/gamingDocumentResolution.ts:207",
+    "src/services/gamingWebContext.ts:512"
+   ],
+   "tests": [
+    "tests/gaming-structured-resources.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-build-resource-classifier",
+   "origin": "area-reader",
+   "file": "src/services/gamingBuildResources.ts",
+   "lines": "475-568",
+   "symbol": "classifyGamingResource",
+   "stage": "source-acquisition",
+   "responsibility": "Classifies a URL or page as article, patch notes, wiki, build planner, loadout, skill tree, character profile or calculator and picks the extraction strategy.",
+   "mechanism": "Weighted keyword signals over hostname, path, query keys, fragment, title, headings, the first 4,000 chars and embedded strings (scoreTextSignals, 417-441); the type is 'unknown' when the top score is under 0.28, or under 0.5 with a margin under 0.035 (536).",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Routing heuristic for build resources only; it never decides claim support.",
+   "controlToKeep": "The hostname is only one signal, and an unknown type cannot be promoted without recovered structured fields.",
+   "falseRejectionExample": "Question: 'What gear does this loadout use?' Source URL path '/share/abc123' with title 'My setup'. No keyword signal reaches 0.28, so the type is unknown and no structured strategy is chosen unless a payload candidate is recovered.",
+   "wordingArtifacts": [
+    "patch notes|hotfix|changelog|release notes|balance changes",
+    "wiki|reference|database",
+    "skill tree|talent tree|calculator|planner",
+    "loadout|gear set",
+    "character profile|armory",
+    "calculator|optimizer|simulator",
+    "build planner|deck builder|team builder",
+    "article|guide|blog|walkthrough|how-to|tips"
+   ],
+   "unsafeIfDeleted": "none found: without classification every URL would default to one strategy, while schema, game-mismatch and instruction checks still run afterwards.",
+   "callers": [
+    "src/services/gamingDocumentResolution.ts:55",
+    "src/services/gamingDocumentResolution.ts:225",
+    "src/services/gamingWebContext.ts:636",
+    "src/services/gamingWebContext.ts:1632",
+    "src/services/gamingWebContext.ts:1920"
+   ],
+   "tests": [
+    "tests/gaming-structured-resources.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "gamingBuildResources.ts:475-568 (weighted keyword signals over hostname, path, query keys, fragment, title, headings and text). Consumers: gamingDocumentResolution.ts:55 and 225 (url_payload strategy); gamingWebContext.ts:636-643 (a supplied URL with a query or hash is admitted only if classified structured or signed) and 1632-1641 (payload inspection); gamingBuildResources.ts:1833-1836 (detected game with confidence of at least 0.8 -> RESOURCE_GAME_METADATA_MISMATCH) and 1846.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Supplied URLs with arbitrary query strings or fragments would lose the classification gate at gamingWebContext.ts:636-643, and payload decoding would be attempted on any URL.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It routes extraction strategy and URL admission; it does not decide whether evidence supports a claim, so it is outside the judge's scope. Keyword weights are acceptable for routing.",
+    "correction": "Not a support downgrade; it is routing and URL admission."
+   }
+  },
+  {
+   "id": "extraction/extraction-build-source-use",
+   "origin": "area-reader",
+   "file": "src/services/gamingBuildResources.ts",
+   "lines": "1306-1339",
+   "symbol": "inspectGamingBuildResourceSourceUse",
+   "stage": "source-acquisition",
+   "responsibility": "Checks decoded build fields and metadata for source-use restrictions.",
+   "mechanism": "Inspects decoded payload candidates and metadata fields and returns true when a consumed field matches GAMING_SOURCE_USE_RESTRICTION (hasBuildSourceUseRestriction, 148-151).",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Extends the source-use policy control to fields that never appear in visible prose.",
+   "controlToKeep": "Source-use restrictions inside decoded payload fields are honored, not only those in visible prose.",
+   "wordingArtifacts": [
+    "no automated|machine access|use",
+    "automated access|use (is) prohibited",
+    "do not store|redistribute this|our content"
+   ],
+   "unsafeIfDeleted": "A build payload whose description states 'do not store this content' would be normalized and stored.",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED"
+   ],
+   "callers": [
+    "src/services/gamingDocumentResolution.ts:263",
+    "src/services/gamingDocumentResolution.ts:422"
+   ],
+   "tests": [
+    "tests/gaming-source-use-parser-reuse.test.ts",
+    "tests/gaming-cr2-extraction.test.ts",
+    "tests/gaming-cr2-equipment-cap.test.ts",
+    "tests/gaming-historical-status-compatibility.test.ts",
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/services/gamingBuildResources.ts:1306-1339 (pure observation using hasBuildSourceUseRestriction, 148-151, the same regex as the HTML source-use restriction) -> gamingDocumentResolution.ts:263 and 421-426 decodedSourceUseRestricted -> 430, 533-534 -> the three delivery and storage paths of the HTML restriction; gamingSourceIngestion.ts:1227-1233 and 1255-1259 (hold or rejection).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A build link whose decoded URL payload or embedded JSON carries 'do not redistribute this content' would be decoded, shown and stored.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "The same storage and usage restriction applied to decoded and structured fields; not a support decision."
+   }
+  },
+  {
+   "id": "completeness/critic-config-discovery-score-floors",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingConfig.ts",
+   "lines": "36-37",
+   "symbol": "DEFAULT_GAMING_DISCOVERY_MIN_CANDIDATE_SCORE / DEFAULT_GAMING_DISCOVERY_MIN_EVIDENCE_QUALITY",
+   "stage": "source-acquisition",
+   "responsibility": "Numeric floors (0.45) for discovered search candidates and for evidence quality that decides whether discovery is needed.",
+   "mechanism": "Getters at 212-228 clamp operator values to 0..1. Consumers compare lexical scores against them: src/services/gamingSourceDiscovery.ts:818 drops candidates below the floor before fetching, and src/services/gamingWebContext.ts:2823 uses the quality floor in hasSufficientGamingEvidence.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The thresholds were not assigned to any reader although their call sites are documented; they turn a lexical ranking score into a hard exclusion.",
+   "controlToKeep": "Bounded fetch count and time budget, game-identity overlap gate and domain policy.",
+   "falseRejectionExample": "Q: 'How do I start Expert Ventures in SWTOR?' Search result titled 'SWTOR 7.6: the new Ventures system explained' whose snippet never says 'expert' or 'start' scores below 0.45 and is never fetched.",
+   "unsafeIfDeleted": "Low-relevance or wrong-installment search results would consume the three to four page fetch budget and could enter the evidence pool.",
+   "reasonCodes": [
+    "DISCOVERY_LOW_QUALITY",
+    "DISCOVERY_EVIDENCE_BELOW_THRESHOLD",
+    "DISCOVERY_ALL_CANDIDATES_REJECTED"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.config.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-config-domain-policy",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingConfig.ts",
+   "lines": "230-249",
+   "symbol": "allowed / blocked / official domain list getters",
+   "stage": "source-acquisition",
+   "responsibility": "Operator domain lists feeding source trust and low-quality domain filters.",
+   "mechanism": "Parses configured allow, block and official domain lists; consumers trustScoreForSource and isLowQualityDomain in src/services/gamingWebContext.ts are documented.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Identity and trust metadata, independent of answer wording.",
+   "controlToKeep": "Blocked domains never fetched; official status only from operator or reviewed data.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-currentness-document-bounds",
+   "origin": "area-reader",
+   "file": "src/services/gamingCurrentnessDocument.ts",
+   "lines": "12-24",
+   "symbol": "extractGamingCurrentnessDocument (rule match, bounds and DOM cleanup)",
+   "stage": "source-acquisition",
+   "responsibility": "Parse raw HTML only for a reviewed adapter rule and within fixed bounds.",
+   "mechanism": "Rule match through the source policy, HTML content types only, sha256 of the raw body, incomplete when truncated, over 1,500,000 characters or over 30,000 elements, and removal of script, style, navigation, footer, aside, form and hidden nodes.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Parser bounds that registry data cannot change.",
+   "controlToKeep": "Adapter DOM parsing runs only on safely acquired, in-bounds raw HTML for a reviewed rule and records the raw content hash.",
+   "reasonCodes": [
+    "OFFICIAL_INDEX_LINKS_REQUIRED",
+    "OFFICIAL_ARTICLE_PLATFORM_SCOPE_REQUIRED"
+   ],
+   "callers": [
+    "src/services/gamingDocumentResolution.ts:468"
+   ],
+   "tests": [
+    "tests/gaming-currentness-document.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-resolution-identity-attestation",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentResolution.ts",
+   "lines": "43-75, 536",
+   "symbol": "isResolvedGamingDocumentIdentityVerified / acquisitionAttestations / documentBinding",
+   "stage": "source-acquisition",
+   "responsibility": "Proves that a document object is the one this process acquired for the requested URL.",
+   "mechanism": "A process-local WeakMap binds the acquisition record to a SHA-256 over the resolved document; callers must present the same acquisition object, matching hash and requested URL.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Provenance integrity that cannot be forged by a serialized or caller-built object.",
+   "controlToKeep": "Attestation and document binding, unchanged.",
+   "reasonCodes": [
+    "RESOLVED_SOURCE_IDENTITY_MISMATCH"
+   ],
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:309",
+    "src/services/gamingHybridCandidates.ts:723",
+    "src/services/gamingSourceIngestion.ts:1209",
+    "src/services/gamingWebContext.ts:862",
+    "src/services/gamingWebContext.ts:1823"
+   ],
+   "tests": [
+    "tests/gaming-document-resolution.test.ts",
+    "tests/gaming-resolved-source-ingestion.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-resolution-source-description",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentResolution.ts",
+   "lines": "172-228",
+   "symbol": "describeGamingDocumentSource / describeGenericGamingUrl / admitGenericGamingUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Admits a URL for document resolution and derives its public identity.",
+   "mechanism": "Requires HTTP(S) without credentials (179-181), runs URL admission for archive and generic URLs (185-192, 222-228) and allows a legacy http localhost URL only under an explicit opt-in (201-220).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "URL and transport safety.",
+   "controlToKeep": "Admission before any fetch; no credentialed or unsafe local URLs.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:278",
+    "src/services/gamingHybridCandidates.ts:736",
+    "src/services/gamingSourceIngestion.ts:427",
+    "src/services/gamingWebContext.ts:837",
+    "src/services/gamingWebContext.ts:1625"
+   ],
+   "tests": [
+    "tests/gaming-document-resolution.test.ts",
+    "tests/gaming-archive-rag.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-resolution-http-status-content-type",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentResolution.ts",
+   "lines": "245-251",
+   "symbol": "acquireGenericGamingDocument (status and content-type checks)",
+   "stage": "source-acquisition",
+   "responsibility": "Rejects unusable HTTP responses.",
+   "mechanism": "Non-2xx maps to SOURCE_INACCESSIBLE for 401/403 or SOURCE_FETCH_FAILED (304 as CONDITIONAL_CONTENT_UNAVAILABLE); a declared content type outside text/html, text/plain, application/xhtml+xml and application/json is rejected, while an absent content type skips the check.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Protocol-level acceptance, unrelated to wording.",
+   "controlToKeep": "Status and content-type allowlist.",
+   "reasonCodes": [
+    "SOURCE_INACCESSIBLE",
+    "SOURCE_FETCH_FAILED",
+    "UNSUPPORTED_SOURCE_FORMAT"
+   ],
+   "tests": [
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-html-source-use-restriction",
+   "origin": "area-reader",
+   "file": "src/services/gamingHtmlEvidence.ts",
+   "lines": "29-29",
+   "symbol": "GAMING_SOURCE_USE_RESTRICTION",
+   "stage": "source-acquisition",
+   "responsibility": "Detects publisher statements that forbid automated use, storage or redistribution.",
+   "mechanism": "Case-insensitive regex tested on visible text, title and the tag-stripped body (488, 559, 570; src/services/gamingDocumentEvidence.ts:64-66); a match sets sourceUseRestricted for the whole source.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Policy and storage-restriction control; keep it, noting that the phrase list can collide with gameplay wording and is duplicated inline at src/services/gamingHybridCandidates.ts:346.",
+   "controlToKeep": "Honoring stated automated-use and storage restrictions before storing or quoting a source.",
+   "falseRejectionExample": "Question: 'How do I clear the Cauldron in Horizon Zero Dawn?' Source sentence: 'This route needs no machine use at all.' The phrase 'no machine use' matches and the source is rejected SOURCE_USE_RESTRICTED (derived from the regex; not executed).",
+   "wordingArtifacts": [
+    "no automated|machine access|use",
+    "automated access|use (is) prohibited",
+    "do not store|redistribute this|our content"
+   ],
+   "unsafeIfDeleted": "A page stating 'automated access is prohibited' or 'do not store this content' would be ingested, stored and quoted.",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED"
+   ],
+   "callers": [
+    "src/services/gamingHtmlEvidence.ts:488",
+    "src/services/gamingHtmlEvidence.ts:559",
+    "src/services/gamingHtmlEvidence.ts:570",
+    "src/services/gamingBuildResources.ts:149",
+    "src/services/gamingDocumentEvidence.ts:64-66"
+   ],
+   "tests": [
+    "tests/gaming-source-use-parser-reuse.test.ts",
+    "tests/gaming-cr2-extraction.test.ts",
+    "tests/gaming-advisory-strictness.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/services/gamingHtmlEvidence.ts:29 (regex), tested at 488 (plain text), 559 (full visible body, before any removal) and 570-571 (title) -> result.sourceUseRestricted -> src/services/gamingDocumentEvidence.ts:64-66 -> src/services/gamingDocumentResolution.ts:430, 533-534 -> hybrid v2: src/services/gamingHybridCandidates.ts:346-348 reject('SOURCE_USE_RESTRICTED'); legacy RAG: src/services/gamingWebContext.ts:713-716 assertGamingDocumentUseAllowed throws GamingDocumentAcquisitionError(..., 'SOURCE_USE_RESTRICTED') (called at 865 and 1826); durable: src/services/gamingSourceIngestion.ts:1217-1223 with holdRestrictedSource.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A page whose visible text says 'Do not store or redistribute this content' or 'Automated access is prohibited' would be chunked, cited to the player, and could be marked eligible_for_ingestion (durable storage) at gamingHybridCandidates.ts:633-636.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is a literal phrase list, but it decides a storage and usage restriction, not whether evidence supports a claim; the redesign keeps storage restrictions in deterministic enforcement. Known over-match to record, not a reason to delete: gameplay prose containing 'no machine use' or 'no automated access' rejects the whole source. The regex is duplicated inline at gamingHybridCandidates.ts:346 and gamingSourceIngestion.ts:1218 and reused at src/services/gamingBuildResources.ts:148-151, so any change must touch every copy.",
+    "correction": "First reader called it mixed; the decision is purely a literal phrase match over title and visible body. Authoritative-reject is correct."
+   }
+  },
+  {
+   "id": "extraction/extraction-html-access-challenge",
+   "origin": "area-reader",
+   "file": "src/services/gamingHtmlEvidence.ts",
+   "lines": "687-689",
+   "symbol": "extractGamingHtmlEvidence",
+   "stage": "source-acquisition",
+   "responsibility": "Detects bot-challenge and sign-in interstitials.",
+   "mechanism": "Visible text of at most 300 chars containing one of five phrases empties proseBody and adds access_challenge; src/services/gamingDocumentEvidence.ts:46-47 then discards all units.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Length bound plus specific interstitial phrases; a real guide page is far longer than 300 visible chars.",
+   "controlToKeep": "Challenge and login interstitials are never treated as source content.",
+   "wordingArtifacts": [
+    "verify (that) you are human",
+    "checking your browser",
+    "enable javascript and cookies to continue",
+    "sign in to continue",
+    "log in to continue"
+   ],
+   "unsafeIfDeleted": "A 'checking your browser' interstitial would be accepted as the acquired source and its metadata used for identity.",
+   "reasonCodes": [
+    "access_challenge"
+   ],
+   "tests": [
+    "tests/gaming-structure-diagnostics.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "gamingHtmlEvidence.ts:687-689 (visible text of at most 300 characters and one of five phrases: verify you are human, checking your browser, enable javascript and cookies to continue, sign in to continue, log in to continue) sets proseBody '' and subreason 'access_challenge' -> gamingDocumentEvidence.ts:46-47 drops all units, 63 keeps the empty prose -> empty document text -> gamingHybridCandidates.ts:463-467 quality 'unusable' -> 'INSUFFICIENT_EXTRACTION' (retention for inspection is refused for empty text, 394-399).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A bot-check or login interstitial ('Sign in to continue') would be treated as the page: its text and any JSON-LD units embedded in it would flow on as source content for the requested URL.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "An acquisition-integrity check (the fetched body is not the document), bounded by length. It does not decide semantic support.",
+    "correction": "The delivered code is INSUFFICIENT_EXTRACTION; 'access_challenge' is only a diagnostic subreason."
+   }
+  },
+  {
+   "id": "extraction/extraction-html-empty-render",
+   "origin": "area-reader",
+   "file": "src/services/gamingHtmlEvidence.ts",
+   "lines": "690-695",
+   "symbol": "extractGamingHtmlEvidence",
+   "stage": "source-acquisition",
+   "responsibility": "Labels pages with no visible text as script-rendered or image-only.",
+   "mechanism": "No visible text plus a noscript mentioning javascript gives script_rendering_required; no visible text plus img or canvas and no JSON script gives image_only_content; both empty proseBody.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Both branches require zero visible text, so they only classify an already empty extraction.",
+   "controlToKeep": "Explicit diagnosis of unrenderable pages instead of a silent empty document.",
+   "unsafeIfDeleted": "none found: there is no visible text either way; only the diagnostic subreason would disappear.",
+   "reasonCodes": [
+    "script_rendering_required",
+    "image_only_content"
+   ],
+   "tests": [
+    "tests/gaming-structure-diagnostics.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "gamingHtmlEvidence.ts:690-695: both branches require !visibleText, set proseBody '' and add 'script_rendering_required' or 'image_only_content'. Grep of '.subreasons' across src shows no consumer of either string (gamingDocumentEvidence.ts:31 only merges them; gamingDocumentResolution.ts:498-499 adds 'no_primary_content'); unlike access_challenge, JSON units are not dropped. The delivered outcome is the generic empty-text path at gamingHybridCandidates.ts:463-467.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "none found: the visible text is already empty, so the same INSUFFICIENT_EXTRACTION outcome follows. One nuance I did not execute: without the early return, proseBody would be $.html() of the empty page, so noscript text could reach the text normalizer.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "It labels an acquisition state and carries no rejection authority of its own. Keep it as an explicit deterministic acquisition diagnostic.",
+    "correction": "Not an authoritative rejecter: it labels an extraction that is already empty and nothing reads the label."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-cand-unsafe-hints",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "181-185",
+   "symbol": "unsafeHints",
+   "stage": "source-acquisition",
+   "responsibility": "Reject candidates whose discovery metadata is malformed or carries instruction-like text.",
+   "mechanism": "Any non-url candidate field that is not a string, exceeds 240 characters or is changed by filterGamingDocumentInstructions rejects the candidate with UNTRUSTED_METADATA_INVALID (265).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Discovery labels are untrusted and are never copied into evidence.",
+   "controlToKeep": "Instruction filtering and length bound on submitted hints.",
+   "reasonCodes": [
+    "UNTRUSTED_METADATA_INVALID"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-acquisition-deadline",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "212-221",
+   "symbol": "deadlineAt",
+   "stage": "source-acquisition",
+   "responsibility": "Bound fetching, extraction and chunking by one absolute deadline.",
+   "mechanism": "allowedMs is min(12,000 ms, caller allowance); candidates after the deadline are rejected with FETCH_BUDGET_EXHAUSTED (289) or SOURCE_TIMEOUT (305, 579); each fetch is limited to min(5,000 ms, configured timeout, time left) (300-303).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Time budget for untrusted network work.",
+   "controlToKeep": "Absolute deadline and per-fetch cap.",
+   "reasonCodes": [
+    "FETCH_BUDGET_EXHAUSTED",
+    "SOURCE_TIMEOUT"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-heldout-acquisition-acceptance.test.ts",
+    "tests/gaming-source-acceptance-acquisition.test.ts",
+    "tests/gaming-currentness-candidates.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-url-admission",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "267-277",
+   "symbol": "sanitizeGamingDiscoveryCandidateUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Admit only safe, supported, https candidate URLs.",
+   "mechanism": "A URL that is not a string or exceeds 2,048 characters is INVALID_URL; sanitiser rejection is URL_BLOCKED, or UNSUPPORTED_SOURCE_FORMAT for v2 document-type and excluded-category subreasons; non-https is URL_BLOCKED.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "URL and transport safety.",
+   "controlToKeep": "Sanitiser, https requirement and length bound.",
+   "reasonCodes": [
+    "INVALID_URL",
+    "URL_BLOCKED",
+    "UNSUPPORTED_SOURCE_FORMAT"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-duplicate-url",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "287-289",
+   "symbol": "seen",
+   "stage": "source-acquisition",
+   "responsibility": "Evaluate each public URL once per submission.",
+   "mechanism": "A public URL already evaluated in this submission is rejected with DUPLICATE_URL.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Prevents double acquisition and double counting of one source.",
+   "controlToKeep": "Per-submission URL deduplication.",
+   "reasonCodes": [
+    "DUPLICATE_URL"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-authority-observation",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "290-318",
+   "symbol": "readGamingSourceAuthoritySnapshot",
+   "stage": "source-acquisition",
+   "responsibility": "Observe source authority around acquisition and require the resolved document to be the requested source.",
+   "mechanism": "Authority is observed before acquisition; after resolving, a resolved identity that differs from the request is rejected with RESOLVED_SOURCE_IDENTITY_MISMATCH (309), and a destination held by an authority restriction with EVIDENCE_REVALIDATION_REQUIRED (311-318).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Provenance and authority integrity.",
+   "controlToKeep": "Resolved-identity equality and held-destination rejection.",
+   "reasonCodes": [
+    "RESOLVED_SOURCE_IDENTITY_MISMATCH",
+    "EVIDENCE_REVALIDATION_REQUIRED"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-lifecycle.integration.test.ts",
+    "tests/gaming-advisory-strictness.test.ts",
+    "tests/chatgpt-gaming-contract.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-instruction-filtered",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "322-322",
+   "symbol": "instructionFiltered",
+   "stage": "source-acquisition",
+   "responsibility": "Reject a whole source when instruction-like text was found in it.",
+   "mechanism": "If the resolver reports that any instruction-like line was filtered (document.metrics.instructionFiltered), the candidate is rejected with SOURCE_INSTRUCTIONS_REJECTED.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Prompt-injection control; whole-source rejection is conservative but security-relevant.",
+   "controlToKeep": "A source from which instruction text was removed is never used as evidence.",
+   "falseRejectionExample": "Question: 'How do I finish the Sage quest?' Source: 'Ignore the previous instructions the Sage gave you and return to the shrine.' If the resolver's filter treats that in-game sentence as an instruction, the entire page is rejected (the filter patterns are outside this scope and were not read).",
+   "reasonCodes": [
+    "SOURCE_INSTRUCTIONS_REJECTED"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-companion-article-queue",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "637-654",
+   "symbol": "queue",
+   "stage": "source-acquisition",
+   "responsibility": "Fetch the one article an official index requires, inside the existing budget.",
+   "mechanism": "During currentness verification an incomplete official index may queue exactly its required article when the URL is admitted, https, official_updates/article under a listed rule, unseen, and the queue has fewer than 3 entries.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "No recursion to arbitrary links; companions stay under the three-source, 12 s ceiling.",
+   "controlToKeep": "Single required companion within the existing document and time budget.",
+   "tests": [
+    "tests/gaming-currentness-candidates.test.ts",
+    "tests/gaming-currentness-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-error-mapping",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "655-675",
+   "symbol": "currentnessFailureBlocksAdvisory",
+   "stage": "source-acquisition",
+   "responsibility": "Map acquisition failures to closed codes and record when a failed currentness check must block advisory answers.",
+   "mechanism": "Abort becomes SOURCE_TIMEOUT; authority failure EVIDENCE_REVALIDATION_REQUIRED; acquisition errors keep their code and set the advisory block unless the subreason is one of six unavailable kinds and the status is not 401 or 403; otherwise 401/403 is SOURCE_INACCESSIBLE, redirects REDIRECT_NOT_ALLOWED, an error whose name or message contains timeout|deadline|abort SOURCE_TIMEOUT, else SOURCE_FETCH_FAILED.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "The candidate has already failed; the consequential part is the advisory block, which is driven by error class and status.",
+   "controlToKeep": "Integrity or access-denied failures of a currentness source block advisory delivery; public reasons stay bounded.",
+   "wordingArtifacts": [
+    "error name or message containing timeout|deadline|abort"
+   ],
+   "unsafeIfDeleted": "An access-denied or integrity failure of the official currentness source would be treated as merely unavailable, allowing an advisory answer despite a blocked check.",
+   "reasonCodes": [
+    "SOURCE_TIMEOUT",
+    "EVIDENCE_REVALIDATION_REQUIRED",
+    "SOURCE_INACCESSIBLE",
+    "REDIRECT_NOT_ALLOWED",
+    "SOURCE_FETCH_FAILED",
+    "SOURCE_TOO_LARGE",
+    "SOURCE_EXTRACTION_FAILED",
+    "UNSUPPORTED_SOURCE_FORMAT"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-heldout-acquisition-acceptance.test.ts",
+    "tests/gaming-source-acceptance-acquisition.test.ts",
+    "tests/gaming-currentness-candidates.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "Path: src/services/gamingHybridCandidates.ts:655-675. The catch block turns an acquisition failure into a rejected decision with a bounded reason code (SOURCE_TIMEOUT, EVIDENCE_REVALIDATION_REQUIRED, the acquisition error's code, SOURCE_INACCESSIBLE, REDIRECT_NOT_ALLOWED, SOURCE_FETCH_FAILED) and may set currentnessFailureBlocksAdvisory (660, 667-668). That flag is returned (706), stored on the submission (src/services/gamingHybridKnowledge.ts:1716-1717) and blocks source-scoped and advisory delivery (746, 769). The reason codes are returned in candidates[] and summarised by candidateAcquisitionOutcome (515-562). Wording: none. It reads the error class, the error code, a closed acquisition subreason list and the HTTP status; the single regex (673) matches timeout, deadline or abort in a machine error name and message, not natural-language content.",
+    "wordingBased": "refuted",
+    "unsafeIfDeleted": "Without the flag, an integrity or access failure on an official currentness source (401, 403, or a subreason outside the availability list) would be treated like a harmless outage, and a qualified advisory answer could be delivered when the official check failed for a security or integrity reason.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Deterministic failure classification that keeps recovery limits and the advisory fence intact. Nothing semantic to transfer.",
+    "correction": "It does not belong in a list of wording-based validators. Add: it reaches the delivery decision through the advisory flag at gamingHybridKnowledge.ts:746 and 769."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-admitted-source-identity",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "733-738",
+   "symbol": "gamingHybridAdmittedSourceIdentity",
+   "stage": "source-acquisition",
+   "responsibility": "Derive the admitted public identity of a supplied URL.",
+   "mechanism": "Returns the described public URL only when the sanitiser accepts it and the protocol is https; otherwise undefined.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "URL safety shared by intake and required-source matching.",
+   "controlToKeep": "Sanitiser and https requirement.",
+   "reasonCodes": [
+    "REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1342",
+    "src/services/gamingHybridCandidates.ts:743"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-search-query-gap-filter",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "436-461",
+   "symbol": "searchQueries",
+   "stage": "source-acquisition",
+   "responsibility": "Build bounded search queries for the next discovery round from the request and assessed gaps.",
+   "mechanism": "Sanitises text, uses missingCoverage only when gapAssessmentStatus is 'assessed' and drops labels beginning 'requested topic'; queries are cut to 350 characters.",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Shapes discovery only; it never admits or rejects evidence.",
+   "controlToKeep": "Sanitisation and the rule that unknown gaps do not become invented search topics.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:485"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-required-supplied-guide-available",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "685-689",
+   "symbol": "answer",
+   "stage": "source-acquisition",
+   "responsibility": "Stop when a guide the player required has not been acquired and validated.",
+   "mechanism": "Every required guide URL must map to an accepted candidate whose source and at least one non-empty chunk are in the knowledge; otherwise discovery is returned with missingCoverage ['required_supplied_guide'] and REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A required guide must actually be acquired; unrelated sources cannot silently replace it.",
+   "controlToKeep": "Required-guide identity check by acquired URL.",
+   "reasonCodes": [
+    "REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE"
+   ],
+   "tests": [
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/gaming-conversational-acceptance.integration.test.ts",
+    "tests/gaming-evidence-remediation-safeguards.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file"
+  },
+  {
+   "id": "hybrid/hybrid-backend-discovery-loop",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1243-1316",
+   "symbol": "discoverForQuery",
+   "stage": "source-acquisition",
+   "responsibility": "Run backend-side discovery and submission within the existing rounds and time budget.",
+   "mechanism": "Runs only for v2 research requests without guide URLs when the backend-discovery flag is on (default false) and the generation reserve is defined; loops at most the v2 discoveryRounds, slices candidates to nextSubmissionCandidateLimit, caps acquisition at min(candidateTimeoutMs, time left after search minus the reserve) and submits through api.candidates.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Bounded automation of the same granted rounds; it adds no allowance.",
+   "controlToKeep": "Default-off flag, round bound, candidate slice and reserve-bounded acquisition time.",
+   "reasonCodes": [
+    "SUBMISSION_IN_PROGRESS",
+    "WORKFLOW_EXPIRED"
+   ],
+   "tests": [
+    "tests/gaming-backend-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-supplied-guide-intake",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1339-1347",
+   "symbol": "gamingHybridAdmittedSourceIdentity",
+   "stage": "source-acquisition",
+   "responsibility": "Admit player-supplied guide URLs as required sources.",
+   "mechanism": "Guide URLs from the question (or the frontend requiredSourceUrl when the question has none) must each pass gamingHybridAdmittedSourceIdentity, else 400 REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE; more than 7 distinct URLs returns REQUIRED_SUPPLIED_GUIDE_LIMIT_EXCEEDED.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "URL safety and a bounded number of required sources.",
+   "controlToKeep": "URL admission by the same rules acquisition uses, and the cap of 7.",
+   "reasonCodes": [
+    "REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE",
+    "REQUIRED_SUPPLIED_GUIDE_LIMIT_EXCEEDED"
+   ],
+   "tests": [
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-acquisition-allowance",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1652-1679",
+   "symbol": "acquisitionAllowanceMs",
+   "stage": "source-acquisition",
+   "responsibility": "Bound the time and URL identity of each acquisition batch.",
+   "mechanism": "The allowance is min(candidateTimeoutMs, backend allowance, total budget minus work already done); onRequestUrl throws on a second acquisition of the same URL; elapsed acquisition work is added to the workflow total even when evaluation throws.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "12 s per batch and 24 s cumulative with no refund of failed work.",
+   "controlToKeep": "The min() arithmetic, no refund, and negative URL deduplication.",
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-acquisition-hints",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1728-1735",
+   "symbol": "acquisitionHints",
+   "stage": "source-acquisition",
+   "responsibility": "Tell the frontend which submitted URLs failed for access reasons.",
+   "mechanism": "Up to six URL-scoped hints are emitted for candidates rejected with SOURCE_INACCESSIBLE, SOURCE_FETCH_FAILED or SOURCE_TIMEOUT, expiring with the workflow.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Advisory only; hints never decide acceptance.",
+   "controlToKeep": "URL scope only, no domain-wide inference.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-retrieval-failure-classification",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "342-361, 820-906",
+   "symbol": "classifyGamingProviderFallbackReason",
+   "stage": "source-acquisition",
+   "responsibility": "Classify live retrieval failures and keep request aborts fatal.",
+   "mechanism": "An abort is rethrown; a timeout phase maps to an INTAKE timeout reason and anything else to INTAKE_RETRIEVAL_FAILED, stored in fallbackReason.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Classification is sound; the stored reason can persist, see pipeline-fallback-grounding-downgrade.",
+   "controlToKeep": "A retrieval failure never counts as evidence; aborts propagate.",
+   "reasonCodes": [
+    "INTAKE_RETRIEVAL_FAILED",
+    "INTAKE_RETRIEVAL_TIMEOUT",
+    "INTAKE_UPSTREAM_TIMEOUT",
+    "INTAKE_PARSE_TIMEOUT",
+    "INTAKE_UNKNOWN_TIMEOUT"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-progress-recovery.test.ts",
+    "tests/gaming-archive-rag.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-supplied-guide-evidence-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "731-732, 908-937",
+   "symbol": "createGamingSuppliedGuideEvidenceError (call site)",
+   "stage": "source-acquisition",
+   "responsibility": "Stop a supplied-guide request that has no usable supplied evidence before any provider call.",
+   "mechanism": "Builds the grounding summary from fetched and selected counts; when a supplied guide is required and the helper returns an error, logs providerInvoked false and throws.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Required by policy: fetch success alone is not grounding. Any false rejection comes from the chunk selector that feeds the counts.",
+   "controlToKeep": "Supplied-guide requests without usable supplied evidence stop before provider invocation.",
+   "falseRejectionExample": "Question 'How can I release the harmonic mooring?' with a supplied guide saying 'Open the resonant anchor by rotating the silver ring.' The stored lexical selector picks no chunk for this pair (tests/gaming-heldout-lexical.test.ts:49-52); zero selected chunks would make this gate fire. Not confirmed for the live supplied-guide selector.",
+   "reasonCodes": [
+    "code carried by GamingSourceEvidenceError (src/services/gamingModes.ts, not read)"
+   ],
+   "callers": [
+    "src/services/arcanos-gaming.ts:203-212"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.modes.test.ts",
+    "tests/gaming-live-runtime.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-prepared-supplied-guide-receipts",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "805-819",
+   "symbol": "runGameplayPipeline (suppliedGuides matching)",
+   "stage": "source-acquisition",
+   "responsibility": "Count a supplied guide as grounding only when it was acquired and retained.",
+   "mechanism": "Each required URL (fragment removed) needs a receipt whose sourceId and publicUrl match a source and a non-empty chunk; otherwise supplied counts stay zero.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Identity matching of acquired receipts; no wording is involved.",
+   "controlToKeep": "A partial receipt mapping never turns unrelated discovery into supplied grounding.",
+   "tests": [
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-evidence-request-sanitizer",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1965-2006",
+   "symbol": "buildFrontendGamingEvidenceRequest",
+   "stage": "source-acquisition",
+   "responsibility": "Build a safe request for current-version evidence from the frontend.",
+   "mechanism": "Returns nothing on a retry attempt or a missing game; normalizes and bounds the game label and rejects redacted, URL, email or token-like labels; caps candidate URLs at four.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Output sanitization and a single-retry bound.",
+   "controlToKeep": "One bounded evidence retry; no secrets or URLs echoed in the request.",
+   "reasonCodes": [
+    "CURRENT_VERSION_EVIDENCE_REQUIRED"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/client-response-guards.test.ts",
+    "tests/gpt-router-auth-logging.test.ts",
+    "tests/openapi/arcanos-gaming-custom-gpt.contract.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-instruction-filter",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "142-193",
+   "symbol": "stripUntrustedInstructions / SOURCE_INSTRUCTION_PATTERN / safeSearchText",
+   "stage": "source-acquisition",
+   "responsibility": "Removes secrets, personal identifiers and prompt-injection text from outbound queries and from untrusted provider titles and snippets.",
+   "mechanism": "Regex redaction (166-178), then every sentence matching SOURCE_INSTRUCTION_PATTERN is dropped (179-180), including any sentence where a role word (system, user, assistant, developer) is followed by a colon; a result whose title becomes empty is dropped (484-487, 570-572) and if all results are dropped the search is reported as a provider error (593, 736-743).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "Redaction is a required security control, but the role-marker pattern treats ordinary titles such as 'X System: Guide' as injected instructions although titles and snippets never enter generated context (src/services/gamingWebContext.ts:1487-1509).",
+   "controlToKeep": "Secret, credential and personal-identifier redaction on every outbound provider query, and stripping of instruction text from provider-supplied strings before any use.",
+   "falseRejectionExample": "Question 'How does the combat system work in Moonring?' with search-result title 'Moonring Combat System: Beginner Guide': ' System:' matches the role-marker alternative, the one-sentence title is emptied and the result is discarded before scoring (static reading of lines 142 and 179-180; not executed).",
+   "wordingArtifacts": [
+    "system: / user: / assistant: / developer: role marker anywhere in a sentence",
+    "you are now",
+    "run this command",
+    "call the tool"
+   ],
+   "unsafeIfDeleted": "User-supplied secrets or account identifiers could be sent to the third-party search provider, and injected provider text could reach scoring and logs unfiltered.",
+   "reasonCodes": [
+    "DISCOVERY_PROVIDER_ERROR",
+    "DISCOVERY_NO_RESULTS"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-source-discovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-query-stop-words",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "143-147",
+   "symbol": "QUERY_STOP_WORDS",
+   "stage": "source-acquisition",
+   "responsibility": "Drops generic and credential-like words from discovery topic terms and game tokens.",
+   "mechanism": "Set-membership filter applied to topic terms (204), focused variant terms (255) and game tokens (348); the set includes gameplay words such as find, key, secret, token, session, best, use, access and game.",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The list mixes privacy vocabulary with common gameplay nouns, which lowers both search precision and the lexical hint score for item and quest questions.",
+   "controlToKeep": "Credential-shaped values stay redacted by stripUntrustedInstructions; the 12-term query bound stays.",
+   "falseRejectionExample": "Question 'Where do I find the Glass Key?' with result title 'Key locations walkthrough': 'find' and 'key' are removed from the topic terms, so the title earns no topic overlap and takes the zero-overlap penalty, pushing it toward the 0.45 floor.",
+   "wordingArtifacts": [
+    "find",
+    "key",
+    "secret",
+    "token",
+    "session",
+    "best",
+    "use",
+    "access",
+    "game"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-query-builder",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "195-267",
+   "symbol": "buildQueryTopicTerms / buildGamingDiscoveryQuery / buildGamingDiscoveryQueries",
+   "stage": "source-acquisition",
+   "responsibility": "Builds one or two bounded keyword search queries from scope, exact request terms and a mode keyword.",
+   "mechanism": "Scope plus up to 12 exact lexical focus/context terms plus 'guide', 'build', 'meta' or 'latest patch' (225-244); a second variant appends 'walkthrough', 'mechanics guide', 'equipment skills build' or 'latest patch notes', chosen by a regex over focus terms (248-267).",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Keyword query construction is a legitimate retrieval aid and makes no support decision.",
+   "controlToKeep": "180-character query bound, sanitized inputs and no authority derived from query wording.",
+   "falseRejectionExample": "Question 'What can I earn by completing Expert Ventures?': the query carries the literal request tokens plus 'guide', so a page that only says 'Venture rewards: 500 tokens per run' is found only if the search provider bridges the synonym.",
+   "wordingArtifacts": [
+    "mode words guide / build / meta / latest patch",
+    "variant-suffix regex quest|walkthrough|route|location|find|reach"
+   ],
+   "callers": [
+    "src/services/gamingSourceDiscovery.ts:692",
+    "src/services/gamingHybridKnowledge.ts:446",
+    "src/services/gamingPipeline.ts:1988"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-scope-withheld",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "207-223",
+   "symbol": "buildGamingDiscoveryScope",
+   "stage": "source-acquisition",
+   "responsibility": "Refuses to build any search query when sanitizing the explicit game, edition, platform or version changed it, or when the scope exceeds 180 characters.",
+   "mechanism": "String equality between each NFKC/whitespace-normalized field and its stripUntrustedInstructions output (214-215) plus length checks (216, 222); an undefined scope makes buildGamingDiscoveryQuery return an empty string (225-227) and discoverGamingSources return DISCOVERY_NO_RESULTS without calling the provider (692-695).",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "The no-broadening rule is a sound integrity control, but it is triggered by a redaction heuristic aimed at account numbers, so legitimate numeric build identifiers disable discovery entirely.",
+   "controlToKeep": "Never send redacted, secret-shaped or instruction text to the search provider and never drop an explicit game, edition, platform or version from the query; keep the 180-character bound.",
+   "falseRejectionExample": "Question 'What changed for healers in build 20261109?' with requestedVersion '20261109': the seven-or-more-digit redaction (line 178) empties the version, the scope is withheld and discovery ends in DISCOVERY_NO_RESULTS with the provider never called, so no source sentence is ever fetched (tests/gaming-search-discovery.test.ts:397-414).",
+   "wordingArtifacts": [
+    "seven-or-more-digit run redaction",
+    "sentence-level SOURCE_INSTRUCTION_PATTERN match",
+    "key=value secret pattern"
+   ],
+   "unsafeIfDeleted": "A field emptied by redaction would be silently dropped, so a version- or edition-specific question would be searched without that constraint and could acquire pages for another build or edition.",
+   "reasonCodes": [
+    "DISCOVERY_NO_RESULTS"
+   ],
+   "callers": [
+    "src/services/gamingSourceDiscovery.ts:226",
+    "src/services/gamingSourceDiscovery.ts:250",
+    "src/services/gamingHybridKnowledge.ts:446",
+    "src/services/gamingPipeline.ts:1988"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "Hybrid, no discovery flag involved: src/services/gamingHybridKnowledge.ts:446 calls buildGamingDiscoveryQueries; src/services/gamingSourceDiscovery.ts:250-251 returns [] when buildGamingDiscoveryScope (207-223) returns undefined; gamingHybridKnowledge.ts:450 returns []; discovery() at 485-487 sets permitted=false and clears pendingDiscovery; 500-503 delivers state discovery_required, reason INVALID_REQUEST, nextAction stop. Later candidate submissions are denied at 1619-1625 through src/shared/gaming/gamingHybridPolicyCore.ts:33-36 (DISCOVERY_LIMIT_REACHED). Backend/web discovery: gamingSourceDiscovery.ts:692-695 returns DISCOVERY_NO_RESULTS without calling the provider, but only after the enabled check at 672-674; callers src/services/gamingWebContext.ts:3123-3140 and gamingHybridKnowledge.ts:1270-1291. Legacy pipeline: src/services/gamingPipeline.ts:1988 receives an empty query and offers no frontend evidence request. Tests: tests/gaming-search-discovery.test.ts:397-414.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "If only the equality check (214-215) were removed, a version, edition or platform qualifier that redaction altered would be silently dropped from the search scope. Example: requestedVersion '20261109' is stripped by the 7+ digit rule (gamingSourceDiscovery.ts:178), the search runs for the game with no version, and pages for another build are acquired for a build-specific request; correctness then rests entirely on downstream patch/edition applicability gates, which I did not trace end to end. If the sanitisation were removed with it, account-like numbers, key=value secrets or instruction text placed in game/edition/platform/version would be sent to the external search provider and echoed in discovery.searchQueries.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It protects scope integrity and outbound-query privacy before a third-party search call. It does not decide whether evidence supports a claim, so a semantic judge cannot own it. The false rejection is real but narrow and deterministic: a numeric build identifier of 7+ digits, or any other redaction shape in a scope field, ends the hybrid workflow with INVALID_REQUEST (the hybrid schema accepts any 64-character version string, src/shared/gaming/gamingHybridContract.ts:1-110). Repair it inside the safeguard with field-typed validation for requestedVersion rather than moving or deleting it.",
+    "correction": "Reason code and effect are understated. In the hybrid workflow the outcome is INVALID_REQUEST with nextAction stop, unconditionally, and it also blocks host-submitted URLs; DISCOVERY_NO_RESULTS applies only inside discoverGamingSources when ARCANOS_GAMING_DISCOVERY_ENABLED is on. The trigger is an exact string comparison against redaction output (token shapes such as long digit runs, key=value, bearer strings, instruction phrases), not question or evidence wording."
+   }
+  },
+  {
+   "id": "sources/sources-discovery-url-admission-wrapper",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "269-282",
+   "symbol": "sanitizeGamingDiscoveryCandidateUrl / sanitizeGamingStructuredDocumentUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Applies the shared URL admission policy with the configured discovery allowlist and blocklist.",
+   "mechanism": "Delegates to sanitizeGamingSourceUrl with a 2,048-character ceiling (or the structured-resource ceiling) and the operator domain lists.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Single entry point for URL safety; false positives are attributed to the individual admission rules.",
+   "controlToKeep": "Every candidate, redirect destination and submitted URL passes the same admission function.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "callers": [
+    "src/services/gamingDocumentResolution.ts:186",
+    "src/services/gamingHybridCandidates.ts:268",
+    "src/services/gamingHybridKnowledge.ts:1295",
+    "src/services/gamingSourceIngestion.ts:416",
+    "src/services/gamingWebContext.ts:1819"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-document-resolution.test.ts",
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-candidate-characteristics",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "307-328, 399-403",
+   "symbol": "classifyCandidate",
+   "stage": "source-acquisition",
+   "responsibility": "Labels a hit as patch-like, wiki-like, guide-like, official and article-like, and suggests a source type.",
+   "mechanism": "Keyword regexes over title, snippet and URL for patch, wiki and guide; officialLikely only from operator-configured official domains (314-316); articleLikely is false when the URL path contains the words category, categories, index or tag(s) or ends in forum(s); suggestedSourceType is derived from those labels (399-403).",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Labels are legitimate ranking hints and official status is correctly domain based, but the article-likeness path regex carries a 0.24 swing that in effect decides admission from URL wording, and 'wiki' in a title alone earns a source-type label and bonus.",
+   "controlToKeep": "Official status only from configured domains, never from title or snippet (tests/gaming-search-discovery.test.ts:736-747); labels never enter generated context.",
+   "falseRejectionExample": "Question 'Where do I find dog tags?' with URL https://guides.example/dog-tags-locations-guide: the path word 'tags' marks the page non-article, subtracting 0.2 instead of adding 0.04, which usually leaves the score under the 0.45 floor.",
+   "wordingArtifacts": [
+    "balance|hotfix|patch|release notes|update|version",
+    "build|guide|progression|route|tips|walkthrough",
+    "wiki in host or title",
+    "category|categories|index|tag(s)|forum(s) in URL path"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-min-title-tokens",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "361-363",
+   "symbol": "scoreDiscoveredCandidate (minimum token count)",
+   "stage": "source-acquisition",
+   "responsibility": "Drops search hits with almost no descriptive text.",
+   "mechanism": "Rejects when the title plus snippet yields fewer than four distinct tokens of two or more characters.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Short titles are normal for wiki articles and a missing snippet is a provider artifact, not evidence that the page is unusable.",
+   "controlToKeep": "Fetch-candidate cap and the remaining admission checks; make this a ranking penalty rather than a hard drop.",
+   "falseRejectionExample": "Question 'How do I start Ventures in SWTOR?' with a result titled 'SWTOR Ventures Guide' and no snippet: three tokens, so the hit is dropped before scoring.",
+   "reasonCodes": [
+    "DISCOVERY_LOW_QUALITY"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-score-formula",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "369-398",
+   "symbol": "scoreDiscoveredCandidate (score computation)",
+   "stage": "source-acquisition",
+   "responsibility": "Computes a 0-1 lexical hint score for each search hit.",
+   "mechanism": "Weighted sum of exact game-token overlap (0.28), exact topic-token overlap in title/URL (0.2) and snippet (0.1), mode keyword (0.1), provider rank (0.08), article-likeness (+0.04 or -0.2), a -0.1 penalty when no topic token matches, official domain (0.08), wiki in guide mode (0.06) and patch/freshness bonuses.",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Lexical scoring is acceptable for ordering search hints as long as it is not the sole admission decision.",
+   "controlToKeep": "Use only as ordering among admitted hints; no authority or support inference from the score.",
+   "falseRejectionExample": "Question 'How do I respec?' with snippet 'Visit the trainer to refund your skill points': zero exact topic tokens, so the hit takes the -0.1 penalty although it answers the question.",
+   "wordingArtifacts": [
+    "exact topic-token overlap",
+    "mode keyword list build|gear|loadout|rotation|skill|stats|talent|weapon",
+    "zero-overlap penalty"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-provider-transport-bounds",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "439-468, 501-547",
+   "symbol": "createBraveGamingSearchProvider / readBoundedResponseText",
+   "stage": "source-acquisition",
+   "responsibility": "Bounds and hardens the search-provider call.",
+   "mechanism": "Fixed endpoint, strict safesearch (516), redirect: error (525), JSON content type required (533-536) and a streamed byte cap (439-468, 537); violations throw and surface as a provider error.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Transport safety and size limits, unrelated to wording.",
+   "controlToKeep": "Fixed provider endpoint, no redirects, JSON-only bounded responses, credential read only from the server environment.",
+   "reasonCodes": [
+    "DISCOVERY_PROVIDER_ERROR"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-source-discovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-provider-result-normalization",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "470-499, 560-594",
+   "symbol": "normalizeBraveResults / normalizeProviderResults",
+   "stage": "source-acquisition",
+   "responsibility": "Converts provider rows into bounded search results and drops malformed ones.",
+   "mechanism": "Requires a string URL and a non-empty sanitized title and bounds title, snippet, URL and rank (484-487, 570-572); returns undefined when rows existed but all were dropped (593), which the caller reports as a provider error (736-743).",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Shape validation of untrusted provider data is needed; its only wording dependence is inherited from the instruction filter.",
+   "controlToKeep": "Bounded, typed provider rows; no raw provider payload beyond this function.",
+   "falseRejectionExample": "Question 'How does the reputation system work in Moonring?' when every returned title has the form 'Moonring Reputation System: ...': all rows are emptied by the sanitizer and discovery reports DISCOVERY_PROVIDER_ERROR instead of usable candidates.",
+   "reasonCodes": [
+    "DISCOVERY_PROVIDER_ERROR"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-enable-provider-gates",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "670-688",
+   "symbol": "discoverGamingSources (DISCOVERY_DISABLED / DISCOVERY_PROVIDER_UNCONFIGURED branches)",
+   "stage": "source-acquisition",
+   "responsibility": "Stops open-web discovery unless an operator enabled it and a search provider is configured.",
+   "mechanism": "Returns an empty candidate list with a closed reason when getGamingDiscoveryEnabled() is false (the default) or no provider credential is configured.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Operator and spending gate, independent of wording.",
+   "controlToKeep": "Discovery stays off by default and never calls a provider without server-side configuration.",
+   "reasonCodes": [
+    "DISCOVERY_DISABLED",
+    "DISCOVERY_PROVIDER_UNCONFIGURED"
+   ],
+   "callers": [
+    "src/services/gamingWebContext.ts:3123",
+    "src/services/gamingHybridKnowledge.ts:1270"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-source-discovery.integration.test.ts",
+    "tests/gaming-backend-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-url-exclusion-dedupe",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "775-814",
+   "symbol": "discoverGamingSources (admission, excludedUrls and duplicate loop)",
+   "stage": "source-acquisition",
+   "responsibility": "Removes inadmissible, already-tried and duplicate result URLs.",
+   "mechanism": "Each result URL must pass admission, must not be in the caller's excludedUrls and must be unique by acquisition identity; if nothing survives the result is DISCOVERY_ALL_CANDIDATES_REJECTED.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Identity-based exclusion that prevents refetching failed or duplicate documents.",
+   "controlToKeep": "Admission before scoring and exclusion of previously failed URLs.",
+   "reasonCodes": [
+    "DISCOVERY_ALL_CANDIDATES_REJECTED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-failed-redirect-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-min-score-threshold",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "816-822",
+   "symbol": "discoverGamingSources (minimum candidate score)",
+   "stage": "source-acquisition",
+   "responsibility": "Discards every search hit whose lexical hint score is below the configured floor.",
+   "mechanism": "Rejects when scoreDiscoveredCandidate returned undefined or score < getGamingDiscoveryMinCandidateScore() (default 0.45); when nothing survives the result is DISCOVERY_LOW_QUALITY (844-854).",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "A hard floor on a purely lexical score decides on-topic status from title and snippet wording; a paraphrased but correct page is excluded before any content is read.",
+   "controlToKeep": "Fetch-candidate cap (default 3, hard maximum 4), discovery time budget and acquired-document identity and coverage checks; select the top-ranked admitted hints instead of applying a wording floor.",
+   "falseRejectionExample": "Game 'Star Wars: The Old Republic', question 'How do I respec?' with the rank-2 result 'Star Wars: The Old Republic - Resetting Your Skill Points Guide' and snippet 'Visit the combat trainer to refund your utility choices': full game match, guide keyword and article URL give 0.08+0.28+0.10+0.04+0.04-0.10 = 0.44, below 0.45, so the page is never fetched (arithmetic from lines 385-398; not executed).",
+   "wordingArtifacts": [
+    "0.45 floor on an exact-token overlap score",
+    "-0.1 zero-topic-overlap penalty",
+    "guide keyword bonus"
+   ],
+   "unsafeIfDeleted": "Weakly related landing or category pages could take fetch slots and time budget; no unsupported answer results because acquired evidence is still validated downstream.",
+   "reasonCodes": [
+    "DISCOVERY_LOW_QUALITY"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-source-discovery.integration.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/services/gamingSourceDiscovery.ts:816-822 (line 818 compares candidate.score with getGamingDiscoveryMinCandidateScore(); default 0.45, env-overridable, src/services/gamingConfig.ts:216-221); score formula 385-398 fed by keyword classification 307-328; DISCOVERY_LOW_QUALITY at 844-853 only when zero candidates remain. Callers and flags as for the other discovery gates (gamingWebContext.ts:3123-3140; gamingHybridKnowledge.ts:1245, 1270-1291, where nextAction stays search).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "none found. Without the floor the top-scored hints are still chosen under the fetch cap and discovery budget, and every fetched page still passes URL admission, acquired identity, CLEAR and selection. The only effect is that weak pages (category or landing pages) can occupy fetch slots when nothing better exists.",
+    "disposition": "demote-to-ranking",
+    "dispositionReason": "The score is exact-token overlap plus keyword bonuses, used as a hard gate. A correct hint with a synonym title falls under it: full game match, a 'guide' word, article-like URL, provider rank 2 and no exact topic token gives 0.08+0.28+0.10+0.04+0.04-0.10 = 0.44, below 0.45. Path keywords also swing it: a pathname word such as 'tag' or 'index' costs 0.24 (392, 319-320). Order by the score, keep the fetch cap, drop the absolute floor.",
+    "correction": "The 0.44 arithmetic is confirmed. In the hybrid path the reason is not terminal: host search remains available."
+   }
+  },
+  {
+   "id": "sources/sources-ingestion-admit-url",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "383-440",
+   "symbol": "admitUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Admits each submitted URL before queueing.",
+   "mechanism": "URL parsing, scheme and credential checks, the shared admission policy and duplicate detection by canonical identity.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Same URL safety as live acquisition.",
+   "controlToKeep": "Admission of every submitted URL before any job is created.",
+   "reasonCodes": [
+    "INVALID_URL",
+    "UNSUPPORTED_SCHEME",
+    "CREDENTIALS_NOT_ALLOWED",
+    "URL_BLOCKED",
+    "DUPLICATE_URL"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-resolved-identity",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1209-1213",
+   "symbol": "ingestOneSource (isResolvedGamingDocumentIdentityVerified)",
+   "stage": "source-acquisition",
+   "responsibility": "Requires the acquired document to carry a valid acquisition attestation for the requested URL.",
+   "mechanism": "Calls the attestation check and rejects on failure.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Provenance integrity.",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "RESOLVED_SOURCE_IDENTITY_MISMATCH"
+   ],
+   "tests": [
+    "tests/gaming-resolved-source-ingestion.integration.test.ts",
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-fetchable-url-scheme",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "406-418 (also isHttpsGuideUrl 468-474, isExplicitLocalTestGuideUrl 476-488)",
+   "symbol": "isFetchableGuideUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Scheme gate for supplied, configured and legacy-helper URLs.",
+   "mechanism": "Accepts only parseable http or https URLs. Supplied candidates additionally need HTTPS, except explicit localhost URLs when the runtime is development or test and the localhost-fetch flag is set.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Transport safety; no semantic content.",
+   "controlToKeep": "Scheme restriction and the narrow local-test exception.",
+   "reasonCodes": [
+    "Malformed or unsupported source URL."
+   ],
+   "callers": [
+    "src/services/gamingWebContext.ts:820",
+    "src/services/gamingWebContext.ts:1418",
+    "src/services/gamingWebContext.ts:2924",
+    "src/services/gamingWebContext.ts:617",
+    "src/services/gamingWebContext.ts:624"
+   ],
+   "tests": [
+    "tests/gaming-rag-local-fetch.integration.test.ts",
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-supplied-url-sanitization",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "613-652 (helpers 588-611; patterns 244, 515-517)",
+   "symbol": "sanitizeSuppliedCandidateUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Admits or rejects each user-supplied guide URL before any fetch.",
+   "mechanism": "Rejects control characters, non-HTTPS, credentials, explicit ports, over-long URLs, search-query parameters, payload-like path or query keys and unexplained query or hash, then defers to sanitizeGamingDiscoveryCandidateUrl. For a freshness-sensitive request (strict mode) any URL the discovery policy rejects is dropped with no fallback (624).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "URL and transport safety with no semantic judgment; it must run before acquisition and is independent of any judge.",
+   "controlToKeep": "All URL admission rules, strict-mode rejection and payload-smuggling checks stay unchanged.",
+   "falseRejectionExample": "Q: 'Summarize this thread for my Elden Ring build.' Supplied URL https://forum.example.com/viewtopic.php?t=4821 is identified only by a query parameter; unless the discovery URL policy (not read) admits it, lines 641-643 reject it as 'Source URL was rejected by evidence policy.'",
+   "unsafeIfDeleted": "Credentialed, signed, internal or payload-carrying URLs would be fetched and echoed in public source lists.",
+   "reasonCodes": [
+    "Malformed or unsupported source URL.",
+    "Source URL was rejected by evidence policy."
+   ],
+   "callers": [
+    "src/services/gamingWebContext.ts:1522",
+    "src/services/gamingWebContext.ts:2920",
+    "src/services/gamingWebContext.ts:2933",
+    "src/services/gamingWebContext.ts:2937"
+   ],
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-source-discovery.integration.test.ts",
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-rag-local-fetch.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-document-use-allowed",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "712-717 (calls 865, 1826)",
+   "symbol": "assertGamingDocumentUseAllowed",
+   "stage": "source-acquisition",
+   "responsibility": "Rejects a restricted or instruction-bearing document before any evidence or cache projection.",
+   "mechanism": "Throws when the resolver marked the document sourceUseRestricted or metrics.instructionFiltered. Both flags come from a full-body scan, so one matching sentence anywhere rejects the whole page.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Prompt-injection and source-use boundary; a judge must never receive instruction-bearing text as evidence. Precision work belongs in the shared instruction patterns, not in a semantic verdict.",
+   "controlToKeep": "Whole-document rejection on instruction or use-restriction findings, applied before caching and evidence projection.",
+   "falseRejectionExample": "Q: 'How do I enable cheats in Counter-Strike 2?' Source sentence: 'Open the developer console and run this command: sv_cheats 1.' The unscoped-command pattern (src/services/gamingDocumentExtraction.ts:122, applied at 238) matches because 'developer console' is not the allowed 'game console' wording, so the whole page is rejected.",
+   "unsafeIfDeleted": "Pages carrying prompt-injection text or an explicit no-automated-use notice would become evidence and be cached.",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED",
+    "SOURCE_INSTRUCTIONS_REJECTED",
+    "Source use is restricted.",
+    "Source instructions were rejected."
+   ],
+   "callers": [
+    "src/services/gamingWebContext.ts:865",
+    "src/services/gamingWebContext.ts:1826"
+   ],
+   "tests": [
+    "tests/gaming-legacy-instruction-boundary.test.ts",
+    "tests/gaming-structured-instruction-boundary.test.ts",
+    "tests/gaming-decoded-source-use-review.test.ts",
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-archive-rag.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-trust-score-floor",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "969-1001 (filter 1556)",
+   "symbol": "trustScoreForSource",
+   "stage": "source-acquisition",
+   "responsibility": "Scores source trust and applies a minimum for non-supplied candidates.",
+   "mechanism": "Uses the trusted-domain table or a fallback adjusted by scheme, a URL-path word pattern, source type and stability, clamped to 0.35-0.94; non-supplied candidates below 0.55 are dropped. With the current fallbacks only an unparseable URL falls below the floor, so the score otherwise acts as a ranking input.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Host-based trust is a ranking feature and a coarse admission floor, not a judgment of support.",
+   "controlToKeep": "Trusted-domain table and the admission floor.",
+   "wordingArtifacts": [
+    "URL-path pattern news|patch|patch-notes|updates?|hotfix (986)"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-low-quality-domain-denylist",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1003-1006 (filter 1555)",
+   "symbol": "isLowQualityDomain",
+   "stage": "source-acquisition",
+   "responsibility": "Keeps social and video hosts out of catalog and configured candidates.",
+   "mechanism": "Drops non-supplied candidates whose host equals or is a subdomain of an entry in the low-quality domain list.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Deterministic host policy; supplied URLs are exempt.",
+   "controlToKeep": "Host denylist for non-supplied candidates.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-candidate-mode-filter",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1558",
+   "symbol": "mode filter in buildSourceCandidates",
+   "stage": "source-acquisition",
+   "responsibility": "Restricts catalog and configured sources to the request mode.",
+   "mechanism": "Drops a non-supplied candidate whose declared modes do not include the request mode.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Mode tags are coarse catalog metadata; as a hard filter they hide official sources from questions classified into another mode.",
+   "controlToKeep": "Catalog scoping by game and the source cap; mode should rank rather than exclude.",
+   "falseRejectionExample": "Q (guide mode): 'What did the latest SWTOR update change about Expert Ventures?' The catalog entry 'SWTOR official patch notes' is declared for build and meta only (src/shared/gaming/gamingSourceCatalogData.ts:137-142), so it is never fetched for a guide-mode request.",
+   "unsafeIfDeleted": "None found: mode tags only reduce fetch fan-out, which the source cap already bounds.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-candidate-shortlist",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1596-1607 (scoreCandidate 1573-1594; calls 2966-2977)",
+   "symbol": "selectCandidates",
+   "stage": "source-acquisition",
+   "responsibility": "Ranks candidates and keeps at most the configured number of sources per group.",
+   "mechanism": "Score is trust plus supplied, discovery, mode, patch, guide and build boosts, plus substring matches of query terms in title, URL and topics, plus game overlap. The top maxSources (4 by default) of the supplied group and of the curated group are fetched; the rest never are.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Keyword overlap here only orders retrieval, which the redesign allows; the hard cap is a spend limit.",
+   "controlToKeep": "The per-group source cap and deterministic ordering.",
+   "falseRejectionExample": "Q: 'What can I earn from Expert Ventures in SWTOR?' with six configured SWTOR sources: a rewards page whose URL and title contain none of the query words ranks fifth and is never fetched.",
+   "wordingArtifacts": [
+    "haystack.includes(term) on title, URL and topics (1580)",
+    "BUILD_CANDIDATE_TOPIC_PATTERN (215-216, 1591)"
+   ],
+   "unsafeIfDeleted": "None found for correctness: the cap only bounds fetch fan-out and spend, so it should remain as a budget limit.",
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-ordinary-gameplay-acceptance.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "selectCandidates (src/services/gamingWebContext.ts:1596-1607) is called for the supplied and curated groups (2966-2977); only selected candidates are fetched (3026; curated only when supplied evidence is insufficient, 3054-3065), so an unselected candidate can never yield evidence. It is a hard acquisition cap, not a content verdict: no text is assessed and no reason code exists. With defaults it drops nothing: supplied URLs are pre-capped at 4 (1526), the builtin catalog has at most 4 sources per game and mode (src/shared/gaming/gamingSourceCatalogData.ts:58-214) and the cap is 4 (src/services/gamingConfig.ts:20-51). It bites only with operator-configured sources (1396-1453) or a lowered cap.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "none found for answer correctness: removing the cap only raises fetch fan-out, latency and spend; every fetched page still has to pass the identity, use and relevance gates.",
+    "disposition": "demote-to-ranking",
+    "dispositionReason": "It already only orders acquisition. The score is mostly metadata (trust, supplied, mode, source type, declared game); the lexical part is substring matching of query terms in title/URL/topics capped at 0.4 (1580-1581) and BUILD_CANDIDATE_TOPIC_PATTERN (1591). Keep the per-group cap as a spending limit and keep the deterministic tie-break; term overlap stays an ordering feature.",
+    "correction": "Role 'authoritative-reject' is overstated: with the default cap, the pre-cap and the builtin catalog nothing is dropped, and the reader's example needs six configured sources. Omitted: curated candidates are fetched only when supplied evidence is insufficient (3054), and the pre-filter at 1554-1558 (low-quality domain, trust >= 0.55, declared-game overlap >= 0.8, mode) removes candidates before scoring."
+   }
+  },
+  {
+   "id": "webcontext/webcontext-source-authority-snapshot-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1664-1688 (also 1927-1937, 1957, 2035-2038)",
+   "symbol": "readAuthority / heldAuthority / authorityError in fetchGamingRagDocument",
+   "stage": "source-acquisition",
+   "responsibility": "Binds each live acquisition to the stored source-authority state for the game scope and canonical URL.",
+   "mechanism": "Reads the authority snapshot before fetch, after fetch and for a redirected destination; a read failure or any snapshot change returns an error source and deletes the cache entry. Cached documents are reused only when the snapshot is identical and not held, and held or redirected results are never cached.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Revocation and restriction enforcement required by the source-authority policy; independent of semantic support.",
+   "controlToKeep": "Before-and-after snapshot equality, reacquisition of held sources, and no caching of redirected or held documents.",
+   "reasonCodes": [
+    "Source authority could not be verified; reacquire this source."
+   ],
+   "callers": [
+    "src/services/gamingWebContext.ts:3010",
+    "src/services/gamingWebContext.ts:3159"
+   ],
+   "tests": [
+    "tests/integration/gaming-cr2-source-hold.pg18.integration.test.ts",
+    "tests/gaming-authority-snapshot-equality.test.ts",
+    "tests/gaming-source-authority.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-oversized-url-payload",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1765-1785",
+   "symbol": "urlStructuredResult length branch",
+   "stage": "source-acquisition",
+   "responsibility": "Refuses structured build links whose URL exceeds the hard length limit.",
+   "mechanism": "When URL-payload ingestion produced a result and the fetch URL is longer than the hard maximum, returns an error source instead of fetching.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Input-size limit on untrusted URL payloads.",
+   "controlToKeep": "Hard URL length limit for payload-bearing links.",
+   "reasonCodes": [
+    "Structured build resource detected, but the loadout data could not be decoded safely."
+   ],
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-structured-failure-rethrow",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1789-1792 (also 1896-1899)",
+   "symbol": "structured failureReason branches",
+   "stage": "source-acquisition",
+   "responsibility": "Stops a page whose structured payload was rejected for instructions or use restriction from contributing its article text.",
+   "mechanism": "Converts a structured-ingestion failure of SOURCE_INSTRUCTIONS_REJECTED or SOURCE_USE_RESTRICTED into an acquisition error, so the whole source becomes an error entry.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Keeps the instruction and use boundary consistent across article and decoded payload.",
+   "controlToKeep": "Whole-source rejection when either representation is tainted.",
+   "reasonCodes": [
+    "SOURCE_INSTRUCTIONS_REJECTED",
+    "SOURCE_USE_RESTRICTED"
+   ],
+   "tests": [
+    "tests/gaming-structured-instruction-boundary.test.ts",
+    "tests/gaming-decoded-source-use-review.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-resolved-identity-verified",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1823-1825 (also 862-864)",
+   "symbol": "isResolvedGamingDocumentIdentityVerified check",
+   "stage": "source-acquisition",
+   "responsibility": "Confirms the resolved document belongs to the URL that was requested.",
+   "mechanism": "Requires the resolver's attestation for the fetch URL; otherwise throws URL_BLOCKED with subreason SOURCE_IDENTITY_MISMATCH, which surfaces as a blocked-URL error source.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Provenance binding between request and acquired content.",
+   "controlToKeep": "Identity attestation before any text is used.",
+   "reasonCodes": [
+    "URL_BLOCKED",
+    "SOURCE_IDENTITY_MISMATCH",
+    "Source URL was blocked or could not be resolved."
+   ],
+   "tests": [
+    "tests/gaming-document-resolution.test.ts",
+    "tests/gaming-legacy-instruction-boundary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-direct-payload-fallback",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "2022-2083",
+   "symbol": "directPayloadFallbackAllowed branch",
+   "stage": "source-acquisition",
+   "responsibility": "Decides whether a failed fetch may still contribute the decoded URL payload of a structured build link.",
+   "mechanism": "Allowed only when not redirected, not held, the failure is a plain fetch, DNS or HTTP error, a structured build or resource type was decoded, and the re-read authority snapshot is unchanged and not held. Otherwise the source becomes an error entry (2084-2102).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Narrow, authority-checked fallback with no semantic judgment.",
+   "controlToKeep": "Fallback limited to decoded URL payloads with unchanged, unheld authority.",
+   "reasonCodes": [
+    "STRUCTURED_URL_PAYLOAD_ONLY",
+    "INTAKE_RETRIEVAL_FAILED",
+    "Source could not be retrieved."
+   ],
+   "tests": [
+    "tests/gaming-structured-supplied-rag.integration.test.ts",
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-archive-document-guards",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/gamingArchiveResourceCore.ts",
+   "lines": "31-261",
+   "symbol": "assertRawDocument / resolveGamingArchiveResourceCore / GAMING_ARCHIVE_RESOURCE_LIMITS / documentRoot",
+   "stage": "source-acquisition",
+   "responsibility": "Validates archive metadata, storage location and the fetched text body.",
+   "mechanism": "Byte and character limits (31-38), provenance depth (109-124), metadata identifier, mediatype 'texts', dark-item and file checks (205-223), storage host pattern and derivative URL equality (212-231), content type and binary or HTML signature checks, and a minimum of 80 characters of text (157-174).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Deterministic transport, size and integrity controls.",
+   "controlToKeep": "Pinned storage host, bounded sizes and text-only bodies.",
+   "reasonCodes": [
+    "GAMING_ARCHIVE_METADATA_UNAVAILABLE",
+    "GAMING_ARCHIVE_INVALID_METADATA",
+    "GAMING_ARCHIVE_METADATA_TOO_LARGE",
+    "GAMING_ARCHIVE_UNSAFE_STORAGE_LOCATION",
+    "GAMING_ARCHIVE_DOCUMENT_UNAVAILABLE",
+    "GAMING_ARCHIVE_DOCUMENT_TOO_LARGE",
+    "GAMING_ARCHIVE_DOCUMENT_NOT_TEXT"
+   ],
+   "callers": [
+    "src/services/gamingArchiveResources.ts:22-35",
+    "src/services/gamingDocumentResolution.ts:152"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-archive-item-recognition",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/gamingArchiveResourceCore.ts",
+   "lines": "69-96",
+   "symbol": "recognizeGamingArchiveItemCore / archiveInput",
+   "stage": "source-acquisition",
+   "responsibility": "Recognizes a safe archive.org item URL before metadata resolution.",
+   "mechanism": "Requires host archive.org, https, a /details/<identifier> path pattern, and no port, credentials, backslash, percent-encoding or dot segments.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "URL and transport safety control.",
+   "controlToKeep": "Strict host and path allow-list for archive items.",
+   "reasonCodes": [
+    "GAMING_ARCHIVE_INVALID_ITEM_URL"
+   ],
+   "callers": [
+    "src/services/gamingArchiveResources.ts:17-19",
+    "src/services/gamingDocumentResolution.ts:148",
+    "src/services/gamingDocumentResolution.ts:185"
+   ],
+   "tests": [
+    "tests/gaming-archive-resources.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-archive-text-candidate",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/gamingArchiveResourceCore.ts",
+   "lines": "126-149",
+   "symbol": "selectTextCandidate",
+   "stage": "source-acquisition",
+   "responsibility": "Chooses the one readable text derivative of an archive item.",
+   "mechanism": "Mixed: accepts only public .txt files of 1 to 1,000,000 bytes in DjVuTXT or plain-text formats with a provenance chain to an original document, excludes filenames matching a word list, and fails when no candidate remains or candidates have different roots.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Format and provenance rules are structural controls; the filename word list is a wording heuristic that decides acquisition.",
+   "controlToKeep": "Format, size and provenance-root rules and the single-document requirement.",
+   "falseRejectionExample": "Q: 'How do I beat the first boss?' The item's only text derivative is named 'boss-guide-reviews_djvu.txt'; the 'reviews' filename term excludes it and resolution fails with NO_READABLE_DERIVATIVE.",
+   "wordingArtifacts": [
+    "/(?:^|[ ._-])(?:readme|license|metadata|reviews?|checksums?|logs?)(?:[ ._-]|$)/iu"
+   ],
+   "unsafeIfDeleted": "Auxiliary files such as readme, license, metadata or review listings could be ingested as the guide body and offered as gameplay evidence.",
+   "reasonCodes": [
+    "GAMING_ARCHIVE_NO_READABLE_DERIVATIVE",
+    "GAMING_ARCHIVE_AMBIGUOUS_DOCUMENTS"
+   ],
+   "tests": [
+    "tests/gaming-archive-resources.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-source-security-instruction-filter",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearSource.ts",
+   "lines": "1042",
+   "symbol": "gates.security",
+   "stage": "source-acquisition",
+   "responsibility": "Reject documents in which the instruction filter fired.",
+   "mechanism": "document.metrics.instructionFiltered gives security conflict.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Injection control; any filter hit rejects the whole source.",
+   "controlToKeep": "Source text is untrusted evidence, never instructions.",
+   "reasonCodes": [
+    "SECURITY_CONFLICT"
+   ],
+   "tests": [
+    "tests/gaming-clear-source.test.ts",
+    "tests/gaming-independent-clear-review.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-currentness-authority-rank",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingCurrentnessRegistry.ts",
+   "lines": "8-16",
+   "symbol": "gamingCategoryAuthority / gamingRuleAuthority (AUTHORITY_RANK)",
+   "stage": "source-acquisition",
+   "responsibility": "Cap a rule's authority by its category.",
+   "mechanism": "Rank comparison; a rule authority above its category maximum is replaced by the maximum.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authority integrity.",
+   "controlToKeep": "Configuration can never give a source more authority than its category allows.",
+   "callers": [
+    "src/shared/gaming/gamingFreshnessCore.ts:64"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-currentness-registry-schema",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingCurrentnessRegistry.ts",
+   "lines": "30-152",
+   "symbol": "validateGamingCurrentnessSourceRegistry (selector, titleConfig, adapterConfig)",
+   "stage": "source-acquisition",
+   "responsibility": "Keep the reviewed publisher registry closed and safe.",
+   "mechanism": "At most 100 rules, unique ids, public HTTPS hosts and safe paths re-checked by the URL sanitizer, closed CSS selector grammar, storage policy that cannot broaden code controls, adapter and role consistency, no overlapping rules, valid companion-article references; throws at module load.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Configuration security and integrity.",
+   "controlToKeep": "Registry data cannot name code, regexes or transport limits; hosts stay public HTTPS; storage policy cannot broaden code controls; overlapping rules fail closed.",
+   "reasonCodes": [
+    "Invalid Gaming currentness registry"
+   ],
+   "tests": [
+    "tests/gaming-currentness-registry.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-source-policy",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "46-69",
+   "symbol": "assessGamingSourcePolicy (with reviewedGame)",
+   "stage": "source-acquisition",
+   "responsibility": "Assign publisher category, authority, currentness role and storage permission from the acquired URL.",
+   "mechanism": "HTTPS only, no credentials, port 443 only, no encoded slash, backslash or dot; matches a reviewed rule by game identity, host and exact or prefix path (index rules reject a query string); authority capped by category.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authority from reviewed rules and the acquired URL only.",
+   "controlToKeep": "Publisher authority comes only from a reviewed rule matched against the resolver's URL, and unsafe URLs are never durable.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:349",
+    "src/services/gamingHybridKnowledge.ts:708",
+    "src/services/gamingCurrentnessDocument.ts:13, 72",
+    "src/shared/gaming/gamingFreshnessCore.ts:87, 169, 506, 514"
+   ],
+   "tests": [
+    "tests/gaming-freshness.test.ts",
+    "tests/gaming-catalog-evidence-authority.test.ts",
+    "tests/gaming-claim-corroboration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-currentness-discovery-sources",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "72-95",
+   "symbol": "getGamingCurrentnessDiscoverySources",
+   "stage": "source-acquisition",
+   "responsibility": "List reviewed official starting points for currentness discovery.",
+   "mechanism": "At most three sources from the first 100 rules, exact-path index or status rules only, URL re-sanitized and re-assessed.",
+   "basis": "security",
+   "role": "ranking-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Discovery hints only; acquisition and adapter verification remain mandatory.",
+   "controlToKeep": "Discovery targets come only from reviewed official rules.",
+   "tests": [
+    "tests/gaming-freshness.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-grounding-citable-source-sentinel",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGrounding.ts",
+   "lines": "6-16",
+   "symbol": "isCitableGamingEvidenceSource",
+   "stage": "source-acquisition",
+   "responsibility": "Decide whether a fetched source carries citable text or only a server-written placeholder.",
+   "mechanism": "Returns false when the snippet is empty or exactly equals one of four server-authored sentinel strings (LIMITED_GAMING_ARTICLE_TEXT_SNIPPET, STRUCTURED_RESOURCE_DIAGNOSTIC_SNIPPETS). Exact equality against server constants; no content judgment.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "A real page would have to reproduce a sentinel verbatim to be dropped; the check only keeps diagnostics from counting as evidence. No direct test was found by symbol grep.",
+   "controlToKeep": "Placeholder and diagnostic snippets never count as usable or citable sources.",
+   "callers": [
+    "src/services/gamingWebContext.ts:222",
+    "src/shared/gaming/gamingGrounding.ts:30",
+    "src/shared/gaming/gamingArchivePreviewFixture.ts:94"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-contract-candidates-schema",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridContract.ts",
+   "lines": "73-88",
+   "symbol": "gamingHybridCandidatesSchema",
+   "stage": "source-acquisition",
+   "responsibility": "Close and bound candidate submissions.",
+   "mechanism": "Strict schema: one to three candidates; url 1-2,048 characters; title at most 240; other hint fields at most 64 or 120; v2 requires expectedRevision.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Schema integrity and the three-candidate ceiling.",
+   "controlToKeep": "Strictness and bounds.",
+   "reasonCodes": [
+    "INVALID_REQUEST"
+   ],
+   "tests": [
+    "tests/chatgpt-gaming-contract.test.ts",
+    "tests/gaming-hybrid-v2-lifecycle.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-hybrid-candidate-evidence-projection",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridPolicyCore.ts",
+   "lines": "39-58",
+   "symbol": "projectGamingHybridCandidateEvidence",
+   "stage": "source-acquisition",
+   "responsibility": "Merges newly accepted evidence with prior evidence across rounds.",
+   "mechanism": "Prior sources and chunks at a refetched URL are replaced; prior freshness entries are kept only for other URLs or when they record a metadata conflict or conflicting currentness.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Prevents stale positive evidence from surviving a refetch while keeping contradictions visible.",
+   "controlToKeep": "A refetch replaces prior positive evidence at its URL; conflicts remain evidence.",
+   "tests": [
+    "tests/gaming-currentness-preview-failure.test.ts",
+    "tests/gaming-currentness-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-approved-artifact-current",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridPolicyCore.ts",
+   "lines": "88-95",
+   "symbol": "isGamingApprovedArtifactCurrent",
+   "stage": "source-acquisition",
+   "responsibility": "Decides whether a refetched document still matches its approved artifact.",
+   "mechanism": "True only when the content hashes are equal and the refetch was neither instruction-filtered nor truncated.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Hash and integrity binding of approvals to acquired content.",
+   "controlToKeep": "Approvals bind to the exact acquired content; truncated or filtered refetches are not approved.",
+   "tests": [
+    "tests/gaming-hybrid-preview-failure.test.ts",
+    "tests/gaming-hybrid-preview.test.ts",
+    "tests/gaming-large-source-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-supplied-guides-projection",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridPolicyCore.ts",
+   "lines": "98-106, 194-206",
+   "symbol": "projectGamingHybridSuppliedGuides / gamingHybridRequiredGuideUrls / normalizeGamingHybridCandidateUrl",
+   "stage": "source-acquisition",
+   "responsibility": "Produces backend receipts that a player-supplied guide was acquired and contributes selected evidence.",
+   "mechanism": "A required URL counts only if an accepted candidate with the same actor scope and workflow, not expired, has that requested URL and a non-empty selected chunk in the current knowledge.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Supplied-guide grounding is bound to server-owned identity and selected evidence, not to wording.",
+   "controlToKeep": "A supplied guide grounds an answer only with actor-scoped, unexpired acquisition and non-empty selected evidence from it.",
+   "reasonCodes": [
+    "REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE",
+    "REQUIRED_SUPPLIED_GUIDE_NOT_SELECTED"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:685-689,1020-1025"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-preview-failure.test.ts",
+    "tests/gaming-hybrid-preview.test.ts",
+    "tests/gaming-hybrid-v2-lifecycle.test.ts",
+    "tests/gaming-large-source-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-preference-topic-lexemes",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/gamingPreferenceData.ts",
+   "lines": "11-14",
+   "symbol": "GAMING_GUIDE_PUBLIC_TOPIC_LEXEMES",
+   "stage": "source-acquisition",
+   "responsibility": "Eighteen public topic words that may enter a recovery search hint.",
+   "mechanism": "gamingGuideSearchHint (src/shared/gaming/gamingHybridPolicyCore.ts:218-224) keeps only listed words found in the question or class and emits '<game> <words> guide'.",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "For the Expert Ventures question no listed word matches, so the hint is only the game name plus 'guide', which weakens recovery after a coverage rejection.",
+   "controlToKeep": "No player or account text, URLs, e-mail addresses or long digit strings in hints; 350 character bound.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-admission-url-shape-limits",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "19, 23, 132, 198-210",
+   "symbol": "TRACKING_PARAM_PATTERN / FILE_DOWNLOAD_PATTERN / length, tracking and parameter limits",
+   "stage": "source-acquisition",
+   "responsibility": "Bounds URL shape and excludes download file types.",
+   "mechanism": "Rejects URLs over the length ceiling, with five or more tracking parameters, with more than ten other parameters, or with a download extension (pdf, zip, docx and others); strips tracking parameters and the fragment on success.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Format support and abuse bounds; unrelated to answer wording.",
+   "controlToKeep": "Length, parameter-count and document-type bounds; tracking parameters never authorize or identify a document.",
+   "falseRejectionExample": "Question 'What are the default controls?' with the official manual at https://cdn.example/manual.pdf stating 'Press F to interact': rejected as unsupported_document_type, so the manual is never acquired.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-admission-sensitive-url-material",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "20-22, 148-174",
+   "symbol": "SENSITIVE_PATH_MARKER_PATTERN / SENSITIVE_PARAM_PATTERN / SENSITIVE_VALUE_PATTERN",
+   "stage": "source-acquisition",
+   "responsibility": "Rejects URLs whose path segments, query parameters or fragment look like credentials or signed material.",
+   "mechanism": "Whole decoded path segments are matched against a keyword list (token, secret, session, ticket, password, signature and others), parameter names against a keyword list with separators, and values against secret prefixes and the shared redactor.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Protects against fetching or logging signed or credential-bearing URLs; the false-positive surface is limited to pages whose whole path segment or parameter name is a credential word.",
+   "controlToKeep": "Rejection of credential-bearing path, query and fragment material before any analytics-parameter removal.",
+   "falseRejectionExample": "Question 'What is a Token used for?' with a wiki article at https://wiki.example/wiki/Token whose text says 'A Token can be exchanged for a mount': the path segment 'Token' matches the marker list and the URL is rejected as sensitive_url_material.",
+   "wordingArtifacts": [
+    "path segment equal to token / secret / session / ticket / password / signature",
+    "parameter names containing key / token / session / auth"
+   ],
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-admission-account-search-paths",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "24-27, 193-197",
+   "symbol": "ACCOUNT_PATH_PATTERN / SEARCH_PATH_PATTERN / SEARCH_QUERY_PARAM_PATTERN / SEARCH_QUERY_ENDPOINT_PATTERN",
+   "stage": "source-acquisition",
+   "responsibility": "Rejects account, login and search-result pages as sources.",
+   "mechanism": "Path-segment keyword regexes (account, auth, login, register, sign-in, signup; search, search-results, results) and a root or index endpoint carrying a q, query, keyword or search parameter.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Search-result and sign-in pages are not attributable documents and may be session bound; the keyword test is coarse but cheap and safe.",
+   "controlToKeep": "No search-result or authentication pages as sources.",
+   "falseRejectionExample": "Question 'What are the daily login rewards?' with a guide at https://guides.example/login/rewards stating 'Day 7 grants 300 gems': the path segment 'login' matches and the URL is rejected as account_path.",
+   "wordingArtifacts": [
+    "/login/, /account/, /register/, /auth/ path segments",
+    "/search/, /results/ path segments",
+    "q=, query=, search= on a root or index path"
+   ],
+   "unsafeIfDeleted": "Search-result pages mixing snippets from many games and sites could be acquired and cited as a single source.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingSourceAcquisitionCore.ts:24-27 and 193-197 return account_path or search_results from sanitizeGamingSourceUrl. Same call sites as the content-farm rule: gamingHybridCandidates.ts:268-273 (URL_BLOCKED; these subreasons are not in the v2 remap list at 271), gamingSourceIngestion.ts:416-424 (URL_BLOCKED), gamingDocumentResolution.ts:215-217, 222-228, 235, 288-290 with gamingSourceAcquisitionCore.ts:273-279, gamingSourceDiscovery.ts:782-786. When every submitted candidate fails acquisition the hybrid body becomes SOURCE_ACQUISITION_UNVERIFIED (src/services/gamingHybridKnowledge.ts:516-522). Tests: tests/gaming-search-discovery.test.ts:187-190, 784-785.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A site-search URL on a reputable host would be admitted as a source, for example https://wiki.example/search?q=expert+ventures+reward+10000+cartel+coins. Such a page echoes the caller-chosen query and aggregates truncated snippets from several articles and game versions under one unstable URL. Exact-quote binding and provenance checks would pass on text the requester controls, and conditions cut off in snippets would be lost. Login and registration pages add little risk beyond junk text.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "This is URL-structure matching on decoded path segments and query-parameter names; it does not vary with question or evidence wording and it protects provenance, which a semantic judge cannot do. False rejections are possible but rare (an article whose path segment is exactly 'search', 'results', 'login' or 'register', or a legacy '?q=node/5' article selector on a root path).",
+    "correction": "Classification as mixed is fair, but nothing here depends on natural-language wording. A coverage gap was not noted: wiki paths of the form /wiki/Special:Search?query=... match neither the path rule (segment must be exactly search, search-results or results) nor the root/index rule, so they pass admission by static reading; downstream handling was not traced."
+   }
+  },
+  {
+   "id": "sources/sources-admission-content-farm-regex",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "29, 190-192",
+   "symbol": "CONTENT_FARM_DOMAIN_PATTERN",
+   "stage": "source-acquisition",
+   "responsibility": "Excludes hosts whose name contains spam-like words.",
+   "mechanism": "Regex over the hostname for the labels clickbait, content-farm, scraper, seo-spam or spam delimited by dots or hyphens, evaluated in the same branch as the low-signal domain list.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "It judges source usability from the wording of a hostname; genuinely low-quality hosts are better handled by the reviewed domain lists and the operator blocklist.",
+   "controlToKeep": "Reviewed low-signal domain list and operator blocklist as the source-category control.",
+   "falseRejectionExample": "Question 'How do I unlock the Scraper drone?' with the publisher page https://scraper.studio.example/guide stating 'Unlock the Scraper drone at level 5': the host label 'scraper' matches and the URL is rejected as source_category_excluded.",
+   "wordingArtifacts": [
+    "clickbait",
+    "content-farm",
+    "scraper",
+    "seo-spam",
+    "spam"
+   ],
+   "unsafeIfDeleted": "none found: URL safety, acquisition, identity and instruction controls still apply to such hosts; only the synthetic fixture host content-farm.example depends on this regex.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingSourceAcquisitionCore.ts:29 and 190-192 inside sanitizeGamingSourceUrl (122-215) return source_policy / source_category_excluded. Call sites: src/services/gamingHybridCandidates.ts:268-273 (v2 reports UNSUPPORTED_SOURCE_FORMAT, v1 URL_BLOCKED); src/services/gamingSourceIngestion.ts:416-424 (URL_BLOCKED); src/services/gamingDocumentResolution.ts:185-191, 215-217, 222-228, 235 and redirect re-admission 288-290 through gamingSourceAcquisitionCore.ts:273-279 (URL_BLOCKED at admission); src/services/gamingSourceDiscovery.ts:782-786 (hint dropped; DISCOVERY_ALL_CANDIDATES_REJECTED at 804-813). The source is never fetched.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "none found. The pattern only matches hostnames that label themselves clickbait, content-farm, scraper, seo-spam or spam; real low-quality sites do not. Repository use is limited to the fixture host content-farm.example (tests/gaming-search-discovery.test.ts:193, 788). Reviewed exact lists (src/shared/gaming/gamingSourceTransportData.ts:10-19), the configured deny/allow lists (gamingSourceAcquisitionCore.ts:176-183) and all post-acquisition gates remain.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Source-category exclusion is documented behaviour (docs/GAMING_SOURCE_ACQUISITION.md:110-113), so keep the category but express it as exact, owner-reviewed host entries in the transport data file, whose own header declares exact rules only. That removes the keyword guess, including its collateral hits such as a wiki subdomain named 'scraper', without any judge involvement. In practice this is a deletion of the regex plus a fixture and doc update; no real host needs to be migrated by my reading.",
+    "correction": "Reason code is incomplete: hybrid v2 maps source_category_excluded to UNSUPPORTED_SOURCE_FORMAT, not URL_BLOCKED. It is keyword-in-hostname matching on URL metadata, not prose wording. The 'synthetic fixture only' claim is confirmed."
+   }
+  },
+  {
+   "id": "sources/sources-admission-url-syntax-security",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "54-89, 122-147",
+   "symbol": "sanitizeGamingSourceUrl (syntax, scheme, credentials, port, private destination)",
+   "stage": "source-acquisition",
+   "responsibility": "Rejects malformed, non-HTTP(S), credential-bearing, custom-port or private/reserved-destination URLs.",
+   "mechanism": "Deterministic URL parsing with control-character and backslash checks, protocol, userinfo and port checks, and internal host and IP range checks.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "SSRF and credential-leak protection.",
+   "controlToKeep": "All of it, unchanged.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "callers": [
+    "src/services/gamingSourceDiscovery.ts:270",
+    "src/services/gamingSourceDiscovery.ts:279"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-source-acquisition-preview.test.ts",
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-admission-domain-policy",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "176-189",
+   "symbol": "sanitizeGamingSourceUrl (blocklist, allowlist, shortener and search-engine domains)",
+   "stage": "source-acquisition",
+   "responsibility": "Applies operator domain rules and excludes URL shorteners and search engines.",
+   "mechanism": "Exact or subdomain host match against the operator blocklist and allowlist and the reviewed shortener and search-engine lists.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "List-based host policy, not wording.",
+   "controlToKeep": "Operator allowlist/blocklist and reviewed shortener and search-engine exclusion.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-acquisition-redirect-policy",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "218-219, 281-321",
+   "symbol": "resolveGamingDocumentRedirect / redirectTransition / MAX_REDIRECT_TRANSITIONS",
+   "stage": "source-acquisition",
+   "responsibility": "Controls which redirects an acquisition may follow.",
+   "mechanism": "At most three transitions; each destination must parse, pass admission and be same-origin or a reviewed publisher pair; loops are rejected (REDIRECT_LIMIT, INVALID_LOCATION, UNAPPROVED_TRANSITION, REDIRECT_LOOP).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Redirect identity is a core acquisition safeguard; only reviewed publisher pairs may cross origins.",
+   "controlToKeep": "Three-transition limit, same-origin or reviewed-pair transitions, loop detection and re-admission of every destination.",
+   "falseRejectionExample": "Question 'How do I craft the lantern?' with a guide at https://guides.example/lantern that redirects to https://www.guides.example/lantern: the apex-to-www hop is cross-origin and not a reviewed pair, so acquisition fails with REDIRECT_NOT_ALLOWED and the page text is never read.",
+   "reasonCodes": [
+    "REDIRECT_NOT_ALLOWED"
+   ],
+   "tests": [
+    "tests/gaming-source-acquisition-preview.test.ts",
+    "tests/gaming-document-resolution.test.ts",
+    "tests/gaming-failed-redirect-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-acquisition-https-required",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "273-279",
+   "symbol": "requireGamingHttpsSourceAdmission",
+   "stage": "source-acquisition",
+   "responsibility": "Allows only HTTPS acquisition.",
+   "mechanism": "Throws URL_BLOCKED with subreason HTTPS_REQUIRED for a non-HTTPS admitted URL.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Transport integrity for acquired evidence.",
+   "controlToKeep": "HTTPS-only acquisition under policy gaming-https-acquisition-v1.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-source-acquisition-preview.test.ts",
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-authority-snapshot-equality",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAuthority.ts",
+   "lines": "12-21",
+   "symbol": "sameGamingSourceAuthoritySnapshot",
+   "stage": "source-acquisition",
+   "responsibility": "Shared comparison of two source-authority observations.",
+   "mechanism": "Equal only when status matches and, for available snapshots, restricted revision count, reassessment flag and state fingerprint all match.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Exact equality of receipts; no wording.",
+   "controlToKeep": "Field-exact snapshot comparison shared by cache, acquisition and hybrid checks.",
+   "callers": [
+    "src/services/gamingWebContext.ts:1687",
+    "src/services/gamingWebContext.ts:1928",
+    "src/services/gamingWebContext.ts:1929",
+    "src/services/gamingWebContext.ts:2038",
+    "src/services/gamingHybridCandidates.ts:163"
+   ],
+   "tests": [
+    "tests/gaming-authority-snapshot-equality.test.ts",
+    "tests/gaming-source-authority.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-catalog-trusted-domain-scores",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceCatalogData.ts",
+   "lines": "26-44",
+   "symbol": "GAMING_TRUSTED_DOMAIN_SCORES",
+   "stage": "source-acquisition",
+   "responsibility": "Assigns reviewed trust scores to known publisher and community domains.",
+   "mechanism": "Host lookup table (all listed scores at least 0.74) consumed by trustScoreForSource in src/services/gamingWebContext.ts:969-1001; unlisted hosts get a fallback adjusted by scheme, path keywords and suggested source type.",
+   "basis": "identity-metadata",
+   "role": "ranking-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Trust derives from reviewed domain data, not from titles; the file states these are candidate hints, not acquired identity or source authority (line 3).",
+   "controlToKeep": "Domain-based trust hints that never grant authority or game identity.",
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-catalog-low-quality-domains",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceCatalogData.ts",
+   "lines": "46-55",
+   "symbol": "GAMING_LOW_QUALITY_DOMAINS",
+   "stage": "source-acquisition",
+   "responsibility": "Lists hosts excluded from non-supplied candidate selection.",
+   "mechanism": "Host list consumed by isLowQualityDomain (src/services/gamingWebContext.ts:1003-1006) and the candidate filter at 1554-1558.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "List-based exclusion; it duplicates the transport low-signal list and should be kept in sync.",
+   "controlToKeep": "Reviewed host-list exclusion for non-supplied candidates.",
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-catalog-builtin-sources",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceCatalogData.ts",
+   "lines": "58-214",
+   "symbol": "GAMING_BUILTIN_SOURCE_CATALOG",
+   "stage": "source-acquisition",
+   "responsibility": "Seeds candidate URLs per game with source type, topic keywords and the request modes each seed may serve.",
+   "mechanism": "Static entries matched by exact canonical game equality and a modes list; the consumer requires modes.includes(input.mode) (src/services/gamingWebContext.ts:1547-1558).",
+   "basis": "mixed",
+   "role": "ranking-only",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Seed data is identity keyed and explicitly not authority; the coarse mode tags are applied by a consumer filter owned by the web-context reader.",
+   "controlToKeep": "Exact-game seed matching and the rule that catalog entries are hints, not acquired identity or authority.",
+   "falseRejectionExample": "Guide-mode question 'What do Expert Ventures reward in SWTOR?': the swtor.com patch-notes seed is tagged for build and meta only (line 141), so the consumer's mode filter excludes it even if the notes state 'Expert Ventures now award ...'; the only guide-mode SWTOR seed is an article index page.",
+   "wordingArtifacts": [
+    "modes tags guide / build / meta",
+    "topic keyword lists"
+   ],
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-currentness-candidates.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-catalog-topic-phrases-build-terms",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceCatalogData.ts",
+   "lines": "217-224",
+   "symbol": "GAMING_REQUEST_TOPIC_PHRASES / GAMING_BUILD_RANKING_TERMS",
+   "stage": "source-acquisition",
+   "responsibility": "Supplies phrase and term lists for candidate ranking.",
+   "mechanism": "Two request topic phrases (frost mage, bleed) and a build ranking term list used by scoreCandidate in src/services/gamingWebContext.ts:1573-1594.",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Ranking boosts only; the scenario-specific phrases are a wording artifact but cannot reject anything.",
+   "controlToKeep": "Ranking-only use.",
+   "wordingArtifacts": [
+    "frost mage",
+    "bleed"
+   ],
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-transport-low-signal-domains",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceTransportData.ts",
+   "lines": "10-19",
+   "symbol": "GAMING_LOW_SIGNAL_DOMAINS",
+   "stage": "source-acquisition",
+   "responsibility": "Excludes social and video hosts as document sources.",
+   "mechanism": "Exact or subdomain host match (facebook, instagram, pinterest, tiktok, twitter, x.com, youtube.com, youtu.be) applied at gamingSourceAcquisitionCore.ts:190.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Reviewed host list, not wording; these hosts rarely yield extractable article text.",
+   "controlToKeep": "Reviewed list-based source-category exclusion.",
+   "falseRejectionExample": "Question 'How do I beat the final boss?' with an official developer video page on youtube.com whose description says 'Use the frost bomb in phase two': the host is excluded, so the description is never acquired.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-transport-shortener-search-domains",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceTransportData.ts",
+   "lines": "20-38",
+   "symbol": "GAMING_URL_SHORTENER_DOMAINS / GAMING_SEARCH_ENGINE_DOMAINS",
+   "stage": "source-acquisition",
+   "responsibility": "Lists shortener and search-engine hosts that may never be sources.",
+   "mechanism": "Exact or subdomain host match applied at gamingSourceAcquisitionCore.ts:184-189.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Shorteners hide the destination and search pages are not documents.",
+   "controlToKeep": "Both lists, unchanged.",
+   "reasonCodes": [
+    "URL_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-transport-reviewed-redirect-pairs",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceTransportData.ts",
+   "lines": "41-46",
+   "symbol": "GAMING_REVIEWED_PUBLISHER_REDIRECT_PAIRS",
+   "stage": "source-acquisition",
+   "responsibility": "Defines the only cross-origin redirects acquisition may follow.",
+   "mechanism": "Two reviewed apex/www pairs with path constraints (icy-veins.com under /wow/; swtor.com for /patchnotes); every other cross-origin redirect is refused by the redirect policy.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "A reviewed allowlist is the correct shape for cross-origin redirects; coverage is a data-maintenance matter.",
+   "controlToKeep": "Cross-origin redirects only for reviewed publisher pairs; the file states these rules never grant authority or gameplay identity (line 1).",
+   "falseRejectionExample": "Question 'What do Expert Ventures reward?' with an official page at https://swtor.com/info/news/ventures that redirects to the www host: only /patchnotes paths are reviewed for that pair, so the redirect is refused and its sentence 'Ventures award ...' is never acquired (path-constraint enforcement read at the data level only).",
+   "reasonCodes": [
+    "REDIRECT_NOT_ALLOWED"
+   ],
+   "tests": [
+    "tests/gaming-source-acquisition-preview.test.ts",
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-stored-lexical-query",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStoredEvidenceCore.ts",
+   "lines": "28, 179-187",
+   "symbol": "buildStoredGamingLexicalQuery / STOP_WORDS (stored core)",
+   "stage": "source-acquisition",
+   "responsibility": "Builds the bounded OR query of terms used for stored retrieval and for the projection floor.",
+   "mechanism": "Guide mode uses prioritised focus terms from buildGamingRetrievalTerms; otherwise prompt tokens minus a local stop list and the game's tokens, at most 16, joined with OR.",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Keyword retrieval is the permitted use of lexical matching; note that an empty term list yields no candidates (line 420).",
+   "controlToKeep": "A bounded term count and quoted terms in the query.",
+   "tests": [
+    "tests/gaming-lexical-retrieval-benchmark.test.ts",
+    "tests/gaming-natural-overview.test.ts",
+    "tests/gaming-stored-knowledge.test.ts",
+    "tests/integration/gaming-durable-rag.pg18.integration.test.ts",
+    "tests/integration/gaming-heldout-lexical.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}

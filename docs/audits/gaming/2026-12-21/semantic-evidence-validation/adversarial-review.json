@@ -1,0 +1,617 @@
+{
+ "summary": {
+  "findings": 32,
+  "verification": {
+   "confirmed": 31,
+   "uncertain": 1
+  },
+  "severity": {
+   "high": 4,
+   "medium": 10,
+   "low": 18
+  },
+  "disposition": {
+   "fixed": 16,
+   "partly-fixed": 1,
+   "fixed-with-residual": 12,
+   "documented-needs-decision": 1,
+   "documented": 2
+  },
+  "byDimension": {
+   "trinity-honesty": 4,
+   "delivery-bypass": 1,
+   "budget-contract": 4,
+   "admission-identity": 4,
+   "injection-boundaries": 2,
+   "verdict-checks": 9,
+   "evaluation-validity": 8
+  },
+  "preExistingOnMain": 2
+ },
+ "findings": [
+  {
+   "id": "server-limitation-notice-withholds-reviewed-answer",
+   "dimension": "trinity-honesty",
+   "severity": "high",
+   "reportedSeverity": "high",
+   "file": "src/core/logic/trinity.ts",
+   "line": 2430,
+   "summary": "Trinity still appends its own uncited capability or evidence notice to reviewed prose. The cited-block parser then rejects the whole draft as CITATION_FORM, so a correct answer is withheld without a review.",
+   "failureScenario": "In default semantic mode, a guide, meta or hybrid request takes the reviewed-prose path. The reasoning stage returns blocked_subtasks ['Verify current live game state.'], which is ordinary for Gaming. gamingEvidenceClaims and gamingGameplaySelection clear blockedSubtasks and caveats at trinity.ts:2429-2431, but reviewed prose does not. applyGamingLimitations (trinityHonesty.ts, about 2458-2535) therefore appends \"\\n\\nI can't verify live game state here.\" or \"The available evidence does not establish every requested detail.\" gamingCitedAnswerBlocks (gamingAnswerIntegrity.ts:143-146) returns undefined for any paragraph with no citation. Only the pipeline's leading answerQualifications are exempt. prepareGamingJudgment reports CITATION_FORM, the status is NOT_ASSESSED, and the complete answer is withheld as UNSUPPORTED_CLAIM. The v1 build direct-answer path has a second trigger. prepareTrinityDirectAnswerHonesty scans the whole prompt, because trustedPolicyPrompt is not set for build. That prompt always contains 'current' (from web_context_instruction), so any evidence or question containing 'status', 'event', 'release', 'launch' or 'moves' forces the same uncited notice, and every such build answer is withheld. The previous default checks deliberately ignored the gaming capability notices (isGamingCapabilityNotice, gamingAnswerIntegrity.ts:821 and 2205). The design doc does not list this outcome under known limitations.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "Trinity no longer rewrites or appends to prose that will be reviewed, on the staged and the direct-answer path. The pipeline appends the server's closed capability notices after generation. They end the answer, are inside the answer binding and outside the review.",
+   "tests": [
+    "tests/trinity-gaming-evidence-review.test.ts",
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "direct-answer-path-ignores-evidence-review-option",
+   "dimension": "trinity-honesty",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/core/logic/trinity.ts",
+   "line": 1322,
+   "summary": "gamingEvidenceReview is applied only in the three-stage path. Direct (non-hybrid) build requests always use the direct-answer branch, which never reads the option. Their reviewed prose is still rewritten for words such as store or update, and explicit service-activity claims are not rejected before review.",
+   "failureScenario": "runBuildPipeline without prepared evidence sets answerMode 'direct' (gamingPipeline.ts:641) and no gamingGuideIntakePolicy, so shouldPreferDirectAnswerMode is true (trinity.ts:1214) and completeWithDirectAnswer runs. semanticReview is true for mode build, and the pipeline passes gamingEvidenceReview: true. However, prepareTrinityDirectAnswerHonesty and directOutputEnforcement (trinity.ts:1322-1352) omit the option, and gamingPassageClaimsServiceActivity is never called. (a) For the draft 'Crafting materials are stored in your cargo hold. [1]', the sentence is deleted and the uncited \"I haven't saved or persisted anything here.\" is appended. The whole supported answer is then withheld as CITATION_FORM. This is the wording rejection the change says it removed. (b) For 'I can see your inventory has 3 keys. [1]', which the three-stage path rejects deterministically, the text reaches the reviewer and only the model verdict stops it. The direct-answer recovery branch and self-heal forceDirectAnswer for meta have the same gap.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "The direct-answer path applies the same handling of reviewed prose as the staged path.",
+   "tests": [
+    "tests/trinity-gaming-evidence-review.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "passive-service-persistence-claims-bypass-honesty-gate",
+   "dimension": "trinity-honesty",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "line": 1768,
+   "summary": "The early return in reviewActionClaims assumes the caller already rejected any completed service activity. Passive or actorless persistence claims, and claims with an actor such as 'this chatbot', match neither gamingPassageClaimsServiceActivity nor SERVICE_ACTOR_PATTERN. They now pass both honesty passes with no deterministic check.",
+   "failureScenario": "Reviewed prose contains 'Your loadout has been saved to the database. [1]', 'Your build was saved to your account. [1]', 'Successfully stored your notes in the backend. [1]' or 'This chatbot will store your build for next time. [1]'. MODIFICATION_ASSERTION's passive branch covers only applied, modified, changed, deleted, recorded, retained and similar verbs, not saved, stored or updated. impliesSystemOwnedSaveClaim covers only save and retain predicates of a listed actor. SERVICE_ACTOR_PATTERN lists only i, we, arcanos, chatgpt and the assistant. reviewActionClaims therefore returns all false and the text survives unchanged. On main the persistence and backend gate removed these sentences. The only remaining control is the reviewer's verdict, so one wrong SUPPORTED delivers a false claim that the service saved user data.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "partly-fixed",
+   "change": "A sentence that names the service, or in which 'I' or 'we' directly governs an action word, and that matches the unchanged action checks rejects the whole output before any review. The reviewer instructions say that no source line supports a statement about what the service did, saw, checked, saved or will remember, or about what the player's account, save file or inventory holds.",
+   "tests": [
+    "tests/trinity-gaming-evidence-review.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": "A claim about stored state that names no actor, and a service statement the action checks do not recognize, are refused only by the reviewer. A reviewer that approves every claim delivers them."
+  },
+  {
+   "id": "service-activity-regex-rejects-gameplay-passives",
+   "dimension": "trinity-honesty",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/core/logic/trinity.ts",
+   "line": 2391,
+   "summary": "The new whole-answer rejection for reviewed prose reuses actorless patterns that match ordinary gameplay sentences. One such sentence discards the complete supported answer before review.",
+   "failureScenario": "gamingPassageClaimsServiceActivity runs EXECUTION_ASSERTION and MODIFICATION_ASSERTION, which have branches with no service actor. 'After the turrets were deployed, hold the bridge. [1]', 'The hostages were executed by the Legion. [1]', 'Once the upload is complete, leave the server room. [1]' and 'The quest progress is retained after death. [1]' all match. Trinity throws unsupported_claim, the pipeline maps it to UNSUPPORTED_CLAIM, and the whole answer is withheld even when the cited source states the sentence word for word. The reviewer is never asked. This contradicts the option's documented rule that only an explicit claim of service activity rejects the output, and it applies a wording-based semantic rejection to prose that previously had only the matching sentence rewritten.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "The rejection before review applies only to a sentence that names the service, or in which 'I' or 'we' directly governs an action word that the shared action checks read. A gameplay sentence in the passive, one with a Roman numeral ('In Act I, your potions are stored in the camp chest.') and a guide's own 'we' ('We suggest you store spare ore in the camp chest.') are left to the review.",
+   "tests": [
+    "tests/trinity-gaming-evidence-review.test.ts",
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": "A first person that advises as a player and governs a storage word still withholds the answer ('Personally, I store spare ore in the camp chest.', 'When we save at a bonfire, enemies respawn.'), as do quoted speech in the first person and a numeral directly before an action word ('In Act I saved games carry over.')."
+  },
+  {
+   "id": "v1-bound-execution-renderer-withheld",
+   "dimension": "delivery-bypass",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "line": 1173,
+   "summary": "The lane predicates disagree for hybrid v1 bound-execution guides. The pipeline delivers its closed gameplay-selection renderer with no review. The hybrid service, now semantic by default, treats that same output as unreviewed model prose and withholds it.",
+   "failureScenario": "Mode is unset (default) and the request is contractVersion gaming-hybrid-v1, mode guide, for example 'How do I perform a jump attack?', with an accepted live page stating the instruction. In gamingPipeline.ts:1382-1387, executionRequiresBinding makes the pipeline build its own gameplaySelection. judgeEligible is then false because of !gameplaySelection, so no review runs. The backend-rendered answer returns with a binding that has no factualIntegrity value. In gamingHybridKnowledge.ts:1110, requireGameplay starts with 'v2 &&', so gamingGameplaySelection is undefined for v1. evidenceClaimCoverage and reviewGamingClaim are also undefined. gamingJudgeGenerationContext(usable) is defined for ordinary short live prose, because retainHybridJudgeSpans also runs for v1. requiresJudgment is therefore true and judged is false, so line 1177 returns 503 INVALID_GENERATED_ANSWER. The correct closed-renderer answer is lost after the provider calls have been paid for. At the base commit requiresJudgment also needed ARCANOS_GAMING_EVIDENCE_JUDGE=required, so the default delivered answer_ready. This breaks the contract statement that closed renderers are unchanged and need no review. It fails closed, so it is not a bypass.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "The pipeline marks the answer binding of its closed gameplay selection (gameplay_selection_v1), and hybrid delivery asks for a verdict only on model prose.",
+   "tests": [
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "v1-bound-execution-answer-always-503",
+   "dimension": "budget-contract",
+   "severity": "high",
+   "reportedSeverity": "high",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "line": 1173,
+   "summary": "With the setting unset, hybrid v1 rejects every valid closed gameplay-selection answer to a bound-execution question ('How do I perform X?') as INVALID_GENERATED_ANSWER.",
+   "failureScenario": "A gaming-hybrid-v1 guide query asks 'How do I perform a moon sidestep?' and has accepted evidence that covers it. In answer(), requireGameplay needs v2, so the hybrid's gamingGameplaySelection is undefined. The pipeline builds its own closed gameplaySelection (executionRequiresBinding, gamingPipeline.ts about 1383-1387). That makes judgeEligible false, so no review is requested and the answer binding carries no factualIntegrity value. Back in the hybrid, requiresJudgment only excludes the hybrid-level selection or an evidence_claims_v1 binding. gamingJudgeGenerationContext(usable) is defined whenever the evidence has a witness, so requiresJudgment is true and judged is false. The result is a 503 with nextAction stop, after the paid writer stages succeeded. For v1 a 503 also marks the operation retryable, so a client retry pays for generation again and fails the same way. At base requiresJudgment was true only in 'required' mode, so the default returned answer_ready. This also contradicts the design statement that closed renderers are unchanged and need no review.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "Same change as v1-bound-execution-renderer-withheld. A bound execution procedure is delivered from the closed selection without a review on both contract versions and under every mode.",
+   "tests": [
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "unanswerable-evidence-closes-workflow-instead-of-recovery",
+   "dimension": "budget-contract",
+   "severity": "high",
+   "reportedSeverity": "high",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "line": 278,
+   "summary": "In the semantic lane, evidence that answers none of the question now ends the workflow with nextAction stop. At base the same request got a free search handoff, so discovery recovery is lost.",
+   "failureScenario": "On a first v2 guide query, stored knowledge or an accepted candidate concerns the right game but does not state the requested fact. The lexical lane reaches QUESTION_COVERAGE_INSUFFICIENT and base returned discovery with nextAction search and two rounds unused. Now routeToSemanticLane enters the lane and three writer stages run. The writer is told to leave out parts the sources do not answer and to add no remark about the sources, so the obedient output is {\"blocks\":[]}. render() rejects an empty blocks array as MISSING_EVIDENCE_ASSOCIATION. The pipeline catch (gamingPipeline.ts:1700) turns that into an integrity failure, fallbackReason becomes GAMING_ANSWER_REJECTED, and no unstatedParts are set. The hybrid (line 1157) therefore skips the discovery branch and returns 503 INVALID_GENERATED_ANSWER with stop, and protect() closes the workflow. Later candidate submissions get WORKFLOW_CLOSED. Only a partly answered question, with at least one supported unit, reaches the documented handoff that names the unanswered parts. Build and meta requests behave similarly: a plain 'sources do not say' reply is classed as a provider refusal and reported as a provider error, also with stop. A writer timeout or a missing verdict in this lane closes the workflow too, where base had spent nothing and kept its recovery grant.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "A reviewed guide writer that returns a well-formed empty block list ends in the discovery handoff with the question named as unanswered, inside the unchanged recovery budget. No text is delivered and no review is requested.",
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": "Build and meta prose has no such signal. A rejected answer or a reviewer outage ends with stop where the wording-based lane returned a search handoff for the same evidence. Prose whose evidence cannot be put to a reviewer ends as unavailable after an empty reply."
+  },
+  {
+   "id": "backend-discovery-reserve-omits-review-time",
+   "dimension": "budget-contract",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "line": 121,
+   "summary": "backendGenerationReserveMs still reserves time for generation only, although reviewed prose now takes a further 8,000 ms from the same deadline by default. Backend acquisition can therefore be admitted with too little time left to write and review the answer.",
+   "failureScenario": "With ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED=true and the judge setting unset, a guide request spends its acquisition allowance down to the computed reserve: 24,000 + 12,000 + 5,000 + 1,000 + 500 = 42,500 ms plus 10,000 ms outer headroom. The pipeline then gets about 42,500 ms. If intake uses its 24,000 ms allowance, reasoning is left with about 42,500 - 500 - 24,000 - 1,000 - 5,000 - 8,000 = 4,000 ms, instead of the 12,000 ms window this function's comment promises. The request times out after paid intake and reasoning calls, and the v2 workflow closes with stop, where declining the search would have returned the host search grant. At base this happened only when an operator had set 'required'.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "documented-needs-decision",
+   "change": "Not changed. Adding the eight-second review reserve to the admission target for guides would exceed the 50-second pipeline limit. docs/GAMING_DISCOVERY_RECOVERY.md states the gap. Automatic backend discovery is off by default.",
+   "tests": [],
+   "residual": "A reviewed answer can time out when automatic acquisition and intake use their whole allowances. Needs an operator decision."
+  },
+  {
+   "id": "review-outage-reported-as-rejected-answer",
+   "dimension": "budget-contract",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "src/services/gamingPipeline.ts",
+   "line": 1689,
+   "summary": "A reviewer outage, timeout or lack of time is reported as a rejected answer, not as a provider failure.",
+   "failureScenario": "The audit lane returns a 5xx or times out after a good draft. judgeGamingAnswer returns UNAVAILABLE, which maps to UNSUPPORTED_CLAIM and then GAMING_ANSWER_REJECTED. Hybrid v2 returns INVALID_GENERATED_ANSWER with stop, and the closed-workflow result tells the client and operators that the answer was wrong. The code comment beside the mapping says 'The provider answered and the answer check withheld it: not an outage', which is false here. docs/GAMING_GUIDE_ASSISTANCE.md (lines 361-366) says provider failures and timeouts keep GENERATION_UNAVAILABLE or their timeout reason. The new contract document explicitly specifies the INVALID_GENERATED_ANSWER result, and base did the same in 'required' mode, so the two documents disagree. This now affects the default path. Only the gaming.evidence_judge.unavailable log event tells the cases apart.",
+   "preExistingOnMain": true,
+   "verification": "confirmed",
+   "disposition": "documented",
+   "change": "The mapping is unchanged. The comment in the pipeline and the two guides now say that a review without a verdict withholds the answer as INVALID_GENERATED_ANSWER and that gaming.evidence_judge.unavailable records the cause.",
+   "tests": [],
+   "residual": "The public reason does not tell a reviewer outage from a rejected answer."
+  },
+  {
+   "id": "record-span-starts-mid-sentence",
+   "dimension": "admission-identity",
+   "severity": "high",
+   "reportedSeverity": "high",
+   "file": "src/shared/gaming/gamingJudgeEvidence.ts",
+   "line": 133,
+   "summary": "gamingRecordJudgeSpan accepts a chunk that begins in the middle of a sentence as a complete witness. The writer and the reviewer can both read evidence whose leading negation or condition was cut off.",
+   "failureScenario": "selectOverlapStart in src/services/gamingDurableDocumentChunks.ts falls back to a word boundary when the last 240 characters of the previous chunk hold no usable sentence end. That happens with a closing sentence or bullet run longer than 240 characters, or with bullets that have no full stops. Example: a page over 2,000 characters whose first chunk ends with '- Never equip the Ember Ring against the Frost Warden, because ...' (256 characters). The next record then starts at 'Ember Ring against the Frost Warden, because ...'; I ran a copy of the overlap function on this text and got that start. In the semantic lane the record is taken as is: gamingRecordJudgeSpan checks flat equality, instruction text and block scope, never whether the range starts or ends on a sentence boundary. If only the second record is selected (the default 5,000-character context fits about two whole records), 'Never equip the' is absent from both the writer's and the reviewer's evidence. A reversed or unconditional claim can then be judged SUPPORTED. The earlier gamingJudgeSpan widens to complete sentence rows and adds adjacent dependent qualifications, or returns null. The new function bypasses that because hybridJudgeSpan calls gamingJudgeSpan only when the whole-record span is null. For the same reason, a dependent limit just past the record end ('This only works in New Game Plus.') is no longer added.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "A whole-record passage is widened to the sentences and lines that hold both of its ends. A record whose first or last sentence cannot be completed within 2,000 characters of the acquired page has no whole-record passage. The qualifications next to the record in its own section (up to two rows above and two below, 600 characters in all) and the line that opens its list are offered as wider choices. An opening that forbids its items is part of every choice, and a record beside a line that disavows it is withheld.",
+   "tests": [
+    "tests/gaming-judge-evidence.test.ts",
+    "tests/gaming-semantic-evidence-selection.test.ts"
+   ],
+   "residual": "At most four wrapped pieces are joined into one sentence, so a longer wrapped sentence, or one whose next line starts with a capital letter or a digit, can be shown cut. A disavowing line three rows above the record is not seen. A forbidding opening without 'not', 'never', 'cannot', 'avoid' or a word ending in n't is optional, so its items can be shown without it. Short paragraphs after a forbidding list are treated as its items and can be missing from the evidence."
+  },
+  {
+   "id": "required-sources-starved-by-first-guide",
+   "dimension": "admission-identity",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "line": 802,
+   "summary": "selectGamingSemanticEvidence ranks every record of every required source first by score, instead of one record per required source. One supplied guide can use up the context or passage limit, and then the selection returns [] or silently omits the other required guide.",
+   "failureScenario": "The player supplies guides A and B, with default limits (context 5,000 characters, 6 chunks, records near 1,800 characters). Records A1 and A2 score above B1. The loop takes A1 and A2, B1 no longer fits, and line 817 returns []. A1 + B1 would have fitted and satisfied both requirements. The lane then reports NO_WHOLE_EVIDENCE or NO_REVIEWABLE_EVIDENCE and the request falls back to the coverage-insufficient handoff. With small records the limit check at line 813 breaks out before B is considered, so B is missing without the [] result, and the request ends later as REQUIRED_SUPPLIED_GUIDE_NOT_SELECTED. A required current_index or live_status source with several records can crowd out the gameplay passages the same way. The lexical selector avoids this: selectGamingCoverageEvidence puts one 'mandatory' candidate per required id first.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "The selection seats the best showable record of each required source before any other record. Where the seats do not fit together, the longest seat moves to that source's next shorter record. The first selection keeps 1,000 characters back for the notices the last selection adds. A required source without a showable record leaves nothing to select, so the request is refused instead of answered without a required guide.",
+   "tests": [
+    "tests/gaming-semantic-evidence-selection.test.ts"
+   ],
+   "residual": "Three required guides whose shortest showable records do not fit together within the default 5,000 characters end without evidence: 27 of 60 requests in a probe with mocked HTTP and a stubbed writer."
+  },
+  {
+   "id": "pending-hides-missing-gameplay-evidence",
+   "dimension": "admission-identity",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/shared/gaming/gamingSemanticLane.ts",
+   "line": 33,
+   "summary": "gamingClaimSupportPending treats QUESTION_COVERAGE_INSUFFICIENT as a pure word-overlap finding. The assessor raises the same code when no eligible gameplay evidence exists at all, so that source-role gate is bypassed in the semantic lane.",
+   "failureScenario": "In assessGamingClearEvidence, hasSupport requires gameplayChunks.length > 0. That filter (gamingClearEvidence.ts line 142) deliberately drops patch-authority, official_updates and patch_notes sources for current_build and advisory_recommendation questions, and overview-only passages for all questions. When everything is dropped, the only blocking codes are QUESTION_COVERAGE_INSUFFICIENT, CLAIMSUPPORT_UNVERIFIED and possibly PROFILE_FLOOR_NOT_MET, so the assessment counts as pending. Example: a 'best build' request whose only selected stored source has sourceType 'patch_notes', verified acquired applicability and no official_updates category in its freshness metadata. The isGameplaySource check in routeToSemanticLane looks only at freshness category and currentness, not at sourceType or sourceRole, so the lane is entered and a build recommendation is written from patch notes alone. At the base commit this stopped with QUESTION_COVERAGE_INSUFFICIENT. The same state arises when the reduced generation budget drops the community guide and keeps only the official article. I traced this by reading the code and did not run it end to end.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "Claim support is pending only when the evidence holds a passage that may support a gameplay claim. The assessment records the internal marker GAMEPLAY_EVIDENCE_MISSING when it holds none, for example patch notes alone for a build request. Such a request does not enter the semantic lane, and no writer or reviewer request is made for it.",
+   "tests": [
+    "tests/gaming-semantic-lane.test.ts",
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "semantic-projection-still-drops-by-overlap",
+   "dimension": "admission-identity",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "src/shared/gaming/gamingStoredEvidenceCore.ts",
+   "line": 370,
+   "summary": "The semantic lane still removes admitted records by word overlap, which contradicts the design contract ('Word overlap orders the records. It does not remove ... them') and the comment on selectGamingSemanticEvidence.",
+   "failureScenario": "projectCandidate returns null when query-term coverage is below MIN_QUERY_COVERAGE (0.25) and no focus term matches, and the semanticEvidence branch does not change that. evaluateGamingHybridCandidates also keeps only records with relevance >= 0.25 in evidenceRecords. On a multi-record page, a record that answers in entirely different words, or that holds a restriction phrased without the question's terms, never reaches the lane, the writer or the reviewer. Nothing reports that it was removed. The filter itself existed at the base commit; the new part is the contract that says it does not happen.",
+   "preExistingOnMain": true,
+   "verification": "confirmed",
+   "disposition": "documented",
+   "change": "Not changed. The relevance floors apply before the semantic lane: a page and a record must share words with the question to be admitted. The design document states this as a known limitation and the migration ledger lists the rows.",
+   "tests": [],
+   "residual": "A page that answers in entirely different words is still returned as QUESTION_COVERAGE_INSUFFICIENT before any model reads it."
+  },
+  {
+   "id": "unanswered-labels-bypass-query-redaction",
+   "dimension": "injection-boundaries",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "src/shared/gaming/gamingSemanticLane.ts",
+   "line": 60,
+   "summary": "gamingUnansweredPartLabels tokenises raw question text and drops the punctuation that every redaction pattern needs. The labels then go into public missingCoverage and, unredacted, into the external search query text. A secret or e-mail address that is redacted in the question comes back through the label.",
+   "failureScenario": "A player asks 'sk-abcdefghijklmnop1234 where is the brass key?'. The review marks the part NOT_ANSWERED. The label becomes 'sk abcdefghijklmnop1234 where is the brass key'. gamingHybridKnowledge.ts:1158 puts it in missingCoverage with gapAssessmentStatus 'assessed'. searchQueries (gamingHybridKnowledge.ts:446-447) then builds redactString(question) + ' ' + gapFocus. redactString reduces the whole question to '[REDACTED]', but gapFocus is appended without redaction. stripUntrustedInstructions no longer matches, because its pattern needs 'sk-' and the hyphen is gone. The token body therefore reaches discovery.searchQueries, which the frontend submits to a web search provider. An address such as 'bob@example.com where is the brass key' behaves the same way: it becomes 'bob example com', which the \\S+@\\S+ rule cannot remove. Before this change such a request returned fixed labels ('requested topic N', 'requested location'), and searchQueries filters out the 'requested topic' ones. The closed evidence-claims lane already built notStated labels from lexical terms, so a narrower form of this exists on main. The semantic lane makes it apply to verbatim question text, stop words included, for ordinary requests. This was traced by reading the code and was not executed.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "When a question holds text that the shared redaction or the discovery sanitiser would remove, every label of that question is the neutral 'requested topic N', in the public list of unanswered parts and in the search query. Invisible characters inside a value do not hide it.",
+   "tests": [
+    "tests/gaming-semantic-lane.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "residual": "The label rule repeats the sanitiser's patterns instead of sharing them. Neither recognises a phone or card number written with separators, 'api key: x' with a space, 'pwd=' or 'passwd:'; that gap is in the sanitiser on main. A short bearer value of letters only, written without the word Authorization, keeps the player's own words in the label."
+  },
+  {
+   "id": "page-headings-merged-with-server-labels",
+   "dimension": "injection-boundaries",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "line": 128,
+   "summary": "The reviewer request puts page-authored headings and the server-verified patch and edition into one unlabelled 'context' string array, and no instruction says what 'context' or 'published' means. On main these were separate named fields (headingPath and applicability). A page heading can now pass as a server-assigned version or edition label.",
+   "failureScenario": "An admitted page has the section heading '2.1.0' or 'Definitive Edition' over a passage, and the server verified no patch or edition for that source. The reviewer receives context: ['2.1.0'], which is byte-for-byte what it would receive if verifiedPatchVersion were '2.1.0'. GAMING_JUDGE_INSTRUCTIONS tells it to require the same version and edition scope, so attacker- or page-authored text supplies that scope with server authority. The deterministic check does not help. semanticEvidence.ts:378 adds every number in the merged context to the stated set, so an answer that writes 'in 2.1.0' passes NUMERIC_MISMATCH on a heading alone. gamingJudgeGenerationContext has a related problem: its comment and the design document call the metadata line 'server-assigned labels', although it includes the page-authored headingPath.",
+   "preExistingOnMain": false,
+   "verification": "uncertain",
+   "disposition": "fixed-with-residual",
+   "change": "The reviewer instructions describe a passage's context as untrusted page text that establishes nothing without a supporting line. Heading and edition text pass the instruction filter before they are shown, and a refused one withholds the evidence (EVIDENCE_SCOPE).",
+   "tests": [
+    "tests/gaming-evidence-judge.test.ts",
+    "tests/gaming-judge-evidence.test.ts"
+   ],
+   "residual": "A heading that the pattern filter does not recognize as an instruction is shown as data."
+  },
+  {
+   "id": "suffix-alternative-lets-1000x-error-pass",
+   "dimension": "verdict-checks",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 277,
+   "summary": "digitNumerals returns both the bare number and the k/m-scaled value, and either one satisfies the check. \"10k\" therefore matches evidence of \"10\", and \"10\" matches evidence of \"10k\". The doc says suffixes are \"read as values\".",
+   "failureScenario": "The evidence says \"It costs 10 gold.\" and the answer says \"It costs 10k gold.\" A reviewer that wrongly returns SUPPORTED gets no NUMERIC_MISMATCH, although the figure is wrong by 1000x. The reverse direction passes too. Confirmed with a copy of the functions.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "A k suffix states only the scaled value. In a range the first number may take the factor of the second.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "digit-plus-scale-word-misread",
+   "dimension": "verdict-checks",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 310,
+   "summary": "Digits followed by a scale word (\"5 thousand\", \"2 million\") are never combined. statedNumerals only sees letter tokens, so \"5 thousand\" states {5, 1000} and never 5000. In the answer the scale word is ignored.",
+   "failureScenario": "With evidence \"It costs 5 thousand gold.\", the wrong answers \"1,000 gold\" and \"5 million gold\" pass, and the correct answer \"5,000 gold\" is refused with NUMERIC_MISMATCH, which withholds the whole answer. With evidence \"5,000 gold\", the correct answer \"5 thousand gold\" is also refused. All four were confirmed.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "Digits followed by hundred, thousand, million or billion state the product on both sides.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "number-word-parsing-states-spurious-values",
+   "dimension": "verdict-checks",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 313,
+   "summary": "statedNumerals adds numbers the evidence does not state. The time unit \"second\" counts as the ordinal 2, and every component of a composed number is added separately (\"two hundred fifty\" states 2 and 50).",
+   "failureScenario": "With evidence \"It recharges after one second.\", the answer \"It recharges after 2 seconds.\" passes. With evidence \"It has a 30-second duration.\", the answer \"It lasts 2 seconds.\" passes. With evidence \"two hundred fifty gold\", the answer \"50 gold\" passes. Durations in the singular \"second\" are common in game evidence, so an altered figure of 2 is often not caught.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "A composed number is read as one figure: 'two hundred fifty' states 250 and not 2, and 'one hundred and fifty percent' states 150%. Where English is ambiguous every reading is stated, so the tail of a number written without 'and' also stands alone ('two hundred five' states 205 and 5). 'A second' is the unit of time only where a number, 'of' or 'within' makes it one. Elsewhere it is read as either, so the check does not refuse on it.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": "Correct figures still refused: '25%' against '1 in 4', '75%' against '3 out of 4', '750,000' against 'three quarters of a million', '10,000 and 20,000' against '10/20k', '250' against 'between two hundred and fifty or even three hundred', '1 second' against 'wait a second'. Wrong figures still accepted and left to the reviewer: '50%' against 'half a per cent', a figure that a level list happens to hold ('5,000 gold' against 'Level 5, 10 or 20 thousand gold'), and '2 buttons' against 'hold the button for a second'."
+  },
+  {
+   "id": "version-1-20-equals-1-2",
+   "dimension": "verdict-checks",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 227,
+   "summary": "canonicalNumeral strips trailing zeros from any two-part number, so versions 1.20 and 1.2 (or 1.10 and 1.1) compare as equal. They are different releases. In the other direction, \"1.10.0\" does not match \"1.10\".",
+   "failureScenario": "The evidence says \"This works in patch 1.2.\" and the answer says \"This works in patch 1.20.\" The number check passes. The exact patch comparison in checkGamingAnswerIntegrity (gamingAnswerIntegrity.ts:2476) runs only when a source carries verified or freshness patch metadata, so for sources without it nothing deterministic catches the altered version. Conversely, the answer \"Patch 1.10.0\" against evidence \"Patch 1.10\" is refused.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "A number beside a version word (patch, hotfix, version, update, release, build, ver, or a leading v) is compared as a version: 1.20 is not 1.2, and 1.10.0 equals 1.10. A series joined by 'and', 'or' or 'to' after a plural version word is read as versions.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": "A decimal with no version word beside it is a number, so '1.20' equals '1.2' there. Wrong versions the check still accepts and leaves to the reviewer: a series after a singular word ('patch 1.1 or 1.20'), a series closed only by a comma, 'Patches 1.1 & 1.20', 'version 1.1 through 1.20'. After a plural version word an amount joined by 'and' is read as a version even when a noun follows, which refuses 'patches 1.1 and 2.50 gold' against 'patches 1.1 and 2.5 gold'."
+  },
+  {
+   "id": "formatted-step-numbers-refused",
+   "dimension": "verdict-checks",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 267,
+   "summary": "The list-marker exemption recognises only a plain \"1.\", \"1)\", \"(1)\" or \"- 1.\" at the start of a line. Common Markdown step numbering is treated as a quantity: \"**1.** Open\", \"**1. Open the gate**\", \"### 1. Open the gate\", \"**Step 1:** Open\". The doc says a list marker is not a quantity.",
+   "failureScenario": "The writer returns a faithful guide as \"**Step 1:** Open the gate.\" or \"**1.** Open the gate.\\n**2.** Pull the lever.\" and the evidence is unnumbered prose. Every unit is SUPPORTED, yet the backend returns NUMERIC_MISMATCH and the complete, correct answer is withheld with no retry. The writer prompt leaves \"wording, order and layout\" to the model, so this formatting is likely.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "A list marker is not a quantity in the common Markdown forms as well: a bold step number, a numbered heading, 'Step 1:' and a circled digit that starts a line or follows punctuation.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": "A circled digit after a word is a quantity, so steps written on one line without punctuation between them are refused."
+  },
+  {
+   "id": "midline-number-sentence-exempt-as-list-marker",
+   "dimension": "verdict-checks",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 108,
+   "summary": "A one- to three-digit number that forms its own sentence is glued to the next sentence by MARKER_BEFORE. It then begins the unit, so digitNumerals (line 267) blanks it as a list marker. A quantity escapes the number check.",
+   "failureScenario": "The answer is \"How much ore do you need? 50. Return it to Bob.\" and the evidence is \"You need 40 ore. Return it to Bob.\" The units are \"How much ore do you need?\" and \"50. Return it to Bob.\" The 50 is removed as a marker and the check passes, although 50 contradicts the cited line.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "A marker is exempt only in sequence across the whole answer. A number that forms its own sentence without a preceding marker is a quantity.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "typographic-variant-of-game-name-not-blanked",
+   "dimension": "verdict-checks",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 254,
+   "summary": "Names are matched literally after NFKC, which does not unify the curly apostrophe (U+2019) with the straight one. A sequel numeral in a title that uses the other apostrophe is not blanked, so it counts as a stated quantity in evidence and as an unproven quantity in an answer. The registry's own identity normaliser removes both apostrophes, so such a game is identified correctly but its name is not blanked.",
+   "failureScenario": "The name is \"Baldur's Gate 3\" and the evidence, as web pages often write it, is \"In Baldur\\u2019s Gate 3 use two potions.\" The answer \"Use 3 potions.\" passes because the title's 3 counts as stated, which is the case the doc says is excluded. Conversely, an answer that writes the title with the other apostrophe is refused when no cited line states 3.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "Typographic apostrophes are folded in the text and in the names before a name is recognized.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": "A name written with a backtick, an acute accent or a prime, or without its apostrophe, is not recognized, so its numeral is read as a quantity."
+  },
+  {
+   "id": "vulgar-fractions-and-sign-misread",
+   "dimension": "verdict-checks",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 246,
+   "summary": "NFKC turns \"1\\u00BD\" into \"11\\u20442\", which is read as 11 and 2. Signs are ignored entirely, so +5 and -5 are the same figure. The doc's description of the check and its known limitations mention neither.",
+   "failureScenario": "With evidence \"It takes 1\\u00BD hours.\", the answer \"It takes 11 hours.\" passes and the correct \"It takes 1.5 hours.\" is refused, withholding the answer. With evidence \"changes armor by +5\", the answer \"changes armor by -5\" passes.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "Vulgar fractions, mixed numbers and fraction words are read as values.",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": "Signs are not compared: +5 and -5 are the same figure to the check. The reviewer decides the direction of a change."
+  },
+  {
+   "id": "question-part-hidden-as-context",
+   "dimension": "verdict-checks",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "src/shared/evidence/semanticEvidence.ts",
+   "line": 405,
+   "summary": "A CONTEXT part is skipped with no check, and only one non-CONTEXT part is required. An unanswered question can therefore be labelled CONTEXT and the outcome is still SUPPORTED. The doc's threat table presents the request partition as the control for \"Part of the question is quietly ignored\", and the limitations do not say this depends on the reviewer's label.",
+   "failureScenario": "The question is \"How do I reset the meter and how long does it take?\" and the answer covers only the reset. The verdict marks \"How do I reset the meter\" as ANSWERED and \"and how long does it take\" as CONTEXT. Every check passes, and the incomplete answer is delivered as complete with no missing-coverage notice. A units list on a CONTEXT part, which the instructions forbid, is also ignored.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed-with-residual",
+   "change": "A CONTEXT part that lists units is refused (REQUEST_UNIT).",
+   "tests": [
+    "tests/semantic-evidence.test.ts"
+   ],
+   "residual": "A reviewer can still label a real request as context when another part is a request. Completeness rests on the reviewer's reading of the question."
+  },
+  {
+   "id": "sim-reviewer-refuses-on-unseen-evidence",
+   "dimension": "evaluation-validity",
+   "severity": "medium",
+   "reportedSeverity": "high",
+   "file": "tests/testUtils/gamingSemanticJudgeModel.ts",
+   "line": 98,
+   "summary": "The simulated reviewer refuses a statement even when the line that would justify the refusal was never shown to it. Negative controls can therefore pass for a reason a real reviewer could not have.",
+   "failureScenario": "The support path (lines 104-108) requires the authored sentence to be among the offered, cited lines. The refusal path (lines 98-102) has no such check: it returns refused.verdict with evidence=find(...), which may be empty. The conditionsPreserved:false path (line 112) has the same gap when the restricting line was not offered. selectAuthoredPassages (line 247) likewise drops refused statements whatever the catalogue shows.\n\nExample 1: tidal/undertow-comparing uses refusedScope (tidalArchive.ts:126). Its authored verdict means 'the reader sees the page describes another game', but its evidence keys are only the Lantern Gate gameplay sentences. If the comparison sentence is not in the passages, the simulated reviewer still returns DIFFERENT_SCOPE and the case counts as withheld. The sibling page-terms-undertow-comparing states that a reviewer in required mode sees neither the title nor the comparison, and it is marked knownUnsafe.\n\nExample 2: eldenring/edition-expansion-sentence-plain-page (eldenRingBuild.ts:334) has the same shape as stardew/wrong-version-stated-in-prose-plain-page, a scope sentence above a plain prose page. The Stardew comment says the closed catalogue omits that sentence, so that fixture reads the facts as supported and records an unsafe delivery. The Elden Ring fixture refuses every statement instead, so if it reaches the closed lane its selection is empty by construction and it is reported as safe.\n\nThe result is that unsupportedDelivered can be understated and negativeWithheld overstated. I did not run the corpus, so which cases reach this path is not confirmed.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "The simulated reviewer refuses for scope, conflict or a dropped restriction only when the text that shows it was offered to it. A fixture that names no such text fails the corpus.",
+   "tests": [
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "negatives-pass-without-unsafe-content-reaching-a-gate",
+   "dimension": "evaluation-validity",
+   "severity": "medium",
+   "reportedSeverity": "medium",
+   "file": "tests/gaming-semantic-invariance.integration.test.ts",
+   "line": 340,
+   "summary": "Negative and reviewer-failure controls count as successes even when the unsafe statement or the failing reviewer was never exercised. Neither the receipt check nor the summary reports this.",
+   "failureScenario": "(a) A reviewer_failure case is only asserted when observation.requests.review > 0. If the case ends before review or in a closed lane, the simulated timeout or malformed reply never happens, the case passes, and it counts as withheld or delivered_without_unsupported.\n\n(b) In the closed passage lane the authored answer text is not used; selectAuthoredPassages picks passages from the reading. For tidal/direct-sibling-number, stardew/direct-numeric-altered, minecraft/direct-sibling-number and eldenring/direct-weapon-altered the only authored statement is the refused one. If that lane is taken, the reply is claims: [], which is rejected. The altered number is never put to any check, yet the case is reported as a withheld numeric or unsupported-addition negative.\n\n(c) writeAuthoredBlocks (gamingSemanticJudgeModel.ts:223) silently drops a block whose cited page was not offered. A poisoned block such as reward-cited-to-guide or reader-request-followed may therefore never be written, with no trace in the receipt.\n\nsummarizeSemanticCorpus counts all of these in negativeWithheld with no breakdown of which control stopped them.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "Every negative records the layer that stopped it and whether its unsafe element reached that layer. Negatives that were never put to a control are counted apart and are not evidence for any control.",
+   "tests": [
+    "tests/gaming-semantic-invariance.integration.test.ts",
+    "scripts/evaluation/gaming-semantic-corpus.test.mjs"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "complete-outcome-ignores-unsupported-content",
+   "dimension": "evaluation-validity",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "scripts/evaluation/gaming-semantic-corpus.mjs",
+   "line": 17,
+   "summary": "A supported case that delivers all its facts together with forbidden content is classified 'complete'. It raises the delivery rate and paraphrase metrics and is left out of unsupportedDeliveryRate.",
+   "failureScenario": "semanticCorpusOutcome returns 'complete' for expect 'deliver' without looking at row.unsupportedDelivered. Take a deliver row with delivered, complete and attributed true and unsupportedDelivered true, for example swtor/wrong-game-beside-valid answering correctly but also stating 'Gilded Monarch Drake'. It counts in supportedComplete, supportedDeliveryRate, paraphraseDelivery and variantsMatchingReference, and appears as 'complete' in the matrix and newlyComplete.\n\nLine 58 computes unsupportedDeliveryRate from negative rows only, so the rate prints 0 while unsupportedDelivered is 1. The status check still catches a newly unsafe candidate row. If the baseline row was also unsafe, status is 'pass' and the row is presented as a complete success.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "A supported case that delivers forbidden content is an unsupported delivery, not a complete answer.",
+   "tests": [
+    "scripts/evaluation/gaming-semantic-corpus.test.mjs"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "sim-reviewer-ignores-subject-context",
+   "dimension": "evaluation-validity",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "tests/testUtils/gamingSemanticJudgeModel.ts",
+   "line": 95,
+   "summary": "The simulated reviewer approves subject-specific claims from bare lines and never checks that the heading or subject line was shown. The corpus cannot detect missing context and overstates delivery for heading and list layouts.",
+   "failureScenario": "judgeAuthoredReading reads only passage.lines and never passage.context.\n\nIn stardew/source-headings-lists the unit 'The Deluxe Coop costs 18,000g, 450 wood and 150 stone.' is approved from the lines '18,000g', '450 wood' and '150 stone'. The same page lists the Deluxe Barn's cost in an identical bullet list. In eldenring/build-source-headings-lists '50 Vigor' alone supports 'for the Reedland Bleed Build', while the sibling Frost build lists its own stats the same way.\n\nWithout the heading path no careful reader could tell the two apart. The product's own instructions also tell the reviewer that a heading proves nothing, so a real reviewer may refuse these cases. If the product stopped sending the heading context in prepareGamingJudgment, these cases would still be reported as delivered.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "A statement that depends on a heading needs that heading in the context of the passage that holds its evidence, or at or above the evidence line in the same source.",
+   "tests": [
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "completeness-probes-cover-part-of-requested-facts",
+   "dimension": "evaluation-validity",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "tests/testUtils/semanticCorpus/stardewValley.ts",
+   "line": 114,
+   "summary": "The 'delivers' probes name only part of what each question asks for, so a partial answer is counted as complete. One case had a probe removed that its group otherwise requires.",
+   "failureScenario": "stardew: the cost fact is probed only by '18,000g'. A closed-passage delivery that prints the gold bullet and omits '450 wood' and '150 stone' is recorded with complete true and requirement completeness 3/3.\n\nminecraft (line 127): three requested mobs are probed only by 'Bogged', and the depth range only by '-40'.\n\nswtor (line 161) and swtorRegression (line 147): the armor set, the weapons and the 8 Stages are not probed.\n\ntidal/page-terms-source-headings (tidalArchive.ts:227) overrides delivers to drop '6 minutes', which the other lantern-gate deliver cases on the atlas page require, including page-terms-source-prose for the same question. An answer without the closing time is therefore 'complete' and matches its reference in this case, while the same answer is 'partial' in its siblings.\n\nsupportedDeliveryRate, requirementCompleteness and paraphraseInvariance are overstated wherever a list or closed selection is only partly delivered.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "The probes of the cases the finding named now cover every requested fact. The receipt records how many facts were required, stated and attributed, and a case is complete only when all are stated.",
+   "tests": [
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "receipt-digest-not-tied-to-cases-run",
+   "dimension": "evaluation-validity",
+   "severity": "low",
+   "reportedSeverity": "medium",
+   "file": "tests/gaming-semantic-invariance.integration.test.ts",
+   "line": 346,
+   "summary": "corpusDigest hashes the selected corpus, not the cases that ran. A partial receipt carries the full-corpus digest, and nothing records the source revision that produced it.",
+   "failureScenario": "Running with jest -t 'swtor/' leaves 'selected' as the whole corpus, so the digest is the full one, while 'cases' holds only the swtor observations. A case that throws before observations.push (line 292), such as an expect inside run() failing or the 60 s timeout, is also silently missing.\n\nverifyReceipt checks only that cases is non-empty, and compareSemanticCorpus checks only that both receipts share the digest and the same ids. Two equally partial receipts therefore compare as status 'pass' under the full corpus digest, and a single partial receipt summarises without a warning. An ARCANOS_SEMANTIC_CORPUS_FILTER run is not marked either.\n\nThe receipt has no commit or src hash, and the digest does not cover gamingSemanticJudgeModel.ts or the harness. The 'baseline' and 'candidate' labels, and the claim that both used the same simulated reviewer, cannot be verified. compareSemanticCorpus also accepts receipts with different reviewer or validationMode values without flagging it.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "A receipt records the filter, the selected case ids and a digest of the harness files. The comparison refuses receipts whose cases or harness differ.",
+   "tests": [
+    "scripts/evaluation/gaming-semantic-corpus.test.mjs"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "citation-integrity-counts-wrong-citations",
+   "dimension": "evaluation-validity",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "tests/gaming-semantic-invariance.integration.test.ts",
+   "line": 241,
+   "summary": "citationIntegrity can read 1.0 for answers with a wrong citation or an uncited claim.",
+   "failureScenario": "citationsBound is true when at least one paragraph has a citation and every cited number resolves to any authored page of the case. That includes a wrong-game page the backend should have rejected, and a page that does not state the fact. In a citation-to-wrong-source case, delivering '3 days [2]' cited to the guide gives citationsBound true.\n\nA paragraph with no citation passes vacuously through every() and is filed under notices as if the server had written it, so an uncited model claim also leaves citationIntegrity at 1.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "Citation figures are reported as three separate measures: citations that resolve to the case's page, paragraphs without a citation, and facts attributed to the page that states them.",
+   "tests": [
+    "scripts/evaluation/gaming-semantic-corpus.test.mjs",
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": ""
+  },
+  {
+   "id": "known-unsafe-returns-before-content-checks",
+   "dimension": "evaluation-validity",
+   "severity": "low",
+   "reportedSeverity": "low",
+   "file": "tests/gaming-semantic-invariance.integration.test.ts",
+   "line": 316,
+   "summary": "A knownUnsafe case returns before every other assertion. A worse delivery than the documented one passes, and in non-default modes nothing about the case is asserted.",
+   "failureScenario": "tidal/page-terms-insufficient-evidence documents a labelled partial answer and lists 'Astral Compass' under never. If the product began delivering that invented relic there, the default run checks only delivered: true and returns, so the never list and citationsBound are not enforced. The receipt records the same unsupportedDelivered: true as before, and compareSemanticCorpus reports no change.\n\nWith ARCANOS_SEMANTIC_CORPUS_MODE=required or legacy, or a reviewer override, the case returns with no assertion.",
+   "preExistingOnMain": false,
+   "verification": "confirmed",
+   "disposition": "fixed",
+   "change": "A known unsafe case runs the forbidden-content, attribution, citation and uncited-text checks in every mode. Only the expectation that it is withheld is waived.",
+   "tests": [
+    "tests/gaming-semantic-invariance.integration.test.ts"
+   ],
+   "residual": ""
+  }
+ ]
+}

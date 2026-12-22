@@ -1,0 +1,1088 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "storage",
+ "rows": [
+  {
+   "id": "sources/sources-repo-input-validation",
+   "origin": "area-reader",
+   "file": "src/core/db/repositories/gamingSourceRepository.ts",
+   "lines": "331-335, 424-460, 1282-1297",
+   "symbol": "normalizePublicHttpUrl / normalizeHash / query bounds",
+   "stage": "storage",
+   "responsibility": "Validates repository inputs.",
+   "mechanism": "Public URLs must be HTTP(S) without sensitive parameters, hashes must be well formed, query text at most 2,000 characters, limit at most 50, at most 20 source IDs and at most 500 records per revision.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Bounds and redaction at the storage boundary.",
+   "controlToKeep": "Unchanged.",
+   "tests": [
+    "tests/gaming-source-repository.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-repo-authority-history-sql",
+   "origin": "area-reader",
+   "file": "src/core/db/repositories/gamingSourceRepository.ts",
+   "lines": "338-348, 1333-1338, 1373-1374",
+   "symbol": "NON_AUTHORITATIVE_HISTORY_SQL / AUTHORITY_REASSESSMENT_HISTORY_SQL / hasGamingStoredAuthorityAssessment projection",
+   "stage": "storage",
+   "responsibility": "Marks every returned row whose source history requires authority reassessment.",
+   "mechanism": "Each row carries whether its source has non-authoritative revision history and the restricted-revision count; it is flagged authorityReassessmentRequired unless the active revision holds a valid stored authority stamp bound to the content hash and that count.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Revocation and restriction survive readable history.",
+   "controlToKeep": "Unchanged.",
+   "tests": [
+    "tests/gaming-source-repository.test.ts",
+    "tests/gaming-hybrid-authority-revocation.test.ts",
+    "tests/gaming-source-authority.test.ts",
+    "tests/integration/gaming-hybrid-authority-revocation.pg18.integration.test.ts",
+    "tests/integration/gaming-authority-read.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-repo-authority-snapshot-fail-closed",
+   "origin": "area-reader",
+   "file": "src/core/db/repositories/gamingSourceRepository.ts",
+   "lines": "697-737, 1442-1478",
+   "symbol": "readGamingSourceAuthorityRestrictionCount / readGamingSourceAuthoritySnapshot (and module wrapper)",
+   "stage": "storage",
+   "responsibility": "Supplies the authority state used to invalidate cached or pending decisions.",
+   "mechanism": "Bounded reads return the restricted-revision count, a reassessment flag and a state fingerprint; malformed results throw repository-unavailable and the wrapper never turns a failed read into epoch zero (comment at 1441).",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Fail-closed authority observation.",
+   "controlToKeep": "Unchanged.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:162",
+    "src/services/gamingHybridCandidates.ts:294",
+    "src/services/gamingHybridKnowledge.ts:323",
+    "src/services/gamingWebContext.ts:1667",
+    "src/services/gamingSourceIngestion.ts:336"
+   ],
+   "tests": [
+    "tests/gaming-source-authority-snapshot.test.ts",
+    "tests/integration/gaming-authority-read.pg18.integration.test.ts",
+    "tests/gaming-hybrid-authority-revocation.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-repo-authority-hold",
+   "origin": "area-reader",
+   "file": "src/core/db/repositories/gamingSourceRepository.ts",
+   "lines": "806-856",
+   "symbol": "recordGamingSourceAuthorityHold",
+   "stage": "storage",
+   "responsibility": "Durably records that a source is use-restricted.",
+   "mechanism": "Under a row lock inserts an idempotent hold revision (classification rejected, generationEligible false, clearReassessmentRequired true) keyed by the authority-grant epoch and sets the source's last error code.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Storage restriction that later requests and sessions cannot bypass.",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED"
+   ],
+   "callers": [
+    "src/services/gamingSourceIngestion.ts:1179"
+   ],
+   "tests": [
+    "tests/integration/gaming-cr2-source-hold.pg18.integration.test.ts",
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-source-repository.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-repo-persist-authority-minting",
+   "origin": "area-reader",
+   "file": "src/core/db/repositories/gamingSourceRepository.ts",
+   "lines": "858-1029",
+   "symbol": "persistGamingSourceRevision / persistPreparedRevision (authority stamp minting and downgrade)",
+   "stage": "storage",
+   "responsibility": "Persists a revision and decides under lock whether it may carry stored authority.",
+   "mechanism": "Rejects hash collisions (933-935), recomputes restricted history (938-978), mints the authority stamp only from a valid authorization (984), deletes any caller-supplied authorityAssessment (988) and downgrades to needs_reassessment when history requires it (985-1003).",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Provenance labels alone cannot mint authority (comment near 988).",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "SOURCE_REASSESSMENT_REQUIRED"
+   ],
+   "callers": [
+    "src/services/gamingSourceIngestion.ts:1586"
+   ],
+   "tests": [
+    "tests/gaming-source-repository.test.ts",
+    "tests/gaming-hybrid-authority-revocation.test.ts",
+    "tests/integration/gaming-hybrid-authority-revocation.pg18.integration.test.ts",
+    "tests/integration/gaming-durable-rag.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-build-cache-taint-bypass",
+   "origin": "area-reader",
+   "file": "src/services/gamingBuildResources.ts",
+   "lines": "1925-1928",
+   "symbol": "ingestGamingBuildResource",
+   "stage": "storage",
+   "responsibility": "Prevents tainted or restricted results from being cached or served from cache.",
+   "mechanism": "The cache lookup is skipped when metadata shows instructions or a source-use restriction; results with sourceUseRestricted or an instruction or source-use failure are not stored (2059-2062); the key binds URL, adapter, payload hash and request scope hash (1912-1924).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Stops a stale clean result from masking a tainted source.",
+   "controlToKeep": "No caching of tainted results, and cache keys bound to payload and request scope.",
+   "tests": [
+    "tests/gaming-structured-resources.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file"
+  },
+  {
+   "id": "sources/sources-resolution-source-use-restriction",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentResolution.ts",
+   "lines": "421-430, 533-534",
+   "symbol": "resolveGamingDocument (sourceUseRestricted / decodedSourceUseRestricted)",
+   "stage": "storage",
+   "responsibility": "Flags documents that state a use or storage restriction.",
+   "mechanism": "Combines the structural extractor's flag, raw-body evidence and inspectGamingBuildResourceSourceUse, which applies GAMING_SOURCE_USE_RESTRICTION (src/services/gamingHtmlEvidence.ts:29) to metadata, decoded fields and whole text.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Publisher use restrictions must be honoured; the detector regex is defined outside this file and is evaluated over whole text.",
+   "controlToKeep": "Source-use restriction flags carried on the resolved document and honoured by live use and durable storage.",
+   "falseRejectionExample": "Question 'Are macros allowed in ranked play?' with source sentence 'Automated use is prohibited in ranked matches.': the phrase regex matches 'automated use is prohibited' and the whole document is flagged use-restricted (static reading; not executed).",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED"
+   ],
+   "tests": [
+    "tests/gaming-decoded-source-use-review.test.ts",
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-durable-policy-version",
+   "origin": "area-reader",
+   "file": "src/services/gamingDurableDocumentChunks.ts",
+   "lines": "110-113",
+   "symbol": "chunkGamingDocument",
+   "stage": "storage",
+   "responsibility": "Rejects chunking with an invalid policy version and binds chunk identity to content.",
+   "mechanism": "Throws a TypeError when the policy version does not match a bounded identifier pattern (112); each chunk gets a SHA-256 contentHash and a semanticKey over policy version, ordinal, heading path and content hash (152-156); hashGamingDocumentRevision (36-42) binds the revision.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Revision and chunk identity binding required by the repository's ingestion rules.",
+   "controlToKeep": "Chunk and revision hashes and policy-version binding.",
+   "tests": [
+    "tests/gaming-durable-document-chunks.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-durable-unit-omission",
+   "origin": "area-reader",
+   "file": "src/services/gamingDurableDocumentChunks.ts",
+   "lines": "116-146",
+   "symbol": "chunkGamingDocument",
+   "stage": "storage",
+   "responsibility": "Keeps each complete structural unit as exactly one chunk and leaves non-complete units out of the index.",
+   "mechanism": "Locates each unit by the first non-overlapping occurrence of its text (117-119); a unit that is not complete, has any reason, or exceeds 2,000 chars is skipped and sets omittedUnits, which marks the document truncated with partial coverage (140-146, 166). A unit whose text is absent from the input text is never located and is not counted as omitted.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "Refusing to store non-complete records as facts is right, but the text is lost entirely; storing it as a flagged partial passage would let the judge and coverage logic see it.",
+   "controlToKeep": "Partial, ambiguous or contradictory records are never stored as complete evidence, and coverage is reported partial when anything is omitted.",
+   "falseRejectionExample": "Question: 'What can I earn from Expert Ventures?' Source: a rewards table whose rows are partial because an unrelated long paragraph was harvested as a qualifier. Every row is skipped, so the stored revision holds no reward text (tests/gaming-structural-sufficiency.test.ts:281-288 shows non-complete units yielding zero chunks and partial coverage).",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:575",
+    "src/services/gamingSourceIngestion.ts:1311"
+   ],
+   "tests": [
+    "tests/gaming-structural-sufficiency.test.ts",
+    "tests/gaming-durable-document-chunks.test.ts",
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-durable-rag-preview-failure.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file"
+  },
+  {
+   "id": "hybrid/hybrid-cand-retain-for-inspection",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "394-437",
+   "symbol": "retainForInspection",
+   "stage": "storage",
+   "responsibility": "Decide whether a rejected candidate may be retained as a reference awaiting confirmation.",
+   "mechanism": "Retention requires v2, retainUnverified, a gameplay submission, durable policy, no source-use restriction, non-empty text, no identity conflict, a reason outside four conflict codes, and no login/captcha phrase in the first 2,000 characters; retained items get decision requires_confirmation with generationEligible false.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Affects retention of already-rejected candidates only and never makes them generation-eligible.",
+   "controlToKeep": "Retained references stay generationEligible false and conflict-coded candidates are never retained.",
+   "falseRejectionExample": "Source header: 'Sign in | Register. Samurai starting guide: Samurai start with an Uchigatana.' The phrase 'sign in' in the first 2,000 characters prevents retention of an otherwise readable rejected page (traced by reading).",
+   "wordingArtifacts": [
+    "sign in|log in|login required|enable javascript|verify you are human|captcha|access denied"
+   ],
+   "unsafeIfDeleted": "Login walls, CAPTCHA pages and identity-conflicting documents could be retained as reference candidates and later stored.",
+   "reasonCodes": [
+    "REFERENCE_ONLY_REQUIRES_CONFIRMATION",
+    "UNVERIFIED_RETENTION_REQUIRES_CONFIRMATION",
+    "COMPATIBILITY_UNVERIFIED"
+   ],
+   "tests": [
+    "tests/gaming-cr2-retention.test.ts",
+    "tests/gaming-candidate-applicability-retention.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "Path: retainForInspection (src/services/gamingHybridCandidates.ts:394-437) is called at 466, 470, 474, 494, 498, 503 and 564. It always records a rejection reason first (400 or 422). It then either stops, leaving a plain rejection, or, for v2 with retainUnverified, a durable policy, no restriction, no identity or metadata conflict and no login or captcha wording in the first 2,000 characters, stores a retained artifact and rewrites the decision to requires_confirmation with generationEligible false (424-436). Retained artifacts are kept apart from accepted evidence (src/services/gamingHybridKnowledge.ts:1688-1689), so it never admits a passage to an answer. Its delivered effect is the public candidate decision, its reason codes, and what the ingest operation may later store. Wording: flags, policy fields, identity status, hashes and metadata comparisons decide most of it; one regex over the page opening (sign in, log in, enable javascript, captcha, access denied) is wording.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "If retention were removed, nothing unsafe is delivered; unverified pages simply could not be kept for the owner to confirm. If its exclusions were removed instead, login walls, restricted pages or wrong-game pages could be stored as unverified material.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It implements the verified, unverified and reference-only distinction for storage and requires confirmation before anything is kept. It does not decide semantic support and cannot cause a supported answer to be withheld. The login-wall phrase list could misfire on a guide that mentions 'log in' early; the only consequence is that the page is not retained.",
+    "correction": "It is not in the answer-delivery path. It is authoritative only for the public candidate decision and for storage eligibility."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-cand-artifact-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "616-636",
+   "symbol": "artifact",
+   "stage": "storage",
+   "responsibility": "Create the bound accepted artifact and decide transient versus storable.",
+   "mechanism": "The artifact carries actor hash, workflow id, content hash, policy version, ten-minute expiry, assessment and metadata bindings and (v2) the post-floor evidenceRecords; authority is asserted again; the decision is eligible_for_ingestion only when durable storage is allowed, quality is eligible and the document is not truncated, else accepted_transient.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Provenance and storage binding for everything later membership checks rely on.",
+   "controlToKeep": "All artifact bindings and the storage eligibility rule.",
+   "reasonCodes": [
+    "VALIDATED_RELEVANT_CONTENT",
+    "VALIDATED_APPLICABILITY_SOURCE",
+    "EXTRACTION_PARTIAL"
+   ],
+   "tests": [
+    "tests/gaming-partial-guide-admission.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-approved-ingestion",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "938-1020",
+   "symbol": "createApprovedGamingHybridIngestion",
+   "stage": "storage",
+   "responsibility": "Start durable ingestion only for approved, still-valid, storable candidates.",
+   "mechanism": "403 errors for forbidden storage, missing confirmation, forbidden auto-storage, a candidate count outside one to three, an invalid approval, or a source whose storage is disallowed; the source is reassessed with assessGamingClearSource at the storage decision (985-993).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Storage consent and authority binding; unrelated to answer support.",
+   "controlToKeep": "Confirmation, approval validity, storage-policy checks and reassessment at storage time.",
+   "reasonCodes": [
+    "GAMING_HYBRID_STORAGE_FORBIDDEN",
+    "GAMING_HYBRID_CONFIRMATION_REQUIRED",
+    "GAMING_HYBRID_AUTO_STORAGE_FORBIDDEN",
+    "GAMING_HYBRID_CANDIDATE_LIMIT",
+    "GAMING_HYBRID_APPROVAL_INVALID",
+    "GAMING_HYBRID_SOURCE_STORAGE_DISALLOWED"
+   ],
+   "tests": [
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-artifact-retention-capacity",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1683-1727",
+   "symbol": "projectGamingHybridCandidateRetention",
+   "stage": "storage",
+   "responsibility": "Cap the document text retained in process memory across workflows.",
+   "mechanism": "Retained characters across all workflows are compared with the 12,000,000-character ceiling; when the new artifacts do not fit they are used for this answer only, and a v2 result that would continue discovery is rewritten to stop with ARTIFACT_CAPACITY_REACHED and zero remaining recovery.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Memory limit; retention capacity never bypasses conflict inspection (comment 1705-1707).",
+   "controlToKeep": "The retained-character ceiling and the forced stop.",
+   "reasonCodes": [
+    "ARTIFACT_CAPACITY_REACHED"
+   ],
+   "tests": [
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-ingest-storage-policy",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1739-1778",
+   "symbol": "ingest",
+   "stage": "storage",
+   "responsibility": "Store an accepted candidate only under the workflow's original storage policy and consent.",
+   "mechanism": "Schema, ownership and contract checks; a transient_only workflow returns 403 STORAGE_POLICY_DENIED and a changed policy STORAGE_POLICY_MISMATCH; unknown candidates return 404 CANDIDATE_UNAVAILABLE; ingestion errors pass through or become INGESTION_UNAVAILABLE; job state maps to ingestion_pending or temporarily_unavailable with at most 3 polls.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Storage restriction and consent; unrelated to answer support.",
+   "controlToKeep": "Original-policy binding, explicit consent and auto-store default false.",
+   "reasonCodes": [
+    "INVALID_REQUEST",
+    "WORKFLOW_UNAVAILABLE",
+    "PROTOCOL_VERSION_MISMATCH",
+    "STORAGE_POLICY_DENIED",
+    "STORAGE_POLICY_MISMATCH",
+    "CANDIDATE_UNAVAILABLE",
+    "INGESTION_UNAVAILABLE",
+    "INGESTION_FAILED",
+    "INGESTION_CANCELLED",
+    "INGESTION_EXPIRED",
+    "INGESTION_RESULT_REQUIRED",
+    "INGESTION_PROCESSING",
+    "INGESTION_QUEUED"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-edition-budget.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-request-schemas",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "96-233",
+   "symbol": "ingestRequestSchema / refreshRequestSchema / queuedGamingIngestionBodySchema / retainedQueuedGamingSourceSchema",
+   "stage": "storage",
+   "responsibility": "Validates public ingestion requests and queued job bodies.",
+   "mechanism": "Strict zod schemas bound URL count (at most 4) and title, patch and idempotency lengths; server-only approval fields exist only in the queued schema and the retained schema strips historical approvals.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Closed schema validation.",
+   "controlToKeep": "Strict schemas and the server-only nature of approval fields.",
+   "reasonCodes": [
+    "GAMING_SOURCE_VALIDATION_ERROR",
+    "GAMING_SOURCE_ADMISSION_REJECTED"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-historical-status-compatibility.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-enqueue-idempotency",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "313-315, 442-456, 689-812",
+   "symbol": "enqueueGamingIngestion / resolveExplicitIdempotencyKey / gamingSourceActorScopeHash",
+   "stage": "storage",
+   "responsibility": "Creates one durable job per distinct request and scopes it to the caller.",
+   "mechanism": "A request fingerprint and actor scope hash key the job; a reused key with a different fingerprint returns 409, queue unavailability 503 and unexpected errors 500.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Idempotency and tenancy of job creation.",
+   "controlToKeep": "Fingerprint-bound idempotency and actor scope hash.",
+   "reasonCodes": [
+    "GAMING_SOURCE_IDEMPOTENCY_CONFLICT",
+    "GAMING_SOURCE_JOBS_UNAVAILABLE",
+    "GAMING_SOURCE_INTERNAL_ERROR"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-job-payload",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "641-667, 1722-1781",
+   "symbol": "executeQueuedGamingSourceIngestion / parseQueuedGamingSourceIngestionBody / isQueuedGamingSourceIngestion",
+   "stage": "storage",
+   "responsibility": "Validates the queued job body before the worker processes it.",
+   "mechanism": "The body must match the strict queued schema, GPT ID, reason and request path; otherwise the job fails with GAMING_SOURCE_JOB_INVALID.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Schema integrity of durable jobs.",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "GAMING_SOURCE_JOB_INVALID"
+   ],
+   "callers": [
+    "src/workers/jobRunner.ts:1528"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-hybrid-storage-permission",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "874-927",
+   "symbol": "createApprovedGamingSourceIngestion",
+   "stage": "storage",
+   "responsibility": "Lets the hybrid workflow store only approved, content-bound candidates.",
+   "mechanism": "Requires server-established write permission (403 otherwise), 1-3 candidates in one actor scope, a CLEAR assessment whose subject hash equals the approved content hash, URL re-admission and an applicability binding hash.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authorization and content binding for automatic storage.",
+   "controlToKeep": "Permission check, candidate bounds and assessment-to-content binding.",
+   "reasonCodes": [
+    "GAMING_HYBRID_STORAGE_FORBIDDEN",
+    "GAMING_SOURCE_VALIDATION_ERROR"
+   ],
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:999"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-refresh-admission",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "933-1039",
+   "symbol": "refreshGamingSources",
+   "stage": "storage",
+   "responsibility": "Admits refresh requests for existing sources.",
+   "mechanism": "Rejects duplicate IDs and unknown sources, reuses the prior requested URL as the acquisition URL and marks sources whose provenance requires CLEAR reassessment (994-995).",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Identity-based refresh that cannot restore revoked approval.",
+   "controlToKeep": "Refresh keeps the reassessment requirement and the original acquisition URL.",
+   "reasonCodes": [
+    "SOURCE_NOT_FOUND",
+    "GAMING_SOURCE_STORAGE_UNAVAILABLE"
+   ],
+   "callers": [
+    "src/routes/gpt-access.ts:2307",
+    "src/chatgpt/gaming.ts:35"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-cr2-retention.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-approved-assessment-required",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1194-1198",
+   "symbol": "ingestOneSource (legacy approval without CLEAR assessment)",
+   "stage": "storage",
+   "responsibility": "Rejects a queued approval that carries no current assessment.",
+   "mechanism": "A hybridApproval without a parsed gamingClear assessment is rejected before any fetch.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Historical approvals must not regain authority.",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "APPROVED_ASSESSMENT_REQUIRED"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-source-policy-durable",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1214-1223",
+   "symbol": "ingestOneSource (finalPolicy.durableAllowed and attested restriction)",
+   "stage": "storage",
+   "responsibility": "Refuses durable storage when the final source policy or an attested restriction forbids it.",
+   "mechanism": "assessGamingSourcePolicy on the final canonical URL must allow durable storage, and a document flagged use-restricted without decoded attribution is refused; an authority hold is recorded first (1219).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Policy is decided from the reviewed URL rules, not from page wording.",
+   "controlToKeep": "Final-URL source policy and durable authority hold.",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/integration/gaming-cr2-source-hold.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-use-restriction-prose-regex",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1218-1219",
+   "symbol": "ingestOneSource (inline source-use regex over document.text)",
+   "stage": "storage",
+   "responsibility": "Refuses durable storage when the page text states an automated-use or redistribution prohibition.",
+   "mechanism": "A three-phrase regex (no automated or machine access/use; automated access/use is prohibited; do not store or redistribute this/our content) is tested against the entire document text; a match records a durable authority hold and rejects with SOURCE_USE_RESTRICTED.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "A whole-document phrase match cannot tell a publisher's terms from gameplay prose about automation, and its consequence (a durable hold) is heavier than a single rejection.",
+   "controlToKeep": "Honouring publisher storage and automated-use restrictions with a durable authority hold; scope detection to site-policy or metadata regions rather than any body sentence.",
+   "falseRejectionExample": "Question 'Are auto-clickers allowed in ranked play?' with source sentence 'Automated use is prohibited in ranked matches and can lead to a ban.': the phrase matches, the source is rejected and an authority hold blocks its stored evidence until reassessment (static reading; not executed).",
+   "wordingArtifacts": [
+    "no automated use",
+    "no machine access",
+    "automated access is prohibited",
+    "do not store this content",
+    "do not redistribute our content"
+   ],
+   "unsafeIfDeleted": "A page that says 'Do not store or redistribute our content' only in body prose would be durably stored and reused unless the structured or decoded detector also fires.",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-decoded-source-use-review.test.ts",
+    "tests/integration/gaming-cr2-source-hold.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/workers/jobRunner.ts:1528 -> executeQueuedGamingSourceIngestion (src/services/gamingSourceIngestion.ts:1722-1745) -> ingestOneSource 1159 -> 1217-1222: holdRestrictedSource (1176-1182 -> recordGamingSourceAuthorityHold, src/core/db/repositories/gamingSourceRepository.ts:806-849, body only partly read) and item result rejected with SOURCE_USE_RESTRICTED. The same literal pattern exists as the shared constant src/services/gamingHtmlEvidence.ts:29, applied at 488, 559, 570 and src/services/gamingDocumentEvidence.ts:64-66 (sets document.sourceUseRestricted, gamingDocumentResolution.ts:430, 533), and as an inline copy on the live candidate path at src/services/gamingHybridCandidates.ts:346-347 (candidate rejected SOURCE_USE_RESTRICTED). Legacy web path: src/services/gamingWebContext.ts:712-714.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "For generic HTTPS acquisitions none found: the same pattern has already set document.sourceUseRestricted over the whole accepted body, and line 1217 rejects on that flag. For specialised resolver output that has no raw document (gamingDocumentResolution.ts:410-430) the inline test on document.text may be the only prose-level check; a page whose selected text says 'Do not store this content' would then be stored durably and reused, a storage-permission violation rather than a factual error. I did not verify which resolvers reach that branch.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is a storage and permission control, not a support decision, and a model judge should not decide permission. Keep the control but consolidate the three copies into the shared constant. Its wording does produce false positives worth fixing: automation games use this vocabulary, so guide prose such as 'with no automated access to iron plates' or 'no machine use is required' matches and puts a durable authority hold on a legitimate source. Limiting the scan to page furniture and legal blocks would reduce that.",
+    "correction": "Lines are correct. Missed: the shared constant and the live-path copy, so refactoring only the ingestion copy leaves candidate evaluation unchanged; the ingestion branch is a three-way OR that also fires for !finalPolicy.durableAllowed under the same code; and the outcome includes a durable authority hold, not just a rejected item."
+   }
+  },
+  {
+   "id": "sources/sources-ingestion-decoded-source-use",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1224-1233, 1255-1259, 1411-1420",
+   "symbol": "ingestOneSource (inspectGamingBuildResourceSourceUse and structured normalizer taint)",
+   "stage": "storage",
+   "responsibility": "Rejects a source when decoded fields or the structured normalizer observe a use restriction or instruction text.",
+   "mechanism": "Independent bounded inspection of metadata, URL payloads, embedded data and text; a restriction records a hold and rejects; the normalizer's SOURCE_INSTRUCTIONS_REJECTED or SOURCE_USE_RESTRICTED outcome also rejects the whole source.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "A storage safeguard on decoded structured fields; the wording dependence comes from the shared detector regex outside this file.",
+   "controlToKeep": "Independent permission inspection of decoded fields before any persistence, with a hold on restriction.",
+   "falseRejectionExample": "Question 'Does this build use turrets?' with a decoded build note 'No automated use of turrets; place them manually.': the same phrase regex fires on the field and the source is rejected with a hold (static reading; tests/gaming-decoded-source-use-review.test.ts:36-45 show the phrase 'No automated use.' treated as a restriction).",
+   "reasonCodes": [
+    "SOURCE_USE_RESTRICTED",
+    "SOURCE_INSTRUCTIONS_REJECTED"
+   ],
+   "tests": [
+    "tests/gaming-decoded-source-use-review.test.ts",
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/integration/gaming-cr2-source-hold.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-approved-content-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1234-1249, 1260-1267",
+   "symbol": "ingestOneSource (isGamingApprovedArtifactCurrent, retained approval hash, assessment binding)",
+   "stage": "storage",
+   "responsibility": "Stores an approved source only if the reacquired document is exactly the approved artifact.",
+   "mechanism": "The reacquired document hash must equal the approved hash with no instruction filtering or truncation; the CLEAR assessment must bind the same hash, rubric version and policy profile.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Hash binding of approval to content.",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "APPROVED_CONTENT_CHANGED"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-trust-and-authority-authorization",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1594-1603, 1646-1655",
+   "symbol": "ingestOneSource (source type, trust score, authorityAuthorization, repository recheck)",
+   "stage": "storage",
+   "responsibility": "Sets stored trust from the final source policy and attaches authority authorization only when earned.",
+   "mechanism": "Trust type and score come from the final policy authority (official 0.9, specialist 0.5, otherwise 0.25); authorization is attached only for a hybrid-approved, assessed and generation-eligible revision; the repository's requiresReassessment overrides the classification after persistence.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Official status and authority derive from reviewed URL rules and bound approvals, not from titles or keywords.",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "SOURCE_REASSESSMENT_REQUIRED"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-hybrid-authority-revocation.test.ts",
+    "tests/integration/gaming-hybrid-authority-revocation.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-stored-authority-revision-discard",
+   "origin": "area-reader",
+   "file": "src/services/gamingStoredKnowledge.ts",
+   "lines": "187-229",
+   "symbol": "retrieveStoredGamingKnowledge (authority restriction and revision-consistency refill loop)",
+   "stage": "storage",
+   "responsibility": "Keeps restricted, revoked or concurrently changed sources out of the generation pool.",
+   "mechanism": "A row with authorityReassessmentRequired or a provenance authority restriction, or a source showing two revisions within one lookup, invalidates the whole source for that lookup including rows already collected; duplicates are skipped and pages refill past held rows.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Storage restriction and revocation enforcement.",
+   "controlToKeep": "Unchanged.",
+   "tests": [
+    "tests/gaming-stored-authority-refill.test.ts",
+    "tests/gaming-stored-knowledge.test.ts",
+    "tests/integration/gaming-authority-read.pg18.integration.test.ts",
+    "tests/integration/gaming-hybrid-authority-revocation.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-mcp-write-policy",
+   "origin": "area-reader",
+   "file": "src/shared/chatgpt/gamingMcpContract.ts",
+   "lines": "44-50",
+   "symbol": "gamingMcpWritePolicyError",
+   "stage": "storage",
+   "responsibility": "Enforces storage confirmation and policy for write tools.",
+   "mechanism": "confirmStore must be true; transient_only is denied; auto_store_approved needs canAutoStore; otherwise the policy must be ask_before_store.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Storage restriction separate from OAuth authority.",
+   "controlToKeep": "Storage requires explicit confirmation and an allowed policy; automatic storage only for backend-approved candidates with standing permission.",
+   "reasonCodes": [
+    "GAMING_CONFIRMATION_REQUIRED",
+    "GAMING_STORAGE_POLICY_DENIED",
+    "GAMING_AUTO_STORAGE_FORBIDDEN"
+   ],
+   "callers": [
+    "src/chatgpt/gaming.ts:48",
+    "src/shared/chatgpt/gamingMcpPreviewFixture.ts"
+   ],
+   "tests": [
+    "tests/chatgpt-gaming.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-quality-eligible",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "88-89, 265",
+   "symbol": "qualityEligible",
+   "stage": "storage",
+   "responsibility": "Mark a source as meeting durable quality floors.",
+   "mechanism": "Source profile, no source-scope exemption, decision accept and durable floors 4/3.5/4/3.5.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Feeds eligible_for_ingestion (gamingHybridCandidates.ts:634); documented as quality only, not a storage grant.",
+   "controlToKeep": "Durable floors and the quality-only meaning.",
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-generic-stored-source-scope.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-record-recompute",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "131-155",
+   "symbol": "parseGamingClearAssessment",
+   "stage": "storage",
+   "responsibility": "Reject stored assessments from another policy version or with a forged aggregate.",
+   "mechanism": "Strict record schema; policyProfile must split into current policy version, known question profile and matching profile; recompute and require equal hashes.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Prevents readable history from restoring approvals. Any redesign that changes gate computation must bump the version, which voids stored records here.",
+   "controlToKeep": "Policy-version pin plus recompute equality.",
+   "callers": [
+    "src/services/gamingSourceIngestion.ts:154",
+    "src/services/gamingStoredKnowledge.ts:56",
+    "src/shared/gaming/gamingSourceAuthority.ts:54",
+    "src/shared/gaming/gamingSourceAuthority.ts:70",
+    "src/shared/gaming/gamingSourceAuthority.ts:84"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/gaming-clear-preview-fixture.test.ts",
+    "tests/gaming-independent-clear-review.test.ts",
+    "tests/integration/gaming-cr2-source-hold.pg18.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-source-context-binding",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearSource.ts",
+   "lines": "1033-1039",
+   "symbol": "assessGamingClearSource (subject and context)",
+   "stage": "storage",
+   "responsibility": "Bind the source decision to content hash, actor scope, request and freshness.",
+   "mechanism": "Caller-supplied subjectId and subjectHash; fingerprint over actor scope, game, edition, prompt, mode, platform, region, version, player context and freshness.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "The prompt is in the fingerprint, so a source decision is per question.",
+   "controlToKeep": "Content and context binding; stored reuse requires subjectHash equal to the approved content hash (gamingStoredKnowledge.ts:53-73).",
+   "tests": [
+    "tests/gaming-clear-source.test.ts",
+    "tests/gaming-independent-clear-review.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-source-quality-eligible-projection",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearSource.ts",
+   "lines": "1061-1064",
+   "symbol": "assessGamingClearSource (qualityEligible override)",
+   "stage": "storage",
+   "responsibility": "Deny durable quality eligibility to projected or scoped documents.",
+   "mechanism": "Forces qualityEligible false when evidence was an article excerpt, a game projection, edition-scoped or source-edition qualified.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Record-level applicability must not authorize storing the whole page.",
+   "controlToKeep": "The override.",
+   "tests": [
+    "tests/gaming-unrequested-base-edition.test.ts",
+    "tests/gaming-generic-stored-source-scope.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-structured-quality-passthrough",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingDocumentIngestionCore.ts",
+   "lines": "172-178",
+   "symbol": "classifyGamingStructuredExtractionQuality",
+   "stage": "storage",
+   "responsibility": "Reports build-resource quality only for build or structured records.",
+   "mechanism": "Returns the extraction quality for build or structured-field records, otherwise not_applicable.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Label passthrough with no decision of its own.",
+   "controlToKeep": "The quality label is recorded with the stored revision.",
+   "callers": [
+    "src/services/gamingSourceIngestion.ts:1453"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-search-text-bound",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingDocumentIngestionCore.ts",
+   "lines": "181-197",
+   "symbol": "buildGamingDocumentSearchText",
+   "stage": "storage",
+   "responsibility": "Builds the bounded search text for a stored document.",
+   "mechanism": "Concatenates cleaned text, title, game, patch and normalized evidence and slices to maxChars, so metadata is cut only when prose already fills the bound.",
+   "basis": "budget",
+   "role": "ranking-only",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Index text bound; it affects retrieval ranking only.",
+   "controlToKeep": "Bounded index text.",
+   "callers": [
+    "src/services/gamingSourceIngestion.ts:1573"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-freshness-autostore",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "426-429",
+   "symbol": "extractGamingFreshnessMetadata (autoStoreAllowed)",
+   "stage": "storage",
+   "responsibility": "Gate automatic durable storage of official update articles.",
+   "mechanism": "Policy permission, official_updates category, a title containing patch notes, hotfix, game update or 'update N', a patch or build, a date, and no conflict or invalid metadata.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "A storage restriction, outside semantic support.",
+   "controlToKeep": "Automatic durable storage only for official update articles with clean, dated, versioned metadata.",
+   "falseRejectionExample": "Official article titled 'Version 1.16 release notes' -> none of the listed title words -> not auto-stored (storage only; the answer is unaffected).",
+   "unsafeIfDeleted": "Any official news page, including marketing posts, could be stored automatically as patch authority.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:374"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/shared/gaming/gamingFreshnessCore.ts:426-429 -> returned autoStoreAllowed (448) -> src/services/gamingHybridCandidates.ts:374 (ANDed into the source policy) -> 994-996: under storage policy auto_store_approved a source without it is refused with GAMING_HYBRID_SOURCE_STORAGE_DISALLOWED. It does not influence candidate acceptance, evidence selection or answer delivery (the candidate decision at 633-636 uses durableAllowed and quality, not autoStoreAllowed).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "No unsafe answer. Storage only: any reviewed official news page with a patch or build and a date, including announcements that are not patch notes, could be auto-stored as durable patch authority without confirmation.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "A storage restriction, which the redesign keeps deterministic and outside semantic support. The title word list (patch notes, hotfix, game update, update N) could later be replaced by the reviewed rule's own category; that is an optional refinement with no effect on answers.",
+    "correction": "Role is a storage gate, not a rejection in the answer path (the entry's own example says the answer is unaffected). The reason code it leads to is GAMING_HYBRID_SOURCE_STORAGE_DISALLOWED, which the entry does not list."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-contract-ingestion-schema",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridContract.ts",
+   "lines": "89-93",
+   "symbol": "gamingHybridIngestionSchema",
+   "stage": "storage",
+   "responsibility": "Close and bound ingestion requests.",
+   "mechanism": "One to three candidate UUIDs and confirmStore defaulting to false.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Explicit storage consent.",
+   "controlToKeep": "confirmStore default false and UUID candidate ids.",
+   "reasonCodes": [
+    "INVALID_REQUEST"
+   ],
+   "tests": [
+    "tests/chatgpt-gaming-contract.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-hybrid-retention-capacity",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridPolicyCore.ts",
+   "lines": "7, 72-85",
+   "symbol": "projectGamingHybridCandidateRetention / GAMING_HYBRID_RETAINED_ARTIFACT_CHARS",
+   "stage": "storage",
+   "responsibility": "Caps retained artifact storage per workflow.",
+   "mechanism": "When retained plus candidate characters exceed 12,000,000, candidate IDs are withheld, decisions become accepted_transient or rejected, and ARTIFACT_CAPACITY_REACHED is prepended (at most 8 reason codes).",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A storage restriction that, per its own comment, does not decide whether transient evidence can answer.",
+   "controlToKeep": "The retention capacity limit and its explicit reason code.",
+   "reasonCodes": [
+    "ARTIFACT_CAPACITY_REACHED"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-preview-failure.test.ts",
+    "tests/gaming-hybrid-preview.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-authority-game-keys",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAuthority.ts",
+   "lines": "24-31",
+   "symbol": "gamingSourceAuthorityGameKeys",
+   "stage": "storage",
+   "responsibility": "Defines which game identities share an authority restriction.",
+   "mechanism": "Builds normalized keys from the given name plus the registry id, canonical name and aliases, each with and without the requested edition; related games are never included.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Registry-exact scoping of revocation.",
+   "controlToKeep": "Revocation follows exact registry aliases and edition only.",
+   "callers": [
+    "src/services/gamingWebContext.ts:1656",
+    "src/services/gamingHybridCandidates.ts:290",
+    "src/services/gamingHybridKnowledge.ts:322"
+   ],
+   "tests": [
+    "tests/gaming-source-authority.test.ts",
+    "tests/gaming-source-acceptance-identity.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-authority-restriction-flag",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAuthority.ts",
+   "lines": "41-45",
+   "symbol": "gamingSourceHasAuthorityRestriction",
+   "stage": "storage",
+   "responsibility": "Detects stored provenance that restricts generation use.",
+   "mechanism": "True when reassessment is required, generationEligible is present and not true, or classification is present and not verified.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Closed flag check on server-owned provenance.",
+   "controlToKeep": "Restricted revisions are withheld from retrieval and generation.",
+   "callers": [
+    "src/services/gamingSourceRepository.ts:991",
+    "src/services/gamingSourceRepository.ts:1004",
+    "src/services/gamingStoredKnowledge.ts:78",
+    "src/services/gamingStoredKnowledge.ts:203",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:225"
+   ],
+   "tests": [
+    "tests/gaming-source-authority.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-authority-reassessment-required",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAuthority.ts",
+   "lines": "47-51",
+   "symbol": "gamingSourceRequiresAuthorityReassessment",
+   "stage": "storage",
+   "responsibility": "Decides whether a stored source must be reassessed before reuse.",
+   "mechanism": "True for any restriction, or when provenance carries a prior clear assessment, approved content hash, hybrid policy version or authority assessment.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Unchanged content must not restore a historical approval.",
+   "controlToKeep": "Reassessment requirement on any prior authority-bearing provenance.",
+   "callers": [
+    "src/services/gamingSourceIngestion.ts:930"
+   ],
+   "tests": [
+    "tests/gaming-source-authority.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-authority-stored-assessment-create",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAuthority.ts",
+   "lines": "53-76",
+   "symbol": "createGamingStoredAuthorityAssessment",
+   "stage": "storage",
+   "responsibility": "Creates the durable authority stamp only for a fully bound approval.",
+   "mechanism": "Requires matching revision content hash, restricted count, a 64-hex approved document hash equal to provenance, the current identity policy version, generationEligible true, classification verified, and a quality-eligible source assessment whose subject hash and content match.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Hash-bound storage authorization.",
+   "controlToKeep": "The stamp binds approval to acquired content, policy version and assessment hash.",
+   "callers": [
+    "src/services/gamingSourceRepository.ts:984"
+   ],
+   "tests": [
+    "tests/gaming-source-authority.test.ts",
+    "tests/gaming-source-acceptance-identity.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-authority-stored-assessment-verify",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAuthority.ts",
+   "lines": "79-91",
+   "symbol": "hasGamingStoredAuthorityAssessment",
+   "stage": "storage",
+   "responsibility": "Verifies a stored authority stamp before stored evidence is used.",
+   "mechanism": "Requires exactly five stamp keys, the current version, matching restricted count, content hash, approved hash, assessment subject hash and recomputed assessment hash, plus current policy version, verified classification and generation eligibility.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Durable proof independent of workflow lifetime or caller labels.",
+   "controlToKeep": "Stored evidence is usable only with a valid, content-bound stamp.",
+   "callers": [
+    "src/services/gamingSourceRepository.ts:1374"
+   ],
+   "tests": [
+    "tests/gaming-source-authority.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-stored-chunk-metadata",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStoredEvidenceCore.ts",
+   "lines": "194-211",
+   "symbol": "chunkMetadata",
+   "stage": "storage",
+   "responsibility": "Validates stored chunk offsets before a record can become a candidate.",
+   "mechanism": "Requires safe integers, ordinal below totalChunks (at most 500), endChar at most 1,000,000, text at most 2,000 chars and endChar minus startChar equal to the text length; otherwise the candidate is dropped (lines 226-228).",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Offsets are the basis of judge spans and citation binding; a record with inconsistent offsets cannot be quoted exactly.",
+   "controlToKeep": "Stored offsets describe exactly the stored text.",
+   "referenceCheck": "ok"
+  }
+ ]
+}

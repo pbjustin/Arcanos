@@ -1,0 +1,2118 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "requirement-projection",
+ "rows": [
+  {
+   "id": "integrity/integrity-conditioned-action-scope",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1048-1059",
+   "symbol": "conditionedActionScope",
+   "stage": "requirement-projection",
+   "responsibility": "Select the closed-passage contract when selected evidence attaches a necessary condition to the requested action.",
+   "mechanism": "For a single-requirement, non-overview request with no typed requirement, collects action limits whose statement covers at least half of the claim coverage terms. The scope is conflicting when an override (even if, regardless of whether) exists or more than one distinct condition string is present; a conflicting scope or a limit without a printable passage means no catalog is offered (1693).",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Routing conditioned actions to verbatim passages is a sound control; deciding conflict by counting distinct strings is not.",
+   "controlToKeep": "When evidence conditions an action, the answer is restricted to passages that carry the condition, and genuinely different conditions for the same action block delivery.",
+   "falseRejectionExample": "Q: 'How do I open the sea gate?' Source A: 'Pull the lever to open the sea gate only if the tide is low.' Source B: 'Pull the lever to open the sea gate only when the tide is low.' Two condition strings count as conflicting, so no catalog is offered and the request fails with UNSUPPORTED_CLAIM (by reading).",
+   "wordingArtifacts": [
+    "term coverage threshold 0.5",
+    "distinct condition strings",
+    "even if|even when|regardless of whether"
+   ],
+   "unsafeIfDeleted": "A conditioned action could be answered through free prose that drops the condition, or two genuinely different conditions could be merged by the model.",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "MISSING_CLAIM"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:1275",
+    "src/services/gamingAnswerIntegrity.ts:1395",
+    "src/services/gamingAnswerIntegrity.ts:1404",
+    "src/services/gamingAnswerIntegrity.ts:1691"
+   ],
+   "tests": [
+    "tests/gaming-prerequisite-evidence-binding.test.ts",
+    "tests/gaming-retrieval-obligation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "conditionedActionScope (src/services/gamingAnswerIntegrity.ts:1048-1059) -> L1691-1693 (createGamingEvidenceClaims returns undefined when the scope is conflicting or its passage is missing), L1395 / L1404 (forces closed passages or evidence claims), L1275 (strict branch). With binding required and no catalog: src/services/gamingPipeline.ts:1373-1374, 1419-1425 (UNSUPPORTED_CLAIM, throw GAMING_PROVIDER_UNUSABLE_RESPONSE); src/services/gamingHybridKnowledge.ts:1044.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A conditioned action is answered in free prose that drops the condition, or two genuinely different conditions are merged by the model.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "L1050 preconditions include coverageSatisfied and a single requirement; L1055 admits a limit when gamingTermCoverage(limit, terms) >= 0.5; L1057-1058 call the scope conflicting when an override exists or more than one distinct condition string is present. Two differently worded but compatible conditions therefore count as a conflict and withhold the answer. Conflict versus compatible is a judge decision. Keep the routing that forces condition-carrying verbatim passages into the evidence shown."
+   }
+  },
+  {
+   "id": "integrity/integrity-answer-requirements-projection",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1366-1381",
+   "symbol": "gamingAnswerRequirements",
+   "stage": "requirement-projection",
+   "responsibility": "Derive the typed obligations an answer must meet from the request and CLEAR coverage.",
+   "mechanism": "Keeps request requirements that have a completion title, equipment upgrade, ingredient quantities or a relation other than materials or acquisition. Otherwise a bare two-to-five-word prompt is re-read as 'Explain <prompt>' to obtain a subject, and 'where is|are X' becomes a location requirement when no structured units exist. The projection picks which comparison path applies.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Requirement projection should come from intent extraction; this local re-reading of the prompt by regex selects strict paths from surface form.",
+   "controlToKeep": "Typed requests (counts, recipes with quantities, locations, completion routes) keep their deterministic value and structure checks.",
+   "falseRejectionExample": "Q: 'Expert Venture stages' (bare topic). It becomes a named-subject requirement, so 'Players move through eight stages in Expert Venture [1].' fails subject binding because the sentence does not start with the subject name (by reading; buildGamingRequestRequirements not traced).",
+   "wordingArtifacts": [
+    "bare two-to-five-word prompt",
+    "Explain <prompt> re-read",
+    "where is|are X"
+   ],
+   "unsafeIfDeleted": "Named-subject, location, recipe and completion questions would fall to the general path and lose their typed value checks.",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "NO_SUPPORT"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:172, 1394, 1401, 1688, 2055, 2145"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-prerequisite-evidence-binding.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "gamingAnswerRequirements (src/services/gamingAnswerIntegrity.ts:1366-1381) is called at L172, L1394, L1401, L1688, L2055, L2145. It issues no decision; it chooses which contract and comparison apply (prose citations L174, closed passages / evidence claims L1391-1405, typed coverage versus general path L2153-2168) and therefore which rejections are possible.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Named-subject, location, recipe and completion questions fall to the general path, and an answer that omits a requested part passes with no gap recorded: an incomplete answer delivered as complete.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "It is a regex re-reading of the question (bare-topic pattern L1372, 'where is/are' L1375) on top of buildGamingRequestRequirements. The redesign must state who owns 'what did the player ask for': this regex projection, or a closed-schema parts extraction that the judge's answersRequest is checked against. The comment at L1842-1845 says the parts are the server's reading; that ownership should be decided explicitly before this changes.",
+    "correction": "Role 'authoritative-reject' overstates it: it is a router."
+   }
+  },
+  {
+   "id": "integrity/integrity-claims-contract-selection",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1384-1405",
+   "symbol": "isGamingBroadOverview / requiresGamingClosedPassages / requiresGamingEvidenceClaims",
+   "stage": "requirement-projection",
+   "responsibility": "Choose before generation whether the closed evidence-claims contract is mandatory.",
+   "mechanism": "Booleans over mode, projected requirements (subject, equipment upgrade, ingredient quantities, checked location), a single-topic overview test and conditionedActionScope. When the contract is mandatory but no catalog can be built, the pipeline fails with UNSUPPORTED_CLAIM before generation (src/services/gamingPipeline.ts:1419-1425).",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "The selection itself is structural; its false rejections come from the catalog gates it depends on. No direct test was found for requiresGamingClosedPassages or isGamingBroadOverview.",
+   "controlToKeep": "Typed, conditioned and location requests are answered only through the closed evidence-bound contract, never through free prose.",
+   "falseRejectionExample": "Q: 'Explain Silver Class.' Sources: many long supporting passages whose catalog JSON exceeds 20,000 characters. The contract is mandatory, no catalog is offered (1858), and the request fails with UNSUPPORTED_CLAIM before generation (by reading).",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1374",
+    "src/services/gamingHybridKnowledge.ts:1044",
+    "src/services/gamingHybridKnowledge.ts:1047"
+   ],
+   "tests": [
+    "tests/gaming-prerequisite-evidence-binding.test.ts",
+    "tests/gaming-retrieval-obligation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-procedure-focus-topic-equality",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1385-1393",
+   "symbol": "procedureFocus",
+   "stage": "requirement-projection",
+   "responsibility": "Accept a frontend-proposed procedure focus only when the player's own question establishes it.",
+   "mechanism": "procedureFocus is set only when the frontend topic, the screened structured topic and the completion title parsed from the player's question are equal token for token.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Binds a frontend hint to the player's own words; its only effect is excerpt preference for a completion request.",
+   "controlToKeep": "Only the player's own completion request can establish a procedure (comment 1383-1384).",
+   "unsafeIfDeleted": "A frontend-proposed topic could become a completion-procedure focus the player never asked for and steer excerpt selection.",
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-language-heldout.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "Path: src/services/gamingHybridKnowledge.ts:1385-1393 sets procedureFocus only when the semantic-v2 topic token-equals the screened topic and the server's own parse of the player's question yields exactly one requirement whose completion title token-equals that topic. It has no return of its own. The value is stored on the pipeline (1555) and then changes requirement typing through requestedCompletionTitle (src/shared/gaming/gamingRetrievalPolicy.ts:2865, 3102), the coverage intent (1394) and route-excerpt preference (src/shared/gaming/gamingStoredEvidenceCore.ts:340). Those feed the coverage gates. Wording: token equality between a frontend label and a server-parsed title, which is a binding check, but both sides come from lexical parsing.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "If the equality test were removed and the frontend topic accepted as the procedure focus, a frontend-supplied label could turn a different question into a 'complete mission X' requirement, and evidence about X would be selected and bound for a question the player did not ask.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is a tighten-only binding of an untrusted frontend hint to the player's own words; a mismatch just leaves the focus unset. It is the right pattern for hints in the judge design: admit a hint only when it agrees with the server's reading of the original request.",
+    "correction": "The effect is not limited to excerpt preference. It also changes which requirement type the clause gets, and therefore which support check runs in the coverage assessor."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-coverage-intent-projection",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1394-1396",
+   "symbol": "coverageIntent",
+   "stage": "requirement-projection",
+   "responsibility": "Project the frontend's topic and evidenceRequirements into the server's coverage requirements.",
+   "mechanism": "resolveGamingCoverageIntent (gamingRetrievalPolicy.ts 3246-3355) accepts frontend goals only through closed patterns (execution, supplied-guide overview, conditional outcome, location, recipe, overview, hinted subject, or typed requirements whose shape signature equals the server's own parse); otherwise it returns undefined and every clause falls back to exact-token requirements.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "Semantic requirements supplied by the frontend are discarded exactly for multi-clause questions that the lexical parser types inconsistently; they are natural judge inputs as untrusted hints.",
+   "controlToKeep": "Hints stay bound to question, game, version and mode (boundGamingCoverageIntent 3232-3236), never admit evidence and never set coverage; the server keeps its own reading of the player's words.",
+   "falseRejectionExample": "Question: 'How do I start Expert Ventures in SWTOR, what types of activities are involved, and what can I earn by completing them?' with frontend topic 'Expert Ventures'. Source: 'Ventures reward players with gear.' Clause 1 parses as a start procedure and clauses 2-3 as untyped topics, so neither the hinted-subject rule (3329-3331) nor the typed rule (3339-3346) binds an intent, and the source cannot support the exact token 'earn'. Traced by reading against the incident stated in the task; not executed, and no repo artifact of the incident was found.",
+   "wordingArtifacts": [
+    "requirement shape-signature equality (3342-3344)",
+    "hinted subject needs two or more topic words the player wrote and only untyped requirements (3325-3337)",
+    "topic terms must all appear in the question and in the goals (3338)"
+   ],
+   "unsafeIfDeleted": "If frontend goals were accepted without this binding, a mistaken or compromised frontend could narrow the requirements to ones the sources happen to satisfy, making an incomplete answer report full coverage.",
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-language-heldout.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "Path: src/services/gamingHybridKnowledge.ts:1394-1396 calls resolveGamingCoverageIntent (src/shared/gaming/gamingRetrievalPolicy.ts:3246-3355) and stores the result on the pipeline (1556). boundGamingCoverageIntent (3232-3236) then supplies the focus terms and requirement list to every coverage site (517-518, 540-541, 3068-3069). When the intent is not admitted, the server's clause parse is used instead, and the gates at gamingHybridKnowledge.ts:702-703 and 917-918 return QUESTION_COVERAGE_INSUFFICIENT on that parse. Wording: admission depends on how the server's regex parse types each clause. The hinted-subject rule needs every parsed requirement to carry only 'requirement' and 'terms' (3329-3336); the typed rule needs every requirement typed and signature-equal (3339-3346); the overview rule needs no parsed requirements and a single clause (3350-3354).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Deleting the projection is safe but stricter: every request falls back to the server's exact-token parse. Deleting only the binding (question, game, version and mode equality at 3232-3236) is unsafe: a frontend could supply an easier requirement list and have coverage declared satisfied for a question the evidence does not answer.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Whether a proposed requirement list faithfully decomposes the player's question, and whether evidence supports each item, are semantic questions; today a paraphrased decomposition is discarded unless it matches the regex parse. Treat frontend requirements as untrusted hints to the judge, and keep the equality binding to the original request as deterministic enforcement. By reading, the live example fails all three admission rules (see additional findings).",
+    "correction": "'Downgrade' understates it. A rejected intent silently replaces the frontend's reading with the strictest lexical parse, which by reading is the proximate cause of the live example's zero-evidence result."
+   }
+  },
+  {
+   "id": "pipeline/pipeline-delivery-route-selection",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1364-1392",
+   "symbol": "runGameplayPipeline (carrier selection, semanticReview)",
+   "stage": "requirement-projection",
+   "responsibility": "Choose the single answer carrier and whether the judge runs.",
+   "mechanism": "Wording-derived requirement classes (requiresGamingBoundExecution, requiresGamingClosedPassages) and lexical coverage choose gameplay selection, printed passages or cited prose; the judge runs only when the env flag is 'required' and no closed carrier, source-scoped or patch route applies.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Route choice decides which verifier is authoritative, and it is driven by lexical requirement classes. Run the judge in shadow beside every carrier before changing authority.",
+   "controlToKeep": "Exactly one carrier per request; execution and patch claims keep closed, source-bound carriers.",
+   "falseRejectionExample": "An ordinary guide that a paraphrase would answer is routed to printed passages or to the wording claim check whenever the env flag is off, and the judge is never consulted for closed-passage or execution requests.",
+   "unsafeIfDeleted": "Execution steps could be delivered as free prose without source-span binding.",
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-language-heldout.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/services/gamingPipeline.ts:1364-1392 computes which carrier applies: gameplay selection, evidence-claims catalog, prose citations or judged prose. It rejects nothing itself but decides which later check can reject: the pre-provider gate at 1419-1425 reads its outputs directly, and semanticReview (1378-1381) switches the claim checks at 1580 and 1605 off and the judge at 1621 on. Hybrid recomputes the expected route at delivery (src/services/gamingHybridKnowledge.ts:1089-1095, 1107-1126).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Not a deletable unit: some carrier must be chosen. If the selection were removed and every request defaulted to free prose, execution, quantity and conditioned-action requests would lose span-bound rendering and depend on whichever post-check remained.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "Three decisions sit here. (1) The judge is opt-in by environment variable and covers prose routes only (src/services/gamingEvidenceJudge.ts:13-15). (2) Typed routes never fall back to judged prose; with the flag on, a bound-execution request whose gameplay selection cannot be built has no catalog either, because selectionCoverage is undefined when semanticReview is true (1384-1385), so it always stops at 1419-1425 (derived by reading, not run). docs/GAMING_GUIDE_ASSISTANCE.md:1850-1852 says typed paths keep their original bindings. (3) Source-scoped delivery and patch-claim review are outside the judge. Its inputs are partly regex-derived (requiresGamingBoundExecution, requiresGamingClosedPassages).",
+    "correction": "'Authoritative-downgrade' is imprecise: this is a router whose effect on delivery is indirect but decisive. Lines 1364-1392 are correct."
+   }
+  },
+  {
+   "id": "webcontext/webcontext-topic-term-extraction",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1345-1361 (tokenize 1335-1343; matchers 213-214)",
+   "symbol": "extractTopicTerms",
+   "stage": "requirement-projection",
+   "responsibility": "Projects the question into the term list used by retrieval, relevance gates and ranking.",
+   "mechanism": "Guide mode takes the retrieval policy's focus terms plus game tokens. Other modes take ASCII tokens of three or more characters minus a twelve-word stop list, plus two phrase matchers, a patch phrase and a New Game Plus rule. The list becomes decisive through 2336-2353, 2409 and 2427.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "Exact tokens without stemming, synonyms or non-ASCII support are a fair retrieval signal but a poor definition of what the question asks.",
+   "controlToKeep": "Terms keep driving retrieval queries and ranking; they stop deciding support.",
+   "falseRejectionExample": "Q: 'Make me a bleed build for Elden Ring.' The only topical term is 'bleed'; a curated passage saying 'Hemorrhage inflicts blood loss once the buildup meter fills.' shares no term and is rejected by the build gate.",
+   "wordingArtifacts": [
+    "stop list game, guide, build, meta, this, that, still, make, what, where, first, after (1352)",
+    "ASCII split on non [a-z0-9+] with length >= 3 (1335-1343)",
+    "phrase matchers limited to 'frost mage' and 'bleed' (src/shared/gaming/gamingSourceCatalogData.ts:217-220)"
+   ],
+   "unsafeIfDeleted": "None found for the helper itself: safety lives in the consuming gates.",
+   "callers": [
+    "src/services/gamingWebContext.ts:2917",
+    "src/services/gamingWebContext.ts:3219"
+   ],
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "extractTopicTerms (src/services/gamingWebContext.ts:1345-1361; callers 2917, 3219) makes no decision itself. Its output becomes decisive only inside other validators: isRelevantGameplayChunk 2336-2353 (non-supplied candidates), independentProse at 2409, unit score 2427, chunk scores 2474-2476, scoreCandidate 1580, buildPublicSourcesFromChunks 2609, and fetch preferredContentTerms (3014, 3163). The guide-mode zero-coverage gates do not use it: 2318 and src/shared/gaming/gamingRetrievalPolicy.ts:1257 call buildGamingRetrievalTerms directly.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "none found: it is a term projection; all rejection logic lives in the consuming gates.",
+    "disposition": "demote-to-ranking",
+    "dispositionReason": "Exact tokens without stemming, synonyms or non-ASCII support are a legitimate retrieval and ordering signal and nothing more. Once the consuming gates stop deciding support, the helper needs no replacement.",
+    "correction": "Role should be 'helper feeding authoritative gates', not authoritative-reject. In guide mode the list is the retrieval policy's focus terms plus game tokens, capped at 20; the stop list, the two phrase matchers and the cap of 10 apply to build and meta only. The bleed example belongs to the build gate and is correct there."
+   }
+  },
+  {
+   "id": "clear/clear-coverage-scope-unresolved",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "272-276",
+   "symbol": "assessGamingRequestCoverage (scope and limit guards)",
+   "stage": "requirement-projection",
+   "responsibility": "Ask for clarification when the request scope is unresolved or has too many requirements.",
+   "mechanism": "gamingRequestScopeUnresolved and gamingRequestRequirementLimitExceeded return coverage false with a fixed clarification.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Bounded clarification path; helper internals (other reader) decide scope by request parsing.",
+   "controlToKeep": "Requirement count bound and clarification instead of a guessed topic.",
+   "unsafeIfDeleted": "A request with more clauses than the bound would be reported covered after checking only some of them.",
+   "tests": [
+    "tests/gaming-guide-request-selection.test.ts",
+    "tests/gaming-clear-evidence.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "assessGamingRequestCoverage returns clarification results at src/shared/gaming/gamingClearEvidence.ts:272-276 (gamingRequestScopeUnresolved, src/shared/gaming/gamingRetrievalPolicy.ts:3037-3043; gamingRequestRequirementLimitExceeded, :3028-3034) -> coverage in selectGamingHybridEvidence (src/services/gamingHybridCandidates.ts:903-907) -> src/services/gamingHybridKnowledge.ts:698-699 clarification response. The same two predicates force requireRequestCoverage in assessGamingClearEvidence (gamingClearEvidence.ts:71-72), so hasSupport fails (:176) -> QUESTION_COVERAGE_INSUFFICIENT.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A 'where can I find them?' request with no antecedent would be matched on generic words and answered about arbitrary items; a request with more than eight parts would proceed with an unbounded requirement set, so parts would be silently dropped or the per-request evidence budget exceeded.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Scope-unresolved is request wording (a pronoun regex and an all-generic-words test over a fixed list, gamingRetrievalPolicy.ts:3039-3042); the limit is a count (more than 8 clauses or an action count outside 1..8). Both act on the request before evidence is consulted: one is an execution limit, the other prevents answering a different question. Neither is a semantic-support decision, so neither belongs to the judge."
+   }
+  },
+  {
+   "id": "clear/clear-coverage-generic-build-terms",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "291-295",
+   "symbol": "assessGamingRequestCoverage (focus-term guard)",
+   "stage": "requirement-projection",
+   "responsibility": "Ask for constraints when a build request has only generic words.",
+   "mechanism": "No focus terms, or build mode where every term is in ['best','good','build','recommend','recommended','recommendations'] with no class, role or constraints.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "A fixed six-word list decides that a request is underspecified.",
+   "controlToKeep": "An empty topic still yields a clarification rather than coverage.",
+   "falseRejectionExample": "Hypothetical: 'recommend a good build' for a game with one class asks for a play style although the evidence has a single build.",
+   "wordingArtifacts": [
+    "['best','good','build','recommend','recommended','recommendations']"
+   ],
+   "unsafeIfDeleted": "A request with no topical term would be 'covered' by any on-game passage.",
+   "tests": [
+    "tests/gaming-discovery-request-framing.test.ts",
+    "tests/gaming-guide-request-selection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/shared/gaming/gamingClearEvidence.ts:291-295 returns a clarification -> src/services/gamingHybridCandidates.ts:903-907 -> src/services/gamingHybridKnowledge.ts:698-699. Two limits found by reading: (1) the empty-focus-terms arm is unreachable, because gamingRequestScopeUnresolved at :272 already returns when buildGamingClaimCoverageTerms(input) is empty (src/shared/gaming/gamingRetrievalPolicy.ts:3041-3042), so the non-build clarification at :295 cannot be produced; (2) buildGamingClaimCoverageTerms already strips recommend, recommended, recommendation(s), best and good (:547-548), so the build arm is reachable only when the remaining focus terms are exactly ['build'] with no class, role or constraints. On hybrid v2 a different ten-word list at gamingHybridKnowledge.ts:680-684 (BUILD_GOAL_REQUIRED) runs earlier and catches most of the same requests.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Low risk: a bare build request in build mode would go to lexical matching on the single word 'build' and could return an arbitrary build as if it fit the player. No fabricated fact, but an answer to a question the player did not specify. On hybrid v2 the earlier BUILD_GOAL_REQUIRED guard still catches most cases.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "Two divergent word lists implement the same intent with different reason codes and clarification text, and this copy is mostly dead (one unreachable arm, five unreachable list entries). Someone should choose a single owner for the 'build goal missing' clarification at intake. It is request clarity, not evidence support, so it should not go to the judge.",
+    "correction": "Not a general wording downgrade: by reading, only focusTerms equal to ['build'] reaches it and the non-build clarification is unreachable. The overlapping guard at gamingHybridKnowledge.ts:680-684 was not noted."
+   }
+  },
+  {
+   "id": "identity/identity-seasonal-patch-required",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "524-529",
+   "symbol": "gamingSeasonalPatchRequired",
+   "stage": "requirement-projection",
+   "responsibility": "Require a current patch as well as a season for seasonal balance questions.",
+   "mechanism": "Re-classifies the question after deleting season, seasonal, battle pass and league words; if it is still patch-sensitive, the index must carry a current patch.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Derived from the request classifier owned elsewhere; narrow effect.",
+   "controlToKeep": "A season identity alone never verifies build or balance claims.",
+   "unsafeIfDeleted": "A season identity alone would verify balance claims within that season.",
+   "callers": [
+    "src/shared/gaming/gamingFreshnessCore.ts:535, 613",
+    "src/services/gamingHybridCandidates.ts:1015"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingFreshnessCore.ts:524-529 -> 535 -> 613: when true, an official index counts only if it carries a current patch; otherwise no index qualifies -> CURRENT_OFFICIAL_INDEX_REQUIRED or REVALIDATION_DUE (656-659) -> freshness not usable -> src/services/gamingHybridKnowledge.ts:974-976, 1018-1019 unless advisory or source-scoped delivery applies. Also passed into the ingestion applicability context at src/services/gamingHybridCandidates.ts:1015. Narrow reach.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A seasonal balance or build question ('best build this season') could be marked current from an index that proves only the season identity, with no current patch, so balance advice would be presented as verified for a patch nobody checked.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Narrow and fail-closed: it only raises the proof needed for seasonal balance questions and cannot reject a supported gameplay answer by itself (advisory delivery remains). Its input is the question classifier (src/shared/gaming/gamingQuestionFreshnessPolicy.ts:38-86), which is the thing to revisit, not this rule."
+   }
+  },
+  {
+   "id": "identity/identity-unrequested-edition-qualification",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGameIdentity.ts",
+   "lines": "156-165",
+   "symbol": "canQualifyGamingUnrequestedEdition",
+   "stage": "requirement-projection",
+   "responsibility": "Decide whether a source's edition may be used with a qualification when the player gave none.",
+   "mechanism": "False when the request names an edition, targets extra content, contains edition, dlc, expansion, remaster, remake, anniversary or definitive, or has REQUIRED freshness.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The word list approximates 'the request is edition-sensitive'; structured request intent should supply that.",
+   "controlToKeep": "A source's edition may qualify an answer only when the request neither names nor implies another edition and currentness is not required.",
+   "falseRejectionExample": "Question: 'What are the anniversary event rewards in Minecraft?' Source: 'Edition: Java.' -> the word 'anniversary' blocks qualification -> EDITION_UNVERIFIED.",
+   "unsafeIfDeleted": "A Java-only guide would be delivered with only a qualification to a player who asked about a remaster or another edition.",
+   "reasonCodes": [
+    "EDITION_UNVERIFIED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingGameIdentity.ts:174, 179",
+    "src/shared/gaming/gamingFreshnessCore.ts:223"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingGameIdentity.ts:156-165 -> 174 and 179 (an unrequested source edition matches only when this returns true) -> src/shared/gaming/gamingClearSource.ts:872-875 (EDITION_UNVERIFIED), src/services/gamingHybridCandidates.ts:500-503 (EDITION_UNVERIFIED, retained for confirmation or rejected), src/shared/gaming/gamingFreshnessCore.ts:566-567; also gamingFreshnessCore.ts:223-226 (whether base-game scoped inspection is attempted).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "An edition-labelled source (for example 'Edition: Bedrock') would be accepted, with only a qualification sentence, for a request that names an unregistered edition concept ('Definitive Edition', 'remake') or that requires verified version scope, which are the cases where the player's edition matters.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Edition applicability stays deterministic. Keep the registry-name test (159-160) and the exclusion for requests that require verified version scope. Replace the generic word list at 163 (edition, dlc, expansion, remastered, remake, anniversary, definitive) with a structured request-scope signal: any of those words anywhere in the prompt currently blocks qualified delivery."
+   }
+  },
+  {
+   "id": "identity/identity-applicability-scope-required",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGuideApplicability.ts",
+   "lines": "30-35",
+   "symbol": "gamingApplicabilityScopeRequired",
+   "stage": "requirement-projection",
+   "responsibility": "Decide whether the question depends on the player's platform or region.",
+   "mechanism": "Word lists over the first 8,000 characters. Platform: keybindings, controls, control schemes, button prompts, cross-play, cross-save, platform-specific, console-exclusive, keyboard, controller, save transfer, system requirements. Region: region-specific, regional, server shards, regional prices, release times, server maintenance, server status.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Whether a question depends on platform or region is a meaning judgment; the list fires on ordinary uses of 'controls' or 'regional'.",
+   "controlToKeep": "When acquired evidence is platform- or region-restricted and the question depends on that scope, an unspecified player scope still triggers clarification or withholding.",
+   "falseRejectionExample": "Question: 'What controls the spawn rate of iron golems in Minecraft?' Source with 'Platforms: PC' -> the verb 'controls' matches -> PLATFORM_REQUIRED and the source is dropped.",
+   "wordingArtifacts": [
+    "keybindings",
+    "controls",
+    "control schemes",
+    "button prompts",
+    "cross-play",
+    "cross-save",
+    "platform-specific",
+    "console-exclusive",
+    "keyboard",
+    "controller",
+    "save transfer",
+    "system requirements",
+    "region-specific",
+    "regional",
+    "server shards",
+    "regional prices",
+    "release times",
+    "server maintenance",
+    "server status"
+   ],
+   "unsafeIfDeleted": "A keybinding answer taken from a PC-only guide would reach a console player who never stated a platform.",
+   "reasonCodes": [
+    "PLATFORM_REQUIRED",
+    "REGION_REQUIRED",
+    "PLATFORM_UNVERIFIED",
+    "REGION_UNVERIFIED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingFreshnessCore.ts:508, 569, 575",
+    "src/services/gamingHybridCandidates.ts:508, 519",
+    "src/services/gamingHybridKnowledge.ts:656, 659",
+    "src/shared/gaming/gamingFreshnessDisposition.ts:41-42"
+   ],
+   "tests": [
+    "tests/gaming-guide-outcomes.test.ts",
+    "tests/gaming-hybrid-preview-failure.test.ts",
+    "tests/gaming-semantic-reasons.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingGuideApplicability.ts:30-35 -> src/services/gamingHybridKnowledge.ts:655-661 (v2 with no platform or region supplied: immediate clarification_required with PLATFORM_REQUIRED / REGION_REQUIRED, before any evidence selection); src/services/gamingHybridCandidates.ts:507-510 and 519-520 (a source with platform or region metadata rejected as PLATFORM_UNVERIFIED / REGION_UNVERIFIED); src/shared/gaming/gamingFreshnessCore.ts:569-573, 575 (filter PLATFORM_REQUIRED / REGION_REQUIRED) and 508; src/shared/gaming/gamingFreshnessDisposition.ts:41-42 (source-scoped delivery refused); gamingGuideApplicability.ts:78-79; src/shared/gaming/gamingClearEvidence.ts:116-117 (compatibility unknown).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A guide that documents PC keybindings (source says 'Platforms: PC') would be used for a controls question from a player who gave no platform and may be on console; a region-specific release-time or maintenance answer would be given without a region.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Whether an answer depends on platform or region is a property of the supported guidance, not of single words in the question. The judge should report that the supporting evidence is platform- or region-conditional, with the quote; deterministic code then compares source restrictions with the player's stated scope and asks for it when missing. This moves the clarification at gamingHybridKnowledge.ts:655-661 from before evidence to after judgement, which is a flow change that needs confirming. Explicit source restrictions keep their deterministic comparison.",
+    "correction": "Missed callers: gamingClearEvidence.ts:116-117 and the internal use at gamingGuideApplicability.ts:78-79. Code-reading examples of false triggers (not executed): 'What controls the spawn rate of iron golems?' matches the bare word 'controls', and 'What regional forms can I catch?' matches 'regional'; both stop at the pre-evidence clarification."
+   }
+  },
+  {
+   "id": "intent/intent-patch-change-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingQuestionFreshnessPolicy.ts",
+   "lines": "21-35",
+   "symbol": "gamingPatchChangeRequest",
+   "stage": "requirement-projection",
+   "responsibility": "Identifies a question about what changed in the latest release and extracts its topic.",
+   "mechanism": "Needs latest|current|newest|last ... patch|hotfix|update plus a change word, and none of builds, strategy, best, guides, loadouts, should, recommend, meta, tips, advice. The topic is the prompt minus the change word and a fixed word list. isGamingPatchChangeQuestion (33-35) is its boolean form.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "The topic of a patch question is whatever survives word deletion.",
+   "controlToKeep": "Patch-change questions are answered only from release evidence for the verified current or requested release.",
+   "falseRejectionExample": "Q: 'What were the biggest changes in the latest patch?' S: 'Game Update 7.6 reduces Conquest requirements.' The residual topic is 'biggest' (see intent-patch-requirement-branch; boundary parser not verified).",
+   "unsafeIfDeleted": "Such questions would lose their patch-evidence requirement and their freshness classification.",
+   "callers": [
+    "src/shared/gaming/gamingRetrievalPolicy.ts:2804,3112",
+    "src/services/gamingHybridKnowledge.ts",
+    "src/shared/gaming/gamingFreshnessCore.ts"
+   ],
+   "tests": [
+    "tests/gaming-retrieval-policy.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingQuestionFreshnessPolicy.ts:21-35 -> 52 (patch_sensitive), 123 (live currentness); src/shared/gaming/gamingRetrievalPolicy.ts:720, 2804, 3112 (patch requirement -> official patch-authority restriction at src/shared/gaming/gamingClearEvidence.ts:337-341); src/services/gamingHybridKnowledge.ts:468-470, 774-779 (a patch report needs the verified release index and its article); src/shared/gaming/gamingFreshnessCore.ts:508.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Patch-change questions lose official-release routing and their freshness class, and are answered from ordinary guide prose.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is the trigger for the official-source and release-binding rules, which are provenance protections. Refine the trigger later; do not remove it without a replacement classifier."
+   }
+  },
+  {
+   "id": "intent/intent-generic-relationship-heads",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "11-11",
+   "symbol": "GENERIC_RELATIONSHIP_HEADS",
+   "stage": "requirement-projection",
+   "responsibility": "Lists the relation nouns treated as question framing rather than words a source must repeat.",
+   "mechanism": "Regex alternation (effects, mechanics, benefits, locations, stats, attributes, strengths, weaknesses, resistances, requirements, costs, properties). '<head> of' is deleted from a clause at 3147, a head blocks coordinated-title joining at 2847, and the list feeds OVERVIEW_MATERIAL_CUE at 2893.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "A closed noun list cannot enumerate how players name an attribute (types, kinds, rewards, drops, perks, uses), so unlisted heads become mandatory literal words.",
+   "controlToKeep": "A requested attribute must still be evidenced as that attribute of the named subject, and two coordinated subjects keep separate evidence obligations.",
+   "falseRejectionExample": "Q: '...what types of activities are involved...' S: 'Expert Ventures consist of flashpoints, operations and heroic missions.' types is not a listed head, so it stays a word the passage must contain (static).",
+   "wordingArtifacts": [
+    "types, kinds, rewards, drops, perks, uses are not listed"
+   ],
+   "unsafeIfDeleted": "None found: without the list the listed heads also become required words, which is stricter, not looser.",
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-request-factual-clauses.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:11 -> (a) 3147 strips '<head> of' from an untyped clause before its terms are built (3158) -> 2773; (b) 2847-2848 keeps 'effects of A and B' from being joined as one coordinated title (2859-2862); (c) 2893 OVERVIEW_MATERIAL_CUE -> 2907, 2963, 3307, where it vetoes frontend overview and execution hints inside resolveGamingCoverageIntent. All end at src/shared/gaming/gamingClearEvidence.ts:307-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "The first reader's 'none found' is incomplete. Through (c) the list is a veto: without it an overview hint could be accepted for a question about the requirements, cost or effects of X, replacing that question with a broad-subject obligation, so an answer omitting the requested attribute passes coverage. Through (a) and (b) deletion is stricter only.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Whether 'cost of X' asks for a cost that the evidence must state is a meaning question. The current rule already erases the requested attribute in multi-part questions: 'what is the cost of the Iron Sword' leaves terms [iron, sword] (3147, 3158), so any passage naming the sword supports that part.",
+    "correction": "Missed role (c): the same list feeds OVERVIEW_MATERIAL_CUE (2893), a veto on hint acceptance, so deletion is not purely stricter."
+   }
+  },
+  {
+   "id": "intent/intent-requested-equipment-upgrade",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "80-83",
+   "symbol": "requestedEquipmentUpgrade",
+   "stage": "requirement-projection",
+   "responsibility": "Types a clause as an equipment-upgrade request so coverage uses the upgrade-method parser instead of literal words.",
+   "mechanism": "Whole-clause regex from EQUIPMENT_UPGRADE_VERB (38) and EQUIPMENT_UPGRADE_OBJECT (40): optional please, 'how do/can/should I|we' or 'how to', one of upgrade/reinforce/strengthen/improve, an equipment noun, optional early-game phrase. Guide mode only (3150).",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "The intent is a semantic relation (how to improve gear) recognised only for four verbs and six nouns in one sentence order.",
+   "controlToKeep": "An upgrade answer must cite a passage that states an actual upgrade method (not a reference-only or withheld mention) and must respect an 'early' qualifier when asked.",
+   "falseRejectionExample": "Q: 'How can I make my weapons stronger early on?' S: 'Reinforce armaments at the smithing table using Smithing Stones.' The verb phrase is not on the list, so the clause falls to the word floor on [make, weapons, stronger, early]; none is in the sentence (static).",
+   "unsafeIfDeleted": "The typed path disappears and such clauses fall back to literal word coverage; nothing unsupported is admitted.",
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-evidence-identity-reliability.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:80-83 -> 3150 (guide mode only) -> requirement.equipmentUpgrade (3180) -> isGamingSemanticCoverageRequirement 1380 -> returned at 3191-3193 -> gamingRequirementSupported 2769-2770 (supportsEquipmentUpgrade, 99) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703. Also passage scoping 1234-1236 and guide-contribution test 719.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Not purely stricter as the first reader says. A single-clause upgrade question would fall to the 0.5 topic floor and lose the typed checks that exclude hedged, negated, future or reference-only upgrade statements (47-51, 86-87), so a passage that only mentions the weapon and upgrading could ground an upgrade method.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "'Does this passage tell the player how to upgrade this item' is evidence support with qualification handling, which the closed-verdict judge should own. The request-side regex recognises only a few English shapes, so other phrasings never get the typed protection.",
+    "correction": "The deletion effect differs by clause count: a multi-clause question becomes literal 100 percent coverage, a single-clause one becomes the 0.5 floor (3191-3197)."
+   }
+  },
+  {
+   "id": "intent/intent-requested-disembarkation",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "129-135",
+   "symbol": "requestedDisembarkation",
+   "stage": "requirement-projection",
+   "responsibility": "Recognises 'I just got off the boat, what next' so a checkpoint requirement (terms [boat], 3182-3184) replaces unanchored progression wording.",
+   "mechanism": "Needs a game, guide mode, a non-tentative non-conflicting progressPoint matching PLAYER_DISEMBARKATION (62) and a prompt matching DISEMBARKATION_NEXT_QUERY (63). Adds one requirement and counts toward the eight-requirement bound.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "One game-opening scenario is hard-coded by verb and vehicle; equivalent arrivals are not recognised.",
+   "controlToKeep": "The checkpoint must come from the player's own affirmative, non-conflicting statement, and the answer must bind to a passage narrating that same arrival, never a different opening.",
+   "falseRejectionExample": "Context progressPoint 'just left the boat'; Q: 'Where to from here?' S: 'After leaving the boat, speak to the harbour master.' Neither pattern matches, so the request is judged on the single term [here] (static).",
+   "unsafeIfDeleted": "A narrated arrival from another chapter could be matched by word overlap only.",
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-conversational-acceptance.integration.test.ts",
+    "tests/gaming-evidence-identity-reliability.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:129-135 -> 3078-3079 (counts toward the 8-part bound), 3182-3184 (adds requirement 'next action after disembarkation' with hard-coded term 'boat') -> src/shared/gaming/gamingClearEvidence.ts:324-331, 382, 390-391 (two different handoffs -> clarification 'Where did you get off the boat?') -> src/services/gamingHybridKnowledge.ts:698-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A 'what do I do after I get off the boat' question would be judged by word overlap, so the next step from a different arrival point or chapter could be delivered, and the ambiguous-arrival clarification would never fire.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Matching a narrated arrival to the right handoff is evidence support. Keep the deterministic parts around the judge: the server-owned progress origin and conflict fields (130-131) and the rule that more than one candidate handoff means ask the player."
+   }
+  },
+  {
+   "id": "intent/intent-literal-acquisition-title",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "200-203",
+   "symbol": "gamingLiteralAcquisitionTitle",
+   "stage": "requirement-projection",
+   "responsibility": "Marks where/which/how-to-obtain questions whose named title must be kept as an atomic, fully matched target.",
+   "mechanism": "gamingAcquisitionObjectRequest (353-355) plus a quoted span, a 'Capitalised for/of Capitalised' shape or ACTION_COUNT_ACQUISITION_TITLE (29). Sets hasAtomicTarget (3156-3157), removes find/obtain/buy/acquire/locate from terms (3162) and disables procedure stripping (391); the single requirement then needs 100 percent literal coverage.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Binding a named item exactly is a sound identity control, but it is triggered by capitalisation and enforced by raw token equality.",
+   "controlToKeep": "A named item or title in the question must be bound as that item, so an answer about a similarly named item is not accepted.",
+   "falseRejectionExample": "Q: 'How do I obtain the Ring of Favor?' S: 'The Ring of Favour is sold by the shrine handmaid.' Terms [ring, favor] must both appear; favour is a different token (static).",
+   "unsafeIfDeleted": "Named-item questions drop to the half-match floor, so a passage about a different item sharing half the title words could count as support.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:200-203 -> 3156-3157 (hasAtomicTarget) -> 3162-3163 (drops find/obtain/buy/acquire/locate from the terms, may add 'first') -> 3185 and 3191 (forces a requirement even for one clause) -> 2773 (every title word in one passage) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Named-item questions drop to the 0.5 topic floor, so a passage about a similarly named item sharing half the title words could ground where or how to get it.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "The protection worth keeping is entity binding: the passage must be about the exact named item. A judge with exact-quote binding provides that without demanding that one passage repeat every title word. Quoted-span detection is structural and can stay as an input."
+   }
+  },
+  {
+   "id": "intent/intent-requested-action-count",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "206-212",
+   "symbol": "gamingRequestedActionCount",
+   "stage": "requirement-projection",
+   "responsibility": "Extracts 'first N actions' so the start requirement carries minimumActions and out-of-range counts ask for narrowing.",
+   "mechanism": "FIRST_ACTIONS (28) over the clause with quoted titles removed; number words via ACTION_COUNTS (20-25), else Number(). Consumed at 3148-3153 ('first steps' alone means 2) and 3030-3033 (count below 1 or above 8).",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "A requested count is a numeric consistency obligation; only the counting of actions in source text is wording-based and belongs to the other reader.",
+   "controlToKeep": "A requested number of first actions must be met by cited actions, and counts outside 1 to 8 ask for narrowing.",
+   "falseRejectionExample": "Q: 'What are the first three actions to start mining?' S: 'Buy a pickaxe, travel to the quarry and then strike the ore vein.' Whether this counts as three actions depends on the source-side action parser (boundary, not verified).",
+   "unsafeIfDeleted": "An answer could supply fewer actions than the player asked for and still pass.",
+   "reasonCodes": [
+    "REQUEST_CLARIFICATION_REQUIRED"
+   ],
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-guide-request-selection.test.ts",
+    "tests/gaming-request-factual-clauses.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:206-212 -> 3148-3149, 3153 (minimumActions) -> 2756-2757 (non-integer or outside 1..8 -> unsupported), 2774 (gamingStartingActions(text, terms) >= minimumActions) -> src/shared/gaming/gamingClearEvidence.ts:315-398; and 3030-3033 (count below 1 or above 8) -> gamingClearEvidence.ts:274-276 clarification -> src/services/gamingHybridKnowledge.ts:698-700 REQUEST_CLARIFICATION_REQUIRED.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "An answer with fewer ordered actions than the player asked for passes coverage, and out-of-range counts (0, 9 or more) are no longer bounced to clarification.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Once the count is known the decision is a numeric comparison, which is numeric consistency. Only the trigger is wording (one phrase, 'first N actions', line 28). Keep the count check deterministic and let the judge identify which passage statements are the actions."
+   }
+  },
+  {
+   "id": "intent/intent-acquisition-object-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "353-355",
+   "symbol": "gamingAcquisitionObjectRequest",
+   "stage": "requirement-projection",
+   "responsibility": "Keeps where/which/how questions about obtaining a named object out of procedure typing.",
+   "mechanism": "Clause starts with where, which or how and has obtain, find, buy, acquire or locate within 80 characters. Then gamingProcedureRequest returns undefined (1387) and prerequisites/requirements stay as literal terms (401).",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "It separates two intents by verb list; a judge or intent model can separate 'where do I get X' from 'how do I begin X' directly.",
+   "controlToKeep": "A question about obtaining a named object must be answered by a passage stating how or where that object is obtained.",
+   "unsafeIfDeleted": "Item-location questions containing 'requirements' or 'start' would be typed as procedures and could be satisfied by a start procedure that never says where the item is.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:353-355 -> 1387 (suppresses procedure typing), 201 (literal title), 208-209 (action-count scope), 401 -> requirement shape at 3149/3156 -> 2773 versus 2774/2775-2792 -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "An item-location question containing 'requirements' or 'start' is typed as a procedure and can be satisfied by a start or prerequisite passage that never says where the item is.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It exists to stop one regex (procedure typing) misreading another sentence shape. That conflict disappears when the judge receives the player's clause itself rather than a typed projection."
+   }
+  },
+  {
+   "id": "intent/intent-version-scope-strip",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "419-447",
+   "symbol": "stripGamingRetrievalVersionScope",
+   "stage": "requirement-projection",
+   "responsibility": "Removes 'in/on/for <game or alias> <version>' from term building so game and version are verified by applicability, not word overlap.",
+   "mechanism": "gamingVersionScopePattern (419-431) built from input.game, registry name, aliases and the normalised requestedVersion. Active only when both game and requestedVersion are set; a leading 'what is new in <game> <version>' becomes 'What is in the update'.",
+   "basis": "identity-metadata",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The principle is right, but it only applies when the frontend also filled requestedVersion; otherwise alias and version tokens become topical words.",
+   "controlToKeep": "An explicit game or version restriction stays an applicability requirement verified from metadata and is never satisfied by topical word overlap.",
+   "falseRejectionExample": "Q: 'How do I start Expert Ventures in SWTOR 8.0?' sent with the full game title and no requestedVersion; S: 'Use the Ventures terminal on the fleet to begin an Expert Venture.' swtor, 8 and 0 stay in the requirement terms (effect depends on the boundary start parser, not verified).",
+   "tests": [
+    "tests/gaming-retrieval-policy.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-release-contents-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "434-441",
+   "symbol": "asksForGamingReleaseContents",
+   "stage": "requirement-projection",
+   "responsibility": "Recognises a prompt that only asks what a numbered release contains, so release evidence may answer it.",
+   "mechanism": "The whole normalised prompt must be 'what is|was|what's (new) in|on|for <game> <requestedVersion>' with nothing after it.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "One sentence frame decides whether a release question may use release evidence.",
+   "controlToKeep": "Release-content answers must come from evidence bound to that exact numbered release.",
+   "falseRejectionExample": "Q: 'What did 8.0 add to SWTOR?' S: 'Game Update 8.0 adds Expert Ventures.' The wording is not the recognised frame, so the release-contents policy is not selected (downstream effect at gamingClearPolicy.ts:112 not read).",
+   "unsafeIfDeleted": "Not established: its only consumer (src/shared/gaming/gamingClearPolicy.ts:112) was not read; from this file alone deletion routes release questions through ordinary gameplay constraints.",
+   "callers": [
+    "src/shared/gaming/gamingClearPolicy.ts:112"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:434-441 -> src/shared/gaming/gamingClearPolicy.ts:112 (question profile) -> src/shared/gaming/gamingClearEvidence.ts:80, 148-149, 277, 286-287 (the profile decides whether official update and patch sources may count as coverage evidence) -> 397 -> src/services/gamingHybridKnowledge.ts:702-703. It acts as an admit switch.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None found: deletion excludes release notes for 'what is in the update' questions, which means more false rejections, not unsupported answers.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "It is a question-type classifier that selects an evidence policy profile, not a support test. The redesign names no owner for question-profile classification.",
+    "correction": "The consumer's effect, which the first reader left unestablished, is as described in pathEvidence."
+   }
+  },
+  {
+   "id": "intent/intent-guide-overview-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "729-732",
+   "symbol": "requestsGamingGuideOverview",
+   "stage": "requirement-projection",
+   "responsibility": "Recognises an overview question from its opening words.",
+   "mechanism": "Guide mode and either a bound intent with overview true or a normalised prompt starting 'tell me about', 'explain', 'describe', 'overview of', 'what is' or 'what are' ('what's' is not matched).",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "Overview intent is identified by five sentence openers.",
+   "controlToKeep": "An overview answer still needs passages about the named subject, and an overview reading never cancels a separately requested fact.",
+   "falseRejectionExample": "Q: 'Give me a rundown of Ventures.' with topic hint 'Ventures'; S: 'Ventures are repeatable weekly objectives.' Not an overview by its opening words, so the open-ended overview intent (3350) is refused and the literal floor applies (static).",
+   "unsafeIfDeleted": "Overview handling would disappear and such questions would use the literal floor (stricter); nothing unsupported is admitted.",
+   "callers": [
+    "resolveGamingCoverageIntent (3309, 3350)",
+    "src/services/gamingAnswerIntegrity.ts:1050,1283,1385",
+    "src/services/gamingJudgeEvidence.ts:93",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:530"
+   ],
+   "tests": [
+    "tests/gaming-natural-overview.test.ts",
+    "tests/gaming-intent-projection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:729-732 -> src/shared/gaming/gamingStoredEvidenceCore.ts:530 (broad-overview selection mode); gamingRetrievalPolicy.ts:1263 (paragraph scoping), 3309, 3350; src/shared/gaming/gamingJudgeEvidence.ts:93-114 (judge-span tolerance; a null span makes the evidence unjudgeable); src/services/gamingAnswerIntegrity.ts:1050, 1283, 1385 (isGamingBroadOverview -> documented-overview route 1690) and src/services/gamingHybridKnowledge.ts:1046-1048.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found on deletion: overview handling disappears and those questions fall to the stricter literal rules (more false rejections).",
+    "disposition": "demote-to-ranking",
+    "dispositionReason": "Its own doc comment says it is for passage ranking, yet it selects the answer contract and the judge-span rule from five opening phrases (tell me about, explain, describe, overview of, what is/are). Return it to ranking and derive the contract from the judged requirement list, but only after the judge exists, or overview questions lose their relief.",
+    "correction": "The judge-evidence caller is src/shared/gaming/gamingJudgeEvidence.ts:93, not under src/services. Uses at gamingRetrievalPolicy.ts:1263 and gamingHybridKnowledge.ts:1046-1048 were missed."
+   }
+  },
+  {
+   "id": "intent/intent-named-guide-subject",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "736-762",
+   "symbol": "namedGuideSubject",
+   "stage": "requirement-projection",
+   "responsibility": "Promotes a single unrecognised question to a typed subject requirement when the player names a subject in a recognised frame.",
+   "mechanism": "Frame '<attribute> of|for|in', explain, describe, tell me (more) about, overview of, what is/are, list; attributes categories, stages, levels, phases, rounds, tiers, objectives, rewards. Name must be 2 to 5 tokens with no STOP_WORD and not begin with the game title; without a facet or type word it must be exactly two tokens or three capitalised words and not begin latest/newest/active/historical or an -ing word. 'How many stages|levels|phases|rounds|tiers does X have' sets countUnit.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Subject recognition depends on name length, capitalisation and absence of stop words rather than on what the player is asking about.",
+   "controlToKeep": "The subject must be named in the player's own words (a frontend topic, release number or the game title cannot stand in), and a count or facet request keeps its own evidence obligation.",
+   "falseRejectionExample": "Q: 'Tell me about Ventures in the new expansion' S: 'Ventures are repeatable weekly objectives.' A one-word subject is refused, so the question is judged on [ventures, new, expansion] (static).",
+   "wordingArtifacts": [
+    "one-word subjects rejected",
+    "names containing a stop word rejected (Boss Rush, First Order, Source Engine)",
+    "attribute list has rewards but not 'what can I earn'; no types, kinds or activities"
+   ],
+   "unsafeIfDeleted": "Recognised overview questions would fall back to the half-match floor over all their words; no new unsupported path found.",
+   "tests": [
+    "tests/gaming-natural-overview.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-evidence-remediation-safeguards.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:736-762 -> 3187-3188 (a single untyped clause becomes one relation 'subject' requirement) -> 2764-2766 (subject passages, detail support, and every subject word in an attributable passage); passage scoping 1237-1244 (only owner-bound passages kept) -> src/shared/gaming/gamingClearEvidence.ts:369-372, 394-402 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Recognised 'tell me about X' questions fall back to the 0.5 floor over all their words and lose owner binding, so a passage that mentions X in passing while describing something else could ground the overview.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Whether a passage is about the named subject is evidence support. The recogniser accepts only 2 to 5 non-stop words after a few opening phrases (752), so the protection depends on phrasing.",
+    "correction": "The first reader found no new unsupported path; the loss of owner binding above is one."
+   }
+  },
+  {
+   "id": "intent/intent-operation-setting-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "1374-1375",
+   "symbol": "OPERATION_SETTING_REQUEST",
+   "stage": "requirement-projection",
+   "responsibility": "Captures 'with manual|automatic <word>' as an operating-mode qualification on a how-to clause.",
+   "mechanism": "Whole-clause regex 'how do|can|should I|we ... with (manual|automatic <word>)'; guide mode and no procedure (3151-3152).",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "A qualification the answer must respect is recognised only for two adjectives after the word with.",
+   "controlToKeep": "A stated operating mode is a qualification that the cited instruction must share.",
+   "unsafeIfDeleted": "Instructions for the automatic setting could be delivered for a manual-setting question.",
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:1374-1375 -> 3151-3152 (guide mode, no procedure) -> requirement.operationSetting -> returned at 3191-3193 -> 2772 gamingOperationSettingSupported (1748; body not read) and src/shared/gaming/gamingClearEvidence.ts:363 -> 394-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Instructions for the other setting (for example automatic) are delivered for a question about the manual setting.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "The setting is a qualification of the question. The judge should decide whether the passage covers that setting, with qualification preservation checked deterministically afterwards. The trigger is one sentence shape ('how do I ... with <setting>')."
+   }
+  },
+  {
+   "id": "intent/intent-procedure-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "1386-1392",
+   "symbol": "gamingProcedureRequest",
+   "stage": "requirement-projection",
+   "responsibility": "Types a clause as a prerequisite or start procedure, selecting the starting-action or prerequisite parser and keeping term-less procedure clauses alive (2874, 3164).",
+   "mechanism": "Not for acquisition-object questions. prerequisite: prerequisites/requirements at clause end or before and/for/to, or 'what do I need first'. start: FIRST_ACTIONS, FIRST_STEPS, or 'how do/can/should I|we get started|begin|start' or 'how to start'.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Three verbs decide both which source parser applies and whether a frontend subject hint may be used at all.",
+   "controlToKeep": "When the player asks how to begin something, the cited passage must state how to begin that same subject (an action, place or unlock condition), and a requested number of first actions must be met.",
+   "falseRejectionExample": "Incident clause 'How do I start Expert Ventures in SWTOR'; S: 'Expert Ventures become available at level 80 from the Ventures terminal.' The clause is typed procedure start, so support needs a parsed starting action and the typed key also blocks the hinted-subject path at 3330 (source parser is boundary, not verified).",
+   "wordingArtifacts": [
+    "start, begin, get started only; unlock, access, open, join are untyped",
+    "'requirements' used as an in-game noun types the clause as prerequisite"
+   ],
+   "unsafeIfDeleted": "'How do I start X' would be satisfied by any passage containing the words of X, including one that only mentions it.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT"
+   ],
+   "callers": [
+    "gamingRequestClauses (2874)",
+    "buildGamingRequestRequirements (3149)"
+   ],
+   "tests": [
+    "tests/gaming-guide-request-selection.test.ts",
+    "tests/gaming-request-factual-clauses.test.ts",
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-prerequisite-evidence-binding.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:1386-1392 -> 2874 (a procedure clause survives even with no terms), 3149 (requirement.procedure), 3164 (fallback topic terms), 3330 (any typed requirement disables the hinted-subject relief) -> 2774 (start: gamingStartingActions, 1474-1497) or 2775-2792 (prerequisite: relation-verb regex at 2781) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'How do I start X' would be satisfied by any passage containing the words of X, including one that only mentions it.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Typing a clause as 'start' switches support to a parser that accepts only five English sentence shapes ('to start/begin X, ...', 'start X by ...', 'X starts by ...', 'begin by ...', 'For X, first ...') whose subject repeats every topic word (1486-1497, 1736-1738). A guide saying 'X unlocks at level 80; pick up the mission at the terminal' cannot support it. In the incident this typed first clause both failed support and, at 3330, switched off the relief path.",
+    "correction": "Add the interaction at 3330 and the dependency on the unlisted start-anchor parser (1462-1497), which is where the literal-wording rejection actually happens."
+   }
+  },
+  {
+   "id": "intent/intent-requested-completion-title",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2134-2141",
+   "symbol": "requestedCompletionTitle",
+   "stage": "requirement-projection",
+   "responsibility": "Extracts a mission, quest, level or chapter title from a completion request so coverage binds to that named objective.",
+   "mechanism": "Removes a trailing ' in <game or alias>'; whole-clause regex '(how do I|how to|help me)? complete|finish|beat|clear (the)? (opening|first|main|side|story)? mission|quest|level|chapter (called|named)? <title>'; otherwise focusedCompletionTitle.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "Non-matching phrasings fall to the looser word floor rather than being rejected; the value is the title binding, which should not depend on four verbs.",
+   "controlToKeep": "A named mission or quest is bound as a whole title taken from the player's own clause, and completion steps must come from passages about that title.",
+   "unsafeIfDeleted": "Steps for a different mission sharing words with the title could be accepted as the walkthrough.",
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-discovery-request-framing.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-verified-selection-regression.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2134-2141 -> 2865 (a named goal controls the detail split at 2871) and 3102-3111 (requirement.completionTitle) -> 2755 gamingCompletionActions (2556; body not read) and src/shared/gaming/gamingClearEvidence.ts:342, 355-360 -> 394-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Steps for a different mission that shares words with the title are accepted as the walkthrough.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Once the title is known, binding evidence to that whole title is an identity check and should stay deterministic. Finding the title from 'complete/finish <Title>' phrasing is the wording part, and whether the steps complete that mission is for the judge."
+   }
+  },
+  {
+   "id": "intent/intent-focused-completion-title",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2143-2172",
+   "symbol": "focusedCompletionTitle",
+   "stage": "requirement-projection",
+   "responsibility": "Accepts a quoted or frontend-proposed name (procedureFocus) as a completion title only when it binds to the player's clause.",
+   "mechanism": "The name must occur exactly once as a whole span; the remaining words minus QUESTION_FRAME (2170) and one OBJECTIVE_NOUN (2171) must be exactly one word matching COMPLETION_INTENT (2172), or stuck/beat beside an objective noun.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Exact-span binding of a proposed name is a good deterministic control; the single-cue-word rule around it is the wording artefact.",
+   "controlToKeep": "A proposed name must occur exactly once as a whole span in the player's own clause; a title is never derived from a search alias, evidence or a different question.",
+   "falseRejectionExample": "Q: 'I keep failing \\u201cThe Black Hole\\u201d quest, how do I finish it?' with topic 'The Black Hole'. Three substantive words remain (keep, failing, finish), so the proposed title is discarded and coverage reverts to literal words (static; no rejection asserted).",
+   "unsafeIfDeleted": "A frontend-proposed name could retarget the request to a mission the player never named.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2143-2172 -> 2140 (via requestedCompletionTitle with procedureFocus); src/services/gamingHybridKnowledge.ts:1385-1393 sets procedureFocus only when the frontend topic's token key equals the title derived from the player's own text -> 1394-1396 resolveGamingCoverageIntent -> requirement list -> src/shared/gaming/gamingClearEvidence.ts:307-398 -> gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None on deletion (the relief disappears, stricter). If loosened, a frontend-proposed name retargets the request to a mission the player never named.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "It binds an untrusted proposed name to the player's own words by equality. That is an anti-retargeting integrity check and should remain deterministic."
+   }
+  },
+  {
+   "id": "intent/intent-request-clauses",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2800-2876",
+   "symbol": "gamingRequestClauses",
+   "stage": "requirement-projection",
+   "responsibility": "Splits the question into the clauses that become separate evidence requirements.",
+   "mechanism": "After topical normalisation, splits on and, plus, as well as, commas, semicolons, bullets and sentence boundaries followed by a question or imperative word; quoted titles are protected. No distinction between questions, declarative context and instructions.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "Punctuation and conjunctions are treated as requirement boundaries, so one question about one subject becomes several context-free word bags, and declarative context becomes an evidence obligation (pinned at tests/gaming-intent-projection.test.ts:47-48).",
+   "controlToKeep": "Every independently requested fact keeps its own evidence obligation and is reported when not stated; at most eight requirements; quoted titles stay atomic; credential-like text never enters a requirement.",
+   "falseRejectionExample": "Incident question; S: 'Expert Ventures consist of flashpoints, operations and heroic missions.' The second clause stands alone as [types, activities, involved] with no subject (static trace of the reported incident).",
+   "wordingArtifacts": [
+    "comma and 'and' always split",
+    "declarative context sentences become requirements",
+    "later clauses keep pronouns and lose the subject"
+   ],
+   "unsafeIfDeleted": "A multi-part question would be judged as one topic and could be answered in full from evidence that supports only one part.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT"
+   ],
+   "callers": [
+    "buildGamingRequestRequirements (3077)",
+    "gamingRequestRequirementLimitExceeded (3029)",
+    "resolveGamingCoverageIntent (3268)"
+   ],
+   "tests": [
+    "tests/gaming-request-factual-clauses.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-guide-request-selection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2800-2876 -> 3077 (requirement list), 3029 (part limit -> src/shared/gaming/gamingClearEvidence.ts:274-276 clarification), 3268 (recipe projection) -> gamingClearEvidence.ts:307, 315-398 -> src/shared/gaming/gamingStoredEvidenceCore.ts:748-775 (selection) -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Without any decomposition a multi-part question is judged as one topic at the 0.5 floor and can be answered in full from evidence for one part. The bound of 8 parts (3030, 3079) and the credential and account scrub (2830-2831) also live here.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Splitting on commas and 'and', then demanding each fragment's words, is the core wording dependency (incident: three fragments, each needing literal words or a literal sentence shape). The parts of a question should be established by the stage that reads it as language, keeping the player's original text. Keep the deterministic bound on the number of parts and the credential scrub."
+   }
+  },
+  {
+   "id": "intent/intent-patch-clause-normalisation",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2802-2807",
+   "symbol": "patch clause normalisation (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Keeps a release preamble or citation instruction attached to the same patch fact instead of forming a clause.",
+   "mechanism": "For patch-change questions only: removes ', according to the official patch notes' and commas after 'latest ... patch,' and before 'in the latest ...', 'specifically', 'cite the official patch notes'.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "Compensates for the comma splitter in one topic area; unnecessary once clauses are not split on punctuation.",
+   "controlToKeep": "The release named in the question remains an applicability requirement on patch evidence.",
+   "unsafeIfDeleted": "Patch questions would split at commas into fragments such as 'according to the official patch notes' (stricter).",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2804-2807 (patch-change questions only) remove ', according to the official patch notes' and join 'latest patch, what ...' so the comma splitter at 2872 does not cut them -> clause list -> patch requirement 3112-3123. Text rewrite only; no branch or reason code of its own.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found: without it patch questions split into fragments such as 'according to the official patch notes', which is stricter.",
+    "disposition": "delete-no-replacement",
+    "dispositionReason": "It exists only to repair the comma splitter for one question family and has no safety role. Delete it together with the splitter (intent-request-clauses), not before: removing it alone adds false rejections for patch questions.",
+    "correction": "Code is at 2804-2807; 2802-2803 are comments."
+   }
+  },
+  {
+   "id": "intent/intent-shared-predicate-expansion",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2812-2825",
+   "symbol": "shared predicate rewrite (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Normalises 'what do X do' and 'what are X (used) for' to 'How do X work' and expands a list of subjects into one clause per subject.",
+   "mechanism": "Three regex rewrites; 'How do X, Y and Z work' becomes 'How does X work; How does Y work; How does Z work'. First-person forms (I, we, you) are excluded.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "A useful distribution of a shared predicate, but only for three sentence shapes; other shared predicates split into subject-less fragments.",
+   "controlToKeep": "Each named topic in a list keeps its own evidence obligation.",
+   "unsafeIfDeleted": "Lists would split into bare names without the function relation, so a passage that merely mentions each name could satisfy them.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2814-2825 rewrite 'what do X do', 'what are X for' and 'how do A, B and C work' into per-name 'How does N work' clauses -> 3129 mechanic regex -> relation 'function' -> 2768 gamingMechanicClaims (1843; body not read) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Lists would split into bare names without the function relation, so a passage that merely mentions each name satisfies them.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It rewrites English sentence shapes so that a later regex can type them. A judge given 'how do A, B and C work' can check each named subject directly.",
+    "correction": "Code is at 2814-2825; 2812-2813 are comments."
+   }
+  },
+  {
+   "id": "intent/intent-source-preamble-strip",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2826-2829",
+   "symbol": "source preamble strip (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Prevents a source-selection preamble from becoming a gameplay requirement.",
+   "mechanism": "Deletes 'use only' and 'using|according to|based on|from this|the|my (required|supplied|provided|linked) guide|source|article' from the clause projection.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Required-guide identity is enforced by separate gates, so removing the words from the projection changes no obligation.",
+   "controlToKeep": "Required-source identity is enforced by the supplied-guide gates (src/services/gamingHybridKnowledge.ts:1339-1357), not by this text removal.",
+   "unsafeIfDeleted": "The words guide, source and article are mostly stop words already; effect would be small and stricter.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2828-2829 remove 'use only' and 'using / according to / based on / from (the) guide, source or article' from the clause text -> fewer fragments and terms at 2872-2874 -> requirement list. Text removal only; no branch or reason code of its own.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found: the removed words would become required words (small effect, stricter).",
+    "disposition": "demote-to-ranking",
+    "dispositionReason": "Term hygiene. Required-guide identity is enforced elsewhere (src/services/gamingHybridKnowledge.ts:1339-1357, 685-689, 1020-1025).",
+    "correction": "The regexes are at 2828-2829; 2826-2827 are comments."
+   }
+  },
+  {
+   "id": "intent/intent-clause-credential-strip",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2830-2831",
+   "symbol": "credential and identifier strip (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Keeps account identifiers and credential-like text out of requirement terms.",
+   "mechanism": "Deletes 'account|user|player|character id|identifier|name: value' and 'password|token|secret|api key|credential: value' from the clause projection.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Sanitising control independent of semantic support.",
+   "controlToKeep": "Credential-like and account-identifier text never enters requirement terms, search queries or diagnostics.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-leading-context-merge",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2833-2836",
+   "symbol": "leading context merge (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Stops a leading 'At/In/On/As/For/With <context>,' from becoming a separate requirement.",
+   "mechanism": "Merges the leading context into the following question and removes its internal commas and conjunctions; the context words then join that clause's terms.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "Context is kept with its question, which is right, but as mandatory literal words rather than as a qualification.",
+   "controlToKeep": "A stated location or build context is a qualification the answer must respect, not a separate fact and not a mandatory literal word.",
+   "falseRejectionExample": "Q: 'In the Fleet cantina, how do I start Expert Ventures?' S: 'Use the Ventures terminal on the fleet to begin an Expert Venture.' cantina joins the requirement terms (effect depends on the boundary start parser, not verified).",
+   "unsafeIfDeleted": "The context would split off as its own requirement (stricter).",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2835-2836 merge a leading 'At / In / On / As / For / With ..., <question>' context into the following question so the comma does not split it at 2872 -> the context words join that clause's required terms (3158) -> 2773 -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found: without it the context splits off as its own requirement, which is stricter.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "A repair for the comma splitter. Merging does not solve the problem either, because the context words become words the supporting passage must repeat. Context versus request is something the judge reads from the original sentence.",
+    "correction": "Code is at 2835-2836 (2833-2834 are comments). It applies only when the context starts a sentence."
+   }
+  },
+  {
+   "id": "intent/intent-coordinated-title",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2842-2862",
+   "symbol": "coordinatedTitle (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Treats 'X of Y and Z' and quoted names containing and or commas as one atomic target with full same-passage support.",
+   "mechanism": "Regex of 0-3 target words, a head word, 'of', 1-4 target words, 'and', target word(s); target words exclude STOP_WORDS and a verb list, the head excludes GENERIC_RELATIONSHIP_HEADS. Sets hasCoordinatedTarget, which keeps the single requirement (3191) and bypasses the subject path (3185).",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The rule cannot tell a title ('Blade of Wind and Rain') from an ordinary coordinated noun phrase.",
+   "controlToKeep": "A named object whose title contains 'and' is supported as one object in one passage, not as two half-matches.",
+   "falseRejectionExample": "Q: 'What are the types of rewards and activities in Expert Ventures?' S: 'Expert Ventures reward Venture Tokens and include flashpoints and heroic missions.' 'types of rewards and activities' is joined into one target needing [types, rewards, activities, expert, ventures] in one passage (static).",
+   "unsafeIfDeleted": "'Blade of Wind and Rain' would split into two clauses and could be supported by separate passages about Wind and about Rain.",
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2842-2862: 2859-2862 joins 'X of A and B' so 2872 does not split it; hasCoordinatedTarget -> 3185 (blocks the named-subject fallback) and 3191 (forces a requirement for a single clause) -> 2773 (full same-passage literal support) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703. Quoted titles are protected structurally at 2853-2856.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'Blade of Wind and Rain' splits into two clauses that separate passages about Wind and about Rain could support.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Keeping a name whole is needed, but detecting names with an 'X of A and B' regex is wording. The judge can bind the whole named entity; the structural quoted-title protection can stay."
+   }
+  },
+  {
+   "id": "intent/intent-detail-start-split",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2863-2871",
+   "symbol": "detailStart (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Separates 'X including|covering|with ... and ...' into a subject and a list of details.",
+   "mechanism": "Unless the subject parses as a completion title, only the details are kept as clauses (requested = details at 2871); the subject text is dropped from the clause list. 'any restrictions the guide gives' is folded into a named goal.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The subject is silently removed from the requirement list, so details are both unsatisfiable by paraphrase and satisfiable by any passage containing the bare word.",
+   "controlToKeep": "Each listed detail keeps its own evidence obligation, bound to the named subject.",
+   "falseRejectionExample": "Q: 'Explain Expert Ventures, including rewards and difficulty.' S: 'Expert Ventures are harder than normal Ventures and award extra Venture Tokens.' Requirements become [rewards] and [difficulty] with no subject; neither literal word is present, and the hinted-subject gate also fails because no part contains the subject (static).",
+   "unsafeIfDeleted": "Details after 'including' would merge into one word bag satisfied at 50 percent; binding detail to subject needs a judge either way.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2863-2871: 'including / covering / with ... and' separates subject from details; unless the subject is a named completion goal (2865), only the details become clauses (2871) -> 2872 -> requirement terms; the subject returns only as fallback terms when a clause has none (3080-3085, 3164-3165) -> 2773 -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "On deletion the details stay in one long clause judged as a word bag. The current behaviour is the under-binding: 'Guide to the Fire Temple including the boss and the key' yields clauses with terms [boss] and [key], each satisfiable by any passage containing that word, with no tie to the Fire Temple beyond the 0.5 topic floor (static reading).",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Binding each requested detail to its subject is exactly what a lexical split cannot do and an evidence-bound judge can.",
+    "correction": "The first reader described the deletion effect only; the subject is dropped from the clauses in the code as it stands."
+   }
+  },
+  {
+   "id": "intent/intent-clause-term-filter",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2872-2874",
+   "symbol": "clause filter (gamingRequestClauses)",
+   "stage": "requirement-projection",
+   "responsibility": "Discards clauses that have neither procedure wording nor any surviving term.",
+   "mechanism": "filter(clause => gamingProcedureRequest(clause) || buildGamingRetrievalTerms({ game, prompt: clause }).requestTerms.length > 0). No diagnostic, clarification or not-stated entry is produced for a dropped clause.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "A later clause made only of stop words ('and what should I do after finishing it?') or removed by the state filter disappears silently, so the answer can omit a requested part without saying so.",
+   "controlToKeep": "A requested part may be removed only when it is recognised as non-factual framing; otherwise it must surface as a requirement, a clarification or a not-stated part.",
+   "unsafeIfDeleted": "None found: empty clauses would create term-less requirements that line 3181 already removes.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2872-2874: the filter at 2874 decides which fragments become clauses; a fragment with no surviving terms and no procedure typing is dropped silently -> no requirement at 3088-3181 -> coverage can be satisfied without that part (src/shared/gaming/gamingClearEvidence.ts:394-398) and the answer proceeds to generation (src/services/gamingHybridKnowledge.ts:1069).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found on deletion, but it is not a no-op: empty fragments would count toward the 8-clause bound (3030, 3079) and break the adjacency test at 3090/3099, producing clarifications or stricter requirements. The risk is the current behaviour: 'and what do I get?' consists only of stop words, so the reward part creates no requirement and an answer can be delivered without evidence for it (static reading).",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It decides which requested parts exist by whether any non-stop word survives. That is a silent requirement drop driven by vocabulary; identifying the parts of a question belongs to the judge side.",
+    "correction": "The first reader treated deletion as harmless and did not note that the filter itself is a dropped-requirement outcome."
+   }
+  },
+  {
+   "id": "intent/intent-ingredient-quantity-followup",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2878-2878",
+   "symbol": "INGREDIENT_QUANTITY_FOLLOWUP",
+   "stage": "requirement-projection",
+   "responsibility": "Merges a 'how many of each' follow-up into the preceding recipe requirement as ingredientQuantities.",
+   "mechanism": "Whole-clause regex 'how many|much of each (ingredient|material)? (do I|we need)?'; used at 3090, 3099 and 3281.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "One phrasing of a quantity request is recognised; the rest become a literal word requirement.",
+   "controlToKeep": "When quantities are requested, each ingredient's quantity must be present in the cited recipe evidence.",
+   "falseRejectionExample": "Q: 'What goes into crafting a Sail Repair Kit, and in what amounts?' S: 'Sail Repair Kit: 2 Cloth, 1 Rope.' 'in what amounts' is not the recognised follow-up, so it becomes requested topic 2 with the single term [amounts] (static).",
+   "unsafeIfDeleted": "A recipe answer could list ingredients without the requested quantities and still count as complete.",
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-prerequisite-evidence-binding.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2878 -> 3090 (sets ingredientQuantities on the preceding recipe requirement, 3094-3096), 3099 (drops the follow-up clause itself), 3281 (recipe projection) -> 2758-2760 and src/shared/gaming/gamingClearEvidence.ts:319-323 -> 392-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None found. The first reader's claim (ingredients without quantities still count as complete) does not follow from the code: without the regex the follow-up is no longer dropped at 3099 and becomes its own untyped clause whose words (for example many, each) a passage must repeat, which is stricter. The realistic effect is a false rejection.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It recognises one English sentence ('how many/much of each (ingredient/material) (do I need)'). Whether the player asked for amounts is meaning; that the answer's amounts match the evidence row is numeric integrity, which stays deterministic.",
+    "correction": "See unsafeIfDeleted: the stated deletion effect is inaccurate."
+   }
+  },
+  {
+   "id": "intent/intent-recipe-topic",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2881-2890",
+   "symbol": "gamingRecipeTopic",
+   "stage": "requirement-projection",
+   "responsibility": "Types a clause as a recipe request (relation materials, with or without quantities).",
+   "mechanism": "Whole-clause regexes: 'what goes into crafting X', 'what ingredients|materials do I need|are required to craft X', 'how many|much of each ... to craft|make X', 'what is|list|name the (crafting) recipe|ingredients (with quantities) for X', 'give|show me the recipe for X'.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "Unmatched recipe phrasings fall to the looser word floor, losing the one-recipe integrity check rather than being rejected.",
+   "controlToKeep": "Recipe answers come from one recipe relationship for the named item: ingredient identity and quantities from the same acquired recipe, conflicts withheld.",
+   "unsafeIfDeleted": "Ingredient lists could be assembled from different recipes or passages by word overlap.",
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/gaming-prerequisite-evidence-binding.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2881-2890 -> 3089-3097 (relation 'materials' requirement, with or without quantities) -> 2758-2760; src/shared/gaming/gamingClearEvidence.ts:319-323 (recipe identity per passage), 383, 392-393 (two different recipes -> materialConflict, coverage false) -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Ingredient lists are assembled by word overlap from different recipes or passages, and the conflicting-recipe veto never fires.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Recognising that a clause asks for a recipe is meaning. The protections behind it (all ingredients from one record, quantities present, two candidate recipes means conflict) are structural and should stay as deterministic integrity around the judge."
+   }
+  },
+  {
+   "id": "intent/intent-overview-cues",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2892-2893",
+   "symbol": "OVERVIEW_PRESENTATION / OVERVIEW_MATERIAL_CUE",
+   "stage": "requirement-projection",
+   "responsibility": "Recognise an explicit overview preference and the words that forbid treating a question as a plain overview.",
+   "mechanism": "OVERVIEW_PRESENTATION: whole sentence 'I (just|mainly|mostly) want|would like (an) overview|summary|big picture'. OVERVIEW_MATERIAL_CUE: generic heads plus quantity, amount, ingredient, prerequisite, condition.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The overview sentence is honoured only inside the hint projection; elsewhere its leftover words are an evidence requirement.",
+   "controlToKeep": "An overview preference never cancels a materially requested attribute (quantities, prerequisites, conditions).",
+   "falseRejectionExample": "Q: 'I just want an overview. What are Ventures?' with no hint; S: 'Ventures are repeatable weekly objectives.' Outside the hint path the sentence is an ordinary clause and becomes requested topic 1 with the term [just] (static).",
+   "unsafeIfDeleted": "An overview hint could swallow a question that asks for quantities or conditions.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2892-2893 -> 2907 (singleGamingQuestion), 2963 (checked execution), 3307 (explicit overview gate): they decide whether a frontend hint may relax the requirement list inside resolveGamingCoverageIntent -> src/services/gamingHybridKnowledge.ts:1394-1396 -> coverage. Reachable only when gaming-semantic-v2 assistance supplies a structured intent.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "An overview or execution hint swallows a question that also asks for quantities, conditions, prerequisites or a named attribute, and that part is no longer required of the evidence.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "A word-list veto against hint overreach. Once the judge evaluates the original question, a hint cannot remove a requested part and the veto is unnecessary. Until then do not loosen it.",
+    "correction": "Reach is limited to requests carrying a structured frontend hint."
+   }
+  },
+  {
+   "id": "intent/intent-single-question",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2896-2911",
+   "symbol": "singleGamingQuestion",
+   "stage": "requirement-projection",
+   "responsibility": "Isolates one interrogative from declarative framing for the hint projections and the amount path.",
+   "mechanism": "Exactly one sentence ending in a question mark and at most five sentences; every other sentence must be an overview preference, begin 'I am <verb>ing' / 'I have|am|feel' / 'I need somewhere|something' (or 'my ...' beside a recipe question, or reported progress) and contain none of also, and, or, you, not, never, without, only, if, unless, after, before, until, while, which, where, when, how, what, why.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Context sentences are tolerated only in a few first-person shapes; all others either void the hint or become requirements.",
+   "controlToKeep": "Context sentences never widen or cancel the question, and a second independent request inside the framing stays a requirement.",
+   "falseRejectionExample": "Q: 'My friend and I are stuck. Where is the Ventures terminal?' goal 'location of the Ventures terminal'; S: 'The Ventures terminal is in the Supplies section of the fleet.' The framing sentence voids the projection, and the clause splitter makes 'My friend' requested topic 1 with the term [friend] (static).",
+   "unsafeIfDeleted": "A framing sentence containing a second request ('also tell me ...') could be ignored by an intent projection.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2896-2911 -> used by the hint projections (location 2914-2926, execution 2944-2972, supplied-guide overview 2975-2989, conditional outcome 2993-3005) and at 3073 (amount request): if the prompt is not exactly one question plus tolerated framing, the projection is refused and default lexical requirements apply -> coverage.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None on deletion (relief disappears, stricter). If loosened, a second request inside a framing sentence ('also tell me ...') is ignored by an accepted projection.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "A sentence-shape gate on hint acceptance. Counting how many things the player asked is decomposition, which the judge side must do from the original text.",
+    "correction": "Mostly reachable only with a frontend hint; 3073 is the one use without one."
+   }
+  },
+  {
+   "id": "intent/intent-checked-location",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2914-2926",
+   "symbol": "checkedGamingLocation",
+   "stage": "requirement-projection",
+   "responsibility": "Creates a location requirement from a frontend goal only when it matches the player's question exactly.",
+   "mechanism": "Question 'where is|are X', 'where's X' or 'where can|do|should I find|locate|search for|look for X'; exactly one goal shaped '(find) (the) location of X' or 'where X is|are located'; both term lists equal the topic terms as joined strings; subjects with and, or, after, before, when, while, if, unless, except, only, without, closest, nearest, accessible are refused.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "The goal shapes are not documented in the frontend instructions, so a correct free-form goal is normally discarded.",
+   "controlToKeep": "A whereabouts question is answered by a passage that states the location of that subject, and the subject must be the one in the player's words.",
+   "falseRejectionExample": "Q: 'Where is the Ventures terminal?' goal 'Where to find the Ventures terminal'. The goal is not one of the two shapes, so no location requirement exists and the question is judged by the 0.5 word floor, where a passage that only mentions the terminal counts (static; loosened check rather than rejection).",
+   "unsafeIfDeleted": "Frontend goals could no longer establish a location obligation, leaving 'where is X' on the half-match floor.",
+   "tests": [
+    "tests/gaming-prerequisite-evidence-binding.test.ts",
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2914-2926 -> 3265-3267 (coverage intent with a location requirement) -> 3068-3069 -> 2768 gamingMechanicClaims (relation location) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703; and 3239-3242 -> src/services/gamingAnswerIntegrity.ts:1402 (evidence claims required), 1689.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A plain 'Where is X?' stays on the 0.5 topic floor, because 3133-3135 type 'where is/are X' as a location only when the question also contains 'and what is/are/do/does'. A passage naming X without saying where it is can then ground the answer.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Whether a passage states the location of X is evidence support. Today that obligation exists only through a frontend hint plus a sentence-shape check."
+   }
+  },
+  {
+   "id": "intent/intent-material-amount-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2929-2942",
+   "symbol": "gamingMaterialAmountRequest",
+   "stage": "requirement-projection",
+   "responsibility": "Types 'how much R to craft X' as a quantity requirement for one resource of one recipe.",
+   "mechanism": "Three whole-question regexes (amount|number of R to craft|make X; how much|many R do I need to craft X; if I want to craft X, how much R ...); item or resource containing or, and, without, instead, unless, except, only, before, after, with, if, when is refused.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "Good typed integrity target reached only through three sentence shapes.",
+   "controlToKeep": "The quantity cited must be the quantity of that resource in that item's recipe (numeric consistency, one recipe).",
+   "unsafeIfDeleted": "A number from a different resource or recipe row could be reported as the amount.",
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2929-2942 -> 3072-3075 (guide mode: returns the amount requirement before clause splitting) and 3293-3299 (hint projection) -> 2758-2760 and src/shared/gaming/gamingMaterialClaims.ts:48, 115 (grep) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A number from a different resource or recipe row is reported as the amount.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "The safeguard is numeric consistency bound to the same record or row; that must be deterministic. Recognising 'how much X do I need for Y' can move to the judge, but the number-to-row binding should not."
+   }
+  },
+  {
+   "id": "intent/intent-checked-execution-request",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2944-2972",
+   "symbol": "checkedGamingExecutionRequest",
+   "stage": "requirement-projection",
+   "responsibility": "Lets a frontend reading turn a question about one named mechanic into a single 'requested mechanic instructions' requirement.",
+   "mechanism": "Topic of 1-6 terms; a goal and the interpretation must contain actions, inputs, steps, buttons, timing, order, trigger, perform, execute or press; interpretation and raw question must each contain every topic term; at most four parts; any part containing if, unless, only, never, not, without, except, during, until, while, after, before, using, with, or, where, how much, how many or a digit voids it.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Refusing to let a hint drop a player-stated condition is right; implementing that by voiding the hint on any preposition sends the request back to literal words.",
+   "controlToKeep": "Inputs, order and timing come from passages about the same named mechanic, and a condition in the question (weapon, state) is preserved rather than dropped.",
+   "falseRejectionExample": "Q: 'How do I pull off the Riposte with a dagger? What's the timing?' interpretation 'Explain the inputs and timing to perform a Riposte'; S: 'To riposte, parry just before the hit lands, then press the light attack.' 'with' voids the projection; fallback requirements are [pull, off, riposte, dagger] and [s, timing] (static).",
+   "unsafeIfDeleted": "Loosening the condition list without a judge would let a hint erase a player-stated condition such as 'with a dagger'.",
+   "tests": [
+    "tests/gaming-execution-spans.test.ts",
+    "tests/gaming-request-factual-clauses.test.ts",
+    "tests/gaming-intent-projection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2944-2972 -> 3255-3256 -> coverage intent with an execution requirement -> 3068-3069 -> 2767 namedExecutionAnchors (1946; body not read) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None on deletion (the relief disappears, stricter). If its condition list is loosened without a judge, a hint erases a player-stated condition such as 'with a dagger'.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Admit-only relief keyed to sentence shape plus a word-list veto. The judge should decide whether a passage explains how to perform the named action under the player's stated conditions."
+   }
+  },
+  {
+   "id": "intent/intent-checked-supplied-guide-overview",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2975-2989",
+   "symbol": "checkedGamingSuppliedGuideOverview",
+   "stage": "requirement-projection",
+   "responsibility": "Lets a validated supplied guide answer an open 'how does X work' question as a subject requirement.",
+   "mechanism": "Prompt 'Using|according to|from the guide (I linked) (for <game>), how do|does X work?'; X has 2-5 terms equal to the topic terms position by position (one trailing plural s tolerated); and, or, when, if, only, without, before, after, instead refused.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "Narrow frame and a two-term minimum; one-word subjects never qualify.",
+   "controlToKeep": "A supplied-guide overview is answered only from the validated supplied guide's own text about the named subject.",
+   "unsafeIfDeleted": "None found: removal only disables this projection; supplied-guide identity gates are elsewhere (src/services/gamingHybridKnowledge.ts:1339-1357).",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2975-2989 -> 3257-3258 -> overview intent for a required supplied guide -> relaxed requirement list -> src/shared/gaming/gamingClearEvidence.ts:307-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None found: removal only disables this relief. Supplied-guide identity is enforced at src/services/gamingHybridKnowledge.ts:1339-1357, 685-689 and 1020-1025.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Admit-only relief keyed to sentence shape; unnecessary once coverage of a supplied guide is judged against the original question."
+   }
+  },
+  {
+   "id": "intent/intent-checked-conditional-outcome",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2993-3005",
+   "symbol": "checkedGamingConditionalOutcome",
+   "stage": "requirement-projection",
+   "responsibility": "Creates a conditional-outcome intent (owner and outcome) so the answer must state the necessary condition.",
+   "mechanism": "Only for one goal shaped 'necessary condition for <verb>ing <outcome>' and a question 'when can|do|will I <outcome> at (the) <word> shop|garage|station|panel|menu', where <word> equals the last topic term; outcome 2-6 terms all present in the question.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "The only route to condition preservation is one goal phrase and five place nouns; every other conditional question is judged by word overlap.",
+   "controlToKeep": "A conditional question is answered with the condition stated in the same claim as the outcome, for the named owner.",
+   "unsafeIfDeleted": "'When can I ...' questions would have no conditional intent at all and an answer could state the outcome while omitting the condition.",
+   "tests": [
+    "tests/gaming-block-passage-catalog.test.ts",
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-prerequisite-evidence-binding.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2993-3005 -> 3259-3263 (coverage intent carrying a required condition) -> 3009-3016 -> src/shared/gaming/gamingClearEvidence.ts:308 (topic support false when the condition is absent) -> 397 -> src/services/gamingHybridKnowledge.ts:702-703; also src/services/gamingAnswerIntegrity.ts:988.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'When can I ...' questions lose their conditional intent and an answer can state the outcome while omitting the necessary condition.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Whether the evidence states the condition under which an outcome holds is a support verdict; keeping that condition in the answer is qualification preservation, checked deterministically afterwards."
+   }
+  },
+  {
+   "id": "intent/intent-scope-unresolved",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3037-3043",
+   "symbol": "gamingRequestScopeUnresolved",
+   "stage": "requirement-projection",
+   "responsibility": "Detects a question whose scope cannot be established and asks which topic or item is meant.",
+   "mechanism": "After gamingScopedRequest: 'where can|do I find|obtain|buy|collect them' or 'its first N actions' still present; or no coverage terms; or every term in a generic list (list, find, identify, required, materials, prerequisites, requirements, mechanics, actions, needed, its, them, number words) or a digit string.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "The frontend is instructed to resolve references in interpretation, but this check reads only the literal question.",
+   "controlToKeep": "Missing gameplay scope is never invented from retrieved text; a reference is resolved only from the player's own conversation and otherwise produces a clarification.",
+   "falseRejectionExample": "Follow-up Q: 'Where can I find them?' with interpretation 'them = Smithing Stones'; S: 'Smithing Stones drop in the Limgrave tunnels.' The interpretation is not consulted, so the clarification is raised (static).",
+   "unsafeIfDeleted": "A question with no subject would proceed with empty or generic terms and could be answered from whatever passage ranked first.",
+   "reasonCodes": [
+    "REQUEST_CLARIFICATION_REQUIRED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingClearEvidence.ts:71,272",
+    "resolveGamingCoverageIntent (3312)"
+   ],
+   "tests": [
+    "tests/gaming-request-factual-clauses.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3037-3043 -> src/shared/gaming/gamingClearEvidence.ts:71 and 272-273 (clarification 'Which gameplay topic or item should the guide cover?') -> src/services/gamingHybridKnowledge.ts:698-700 REQUEST_CLARIFICATION_REQUIRED; also 3312 (stops the hint projection).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A subject-less question ('list the required materials') proceeds with empty or generic terms and is answered from whatever passage ranks first.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It asks instead of guessing, and a false positive costs a clarification rather than a rejected answer. Replace the generic word list (3040) and the two regexes (3039) with 'no requirement or subject could be formed' once decomposition has an owner."
+   }
+  },
+  {
+   "id": "intent/intent-requested-conversion",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3046-3064",
+   "symbol": "requestedGamingConversion",
+   "stage": "requirement-projection",
+   "responsibility": "Types a conversion question (what a named mechanic does to a named input) as one subject requirement with conversionInput.",
+   "mechanism": "Guide mode; 'what does M do to X' with M matching CONVERSION_NAME, or 'I have (a pile of) X. What can I turn|convert|transform|transmute it into with M'; either part containing and, or, but, not, with, without, from, in, only, if, when is refused; M must be 2-5 tokens.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "A two-entity relation recognised in two sentence shapes.",
+   "controlToKeep": "The answer must state what that named mechanic does to that named input, from one passage binding both.",
+   "unsafeIfDeleted": "A passage about the mechanic alone, or about a different input, could be reported as the conversion result.",
+   "tests": [
+    "tests/gaming-retrieval-obligation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3046-3064 -> 3070-3071 (single relation 'subject' requirement with conversionInput) -> 2764-2766 -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A passage about the mechanic alone, or about a different input material, is reported as the conversion result.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It accepts two English sentence shapes (3053-3054) and a name test (870). Whether a passage states what the mechanic does to this input is evidence support."
+   }
+  },
+  {
+   "id": "intent/intent-request-requirements",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3067-3198",
+   "symbol": "buildGamingRequestRequirements",
+   "stage": "requirement-projection",
+   "responsibility": "Builds the requirement objects that evidence selection, coverage assessment and answer integrity enforce.",
+   "mechanism": "Order: bound frontend intent, conversion, material amount, then per clause recipe, completion title, patch, execution, mechanic/strategy/location, and finally the untyped generic path. Empty-term requirements are filtered; more than eight clauses returns []; the final gate may return [].",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "The same object list drives selection (gamingStoredEvidenceCore.ts:518-549, 769), coverage (gamingClearEvidence.ts:307-398) and answer integrity, so a mis-projected requirement yields zero selected evidence before any reasoning happens.",
+   "controlToKeep": "The requirement contract: one independent evidence obligation per requested part, the typed integrity fields (ingredientQuantities, ingredientResource, minimumActions, condition, completionTitle, countUnit, patchScope), binding to the exact question, and the eight-requirement bound.",
+   "falseRejectionExample": "Incident question; S: 'Expert Ventures are weekly group objectives that reward Venture Tokens.' Three requirements result and the sentence supports none of them literally (static trace, not executed).",
+   "unsafeIfDeleted": "With no requirement list, coverage falls to the 0.5 topic floor and a multi-part, quantity or condition question could be answered from a passage that supports only part of it.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingClearEvidence.ts:70,307",
+    "src/services/gamingAnswerIntegrity.ts:487,1051,1127,1215,1368,1373,1385,1694",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:436,518",
+    "src/services/gamingHybridCandidates.ts:587",
+    "src/shared/gaming/gamingClearSource.ts:974",
+    "src/shared/gaming/gamingMaterialClaims.ts:48,115",
+    "src/liveValidationGamingSemantic.ts:44"
+   ],
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-request-factual-clauses.test.ts",
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3067-3198 -> src/shared/gaming/gamingClearEvidence.ts:307, 315-394, 397 -> src/shared/gaming/gamingStoredEvidenceCore.ts:436, 518, 547, 748-775 (selection; skip at 769-770 gives an empty selection) -> src/services/gamingHybridCandidates.ts:587, 854-908 -> src/services/gamingHybridKnowledge.ts:690-703 QUESTION_COVERAGE_INSUFFICIENT; src/shared/gaming/gamingClearSource.ts:974 (source gate 1041-1046); src/services/gamingAnswerIntegrity.ts:487, 1051, 1127, 1215, 1368, 1373, 1385, 1694 (answer contract, obligations at 1835-1836).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "With no requirement list only the 0.5 topic floor remains, and a multi-part, quantity or condition question can be answered from a passage that supports one part.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "This function turns sentence wording into obligations and picks their support tests. Incident (static reading): three requirements, namely a 'start' procedure needing a literal start sentence shape (2774), [types, activities, involved] and [earn, them], each needing all its words in one passage (2773). Give the judge the player's own clauses instead; keep the bound of 8 (3079) and the typed numeric and identity fields as deterministic integrity.",
+    "correction": "Call sites missed (grep): src/services/gamingGameplaySelection.ts:39, 47, 63; src/services/gamingGuidePresentation.ts:73; gamingHybridKnowledge.ts:1390; src/services/gamingPatchSelection.ts:19."
+   }
+  },
+  {
+   "id": "intent/intent-patch-requirement-branch",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3112-3123",
+   "symbol": "patch branch (buildGamingRequestRequirements)",
+   "stage": "requirement-projection",
+   "responsibility": "Types a patch-change clause as a patch requirement with scope release, balance or topic.",
+   "mechanism": "Uses gamingPatchChangeRequest; removes the platform phrase; the residual words minus pc/steam become mandatory topic terms, or with none left the requirement is 'combat balance changes' (terms [balance]) or 'release changes'.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "The patch topic is whatever survives a fixed deletion list, so adjectives become topic terms.",
+   "controlToKeep": "Patch answers come only from evidence bound to the requested or verified current release, and a named patch topic is evidenced within that release's notes.",
+   "falseRejectionExample": "Q: 'What were the biggest changes in the latest patch?' S: 'Game Update 7.6 reduces Conquest requirements and adds a flashpoint.' The residual topic is [biggest], which becomes the patch topic term (effect depends on the boundary patch parser, not verified).",
+   "unsafeIfDeleted": "Patch-change questions would be treated as ordinary gameplay topics and could be answered from undated guide prose.",
+   "tests": [
+    "tests/gaming-retrieval-policy.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3112-3123 -> relation 'patch' requirement -> src/shared/gaming/gamingClearEvidence.ts:337-341 (only official patch-article sources with source role patch_authority may support it) -> 2763 gamingPatchClaims (2055; body not read) -> 394-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Patch-change questions are treated as ordinary gameplay topics and answered from undated third-party guide prose.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "The official-source restriction is a provenance rule keyed to metadata and must stay deterministic and authoritative. Only the topical match of the patch claim (2763) should move to the judge; the wording trigger can be refined later."
+   }
+  },
+  {
+   "id": "intent/intent-execution-clause-regex",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3124-3128",
+   "symbol": "execution regex (buildGamingRequestRequirements)",
+   "stage": "requirement-projection",
+   "responsibility": "Types 'how do I perform|execute X' as an execution requirement.",
+   "mechanism": "Whole-clause regex '(please) (explain) how do|can|should I|we|you | how to perform|execute X'.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Two verbs stand for every way of asking how to do a move.",
+   "controlToKeep": "An execution answer needs a passage that gives the inputs or actions for that named mechanic.",
+   "falseRejectionExample": "Q: 'How do I pull off a Riposte?' S: 'To riposte, parry just before the hit lands.' Not typed, so the floor is computed over [pull, off, riposte]: one of three (static).",
+   "unsafeIfDeleted": "'How do I perform X' would be satisfied by any passage naming X.",
+   "tests": [
+    "tests/gaming-request-factual-clauses.test.ts",
+    "tests/gaming-execution-spans.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3124-3128 -> execution requirement -> isGamingSemanticCoverageRequirement 1381 -> returned at 3191-3193 -> 2767 namedExecutionAnchors (1946; body not read) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'How do I perform X' is satisfied by any passage naming X.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "One anchored sentence shape ('how do I perform/execute X') switches the support test. The judge should decide whether a passage gives instructions for X regardless of how the question was phrased."
+   }
+  },
+  {
+   "id": "intent/intent-relation-typing-regexes",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3129-3144",
+   "symbol": "mechanic / strategy / location regexes (buildGamingRequestRequirements)",
+   "stage": "requirement-projection",
+   "responsibility": "Types a clause as a function, strategy or location requirement and keeps a trailing condition.",
+   "mechanism": "function: 'what is|are X (used) for', 'what do|does X do', 'how do|does X work' (not I/we/you), 'why would|should I use X', 'purpose|function of X'. strategy: 'strategy for|against|to defeat|beat X'. location: 'where can|do I find|locate X', or 'where is|are X' only when the prompt also contains 'and what is|are|do|does'. A suffix starting 'when' or a detached qualification becomes condition.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The relation the player asks about is inferred from a few literal frames; paraphrases lose the relation and are judged by word overlap.",
+   "controlToKeep": "Relation-specific evidence: a function question needs a passage stating what the subject does, a location question one stating where it is, a strategy question one giving tactics, each for the named subject; a condition in the question is preserved.",
+   "falseRejectionExample": "Q: 'How do I take down the Rancor safely?' S: 'Kite the Rancor around the pillars and attack after its slam.' No strategy wording is recognised; the floor is computed over [take, down, rancor, safely]: one of four (static).",
+   "unsafeIfDeleted": "'What does X do' could be satisfied by a passage that merely mentions X.",
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-request-factual-clauses.test.ts",
+    "tests/gaming-natural-overview.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3129-3144 -> relation function, strategy or location (plus condition, 3139-3140) -> 2768 gamingMechanicClaims (1843; body not read); passage scoping 1248-1255 (a function requirement with a detached qualification empties the passage) -> src/shared/gaming/gamingClearEvidence.ts:315-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'What does X do' is satisfied by a passage that merely mentions X.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Five English shapes select which relation the evidence must state. Phrasings outside them get no relation obligation at all, so protection depends on wording in both directions.",
+    "correction": "'where is/are X' is typed as a location only when the prompt also contains 'and what is/are/do/does' (3134-3135); a plain 'Where is X?' stays untyped."
+   }
+  },
+  {
+   "id": "intent/intent-untyped-clause-terms",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3145-3181",
+   "symbol": "generic clause path (buildGamingRequestRequirements)",
+   "stage": "requirement-projection",
+   "responsibility": "Turns every clause that matched no typed pattern into an untyped requirement whose terms are all its surviving words.",
+   "mechanism": "Strips '<generic head> of'; terms are the clause's claim coverage terms minus recommend, provide, describe, including, include, cover, covering and 6+ digit tokens; procedure or relation clauses with no terms inherit the subject terms (3164-3165); label 'requested topic N' or one of seven canonical facet labels; term-less requirements are filtered (3181).",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "An untyped requirement is supported only when one passage contains every term (line 2773), so question framing decides support. The behaviour is pinned (tests/gaming-intent-projection.test.ts:47-48, tests/gaming-ordinary-request-coverage.test.ts:882-888) and audit finding R7 'Coverage counts words' records it as only partially addressed.",
+   "controlToKeep": "Each requested part keeps an independent evidence obligation satisfied by cited evidence IDs; a part with no support is reported as not stated rather than silently dropped.",
+   "falseRejectionExample": "Incident clause 'what types of activities are involved'; S: 'Expert Ventures consist of flashpoints, operations and heroic missions.' Terms [types, activities, involved]; none present (static trace).",
+   "unsafeIfDeleted": "Clauses without a typed pattern would create no obligation at all and a multi-part answer could be delivered with only the topic floor satisfied.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT"
+   ],
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-request-factual-clauses.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3145-3181: term list 3158-3165 (inline drop lists at 3159 and 3162, generic terms 3081 applied at 3161) -> 3181 (requirement removed when no terms remain) -> 2773 (every term in one passage) -> src/shared/gaming/gamingClearEvidence.ts:345, 364, 394, 397 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "Clauses without a typed pattern create no obligation, and a multi-part answer is delivered with only the topic floor satisfied.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "This is the precise incident mechanism: clause 2 = [types, activities, involved], clause 3 = [earn, them]. A passage stating the rewards without the words 'earn' and 'them' cannot support clause 3. One-word clauses fail the other way: any passage containing the word satisfies them."
+   }
+  },
+  {
+   "id": "intent/intent-single-untyped-gate",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3185-3197",
+   "symbol": "final requirement gate (buildGamingRequestRequirements)",
+   "stage": "requirement-projection",
+   "responsibility": "Decides whether the parsed requirements are enforced at all.",
+   "mechanism": "A single untyped requirement is replaced by namedGuideSubject when possible; the list is returned only if it has more than one entry, an atomic or coordinated target, or any typed entry; otherwise []. Duplicate labels get a '(requested topic N)' suffix.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Strictness switches from 50 percent of words to 100 percent of words per clause as soon as a second clause exists.",
+   "controlToKeep": "A single broad topic is still judged for topical support and several requested parts are each judged; strictness must not depend on clause count.",
+   "falseRejectionExample": "Q: 'How do I unlock Expert Ventures and is it worth it?' S: 'Expert Ventures become available at level 80.' Without the second clause the question passes the floor at 2 of 3; with it, both [unlock, expert, ventures] and [worth] need full literal coverage (static).",
+   "unsafeIfDeleted": "Always returning the list would demand 100 percent literal coverage for every single-clause question; always returning [] would remove per-part obligations.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3185-3189 (a single untyped clause becomes a named subject or nothing) and 3191-3197 (returns no requirements for a single untyped clause) -> coverage then rests on the topic floor alone (src/shared/gaming/gamingClearEvidence.ts:308-310, 397; gap status 'unknown' at 405) -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "As the first reader says: always returning the list demands 100 percent literal coverage for every single-clause question; always returning nothing removes per-part obligations.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It is a switch between two lexical regimes (0.5 floor versus 100 percent per clause), so a one-clause and a two-clause phrasing of the same question are judged by different rules. Neither regime should survive the judge."
+   }
+  },
+  {
+   "id": "intent/intent-bound-coverage-intent",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3232-3236",
+   "symbol": "boundGamingCoverageIntent",
+   "stage": "requirement-projection",
+   "responsibility": "Ensures a coverage intent is used only for the request it was resolved for.",
+   "mechanism": "Strict equality of intent.question with prompt, and of game, requestedVersion and mode; otherwise the intent is ignored.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Exact binding is the integrity wrapper a judged requirement list should reuse.",
+   "controlToKeep": "A coverage intent applies only to the exact question string, game, requestedVersion and mode it was resolved for.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-coverage-intent-resolution",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3246-3355",
+   "symbol": "resolveGamingCoverageIntent",
+   "stage": "requirement-projection",
+   "responsibility": "Decides whether the frontend's topic and evidenceRequirements may replace the server's lexical requirements.",
+   "mechanism": "Runs the goals through the same lexical builder (3251) and accepts them only through closed projections: execution, supplied-guide overview, conditional outcome, location, recipe, amount, explicit overview, hinted subject, exact typed-signature equality, or open-ended overview. Otherwise returns undefined and the lexical parse stands.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "The frontend instructions ask for free-form goals and forbid templates, yet goals are compared by token equality and JSON signature with the lexical parse, so the hint is discarded exactly when the lexical parse is wrong.",
+   "controlToKeep": "Hints never count as evidence, never remove or weaken a requirement the player stated, never supply a subject from outside the player's words, and an accepted intent is bound to the exact question, game, version and mode.",
+   "falseRejectionExample": "Incident question with topic 'Expert Ventures' and goals for starting, activity types and rewards: no projection applies (3330, 3339-3340, 3350), so the three literal requirements stand. S: 'Completing an Expert Venture rewards Venture Tokens.' (static; whether hints were sent is unknown).",
+   "unsafeIfDeleted": "If hints were accepted without these checks, a frontend or injected goal list could narrow the request to what the sources happen to say and drop a requested fact or condition.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1394-1396"
+   ],
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-block-passage-catalog.test.ts",
+    "tests/gaming-guide-block-scope.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-prerequisite-evidence-binding.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3246-3355 <- src/services/gamingHybridKnowledge.ts:1394-1396 -> pipeline coverageIntent -> boundGamingCoverageIntent 3232-3236 -> 517-518 (focus terms), 540-541, 3068-3069 (requirements), 3229 (threshold) -> source, passage and coverage gates -> gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Deletion is safe but removes the only relief path, so more supported answers are rejected. Loosening it lets a frontend or injected goal list narrow the request to what the sources happen to say and drop a requested fact or condition.",
+    "disposition": "needs-design-decision",
+    "dispositionReason": "It decides how far an untrusted frontend reading may reshape the backend's obligations. The redesign must say whether hints keep that power or become ranking-only once the judge reads the original question. Binding by exact question, game, version and mode (3232-3236) is structural and worth keeping either way.",
+    "correction": "It runs only when gaming-semantic-v2 assistance supplies a structured intent; hint topic matching is by exact token (3325, 3338)."
+   }
+  },
+  {
+   "id": "intent/intent-recipe-intent-projection",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3269-3300",
+   "symbol": "recipe and amount projections (resolveGamingCoverageIntent)",
+   "stage": "requirement-projection",
+   "responsibility": "Accepts a recipe or amount goal only when it names the same item and cardinality as the player's question.",
+   "mechanism": "Item terms from the question must equal the goal or topic terms as joined strings and the quantity flags must agree; a mismatch at 3287-3289 returns undefined and drops the hint entirely.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "Identity of the crafted item is the right thing to bind; exact joined-token equality is the fragile part.",
+   "controlToKeep": "Only item identity and cardinality pass this projection; access, version, conditions and other requested goals stay owned by the full question (comment at 3284-3285).",
+   "falseRejectionExample": "Q: 'What goes into crafting a Sail Repair Kit?' topic 'Sail Repair Kits recipe'. kits is not kit, so the projection returns undefined (static; the lexical recipe requirement still applies).",
+   "unsafeIfDeleted": "A goal could substitute a different item's recipe for the one the player named.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3269-3300 -> coverage intent carrying a materials or amount requirement -> 3068-3069 -> 2758-2760 -> src/shared/gaming/gamingClearEvidence.ts:319-323, 392-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None on deletion (stricter). If loosened, a frontend goal substitutes a different item's recipe for the one the player named.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Its useful core is an equality check: the hint's recipe must be the same item, with the same quantity demand, as the player's question. Keep that as a deterministic binding and drop the sentence-shape conditions."
+   }
+  },
+  {
+   "id": "intent/intent-explicit-overview-gate",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3301-3311",
+   "symbol": "explicit overview projection (resolveGamingCoverageIntent)",
+   "stage": "requirement-projection",
+   "responsibility": "Lets an explicit overview preference plus a named subject resolve a conversational question to an overview intent.",
+   "mechanism": "Needs an 'I want an overview' framing sentence, guide mode, a question starting what's/what is/what are containing every topic term, none of and, or, not, without, only, if, unless, except, before, after, where, when, how, which, no quotes, colon, semicolon or digit, no material cue, no parsed requirements, and a goal that itself reads as an overview.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Digits or a connective in the subject void the overview reading, after which the overview sentence itself becomes an evidence requirement.",
+   "controlToKeep": "An overview reading applies only to a single unqualified question and never cancels quantities, prerequisites or conditions the player asked for.",
+   "falseRejectionExample": "Q: 'I just want an overview. What are Tier 2 Ventures?' topic 'Tier 2 Ventures'; S: 'Tier 2 Ventures are harder weekly objectives.' The digit voids the gate, and 'I just want an overview' then becomes a requirement with the term [just] (static).",
+   "unsafeIfDeleted": "A goal marked as overview could override a qualified question and remove its requirements.",
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-natural-overview.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3301-3311 -> intent with overview true -> requestsGamingGuideOverview 730 -> src/shared/gaming/gamingStoredEvidenceCore.ts:530, src/shared/gaming/gamingJudgeEvidence.ts:93-114, src/services/gamingAnswerIntegrity.ts:1283, 1385 -> selection mode and answer contract.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "None on deletion (stricter). If loosened, a goal labelled as an overview removes the requirements of a qualified question.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Admit-only relief decided by an overview phrase and a cue-word veto. Whether the player wants an overview or specific facts should come from reading the original question."
+   }
+  },
+  {
+   "id": "intent/intent-hinted-subject-gate",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3313-3337",
+   "symbol": "hinted subject projection (resolveGamingCoverageIntent)",
+   "stage": "requirement-projection",
+   "responsibility": "The only path by which a frontend topic can relax literal per-part coverage for unrecognised wording.",
+   "mechanism": "Guide mode; at least two topic terms the player wrote; every parsed requirement untyped (only requirement and terms keys); one requirement containing all subject terms; every later sentence mentions a subject term. Result: requirements [], focusTerms = subject, threshold 1.0.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The relief applies only when no clause matched any typed pattern, the subject has two or more words and the tokens are identical; one-word subjects and singular/plural differences never qualify.",
+   "controlToKeep": "The subject must be in the player's own words; a later sentence about something else stays its own request; the hint decides only whether the sources are about the question and admits no evidence; unstated parts are reported.",
+   "falseRejectionExample": "Incident question with topic 'Expert Ventures': requirement 1 carries procedure start, so the gate fails at 3330 and the literal parts are enforced; the same question without 'How do I start' would pass. S: 'Completing an Expert Venture rewards Venture Tokens.' (static).",
+   "wordingArtifacts": [
+    "one-word subjects (Ventures, Strongholds) excluded",
+    "typed first clause blocks the hint",
+    "topic 'Expert Venture' does not match question 'Expert Ventures'"
+   ],
+   "unsafeIfDeleted": "Without these conditions a hint could collapse a multi-request question into one subject and suppress a separately requested fact.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT"
+   ],
+   "tests": [
+    "tests/gaming-intent-projection.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3313-3337 -> returns no per-part requirements, focus terms = subject, hintedSubject true (3335) -> threshold 1.0 at 3229 (src/shared/gaming/gamingClearEvidence.ts:310) and 3223-3225 -> src/services/gamingAnswerIntegrity.ts:1847 (request parts offered to the model) -> src/services/gamingHybridKnowledge.ts:1071, 1079-1081 (model-reported unstated parts -> QUESTION_COVERAGE_INSUFFICIENT with missingCoverage).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None on deletion (more false rejections). If loosened, a hint collapses a multi-request question into one subject and suppresses a separately requested fact.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "This path is already the prototype of the target design: literal per-clause requirements are replaced by a subject anchor, and the model reports which request parts the passages do not state. It did not apply to the incident because clause 1 was typed 'start' and the gate requires every requirement to be untyped (3330). Keep the rule that the subject words come from the player's own text (3325).",
+    "correction": "The first reader did not note that this relief is disabled as soon as any clause matches a typing regex."
+   }
+  },
+  {
+   "id": "intent/intent-topic-term-binding",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3338-3338",
+   "symbol": "topic term binding (resolveGamingCoverageIntent)",
+   "stage": "requirement-projection",
+   "responsibility": "Rejects a frontend topic that is not made of words in both the question and the goals.",
+   "mechanism": "Returns undefined when the topic yields no terms or any topic term is missing from the player's terms or from the goals' terms (exact tokens).",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The rule that a topic cannot introduce a new subject is sound; exact token identity makes a correct singular or synonym topic fail it.",
+   "controlToKeep": "A frontend topic may only name a subject the player actually asked about.",
+   "falseRejectionExample": "Q: 'What can I earn from Expert Ventures?' topic 'Expert Venture rewards'; S: 'Completing an Expert Venture rewards Venture Tokens.' venture and rewards are not question tokens, so the hint is discarded and the floor is computed over [earn, expert, ventures]: one of three (static).",
+   "unsafeIfDeleted": "A hint could retarget the request to a subject the player never mentioned.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3338: when any hint-topic token is missing from the player's question tokens or from the hint's own goal tokens, no coverage intent is returned -> default lexical requirements (3067-3198) -> src/shared/gaming/gamingClearEvidence.ts:307-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "A hint retargets the request to a subject the player never mentioned (frontend error or injected text), and coverage is then measured against that subject.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is the anti-retargeting binding between an untrusted hint and the player's words. Its weakness is literalism, not looseness: exact token inclusion means a hint topic 'Expert Venture' does not bind to a question saying 'Expert Ventures', which voids the hint. Improve the normalisation; do not remove the binding."
+   }
+  },
+  {
+   "id": "intent/intent-typed-signature-equality",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3339-3346",
+   "symbol": "typed signature equality (resolveGamingCoverageIntent)",
+   "stage": "requirement-projection",
+   "responsibility": "Accepts goal-derived requirements only when they are structurally identical to the player's typed requirements.",
+   "mechanism": "When every player requirement is typed, the JSON of each goal-derived requirement (all fields except the label) must equal a player-derived one, one for one.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "Acceptance changes little (the same typed requirements), so a mismatch rarely alters the outcome; the invariant is what matters.",
+   "controlToKeep": "Goals may restate but never add, remove or alter a typed requirement the player stated.",
+   "unsafeIfDeleted": "Goals could replace a typed requirement, for example dropping ingredientQuantities or a condition.",
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3339-3346: JSON equality between the typed requirement signature built from the hint's goals and the one built from the player's question; on mismatch no intent is returned and default requirements apply -> src/shared/gaming/gamingClearEvidence.ts:307-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None on deletion (stricter). If loosened, frontend goals replace a typed requirement, for example dropping the quantity demand or a condition.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "A structural equality check that stops an untrusted hint changing the shape of the obligation. Keep it deterministic; the shapes it compares should later come from the judged requirement list rather than regexes."
+   }
+  },
+  {
+   "id": "intent/intent-open-overview-gate",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3347-3354",
+   "symbol": "open-ended overview projection (resolveGamingCoverageIntent)",
+   "stage": "requirement-projection",
+   "responsibility": "Lets a frontend topic define the focus of an open-ended overview question.",
+   "mechanism": "Zero parsed requirements, one clause, overview phrasing, and the topic's terms equal in number to all of the question's terms; goals must not parse to procedure or typed requirements.",
+   "basis": "mixed",
+   "role": "authoritative-downgrade",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "Any extra word in the question defeats the hint, which is the common case for conversational phrasing.",
+   "controlToKeep": "Overview goals describe useful aspects without creating or removing coverage obligations.",
+   "falseRejectionExample": "Q: 'Tell me about Ventures in the new expansion' topic 'Ventures'; S: 'Ventures are repeatable weekly objectives.' One topic term against three question terms, so the hint is discarded and the floor is 1 of 3 (static).",
+   "unsafeIfDeleted": "An overview hint could narrow a longer question to its first noun.",
+   "tests": [
+    "tests/gaming-intent-projection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:3347-3354 -> overview intent when the player's question yields no requirement and the hint topic binds -> relaxed requirement list and overview handling (730) -> src/shared/gaming/gamingClearEvidence.ts:307-398 -> src/services/gamingHybridKnowledge.ts:702-703.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "None on deletion (stricter). If loosened, an overview hint narrows a longer question to its first noun.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Admit-only relief for questions the regexes could not parse. Its job disappears when the judge evaluates the original question directly."
+   }
+  },
+  {
+   "id": "extraction/extraction-claim-shape",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "390-409",
+   "symbol": "shape",
+   "stage": "requirement-projection",
+   "responsibility": "Infers whether the question asks for a location, statistic, patch-change or build tuple and which fields that requires.",
+   "mechanism": "Keyword tests on the prompt (where|location|locate; patch|hotfix|change|before|after|nerf|buff; stat|damage|weight|value|units|scaling) combined with field keys present in the units; requiredFields (403-409) lists the mandatory keys per shape.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "Claim typing by keyword imposes a four- or five-field tuple contract on ordinary questions; a typed requirement from the intent stage or a judge verdict should decide what a claim needs.",
+   "controlToKeep": "For true tuple lookups every tuple field must come from one record, with no cross-row assembly.",
+   "falseRejectionExample": "Question: 'How much damage does the Venture blaster deal?' Source row: 'Item: Venture Blaster; Stat: Damage; Value: 500'. The word 'damage' selects the statistic shape, which also requires unit and patch or scope; the row lacks them, so the claim is unsupported with STRUCTURAL_CLAIM_FIELDS_MISSING.",
+   "wordingArtifacts": [
+    "where, location, locate, system, body, site, resource",
+    "patch, hotfix, change, changed, before, after, nerf, buff",
+    "stat, statistic, damage, weight, value, unit, units, scaling"
+   ],
+   "unsafeIfDeleted": "With no shape, any intact row sharing one term with the question would count as supporting a location or statistic claim, including a row for a different site or item.",
+   "reasonCodes": [
+    "STRUCTURAL_CLAIM_FIELDS_MISSING"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingStructuralEvidence.ts:520",
+    "src/shared/gaming/gamingStructuralEvidence.ts:548"
+   ],
+   "tests": [
+    "tests/gaming-structural-sufficiency.test.ts",
+    "tests/gaming-partial-guide-admission.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "gamingStructuralEvidence.ts:390-401 -> claimShape (548) -> requiredFields (403-409), hasValueAnchor (581-583), reason codes (602-604). Blocking in hybrid v2 only when lexical coverage, partial topic and contribution all fail (gamingClearSource.ts:990-994, 1053); a hard skip on the legacy path (gamingWebContext.ts:2404-2410) and in stored selection (gamingStoredEvidenceCore.ts:300-303).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "With no shape, requiredFields is empty and hasValueAnchor needs only one shared token (581), so a row lacking the asked-for field (a location row with no Resource, a stat row with no Value) would be reported as INTACT_RECORD_CLAIM_SUPPORTED.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "It infers what kind of answer the question needs from prompt keywords (where, location, damage, value, weight, patch, before, after) crossed with field names present anywhere in the units. That is question understanding; the judge should receive the question and the single record. Keep tuple completeness as a deterministic check on what the judge cites.",
+    "correction": "Authority is path-dependent: softened in hybrid v2, hard on the legacy and stored paths."
+   }
+  },
+  {
+   "id": "extraction/extraction-request-format-terms",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "413-421",
+   "symbol": "REQUEST_FORMAT_TERMS",
+   "stage": "requirement-projection",
+   "responsibility": "Separates request verbs and field names from requested entity values.",
+   "mechanism": "A closed word set (give, show, list, find, location, system, body, site, resource, stat, value, item, patch, version, build, skill, before, after, information, details, ...) is removed from focus terms to form requestedValues (550); gamingStructuralCoverageTerms (416-421) drops give|show|list|find|report verbs once a unit supports the tuple.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "A fixed word list defines which question words are 'not values'; any content verb or adjective outside it becomes a required exact token.",
+   "controlToKeep": "Requested identifiers and entity names must match the cited record exactly.",
+   "falseRejectionExample": "Question: 'Where can I mine Platinum on the Moon in Sol?' Source row: 'System: Sol; Body: Moon; Site: 3; Resource: Platinum'. If 'mine' survives as a focus term it is not a format term, so it must equal a field-value token and does not; the row is then not a supporting unit (derived from the code; depends on stop-word handling in buildGamingRetrievalTerms, which I did not read).",
+   "wordingArtifacts": [
+    "give show list find exact location located report source record table rows",
+    "system star body planet moon site number identifier pml resource material mineral",
+    "stat statistic value unit item equipment weapon armor scope edition patch version mechanic change before after build skill",
+    "state says according contains includes information detail"
+   ],
+   "unsafeIfDeleted": "none found: deleting the list only makes matching stricter, since field-name words in the question would also have to appear as values.",
+   "callers": [
+    "src/shared/gaming/gamingStructuralEvidence.ts:439",
+    "src/shared/gaming/gamingStructuralEvidence.ts:550",
+    "src/shared/gaming/gamingClearEvidence.ts:364"
+   ],
+   "tests": [
+    "tests/gaming-structural-sufficiency.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "partly",
+    "pathEvidence": "gamingStructuralEvidence.ts:413, used at 420 (gamingStructuralCoverageTerms), 439 and 550 (requestedValues). It removes words from what a row must contain; the rejecting rules are token equality at 582 and src/shared/gaming/gamingClearEvidence.ts:364 (row coverage must equal 1).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "none found: without the set more prompt words must appear in the row, which is stricter. One edge: a prompt made only of these words currently forces hasRelevantClaimUnit true (554); that would no longer hold.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "A stop-word list patching a lexical equality test. It also discards substantive words (armor, weapon, material, moon, planet, patch, version, build, skill) from the required values. It goes away with the lexical support test in the structural usability assessment; deleting it alone only tightens matching.",
+    "correction": "It is a relaxation, not a rejecter."
+   }
+  },
+  {
+   "id": "extraction/extraction-requested-field-bindings",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "424-446",
+   "symbol": "requestedFieldBindings",
+   "stage": "requirement-projection",
+   "responsibility": "Binds values the question states after a field label to the corresponding record field.",
+   "mechanism": "Regex over the prompt for 20 label phrases followed by a value up to the next boundary; together with field values found verbatim in the prompt (568-575), each bound key must have exactly one value equal to the unit's field value (sameScope, 584).",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Exact identifier binding is the deterministic part worth keeping; the label-phrase grammar and exact string equality make the formatting of a value decisive.",
+   "controlToKeep": "Exact identifier and entity binding between the question and the single cited record.",
+   "falseRejectionExample": "Question: 'What resource is at site 3 on the Moon?' Source row: 'System: Sol; Body: Moon; Site: Site 3; Resource: Platinum'. The prompt binds '3' to site and the field value 'site 3' is also found in the prompt, giving two bound values for one key, so no unit is in scope (derived from the code; not executed).",
+   "wordingArtifacts": [
+    "star system|system|body|planet|moon|site number|site identifier|site|resource|material|mineral|item|equipment|weapon|statistic|stat|mechanic|patch|edition|build|skill"
+   ],
+   "unsafeIfDeleted": "A row for site T-2 could support a question about site T-1 on the same body.",
+   "callers": [
+    "src/shared/gaming/gamingStructuralEvidence.ts:564"
+   ],
+   "tests": [
+    "tests/gaming-structural-sufficiency.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "gamingStructuralEvidence.ts:424-446 -> anchored (564) -> sameScope (584: every bound key must have exactly one value and the row's field must equal it) -> supporting (594) -> claimSupported and reason codes (599-604).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Asked for 'site 3', a row for site 2 on the same body could count as supporting when the token 3 appears in another field (for example a quantity); identifiers without punctuation are not covered by the identifier check at 567.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Exact identifier binding is deterministic integrity and should survive as a check on the record the judge cites. The extraction of bindings from prompt wording should not: 'label word plus following text' creates false bindings (in build mode 'which skill gives the best damage for a mage build' binds skill = 'gives the best damage', which no row can equal; inferred, not executed), and a prompt naming two entities for one field fails sameScope for every row."
+   }
+  }
+ ]
+}

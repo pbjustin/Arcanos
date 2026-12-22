@@ -1,0 +1,541 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "semantic-judge",
+ "rows": [
+  {
+   "id": "integrity/integrity-cited-answer-blocks",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "135-164",
+   "symbol": "gamingCitedAnswerBlocks",
+   "stage": "semantic-judge",
+   "responsibility": "Partition the candidate answer into cited blocks so the judge reviews every visible word.",
+   "mechanism": "Splits on blank lines, removes only exact leading qualification paragraphs (all must be present), then cuts each paragraph at its citation groups. Returns undefined when a paragraph has no citation, text before a citation has no letters or digits, text trails the last citation, more than 24 blocks result, or the citation limit is exceeded; the judge is then not consulted.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "This is the exact-partition binding the redesign needs. The 24-block cap is a budget choice that should surface as an explicit limit code, not a silent NOT_ASSESSED.",
+   "controlToKeep": "Every visible span of the answer is inside exactly one cited block; no uncited text reaches delivery unreviewed.",
+   "falseRejectionExample": "Q: 'Walk me through the full castle route.' Answer: 26 supported paragraphs, each ending with [1]. More than 24 blocks returns undefined, the judge reports NOT_ASSESSED and the answer is withheld (by reading).",
+   "reasonCodes": [
+    "NOT_ASSESSED",
+    "UNSUPPORTED_CLAIM"
+   ],
+   "callers": [
+    "src/services/gamingEvidenceJudge.ts:108"
+   ],
+   "tests": [
+    "tests/gaming-evidence-judge.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-finding-categories",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "30-47, 243-269",
+   "symbol": "blockingCategory / describeAnswerAudit",
+   "stage": "semantic-judge",
+   "responsibility": "[No production importer] Summarize the audit as SUPPORTED, UNVERIFIED or CONTRADICTED with categories.",
+   "mechanism": "Closed code sets map findings to categories; CONTRADICTED only for a completed review with CONTRADICTED_CLAIM and no applicability block; SUPPORTED when all dimensions are evaluated, no unresolved facts, and only quality or MISSING_PREREQUISITE blocks.",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "refactor",
+   "rationale": "Closest existing closed verdict (three states). It is logged and returned but does not change the decision; MISSING_PREREQUISITE counting as SUPPORTED is notable.",
+   "controlToKeep": "Verdict derived by the backend from closed codes, never taken from model free text.",
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/gaming-evidence-first-corpus.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-provider-completion",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "61-63, 69, 84-198, 433-434, 448-454",
+   "symbol": "readAuditCompletion / readAuditProviderFailure",
+   "stage": "semantic-judge",
+   "responsibility": "[No production importer] Treat only a complete text completion as an audit.",
+   "mechanism": "Rejects incomplete, truncated, filtered, refusal, tool, non-stop, empty or over-16,000-char output; maps errors to timeout, incomplete or provider error; budget errors rethrown.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Fail-closed provider handling suitable for any judge.",
+   "controlToKeep": "Unavailable, never accept, on any non-complete provider result.",
+   "reasonCodes": [
+    "AUDIT_PROVIDER_INCOMPLETE",
+    "AUDIT_PROVIDER_ERROR",
+    "AUDIT_TIMEOUT"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/clear-audit-provider-routing.test.ts",
+    "tests/live-validation-provider-reasoning.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-evidence-precondition",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "323",
+   "symbol": "runGamingClearAnswerAudit (evidence decision)",
+   "stage": "semantic-judge",
+   "responsibility": "[No production importer] Audit only answers built on accepted evidence.",
+   "mechanism": "evidenceAssessment.decision other than accept gives unavailable EVIDENCE_NOT_SUFFICIENT.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "Places the semantic review behind the lexical evidence gate, so it can never rescue a paraphrase. The opt-in judge has the same precondition (gamingEvidenceJudge.ts:78-82).",
+   "controlToKeep": "Identity, security, provenance and compatibility must still be verified before any semantic review.",
+   "reasonCodes": [
+    "EVIDENCE_NOT_SUFFICIENT"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-semantic-audit",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "392-431, 446-447",
+   "symbol": "runGamingClearAnswerAudit (model review)",
+   "stage": "semantic-judge",
+   "responsibility": "[No production importer] One stateless model review of the answer against selected passages.",
+   "mechanism": "Instructions define SUPPORTED, UNVERIFIED and CONTRADICTED per assertion; json_object output of dimensions and findings; audit lane model, maxRetries 0, reasoning none; result fed to createGamingClearAssessment as 'mixed'.",
+   "basis": "semantic-model",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Existing evidence-bound review, but it returns scores and free codes, not per-claim verdicts with quotes, and uses json_object rather than a strict schema. The opt-in gamingEvidenceJudge already has both.",
+   "controlToKeep": "Untrusted-data instruction, selected-passage-only evidence, single call, backend-computed decision, no model-chosen gate.",
+   "reasonCodes": [
+    "CONTRADICTED_CLAIM",
+    "UNSUPPORTED_CLAIM",
+    "UNSUPPORTED_MECHANIC",
+    "UNSUPPORTED_QUANTITY",
+    "MISSING_PREREQUISITE",
+    "WRONG_GAME_MECHANIC",
+    "WRONG_PATCH",
+    "UNCLASSIFIED_AUDIT_FINDING"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/clear-audit-provider-routing.test.ts",
+    "tests/gaming-evidence-first-corpus.test.ts",
+    "tests/live-validation-provider-reasoning.test.ts",
+    "tests/gaming-clear-disabled-runtime-budget.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-schema",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "435-441",
+   "symbol": "runGamingClearAnswerAudit (parse and validate)",
+   "stage": "semantic-judge",
+   "responsibility": "[No production importer] Require valid JSON in the closed projection with refs on every evaluated dimension.",
+   "mechanism": "JSON.parse, parseGamingClearModelAssessment with allowed evidence refs, and an extra non-empty evidenceRefs rule.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Malformed output is unavailable, not a pass.",
+   "controlToKeep": "Schema and allowed-reference enforcement.",
+   "reasonCodes": [
+    "AUDIT_MALFORMED"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-required-flag",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "13-15",
+   "symbol": "gamingEvidenceJudgeRequired",
+   "stage": "semantic-judge",
+   "responsibility": "Decides whether the existing evidence-bound semantic judge runs at all.",
+   "mechanism": "True only when the operator environment flag ARCANOS_GAMING_EVIDENCE_JUDGE equals 'required'; no public request field selects it. When false, model prose is graded by the wording coverage validators instead.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "refactor",
+   "rationale": "The semantic lane already exists at HEAD but is opt-in, so semantic support is decided by wording rules by default. The redesign needs it as the default decision path with this flag kept as a kill switch.",
+   "controlToKeep": "Server-owned operator switch; request content must never enable, disable or bypass the judge.",
+   "callers": [
+    "src/services/gamingPipeline.ts:1378",
+    "src/services/gamingHybridKnowledge.ts:1091"
+   ],
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-verdict-schema",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "17-31",
+   "symbol": "verdict / schema (zod strictObject)",
+   "stage": "semantic-judge",
+   "responsibility": "Closed shape of the judge verdict: binding, answersRequest, preservesRequirements and per-claim status with passage quotes.",
+   "mechanism": "Strict zod object converted to a JSON schema; claim status is one of SUPPORTED, CONTRADICTED, UNSUPPORTED, INDETERMINATE, NOT_ASSESSED. A parse failure becomes INVALID_VERDICT (VERDICT_SCHEMA).",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "The closed set differs from the redesign set (no INSUFFICIENT_EVIDENCE or AMBIGUOUS) and verdicts exist only per answer claim, not per request requirement, so the judge cannot report which requirement lacks evidence.",
+   "controlToKeep": "Strict closed schema; any malformed or out-of-vocabulary verdict fails closed.",
+   "reasonCodes": [
+    "SUPPORTED",
+    "CONTRADICTED",
+    "UNSUPPORTED",
+    "INDETERMINATE",
+    "NOT_ASSESSED",
+    "INVALID_VERDICT",
+    "VERDICT_SCHEMA"
+   ],
+   "tests": [
+    "tests/gaming-evidence-judge.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-instructions",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "33-46",
+   "symbol": "GAMING_JUDGE_INSTRUCTIONS",
+   "stage": "semantic-judge",
+   "responsibility": "Prompt that tells the judge model how to decide factual support for each cited answer block.",
+   "mechanism": "Instructs the model to decide by factual meaning, accept faithful paraphrases, treat shared words, URLs, titles, headings and citations as proving nothing, use only passages from the block's cited sources, return exact contiguous quotes, and set answersRequest and preservesRequirements for the whole answer.",
+   "basis": "semantic-model",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "This is the meaning-based decision the redesign wants, but completeness is a single global boolean, so partial coverage becomes a full rejection instead of a per-requirement insufficiency.",
+   "controlToKeep": "Only passages from the cited sources may support a block; exact contiguous quotes are mandatory; lexical overlap, titles and URLs never count as support.",
+   "falseRejectionExample": "Q: 'How do I start Expert Ventures in SWTOR, what activities are involved, and what can I earn?' Evidence states only how to start and the activities; a correctly cited answer covering those two parts can get answersRequest=false, which withholds the whole answer (INCOMPLETE_ANSWER).",
+   "reasonCodes": [
+    "INCOMPLETE_ANSWER",
+    "INCOMPLETE_REQUEST",
+    "REQUIREMENTS_LOST"
+   ],
+   "tests": [
+    "tests/gaming-judge-behavioral.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-generation-context",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "51-61",
+   "symbol": "gamingJudgeGenerationContext",
+   "stage": "semantic-judge",
+   "responsibility": "Builds the single evidence context shown to both writer and judge, or refuses.",
+   "mechanism": "Returns undefined when buildGamingJudgeEvidence fails or when the joined context exceeds the caller's maximum; it never clips. The pipeline passes getGamingWebContextMaxChars() (default 5,000) and, on undefined, reports UNSUPPORTED_CLAIM and throws GAMING_PROVIDER_UNUSABLE_RESPONSE before generation (src/services/gamingPipeline.ts:1427-1431).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "A size overflow is reported as an unsupported claim. Passages can be up to 8,000 characters each while the default context cap is 5,000, so the all-or-nothing cap can fire on ordinary shortlists (production cap value not inspected).",
+   "controlToKeep": "Never silently clip a passage or qualifier; keep a hard total size bound and stable source numbering shared by writer and judge.",
+   "falseRejectionExample": "Q: the Expert Ventures question with three validated pages; six selected passages of about 900 characters plus per-source metadata exceed 5,000 characters, so no context is built and the request ends as an unsupported claim although the evidence supports an answer.",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1427"
+   ],
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-scope-binding",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "77-98",
+   "symbol": "scope",
+   "stage": "semantic-judge",
+   "responsibility": "Admits a judgment only for an accepted CLEAR evidence assessment and binds request, answer, sources and passages into one fingerprint.",
+   "mechanism": "Requires profile 'evidence', decision 'accept', no blocking findings, identity, security, provenance and claimSupport gates 'verified', 1-64 unique passages, answer of at most 12,000 characters and source numbers matching URL and sourceId; then hashes policy version, request, answer, ordered sources, passages and assessment hashes.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The judge sits downstream of the wording-derived claimSupport gate (also src/services/gamingPipeline.ts:1378), so it can only add rejections and cannot rescue a wording false rejection.",
+   "controlToKeep": "Fingerprint binding of request, answer, ordered sources, passages and CLEAR hashes; identity, security and provenance gates verified; source number to URL and sourceId equality.",
+   "falseRejectionExample": "Q: 'How do I start Expert Ventures in SWTOR, what types of activities are involved, and what can I earn by completing them?' The wording coverage gate leaves the evidence assessment unaccepted, so scope() returns undefined and the judge is never consulted even though three on-topic pages validated.",
+   "tests": [
+    "tests/gaming-evidence-judge.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-prepare",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "105-121",
+   "symbol": "prepareGamingJudgment",
+   "stage": "semantic-judge",
+   "responsibility": "Builds the judge request and vetoes judging when structure or a wording conflict check fails.",
+   "mechanism": "Mixed: needs parsed cited blocks, runs the wording detector hasGamingProseConflict over all passages and answer blocks (opposite-polarity instructions or differing counts and prices), requires every cited number to map to a passage and every required supplied source to be cited, and caps the prompt at MAX_PROMPT_CHARS. Any failure returns undefined, which becomes NOT_ASSESSED.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The citation-structure checks are integrity controls worth keeping, but the contradiction veto is a wording rule placed in front of the semantic judge.",
+   "controlToKeep": "Every cited number maps to a judged passage; every required supplied source is cited; prompt-size bound; contradictions among selected passages must still block (as a CONTRADICTED verdict).",
+   "falseRejectionExample": "Q: 'Can I start Expert Ventures at level 70?' Passage A: 'You cannot start Expert Ventures. That changes at level 80.' Passage B: 'You can start Expert Ventures.' The identical action with opposite polarity is flagged, so the judge never runs and the answer is withheld.",
+   "wordingArtifacts": [
+    "polarity prefix list cannot|can't|must not|should not|do not|don't|never (src/shared/gaming/gamingMaterialClaims.ts:87)",
+    "verb gate has|have|contains|spans|consists|costs|sells|price|craft|make|requires|needs (src/shared/gaming/gamingMaterialClaims.ts:94)"
+   ],
+   "unsafeIfDeleted": "An answer could be approved from one passage while another selected passage states the opposite or a different quantity, and uncited numbers or an uncited required supplied guide would reach the judge unchecked.",
+   "reasonCodes": [
+    "NOT_ASSESSED"
+   ],
+   "tests": [
+    "tests/gaming-evidence-judge.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-answer-status",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "183-200",
+   "symbol": "judgeGamingAnswer",
+   "stage": "semantic-judge",
+   "responsibility": "Runs the judge within the remaining time budget and mints the approval proof.",
+   "mechanism": "Returns NOT_ASSESSED when no review could be prepared or no time remains, UNAVAILABLE when the provider returns nothing or the deadline passed, otherwise the checked status. The pipeline maps every non-SUPPORTED status to UNSUPPORTED_CLAIM, or CITATION_SOURCE_MISMATCH for EVIDENCE_BINDING (src/services/gamingPipeline.ts:1638-1639).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Provider outage, exhausted budget and a real semantic rejection are indistinguishable to callers and to diagnostics.",
+   "controlToKeep": "Fail closed: no delivery without a current SUPPORTED proof, and no retries beyond the request budget.",
+   "falseRejectionExample": "Q: 'How do I start Expert Ventures?' with a fully supported cited answer; the judge provider times out inside the 8 second reserve, status is UNAVAILABLE and the answer is withheld and logged as an unsupported claim.",
+   "reasonCodes": [
+    "NOT_ASSESSED",
+    "UNAVAILABLE",
+    "SUPPORTED",
+    "UNSUPPORTED_CLAIM",
+    "CITATION_SOURCE_MISMATCH"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1633"
+   ],
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-requires-judgment-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1089-1095",
+   "symbol": "requiresJudgment",
+   "stage": "semantic-judge",
+   "responsibility": "Fail closed when a semantic judgment is required but absent, or when the delivered text is not the judged text.",
+   "mechanism": "requiresJudgment is true when gamingEvidenceJudgeRequired() and there is no gameplay or patch selection, claim review, evidenceClaimCoverage, scoped delivery or evidence_claims_v1 binding; a binding that is not semantic_evidence_v1, or a judged response that differs from generated.data.response, returns 503 INVALID_GENERATED_ANSWER with stop.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "This is the existing fail-closed seam for the judge; its rejections are availability-driven, not wording-driven.",
+   "controlToKeep": "A required judgment must exist and the delivered text must equal the judged text; no fallback to the legacy check.",
+   "falseRejectionExample": "Question: 'Tell me about beacons in Tidal Archive.' Source: 'Lighting the beacons reveals the nearest shelter on your map.' When the judge is required but returns nothing usable, the faithful answer is withheld (missing and malformed judge cases, tests/gaming-evidence-judge.integration.test.ts:163-170).",
+   "reasonCodes": [
+    "INVALID_GENERATED_ANSWER"
+   ],
+   "tests": [
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-evidence-judge.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-provider-request",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingJudgeProvider.ts",
+   "lines": "11-55",
+   "symbol": "requestGamingJudge",
+   "stage": "semantic-judge",
+   "responsibility": "Makes the single bounded provider call for a judge verdict and screens the raw response.",
+   "mechanism": "Timeout is the smaller of the input and the remaining request time (non-positive gives no_budget); model from getClearAuditModel, 2,048 output tokens, strict JSON schema, zero SDK retries. Requires status completed, exactly one choice, finish_reason 'stop', non-empty parseable JSON; otherwise logs gaming.evidence_judge.unavailable and returns undefined.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Bounds and strict output are correct, but output-token exhaustion and provider errors are reported downstream as an unsupported claim.",
+   "controlToKeep": "Strict schema output, one choice, finish 'stop', zero hidden retries, timeout bounded by the request budget, server-owned model role.",
+   "falseRejectionExample": "Q: 'Give me the full Expert Ventures walkthrough.' The verdict for a long multi-claim answer exceeds 2,048 output tokens, finish_reason is not 'stop', the result is invalid_response and the supported answer is withheld.",
+   "reasonCodes": [
+    "no_budget",
+    "invalid_response",
+    "timeout",
+    "provider_error"
+   ],
+   "tests": [
+    "tests/gaming-judge-provider.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-semantic-judge-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1378-1383, 1621-1640",
+   "symbol": "judgeGamingAnswer (call site)",
+   "stage": "semantic-judge",
+   "responsibility": "Require an evidence-bound SUPPORTED verdict for model prose when the judge is required.",
+   "mechanism": "Timeout is the smaller of 8 s and the remaining final-stage budget; all supplied sources must be present or the result is NOT_ASSESSED without a call; one audit-role request; only SUPPORTED stores a proof, EVIDENCE_BINDING maps to CITATION_SOURCE_MISMATCH and every other status to UNSUPPORTED_CLAIM.",
+   "basis": "semantic-model",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "This is the seam the redesign needs, but judge unavailability, ambiguity and contradiction all collapse into UNSUPPORTED_CLAIM, it runs only after the lexical claim-support gate and a wording conflict precheck (src/services/gamingEvidenceJudge.ts:78-82, 109-111), and it is env-gated and skipped for closed carriers.",
+   "controlToKeep": "Fail closed on anything but SUPPORTED; the verdict is bound to the exact answer, evidence and assessment; supplied guides must be cited; judge time comes from the same deadline.",
+   "falseRejectionExample": "Question 'Tell me about beacons in Tidal Archive.' with source 'Lighting the beacons reveals the nearest shelter on your map.' and a faithful paraphrase: a missing or malformed verdict withholds it as INVALID_GENERATED_ANSWER (tests/gaming-evidence-judge.integration.test.ts:163-170).",
+   "unsafeIfDeleted": "On the judge route the wording claim check is skipped (1580, 1605), so prose with only a citation marker would be delivered unverified.",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "CITATION_SOURCE_MISMATCH",
+    "NOT_ASSESSED",
+    "UNAVAILABLE",
+    "EVIDENCE_BINDING",
+    "INVALID_VERDICT",
+    "INCOMPLETE_CLAIMS",
+    "INCOMPLETE_ANSWER",
+    "GAMING_ANSWER_REJECTED"
+   ],
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-evidence-judge.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-judge-context-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1426-1433",
+   "symbol": "gamingJudgeGenerationContext (call site)",
+   "stage": "semantic-judge",
+   "responsibility": "Give the writer and the judge the same complete evidence, or stop.",
+   "mechanism": "If complete judge spans are missing or the joined context exceeds the web-context character limit, reports UNSUPPORTED_CLAIM and throws before generation.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Refusing clipped evidence is correct, but an over-budget context is reported as an unsupported claim. Select whole passages to fit or judge in parts, and use a budget reason code.",
+   "controlToKeep": "Writer and judge see identical contiguous evidence; qualifiers are never clipped.",
+   "falseRejectionExample": "tests/gaming-judge-pipeline.test.ts:73-81: question 'Which strategy should I use to open the floodgate?' with a passage and its governing condition; when the limit is below the full context or the judge span is missing, neither generation nor review happens and a fallback is returned.",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "GAMING_ANSWER_REJECTED"
+   ],
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-audit-model-lane",
+   "origin": "area-reader",
+   "file": "src/services/openai/credentialProvider.ts",
+   "lines": "114-120",
+   "symbol": "getClearAuditModel / getClearAuditEscalationModel",
+   "stage": "semantic-judge",
+   "responsibility": "Select the routine and escalation audit models.",
+   "mechanism": "Roles 'audit' and 'audit-escalation'; documented as gpt-6-luna and gpt-6.1-sol (docs/CONFIGURATION.md:484-485).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "The existing judge already uses the routine lane. Siblings at 71-112 serve final, intake and reasoning roles and are not validators of Gaming evidence.",
+   "controlToKeep": "Audit model chosen only by trusted backend code through the audit roles.",
+   "callers": [
+    "src/services/gamingJudgeProvider.ts:29",
+    "src/services/gamingClearAnswerAudit.ts:418",
+    "src/core/audit/runClearAudit.ts:121",
+    "src/services/gpt4Shadow.ts:20",
+    "src/services/memoryState.ts:89"
+   ],
+   "tests": [
+    "tests/clear-audit-routing.test.ts",
+    "tests/model-lane-selectors.test.ts",
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-live-runtime.test.ts",
+    "tests/trinity-stage-budget.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-model-projection-schema",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "48-69, 119-128, 198-208",
+   "symbol": "parseGamingClearModelAssessment",
+   "stage": "semantic-judge",
+   "responsibility": "Accept only a closed {dimensions, findings} projection; no model-chosen gate, decision or overall.",
+   "mechanism": "Strict zod schemas; null if a cited ref is outside the allowed set, a dimension is not_applicable, or an evaluated dimension with score > 0 has no refs. createGamingClearAssessment throws on null.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "This is the existing closed-schema wrapper around model output and the natural host for a closed verdict enum.",
+   "controlToKeep": "Strict schema, allowed-reference check, upper-snake code pattern, backend-computed decision.",
+   "falseRejectionExample": "A model reply that marks efficiency not_applicable voids the whole audit as unavailable.",
+   "reasonCodes": [
+    "AUDIT_MALFORMED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingClearPolicy.ts:207",
+    "src/services/gamingClearAnswerAudit.ts:438"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-preview-fixture.test.ts",
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}

@@ -1,0 +1,978 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "other",
+ "rows": [
+  {
+   "id": "intent/intent-mcp-executor-admission",
+   "origin": "area-reader",
+   "file": "src/chatgpt/gaming.ts",
+   "lines": "39-52",
+   "symbol": "createGamingMcpExecutor",
+   "stage": "other",
+   "responsibility": "Admits or refuses an MCP call before any service runs.",
+   "mechanism": "In order: permission (GAMING_PERMISSION_DENIED), unsafe runtime state (GAMING_UNAVAILABLE), input schema (GAMING_INPUT_INVALID), write policy; then builds the call context (actor key, request and trace IDs, abort signal, canStore, canAutoStore). Hybrid inputs pass through unchanged (74-80).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authentication, safety state and schema gates; no semantic processing happens here.",
+   "controlToKeep": "The admission order and the fixed service references (no generic dispatcher, proxy or module selector).",
+   "reasonCodes": [
+    "GAMING_PERMISSION_DENIED",
+    "GAMING_UNAVAILABLE",
+    "GAMING_INPUT_INVALID"
+   ],
+   "tests": [
+    "tests/chatgpt-gaming.integration.test.ts",
+    "tests/gaming-colonisation-workflow.integration.test.ts",
+    "tests/gaming-conversational-acceptance.integration.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-mcp-public-dispatch-gate",
+   "origin": "area-reader",
+   "file": "src/chatgpt/gaming.ts",
+   "lines": "56-65",
+   "symbol": "dispatchPublicGamingRequest decision (createGamingMcpExecutor)",
+   "stage": "other",
+   "responsibility": "Refuses a query or canary the public dispatcher does not support.",
+   "mechanism": "A not-ok dispatch decision raises GAMING_REQUEST_UNSUPPORTED for query and GAMING_CANARY_UNAVAILABLE for canary.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Reuses the public request validation for the MCP query tool.",
+   "controlToKeep": "The MCP query tool cannot bypass public request validation.",
+   "reasonCodes": [
+    "GAMING_REQUEST_UNSUPPORTED",
+    "GAMING_CANARY_UNAVAILABLE"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-mcp-auth",
+   "origin": "completeness-pass",
+   "file": "src/chatgpt/gamingAuth.ts",
+   "lines": "14-51",
+   "symbol": "readGamingAuthConfiguration / createGamingTokenVerifier / hasGamingPermission / gamingPrincipalActorKey",
+   "stage": "other",
+   "responsibility": "Authenticates and authorizes the Gaming MCP principal.",
+   "mechanism": "Configuration status disabled, misconfigured or ready; exact owner subject and resource equality; required query scope and a separate write scope; challenge values invalid_token or insufficient_scope.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authentication boundary, unrelated to semantic support.",
+   "controlToKeep": "Server-established identity and scope checks before any tool work.",
+   "reasonCodes": [
+    "GAMING_PERMISSION_DENIED"
+   ],
+   "tests": [
+    "tests/chatgpt-gaming.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-live-validation-adapter",
+   "origin": "completeness-pass",
+   "file": "src/liveValidationGamingAdapter.ts",
+   "lines": "62-336",
+   "symbol": "validateInput / sourceFailureCodes / acceptance binding",
+   "stage": "other",
+   "responsibility": "Live-validation harness adapter that classifies a hybrid run as accepted or failed.",
+   "mechanism": "Strict input validation (75-106), a closed set of source failure codes (62-65), mapping of GAME_MISMATCH, EDITION_CONFLICT, PATCH_MISMATCH and APPLICABILITY_CONFLICT to INCOMPATIBLE_SOURCE (199-208), and acceptance only when state, nextAction, answer text, presented-answer binding and evidence hashes all agree (288-316).",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Not on the production request path; it defines what the validation harness counts as acceptance and captures failure evidence for INVALID_GENERATED_ANSWER with unsatisfied coverage (322-328).",
+   "controlToKeep": "Acceptance requires bound answer and evidence hashes; transient-only storage.",
+   "reasonCodes": [
+    "INCOMPATIBLE_SOURCE",
+    "INSUFFICIENT_EVIDENCE",
+    "ACQUISITION_FAILURE",
+    "MODEL_TIMEOUT"
+   ],
+   "tests": [
+    "tests/live-validation-gaming-adapter.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-live-restriction-mutations",
+   "origin": "area-reader",
+   "file": "src/liveValidationGamingSemantic.ts",
+   "lines": "31-37",
+   "symbol": "restrictionMutations",
+   "stage": "other",
+   "responsibility": "Builds omitted and reversed variants of a credited restriction for negative replays.",
+   "mechanism": "Regex over the credited command for without, while, until, before, after and a fixed reversal table.",
+   "basis": "wording",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Test-harness helper; unsupported forms simply have no replay.",
+   "controlToKeep": "An invented restriction is never used to test a claim.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-live-selection-proof",
+   "origin": "area-reader",
+   "file": "src/liveValidationGamingSemantic.ts",
+   "lines": "41-126",
+   "symbol": "selectionProof",
+   "stage": "other",
+   "responsibility": "Replays answer coverage against the identical selected records, with negative controls.",
+   "mechanism": "Recomputes coverage and requirements for the final selection and replays the credited command with another mission name, a negation, and an omitted or reversed restriction; results are PASS, FAIL or BLOCKED.",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "It reuses the same lexical coverage functions, so it inherits their wording dependence; a judge verdict can be replayed here in shadow.",
+   "controlToKeep": "Replay uses the identical bounded records and never regenerates, acquires another page or amends a live verdict.",
+   "tests": [
+    "tests/live-validation-gaming-adapter.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-live-failure-capture",
+   "origin": "area-reader",
+   "file": "src/liveValidationGamingSemantic.ts",
+   "lines": "130-158",
+   "symbol": "createGamingFailureCapture",
+   "stage": "other",
+   "responsibility": "Captures per-requirement decisions at three checkpoints when coverage rejected an answer.",
+   "mechanism": "Stores hashes and lengths of the generated, honesty-filtered and evaluated texts with the requirement decisions for each (version gaming-coverage-failure/v1); skipped when ambiguous, empty or longer than 12,000 characters.",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Existing diagnostic sink for requirement-level disagreement.",
+   "controlToKeep": "Only the actual delivery gate supplies the last decision; a replay cannot approve the response.",
+   "tests": [
+    "tests/live-validation-gaming-adapter.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-live-semantic-trace",
+   "origin": "area-reader",
+   "file": "src/liveValidationGamingSemantic.ts",
+   "lines": "161-216",
+   "symbol": "createGamingSemanticTrace",
+   "stage": "other",
+   "responsibility": "Operator-only record of how a live semantic case was handled.",
+   "mechanism": "Records promptPreserved (172), semanticAssistance (207), outcome, acquisition decisions, selected records and replay checks; accepted (196-203) additionally needs verified identity and compatibility per record and citation URL alignment.",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Cannot affect a production response; already carries the fields an old-versus-new comparison needs.",
+   "controlToKeep": "Runtime-selected, operator-only, cannot approve a response; verifies that the prompt and game were preserved.",
+   "callers": [
+    "src/liveValidationGamingAdapter.ts"
+   ],
+   "tests": [
+    "tests/live-validation-gaming-adapter.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-mcp-router",
+   "origin": "completeness-pass",
+   "file": "src/routes/chatgptGamingMcp.ts",
+   "lines": "26-143",
+   "symbol": "createChatGptGamingMcpRouter",
+   "stage": "other",
+   "responsibility": "HTTP boundary for the Gaming MCP tools: origin, auth, rate, body, schema and time limits.",
+   "mechanism": "Rate limits of 120 per minute per client address and 30 per minute per owner, a 32,768 byte strict JSON body, per-tool timeouts of 5 to 38 seconds, input and output schema validation, and closed GAMING_* error codes.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Admission and budget boundary; must be preserved by the redesign.",
+   "controlToKeep": "Auth and scope checks before parsing, endpoint body cap, bounded tool timeouts, validated output.",
+   "reasonCodes": [
+    "GAMING_INTEGRATION_UNAVAILABLE",
+    "GAMING_ORIGIN_DENIED",
+    "GAMING_AUTHORIZATION_REQUIRED",
+    "GAMING_REQUEST_INVALID",
+    "GAMING_BATCH_UNSUPPORTED",
+    "GAMING_UNAVAILABLE",
+    "GAMING_PERMISSION_DENIED",
+    "GAMING_TOOL_UNAVAILABLE",
+    "GAMING_INPUT_INVALID",
+    "GAMING_TIMEOUT",
+    "GAMING_OUTPUT_INVALID",
+    "GAMING_CANCELLED",
+    "GAMING_REQUEST_FAILED",
+    "GAMING_METHOD_UNSUPPORTED"
+   ],
+   "tests": [
+    "tests/chatgpt-gaming.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-agents-server-owned-context-strip",
+   "origin": "area-reader",
+   "file": "src/services/gamingAgents.ts",
+   "lines": "609-657",
+   "symbol": "BackendQueryAgent.build",
+   "stage": "other",
+   "responsibility": "Prevent callers from supplying server-owned context provenance.",
+   "mechanism": "Drops spoilerMode, contextOrigins and contextConflicts from the forwarded payload (616-622) and attaches the resolved context under a non-enumerable symbol (623).",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Security boundary for server-owned provenance.",
+   "controlToKeep": "Server-owned context provenance and conservative spoiler precedence.",
+   "callers": [
+    "src/services/arcanos-gaming.ts:408"
+   ],
+   "tests": [
+    "tests/gaming-player-context.test.ts",
+    "tests/gaming-agents.routing.test.ts",
+    "tests/arcanos-gaming.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-log-codes",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "64-68, 239-241",
+   "symbol": "gamingClearAnswerLogReasonCodes",
+   "stage": "other",
+   "responsibility": "[No production importer] Keep model-authored codes out of logs.",
+   "mechanism": "Codes outside the closed set are logged as UNCLASSIFIED_AUDIT_FINDING.",
+   "basis": "security",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Log redaction; no test references the symbol by name.",
+   "controlToKeep": "Only closed codes reach logs.",
+   "callers": [
+    "src/services/gamingClearAnswerAudit.ts:297"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-workflow-ownership",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "381-384",
+   "symbol": "own",
+   "stage": "other",
+   "responsibility": "Let only the creating actor continue a workflow.",
+   "mechanism": "Returns the workflow only when its stored actor hash equals the SHA-256 of the caller's actorKey; callers answer 404 WORKFLOW_UNAVAILABLE otherwise.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Actor isolation of evidence, budgets and answers.",
+   "controlToKeep": "Actor-hash ownership check on every continuation, submission and ingestion.",
+   "reasonCodes": [
+    "WORKFLOW_UNAVAILABLE"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1402-1403",
+    "src/services/gamingHybridKnowledge.ts:1584",
+    "src/services/gamingHybridKnowledge.ts:1745"
+   ],
+   "referenceCheck": "range_ok_label_only"
+  },
+  {
+   "id": "hybrid/hybrid-clarification-continuation-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1401-1434",
+   "symbol": "immutable",
+   "stage": "other",
+   "responsibility": "Allow a clarification reply to change only the fields the pending question asked for.",
+   "mechanism": "A v2 continuation must be owned, use the same contract version, not be closed or busy, match expectedRevision and follow a pending clarify; a hash of all fields except those the pending reason allows (and the interpretation) must equal the original, else QUERY_CONTEXT_CONFLICT.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Prevents a clarification turn from swapping the question, source binding or evidence need.",
+   "controlToKeep": "Immutable-field hash, revision compare-and-swap and the per-reason allowed-field map.",
+   "reasonCodes": [
+    "WORKFLOW_UNAVAILABLE",
+    "PROTOCOL_VERSION_MISMATCH",
+    "IDEMPOTENCY_CONFLICT",
+    "WORKFLOW_CLOSED",
+    "SUBMISSION_IN_PROGRESS",
+    "STALE_WORKFLOW_REVISION",
+    "CLARIFICATION_NOT_PENDING",
+    "QUERY_CONTEXT_CONFLICT"
+   ],
+   "tests": [
+    "tests/gaming-clarification-workflow.test.ts",
+    "tests/gaming-conversational-acceptance.integration.test.ts",
+    "tests/gaming-hybrid-v2-lifecycle.test.ts",
+    "tests/gaming-currentness-workflow.test.ts",
+    "tests/gaming-guide-outcomes.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-stage-diagnostics",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "695-701, 1393-1401, 1958-1961",
+   "symbol": "observeGamingPipelineStage / reportGenerationFailure",
+   "stage": "other",
+   "responsibility": "Emit bounded stage, claim-count and citation-resolution diagnostics without prompts, passages or answers.",
+   "mechanism": "Frozen event copies go to an optional server-owned observer whose errors are swallowed; claim counts and citation resolution are also logged on rejection and retention.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Observation only; the natural channel for shadow verdict comparison.",
+   "controlToKeep": "Diagnostics carry closed codes and counts only.",
+   "tests": [
+    "tests/live-validation-gaming-adapter.test.ts",
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-live-runtime.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-route-conflict",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "726-729",
+   "symbol": "runGameplayPipeline (conversation guard)",
+   "stage": "other",
+   "responsibility": "Stop a model-knowledge conversation from running with evidence-required inputs.",
+   "mechanism": "Throws when conversation is combined with prepared evidence, guide URLs or REQUIRED freshness.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Route integrity, not a support decision.",
+   "controlToKeep": "Conversation answers never carry sources or evidence claims.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-http-bearer-auth",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceAccessAuth.ts",
+   "lines": "30-118, 144-206",
+   "symbol": "authenticateGamingSourceAccessRequest / gamingSourceAccessAuthMiddleware / requireGamingSourceAccessAuthentication",
+   "stage": "other",
+   "responsibility": "Authenticates callers of the Gaming source endpoints with a purpose-bound credential.",
+   "mechanism": "Exactly one Authorization header carrying a bearer token, compared in constant time with the server-configured credential; missing configuration returns 503, a mismatch 401; success sets the authenticated actor key.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authentication control.",
+   "controlToKeep": "All of it, unchanged.",
+   "reasonCodes": [
+    "GAMING_SOURCE_AUTH_UNAVAILABLE",
+    "UNAUTHORIZED_GPT_ACCESS"
+   ],
+   "callers": [
+    "src/services/gamingSourceHttpBoundary.ts:67",
+    "src/routes/gpt-access.ts:2256",
+    "src/routes/gpt-access.ts:2276",
+    "src/routes/gpt-access.ts:2303",
+    "src/routes/gpt-access.ts:2320"
+   ],
+   "tests": [
+    "tests/gaming-source-http-boundary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-http-body-parser",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceBodyParser.ts",
+   "lines": "13-23, 111-205",
+   "symbol": "gamingSourceBodyParser",
+   "stage": "other",
+   "responsibility": "Parses request bodies for the source endpoints under strict limits.",
+   "mechanism": "16 KiB JSON-only body with no content encoding and no duplicate content type; an object body is required for writes and forbidden for reads; violations return 400, 413 or 415.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Endpoint-specific body cap after authentication.",
+   "controlToKeep": "The 16 KiB cap and strict JSON handling.",
+   "reasonCodes": [
+    "GAMING_SOURCE_VALIDATION_ERROR"
+   ],
+   "callers": [
+    "src/app.ts:205",
+    "src/routes/gpt-access.ts:1993"
+   ],
+   "tests": [
+    "tests/gaming-source-http-boundary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-http-boundary-chain",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceHttpBoundary.ts",
+   "lines": "48-90",
+   "symbol": "createGamingSourceHttpBoundary",
+   "stage": "other",
+   "responsibility": "Orders the protective middleware for the Gaming source endpoints.",
+   "mechanism": "Idempotent chain: security headers, no-store headers, rate limit, then dedicated bearer authentication, all before body parsing.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authentication and rate limiting before parsing.",
+   "controlToKeep": "The chain and its order, unchanged.",
+   "callers": [
+    "src/app.ts:204",
+    "src/routes/gpt-access.ts:1992"
+   ],
+   "tests": [
+    "tests/gaming-source-http-boundary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-http-route-canonicalization",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceHttpRoutes.ts",
+   "lines": "55-124, 154-184",
+   "symbol": "resolveGamingSourceHttpOperation / decodeCanonicalStatusId / isGamingSourceMutationRequest",
+   "stage": "other",
+   "responsibility": "Recognises only canonical source-endpoint paths and methods.",
+   "mechanism": "POST for ingestion, refresh and hybrid writes and GET for status with a canonical status ID of at most 128 characters; anything else resolves to no operation.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Closed route surface.",
+   "controlToKeep": "Canonical-path and method resolution.",
+   "callers": [
+    "src/services/gamingSourceBodyParser.ts:111",
+    "src/transport/http/middleware/unsafeExecutionGate.ts:110"
+   ],
+   "tests": [
+    "tests/gaming-source-http-boundary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-public-result-projection",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "555-576",
+   "symbol": "projectGamingSourcePublicResult",
+   "stage": "other",
+   "responsibility": "Projects per-source results for public status output.",
+   "mechanism": "Rejected or failed items are reported as classification rejected with generationEligible false and the error code as the only reason; canonical URLs are replaced by their public projection and patch versions are bounded.",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Output shaping and redaction only.",
+   "controlToKeep": "No planner payload or private URL in public results.",
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-historical-status-compatibility.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-failure-classification",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1053-1127",
+   "symbol": "classifySourceFailure",
+   "stage": "other",
+   "responsibility": "Maps a fetch, extraction or storage failure to a public error code and retry hint.",
+   "mechanism": "Uses typed acquisition codes and HTTP status first; for untyped errors it falls back to substring matching on the error message (timeout, content type, too large, private, redirect).",
+   "basis": "mixed",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "It labels a failure that already happened; message matching affects only the reported code and retry flag.",
+   "controlToKeep": "Closed public error codes with no raw error text.",
+   "wordingArtifacts": [
+    "error-message substrings timeout / content type / too large / private / redirect"
+   ],
+   "reasonCodes": [
+    "STORAGE_FAILED",
+    "URL_BLOCKED",
+    "REDIRECT_NOT_ALLOWED",
+    "FETCH_TIMEOUT",
+    "RESPONSE_TOO_LARGE",
+    "EXTRACTION_FAILED",
+    "UNSUPPORTED_CONTENT_TYPE",
+    "FETCH_FAILED",
+    "AUTHENTICATION_REQUIRED",
+    "ACCESS_DENIED",
+    "SOURCE_NOT_FOUND",
+    "PRIVATE_NETWORK_BLOCKED"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-ingestion-status-ownership",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceIngestion.ts",
+   "lines": "1783-1901",
+   "symbol": "getGamingSourceIngestionStatus",
+   "stage": "other",
+   "responsibility": "Lets only the creating actor read an ingestion job's status.",
+   "mechanism": "Requires a UUID job ID (1787-1789) and that the stored job's actor scope hash equals the caller's (1793-1798); any mismatch returns 404 without revealing existence.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authorization of status reads.",
+   "controlToKeep": "Unchanged.",
+   "reasonCodes": [
+    "GAMING_SOURCE_INGESTION_NOT_FOUND"
+   ],
+   "callers": [
+    "src/routes/gpt-access.ts:2324",
+    "src/chatgpt/gaming.ts:36"
+   ],
+   "tests": [
+    "tests/gaming-source-ingestion.test.ts",
+    "tests/gaming-source-http-boundary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-legacy-web-context-helper",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "809-954",
+   "symbol": "buildGamingWebContext",
+   "stage": "other",
+   "responsibility": "Older supplied-URL helper that returns one snippet per URL.",
+   "mechanism": "Filters URLs by scheme and a URL cap (820), applies the identity and use checks (862-865) and shapes one snippet through the readability heuristics, falling back to the limited-text sentinel (879). git grep finds no caller outside tests.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "remove",
+   "rationale": "No production caller was found; it duplicates gates and carries the same heuristics without ranking, corroboration or judge binding.",
+   "controlToKeep": "The identity and use checks, which remain on the live path; confirm no external consumer before removal.",
+   "falseRejectionExample": "Q: any. A supplied page whose leading text is a punctuation-free reward list is reduced to the limited-text sentinel by shapePublicSnippet.",
+   "unsafeIfDeleted": "None found: the identity and use checks also exist at 1823-1826 on the live path.",
+   "reasonCodes": [
+    "Relevant source retrieved, but readable article text was limited."
+   ],
+   "tests": [
+    "tests/gaming-legacy-instruction-boundary.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "refuted",
+    "pathEvidence": "No production path. git grep for buildGamingWebContext returns its definition (src/services/gamingWebContext.ts:809) and tests/gaming-legacy-instruction-boundary.test.ts only. src/services/gamingPipeline.ts:52-58 imports buildGamingRagContext, collectGamingGuideUrls, isGamingFreshnessSensitive, isCitableGamingWebSource and the GamingRagContext type, and no other module imports gamingWebContext. No delivered outcome depends on the helper.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "none found: nothing reaches it in production, and the identity and use checks it applies also run on the live path (1823-1826).",
+    "disposition": "delete-no-replacement",
+    "dispositionReason": "Dead exported code that duplicates live gates. Its snippet shaping reuses the readability heuristics and its identity and use checks are not wording, but that is moot with no caller. Before removal, decide deliberately what happens to tests/gaming-legacy-instruction-boundary.test.ts: if those cases are the only coverage of an instruction-boundary behaviour, retarget them at buildGamingRagContext (I did not read that test file beyond its references to the helper).",
+    "correction": "Role should be 'dead code (test-only)', not authoritative-reject; the false-rejection and reason-code entries do not apply to any delivered answer."
+   }
+  },
+  {
+   "id": "webcontext/webcontext-clear-checks",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "2748-2768",
+   "symbol": "buildClearChecks",
+   "stage": "other",
+   "responsibility": "Produces five boolean retrieval checks and a combined passed flag.",
+   "mechanism": "Derives the booleans from source count, context length, a fallback reason, a source-marker regex and whether the context contains the substrings 'inference' or 'patch-sensitive'. The result is returned and logged (3407; src/services/gamingPipeline.ts:873) but no decision reads it.",
+   "basis": "wording",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "remove",
+   "rationale": "The checks are near-tautologies and substring tests that carry no integrity guarantee and would be mistaken for one.",
+   "controlToKeep": "No delivery control depends on it; keep the log field or replace it with judge and integrity telemetry.",
+   "wordingArtifacts": [
+    "context.includes('inference') and context.includes('patch-sensitive') (2756)"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-discovery-reason-wording",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "2787-2814 (also 2774-2785)",
+   "symbol": "hasExplicitDiscoveryLanguage",
+   "stage": "other",
+   "responsibility": "Labels why discovery was triggered and why retrieval ran.",
+   "mechanism": "A word pattern (find, look up, search, latest, current, this patch, right now, today) selects the label DISCOVERY_EXPLICIT_CURRENT_LOOKUP; the label does not change whether discovery runs (3100).",
+   "basis": "wording",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Telemetry only; no evidence decision depends on it.",
+   "controlToKeep": "Closed reason labels for discovery telemetry.",
+   "wordingArtifacts": [
+    "find|look up|search|latest|current|this patch|right now|today (2788)"
+   ],
+   "reasonCodes": [
+    "DISCOVERY_EXPLICIT_CURRENT_LOOKUP",
+    "DISCOVERY_PATCH_SENSITIVE",
+    "DISCOVERY_EVIDENCE_BELOW_THRESHOLD",
+    "supplied_sources",
+    "patch_or_meta_sensitive",
+    "game_detected_source_catalog",
+    "no_supported_source_candidates"
+   ],
+   "tests": [
+    "tests/gaming-source-discovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-public-canary",
+   "origin": "completeness-pass",
+   "file": "src/services/publicGamingCanary.ts",
+   "lines": "162-540",
+   "symbol": "guardPublicGamingCanaryResponse / projectionIsGrounded / parseCanaryFixture / executePublicGamingCanary",
+   "stage": "other",
+   "responsibility": "Provider-free canary that verifies a bundled fixture answer is grounded and guards its response shape.",
+   "mechanism": "Fixture parsing, exact marker and sentence substring grounding (186-191) and response guards for success and failure bodies, with closed PUBLIC_CANARY_* codes.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Affects only the canary route; it uses exact-substring grounding on a fixed fixture and is not a model of general semantic support.",
+   "controlToKeep": "Canary stays provider-free and withholds its success body on any guard failure.",
+   "reasonCodes": [
+    "PUBLIC_CANARY_GROUNDING_FAILED",
+    "PUBLIC_CANARY_RESPONSE_GUARD_FAILED",
+    "PUBLIC_CANARY_FIXTURE_INVALID"
+   ],
+   "tests": [
+    "tests/public-gaming-canary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-mcp-tool-scopes",
+   "origin": "area-reader",
+   "file": "src/shared/chatgpt/gamingMcpContract.ts",
+   "lines": "26-41",
+   "symbol": "gamingMcpTools / isGamingMcpWrite / isGamingMcpToolName",
+   "stage": "other",
+   "responsibility": "Defines the closed tool set, the write tools and the OAuth scope each tool needs.",
+   "mechanism": "Tool names from the protocol package; a fixed write set (8); query scope for all tools and the additional write scope for write tools (4-5, 33).",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authentication and authorisation surface.",
+   "controlToKeep": "Closed tool list and per-tool OAuth scopes.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-profile-floors",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "31-42, 237-247, 251",
+   "symbol": "GAMING_CLEAR_THRESHOLDS / meets",
+   "stage": "other",
+   "responsibility": "Require minimum overall, clarity, alignment and resilience scores per profile.",
+   "mechanism": "Weighted overall from question-profile weights; floors transient 3.25/3/3.5/3, evidence 3.5/3/4/3, answer 4/3.5/4/3.5; failure adds PROFILE_FLOOR_NOT_MET, which rejects.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Scores are deterministic heuristics at source and evidence and model-authored at answer. Source leverage is 1 when lexically irrelevant (gamingClearSource.ts:1046), so wording leaks into the floor.",
+   "controlToKeep": "Floors on alignment and resilience; scores never substitute for gates.",
+   "falseRejectionExample": "Hand arithmetic, not executed: a lexically irrelevant source with clarity 4.5, leverage 1, efficiency 3, alignment 4, resilience 3.5 scores 3.175 under static weights and fails the 3.25 floor.",
+   "unsafeIfDeleted": "A model audit scoring alignment 2 with no explicit finding would be accepted, and an unusable extraction (clarity 0) would be stopped only by the claimSupport gate.",
+   "reasonCodes": [
+    "PROFILE_FLOOR_NOT_MET"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-calibration.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "GAMING_CLEAR_THRESHOLDS (src/shared/gaming/gamingClearPolicy.ts:37-42) -> threshold selection (:239) -> meets() (:245-247) -> PROFILE_FLOOR_NOT_MET appended (:251). That code is not an *_UNVERIFIED code, so the decision is reject (:254-257). Source profile: src/services/gamingHybridCandidates.ts:557-570 rejects any decision other than accept or partial. Evidence profile: src/services/gamingHybridKnowledge.ts:1014-1016 and :1096-1103, src/services/gamingPipeline.ts:1249-1258 and :1914-1934. meets(durable) also sets qualityEligible (:265), which gates durable storage (gamingHybridCandidates.ts:985-997) and held-authority reassessment (src/services/gamingWebContext.ts:1941-1951).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A source truncated in extraction (resilience 3, src/shared/gaming/gamingClearSource.ts:1051) would be admitted for current-state questions, and with meets(durable) gone a page scoring leverage 1 (no topical relevance) would become qualityEligible and could be stored as approved knowledge for later answers. At evidence profile the overall floor is nearly inert by hand arithmetic (not executed): the worst case is 3.455 against 3.5, only under static weights with short passages, duplicate text and lexical coverage below about 0.09.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "The floor arithmetic is deterministic, and the clarity, alignment and resilience sub-floors encode extraction usability, identity and truncation, which the redesign keeps. The only wording-derived input is leverage (gamingClearSource.ts:1046; src/shared/gaming/gamingClearEvidence.ts:243). Ledger caveat: if source relevance or topic coverage is demoted or moved to the judge without re-sourcing leverage, this floor silently re-imposes the lexical decision (hand arithmetic: a navigation-dense page with leverage 1 scores 3.175 under static weights against the 3.25 source floor).",
+    "correction": "'retain' is right for the mechanism, but the entry should record the leverage coupling; the mixed label hides that leverage is the only wording-derived input."
+   }
+  },
+  {
+   "id": "clear/clear-policy-hash-fingerprint",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "94-106",
+   "symbol": "gamingClearHash / gamingClearContextFingerprint",
+   "stage": "other",
+   "responsibility": "Bind every assessment to content, policy version, registry revision and request context.",
+   "mechanism": "SHA-256 of key-sorted JSON; fingerprint wraps rubric version, policy version, registry {version, revision, contentHash} and caller context.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Pure integrity primitive. A policy or registry change invalidates old decisions by design.",
+   "controlToKeep": "Canonical SHA-256 binding that includes policy version and registry content hash.",
+   "callers": [
+    "src/services/gamingEvidenceJudge.ts:95",
+    "src/services/gamingPipeline.ts:1940",
+    "src/shared/gaming/gamingClearEvidence.ts:228-235",
+    "src/shared/gaming/gamingClearSource.ts:1035"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/clear-audit-provider-routing.test.ts",
+    "tests/gaming-evidence-first-corpus.test.ts",
+    "tests/gaming.direct-answer.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-policy-gate-findings",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "220-223, 227-231",
+   "symbol": "createGamingClearAssessment",
+   "stage": "other",
+   "responsibility": "Convert gate states into blocking findings.",
+   "mechanism": "conflict gives <GATE>_CONFLICT; not_applicable gives <GATE>_REQUIRED (freshness exempt when not required); required unknown gives <GATE>_UNVERIFIED.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "The mapping is sound. Its false rejections are inherited from the lexical claimSupport input (CLAIMSUPPORT_UNVERIFIED).",
+   "controlToKeep": "An unknown required gate never passes; a conflict always blocks.",
+   "reasonCodes": [
+    "IDENTITY_CONFLICT",
+    "COMPATIBILITY_CONFLICT",
+    "CLAIMSUPPORT_UNVERIFIED",
+    "FRESHNESS_UNVERIFIED",
+    "PROVENANCE_UNVERIFIED",
+    "SECURITY_CONFLICT"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-calibration.test.ts",
+    "tests/gaming-historical-status-compatibility.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file"
+  },
+  {
+   "id": "clear/clear-policy-dimension-unevaluated",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "232-236, 248",
+   "symbol": "createGamingClearAssessment",
+   "stage": "other",
+   "responsibility": "Refuse to accept while any dimension is unknown.",
+   "mechanism": "Completed assessment with a non-evaluated dimension adds blocking DIMENSION_UNEVALUATED; non-completed status nulls all scores.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Always accompanies an unknown identity or provenance input; yields clarify rather than reject.",
+   "controlToKeep": "Missing evaluation is never read as a pass.",
+   "reasonCodes": [
+    "DIMENSION_UNEVALUATED"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file"
+  },
+  {
+   "id": "clear/clear-policy-decision",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearPolicy.ts",
+   "lines": "252-257",
+   "symbol": "createGamingClearAssessment (decision)",
+   "stage": "other",
+   "responsibility": "Compute the final decision from gates and blocking findings.",
+   "mechanism": "Not completed gives unavailable; any gate conflict gives reject; no blocking gives accept; blocking codes all ending _UNVERIFIED or DIMENSION_UNEVALUATED give partial or clarify; otherwise reject.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "Unknown-versus-reject is decided by a suffix regex on code names. QUESTION_COVERAGE_INSUFFICIENT therefore hard-rejects. A closed judge verdict needs an explicit verdict-to-decision table.",
+   "controlToKeep": "Backend-only decision; conflict rejects; unknown never accepts.",
+   "wordingArtifacts": [
+    "/(?:_UNVERIFIED|DIMENSION_UNEVALUATED)$/u applied to finding code names"
+   ],
+   "tests": [
+    "tests/gaming-clear-policy.test.ts",
+    "tests/gaming-clear-calibration.test.ts",
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-legacy-minecraft-aliases",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGameIdentity.ts",
+   "lines": "189-198",
+   "symbol": "normalizeGamingMinecraftEdition / readGamingMinecraftEditionScope",
+   "stage": "other",
+   "responsibility": "Deprecated compatibility wrappers around the registry edition functions.",
+   "mechanism": "Direct delegation. A repository grep found no caller under src.",
+   "basis": "identity-metadata",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "remove",
+   "rationale": "Unused and already marked deprecated; the registry functions cover the responsibility.",
+   "controlToKeep": "Edition recognition and acquired edition scope continue through normalizeGamingRegistryEdition and readGamingRegistryEditionScope.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-evaluation-reason-taxonomy",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceEvaluation.ts",
+   "lines": "10-32",
+   "symbol": "REJECTION_STAGES",
+   "stage": "other",
+   "responsibility": "Closed map from rejection reason codes to evaluation stages for diagnostics.",
+   "mechanism": "Assigns each known code to one of nine stages and whitelists stage codes; QUESTION_COVERAGE_INSUFFICIENT and INSUFFICIENT_GAMEPLAY_EVIDENCE sit under relevance. It grants no acquisition, generation or storage authority (line 1) and is written only by the hybrid path.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "refactor",
+   "rationale": "The taxonomy has no code for a judge verdict or an old-versus-new disagreement, and lexical coverage failure is recorded as a relevance fact.",
+   "controlToKeep": "The closed code set and the rule that the trace never grants authority; add judge and shadow codes inside the same closed contract.",
+   "reasonCodes": [
+    "QUESTION_COVERAGE_INSUFFICIENT",
+    "INSUFFICIENT_GAMEPLAY_EVIDENCE",
+    "CONTRADICTORY_STRUCTURAL_RECORDS",
+    "GAME_MISMATCH",
+    "GAME_IDENTITY_UNVERIFIED",
+    "GAMING_CLEAR_SOURCE_REJECTED",
+    "SOURCE_VALIDATION_REJECTED",
+    "EVIDENCE_SELECTION_FAILED",
+    "EVIDENCE_NOT_SELECTED"
+   ],
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:242"
+   ],
+   "tests": [
+    "tests/gaming-source-evaluation-trace.test.ts",
+    "tests/gaming-source-evaluation-failures.test.ts",
+    "tests/gaming-generic-diagnostics.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-evaluation-update",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceEvaluation.ts",
+   "lines": "102-107",
+   "symbol": "updateGamingSourceEvaluation",
+   "stage": "other",
+   "responsibility": "Records a stage outcome on a source trace.",
+   "mechanism": "Ignores updates after rejection or interruption, replaces unknown codes with STAGE_NOT_RUN, sanitizes the diagnostic and sets outcome selected when the selection stage passes.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Trace bookkeeping; no decision reads it.",
+   "controlToKeep": "First rejection is final in the trace and unknown codes are never recorded.",
+   "tests": [
+    "tests/gaming-source-evaluation-trace.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-evaluation-reject",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceEvaluation.ts",
+   "lines": "108-139",
+   "symbol": "rejectGamingSourceEvaluation",
+   "stage": "other",
+   "responsibility": "Records a rejection with failure class and replacement eligibility.",
+   "mechanism": "Maps unknown reasons to SOURCE_VALIDATION_REJECTED, treats REQUEST_CANCELLED as interrupted, assigns a failure class (coverage failures fall to gameplay_quality) and marks recovery denied for security, budget, duplicate and cancellation codes. git grep finds no consumer of recovery outside hybrid logging.",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Diagnostic record; existing grants and budgets remain authoritative (line 68).",
+   "controlToKeep": "Security and budget rejections are never marked recoverable.",
+   "reasonCodes": [
+    "SOURCE_VALIDATION_REJECTED",
+    "REQUEST_CANCELLED",
+    "REPLACEMENT_CANDIDATE_ELIGIBLE",
+    "CANDIDATE_RECOVERY_DENIED"
+   ],
+   "tests": [
+    "tests/gaming-source-evaluation-failures.test.ts",
+    "tests/gaming-source-evaluation-trace.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-evaluation-projection",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceEvaluation.ts",
+   "lines": "141-151 (also correlation 71-72, safeDiagnostic 74-91, create 92-101)",
+   "symbol": "projectGamingSourceEvaluation",
+   "stage": "other",
+   "responsibility": "Closed projection that protects logs from unexpected trace content.",
+   "mechanism": "Rebuilds the trace from allow-listed fields: correlation ids by pattern, bounded integers, closed enums, 64-hex content hash, known reason codes only and at most eight reasons.",
+   "basis": "security",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Logging safety boundary; no source text or values can pass.",
+   "controlToKeep": "The second closed projection before any trace is logged or returned.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:705"
+   ],
+   "tests": [
+    "tests/gaming-source-evaluation-trace.test.ts",
+    "tests/gaming-generic-diagnostics.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-live-observation-vocabulary",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/liveValidationObservation.ts",
+   "lines": "10-199",
+   "symbol": "GAMING_INTEGRITY_FAILURES / GAMING_CITATION_RESOLUTIONS / GAMING_CLAIM_REJECTION_REASONS / gamingIntegrityFailure / projectGamingClaimCounts / createLiveValidationObservation",
+   "stage": "other",
+   "responsibility": "Closed diagnostic vocabularies and projections for generation, integrity, citation and claim outcomes.",
+   "mechanism": "Codes outside the closed lists are dropped by the projection helpers (41-70); reason codes must match ^[A-Z][A-Z0-9_]{0,79}$ (139); conflict is classified by a regex over code names for CONFLICT, CONTRADICTORY or MISMATCH (185).",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "refactor",
+   "rationale": "The lists have no entries for the redesign verdicts INSUFFICIENT_EVIDENCE and AMBIGUOUS, so new outcomes would be invisible or misclassified in observations and replay evidence.",
+   "controlToKeep": "Closed, bounded, redacted diagnostic codes only; no free text.",
+   "reasonCodes": [
+    "CONTRADICTED",
+    "INDETERMINATE",
+    "SUBJECT_BINDING",
+    "EVIDENCE_BINDING",
+    "COVERAGE_GAP",
+    "UNSUPPORTED",
+    "NOT_ASSESSED"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}

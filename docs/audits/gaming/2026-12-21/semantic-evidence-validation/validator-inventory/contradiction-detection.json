@@ -1,0 +1,800 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "contradiction-detection",
+ "rows": [
+  {
+   "id": "integrity/integrity-contradicts-action-limit",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "318-345",
+   "symbol": "contradictsActionLimit",
+   "stage": "contradiction-detection",
+   "responsibility": "Reject an answer that instructs an action the answer or evidence says cannot be done.",
+   "mechanism": "Collects whole statements of the form 'X cannot|can't be <verb>ed' from the answer and all evidence, then rejects an answer line 'X can be <verb>ed' or a command '<verb> X' whose verb plus 'ed' (or doubled consonant) and object match. String equality of object and verb form; a y-to-ied verb such as parry never matches.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "It runs before the judge and decides contradiction from one sentence shape, missing exceptions stated in the next sentence and irregular verb forms. A CONTRADICTED verdict bound to the limiting passage covers both directions.",
+   "controlToKeep": "An answer must not instruct an action the selected evidence explicitly rules out for the same object; that outcome is CONTRADICTED and blocks delivery.",
+   "falseRejectionExample": "Q: 'How do I hurt ghost enemies?' Source: 'Ghost enemies cannot be damaged. Silver weapons are the exception.' Answer: 'Damage ghost enemies with silver weapons [1].' is rejected as CONTRADICTORY_ACTION (by reading).",
+   "wordingArtifacts": [
+    "cannot|can't be <verb>ed as a whole sentence",
+    "can be <verb>ed",
+    "command verb plus ed",
+    "at|with|by|using tail"
+   ],
+   "unsafeIfDeleted": "'Upgrade the Flux Kite at the dock. [1]' would pass when the evidence says 'The Flux Kite cannot be upgraded.' (tests/gaming-ordinary-request-coverage.test.ts:825-837).",
+   "reasonCodes": [
+    "CONTRADICTORY_ACTION"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:360",
+    "src/services/gamingAnswerIntegrity.ts:2408"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "contradictsActionLimit (src/services/gamingAnswerIntegrity.ts:318-345) -> L360 (conversation) and L2408 (grounded) return CONTRADICTORY_ACTION. checkGamingAnswerIntegrity is reached from src/services/gamingPipeline.ts:1574, 1593, 1601, 1617 (integrityFailure -> throw L1641-1646), gamingAnswerIntegrity.ts:520 (patch review), src/services/gamingGameplaySelection.ts:160 and src/services/gamingPatchSelection.ts:71; the conversation check from gamingPipeline.ts:1573 and src/services/gamingHybridKnowledge.ts:1201 (503 INVALID_GENERATED_ANSWER).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'Upgrade the Flux Kite at the dock. [1]' delivered when the evidence says 'The Flux Kite cannot be upgraded.' (tests/gaming-ordinary-request-coverage.test.ts:825-837): reversed meaning.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "L326 needs a whole statement '<subject> cannot|can't be <verb>ed'; L333-343 then look for the same verb as a passive or as a command formed by adding 'ed' or doubling the final consonant. By reading, 'cannot be parried' versus 'Parry it' never matches (parried is not parry + ed) and irregular participles (hit, broken, sold) never register, while 'Open the gate with the lever' is rejected when the evidence says 'The gate cannot be opened.' and then explains the lever. Contradiction of a stated limit is a CONTRADICTED verdict bound to the limiting passage. Remove the rule only on routes the judge covers; on the conversation route (no evidence, L360) it can stay as a cheap self-consistency check.",
+    "correction": "Callers missed: through checkGamingAnswerIntegrity it also runs at gamingAnswerIntegrity.ts:520, gamingGameplaySelection.ts:160 and gamingPatchSelection.ts:71."
+   }
+  },
+  {
+   "id": "integrity/integrity-acquired-claim-contradiction",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1460-1472, 1952-1965",
+   "symbol": "contradictsAcquiredClaim / materialConflict in render",
+   "stage": "contradiction-detection",
+   "responsibility": "Withhold the selection when the offered catalog itself contains contradicting facts about the same subject and version.",
+   "mechanism": "Mixed: re-runs hasGamingProseConflict over all non-unit evidence text (wording) and compares every pair of catalog entries sharing subjectId and version through typed fact comparison and conversion results (exact). Any hit withholds the entire answer.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The typed pair check is deterministic and valuable; the pool-wide prose rule and whole-answer consequence should become a per-claim CONTRADICTED verdict.",
+   "controlToKeep": "Contradicting typed values for the same subject and version in the offered evidence block delivery and cannot be hidden by selecting only one side.",
+   "falseRejectionExample": "Q: 'Explain Night Circuit.' Source A: 'Night Circuit has six stages.' Source B: 'Night Circuit has eight stages. That total needs the season pass.' The condition sits in a separate sentence, so the counts are read as contradicting and the whole answer is withheld (by reading).",
+   "unsafeIfDeleted": "The model could select only one of two disagreeing counts for the same subject and deliver it as verified.",
+   "reasonCodes": [
+    "CONTRADICTED"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:1954-1960"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "contradictsAcquiredClaim (src/services/gamingAnswerIntegrity.ts:1460-1472) and the render-time conflict block L1952-1965: typed pairs L1956-1960 plus hasGamingProseConflict L1954 -> rejection CONTRADICTED -> throw L1900 -> src/services/gamingPipeline.ts:1651-1655 (answer withheld).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "The model selects one of two disagreeing counts for the same subject and it is delivered as verified.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Typed same-subject comparisons are structural once facts exist, and same-subject same-version numeric disagreement is deterministic numeric consistency that should remain, but scoped to the claims that depend on the conflicting entries rather than the whole catalog. The facts come from English frames (integrity-subject-evidence-projection) and the prose half is the four prose-conflict validators; whether two passages really share scope (difficulty, edition, patch) goes to the judge as CONTRADICTED or AMBIGUOUS."
+   }
+  },
+  {
+   "id": "clear/clear-answer-contradiction-ref",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "442-445",
+   "symbol": "runGamingClearAnswerAudit (CONTRADICTED_CLAIM binding)",
+   "stage": "contradiction-detection",
+   "responsibility": "[No production importer] A contradiction must cite a selected chunk.",
+   "mechanism": "CONTRADICTED_CLAIM without a selected chunkId is rewritten to UNSUPPORTED_CLAIM.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Contradiction needs affirmative bound evidence, never silence. Both codes still block.",
+   "controlToKeep": "CONTRADICTED requires an evidence reference to a selected passage.",
+   "reasonCodes": [
+    "CONTRADICTED_CLAIM",
+    "UNSUPPORTED_CLAIM"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-docevidence-conflict-marking",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentEvidence.ts",
+   "lines": "47",
+   "symbol": "markGamingEvidenceUnitConflicts call",
+   "stage": "contradiction-detection",
+   "responsibility": "Marks records that assert different values for the same identity within one document.",
+   "mechanism": "Units sharing a location, statistic or patch-change identity but carrying different values are set to integrity status ambiguous with reason contradictory_structural_records (src/shared/gaming/gamingStructuralEvidence.ts:524-534), which keeps them out of supporting evidence.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Deterministic contradiction detection over normalized field tuples; the judge's CONTRADICTED verdict should add to it, not replace it.",
+   "controlToKeep": "Contradictory records are never resolved toward the requested value.",
+   "reasonCodes": [
+    "contradictory_structural_records"
+   ],
+   "tests": [
+    "tests/gaming-html-evidence.test.ts",
+    "tests/gaming-structural-sufficiency.test.ts",
+    "tests/gaming-claim-corroboration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-metadata-conflict",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "521-526",
+   "symbol": "freshness",
+   "stage": "contradiction-detection",
+   "responsibility": "Reject a source whose own applicability metadata contradicts itself.",
+   "mechanism": "Contradictory acquired metadata rejects the candidate with CONTRADICTORY_SOURCE_METADATA.",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Applicability contradiction detection on metadata, not prose.",
+   "controlToKeep": "Metadata contradiction rejection.",
+   "reasonCodes": [
+    "CONTRADICTORY_SOURCE_METADATA"
+   ],
+   "tests": [
+    "tests/gaming-cr2-retention.test.ts",
+    "tests/gaming-freshness.test.ts",
+    "tests/gaming-source-evaluation-stages.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-material-conflict",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "831-834",
+   "symbol": "hasGamingMaterialConflict",
+   "stage": "contradiction-detection",
+   "responsibility": "Recognise a material conflict in a CLEAR assessment.",
+   "mechanism": "True when blocking findings include CONTRADICTORY_EVIDENCE, CONTRADICTORY_STRUCTURAL_RECORDS, APPLICABILITY_CONFLICT or CONFLICTING_CURRENTNESS.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Contradiction veto over the whole pool; a judge CONTRADICTED verdict should add to it, not replace it.",
+   "controlToKeep": "The four-code conflict set.",
+   "reasonCodes": [
+    "CONTRADICTORY_EVIDENCE"
+   ],
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:824",
+    "src/services/gamingHybridCandidates.ts:858"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-claim-corroboration.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-claim-corroboration-log",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "980-998",
+   "symbol": "answer",
+   "stage": "contradiction-detection",
+   "responsibility": "Record how well claims are corroborated across the selected sources.",
+   "mechanism": "assessGamingClaimCorroboration classifies claims as independently_corroborated, single_source, conflicting or unverified from evidence units and identity flags; counts are logged as gaming.claim.corroboration and attached to the knowledge for CLEAR, which raises them with a false second argument (gamingClearEvidence.ts 216-220; blocking semantics not confirmed here).",
+   "basis": "structural",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Telemetry and input to CLEAR; no gate in this file acts on it directly.",
+   "controlToKeep": "Content-free corroboration telemetry.",
+   "tests": [
+    "tests/gaming-claim-corroboration.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file"
+  },
+  {
+   "id": "hybrid/hybrid-full-pool-conflict-merge",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1702-1713",
+   "symbol": "retained",
+   "stage": "contradiction-detection",
+   "responsibility": "Re-select from every still-valid accepted artifact and carry full-pool conflict findings into the answer path.",
+   "mechanism": "v2: selectGamingHybridAcceptedEvidence runs over all artifacts; its materialConflict and structuralConflictAssessmentUnavailable flags are OR-ed into the combined knowledge, and its selected sources and chunks replace earlier entries for the same sources.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Ensures compaction or retention limits never hide a conflict; note that the chunks it forwards are already the lexically selected subset (see hybrid-accepted-evidence-reselection).",
+   "controlToKeep": "OR-merge of conflict and inspection-unavailable flags from the complete accepted pool.",
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-currentness-claim-veto",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1575-1577",
+   "symbol": "gamingAnswerClaimsVerifiedCurrentness (call site)",
+   "stage": "contradiction-detection",
+   "responsibility": "Stop a version-scoped answer from asserting verified currentness.",
+   "mechanism": "With a scoped notice and no source-scoped delivery, a phrase detector over the answer (src/shared/gaming/gamingFreshnessDisposition.ts:87, not read) sets UNSUPPORTED_CURRENTNESS_CLAIM.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The guard targets assistant assertions of verification. Whether a currentness statement is a scoped source claim is a judge question; the scoped notice must stay.",
+   "controlToKeep": "A documented-version answer never claims to be verified current, and the scoped notice is always shown.",
+   "falseRejectionExample": "Question 'Explain Expert Venture mode in 8.0' with source text that describes the mode as currently available; a faithful paraphrase keeping that wording may match the detector and void the whole answer. Detector patterns were not read.",
+   "unsafeIfDeleted": "An answer scoped to documentation for 8.0 could state that it is verified for the latest patch.",
+   "reasonCodes": [
+    "UNSUPPORTED_CURRENTNESS_CLAIM"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/gaming-evidence-first-corpus.test.ts",
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/services/gamingPipeline.ts:1575-1577 sets integrityFailure UNSUPPORTED_CURRENTNESS_CLAIM, which reaches 1641-1645 and GAMING_ANSWER_REJECTED. scopedNotice exists only with prepared.requireRequestCoverage (1163-1164), so this call site is live only for hybrid v2 version-scoped answers. Hybrid applies the same detector again at delivery under a wider condition (src/services/gamingHybridKnowledge.ts:1076), and the integrity check applies it to advisory answers (src/services/gamingAnswerIntegrity.ts:2443).",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "This call site alone: none found. Hybrid line 1076 still returns 503 for the same text; the only change is that the judge may be called first. Detector removed at all sites: a version-scoped or unverified-freshness answer stating 'this build is verified for the latest patch' or 'the current patch is 1.2' would be delivered, and a passage-bound judge can mark an old page's 'current' sentence SUPPORTED.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It protects the scope of what the backend proved, not the truth of a passage, so a passage-bound judge is the wrong owner; do not transfer it wholesale. Keep it, merge the duplicate sites, and narrow it to assistant-voiced verification and currentness assertions. As written, its 12 alternatives (src/shared/gaming/gamingFreshnessDisposition.ts:92-104) also veto source-stated facts (derived by reading, not run): 'is available on all platforms', 'has now been released', 'Equip the newest armor set for this build'.",
+    "correction": "The detector the reader did not open is a pure English phrase list. It is used at five production sites (gamingPipeline.ts:1575; gamingHybridKnowledge.ts:1076; gamingAnswerIntegrity.ts:355, 1489, 2443), so this row is one of several and the call site is redundant on its only live lane. src/shared/gaming/gamingCurrentnessPreviewFixture.ts:302-308 pins its behaviour. Lines 1575-1577 are correct."
+   }
+  },
+  {
+   "id": "integrity/integrity-corroboration-lineage-and-claim-status",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClaimCorroboration.ts",
+   "lines": "22-44, 165-201",
+   "symbol": "parserOwnedRecordFingerprint / claim status",
+   "stage": "contradiction-detection",
+   "responsibility": "Collapse copied reports into one lineage and classify each structured claim as corroborated, single-source, conflicting or unverified.",
+   "mechanism": "SHA-256 fingerprints of normalized parser-owned fields plus union-find over source families collapse copies. A claim with more than one distinct supported value hash is 'conflicting', none supported 'unverified', more than one reviewed independent family 'independently_corroborated', else 'single_source'. Exact equality of normalized structured values; prose is never read.",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "CLEAR consumes the summary only as non-blocking warnings, so it cannot reject an answer. Value-hash equality would flag formatting differences as conflicting if it were ever made blocking.",
+   "controlToKeep": "Conflicting structured values stay visible as warnings and cannot override the full-pool conflict gate.",
+   "reasonCodes": [
+    "DUPLICATED_CLAIM_REPORTS",
+    "STRUCTURED_CLAIMS_UNVERIFIED",
+    "CLAIM_CORROBORATION_UNVERIFIED",
+    "SINGLE_SOURCE_CLAIMS",
+    "CONFLICTING_CLAIM_REPORTS"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:980",
+    "src/shared/gaming/gamingClearEvidence.ts:216-220"
+   ],
+   "tests": [
+    "tests/gaming-claim-corroboration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-evidence-contradiction",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "180-191, 199, 237",
+   "symbol": "contradictory",
+   "stage": "contradiction-detection",
+   "responsibility": "Reject a set whose members materially disagree.",
+   "mechanism": "Structural conflict, coverage materialConflict, knowledge.materialConflict, hasGamingProseConflict over prose and judge spans, or differing mechanicValues for one key (first 16 per item); sets compatibility to conflict.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "mechanicValues and structural conflicts are deterministic. hasGamingProseConflict compares polarity, counts and prices keyed on question tokens (gamingMaterialClaims.ts:73-146) and can miss or over-fire on phrasing.",
+   "controlToKeep": "Any detected contradiction rejects; a judge CONTRADICTED verdict must also set this gate.",
+   "falseRejectionExample": "Possible, not executed: two passages giving the same cost for different difficulty tiers read as a price conflict.",
+   "unsafeIfDeleted": "tests/gaming-clear-evidence.test.ts:670-675: contradictory mechanics across sources would be accepted and one side asserted as fact.",
+   "reasonCodes": [
+    "CONTRADICTORY_EVIDENCE",
+    "COMPATIBILITY_CONFLICT"
+   ],
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-claim-corroboration.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "contradictory (src/shared/gaming/gamingClearEvidence.ts:184-191) -> CONTRADICTORY_EVIDENCE (:199) and compatibility conflict (:237) -> hard conflict -> reject (src/shared/gaming/gamingClearPolicy.ts:253-255) -> src/services/gamingHybridKnowledge.ts:1014-1016, src/services/gamingPipeline.ts:1249-1258. Selection uses the same signal: src/services/gamingHybridCandidates.ts:819 and :831-834 derive materialConflict -> gamingHybridKnowledge.ts:696-697 discovery with CONTRADICTORY_EVIDENCE, treated as blocked (:482-484). hasGamingProseConflict also empties selection (src/shared/gaming/gamingStoredEvidenceCore.ts:468, :516-517) and stops judge preparation (src/services/gamingEvidenceJudge.ts:109-111).",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Two admitted passages that give different costs, counts or ingredient amounts for the same thing would both reach generation and the model would pick or blend one; the answer would state a number that one of its cited sources contradicts.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Structured tuple conflict and the mechanicValues map (:188-191) compare field values; hasGamingProseConflict (src/shared/gaming/gamingMaterialClaims.ts:73-146) extracts facts with literal sentence grammar and then compares normalized counts, prices, recipes or polarity. It is fail-closed numeric and tuple consistency, which the redesign assigns to deterministic integrity, so do not remove it. Because the prose extractor is grammar-bound it misses paraphrased contradictions; add the judge's CONTRADICTED verdict as a second source of conflicts, not a replacement.",
+    "correction": "Agree with mixed. 'refactor' must not mean moving contradiction detection wholly to the judge. Unrecorded side effect: a detected prose conflict empties the entire selection (gamingStoredEvidenceCore.ts:516-517)."
+   }
+  },
+  {
+   "id": "clear/clear-coverage-disembarkation-recipe",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "313-314, 319-331, 382-383, 390-393",
+   "symbol": "ambiguousDisembarkation / conflictingRecipes",
+   "stage": "contradiction-detection",
+   "responsibility": "Detect two different handoffs or recipes for one requirement.",
+   "mechanism": "Collects up to two distinct handoff or recipe identities; two handoffs give the clarification 'Where did you get off the boat?', two recipes give materialConflict.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Conflict rule is sound but the extractors are closed phrase grammars for two specific question shapes, with a game-specific clarification string.",
+   "controlToKeep": "Two materially different answers for one requirement never become one confident answer.",
+   "wordingArtifacts": [
+    "hard-coded clarification 'Where did you get off the boat?'"
+   ],
+   "unsafeIfDeleted": "Two different ingredient lists for the same item would both be passed to generation as consistent evidence.",
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-guide-request-selection.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "More than one distinct handoff sets ambiguousDisembarkation (src/shared/gaming/gamingClearEvidence.ts:326-331, :382) -> fixed boat-checkpoint clarification (:390-391) -> src/services/gamingHybridKnowledge.ts:698-699. More than one distinct recipe sets conflictingRecipes (:319-322, :383) -> materialConflict true (:392-393) -> contradictory in CLEAR (:184) and discovery with CONTRADICTORY_EVIDENCE at gamingHybridKnowledge.ts:696-697.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Two sources giving different ingredient quantities for the same item would both count as support and the answer would state one set as fact; two different routes after the same checkpoint would be merged or one chosen silently.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Extraction is closed grammar (recipe tuples, src/shared/gaming/gamingRetrievalPolicy.ts:1662-1711; handoffs, :181-197), but the decision is the set size of normalized tuples. The safety content is 'distinct supported tuples for one requirement means conflict or clarification', a consistency rule that should run deterministically over the judge's quoted spans for every requirement, not only recipes and one scripted checkpoint. The hard-coded clarification string and watercraft grammar are scenario-specific and should not be carried forward as is; the narrated-handoff branch depends on registry guide-topic actors (:138-143) that exist for one game (src/shared/gaming/gamingGameRegistryData.ts:54-62)."
+   }
+  },
+  {
+   "id": "identity/identity-freshness-field-contradiction-scan",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "278-340",
+   "symbol": "extractGamingFreshnessMetadata (fieldValue, inspectField, full-field scan, boundedList)",
+   "stage": "contradiction-detection",
+   "responsibility": "Find label contradictions anywhere in the document without taking late positive proof.",
+   "mechanism": "Scans every supported label in the full text and in metadata units (1,024 cap, 513-character value window). A late value with no bounded counterpart, an overlong value or a malformed list of more than eight items sets invalidMetadata; a differing value sets conflict.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Full-document negative inspection is a real integrity control. Its false rejections disappear if unverified metadata downgrades instead of dropping.",
+   "controlToKeep": "Contradictions are inspected across the full bounded document while positive proof stays inside the primary window.",
+   "falseRejectionExample": "Question: 'How do I parry in Elden Ring?' Source: a long page whose footer at character 40,000 reads 'Platforms: PC, PS5, Xbox' -> no bounded counterpart -> metadataUnverified -> dropped.",
+   "unsafeIfDeleted": "A restriction or contradicting label placed after the 32,000-character window (for example a late 'Edition: Bedrock') would be invisible.",
+   "reasonCodes": [
+    "CONTRADICTORY_SOURCE_METADATA",
+    "APPLICABILITY_METADATA_UNVERIFIED"
+   ],
+   "tests": [
+    "tests/gaming-generic-late-applicability.test.ts",
+    "tests/gaming-comparison-global-applicability.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingFreshnessCore.ts:278-340 inside extractGamingFreshnessMetadata: inspectField (297-307) sets invalidMetadata for an empty or overlong value or a field with no bounded counterpart (304) and conflict for a different value (305); the full-text scan (308-319), Game declarations (321-325) and metadata units (326-330) feed it; boundedList (331-340) invalidates malformed lists. Outcomes: metadataUnverified (463) -> filter 589 and compatibility 'unknown' (src/shared/gaming/gamingClearSource.ts:1029); metadataConflict (462) -> src/services/gamingHybridCandidates.ts:521-526.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A contradicting label beyond the first 32,000 characters or 500 lines (for example a late 'Edition: Bedrock' on a page whose bounded header says Java) would be ignored and the page treated as consistently scoped.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "It is the contradiction check that stops a late or out-of-bounds restriction from being ignored, which is an integrity property. It inherits the prose label grammar of validator 28; once labels come from parser-owned records its inputs become structural. One policy change is worthwhile: a late label with no bounded counterpart (304) should lead to unverified-applicability handling, not to dropping the source.",
+    "correction": "Callers were left empty: it is internal to extractGamingFreshnessMetadata, whose external callers are listed under validator 27. Apart from the shared label words, the decision is positional and structural (bounds, value equality), not natural-language. The entry's example (a label beyond the bounded region with no counterpart -> unverified) matches line 304."
+   }
+  },
+  {
+   "id": "identity/identity-freshness-mechanic-grammar",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "378-388",
+   "symbol": "extractGamingFreshnessMetadata (Mechanic label grammar)",
+   "stage": "contradiction-detection",
+   "responsibility": "Read explicit numeric mechanic claims for cross-source comparison.",
+   "mechanism": "A line starting 'Mechanic:' must match 'key = number unit' with a closed unit list; anything else, or more than 16, sets invalidMetadata; the same key with another value sets conflict. The label is matched case-insensitively anywhere in prose.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "The grammar is a sound numeric-consistency device but it should bind only to parser-owned metadata records, not to the word 'mechanic:' in prose.",
+   "controlToKeep": "Explicit same-mechanic numeric claims that differ still surface as a conflict, and malformed metadata records are not silently ignored.",
+   "falseRejectionExample": "Question: 'How does stagger work in Elden Ring?' Source: 'Key mechanic: stance damage builds until the enemy staggers.' -> read as a malformed Mechanic label -> metadataUnverified -> dropped (code trace of 210-217 and 379-382).",
+   "unsafeIfDeleted": "Two sources stating different explicit values for the same mechanic would no longer be comparable.",
+   "reasonCodes": [
+    "APPLICABILITY_METADATA_UNVERIFIED",
+    "CONTRADICTORY_SOURCE_METADATA"
+   ],
+   "tests": [
+    "tests/gaming-currentness-adapters.test.ts",
+    "tests/gaming-clear-evidence.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingFreshnessCore.ts:378-388: a line starting 'Mechanic:' that does not match 'name = number unit', or a 17th mechanic, sets invalidMetadata (382) -> metadataUnverified (463) -> filter 589 and compatibility 'unknown'; a repeated key with a different value sets conflict (386) -> metadataConflict -> src/services/gamingHybridCandidates.ts:521-526. Parsed values are compared at 628-632 and 705-725 (EXPLICIT_MECHANIC_VALUE_CONFLICT, LOWER_AUTHORITY_CONFLICT_EXCLUDED), src/shared/gaming/gamingGuideApplicability.ts:92-94 (CURRENT_UPDATE_CHANGES_GUIDE_MECHANIC), src/shared/gaming/gamingFreshnessDisposition.ts:131-134 and src/shared/gaming/gamingClearEvidence.ts:188-191.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Different numeric values for the same labelled mechanic across sources would no longer be compared, so a guide value superseded by an official patch value could be delivered as current. This matters only for labelled 'Mechanic: name = number' records; ordinary prose numbers are not covered by it today.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Comparing explicit numeric values for the same mechanic is the numeric-consistency check the redesign keeps. Bind it to parser-owned structured records or to judge-extracted, quote-bound numeric claims. The prose trigger should go: 'Mechanic' is not a structural label (252), so today only running prose can produce these lines.",
+    "correction": "Callers were left empty; consumers are listed above. Code-reading trace (not executed): ordinary prose such as 'Key mechanic: stance breaking.' matches the label pattern, fails the grammar at 381 and marks the whole source's applicability unverified."
+   }
+  },
+  {
+   "id": "identity/identity-freshness-mechanic-value-conflict",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "703-729",
+   "symbol": "evaluateGamingFreshness (mechanic value comparison)",
+   "stage": "contradiction-detection",
+   "responsibility": "Detect explicit numeric disagreement between sources about the same mechanic.",
+   "mechanism": "Compares closed-grammar mechanic values by authority rank: a weaker source that disagrees is excluded, equal-rank disagreement makes the evaluation conflicting.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Numeric consistency over explicit values; a model for the deterministic side of contradiction handling.",
+   "controlToKeep": "Two same-authority sources giving different values for one explicit mechanic are reported as a conflict, and version numbers never decide precedence.",
+   "reasonCodes": [
+    "EXPLICIT_MECHANIC_VALUE_CONFLICT",
+    "LOWER_AUTHORITY_CONFLICT_EXCLUDED"
+   ],
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-currentness-adapters.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-prose-conflict-direction-denial",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingMaterialClaims.ts",
+   "lines": "73-93",
+   "symbol": "hasGamingProseConflict (instruction versus denial)",
+   "stage": "contradiction-detection",
+   "responsibility": "Detect an instruction and its explicit denial anywhere in the acquired prose pool.",
+   "mechanism": "Splits every passage into statements, strips a leading 'In <requested game>,' scope, normalizes each statement with gamingClaimWords, and returns true when the same normalized action appears both plain and after cannot, can't, must not, should not, do not, don't or never, provided it shares any token with the question (stop words included). One hit vetoes the whole pool.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Useful as a cheap candidate detector, but as a pool-wide veto it returns zero selected evidence and silently pre-empts the judge. Keep detection, send candidate pairs to a CONTRADICTED verdict and withhold only the affected claim.",
+   "controlToKeep": "An instruction and its direct denial for the same scope are never both delivered as agreed fact; contradiction stays a blocking outcome the model cannot resolve by choice.",
+   "falseRejectionExample": "Q: 'Can I respawn at a bed?' Source A: 'You can respawn at a bed.' Source B, under a Hardcore-mode heading: 'You cannot respawn at a bed.' The heading scope is not in the sentence, so the whole pool is vetoed (by reading).",
+   "wordingArtifacts": [
+    "cannot|can't|must not|should not|do not|don't|never",
+    "you can|must|should prefix",
+    "statement split on newline, semicolon, sentence end",
+    "question tokens not stop-word filtered"
+   ],
+   "unsafeIfDeleted": "'Restart the tide pump by pulling the chain twice.' and its denial would both be selectable and the answer could present either as settled (tests/gaming-material-claims.test.ts:37-47).",
+   "reasonCodes": [
+    "CONTRADICTORY_EVIDENCE",
+    "CONTRADICTED",
+    "NOT_ASSESSED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:468",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:516",
+    "src/shared/gaming/gamingClearEvidence.ts:185, 187",
+    "src/services/gamingAnswerIntegrity.ts:1954",
+    "src/services/gamingEvidenceJudge.ts:109"
+   ],
+   "tests": [
+    "tests/gaming-material-claims.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "hasGamingProseConflict (src/shared/gaming/gamingMaterialClaims.ts:73-146; polarity rule L87-93). Outcomes: (a) stored selection returns no evidence: src/shared/gaming/gamingStoredEvidenceCore.ts L468 (legacy, only when !requireRequestCoverage) and L516-517 (v2) 'return []'; (b) src/shared/gaming/gamingClearEvidence.ts:184-187 -> finding('CONTRADICTORY_EVIDENCE') L199 -> src/services/gamingHybridCandidates.ts:824, 831-834, 857-866 -> src/services/gamingHybridKnowledge.ts:696-697 / 915-916 reason CONTRADICTORY_EVIDENCE; (c) catalog render src/services/gamingAnswerIntegrity.ts:1954-1965 -> CONTRADICTED -> answer withheld; (d) judge pre-check src/services/gamingEvidenceJudge.ts:109-111 (at the commit) -> NOT_ASSESSED with no provider call (L186) -> src/services/gamingPipeline.ts:1639 UNSUPPORTED_CLAIM. All six call sites verified at the commit.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'Restart the tide pump by pulling the chain twice.' and 'Do not restart the tide pump by pulling the chain twice.' would both be selectable and either could be delivered as settled (tests/gaming-material-claims.test.ts:37-47): reversed meaning.",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "A statement starting with (you) cannot|can't|must not|should not|do not|don't|never is paired with any other statement whose normalised remainder is the identical string; the question-relevance guard uses unfiltered question tokens (L78), so 'the' or 'do' satisfy it. CONTRADICTED is a judge verdict. Keep the exact-pair detector only as a deterministic trigger that pins both statements with their headings into the judged evidence and fails closed for the affected claim. Today it vetoes the whole pool, so 'Do not open the chest.' in one room and 'Open the chest.' in another empties the evidence, and because it runs before the judge the judge can never resolve it.",
+    "correction": "Call sites and lines are right (468/516 are commit line numbers; the working copy of gamingStoredEvidenceCore.ts has since been edited by another process). Worth adding: at gamingEvidenceJudge.ts:109-111 the check covers the candidate answer blocks as well as the evidence, and every consequence is pool-wide, not claim-scoped."
+   }
+  },
+  {
+   "id": "integrity/integrity-prose-conflict-recipe",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingMaterialClaims.ts",
+   "lines": "79, 121-130, 134-143",
+   "symbol": "hasGamingProseConflict (recipes)",
+   "stage": "contradiction-detection",
+   "responsibility": "Detect differing or denied recipes for the requested item.",
+   "mechanism": "Mixed: runs only when the prompt contains craft, crafting, recipe, make, making or ingredient(s). Regexes pick the target from 'to craft|make X,' or 'X requires|needs|is crafted with', the target's topic terms must all be question tokens, then gamingRecipeIdentity values (with quantities) are compared exactly and checked against 'cannot|can't|must not|can no longer craft|make X' denials.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Identity comparison is deterministic and worth keeping; target extraction and the alternative-versus-conflict decision are semantic and should move to the judge.",
+   "controlToKeep": "A denied recipe, or two different ingredient lists presented as the single recipe for the same item and scope, blocks that recipe claim.",
+   "falseRejectionExample": "Q: 'How do I craft a torch?' Sources: 'A torch requires one stick and one coal.' and 'A torch requires one stick and one charcoal.' Two valid alternatives give different identities and veto the pool (by reading; gamingRecipeIdentity not traced).",
+   "wordingArtifacts": [
+    "craft|crafting|recipe|make|making|ingredients?",
+    "to craft|to make X,",
+    "requires?|needs?|is crafted with",
+    "cannot|can't|must not|can no longer craft|make"
+   ],
+   "unsafeIfDeleted": "A recipe and its explicit denial ('You cannot craft a beacon mirror with one metal frame and two glass plates.') would both be offered (tests/gaming-material-claims.test.ts:29, 67).",
+   "reasonCodes": [
+    "CONTRADICTORY_EVIDENCE",
+    "CONTRADICTED",
+    "NOT_ASSESSED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:468",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:516",
+    "src/shared/gaming/gamingClearEvidence.ts:185, 187",
+    "src/services/gamingAnswerIntegrity.ts:1954",
+    "src/services/gamingEvidenceJudge.ts:109"
+   ],
+   "tests": [
+    "tests/gaming-material-claims.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "Same function and outcomes as integrity-prose-conflict-direction-denial; branch at src/shared/gaming/gamingMaterialClaims.ts:79 (only when the question contains craft|crafting|recipe|make|making|ingredient(s)), L121-130 (target terms must all be question words), L134-143 (gamingRecipeIdentity comparison and explicit denials). Consequences: src/shared/gaming/gamingStoredEvidenceCore.ts L516-517; src/shared/gaming/gamingClearEvidence.ts:199; src/services/gamingAnswerIntegrity.ts:1954-1965.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "A recipe and its explicit denial ('You cannot craft a beacon mirror with one metal frame and two glass plates.') would both be offered, or two different ingredient lists for one item with the model picking one (tests/gaming-material-claims.test.ts:29, 67).",
+    "disposition": "transfer-to-semantic-judge",
+    "dispositionReason": "Typed recipe-identity conflicts are already enforced deterministically elsewhere (src/shared/gaming/gamingClearEvidence.ts:392-393 materialConflict; catalog src/services/gamingAnswerIntegrity.ts:1805-1811), so what this prose copy adds is the semantic part: denial statements and alternative-versus-conflicting recipes. That is a CONTRADICTED/AMBIGUOUS decision for the judge, with ingredient quantities still checked numerically against the bound quote. The gate is question vocabulary plus an English recipe parse; the bodies of gamingRecipeIdentity and gamingRequiredMaterials (src/shared/gaming/gamingRetrievalPolicy.ts:1704, 1662) were not read.",
+    "correction": "The first reader did not mention the two redundant typed recipe checks, which make part of this rule a duplicate."
+   }
+  },
+  {
+   "id": "integrity/integrity-prose-conflict-count-price",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingMaterialClaims.ts",
+   "lines": "94-120",
+   "symbol": "hasGamingProseConflict (count and price values)",
+   "stage": "contradiction-detection",
+   "responsibility": "Detect two passages that give different counts or prices for the same owner, unit and condition.",
+   "mechanism": "Mixed: regexes (has, have, contains, spans, consists of; costs, sells for, priced at, price is) extract an owner plus a count fact or price, then values are compared exactly per owner/unit/condition key, including denied values. The owner needs only one token in common with the question. The price capture stops at a thousands separator, so 1,800 versus 1,900 is not detected (by reading).",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Exact numeric comparison is the right control, but extraction and owner matching are wording rules and the result is a whole-pool veto. Keep the comparison on typed or judge-extracted values and scope the consequence to the conflicting claim.",
+   "controlToKeep": "Disagreeing numbers for the same owner, unit and condition block that claim; numeric equality stays deterministic and must also handle thousands separators.",
+   "falseRejectionExample": "Q: 'How much do arrows cost?' Source A (one merchant's page): 'Arrows cost 20 runes.' Source B (another merchant's page): 'Arrows cost 40 runes.' Both true per vendor; the pool is vetoed (by reading).",
+   "wordingArtifacts": [
+    "has|have|contains?|spans?|consists of",
+    "costs?|sells? for|priced at|price is",
+    "do not|does not|doesn't|never|no longer suffix",
+    "any shared question token"
+   ],
+   "unsafeIfDeleted": "Selection could keep the cheaper of 'costs six brass coins' and 'costs 9 brass coins' and deliver it as the price (tests/gaming-material-claims.test.ts:49-59 expects an empty selection).",
+   "reasonCodes": [
+    "CONTRADICTORY_EVIDENCE",
+    "CONTRADICTED",
+    "NOT_ASSESSED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:468",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:516",
+    "src/shared/gaming/gamingClearEvidence.ts:185, 187",
+    "src/services/gamingAnswerIntegrity.ts:1954",
+    "src/services/gamingEvidenceJudge.ts:109"
+   ],
+   "tests": [
+    "tests/gaming-material-claims.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "Same function and outcomes as integrity-prose-conflict-direction-denial; branch at src/shared/gaming/gamingMaterialClaims.ts:94-120 (owner = words before the verb and must share a word with the question; counts via gamingSubjectFact; prices keyed by owner + 'price' + rest of line; L114-115 single-record typed-count exception when called before selection). Consequences: src/shared/gaming/gamingStoredEvidenceCore.ts L468, L516-517 'return []'; src/shared/gaming/gamingClearEvidence.ts:199 CONTRADICTORY_EVIDENCE; src/services/gamingAnswerIntegrity.ts:1954-1965 CONTRADICTED.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "'A lantern costs six brass coins.' and 'A lantern costs 9 brass coins.' could both be selected and one delivered as the price (tests/gaming-material-claims.test.ts:49-59 expects an empty selection): a silently chosen number.",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "The compared values are numbers, which is deterministic numeric consistency and should stay, but owner, unit and scope are literal word strings and the price is found by the English cost-verb regex. Rebuild it on typed (owner, unit, scope, value) tuples with real number parsing, scope taken from heading/edition/vendor metadata, and a claim-scoped consequence; send unclear scope to the judge. Present false positives: per-vendor or per-difficulty prices under different headings share one key. Present false negatives by reading: 'costs 1,800' captures 1 and puts ',800 ...' into the key, so 1,800 versus 1,900 is not detected; number words above ten are not digitised.",
+    "correction": "Classification holds; the thousands-separator and number-word gaps were not reported."
+   }
+  },
+  {
+   "id": "coverage/coverage-recipe-identity",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "1704-1711",
+   "symbol": "gamingRecipeIdentity",
+   "stage": "contradiction-detection",
+   "responsibility": "Produces a canonical identity for a recipe so that the same recipe from two passages is equal and different recipes conflict.",
+   "mechanism": "Sorted JSON of normalised 'quantity name' items from gamingRequiredMaterials; undefined when the requested resource is absent or a requested quantity is not greater than zero.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "The canonical tuple comparison is deterministic integrity; only its dependence on the recipe sentence frames causes false rejection.",
+   "controlToKeep": "Canonical tuple equality across passages, the positive-quantity requirement, and conflict leading to materialConflict with no delivery (gamingClearEvidence.ts:392-393).",
+   "falseRejectionExample": "'How many of each ingredient do I need to make a Healing Salve?' vs 'Healing Salve: 2 Red Herbs, 1 Spring Water.' A label-and-list line matches no recipe frame, so the identity is undefined.",
+   "unsafeIfDeleted": "Two sources stating different quantities for the same item would no longer be detected as a conflict, and the model could pick one.",
+   "callers": [
+    "src/shared/gaming/gamingClearEvidence.ts:320",
+    "src/shared/gaming/gamingMaterialClaims.ts:134",
+    "src/services/gamingAnswerIntegrity.ts:1080,1174,1807",
+    "src/shared/gaming/gamingRetrievalPolicy.ts:2760"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:1704-1711. Support: :2760 and src/shared/gaming/gamingClearEvidence.ts:319-322 -> :394-398 -> src/services/gamingHybridKnowledge.ts:702-703. Conflict: gamingClearEvidence.ts:321, :383, :392-393 (materialConflict) -> :184, :199 -> src/services/gamingHybridCandidates.ts:857-866 -> gamingHybridKnowledge.ts:696-697 CONTRADICTORY_EVIDENCE; src/shared/gaming/gamingStoredEvidenceCore.ts:521-525 (full-pool check returns []); src/shared/gaming/gamingMaterialClaims.ts:134-143; claims catalog src/services/gamingAnswerIntegrity.ts:1805-1810 (two identities means no catalog). First reader's example confirmed: the colon form matches no frame at :1671-1673.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Two sources giving different ingredient quantities for one recipe would not be flagged and the selection could keep either. Realistic output: a wrong or swapped quantity delivered as fact; quantity requests credited without positive quantities (:1709).",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Canonical ingredient-tuple equality across quoted spans is numeric consistency and should stay deterministic. Only the recognition of a recipe statement (the frames it inherits) moves to the judge."
+   }
+  },
+  {
+   "id": "coverage/coverage-release-wide-balance-absence",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "2004-2025, 2123-2130",
+   "symbol": "hasGamingReleaseWideBalanceAbsence / gamingReleaseContradictsBalanceAbsence / GAMING_BALANCE_ABSENCE",
+   "stage": "contradiction-detection",
+   "responsibility": "Decides whether notes assert no balance changes for the whole release and whether any other sentence contradicts that.",
+   "mechanism": "After stripping a few lead-ins, the clause must equal the absence pattern exactly with no 'other', item or platform qualifier; any sentence with a non-fix change claim, or an unparsed sentence mentioning a stat, balance, changed or modified, counts as a contradiction.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "Requiring an unqualified statement and scanning the whole article for contradictions is the right rule; the whole-clause equality is too strict about harmless lead-ins.",
+   "controlToKeep": "A release-wide negative needs an unqualified statement, and any change statement elsewhere in the complete article contradicts it; uncertainty is never evidence of absence.",
+   "falseRejectionExample": "'Were there balance changes in this update?' vs 'There are no balance changes in this update.' The lead-in 'There are' is not stripped, so the clause does not equal the pattern and the absence is not recognised.",
+   "unsafeIfDeleted": "'No balance changes for PC' or 'no other balance changes' would be delivered as 'nothing changed in this release'.",
+   "callers": [
+    "src/shared/gaming/gamingRetrievalPolicy.ts:2063-2064",
+    "src/services/gamingAnswerIntegrity.ts:585,586,648"
+   ],
+   "tests": [
+    "tests/gaming-retrieval-policy.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingRetrievalPolicy.ts:2004-2025, :2123-2130. Support: :2063-2064 pushes 'none' -> gamingRequirementSupported :2763 -> src/shared/gaming/gamingClearEvidence.ts:324-325 -> :394-398 -> src/services/gamingHybridKnowledge.ts:702-703. Veto: gamingReleaseContradictsBalanceAbsence -> src/services/gamingAnswerIntegrity.ts:576-588, :648 (absence answer not permitted, UNSUPPORTED_PATCH; read earlier). First reader's example confirmed by static trace: after trimming, the claim is 'There are no balance changes', and :2023 requires the pattern match to equal the entire claim.",
+    "wordingBased": "confirmed",
+    "unsafeIfDeleted": "'This patch has no balance changes' delivered from silence, from a scoped negative ('no other balance changes', a PvP-only note), or although the same article lists balance changes outside the selected excerpt. A negative-existence claim is the classic unsupported claim.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Two halves. The whole-article tripwire (:2123-2130) is fail-closed and inspects text that bounded judge evidence may not contain; keep it. The recogniser (:2018-2025) is the false-rejection source and should accept a judge-quoted explicit release-wide statement instead of requiring the whole clause to equal the pattern.",
+    "correction": "'Refactor' must not remove the whole-article scan. Not reported: an absence statement the recogniser misses is then counted as evidence against absence, because :2128 treats any unparsed sentence containing 'balance' as a contradiction."
+   }
+  },
+  {
+   "id": "coverage/coverage-prose-conflict-veto",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStoredEvidenceCore.ts",
+   "lines": "468, 516-517",
+   "symbol": "selectStoredGamingEvidence / selectGamingCoverageEvidence (hasGamingProseConflict veto)",
+   "stage": "contradiction-detection",
+   "responsibility": "Withholds all evidence when acquired prose passages contradict each other.",
+   "mechanism": "hasGamingProseConflict (src/shared/gaming/gamingMaterialClaims.ts:73-146: direction polarity, count and price, recipe tuples) runs over the whole prose pool, and a hit returns an empty selection before any subset is considered.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Contradiction should map to a CONTRADICTED verdict scoped to the affected requirement, with the deterministic numeric comparison kept as its trigger, instead of emptying the pool and surfacing as a coverage failure.",
+   "controlToKeep": "Numeric or polarity conflicts between sources on a requested fact block delivery of that fact and are reported as a conflict, checked over the full pool before any subset is chosen.",
+   "falseRejectionExample": "'Where do I find the Vault key?' with two pages that disagree on 'The Vault requires 3 keys.' vs 'The Vault requires 5 keys.' The whole pool is zeroed although the location passage is unaffected (by reading; not executed).",
+   "unsafeIfDeleted": "Two sources stating different counts or prices for the same item would both reach the model, which could pick one silently.",
+   "reasonCodes": [
+    "CONTRADICTORY_EVIDENCE",
+    "NO_COVERAGE_SET"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingStoredEvidenceCore.ts:516-517 return [] (v2) -> no selected evidence -> src/services/gamingHybridCandidates.ts:681-683, log label NO_COVERAGE_SET at :701 -> later src/services/gamingHybridKnowledge.ts:702-703 QUESTION_COVERAGE_INSUFFICIENT with evidenceSelected false. :468 applies only when requireRequestCoverage is false (legacy). The same detector (src/shared/gaming/gamingMaterialClaims.ts:73-146) also runs in src/shared/gaming/gamingClearEvidence.ts:184-187 -> :199 CONTRADICTORY_EVIDENCE -> gamingHybridCandidates.ts:857-866 -> gamingHybridKnowledge.ts:696-697.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "Two passages with different counts, prices or recipes for the same owner would both enter selection and the cover could keep only one. Realistic output: one of two contradictory values delivered as fact with no conflict notice. The CLEAR check sees only the already selected set, so a conflict with an unselected passage would be missed.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Contradiction detection is a protected control. Recognition frames (gamingMaterialClaims.ts:87-96, :124-126) are wording; the comparison is typed value inequality (:107-117) and recipe tuple inequality (:140). Keep it, return an explicit conflict result instead of a silent [] (which reaches the caller as a coverage failure with zero evidence), and add the judge's CONTRADICTED verdict for conflicts the frames cannot parse.",
+    "correction": "The first reader's example does not trigger: 'The Vault requires 3 keys.' is not a count (the frame at gamingMaterialClaims.ts:95 needs has, have, contains, spans or consists of), it has no price, and the recipe branch needs a crafting word in the question (:79, :121). A working example is 'The Vault has 3 locks.' against 'The Vault has 5 locks.'. NO_COVERAGE_SET is a log field, not a delivered reason, and the veto at :516-517 never yields CONTRADICTORY_EVIDENCE itself."
+   }
+  },
+  {
+   "id": "extraction/extraction-conflicting-units",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "448-464",
+   "symbol": "conflictingUnits",
+   "stage": "contradiction-detection",
+   "responsibility": "Finds records that assert different values for the same identity.",
+   "mechanism": "Groups units by source URL plus identity keys (system/body/site; item/stat/patch-or-scope; mechanic/patch-or-scope) and compares the value keys together with the normalized qualifier list (459); more than one distinct assertion marks every unit in the group.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Value comparison per identity is deterministic contradiction detection to keep; including harvested qualifier prose in the compared assertion lets unrelated paragraphs create conflicts.",
+   "controlToKeep": "Two records with the same identity and different values are never resolved toward the requested value.",
+   "falseRejectionExample": "Question: 'Where can I mine Platinum?' Source: the same row 'System: Sol; Body: Moon; Site: 3; Resource: Platinum' appears in two sections, each with different harvested qualifier paragraphs. The assertions differ only in qualifier text, so both rows are marked contradictory (derived from the code; not executed).",
+   "reasonCodes": [
+    "contradictory_structural_records",
+    "CONTRADICTORY_STRUCTURAL_RECORDS"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingStructuralEvidence.ts:520",
+    "src/shared/gaming/gamingStructuralEvidence.ts:531",
+    "src/shared/gaming/gamingStructuralEvidence.ts:592"
+   ],
+   "tests": [
+    "tests/gaming-structural-sufficiency.test.ts",
+    "tests/gaming-claim-corroboration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-cross-source-conflict",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "496-521",
+   "symbol": "gamingCrossSourceStructuralConflict",
+   "stage": "contradiction-detection",
+   "responsibility": "Detects value conflicts for the same identity across sources.",
+   "mechanism": "Validates every source batch (returns undefined if any unit is invalid, a unit id repeats with different content, or caps are exceeded), then runs conflictingUnits across sources for the inferred claim shape.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Deterministic and fail-closed; the qualifier-text problem lives in conflictingUnits.",
+   "controlToKeep": "Cross-source value disagreement for one identity is surfaced, never resolved silently.",
+   "falseRejectionExample": "Question: 'How much damage does the Venture blaster deal on patch 7.6?' Source A's row has no harvested notes; source B has the same item, stat, patch and value plus one harvested qualifier paragraph. The assertions differ by qualifier text and a cross-source conflict is reported (derived from the code; not executed).",
+   "callers": [
+    "src/shared/gaming/gamingClearEvidence.ts:157"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-mark-unit-conflicts",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "524-534",
+   "symbol": "markGamingEvidenceUnitConflicts",
+   "stage": "contradiction-detection",
+   "responsibility": "Marks document-wide contradictory records as ambiguous at extraction time.",
+   "mechanism": "Returns an empty array when more than 4,096 units are supplied, re-validates units with readGamingEvidenceUnits (dropping invalid ones silently) and sets status ambiguous with contradictory_structural_records on conflicting units.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Contradiction marking is a deterministic integrity control; the silent drop of invalid units should gain a diagnostic.",
+   "controlToKeep": "Contradictory records are retained and marked ambiguous before any prefix or cap is applied.",
+   "falseRejectionExample": "Question: 'What can I earn from Expert Ventures?' Source: a rewards table whose header cells are td. Its rows have empty labels and are removed here by re-validation with no reason code (traced from the code; not executed).",
+   "reasonCodes": [
+    "contradictory_structural_records"
+   ],
+   "callers": [
+    "src/services/gamingDocumentEvidence.ts:47",
+    "src/services/gamingDurableDocumentChunks.ts:116"
+   ],
+   "tests": [
+    "tests/gaming-structural-sufficiency.test.ts"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}

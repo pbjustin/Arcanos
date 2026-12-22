@@ -1,0 +1,1003 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "citation-integrity",
+ "rows": [
+  {
+   "id": "trinity/closed-selection-exact-match",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "2449-2456",
+   "symbol": "runThroughBrain (closed selection equality)",
+   "stage": "citation-integrity",
+   "responsibility": "Delivers a closed selection only when the text is exactly what the server printed.",
+   "mechanism": "Rejects when a filter blocked or changed anything, or when the final text differs from the rendering. A patch selection may carry a notice after a blank line. A gameplay selection or evidence claims may not.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "retain",
+   "rationale": "The equality is a correct binding control. The wrong refusals come from running wording filters on server-printed text before it.",
+   "controlToKeep": "A closed selection is delivered byte for byte as rendered, or not at all.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "falseRejectionExample": "A gameplay selection rendered as 'Open the locker where the ammunition is stored. [1]' is rewritten by the second filter, so the equality fails and the request is refused.",
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "unsupported_claim"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 2449-2456 compares the delivered text with the rendering. The second filter rewrites the locker sentence in my run, which meets the condition at current 2480. As the row says, this shows the filter and the comparison, not a complete gameplay selection."
+   }
+  },
+  {
+   "id": "integrity/integrity-active-citation-parsing",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "37-43, 64-94",
+   "symbol": "citationView / activeCitationReferences / activeCitationLinks / hasCitedNumber / citationLinkLabel",
+   "stage": "citation-integrity",
+   "responsibility": "Decide which bracketed numbers and links in a text count as citations.",
+   "mechanism": "Blanks code fences, block quotes, HTML and quoted excerpts, then matches '[n]', '[Source n]', Markdown link openers and the bare words 'source n' (pattern in src/shared/gaming/gamingCitationSyntax.json); markers after '!' or a backslash are ignored. Structural parsing by regex.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Citation parsing must stay deterministic. The collision with in-game notation such as '[4]' or 'Source 2' is a narrow syntax limit, not a semantic problem.",
+   "controlToKeep": "Only unquoted, unescaped markers count as attribution, and every counted marker must resolve to a selected source.",
+   "falseRejectionExample": "Q: 'Which key uses the healing flask?' Source: 'Press [4] to drink from the healing flask.' The key label parses as a citation to source 4, so the passage fails safeClaimPassage and an answer repeating it gets CITATION_NOT_FOUND (by reading).",
+   "wordingArtifacts": [
+    "[n]",
+    "[Source n]",
+    "bare 'source n' words"
+   ],
+   "reasonCodes": [
+    "CITATION_NOT_FOUND",
+    "CITATION_SOURCE_MISMATCH"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:107-108, 142-143, 196-198, 1485, 2414-2415"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-selected-citation-indices",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "57-60",
+   "symbol": "selectedCitationIndices",
+   "stage": "citation-integrity",
+   "responsibility": "Define which source numbers are citable: those with a selected evidence chunk whose sourceId and URL match a listed source.",
+   "mechanism": "Maps every evidence chunk to the 1-based index of the source with the same sourceId and publicUrl; index 0 marks an unresolved chunk. Callers reject when the set is empty or contains 0.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Pure identity binding between selected evidence and the source list.",
+   "controlToKeep": "A citation number is valid only if it resolves to a source that contributed selected evidence under the same sourceId and URL.",
+   "reasonCodes": [
+    "CITATION_PROVENANCE_MISSING",
+    "MISSING_EVIDENCE_ASSOCIATION"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:115",
+    "src/services/gamingAnswerIntegrity.ts:175-176",
+    "src/services/gamingAnswerIntegrity.ts:379",
+    "src/services/gamingAnswerIntegrity.ts:2409-2413"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-resolve-guide-citations",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "106-130",
+   "symbol": "resolveGamingGuideCitations",
+   "stage": "citation-integrity",
+   "responsibility": "Turn already cited URLs into numbered references without changing the prose.",
+   "mechanism": "If the answer has no numbered citation, each active link whose URL equals exactly one selected source gets ' [n]' appended; if nothing resolves it returns undefined and the pipeline fails with CITATION_NOT_FOUND. Exact URL equality.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Exact URL-to-index resolution; it never judges content.",
+   "controlToKeep": "A visible citation is required on the request-coverage path and must point at exactly one selected source.",
+   "reasonCodes": [
+    "CITATION_NOT_FOUND",
+    "RESOLVED_VISIBLE_REFERENCE",
+    "REFERENCE_LIMIT",
+    "EVIDENCE_BINDING_CONFLICT",
+    "MISSING_VISIBLE_CITATION"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1597"
+   ],
+   "tests": [
+    "tests/gaming-guide-answer-delivery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-prose-citations-offer-gates",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "168-190",
+   "symbol": "createGamingProseCitations (offer)",
+   "stage": "citation-integrity",
+   "responsibility": "Decide whether a structured source-association contract is offered to Trinity.",
+   "mechanism": "Offered only when request coverage is satisfied, no patch requirement exists, a requirement or broad overview or semantic review applies, every selected chunk resolves to a source and the hashed source aliases are unique. Otherwise no contract is offered and conventional prose is produced.",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "The gate itself is structural; its false negatives are inherited from the coverage predicate and disappear when that predicate is replaced.",
+   "controlToKeep": "Source aliases bind the exact selected source identity, record and revision set; no alias is offered for an unresolved source.",
+   "falseRejectionExample": "Q: 'How do I beat Godrick the Grafted?' Source: 'Godrick the Grafted is weak to bleed.' Coverage is unsatisfied through gamingPassageAddressesRequest, so no association contract is offered (by reading).",
+   "callers": [
+    "src/services/gamingPipeline.ts:1391"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-prose-citations-render-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "191-287",
+   "symbol": "createGamingProseCitations.render / renderBlock",
+   "stage": "citation-integrity",
+   "responsibility": "Validate the model's block-to-source associations and render the cited answer.",
+   "mechanism": "Re-hashes the evidence binding, requires the closed JSON carrier, resolves every sourceId through the offered alias map, rejects visible numbers or links that disagree with the block's sources, and appends the bound numbers to every paragraph. Exact identifier and URL equality; no reading of content.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Pure binding checks on identifiers supplied by the server; the comment at 166-167 states that factual support is established elsewhere.",
+   "controlToKeep": "Model-supplied source IDs must come from the offered catalog, the evidence set must be unchanged since the offer, and no visible citation may point outside the block's bound sources.",
+   "reasonCodes": [
+    "EVIDENCE_BINDING_CONFLICT",
+    "MISSING_EVIDENCE_ASSOCIATION",
+    "REFERENCE_LIMIT",
+    "UNKNOWN_SOURCE_IDENTIFIER",
+    "SOURCE_IDENTITY_MISMATCH",
+    "RESOLVED_ASSOCIATION",
+    "RESOLVED_ASSOCIATION_WITHOUT_MARKER"
+   ],
+   "callers": [
+    "src/core/logic/trinity.ts:2367 (render)",
+    "src/services/gamingPipeline.ts:1391"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-cited-statements-row-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "364-424",
+   "symbol": "citedStatements / isSelectedCitationLabel / gamingUnquotedText",
+   "stage": "citation-integrity",
+   "responsibility": "Split an answer into statement rows and attach to each the sources it cites.",
+   "mechanism": "Removes quoted text, rewrites links to numbered markers by URL equality, splits on newlines, sentence ends, semicolons and ' and|but|then ' after a marker, and gives each row its direct citations. Only when the whole answer cites exactly one source (or has one trailing group in exact-binding mode) do uncited rows inherit it.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Row-level binding is the right integrity rule; the punctuation-based sentence split is fragile and should be replaced by the model-declared block partition used on the judge path.",
+   "controlToKeep": "A claim is credited only to the sources cited on that claim; distinct citations are never pooled across sentences.",
+   "falseRejectionExample": "Q: 'Explain Silver Class.' Sources 1 and 2. Answer: 'Silver Class has eight stages. It requires a ticket [1]. Gold Class has nine stages [2].' The first sentence has no marker of its own and two sources are cited, so it is unbound and the answer fails (by reading).",
+   "reasonCodes": [
+    "EVIDENCE_BINDING",
+    "CITATION_MISMATCH"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:500",
+    "src/services/gamingAnswerIntegrity.ts:815",
+    "src/services/gamingAnswerIntegrity.ts:2186-2187"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-post-generation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-claims-evidence-fingerprint",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1706-1708, 1859, 1869, 1911-1914",
+   "symbol": "fingerprint / matchesEvidence / matches",
+   "stage": "citation-integrity",
+   "responsibility": "Bind the offered catalog and the approved answer to the exact request, sources, evidence and required guides.",
+   "mechanism": "Hash of input, requiredSourceIds, sources, evidence and the sourceScoped flag taken at offer time. render fails with EVIDENCE_BINDING_CONFLICT if it changed, and matches() accepts only the exact rendered string while the hash still holds.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Hash binding between offer, render and delivery; tests/gaming-ordinary-request-coverage.test.ts:1352-1354 show only the exact rendering is approved.",
+   "controlToKeep": "Hash binding of request, sources, evidence text and revisions between offer, render and delivery; exact-string match of the approved answer.",
+   "reasonCodes": [
+    "EVIDENCE_BINDING_CONFLICT",
+    "REFERENCE_LIMIT",
+    "UNSUPPORTED_CLAIM"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1561-1564"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-evidence-remediation-safeguards.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-claims-evidence-id-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "1730, 1816-1817, 1977-1987, 2007",
+   "symbol": "evidence and subject IDs (catalog keys) and render lookups",
+   "stage": "citation-integrity",
+   "responsibility": "Make every selected claim refer to an offered passage of the right subject.",
+   "mechanism": "Evidence IDs are hashes of the binding, requirement, sourceId, URL, revision, record, unit and rendered text; subject IDs hash game, terms and completion title. At render an unknown evidenceId or a mismatched subjectId is a binding failure that voids the whole output.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Evidence-ID validity is a deterministic control named in the redesign; tests/gaming-ordinary-request-coverage.test.ts:1390-1406 cover unknown IDs and cross-subject bindings.",
+   "controlToKeep": "Evidence and subject IDs are server-derived, content-bound and validated on return; one fabricated binding invalidates the entire output.",
+   "reasonCodes": [
+    "UNKNOWN_EVIDENCE_IDENTIFIER",
+    "MISSING_EVIDENCE_ASSOCIATION",
+    "SUBJECT_BINDING",
+    "EVIDENCE_BINDING"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:1977-1987"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-exact-binding-leftover-rows",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "2185-2187, 2208-2210, 2378-2384",
+   "symbol": "assessGamingAnswerCoverage (requireExactCitationBinding)",
+   "stage": "citation-integrity",
+   "responsibility": "Under exact binding, leave no answer row unassessed and no route row cited to a source that does not support it.",
+   "mechanism": "Structural: with requireExactCitationBinding every cited number must be a supporting source (not just one of them), each paragraph's trailing citation group covers its rows, and after all requirements are accepted any row not marked assessed yields NOT_ASSESSED and any extra citation CITATION_MISMATCH.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The no-unreviewed-text rule is an integrity control to keep; which rows count as assessed is decided by the wording parsers and should come from a judge verdict per span.",
+   "controlToKeep": "Every delivered row has an assessment and every citation on it is a source that supports it; no sentence rides along unreviewed.",
+   "falseRejectionExample": "Q: 'What do Sites of Grace do?' Answer: 'Sites of Grace restore your flasks [1]. Rest whenever you find one [1].' The second sentence parses to no claim key and is not a recognized continuation, so it stays unassessed and the answer is rejected (by reading).",
+   "reasonCodes": [
+    "NOT_ASSESSED",
+    "CITATION_MISMATCH"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:2067-2068",
+    "src/services/gamingAnswerIntegrity.ts:2078"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-post-generation-coverage.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-answer-integrity-citations",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "2406-2439",
+   "symbol": "checkGamingAnswerIntegrity (citation checks)",
+   "stage": "citation-integrity",
+   "responsibility": "Verify that every citation number, link and URL in the candidate resolves to selected evidence, and that a citation is present when required.",
+   "mechanism": "Exact checks: non-empty answer within the size cap; selected sources resolvable; every cited number in the selected set; no reference definitions; every Markdown link destination and bare URL equal to a selected source URL; link labels' numbers and URL agree with the destination; a visible citation when requireCitation is set or the question asked for citations.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Citation-ID and URL validity is deterministic integrity (tests/gaming-ordinary-request-coverage.test.ts:590-597 cover mismatched labels).",
+   "controlToKeep": "Citation numbers, link destinations and labels must resolve to selected sources by exact index and URL; unknown or mismatched references fail closed.",
+   "reasonCodes": [
+    "INVALID_ANSWER_LENGTH",
+    "CITATION_PROVENANCE_MISSING",
+    "CITATION_NOT_FOUND",
+    "CITATION_SOURCE_MISMATCH"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:1574, 1593, 1601, 1617",
+    "src/services/gamingGameplaySelection.ts:160",
+    "src/services/gamingPatchSelection.ts:71",
+    "src/liveValidationGamingSemantic.ts:83",
+    "src/services/gamingAnswerIntegrity.ts:520"
+   ],
+   "tests": [
+    "tests/gaming-ordinary-request-coverage.test.ts",
+    "tests/gaming-post-generation-coverage.test.ts",
+    "tests/gaming-evidence-remediation-safeguards.test.ts",
+    "tests/gaming-semantic-held-out.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-citation-index",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "70, 308-315",
+   "symbol": "NUMERIC_CITATION / invalidCitation",
+   "stage": "citation-integrity",
+   "responsibility": "[No production importer] Every cited source number must exist in the selected evidence.",
+   "mechanism": "Regex from gamingCitationSyntax.json; each index must equal an evidence sourceIndex; otherwise CITATION_NOT_FOUND before any model call.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Pure citation integrity.",
+   "controlToKeep": "Citation numbers resolve only to selected passages.",
+   "reasonCodes": [
+    "CITATION_NOT_FOUND"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/gaming-evidence-first-corpus.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-citation-link",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "71, 316-322",
+   "symbol": "NUMBERED_CITATION_LINK / mismatchedCitationLink",
+   "stage": "citation-integrity",
+   "responsibility": "[No production importer] A numbered Markdown link must point at that source's URL.",
+   "mechanism": "Link destination must equal knowledge.sources[n-1].url.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Deterministic URL equality. The code name CITATION_DOES_NOT_SUPPORT_CLAIM overstates what is checked.",
+   "controlToKeep": "Number and URL identify the same selected source.",
+   "reasonCodes": [
+    "CITATION_DOES_NOT_SUPPORT_CLAIM"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-explicit-citation-request",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "72, 324-331",
+   "symbol": "EXPLICIT_CITATION_REQUEST",
+   "stage": "citation-integrity",
+   "responsibility": "[No production importer] Require a citation when the player asked for sources.",
+   "mechanism": "Prompt regex for 'cite sources' or 'include/provide citations' outside quotes; answer needs a numbered citation or a selected URL.",
+   "basis": "wording",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The citation presence check is structural; detecting the request is a phrase regex.",
+   "controlToKeep": "A requested citation must resolve to selected evidence.",
+   "falseRejectionExample": "Low risk of rejection; the larger risk is a miss: 'show me the references' is not detected.",
+   "wordingArtifacts": [
+    "EXPLICIT_CITATION_REQUEST regex"
+   ],
+   "unsafeIfDeleted": "none found: the module is not on the production path, and uncited claims would still face the model review inside it.",
+   "reasonCodes": [
+    "CITATION_NOT_FOUND"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "refuted",
+    "pathEvidence": "No call chain exists. runGamingClearAnswerAudit is defined at src/services/gamingClearAnswerAudit.ts:272 and a repository grep finds no importer under src, scripts, workers, packages, arcanos-ai-runtime or daemon-python. The only references are five test files, a mention in tests/native-pr-preview-import-boundary.test.js, backend-index.json, docs/BACKEND_INDEX.md and files under docs/audits. docs/CONFIGURATION.md:511-512 and docs/GAMING_GUIDE_ASSISTANCE.md:1839-1840 state that the default Gaming path uses no separate answer audit. The explicit-citation preflight (:72, :324-331) therefore never runs on a delivered answer.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "none found: it is not executed in production, so deleting it changes no delivered outcome. Live citation integrity is enforced elsewhere (src/services/gamingHybridKnowledge.ts:1127-1130 rejects citations that do not target selected sources, INVALID_GENERATED_CITATIONS). Whether the live path requires a citation to be present when the player asks for one was not verified.",
+    "disposition": "delete-no-replacement",
+    "dispositionReason": "Remove it from the authoritative-validator ledger; there is nothing to migrate. Deleting the source file is optional cleanup with fallout in five test files and the generated indexes, and docs/GAMING_GUIDE_ASSISTANCE.md:1841-1842 says the historical quality-assessment schema and sealed fixtures are retained for prior policy versions, so confirm that before removing code. If the behaviour is wanted, implement it as deterministic integrity (a citation present and id-valid when requested), not by reviving this request regex.",
+    "correction": "Role 'authoritative-reject' is wrong. The entry noted 'no production importer' and still ranked it authoritative. The trigger is request wording but the check itself is citation presence by number or selected-source URL, so mixed is more accurate. Two audit documents that call it a mandatory answer audit (docs/audits/gaming-generic/architecture.md:40-41, docs/audits/gaming/2026-11-13/pr1597-clear-evidence.md:20) are stale against the code."
+   }
+  },
+  {
+   "id": "hybrid/hybrid-valid-artifact",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "718-730",
+   "symbol": "validGamingHybridArtifact",
+   "stage": "citation-integrity",
+   "responsibility": "Accept an artifact only when all of its bindings still hold.",
+   "mechanism": "Checks actor hash, workflow id, expiry, policy version, public URL equality, resolved identity, content hash, CLEAR rubric version and subject hash, authority restriction binding, assessment binding and metadata binding.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Artifact validity never comes from discovery hints or caller-selected ids.",
+   "controlToKeep": "Every binding comparison.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:792",
+    "src/services/gamingHybridCandidates.ts:924-935"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-hybrid-record-text-binding",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "748-761",
+   "symbol": "gamingHybridRecordTextBinding",
+   "stage": "citation-integrity",
+   "responsibility": "Rebuilds the text boundary that accepted hybrid records and judge spans must fall inside.",
+   "mechanism": "Returns empty text when game-scope or edition-scope selection reports conflict or unverified, otherwise the intact source text or the scoped article text; consumed by isGamingHybridRecordTextBound (775-787) and retainHybridJudgeSpans (765-773).",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Content-bound integrity control; with empty text no record of that candidate can be bound.",
+   "controlToKeep": "Records and judge spans must be substrings of the assessed acquisition at their recorded offsets.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-record-text-bound",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "775-787",
+   "symbol": "isGamingHybridRecordTextBound",
+   "stage": "citation-integrity",
+   "responsibility": "Bind each evidence record's text to the acquired document.",
+   "mechanism": "Non-article records must be a substring of the intact source text; article-scoped records must equal the exact slice at their safe-integer start and end offsets, with no split surrogate pair.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Exact-quote binding of evidence to acquired content.",
+   "controlToKeep": "Substring and exact-offset equality.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:801",
+    "src/services/gamingHybridCandidates.ts:911-921"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-chunk-bound",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "911-921",
+   "symbol": "isGamingHybridChunkBound",
+   "stage": "citation-integrity",
+   "responsibility": "Confirm a selected chunk is exactly a record of an accepted artifact.",
+   "mechanism": "Matches record id, source, revision and URL, the text binding, the re-projected text, and the evidence-unit and judge-span hashes.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Evidence identity and exact-text binding.",
+   "controlToKeep": "All identity, text and hash comparisons.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:924-935"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-evidence-membership",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "924-935",
+   "symbol": "assertGamingHybridEvidenceMembership",
+   "stage": "citation-integrity",
+   "responsibility": "Guarantee that selected evidence belongs to this actor's valid workflow artifacts.",
+   "mechanism": "Throws EVIDENCE_MEMBERSHIP_INVALID unless every live source and chunk in the knowledge belongs to a valid accepted artifact and is chunk-bound.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Evidence id validity before generation and before citation return; no test asserts the literal code.",
+   "controlToKeep": "Membership assertion at every call site.",
+   "reasonCodes": [
+    "EVIDENCE_MEMBERSHIP_INVALID"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:637",
+    "src/services/gamingHybridKnowledge.ts:919",
+    "src/services/gamingHybridKnowledge.ts:1104"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-final-binding-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1096-1104",
+   "symbol": "finalPipelineEvidenceAssessment",
+   "stage": "citation-integrity",
+   "responsibility": "Bind the delivered answer to the exact evidence set and context the backend assessed.",
+   "mechanism": "For v2 or judged answers: CLEAR must accept, hasBoundGamingPresentedAnswer must hold (policy version and response hash), and the binding's contextFingerprint and evidenceSubjectHash must equal the fresh assessment's; then evidence membership is asserted again.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Hash and fingerprint equality; evidence or answer drift after generation cannot be delivered.",
+   "controlToKeep": "All four comparisons and the membership assertion at 1104.",
+   "reasonCodes": [
+    "INVALID_GENERATED_ANSWER"
+   ],
+   "tests": [
+    "tests/gaming-guide-answer-delivery.integration.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-citation-membership",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1127-1130",
+   "symbol": "answer",
+   "stage": "citation-integrity",
+   "responsibility": "Deliver only citations and sources that belong to the selected evidence.",
+   "mechanism": "Every citation target URL in the response and every returned source (URL and, when present, sourceId) must be in the usable selected sources; otherwise 503 INVALID_GENERATED_CITATIONS with stop.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Citation identity validity; no test asserts the literal reason code.",
+   "controlToKeep": "URL and sourceId membership of every citation and source.",
+   "reasonCodes": [
+    "INVALID_GENERATED_CITATIONS"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-inline-citation-normalization",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "387-505",
+   "symbol": "normalizeGamingInlineSourceReferences",
+   "stage": "citation-integrity",
+   "responsibility": "Normalize citation syntax of unbound responses and strip citations for the substance check.",
+   "mechanism": "Regexes for '[Source n]', '[n]', '(source n)' and bare 'source n'; numbers above the citable source count are removed; never applied to a bound answer (526-527).",
+   "basis": "structural",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Syntax normalization; it drops only out-of-range numbers.",
+   "controlToKeep": "No citation number without a matching citable source appears in an unbound response.",
+   "callers": [
+    "src/services/gamingPipeline.ts:526, 1540-1542"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-link-title-strip",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1557-1560",
+   "symbol": "withoutGamingMarkdownLinkTitles (call site)",
+   "stage": "citation-integrity",
+   "responsibility": "Remove unreviewed link hover titles from model-written text.",
+   "mechanism": "On prose routes, strips Markdown link titles before the integrity checks.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Sanitization of text that no source check reads.",
+   "controlToKeep": "No unreviewed link title is delivered.",
+   "tests": [
+    "tests/gaming-clear-pipeline.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-answer-integrity-call",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1568-1574",
+   "symbol": "checkGamingAnswerIntegrity / checkGamingConversationalAnswerIntegrity (call site)",
+   "stage": "citation-integrity",
+   "responsibility": "Apply citation, length and freshness-warning checks to the exact candidate.",
+   "mechanism": "Calls the checks (src/services/gamingAnswerIntegrity.ts, outside this scope) with requireCitation true when a citation association exists or the judge is required; any returned code fails the answer.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Citation existence and source identity are deterministic controls; the wording-based members of the check belong to the owner of gamingAnswerIntegrity.ts.",
+   "controlToKeep": "Every citation resolves to an accepted source and required freshness warnings are present.",
+   "falseRejectionExample": "tests/gaming-judge-pipeline.test.ts:101-107: a supported floodgate answer followed by 'This works on the latest patch. [1]' is vetoed before the judge is consulted; the veto would also apply if the cited source stated that sentence. The fixture source does not contain it.",
+   "unsafeIfDeleted": "An answer citing '[2]' with one source, or linking an unrelated URL, would be delivered.",
+   "reasonCodes": [
+    "INVALID_ANSWER_LENGTH",
+    "CONTRADICTORY_ACTION",
+    "CITATION_PROVENANCE_MISSING",
+    "CITATION_NOT_FOUND",
+    "CITATION_SOURCE_MISMATCH",
+    "FRESHNESS_WARNING_REQUIRED",
+    "UNSUPPORTED_CURRENTNESS_CLAIM"
+   ],
+   "tests": [
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-clear-pipeline.test.ts",
+    "tests/gaming-clear-answer-audit.test.ts"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/services/gamingPipeline.ts:1573-1574 runs checkGamingConversationalAnswerIntegrity or checkGamingAnswerIntegrity on every generated answer; any returned code reaches 1641-1645, which reports the failure and throws, giving GAMING_ANSWER_REJECTED (1849). The same function re-checks reformatted, re-cited and trimmed text at 1593, 1601 and 1617. It runs before the judge (1621 requires no earlier failure), so it also guards judge spend.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "An answer citing [3] when two sources were selected, linking to a URL outside the selected set, or naming a patch number that no selected source carries would be delivered (src/services/gamingAnswerIntegrity.ts:2409-2434, 2444-2462). On the conversation lane a model-knowledge answer could carry invented links, a 'Sources:' list or 'I verified' claims (348-359).",
+    "disposition": "transfer-to-deterministic-integrity",
+    "dispositionReason": "Most members already are the deterministic wrapper the redesign calls for: length, citation index validity against the selected evidence, link-destination binding, required notices, patch-number membership. Keep them ahead of the judge. Split out the lexical members: contradictsActionLimit (318-345, called at 2408), an English 'cannot be X-ed' pattern, can become the judge's CONTRADICTED verdict; the currentness phrase checks (2443, 2456) stay as safeguards with pipeline-currentness-claim-veto; the citation requirement keyed on question wording (2435-2436) becomes moot if judged routes always require citations.",
+    "correction": "The cited test holds: tests/gaming-judge-pipeline.test.ts:101-107 asserts a fallback and that the judge is not called. Of its three cases, '[2]' and the unrelated link are deterministic vetoes and the third is the advisory currentness phrase check at 2443. The conversational variant also returns UNSUPPORTED_VERIFICATION_CLAIM and CONTRADICTORY_ACTION. Lines 1568-1574 are correct."
+   }
+  },
+  {
+   "id": "pipeline/pipeline-guide-citation-resolution",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1596-1604",
+   "symbol": "resolveGamingGuideCitations (call site)",
+   "stage": "citation-integrity",
+   "responsibility": "Require hybrid guide prose to carry resolvable citations.",
+   "mechanism": "For request-coverage guides not already bound, the resolver must return an answer; undefined sets CITATION_NOT_FOUND and a changed answer is re-checked.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Structural citation requirement; resolver internals belong to another scope.",
+   "controlToKeep": "Every delivered guide statement carries a citation that resolves to an accepted source.",
+   "reasonCodes": [
+    "CITATION_NOT_FOUND",
+    "CITATION_SOURCE_MISMATCH"
+   ],
+   "tests": [
+    "tests/gaming-clear-pipeline.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-stored-judge-span-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingStoredKnowledge.ts",
+   "lines": "74-121",
+   "symbol": "selectStoredGamingEvidence (judgeSpan binding loop)",
+   "stage": "citation-integrity",
+   "responsibility": "Binds each selected prose passage to an exact contiguous span of the originally stored text for the semantic judge.",
+   "mechanism": "Sets judgeSpan to null by default (82), requires the original record's text, joins only adjacent chunks whose offsets and overlap agree (87-109), requires unchanged game scope and consistent edition scope (111-114), skips spans touching a chunk boundary (116-119) and uses gamingJudgeSpan to compute the bound span (115).",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Exact-quote and provenance binding is the integrity wrapper the redesign depends on; the all-or-nothing consequence of one null span is a design point for the judge seam, not a wording rule.",
+   "controlToKeep": "Judge evidence only from acquired stored text with verified offsets, never from the lexical search string (comment at 80-81).",
+   "falseRejectionExample": "Question 'How do I open the resonant anchor?' with a stored passage whose answer sentence 'Rotate the silver ring beneath the arch.' begins exactly at a chunk boundary with no joinable neighbour: the span stays null, and buildGamingJudgeEvidence then returns no judge evidence for the whole set (src/shared/gaming/gamingJudgeEvidence.ts:151-154).",
+   "tests": [
+    "tests/gaming-judge-evidence.test.ts",
+    "tests/gaming-judge-pipeline.test.ts",
+    "tests/gaming-stored-knowledge.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-citable-source-sentinel",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "221-223",
+   "symbol": "isCitableGamingWebSource",
+   "stage": "citation-integrity",
+   "responsibility": "Separates real evidence snippets from diagnostic placeholders and errors.",
+   "mechanism": "Delegates to isCitableGamingEvidenceSource, which treats error entries and the fixed limited-text and structured-diagnostic snippets as non-citable.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Closed-set check that keeps placeholders from counting as evidence or citations.",
+   "controlToKeep": "Sentinel and error sources never count as evidence, citations or sufficiency.",
+   "callers": [
+    "src/services/gamingWebContext.ts:2588",
+    "src/services/gamingWebContext.ts:2654",
+    "src/services/gamingWebContext.ts:2822",
+    "src/services/gamingWebContext.ts:3245",
+    "src/services/gamingPipeline.ts:827"
+   ],
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-rag-local-fetch.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-retained-source-evidence-alignment",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "3231-3251",
+   "symbol": "retainedSources filter in buildGamingRagContext",
+   "stage": "citation-integrity",
+   "responsibility": "Keeps the returned source list consistent with the evidence that survived the context budget.",
+   "mechanism": "Limits public sources to min(configured maximum, 8), reserves one slot for an error source when ranked sources exist, removes citable sources with no surviving evidence and re-renders the context so numbering matches.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Citation alignment is essential; the error-slot reservation is a display choice that currently removes evidence.",
+   "controlToKeep": "Every citable source has evidence that survived the budget, and numbering is re-rendered to match.",
+   "falseRejectionExample": "Q: any guide question with four ranked citable sources plus one supplied URL that timed out. The reserved error slot cuts the list to three, so the fourth source's passages are dropped.",
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-rag-local-fetch.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-judge-span-binding",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "3282-3289",
+   "symbol": "gamingJudgeSpan call in clearKnowledge assembly",
+   "stage": "citation-integrity",
+   "responsibility": "Binds each selected prose passage to an exact span of the acquired document for the judge.",
+   "mechanism": "Passes the selected record, the unit-free document prose, the request and the partial-extraction flag to gamingJudgeSpan (src/shared/gaming/gamingJudgeEvidence.ts:44-127). A null span for any passage makes buildGamingJudgeEvidence return undefined for the whole knowledge (153), which becomes UNSUPPORTED_CLAIM at src/services/gamingPipeline.ts:1427-1431.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Exact-quote binding is a required integrity control, but it re-finds normalized text instead of carrying offsets from chunking, so benign repetition or filtering can void all judge evidence.",
+   "controlToKeep": "Exact-quote binding of every judge passage to acquired text, the truncation and spoiler rechecks, and fail-closed behaviour when binding fails.",
+   "falseRejectionExample": "Q: 'How do I start Expert Ventures?' A page repeats 'Speak to the Ventures terminal on the fleet.' in its summary and its steps; the sentence is found more than once, the span is null and judge evidence for the whole answer is withheld (reasoned from gamingJudgeEvidence.ts:61, not executed).",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM"
+   ],
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-web-context-edition-scope.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-citation-syntax-json",
+   "origin": "completeness-pass",
+   "file": "src/shared/gaming/gamingCitationSyntax.json",
+   "lines": "2-2",
+   "symbol": "numericReferencePattern",
+   "stage": "citation-integrity",
+   "responsibility": "The only citation spellings recognized in generated answers.",
+   "mechanism": "One regex accepting bracketed numbers with an optional 'source' word, Markdown links, and bare 'source N'; loaded as NUMERIC_CITATION at src/services/gamingAnswerIntegrity.ts:37.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "A formatting difference in the citation marker can withhold a supported claim; the binding to a known source number is the real control.",
+   "controlToKeep": "Every delivered factual block must resolve to a known source number bound to selected evidence.",
+   "falseRejectionExample": "Q: 'How do I start Expert Ventures?' Answer sentence: 'Speak to the Ventures terminal (Source: 1).' The colon form is not matched, so the supported sentence is treated as uncited.",
+   "reasonCodes": [
+    "MISSING_VISIBLE_CITATION",
+    "CITATION_NOT_FOUND"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-evidence-safe-public-url",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "41-46, 239",
+   "symbol": "safePublicUrl",
+   "stage": "citation-integrity",
+   "responsibility": "Set the evidence security gate.",
+   "mechanism": "Every source URL must be https with no userinfo and the set must be bounded; otherwise security is conflict.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Hard transport and citation safety control.",
+   "controlToKeep": "https-only public citation URLs.",
+   "reasonCodes": [
+    "SECURITY_CONFLICT"
+   ],
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-evidence-provenance-traceable",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "136-139, 203, 239",
+   "symbol": "traceable",
+   "stage": "citation-integrity",
+   "responsibility": "Require every selected passage to be traceable to a listed source.",
+   "mechanism": "Non-empty text, ids of 1 to 240 chars, source id and URL pair present in sources, parseable fetchedAt.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Citation integrity; no wording involved.",
+   "controlToKeep": "Passage-to-source id and URL binding.",
+   "reasonCodes": [
+    "CITATION_PROVENANCE_MISSING",
+    "PROVENANCE_UNVERIFIED"
+   ],
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-evidence-subject-binding",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "228-235",
+   "symbol": "subjectId / subjectHash / contextFingerprint",
+   "stage": "citation-integrity",
+   "responsibility": "Bind the decision to the exact passages and request context.",
+   "mechanism": "Hash of refs; hash of per-chunk [sourceId, revisionId, recordId, text, evidenceUnits, judgeSpan]; fingerprint of input, actor scope, freshness tuple, applicability metadata and delivery flags.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Post-generation rechecks compare these (gamingHybridKnowledge.ts:1097-1103; gamingPipeline.ts:1923-1925).",
+   "controlToKeep": "Exact text and context binding; a judge verdict must be bound to the same two hashes.",
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-evidence-judge.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-source-provenance-constant",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearSource.ts",
+   "lines": "1042",
+   "symbol": "gates.provenance",
+   "stage": "citation-integrity",
+   "responsibility": "Source provenance gate.",
+   "mechanism": "Constant 'verified'; provenance is assumed from the hard acquisition checks that precede this call.",
+   "basis": "deterministic-integrity",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Not a check in this file. The real provenance check is at the evidence profile.",
+   "controlToKeep": "Callers must keep running acquisition checks before assessGamingClearSource (comment at 948).",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-unit-policy-version",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingEvidenceUnits.ts",
+   "lines": "2-2",
+   "symbol": "GAMING_EVIDENCE_UNIT_POLICY_VERSION",
+   "stage": "citation-integrity",
+   "responsibility": "Binds every unit to the extraction policy that produced it.",
+   "mechanism": "readGamingEvidenceUnits (src/shared/gaming/gamingStructuralEvidence.ts:361) drops any unit whose provenance.policyVersion differs from the current constant.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Version binding is revision identity, required by the repository's ingestion rules; the cost is re-ingestion after a policy change.",
+   "controlToKeep": "Units from another extraction policy are never trusted as current structural evidence.",
+   "falseRejectionExample": "Question: 'What can I earn from Expert Ventures?' Source: a stored record ingested under an earlier unit policy version. All its units fail validation and the record returns null at src/shared/gaming/gamingStoredEvidenceCore.ts:236-238 until it is re-ingested.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-freshness-source-dates",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "433-447",
+   "symbol": "extractGamingFreshnessMetadata (acquiredDate, sourceDates)",
+   "stage": "citation-integrity",
+   "responsibility": "Expose publication and update dates for attribution only when acquired assertions agree.",
+   "mechanism": "All acquired dates must parse, fall on the same calendar day, not be in the future, and published must not follow updated; otherwise no date is shown.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Provenance display; failure only yields 'publication date could not be verified'.",
+   "controlToKeep": "A displayed source date is always an acquired, consistent, non-future date.",
+   "callers": [
+    "src/shared/gaming/gamingFreshnessDisposition.ts:58-59"
+   ],
+   "tests": [
+    "tests/gaming-acquired-gameplay-ownership.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-citation-targets",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridPolicyCore.ts",
+   "lines": "108-190",
+   "symbol": "gamingHybridCitationLinks / gamingHybridCitationTargets / readGamingMarkdownCitationDestination / withoutGamingMarkdownLinkTitles",
+   "stage": "citation-integrity",
+   "responsibility": "Extracts every link target from a generated answer so the caller can verify that each is a selected source, and removes Markdown hover titles.",
+   "mechanism": "Parses Markdown links (balanced parentheses, optional angle brackets, optional title) and bare http(s) URLs with trailing-punctuation trimming; callers compare the targets with the selected source URLs.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Citation validity is a deterministic control the redesign keeps unchanged.",
+   "controlToKeep": "Every cited URL in the answer is one of the selected evidence sources; link titles that no source check reads are dropped.",
+   "reasonCodes": [
+    "INVALID_GENERATED_CITATIONS"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1127-1130"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-v2-lifecycle.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-read-evidence-units",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "345-369",
+   "symbol": "readGamingEvidenceUnits",
+   "stage": "citation-integrity",
+   "responsibility": "Validates the schema, bounds and provenance of evidence units before any use.",
+   "mechanism": "Per-unit filter: bounded id and text, kind enum, at most 32 fields with a non-empty label and a value contained in the unit text, bounded context, at most 16 qualifiers each contained in the text, integrity and provenance enums, policy version, and optional exact sourceUrl and document-text containment. Invalid units are removed without a reason code.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Exactly the deterministic schema, containment and provenance binding the redesign keeps; add a diagnostic when it drops units, since callers treat a count mismatch as LOCAL_GAME_SCOPE_NOT_INTACT or a veto.",
+   "controlToKeep": "Schema validity, field-value and qualifier containment in unit text, policy version and source URL binding.",
+   "falseRejectionExample": "Question: 'What can I earn from Expert Ventures?' Source: a table whose header row uses <td><b>Reward</b></td> cells. The extractor emits rows with empty labels; this filter drops them (labels must be non-empty) and the table was already removed from prose, so the rewards vanish (traced from the code; not executed).",
+   "callers": [
+    "src/shared/gaming/gamingClearSource.ts:203",
+    "src/shared/gaming/gamingClearSource.ts:217",
+    "src/services/gamingWebContext.ts:2396",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:234",
+    "src/shared/gaming/gamingJudgeEvidence.ts:171"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts",
+    "tests/gaming-structural-sufficiency.test.ts"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}

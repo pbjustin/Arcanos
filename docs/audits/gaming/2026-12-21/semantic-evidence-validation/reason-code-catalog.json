@@ -1,0 +1,1158 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "codes": [
+  {
+   "code": "QUESTION_COVERAGE_INSUFFICIENT",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:556,557,703,918,1042,1081",
+    "src/services/gamingHybridCandidates.ts:568,607",
+    "src/shared/gaming/gamingClearEvidence.ts:201",
+    "src/shared/gaming/gamingClearSource.ts:1046",
+    "src/shared/gaming/gamingStructuralEvidence.ts:604"
+   ],
+   "meaning": "Acquired evidence does not cover the question's requirements (wording coverage gate).",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "COVERAGE_INSUFFICIENT",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:975,1015"
+   ],
+   "meaning": "No selected evidence, or a blocking evidence finding without its own code.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "REQUEST_COVERAGE_INCOMPLETE",
+   "emitters": [
+    "src/shared/gaming/gamingClearEvidence.ts:243"
+   ],
+   "meaning": "CLEAR evidence dimension reason: parts of the request are uncovered.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "INVALID_GENERATED_ANSWER",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1083,1086,1094,1103,1125,1203",
+    "src/liveValidationGamingAdapter.ts:323"
+   ],
+   "meaning": "Generated answer failed binding, judge, claim or coverage checks and is withheld (503).",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "INVALID_GENERATED_CITATIONS",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1130"
+   ],
+   "meaning": "Answer cites a URL or source outside the selected evidence.",
+   "stage": "citation-integrity"
+  },
+  {
+   "code": "REQUIRED_QUALIFICATION_MISSING",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1133,1135"
+   ],
+   "meaning": "Required scope, freshness or edition notice is absent from the answer.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "GAMING_ANSWER_REJECTED",
+   "emitters": [
+    "src/services/gamingPipeline.ts:1849",
+    "src/services/gamingHybridKnowledge.ts:1079,1083,1202",
+    "src/services/gamingModes.ts:21"
+   ],
+   "meaning": "Pipeline fallback reason: generated answer rejected by integrity checks.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "GAMING_PROVIDER_UNUSABLE_RESPONSE",
+   "emitters": [
+    "src/services/gamingPipeline.ts:1424,1430,1522,1554,1563,1644"
+   ],
+   "meaning": "Internal error code for unusable or withheld provider output.",
+   "stage": "trinity-reasoning"
+  },
+  {
+   "code": "GAMING_PROVIDER_EMPTY_RESPONSE",
+   "emitters": [
+    "src/services/gamingPipeline.ts:1532"
+   ],
+   "meaning": "Provider returned no gameplay content.",
+   "stage": "trinity-reasoning"
+  },
+  {
+   "code": "GAMING_SELECTION_REJECTED",
+   "emitters": [
+    "src/services/gamingEvidenceSelection.ts:8",
+    "src/services/gamingPipeline.ts:1652"
+   ],
+   "meaning": "Server rejected the model's evidence selection.",
+   "stage": "evidence-selection"
+  },
+  {
+   "code": "TRINITY_OUTPUT_INTEGRITY_FAILED|GENERATION_INTEGRITY_FAILED",
+   "emitters": [
+    "src/services/gamingPipeline.ts:1786,1808",
+    "src/services/arcanos-gaming.ts:116,123"
+   ],
+   "meaning": "Trinity output failed structural integrity; module-level generation integrity error.",
+   "stage": "trinity-reasoning"
+  },
+  {
+   "code": "ACCEPTED_EVIDENCE|ACCEPTED_PARTIAL_EVIDENCE|CONVERSATIONAL_ANSWER",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1143,1145,1213"
+   ],
+   "meaning": "Success reasons: answer delivered fully, with a not-stated notice, or from model knowledge without sources.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "CONTRADICTORY_EVIDENCE",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:697,916",
+    "src/services/gamingHybridCandidates.ts:832",
+    "src/shared/gaming/gamingClearEvidence.ts:199"
+   ],
+   "meaning": "Selected evidence contains a material conflict.",
+   "stage": "contradiction-detection"
+  },
+  {
+   "code": "STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:695,914",
+    "src/services/gamingHybridCandidates.ts:826,860",
+    "src/shared/gaming/gamingClearEvidence.ts:195"
+   ],
+   "meaning": "Structured-record conflict check could not be completed.",
+   "stage": "contradiction-detection"
+  },
+  {
+   "code": "CONTRADICTORY_STRUCTURAL_RECORDS",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:832",
+    "src/shared/gaming/gamingClearSource.ts:993",
+    "src/shared/gaming/gamingStoredEvidenceCore.ts:303",
+    "src/shared/gaming/gamingStructuralEvidence.ts:603"
+   ],
+   "meaning": "Structured records give conflicting values for the same field.",
+   "stage": "contradiction-detection"
+  },
+  {
+   "code": "CONFLICTING_CURRENTNESS",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:973",
+    "src/services/gamingHybridCandidates.ts:833",
+    "src/shared/gaming/gamingClearEvidence.ts:206",
+    "src/shared/gaming/gamingFreshnessCore.ts:598"
+   ],
+   "meaning": "Currentness evidence conflicts.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "CURRENT_APPLICABILITY_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:976,1019"
+   ],
+   "meaning": "Current applicability of the evidence could not be verified.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE|REQUIRED_SUPPLIED_GUIDE_NOT_SELECTED|REQUIRED_SUPPLIED_GUIDE_LIMIT_EXCEEDED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:689,1025,1344,1347"
+   ],
+   "meaning": "A supplied guide could not be used, was not selected as evidence, or too many were supplied.",
+   "stage": "evidence-selection"
+  },
+  {
+   "code": "CANDIDATE_SOURCES_REJECTED|SOURCE_ACQUISITION_UNVERIFIED|SOURCE_EXTRACTION_INSUFFICIENT",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:520,541,554"
+   ],
+   "meaning": "Workflow reasons summarising rejected, unverified or insufficiently extracted candidate sources.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "EVIDENCE_REVALIDATION_REQUIRED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:334,338,343,351,413,415,1463,1629",
+    "src/services/gamingHybridCandidates.ts:144,315,659,661"
+   ],
+   "meaning": "Source authority changed or is unavailable; evidence must be revalidated.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "EVIDENCE_MEMBERSHIP_INVALID",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:795,934",
+    "src/services/gamingHybridKnowledge.ts:425,427"
+   ],
+   "meaning": "Evidence does not belong to this actor's valid workflow artifacts.",
+   "stage": "citation-integrity"
+  },
+  {
+   "code": "PROGRESS_POINT_REQUIRED|PLATFORM_REQUIRED|REGION_REQUIRED|EDITION_REQUIRED|BUILD_GOAL_REQUIRED|REQUEST_CLARIFICATION_REQUIRED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:582,650,658,661,664,670,679,684,1442",
+    "src/services/gamingHybridCandidates.ts:421,558,567",
+    "src/shared/gaming/gamingClearEvidence.ts:200",
+    "src/shared/gaming/gamingClearSource.ts:870",
+    "src/shared/gaming/gamingFreshnessCore.ts:572,575"
+   ],
+   "meaning": "Clarification reasons: a player fact is needed before answering.",
+   "stage": "intent-extraction"
+  },
+  {
+   "code": "GAME_CONTEXT_CONFLICT|GUIDE_SOURCE_CONTEXT_CONFLICT|GUIDE_GAMEPLAY_QUESTION_REQUIRED|QUERY_CONTEXT_CONFLICT|VERSION_CONTEXT_CONFLICT|MULTI_VERSION_SCOPE_UNSUPPORTED|SOURCE_LINK_REQUIRED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1338,1354,1360,1362,1434,1507,1516,1519,1533"
+   ],
+   "meaning": "Request context is inconsistent, lacks a gameplay question or source link, or names several versions.",
+   "stage": "intent-extraction"
+  },
+  {
+   "code": "INVALID_REQUEST|AUTHENTICATION_REQUIRED|SUBMISSION_LIMIT_REACHED|SUBMISSION_IN_PROGRESS|SERVICE_CAPACITY_REACHED|SERVICE_UNAVAILABLE|WORKFLOW_EXPIRED|WORKFLOW_CLOSED|WORKFLOW_UNAVAILABLE|WORKFLOW_CAPACITY_REACHED|STALE_WORKFLOW_REVISION|PROTOCOL_VERSION_MISMATCH|IDEMPOTENCY_CONFLICT|CLARIFICATION_CONTEXT_FULL|CLARIFICATION_NOT_PENDING|CLARIFICATION_UNRESOLVED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:248,258,374,377,378,393,431,501,580,600,632,1065,1223,1232,1264,1286,1321,1322,1331,1399,1403,1404,1406,1409,1410,1411,1412,1443,1451,1480,1483,1547,1581,1584,1585,1590,1591,1592,1742,1745,1746"
+   ],
+   "meaning": "Hybrid workflow protocol, authentication, rate, capacity and state errors.",
+   "stage": "budget-and-limits"
+  },
+  {
+   "code": "DISCOVERY_LIMIT_REACHED|CURRENTNESS_LIMIT_REACHED|ACQUISITION_BUDGET_EXHAUSTED|CANDIDATE_URL_ALREADY_SUBMITTED|ARTIFACT_CAPACITY_REACHED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1595,1600,1603,1625,1633,1636,1724",
+    "src/shared/gaming/gamingHybridPolicyCore.ts:81"
+   ],
+   "meaning": "Recovery round, acquisition time, URL reuse or artifact budget exhausted.",
+   "stage": "budget-and-limits"
+  },
+  {
+   "code": "STORAGE_POLICY_DENIED|STORAGE_POLICY_MISMATCH|CANDIDATE_UNAVAILABLE|INGESTION_UNAVAILABLE|INGESTION_RESULT_REQUIRED|INGESTION_PROCESSING|INGESTION_QUEUED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1748,1749,1751,1756,1770,1771"
+   ],
+   "meaning": "Hybrid ingestion and storage outcomes.",
+   "stage": "storage"
+  },
+  {
+   "code": "PROVIDER_TIMEOUT_WITH_EVIDENCE|PROVIDER_TIMEOUT_WITHOUT_EVIDENCE|GENERATION_UNAVAILABLE",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1494,1570",
+    "src/shared/gaming/gamingRecoveryResponse.ts:14,15,24,25"
+   ],
+   "meaning": "Generation timed out or was unavailable, with or without selected evidence.",
+   "stage": "budget-and-limits"
+  },
+  {
+   "code": "REVALIDATION_DUE|CURRENT_OFFICIAL_INDEX_REQUIRED|LIVE_OFFICIAL_STATUS_REQUIRED|CURRENT_BUILD_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:469,491",
+    "src/shared/gaming/gamingFreshnessCore.ts:645,654,659,702",
+    "src/shared/gaming/gamingHybridPolicyCore.ts:17,18"
+   ],
+   "meaning": "Currentness must be re-established from an official index or live status source.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "GAME_MISMATCH",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:331,398,414,421,470,481,484,486,558,566",
+    "src/shared/gaming/gamingClearSource.ts:295,308,313,337,341,376,430,434,464,483,521,582,599,618,646,699,707,714,721,749,766,877",
+    "src/shared/gaming/gamingClearEvidence.ts:196",
+    "src/shared/gaming/gamingFreshnessCore.ts:564",
+    "src/shared/gaming/gamingGuideApplicability.ts:69",
+    "src/shared/gaming/gamingStructuralEvidence.ts:180,187,284",
+    "src/services/gamingSourceIngestion.ts:1391,1435"
+   ],
+   "meaning": "Source or record is about a different game than requested.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "GAME_IDENTITY_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:331,421,442,470,474,558,567",
+    "src/shared/gaming/gamingClearSource.ts:305,314,378,848,851,854,856,859,862",
+    "src/services/gamingSourceIngestion.ts:1509",
+    "src/shared/gaming/gamingClearEvidence.ts:245"
+   ],
+   "meaning": "Acquired content does not establish the requested game's identity.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "EDITION_CONFLICT|EDITION_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:398,415,421,477,490,494,498,503,558,566,567",
+    "src/shared/gaming/gamingClearSource.ts:634,846,864,865,868,875,885,887,893,895",
+    "src/shared/gaming/gamingFreshnessCore.ts:565,567",
+    "src/shared/gaming/gamingGuideApplicability.ts:71,74",
+    "src/services/gamingClearAnswerAudit.ts:44"
+   ],
+   "meaning": "Source edition conflicts with, or does not establish, the requested edition.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "PLATFORM_MISMATCH|PLATFORM_UNVERIFIED|REGION_MISMATCH|REGION_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:398,416,417,509,513,520",
+    "src/shared/gaming/gamingClearSource.ts:1055,1056",
+    "src/shared/gaming/gamingFreshnessCore.ts:568,574"
+   ],
+   "meaning": "Source platform or region scope conflicts with or does not establish the request's scope.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "PATCH_MISMATCH|NOT_YET_EFFECTIVE|NO_LONGER_EFFECTIVE",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:417,418,569",
+    "src/shared/gaming/gamingClearEvidence.ts:208,211",
+    "src/shared/gaming/gamingClearSource.ts:1054",
+    "src/shared/gaming/gamingFreshnessCore.ts:579,580,591",
+    "src/shared/gaming/gamingGuideApplicability.ts:85,86,102"
+   ],
+   "meaning": "Source patch or effective period does not match the requested or current version.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "CONTRADICTORY_SOURCE_METADATA|APPLICABILITY_CONFLICT|APPLICABILITY_UNVERIFIED|APPLICABILITY_METADATA_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:398,413,525,833",
+    "src/services/gamingHybridKnowledge.ts:483,535,747",
+    "src/shared/gaming/gamingClearEvidence.ts:197,198",
+    "src/shared/gaming/gamingFreshnessCore.ts:582,589,599",
+    "src/shared/gaming/gamingGuideApplicability.ts:70,75,83",
+    "src/shared/gaming/gamingCurrentnessAdapters.ts:146,148",
+    "src/services/gamingSourceIngestion.ts:1512,1513"
+   ],
+   "meaning": "Source applicability metadata is contradictory, conflicting or unverified.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "INSUFFICIENT_EXTRACTION|INSUFFICIENT_GAMEPLAY_EVIDENCE",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:461,466",
+    "src/services/gamingHybridKnowledge.ts:550,551,553",
+    "src/shared/gaming/gamingClearSource.ts:1045",
+    "src/services/gamingSourceIngestion.ts:1508,1511",
+    "src/shared/gaming/gamingFreshnessDisposition.ts:111"
+   ],
+   "meaning": "Too little readable or gameplay-relevant text was extracted from the source.",
+   "stage": "evidence-extraction"
+  },
+  {
+   "code": "SOURCE_INSTRUCTIONS_REJECTED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:322",
+    "src/services/gamingWebContext.ts:683,716,722,1789,1896",
+    "src/services/gamingSourceIngestion.ts:1253,1413,1415",
+    "src/services/gamingBuildResources.ts:1271,1293,1301,1512,1778,1782,1798,1953,2042,2059",
+    "src/shared/gaming/gamingSourceEvaluation.ts:122,136"
+   ],
+   "meaning": "Source text contained instruction-like content and was rejected.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "SOURCE_USE_RESTRICTED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:347",
+    "src/services/gamingHybridKnowledge.ts:483",
+    "src/core/db/repositories/gamingSourceRepository.ts:81,811,849",
+    "src/services/gamingSourceIngestion.ts:1180,1222,1258,1413,1414,1415,1418",
+    "src/services/gamingWebContext.ts:684,714,722,1790,1897",
+    "src/services/gamingBuildResources.ts:809,1301,1505,1789,1826,1855,1940,1965,1986,2042,2059"
+   ],
+   "meaning": "Source declares a use restriction; it cannot be used as evidence.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "URL_BLOCKED|URL_REJECTED|INVALID_URL|HTTPS_REQUIRED|UNSUPPORTED_SCHEME|CREDENTIALS_NOT_ALLOWED|PRIVATE_NETWORK_BLOCKED|NETWORK_DESTINATION_BLOCKED|INVALID_TARGET|UNSAFE_LEGACY_LOCAL_URL|INVALID_PUBLIC_IDENTITY",
+   "emitters": [
+    "src/services/gamingDocumentResolution.ts:57,190,208,211,217,298",
+    "src/shared/gaming/gamingSourceAcquisitionCore.ts:256,274,275,276,277",
+    "src/services/gamingHybridCandidates.ts:267,272,276",
+    "src/services/gamingSourceIngestion.ts:182,183,184,185,393,401,410,421,1057,1112",
+    "src/services/gamingWebContext.ts:685,863,1824"
+   ],
+   "meaning": "URL or network destination failed safety admission.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "REDIRECT_NOT_ALLOWED|REDIRECT_LIMIT|REDIRECT_LOOP|REDIRECT_LOCATION_INVALID|INVALID_LOCATION|UNAPPROVED_TRANSITION|RESOLVED_SOURCE_IDENTITY_MISMATCH",
+   "emitters": [
+    "src/shared/gaming/gamingSourceAcquisitionCore.ts:256,301,302,306,310,314,315",
+    "src/services/gamingDocumentResolution.ts:299",
+    "src/services/gamingHybridCandidates.ts:309,673",
+    "src/services/gamingSourceIngestion.ts:1058,1086,1119,1212"
+   ],
+   "meaning": "Redirect or resolved identity differs from the admitted source.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "SOURCE_FETCH_FAILED|SOURCE_TIMEOUT|SOURCE_INACCESSIBLE|SOURCE_TOO_LARGE|SOURCE_RESPONSE_TOO_LARGE|SOURCE_EXTRACTION_FAILED|UNSUPPORTED_SOURCE_FORMAT|FETCH_BUDGET_EXHAUSTED",
+   "emitters": [
+    "src/services/gamingDocumentResolution.ts:247,250,282,300,301,302,415,418,537",
+    "src/services/gamingHybridCandidates.ts:272,289,305,579,658,672,674",
+    "src/shared/gaming/gamingSourceAcquisitionCore.ts:256,257",
+    "src/shared/gaming/gamingSourceEvaluation.ts:124,125,126,127",
+    "src/services/gamingWebContext.ts:714,716,1791,1898,2024"
+   ],
+   "meaning": "Public acquisition failure classes for a candidate source.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "DEADLINE_EXCEEDED|DECODED_LIMIT|TRANSFER_LIMIT|DNS_FAILED|CONNECTION_FAILED|FETCH_FAILED|FETCH_TIMEOUT|HTTP_RESPONSE_UNUSABLE|CONDITIONAL_CONTENT_UNAVAILABLE|UNSUPPORTED_CONTENT_TYPE|UNSUPPORTED_ENCODING|RESPONSE_TOO_LARGE|ACCESS_DENIED|DOCUMENT_EXTRACTION_FAILED|EXTRACTION_BUDGET_EXHAUSTED|EXTRACTION_FAILED|EXTRACTION_EMPTY",
+   "emitters": [
+    "src/services/gamingDocumentResolution.ts:248,250,282,300,301,302,415,418,537",
+    "src/services/gamingHybridCandidates.ts:666",
+    "src/services/gamingSourceIngestion.ts:1059,1060,1061,1063,1064,1066,1067,1069,1070,1076,1092,1095,1098,1102,1108,1125,1126,1355",
+    "src/services/gamingWebContext.ts:686,687,688,689,2026"
+   ],
+   "meaning": "Internal transport and extraction failure details mapped to the public acquisition codes.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "UNTRUSTED_METADATA_INVALID|DUPLICATE_URL|REVIEWED_OFFICIAL_CURRENTNESS_SOURCE_REQUIRED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:265,285,287,352",
+    "src/shared/gaming/gamingSourceEvaluation.ts:121,123,127,135,136",
+    "src/services/gamingSourceIngestion.ts:186,433,957"
+   ],
+   "meaning": "Candidate hints are unsafe, the URL repeats, or a currentness candidate is not a reviewed official source.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "OFFICIAL_INDEX_LINKS_REQUIRED|OFFICIAL_ARTICLE_APPLICABILITY_ONLY|COMPATIBILITY_UNVERIFIED|GAMING_CLEAR_SOURCE_REJECTED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:367,460,563,564,570",
+    "src/shared/gaming/gamingCurrentnessAdapters.ts:212"
+   ],
+   "meaning": "Official currentness source lacks release links or proves applicability only; CLEAR source assessment rejected the candidate.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "EXTRACTION_PARTIAL|EXTRACTION_UNVERIFIED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:323,340,636",
+    "src/services/gamingHybridKnowledge.ts:881",
+    "src/services/gamingSourceIngestion.ts:1510,1694",
+    "src/shared/gaming/gamingClearSource.ts:1051,1059",
+    "src/shared/gaming/gamingJudgeEvidence.ts:161",
+    "src/services/gamingAnswerIntegrity.ts:294,295",
+    "src/services/gamingClearAnswerAudit.ts:218,219"
+   ],
+   "meaning": "Document was only partly extracted, or extraction integrity is unverified; answers must be qualified.",
+   "stage": "evidence-extraction"
+  },
+  {
+   "code": "EVIDENCE_NOT_SELECTED|EVIDENCE_SELECTION_FAILED|NO_ACCEPTED_GAMEPLAY_RECORDS|NO_COVERAGE_SET|FORMATTING_BUDGET_EXHAUSTED|REQUEST_CANCELLED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:692,701,702,709",
+    "src/shared/gaming/gamingSourceEvaluation.ts:32,114,127,137",
+    "src/services/gamingHybridKnowledge.ts:343,420"
+   ],
+   "meaning": "Selection stage outcomes for an accepted candidate that contributed no evidence.",
+   "stage": "evidence-selection"
+  },
+  {
+   "code": "REFERENCE_ONLY_REQUIRES_CONFIRMATION|UNVERIFIED_RETENTION_REQUIRES_CONFIRMATION|CANDIDATE_RECOVERY_DENIED|RECOVERY_NOT_REQUIRED|REPLACEMENT_CANDIDATE_ELIGIBLE|STAGE_NOT_RUN|SOURCE_VALIDATION_REJECTED|SOURCE_INTEGRITY_REJECTED",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:436",
+    "src/shared/gaming/gamingSourceEvaluation.ts:29,69,99,100,105,111,117,122,138,148"
+   ],
+   "meaning": "Candidate retention and recovery-eligibility diagnostics.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "SOURCE_ACQUIRED|EXTRACTION_INTACT|ACQUIRED_IDENTITY_VERIFIED|APPLICABILITY_EVALUATED|GAMEPLAY_CONTRIBUTION_VERIFIED|FRESHNESS_VERIFIED|FRESHNESS_UNVERIFIED|FRESHNESS_NOT_APPLICABLE|PROVENANCE_ACQUIRED|EVIDENCE_SELECTED|GENERATION_NOT_EVALUATED|VALIDATED_RELEVANT_CONTENT|VALIDATED_APPLICABILITY_SOURCE",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:319,340,356,442,539,544,547,608,609,635,692,702",
+    "src/shared/gaming/gamingSourceEvaluation.ts:29,30,31,32"
+   ],
+   "meaning": "Positive or neutral per-stage candidate evaluation codes.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "GAMING_HYBRID_APPROVAL_INVALID|GAMING_HYBRID_AUTO_STORAGE_FORBIDDEN|GAMING_HYBRID_CANDIDATE_LIMIT|GAMING_HYBRID_CONFIRMATION_REQUIRED|GAMING_HYBRID_SOURCE_STORAGE_DISALLOWED|GAMING_HYBRID_STORAGE_FORBIDDEN",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:208,945,946,947,948,952,962,976,981,996",
+    "src/services/gamingSourceIngestion.ts:890"
+   ],
+   "meaning": "Durable storage approval for hybrid candidates denied or invalid.",
+   "stage": "storage"
+  },
+  {
+   "code": "accept|partial|clarify|reject|unavailable (CLEAR decision)",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:255,256,257"
+   ],
+   "meaning": "CLEAR assessment decision; only 'accept' (or 'partial' for sources) proceeds.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "verified|unknown|conflict|not_applicable (CLEAR gate status)",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:65,66"
+   ],
+   "meaning": "Status of the identity, compatibility, claimSupport, freshness, provenance and security gates.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "IDENTITY_|COMPATIBILITY_|CLAIMSUPPORT_|FRESHNESS_|PROVENANCE_|SECURITY_ with suffix CONFLICT|REQUIRED|UNVERIFIED",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:222,231",
+    "src/shared/gaming/gamingClearAnswerFindingCodes.json:31,32,33,34,35,36",
+    "src/services/gamingClearAnswerAudit.ts:37",
+    "src/services/gamingHybridCandidates.ts:563,564"
+   ],
+   "meaning": "Template-built blocking findings for a gate that conflicts, is required, or is unverified.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "DIMENSION_UNEVALUATED|MATERIAL_FACT_UNRESOLVED|PROFILE_FLOOR_NOT_MET",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:248,250,251",
+    "src/services/gamingClearAnswerAudit.ts:40,247,259",
+    "src/shared/gaming/gamingClearAnswerFindingCodes.json:28,29,30"
+   ],
+   "meaning": "CLEAR policy findings: a dimension was not scored, a material fact is unresolved, or scores are below the profile floor.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "SOURCE_SCOPED_APPLICABILITY",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:230"
+   ],
+   "meaning": "Warning finding: delivery limited to source-scoped applicability.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "AUDIT_NOT_RUN|AUDIT_UNAVAILABLE|GAMING_ANSWER_AUDIT_UNAVAILABLE",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:234",
+    "src/services/gamingClearAnswerAudit.ts:202",
+    "src/services/gamingModes.ts:20"
+   ],
+   "meaning": "CLEAR assessment was not run or could not be completed.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "AUDIT_BUDGET_EXHAUSTED|AUDIT_INPUT_UNAVAILABLE|AUDIT_MALFORMED|AUDIT_PROVIDER_ERROR|AUDIT_PROVIDER_INCOMPLETE|AUDIT_TIMEOUT|EVIDENCE_NOT_SUFFICIENT",
+   "emitters": [
+    "src/services/gamingClearAnswerAudit.ts:66,67,158,161,169,173,177,182,189,192,194,197,323,374,391,414,434,437,440"
+   ],
+   "meaning": "CLEAR answer-audit unavailability classes and insufficient-evidence outcome.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "STYLE_CONCISION|STYLE_REPETITION|STYLE_PRESENTATION",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:45"
+   ],
+   "meaning": "The only non-blocking answer findings.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "EVIDENCE_BUDGET_EXCEEDED|SOURCE_FRESHNESS_UNVERIFIED|REQUIRED_FRESHNESS_UNVERIFIED|ADVISORY_FRESHNESS_UNVERIFIED|DUPLICATE_EVIDENCE|CLAIM_CORROBORATION_UNVERIFIED|SINGLE_SOURCE_CLAIMS|CONFLICTING_CLAIM_REPORTS|LEGACY_SOURCE_NOT_PREVIOUSLY_ASSESSED",
+   "emitters": [
+    "src/shared/gaming/gamingClearEvidence.ts:194,204,205,215,217,218,220,221"
+   ],
+   "meaning": "CLEAR evidence-profile findings on budget, freshness, duplication, corroboration and legacy sources.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "CURRENT_BUILD_COVERAGE_MISSING|CURRENT_PATCH_COVERAGE_MISSING|CURRENT_SEASON_COVERAGE_MISSING|CURRENT_UPDATE_CHANGES_GUIDE_MECHANIC|GUIDE_PATCH_UNSPECIFIED|GUIDE_VERSION_EXPLICITLY_SUPERSEDED|CURRENTNESS_UNVERIFIED",
+   "emitters": [
+    "src/shared/gaming/gamingClearEvidence.ts:208,210",
+    "src/shared/gaming/gamingFreshnessCore.ts:678,733,738",
+    "src/shared/gaming/gamingGuideApplicability.ts:89,94,100,101,102,103",
+    "src/shared/gaming/gamingFreshnessDisposition.ts:130",
+    "src/services/gamingHybridKnowledge.ts:748,750"
+   ],
+   "meaning": "Guide applicability to the current build, patch or season is missing, superseded or changed by an update.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "QUALIFIED_RECORD_NOT_AFFIRMATIVE|STRUCTURAL_CLAIM_FIELDS_MISSING|NO_INTACT_STRUCTURAL_UNIT|INTACT_RECORD_CLAIM_SUPPORTED",
+   "emitters": [
+    "src/shared/gaming/gamingStructuralEvidence.ts:602,604",
+    "src/shared/gaming/gamingClearEvidence.ts:358"
+   ],
+   "meaning": "Structured-record claim assessment outcomes.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "EDITION_SCOPE_NOT_INTACT|EDITION_SCOPE_UNVERIFIED|CONFLICTING_EDITION_SCOPE|LOCAL_GAME_SCOPE_NOT_INTACT|BOUNDED_REFERENCE_CONTENT_EXCLUDED|UNRELATED_LOCAL_GAME_RECORDS_EXCLUDED|INTACT_BASE_GAME_SCOPE",
+   "emitters": [
+    "src/shared/gaming/gamingStructuralEvidence.ts:172,175,191,195,268,273,307,314,315,316,317"
+   ],
+   "meaning": "Game and edition scope outcomes for structured evidence units.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "QUESTION_ANCHORS_PRESENT|SUPPORTING_SOURCE_ROLE|INTACT_ATTRIBUTABLE_PASSAGES|COMBINED_TOPIC_COVERAGE|BOUNDED_NONREDUNDANT_SELECTION|ATTRIBUTED_SOURCE_SCOPE|REQUEST_APPLICABILITY|TRACEABLE_APPLICABLE_EVIDENCE|GENERATED_CLAIMS_NOT_EVALUATED|INTELLIGIBLE_RELEVANT_EXTRACTION|INTELLIGIBLE_HEADER_VALUE_RELATIONSHIPS|BOUNDED_CHUNK_RETRIEVAL_AVAILABLE|ISOLATED_ATTRIBUTABLE_STRUCTURAL_UNITS|TRACEABLE_ACQUIRED_DOCUMENT|GAME_IDENTITY|EDITION_APPLICABILITY|SOURCE_EDITION_QUALIFIED|COMBINED_APPLICABILITY_REQUIRED|INDEPENDENT_CORROBORATION_NOT_ESTABLISHED|ACQUIRED_ARTICLE_SCOPE_IDENTITY|ACQUIRED_BODY_SCOPE_IDENTITY|ACQUIRED_TITLE_AND_PASSAGE_IDENTITY|ACQUIRED_METADATA_AND_BODY_IDENTITY",
+   "emitters": [
+    "src/shared/gaming/gamingClearEvidence.ts:242,243,244,245,246",
+    "src/shared/gaming/gamingClearSource.ts:898,899,900,966,1045,1046,1048,1050,1051,1052,1053",
+    "src/services/gamingHybridCandidates.ts:388,749"
+   ],
+   "meaning": "Positive or explanatory CLEAR dimension reason codes; ACQUIRED_ARTICLE_SCOPE_IDENTITY also selects article-scoped text binding.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "IDENTITY_VERIFIED|IDENTITY_UNVERIFIED|IDENTITY_CONFLICT|INSUFFICIENT_EVIDENCE (acquired identity)",
+   "emitters": [
+    "src/shared/gaming/gamingAcquiredIdentity.ts:5,6,118,119,120,122,123",
+    "src/shared/gaming/gamingClearSource.ts:391,793"
+   ],
+   "meaning": "Acquired-document game identity resolution outcomes.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "CORROBORATION_BUDGET_EXCEEDED|CORROBORATION_FAMILY_REGISTRY_INVALID|CORROBORATION_SCOPE_UNVERIFIED|CORROBORATION_SOURCE_IDENTITY_CONFLICT|CORROBORATION_SOURCE_PROVENANCE_INVALID|CORROBORATION_STRUCTURAL_PROVENANCE_INVALID|CLAIM_SCOPE_OR_SUPPORT_UNVERIFIED|DUPLICATED_CLAIM_REPORTS|STRUCTURED_CLAIMS_UNVERIFIED",
+   "emitters": [
+    "src/shared/gaming/gamingClaimCorroboration.ts:120,121,122,130,132,136,150,164,192,201"
+   ],
+   "meaning": "Claim corroboration could not be established or was limited.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "CITATION_DOES_NOT_SUPPORT_CLAIM",
+   "emitters": [
+    "src/services/gamingClearAnswerAudit.ts:34,312,322",
+    "src/shared/gaming/gamingClearAnswerFindingCodes.json:4"
+   ],
+   "meaning": "Answer audit: the cited passage does not support the claim.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "CONTRADICTED_CLAIM",
+   "emitters": [
+    "src/services/gamingClearAnswerAudit.ts:34,262,443",
+    "src/shared/gaming/gamingClearAnswerFindingCodes.json:5"
+   ],
+   "meaning": "Answer audit: evidence contradicts the claim.",
+   "stage": "contradiction-detection"
+  },
+  {
+   "code": "UNSUPPORTED_MECHANIC|UNSUPPORTED_QUANTITY|UNSUPPORTED_PREREQUISITE|INVENTED_PREREQUISITE|MISSING_PREREQUISITE|UNSUPPORTED_ACTION_SEQUENCE",
+   "emitters": [
+    "src/services/gamingClearAnswerAudit.ts:35,36,40,267",
+    "src/shared/gaming/gamingClearAnswerFindingCodes.json:7,8,9,10,11,12"
+   ],
+   "meaning": "Answer audit: specific unsupported or invented gameplay content.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "WRONG_GAME_MECHANIC|WRONG_EDITION_MECHANIC|WRONG_PATCH|ANSWER_PATCH_CONFLICT|OMITTED_PATCH_RESTRICTION",
+   "emitters": [
+    "src/services/gamingClearAnswerAudit.ts:40,44,45",
+    "src/shared/gaming/gamingClearAnswerFindingCodes.json:13,14,16,17,18"
+   ],
+   "meaning": "Answer audit: content from the wrong game, edition or patch, or a dropped patch restriction.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "UNQUALIFIED_PARTIAL_EXTRACTION|SPOILER_VIOLATION|UNSUPPORTED_SPOILER|PLAYER_CONSTRAINT_IGNORED|FALLBACK_PRESENTED_AS_COMPLETED|UNCLASSIFIED_AUDIT_FINDING",
+   "emitters": [
+    "src/services/gamingClearAnswerAudit.ts:41,45",
+    "src/shared/gaming/gamingClearAnswerFindingCodes.json:21,22,23,24,25,38"
+   ],
+   "meaning": "Answer audit: missing qualification, spoiler or player-constraint violation, fallback shown as complete, or unknown finding.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "SUPPORTED|CONTRADICTED (CLEAR answer-audit claim status)",
+   "emitters": [
+    "src/services/gamingClearAnswerAudit.ts:31,263,268"
+   ],
+   "meaning": "Per-claim status in the model-assisted CLEAR answer audit.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "UNSUPPORTED_CLAIM",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:1280,1348,1353,1357,2222,2330,2354,2376",
+    "src/services/gamingPipeline.ts:1423,1429,1562,1584,1613,1639,1655",
+    "src/services/gamingClearAnswerAudit.ts:35,445",
+    "src/shared/gaming/gamingRetrievalPolicy.ts:2744"
+   ],
+   "meaning": "A claim lacks support; also the collapse code for missing claim evidence, missing judge context and every non-SUPPORTED judge status.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "CITATION_NOT_FOUND|CITATION_SOURCE_MISMATCH|CITATION_PROVENANCE_MISSING",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:351,2412,2418,2422,2438",
+    "src/services/gamingPipeline.ts:1599,1639,1650,1918",
+    "src/services/gamingClearAnswerAudit.ts:34,312,315,330",
+    "src/shared/gaming/gamingClearEvidence.ts:203"
+   ],
+   "meaning": "Citation missing or unknown, bound to the wrong source or evidence, or lacking provenance.",
+   "stage": "citation-integrity"
+  },
+  {
+   "code": "INVALID_ANSWER_LENGTH|CONTRADICTORY_ACTION|UNSUPPORTED_VERIFICATION_CLAIM",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:349,358,360,2407,2408,2452"
+   ],
+   "meaning": "Answer integrity failures: length bounds, self-contradicting actions, or an unsupported claim of verification.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "UNSUPPORTED_CURRENTNESS_CLAIM|FRESHNESS_WARNING_REQUIRED",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:2441,2443,2455,2456,2460",
+    "src/services/gamingPipeline.ts:1576",
+    "src/services/gamingClearAnswerAudit.ts:36,41,336,363"
+   ],
+   "meaning": "Answer claims currentness without verified evidence, or omits a required freshness warning.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "NO_SUPPORT|ACTION_MISMATCH|OBJECTIVE_MISMATCH|MISSING_RESTRICTION|RESTRICTION_MISMATCH|CITATION_MISMATCH|MISSING_CLAIM|UNSUPPORTED_LOCATION|UNSUPPORTED_PATCH",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:697,698,699,1208,1220,1224,1228,1252,1256,1261,1288,1313,1314,1318,1360,2079,2084,2158,2218,2220,2233,2242,2246,2331,2340,2363,2383",
+    "src/shared/gaming/gamingRetrievalPolicy.ts:2724,2729,2730,2736,2738"
+   ],
+   "meaning": "Per-claim wording coverage decisions comparing answer sentences with evidence.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "NOT_ASSESSED",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:697,1108,1205,1208,1268,1328,1330,1333,1949,1974,2082,2383",
+    "src/services/gamingEvidenceJudge.ts:27,186,189",
+    "src/services/gamingPipeline.ts:1422,1632"
+   ],
+   "meaning": "Claim or answer was not assessed (no evidence, no judge request, or no budget).",
+   "stage": "claim-support"
+  },
+  {
+   "code": "CONTRADICTED|INDETERMINATE|SUBJECT_BINDING|EVIDENCE_BINDING|COVERAGE_GAP|UNSUPPORTED (claim rejection reasons)",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:888,907,917,921,924,937,1339,1908,1941,1963,1985,1994,2000,2003,2022,2087,2088",
+    "src/services/gamingPipeline.ts:1407,1422",
+    "src/shared/gaming/liveValidationObservation.ts:24,25"
+   ],
+   "meaning": "Closed reasons recorded for a rejected or withheld claim.",
+   "stage": "claim-support"
+  },
+  {
+   "code": "RESOLVED_ASSOCIATION|RESOLVED_ASSOCIATION_WITHOUT_MARKER|RESOLVED_VISIBLE_REFERENCE",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:111,284,2041",
+    "src/services/gamingPipeline.ts:1362,1569,1915"
+   ],
+   "meaning": "Citation resolved to evidence.",
+   "stage": "citation-integrity"
+  },
+  {
+   "code": "MISSING_VISIBLE_CITATION|MISSING_EVIDENCE_ASSOCIATION|UNKNOWN_SOURCE_IDENTIFIER|UNKNOWN_EVIDENCE_IDENTIFIER|SOURCE_IDENTITY_MISMATCH|EVIDENCE_BINDING_CONFLICT|REFERENCE_LIMIT",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:111,126,199,202,203,206,211,224,249,253,254,257,259,261,263,268,270,272,283,1912,1933,1979,2038,2411,2417,2421,2437",
+    "src/services/gamingPipeline.ts:1612,1649,1917",
+    "src/services/gamingWebContext.ts:863,1824",
+    "src/services/gamingEvidenceJudge.ts:128,164"
+   ],
+   "meaning": "Citation resolution failures.",
+   "stage": "citation-integrity"
+  },
+  {
+   "code": "VERIFIED|PARTIAL|WITHHELD (claim delivery)",
+   "emitters": [
+    "src/services/gamingAnswerIntegrity.ts:1682,1861,1891,1902",
+    "src/services/gamingHybridKnowledge.ts:1109,1142",
+    "src/services/gamingPipeline.ts:1651,1875,1942,1946",
+    "src/shared/gaming/gamingPresentedAnswerBinding.ts:10"
+   ],
+   "meaning": "Delivery state of an evidence-claims answer.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "honesty_filtered|trinity_fallback|unusable_response|no_gameplay|citation_rejected|integrity_rejected",
+   "emitters": [
+    "src/services/gamingPipeline.ts:1403,1404,1518,1520,1530,1551",
+    "src/shared/gaming/liveValidationObservation.ts:13,14"
+   ],
+   "meaning": "Diagnostic class of a generation failure.",
+   "stage": "trinity-reasoning"
+  },
+  {
+   "code": "SUPPORTED|CONTRADICTED|UNSUPPORTED|INDETERMINATE|NOT_ASSESSED (judge claim status)",
+   "emitters": [
+    "src/services/gamingEvidenceJudge.ts:27,158,180",
+    "src/services/gamingPipeline.ts:1638"
+   ],
+   "meaning": "Existing semantic judge's closed per-claim status; any non-SUPPORTED claim rejects the answer.",
+   "stage": "semantic-judge"
+  },
+  {
+   "code": "INVALID_VERDICT|INCOMPLETE_CLAIMS|EVIDENCE_BINDING|INCOMPLETE_ANSWER|UNAVAILABLE (judge result status)",
+   "emitters": [
+    "src/services/gamingEvidenceJudge.ts:146,149,151,160,163,164,167,168,169,170,174,175,177,178,179,194",
+    "src/services/gamingPipeline.ts:1639"
+   ],
+   "meaning": "Deterministic judge-check failures and provider unavailability.",
+   "stage": "semantic-judge"
+  },
+  {
+   "code": "VERDICT_SCHEMA|BINDING_MISMATCH|INVALID_CLAIM_COUNT|CLAIM_TEXT_MISMATCH|MISSING_PROOF|UNKNOWN_PASSAGE|WRONG_CITED_SOURCE|MISSING_QUOTE|QUOTE_MISMATCH|UNACCOUNTED_CITATION|BLOCK_ORDER|INCOMPLETE_REQUEST|REQUIREMENTS_LOST",
+   "emitters": [
+    "src/services/gamingEvidenceJudge.ts:127,128,129,130,146,149,151,160,163,167,168,169,170,175,177,178,179"
+   ],
+   "meaning": "Judge diagnostic reason attached to a failed verdict check (logged, not returned to callers).",
+   "stage": "semantic-judge"
+  },
+  {
+   "code": "no_budget|invalid_response|timeout|provider_error",
+   "emitters": [
+    "src/services/gamingJudgeProvider.ts:18,25,45,48,53"
+   ],
+   "meaning": "Judge provider failure classes logged as gaming.evidence_judge.unavailable.",
+   "stage": "semantic-judge"
+  },
+  {
+   "code": "semantic_evidence_v1|evidence_claims_v1 (factualIntegrity)",
+   "emitters": [
+    "src/services/gamingHybridKnowledge.ts:1090,1092,1107"
+   ],
+   "meaning": "Which integrity lane bound the presented answer: semantic judge or evidence claims.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "CURRENT_EVIDENCE_UNAVAILABLE|CURRENT_VERSION_EVIDENCE_REQUIRED",
+   "emitters": [
+    "src/services/gamingPipeline.ts:1190,1251,1257,1927,2000",
+    "src/services/gamingModes.ts:12,22"
+   ],
+   "meaning": "Current-version evidence is unavailable or must be supplied by the frontend.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "INTAKE_RETRIEVAL_FAILED|INTAKE_RETRIEVAL_TIMEOUT|INTAKE_PARSE_TIMEOUT|INTAKE_UNKNOWN_TIMEOUT|INTAKE_UPSTREAM_TIMEOUT",
+   "emitters": [
+    "src/services/gamingPipeline.ts:352,355,358,360,881,884,1097,1121,1218,1251,1927",
+    "src/services/gamingWebContext.ts:432,724,3256",
+    "src/services/arcanos-gaming.ts:434",
+    "src/shared/gaming/gamingRecoveryResponse.ts:22,23"
+   ],
+   "meaning": "Pipeline fallback reasons for retrieval failure, drift after generation, or timeouts.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "GAMING_PROVIDER_ERROR|GAMING_PROVIDER_UNAVAILABLE|PROVIDER_COMPLETION_INCOMPLETE|GENERATION_TIMEOUT|REQUEST_ABORTED",
+   "emitters": [
+    "src/services/gamingPipeline.ts:156,1273,1281,1674,1849",
+    "src/services/gamingAgents.ts:721,732",
+    "src/services/arcanos-gaming.ts:90,430,499"
+   ],
+   "meaning": "Provider failure, unavailability, incomplete completion, timeout or cancellation.",
+   "stage": "trinity-reasoning"
+  },
+  {
+   "code": "GAMING_SOURCE_UNREADABLE|GAMING_SOURCE_UNAVAILABLE",
+   "emitters": [
+    "src/services/gamingModes.ts:74,82"
+   ],
+   "meaning": "Supplied guide reached but unreadable, or not retrievable; no provider call is made.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "grounded|insufficient_evidence|unavailable (groundingStatus)",
+   "emitters": [
+    "src/shared/gaming/gamingGrounding.ts:33,34,49",
+    "src/services/gamingModes.ts:62",
+    "src/services/gamingPipeline.ts:1114,1255"
+   ],
+   "meaning": "Grounding summary of a legacy pipeline answer.",
+   "stage": "evidence-selection"
+  },
+  {
+   "code": "GAMING_GAME_REQUIRED|GAMEPLAY_MODE_REQUIRED|PROMPT_REQUIRED|CLARIFICATION_REQUIRED|NON_GAMING_REQUEST|OPERATIONAL_REQUEST_NOT_GAMEPLAY|SECURITY_BLOCKED|BAD_REQUEST|GPT_ACTION_REQUIRED|EVIDENCE_RETRY_LIMIT_REACHED",
+   "emitters": [
+    "src/services/gamingPipeline.ts:143",
+    "src/services/arcanos-gaming.ts:213,217,258,271,281,291,334,339",
+    "src/services/gamingModes.ts:147,151,152,153,154,155,301,339,380,442,455,516,603",
+    "src/services/gamingPublicDispatcher.ts:62,176",
+    "src/services/gamingAgents.ts:48,242,251,261,269"
+   ],
+   "meaning": "Intake rejections: missing game, mode or prompt, non-gaming or operational request, security block, malformed request.",
+   "stage": "intent-extraction"
+  },
+  {
+   "code": "MODULE_ERROR|BACKEND_EXCEPTION|MALFORMED_BACKEND_RESPONSE|GAMING_RESPONSE_TOO_LARGE",
+   "emitters": [
+    "src/services/arcanos-gaming.ts:247,451,491,516,522,547,552"
+   ],
+   "meaning": "Module-level execution and response-shape errors.",
+   "stage": "other"
+  },
+  {
+   "code": "DISCOVERY_CURATED_SOURCE_UNAVAILABLE|DISCOVERY_EVIDENCE_BELOW_THRESHOLD|DISCOVERY_EXPLICIT_CURRENT_LOOKUP|DISCOVERY_MISSING_GAME|DISCOVERY_NOT_NEEDED|DISCOVERY_NO_SOURCE_CANDIDATES|DISCOVERY_PATCH_SENSITIVE|DISCOVERY_SUPPLIED_SOURCE_FAILED|DISCOVERY_PENDING_EVIDENCE",
+   "emitters": [
+    "src/services/gamingWebContext.ts:2799,2802,2805,2808,2811,2813,2991,3085,3099",
+    "src/services/gamingModes.ts:33,35,36,37,38,39,40,41"
+   ],
+   "meaning": "Why web discovery was or was not triggered.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "DISCOVERY_DISABLED|DISCOVERY_PROVIDER_UNCONFIGURED|DISCOVERY_NO_RESULTS|DISCOVERY_PROVIDER_ERROR|DISCOVERY_PROVIDER_TIMEOUT|DISCOVERY_ALL_CANDIDATES_REJECTED|DISCOVERY_LOW_QUALITY|DISCOVERY_BUDGET_EXHAUSTED|DISCOVERY_FETCH_FAILED",
+   "emitters": [
+    "src/services/gamingSourceDiscovery.ts:673,685,694,738,754,765,805,845",
+    "src/services/gamingWebContext.ts:2879,2991,3085,3183,3186,3303",
+    "src/services/gamingHybridKnowledge.ts:1290",
+    "src/services/gamingModes.ts:44,45,46,47,48,50,51,52,53"
+   ],
+   "meaning": "Why discovery produced no usable source.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "GAME_METADATA_CONFLICT|READABLE_ARTICLE_TEXT_LIMITED|STRUCTURED_URL_PAYLOAD_ONLY|CURATED_SOURCES_PARSE_FAILED",
+   "emitters": [
+    "src/services/gamingWebContext.ts:1449,2064,3354,3355"
+   ],
+   "meaning": "Web-context diagnostics for conflicting game metadata and limited readable text.",
+   "stage": "evidence-extraction"
+  },
+  {
+   "code": "NO_EVIDENCE|EVIDENCE_LIMIT_EXCEEDED|INVALID_VERIFICATION_TIME|HISTORICAL_AS_OF_UNSUPPORTED|REQUESTED_PATCH_NOT_CURRENT|REQUESTED_PATCH_COVERAGE_MISSING|HISTORICAL_PATCH_COVERAGE_MISSING|REQUESTED_BUILD_APPLICABILITY_CONFLICT|HISTORICAL_BUILD_APPLICABILITY_CONFLICT|CURRENT_BUILD_APPLICABILITY_CONFLICT|EXPLICIT_MECHANIC_VALUE_CONFLICT|OFFICIAL_CURRENT_APPLICABILITY_CONFLICT|LOWER_AUTHORITY_CONFLICT_EXCLUDED|INAPPLICABLE_PATCH_EVIDENCE_EXCLUDED|SOURCE_POLICY_REVALIDATION_REQUIRED|PRE_RELEASE_SOURCE|PUBLICATION_DATE_UNVERIFIED",
+   "emitters": [
+    "src/shared/gaming/gamingFreshnessCore.ts:464,553,554,555,559,588,592,625,627,630,661,666,678,698,722,728,739",
+    "src/services/gamingHybridKnowledge.ts:747,748,771,772,876",
+    "src/services/gamingSourceIngestion.ts:1514"
+   ],
+   "meaning": "Freshness assessment reasons for unverified, stale or conflicting applicability.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "DOCUMENTED_PATCH_APPLICABILITY_VERIFIED|HISTORICAL_PATCH_APPLICABILITY_VERIFIED|OFFICIAL_CURRENT_APPLICABILITY_VERIFIED|LIVE_STATUS_VERIFIED|STABLE_EVIDENCE_CHECKED|GUIDE_MATCHES_CURRENT_VERSION|EXPLICIT_COMPATIBILITY_BASELINE|NOT_REQUIRED",
+   "emitters": [
+    "src/shared/gaming/gamingFreshnessCore.ts:633,637,644,653,739",
+    "src/shared/gaming/gamingGuideApplicability.ts:105",
+    "src/services/gamingHybridKnowledge.ts:789,858",
+    "src/shared/gaming/gamingQuestionFreshnessPolicy.ts:2,140"
+   ],
+   "meaning": "Positive freshness and applicability outcomes.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "ACTIVE_RELEASE_NOT_ESTABLISHED|ADAPTER_EXTRACTION_CONTRACT_REQUIRED|ADAPTER_SCOPE_INVALID|ARTICLE_IS_NOT_CURRENT_INDEX|CONTRADICTORY_ADAPTER_METADATA|CURRENTNESS_ENTRY_LIMIT|CURRENTNESS_IDENTIFIER_UNSUPPORTED|CURRENTNESS_METADATA_INPUT_LIMIT|CURRENT_RELEASE_IDENTIFIER_REQUIRED|DATED_RELEASE_CONFLICT|DATE_ONLY_ROLLOUT_NOT_ESTABLISHED|HOTFIX_BUILD_CHECK_REQUIRED|INVALID_RELEASE_DATE|OFFICIAL_ARTICLE_APPLICABILITY_CONFLICT|OFFICIAL_ARTICLE_PLATFORM_SCOPE_REQUIRED|OFFICIAL_ARTICLE_VERSION_CONFLICT|OFFICIAL_ARTICLE_VERSION_REQUIRED|OFFICIAL_ARTICLE_VERSION_UNSUPPORTED|OFFICIAL_INDEX_LAYOUT_UNRECOGNIZED|OFFICIAL_PATCH_ARTICLE_REQUIRED|OFFICIAL_RELEASE_ACTIVATION_REQUIRED|OFFICIAL_RELEASE_CARDS_INCOMPLETE|OFFICIAL_RELEASE_CARD_UNSUPPORTED|OFFICIAL_RELEASE_LINK_CONFLICT|OFFICIAL_RELEASE_VERSION_UNSUPPORTED",
+   "emitters": [
+    "src/shared/gaming/gamingCurrentnessAdapters.ts:123,125,127,144,146,151,155,160,163,165,167,173,177,183,189,196,199,207,212,219,226,231,236,240,250,253,255,263,282,283,334,339",
+    "src/shared/gaming/gamingClearSource.ts:829,831",
+    "src/shared/gaming/gamingFreshnessCore.ts:404,417"
+   ],
+   "meaning": "Official currentness adapter could not establish the current release from the acquired page.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "DATED_OFFICIAL_RELEASE_INDEX|EXPLICIT_OFFICIAL_CURRENTNESS_LABELS|OFFICIAL_INDEX_AND_RELEASE_ARTICLE_VERIFIED",
+   "emitters": [
+    "src/shared/gaming/gamingCurrentnessAdapters.ts:128,168,348"
+   ],
+   "meaning": "Positive currentness adapter outcomes.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "APPROVED_APPLICABILITY_EXPIRED|APPROVED_ASSESSMENT_REQUIRED|APPROVED_CONTENT_CHANGED|SOURCE_REASSESSMENT_REQUIRED|SOURCE_AUTHORITY_HOLD|RETAINED_WITHOUT_GENERATION_APPROVAL|ACQUIRED_SOURCE_VERIFIED|SOURCE_NOT_FOUND|SOURCE_PROCESSING_FAILED|STORAGE_FAILED|INTERNAL_ERROR",
+   "emitters": [
+    "src/services/gamingSourceIngestion.ts:187,563,596,967,1054,1082,1197,1242,1248,1266,1308,1506,1507,1515,1655",
+    "src/core/db/repositories/gamingSourceRepository.ts:838,998"
+   ],
+   "meaning": "Durable ingestion and authority outcomes for stored sources.",
+   "stage": "storage"
+  },
+  {
+   "code": "GAMING_SOURCE_ADMISSION_REJECTED|GAMING_SOURCE_VALIDATION_ERROR|GAMING_SOURCE_IDEMPOTENCY_CONFLICT|GAMING_SOURCE_INGESTION_NOT_FOUND|GAMING_SOURCE_INTERNAL_ERROR|GAMING_SOURCE_JOBS_UNAVAILABLE|GAMING_SOURCE_JOB_INVALID|GAMING_SOURCE_STORAGE_UNAVAILABLE|GAMING_SOURCE_AUTH_UNAVAILABLE|UNAUTHORIZED_GPT_ACCESS",
+   "emitters": [
+    "src/services/gamingSourceIngestion.ts:680,681,778,790,806,1006,1022,1730,1804,1879,1895",
+    "src/services/gamingSourceBodyParser.ts:103",
+    "src/services/gamingSourceAccessAuth.ts:124,170,171,203"
+   ],
+   "meaning": "Source ingestion HTTP error codes.",
+   "stage": "storage"
+  },
+  {
+   "code": "STRUCTURED_PAYLOAD_DECODE_FAILED|STRUCTURED_PAYLOAD_MALFORMED|STRUCTURED_PAYLOAD_TOO_LARGE|STRUCTURED_RESOURCE_GAME_MISMATCH|STRUCTURED_RESOURCE_METADATA_ONLY|STRUCTURED_RESOURCE_PARTIAL|STRUCTURED_RESOURCE_UNSUPPORTED|REQUESTED_GAME_MISMATCH|RESOURCE_GAME_METADATA_MISMATCH|RESOURCE_TITLE_PAYLOAD_DISAGREEMENT|NORMALIZED_SCHEMA_INVALID|STRUCTURAL_BOUNDS_FAILED|UNSAFE_OBJECT_KEY|DUPLICATE_EXCLUSIVE_EQUIPMENT_SLOT",
+   "emitters": [
+    "src/services/gamingBuildResourceSchema.ts:68,69,70,71,72,73,74",
+    "src/services/gamingBuildResources.ts:572,573,580,592,635,644,652,660,910,1384,1386,1387,1390,1397,1411,1412,1415,1417,1419,1421,1700,1701,1808,1930,2012,2016,2020,2022,2024,2025",
+    "src/services/gamingSourceIngestion.ts:1425",
+    "src/services/gamingWebContext.ts:1905,1906"
+   ],
+   "meaning": "Structured build-resource decoding, validation and game-match failures.",
+   "stage": "evidence-extraction"
+  },
+  {
+   "code": "GAMING_ARCHIVE_INVALID_ITEM_URL|GAMING_ARCHIVE_METADATA_UNAVAILABLE|GAMING_ARCHIVE_INVALID_METADATA|GAMING_ARCHIVE_METADATA_TOO_LARGE|GAMING_ARCHIVE_UNSAFE_STORAGE_LOCATION|GAMING_ARCHIVE_NO_READABLE_DERIVATIVE|GAMING_ARCHIVE_AMBIGUOUS_DOCUMENTS|GAMING_ARCHIVE_DOCUMENT_UNAVAILABLE|GAMING_ARCHIVE_DOCUMENT_TOO_LARGE|GAMING_ARCHIVE_DOCUMENT_NOT_TEXT",
+   "emitters": [
+    "src/shared/gaming/gamingArchiveResourceCore.ts:47,48,49,57,142,146,161,164,167,172,185,198,204,210,217,222,230,246"
+   ],
+   "meaning": "Archive resolution failures; the code is built as GAMING_ARCHIVE_ plus the reason at line 57.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "GAMING_INTEGRATION_UNAVAILABLE|GAMING_ORIGIN_DENIED|GAMING_AUTHORIZATION_REQUIRED|GAMING_REQUEST_INVALID|GAMING_BATCH_UNSUPPORTED|GAMING_UNAVAILABLE|GAMING_PERMISSION_DENIED|GAMING_TOOL_UNAVAILABLE|GAMING_INPUT_INVALID|GAMING_TIMEOUT|GAMING_OUTPUT_INVALID|GAMING_CANCELLED|GAMING_REQUEST_FAILED|GAMING_METHOD_UNSUPPORTED|GAMING_CANARY_UNAVAILABLE|GAMING_REQUEST_UNSUPPORTED|GAMING_CONFIRMATION_REQUIRED|GAMING_STORAGE_POLICY_DENIED|GAMING_AUTO_STORAGE_FORBIDDEN",
+   "emitters": [
+    "src/routes/chatgptGamingMcp.ts:46,53,57,63,70,73,77,82,106,109,110,121,128,132,133,139,141",
+    "src/chatgpt/gaming.ts:30,42,43,44,59,64,94",
+    "src/chatgpt/gamingAuth.ts:40",
+    "src/shared/chatgpt/gamingMcpContract.ts:45,46,47,48"
+   ],
+   "meaning": "Gaming MCP transport, authorization, schema and storage-confirmation errors.",
+   "stage": "other"
+  },
+  {
+   "code": "BAD_REQUEST|PUBLIC_CANARY_REQUEST_REJECTED|PUBLIC_CANARY_UNAVAILABLE|PUBLIC_CANARY_ROUTE_FAILURE|PUBLIC_CANARY_FIXTURE_UNAVAILABLE|PUBLIC_CANARY_FIXTURE_INVALID|PUBLIC_CANARY_GROUNDING_FAILED|PUBLIC_CANARY_FAILURE_RESPONSE_GUARD_FAILED|PUBLIC_CANARY_RESPONSE_GUARD_FAILED",
+   "emitters": [
+    "src/services/publicGamingCanary.ts:35,36,37,38,39,40,41,42,43,106,220,224,228,230,235,236,239,242,257,261,262,268,271,272,440,441,472,482,497,532"
+   ],
+   "meaning": "Public canary failure codes.",
+   "stage": "other"
+  },
+  {
+   "code": "INCOMPATIBLE_SOURCE|INSUFFICIENT_EVIDENCE|ACQUISITION_FAILURE|MODEL_TIMEOUT|LIVE_VALIDATION_CONVERSATIONAL_SOURCE_FORBIDDEN|LIVE_VALIDATION_STORAGE_DENIED|LIVE_VALIDATION_CONVERSATIONAL_REQUIRED|LIVE_VALIDATION_PREPARED_EVIDENCE_REQUIRED",
+   "emitters": [
+    "src/liveValidationGamingAdapter.ts:152,176,179,181,199,202,203,208,215,216,224,227"
+   ],
+   "meaning": "Live-validation harness failure classes (not on the production request path).",
+   "stage": "other"
+  },
+  {
+   "code": "ACQUIRED_ORDERED_ROUTE|NATURAL_ROUTE_UNPROVEN|NO_CITED_COMPLETION|NO_SELECTED_EVIDENCE|NO_SELECTED_RESTRICTION|REPLAYS_AS_EXPECTED|REPLAY_MISMATCH|RESTRICTION_NOT_CITED",
+   "emitters": [
+    "src/liveValidationGamingSemantic.ts:103,104,108,121,193,194"
+   ],
+   "meaning": "Live-validation semantic replay classifications (file documented by readers; not read by me).",
+   "stage": "other"
+  },
+  {
+   "code": "USER_DECISION_GAP|EVIDENCE_GAP|NONCRITICAL_GAP|CONFLICT|NONE|UNOBSERVED (semanticGap)",
+   "emitters": [
+    "src/shared/gaming/liveValidationObservation.ts:128,188,189,190"
+   ],
+   "meaning": "Observation classification of why a run did not answer.",
+   "stage": "other"
+  },
+  {
+   "code": "complete|provider_incomplete|unexpected_finish|commentary_only|unsupported_output|missing_content|oversized_content|malformed_json|invalid_schema (audit provider resultClass)",
+   "emitters": [
+    "src/shared/gaming/liveValidationObservation.ts:95,96"
+   ],
+   "meaning": "Diagnostic class of a CLEAR audit provider response.",
+   "stage": "other"
+  },
+  {
+   "code": "invalid_card|empty|incomplete|conversion|refusal|tool_output|nonterminal_message|commentary_only|unusable|timeout|unknown (intake failure)",
+   "emitters": [
+    "src/shared/gaming/liveValidationObservation.ts:10,11"
+   ],
+   "meaning": "Diagnostic class of an intake failure.",
+   "stage": "intent-extraction"
+  },
+  {
+   "code": "answer_ready|clarification_required|discovery_required|temporarily_unavailable|ingestion_pending (hybrid state)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:95",
+    "src/services/gamingHybridKnowledge.ts:500,582,650,1148,1213,1766",
+    "src/shared/gaming/gamingHybridPolicyCore.ts:210,211,212,213",
+    "src/liveValidationGamingAdapter.ts:289"
+   ],
+   "meaning": "Hybrid workflow response state.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "answer_ready|need_new_source|clarification_required|temporarily_unavailable (frontendOutcome)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:96",
+    "src/shared/gaming/gamingHybridPolicyCore.ts:211,212,213",
+    "src/services/gamingHybridKnowledge.ts:367"
+   ],
+   "meaning": "Additive frontend projection of the hybrid state; discovery_required maps to need_new_source.",
+   "stage": "answer-delivery"
+  },
+  {
+   "code": "answer|clarify|search|verify_currentness|retry_later|poll_ingestion|stop (nextAction)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:112",
+    "src/services/gamingHybridKnowledge.ts:364,600,1087,1094,1213,1724"
+   ],
+   "meaning": "Next step the hybrid workflow permits; 'stop' ends recovery.",
+   "stage": "budget-and-limits"
+  },
+  {
+   "code": "assessed|unknown|not_assessed (gapAssessmentStatus)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:108",
+    "src/services/gamingHybridKnowledge.ts:246,689,1025,1081",
+    "src/shared/gaming/gamingClearEvidence.ts:253,272,275,290,294,390"
+   ],
+   "meaning": "Whether missing coverage was actually assessed.",
+   "stage": "coverage-assessment"
+  },
+  {
+   "code": "current|stale|unverified|not_applicable|conflicting (freshnessStatus)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:116",
+    "src/shared/gaming/gamingFreshnessCore.ts:33",
+    "src/shared/gaming/gamingHybridPolicyCore.ts:12"
+   ],
+   "meaning": "Freshness status of the evidence set.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "verified_current|partially_verified|stale|conflicting|unverified (applicabilityStatus)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:120"
+   ],
+   "meaning": "Applicability of the evidence to the current game version.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "accepted_transient|currentness_pending|freshness_verified|stale|unverified (gameplayEvidenceStatus)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:121",
+    "src/services/gamingHybridKnowledge.ts:966"
+   ],
+   "meaning": "Status of accepted gameplay evidence while currentness is resolved.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "accepted_transient|eligible_for_ingestion|already_indexed|rejected|requires_confirmation (candidate decision)",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:65,435,634",
+    "src/shared/gaming/liveValidationObservation.ts:178"
+   ],
+   "meaning": "Per-candidate source decision.",
+   "stage": "source-acquisition"
+  },
+  {
+   "code": "official_source_required|current_patch_or_build_required|hotfix_check_required_if_supported|official_live_status_required (currentnessRequirements)",
+   "emitters": [
+    "src/shared/gaming/gamingHybridContract.ts:123"
+   ],
+   "meaning": "What currentness verification still requires.",
+   "stage": "source-applicability"
+  },
+  {
+   "code": "stored_unverified|reference_only (retention classification)",
+   "emitters": [
+    "src/services/gamingHybridCandidates.ts:86,431,436",
+    "src/services/gamingSourceIngestion.ts:249,1500,1508",
+    "src/core/db/repositories/gamingSourceRepository.ts:994"
+   ],
+   "meaning": "Retained source that is not approved for generation.",
+   "stage": "storage"
+  },
+  {
+   "code": "evaluated|unknown|not_applicable (CLEAR dimension status)",
+   "emitters": [
+    "src/shared/gaming/gamingClearPolicy.ts:52"
+   ],
+   "meaning": "Whether a CLEAR dimension was scored.",
+   "stage": "coverage-assessment"
+  }
+ ]
+}

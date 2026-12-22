@@ -1,0 +1,1866 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "budget-and-limits",
+ "rows": [
+  {
+   "id": "intent/intent-doc-hybrid-v2",
+   "origin": "area-reader",
+   "file": "docs/gpt/arcanos-gaming-hybrid-v2.instructions.md",
+   "lines": "1-161",
+   "symbol": "gaming-hybrid-v2 workflow rules",
+   "stage": "budget-and-limits",
+   "responsibility": "Tells the frontend the workflow order and its limits.",
+   "mechanism": "Prose contract: original question first, URL-only candidates, two submissions of three URLs, 12 seconds per submission and 24 cumulative, ten-minute workflow life, one currentness round, no downgrade from v2 to v1, transient_only by default.",
+   "basis": "budget",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Documents recovery and spending limits that the backend enforces independently.",
+   "controlToKeep": "Submission, URL, time and lifetime budgets and the default transient storage policy.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "trinity/model-stage-time-allocation",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1150-1173",
+   "symbol": "resolveModelStageTimeoutMs / checkWatchdog",
+   "stage": "budget-and-limits",
+   "responsibility": "Gives each model stage only the time that is left after downstream reserves.",
+   "mechanism": "Takes the smallest of the Gaming allocation for the stage, the remaining watchdog time and the remaining runtime budget. Zero or less throws an abort error. checkWatchdog also stops on request abort or an exhausted budget between stages.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "A bounded request must end inside its deadline, and wording plays no part.",
+   "controlToKeep": "No stage starts without time, and the request deadline is never extended.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "AbortError",
+    "Model stage budget exhausted."
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 1157-1173 takes the minimum of allocation, watchdog and runtime budget and throws an abort error at zero. gamingPipeline.ts:1341-1347 adds judgeReserveMs to the downstream reserve for reviewed answers."
+   }
+  },
+  {
+   "id": "trinity/direct-bullet-count-token-limit",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityDirectAnswerMode.ts",
+   "lines": "25-32, 290-309, 423-449",
+   "symbol": "parseTrinityDirectAnswerOutputContract / resolveTrinityDirectAnswerTokenLimit",
+   "stage": "budget-and-limits",
+   "responsibility": "Gives a direct answer that was asked for as bullets a smaller output budget.",
+   "mechanism": "Looks in the policy prompt for a number followed by 'bullet' or 'bullets', or for 'short bullets'. A count gives 80 tokens for each bullet, or 48 for short ones, with a minimum of 120. Without a count the limit is 320 tokens. Output that reaches the limit is refused as incomplete.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "replace",
+   "rationale": "The words describe ammunition in many games. For direct builds the match also comes from the server's own prompt, so it lowers the limit for every such request.",
+   "controlToKeep": "A bounded direct-answer output, set by the server for the Gaming mode.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "The conversational question 'What build kills the boss with one bullet?' is read as a request for one bullet point, so the answer may use only 120 tokens. A longer answer is refused as incomplete.",
+   "reasonCodes": [
+    "OPENAI_COMPLETION_INCOMPLETE",
+    "PROVIDER_COMPLETION_INCOMPLETE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "I ran the parser: every assembled direct build prompt gave a count of 5 and a limit of 400 tokens. 'What build kills the boss with one bullet?' gave 120. A meta prompt gave no contract and 1000 tokens."
+   }
+  },
+  {
+   "id": "trinity/tier-slot-admission",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityGuards.ts",
+   "lines": "54-221",
+   "symbol": "acquireTierSlot",
+   "stage": "budget-and-limits",
+   "responsibility": "Limits how many Trinity requests of each tier run at once.",
+   "mechanism": "Holds 100 simple, 40 complex and 10 critical slots per process. A request waits for a slot until its deadline or its abort signal, then fails with an abort error.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "It protects the service from overload and does not read any answer.",
+   "controlToKeep": "Bounded concurrency with cancellation and a deadline.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "AbortError",
+    "Trinity concurrency admission deadline exceeded"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinityGuards.ts:203-221 holds 100, 40 and 10 slots, and the call at trinity.ts:1138 has no lane condition. Waiting ends with the deadline or the abort signal."
+   }
+  },
+  {
+   "id": "trinity/execution-watchdog",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityGuards.ts",
+   "lines": "225-341",
+   "symbol": "createTrinityWatchdog / Watchdog.check",
+   "stage": "budget-and-limits",
+   "responsibility": "Ends a Trinity run that exceeds its tier, model or runtime limit.",
+   "mechanism": "The limit is the smallest of the tier soft cap (60 s, 84 s or 108 s by default), the remaining runtime budget and the Gaming pipeline timeout. A check between stages throws when it is exceeded.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "It is a time limit that is independent of wording.",
+   "controlToKeep": "A run never continues past its limit.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "Execution exceeded watchdog threshold"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "createTrinityWatchdog and Watchdog.check work as described and are checked after the final stage at trinity.ts:2373. The open point in the note can be closed: PROVIDER_TIMEOUT_ERROR_MARKERS (gamingPipeline.ts:149-156) contains 'watchdog threshold', so the error is reported as a timeout fallback, not as a provider error."
+   }
+  },
+  {
+   "id": "trinity/final-output-token-cap",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityGuards.ts",
+   "lines": "343-366",
+   "symbol": "enforceTokenCap / enforceDirectAnswerTokenCap",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds the length of the final model output.",
+   "mechanism": "The final stage asks for the default of 1,000 output tokens under a hard cap of 1,200. A direct answer uses the smaller of its own limit and the cap. Output that reaches the limit is reported as incomplete and refused.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "A limit is needed. The value was set for plain prose, while a citations carrier also spends tokens on JSON and source ids.",
+   "controlToKeep": "A bounded output, and no truncated text delivered as complete.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "A guide for a mission with many objectives, written as JSON blocks with a 31-character source id in each block, can reach 1,000 tokens and is then refused as incomplete.",
+   "reasonCodes": [
+    "OPENAI_COMPLETION_INCOMPLETE",
+    "PROVIDER_COMPLETION_INCOMPLETE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinityStages.ts:808-811 caps the final stage at DEFAULT_TOKEN_LIMIT 1000 (constants.ts:68) under the hard cap 1200. chatFallbacks.ts throws OPENAI_COMPLETION_INCOMPLETE, which gamingPipeline.ts:1806 turns into a fallback. The source id is 'source_' plus 24 characters, 31 in all (gamingAnswerIntegrity.ts:207)."
+   }
+  },
+  {
+   "id": "trinity/reasoning-output-token-cap",
+   "origin": "trinity-supplement-verifier",
+   "file": "src/core/logic/trinityStages.ts",
+   "lines": "676-696",
+   "symbol": "runReasoningStage (reasoningPolicy.maxOutputTokens)",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds the output of the reasoning stage.",
+   "mechanism": "Passes a limit of 8,000 output tokens, or a lower value from TRINITY_REASONING_MAX_OUTPUT_TOKENS with a floor of 16. A response that reaches the limit is incomplete, and the structured parser throws. Gaming has no recovery for this stage.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "A bounded reasoning call is needed, and the limit does not depend on wording.",
+   "controlToKeep": "A bounded reasoning output, and no truncated reasoning document used by the final stage.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "OpenAIResponseIncompleteError",
+    "GAMING_PROVIDER_ERROR"
+   ],
+   "referenceCheck": "ok",
+   "verification": null
+  },
+  {
+   "id": "pipeline/pipeline-module-response-size-cap",
+   "origin": "area-reader",
+   "file": "src/services/arcanos-gaming.ts",
+   "lines": "477-507",
+   "symbol": "handleGamingRequest (GAMING_RESPONSE_MAX_CHARACTERS)",
+   "stage": "budget-and-limits",
+   "responsibility": "Enforce the public response length contract.",
+   "mechanism": "Counts Unicode code points of the composed response; above 4,096 the whole answer is replaced by recovery text with GAMING_PROVIDER_ERROR.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "A fully verified answer is discarded after all provider work because of its length and is reported as a provider error. Bound the selection or rendering to the cap before generation and report a size reason.",
+   "controlToKeep": "Public maxLength of 4,096 and no silent truncation of a bound answer.",
+   "falseRejectionExample": "tests/arcanos-gaming.test.ts:532-589: a grounded guide of 4,097 characters is replaced by a recovery fallback while 4,096 characters are accepted; the pipeline's own integrity limit is 12,000.",
+   "reasonCodes": [
+    "GAMING_RESPONSE_TOO_LARGE",
+    "GAMING_PROVIDER_ERROR"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.test.ts",
+    "tests/client-response-guards.test.ts",
+    "tests/openapi/arcanos-gaming-custom-gpt.contract.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-answer-length-cap",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "34 (uses 257, 283, 349, 496, 530, 1911, 2037, 2407)",
+   "symbol": "MAX_GAMING_ANSWER_CHARS",
+   "stage": "budget-and-limits",
+   "responsibility": "Bound the size of a candidate answer and of structured carriers.",
+   "mechanism": "Answers must be non-empty and at most 12,000 characters; structured carriers at most 24,000 characters.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A plain execution limit.",
+   "controlToKeep": "Hard cap on delivered answer size and on structured carrier size.",
+   "reasonCodes": [
+    "INVALID_ANSWER_LENGTH",
+    "REFERENCE_LIMIT"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:349, 2407"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-citation-reference-limit",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "35, 96-103",
+   "symbol": "withinCitationLimit / MAX_GAMING_CITATION_REFERENCES",
+   "stage": "budget-and-limits",
+   "responsibility": "Cap the number of citation references in an answer.",
+   "mechanism": "Counts all numbers across citation markers; more than 128 fails. Used by citation resolution, the block partition and the prose-citation renderer.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A plain execution limit.",
+   "controlToKeep": "At most 128 citation references per answer.",
+   "reasonCodes": [
+    "REFERENCE_LIMIT"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:110",
+    "src/services/gamingAnswerIntegrity.ts:139",
+    "src/services/gamingAnswerIntegrity.ts:263, 270, 283"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-claim-budget-caps",
+   "origin": "area-reader",
+   "file": "src/services/gamingAnswerIntegrity.ts",
+   "lines": "716 (uses 885, 905, 912, 934, 1280, 1835, 1932), 158, 1478, 1483, 1858, 2097",
+   "symbol": "MAX_SUBJECT_CLAIMS and related caps",
+   "stage": "budget-and-limits",
+   "responsibility": "Bound the number of claims, blocks, parts and passage sizes processed per answer.",
+   "mechanism": "Hard limits: 64 subject claims, rows or catalog entries; 24 judge blocks; 32 retention parts; 2000 chars per claim field; 4000 chars per passage; 20,000 chars of catalog JSON. Exceeding one withholds the answer or prevents the catalog.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Budget limits must stay. They should report a distinct limit reason instead of UNSUPPORTED_CLAIM so a size overflow is not read as a factual failure.",
+   "controlToKeep": "Execution limits on claims, blocks, parts, passage size and catalog size.",
+   "falseRejectionExample": "Q: 'Explain every Venture stage.' A supported overview with 70 short cited sentences exceeds 64 rows and returns UNSUPPORTED_CLAIM (by reading).",
+   "reasonCodes": [
+    "UNSUPPORTED_CLAIM",
+    "COVERAGE_GAP",
+    "MISSING_EVIDENCE_ASSOCIATION"
+   ],
+   "callers": [
+    "src/services/gamingAnswerIntegrity.ts:1280, 1835, 1858, 1932, 2097"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-build-hard-limits",
+   "origin": "area-reader",
+   "file": "src/services/gamingBuildResourceSchema.ts",
+   "lines": "7-41",
+   "symbol": "GAMING_BUILD_RESOURCE_HARD_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Central byte, count and time limits for build-resource ingestion.",
+   "mechanism": "Frozen constants: 1,048,576 HTML chars, 262,144 decoded bytes, 32 scripts, depth 12, 2,000 fields, 128 equipment, 256 skills, 256 stats, 1,000 ms extraction, 200 and 500 ms adapter calls, 8,000 evidence chars, 15-minute cache.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Execution and size limits.",
+   "controlToKeep": "All build-resource execution and size limits.",
+   "tests": [
+    "tests/gaming-structured-resources.test.ts",
+    "tests/gaming-document-resolution.test.ts",
+    "tests/gaming-visible-record-boundaries.test.ts",
+    "tests/gaming-legacy-instruction-boundary.test.ts",
+    "tests/gaming-web-context-quality.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-build-inspect-structure",
+   "origin": "area-reader",
+   "file": "src/services/gamingBuildResources.ts",
+   "lines": "271-342",
+   "symbol": "inspectStructure",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds decoded build payloads.",
+   "mechanism": "Walks the value against the hard limits (depth 12, arrays 256, 2,000 fields, 4,096-char strings, 256 keys) and rejects prototype keys; failures map to STRUCTURED_PAYLOAD_TOO_LARGE or STRUCTURED_PAYLOAD_MALFORMED (570-574).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Structural and resource bound.",
+   "controlToKeep": "Structural bounds and prototype-key rejection for decoded payloads.",
+   "reasonCodes": [
+    "STRUCTURED_PAYLOAD_TOO_LARGE",
+    "STRUCTURED_PAYLOAD_MALFORMED"
+   ],
+   "tests": [
+    "tests/gaming-structured-resources.test.ts",
+    "tests/gaming-structured-instruction-boundary.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-build-evidence-format-cap",
+   "origin": "area-reader",
+   "file": "src/services/gamingBuildResources.ts",
+   "lines": "1441-1479",
+   "symbol": "formatGamingBuildEvidence",
+   "stage": "budget-and-limits",
+   "responsibility": "Serializes a normalized build into bounded evidence text.",
+   "mechanism": "Keeps at most 32 equipment, 40 skills and 40 stats entries, then slices the text to 8,000 chars; entries beyond the caps never reach the model, while the heading states the full count.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Evidence size budget; the stated total count lets a reader see that entries were omitted.",
+   "controlToKeep": "Bounded evidence size with the true entry counts stated in the text.",
+   "falseRejectionExample": "Question: 'What is the 45th skill in this build?' Source build with 60 skills. Only the first 40 are serialized, so the 45th is absent from the evidence text although it was extracted.",
+   "callers": [
+    "src/services/gamingBuildResources.ts:2030"
+   ],
+   "tests": [
+    "tests/gaming-cr2-equipment-cap.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-budget",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "26-28, 365-375, 414",
+   "symbol": "GAMING_CLEAR_ANSWER_BUDGET",
+   "stage": "budget-and-limits",
+   "responsibility": "[No production importer] Bound the audit call.",
+   "mechanism": "One call, no repairs, 1,536 or 1,024 output tokens, 32,000 input chars, 38,000 prompt chars, 12,000 answer chars; breach gives unavailable AUDIT_INPUT_UNAVAILABLE.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "A reusable budget envelope for a judge; oversized evidence makes the audit unavailable rather than partial.",
+   "controlToKeep": "Single call, zero retries, fixed input and output caps.",
+   "reasonCodes": [
+    "AUDIT_INPUT_UNAVAILABLE"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/gaming-clear-disabled-runtime-budget.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-answer-timeout-budget",
+   "origin": "area-reader",
+   "file": "src/services/gamingClearAnswerAudit.ts",
+   "lines": "376-391",
+   "symbol": "runGamingClearAnswerAudit (timeout)",
+   "stage": "budget-and-limits",
+   "responsibility": "[No production importer] Clamp the audit to remaining pipeline, watchdog and request time.",
+   "mechanism": "Minimum of configured timeout, safe pipeline time minus terminal headroom, request time and the 12 s hard maximum; non-positive gives AUDIT_BUDGET_EXHAUSTED.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Reusable deadline logic; a slow upstream stage makes the audit unavailable.",
+   "controlToKeep": "Terminal headroom, hard maximum and no call when no time remains.",
+   "reasonCodes": [
+    "AUDIT_BUDGET_EXHAUSTED",
+    "AUDIT_TIMEOUT"
+   ],
+   "callers": [
+    "none in production; tests only"
+   ],
+   "tests": [
+    "tests/gaming-clear-answer-audit.test.ts",
+    "tests/gaming-clear-disabled-runtime-budget.test.ts",
+    "tests/trinity-stage-budget.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-config-retrieval-caps",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingConfig.ts",
+   "lines": "20-46",
+   "symbol": "DEFAULT_GAMING_RAG_MAX_SOURCES / MAX_CHUNKS / CHUNK_CHARS / WEB_CONTEXT_CHARS and hard maxima",
+   "stage": "budget-and-limits",
+   "responsibility": "Default and maximum sizes of the evidence shortlist and web context.",
+   "mechanism": "Defaults: 5,000 context characters, 15 URLs, 4 sources, 6 chunks, 900 characters per chunk, 8 search results, 3 fetched candidates; hard maxima 50,000, 32, 32, 48, 4,000, 10, 4. Getters at 65-132 clamp operator values; shortlists built with them are final.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "Caps are applied to a lexically ranked list without reserving capacity per requirement, so a multi-part question can lose one requirement's only passage.",
+   "controlToKeep": "Hard total bounds on sources, chunks, characters, URLs, fetch time and provider response bytes.",
+   "falseRejectionExample": "Q: the three-part Expert Ventures question. Source sentence 'Completing an Expert Venture awards a reward crate.' sits in the seventh-ranked chunk, is never offered with a six-chunk cap, and the rewards requirement is reported uncovered.",
+   "callers": [
+    "src/services/gamingWebContext.ts:2388",
+    "src/services/gamingWebContext.ts:2962",
+    "src/services/gamingHybridCandidates.ts:677",
+    "src/services/gamingStoredKnowledge.ts:44"
+   ],
+   "tests": [
+    "tests/arcanos-gaming.config.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-config-operator-gates",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingConfig.ts",
+   "lines": "54-283",
+   "symbol": "getGamingRagEnabled / getGamingDiscoveryEnabled / getGamingDiscoveryProvider / getGamingCanaryAuditEnabled / timeout getters",
+   "stage": "budget-and-limits",
+   "responsibility": "Operator switches and time budgets that gate retrieval, discovery and stage execution.",
+   "mechanism": "RAG enabled defaults true (89-92); discovery defaults false (134-136) and accepts only the 'brave' provider (148-151); canary audit is non-production only (138-146); stage, pipeline and module timeouts at 54-63 and 259-283.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Operator-owned availability and budget controls, not semantic decisions.",
+   "controlToKeep": "Operator-only configuration; no request field can enable discovery or extend budgets.",
+   "reasonCodes": [
+    "DISCOVERY_DISABLED",
+    "DISCOVERY_PROVIDER_UNCONFIGURED"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-docevidence-unit-budget",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentEvidence.ts",
+   "lines": "56-61",
+   "symbol": "extractGamingDocumentEvidence (unit and character caps)",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds the number and total size of records per document.",
+   "mechanism": "Stops at 2,048 units or 1,000,000 characters, marks the result truncated and adds extraction_budget_exhausted; the resolver treats incomplete raw inspection as EXTRACTION_BUDGET_EXHAUSTED (src/services/gamingDocumentResolution.ts:413-419).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Execution limit on untrusted input.",
+   "controlToKeep": "Unit and character caps with explicit truncation marking.",
+   "reasonCodes": [
+    "extraction_budget_exhausted",
+    "EXTRACTION_BUDGET_EXHAUSTED"
+   ],
+   "tests": [
+    "tests/gaming-html-evidence.test.ts",
+    "tests/gaming-json-evidence.test.ts",
+    "tests/gaming-plaintext-inspection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-html-element-count",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentExtraction.ts",
+   "lines": "7-17",
+   "symbol": "countGamingHtmlElements",
+   "stage": "budget-and-limits",
+   "responsibility": "Counts element start tags without building a DOM so oversized pages are refused early.",
+   "mechanism": "Linear scan for '<' followed by a letter up to the next '>', returning max+1 once the cap is passed; callers compare against 30,000.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Cheap pre-parse bound.",
+   "controlToKeep": "Linear-time element budget before DOM construction.",
+   "falseRejectionExample": "Question: 'What can I earn from Expert Ventures?' Source: a 35,000-element wiki page with the sentence 'Ventures award Venture Tokens.' The count exceeds 30,000 and both extractors return no content.",
+   "callers": [
+    "src/services/gamingHtmlEvidence.ts:479",
+    "src/services/gamingJsonEvidence.ts:368",
+    "src/services/gamingCurrentnessDocument.ts:22"
+   ],
+   "tests": [
+    "tests/gaming-html-scan.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-resolution-limits-deadline",
+   "origin": "area-reader",
+   "file": "src/services/gamingDocumentResolution.ts",
+   "lines": "76-78, 316-325, 537-538",
+   "symbol": "GAMING_DOCUMENT_LIMITS / GAMING_DURABLE_DOCUMENT_MAX_CHARS / deadline checks",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds document size and resolution time.",
+   "mechanism": "100,000-character live and 1,000,000-character durable ceilings, a 30-second maximum timeout and a deadline check after assembly that throws SOURCE_TIMEOUT.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Execution limits; truncation is reported separately in metrics.",
+   "controlToKeep": "Independent text and time bounds with cancellation.",
+   "reasonCodes": [
+    "SOURCE_TIMEOUT"
+   ],
+   "tests": [
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-durable-chunk-limits",
+   "origin": "area-reader",
+   "file": "src/services/gamingDurableDocumentChunks.ts",
+   "lines": "8-15",
+   "symbol": "GAMING_DURABLE_DOCUMENT_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds durable document size and chunking.",
+   "mechanism": "1,000,000 document chars, 16,000 preview chars, 500 chunks, 1,800 target and 2,000 max chunk chars, 240 overlap; text beyond the indexed range sets documentTruncated and coverageStatus partial (166-169).",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Storage budget with explicit partial coverage.",
+   "controlToKeep": "Storage and chunk budgets with explicit partial coverage.",
+   "tests": [
+    "tests/gaming-durable-document-chunks.test.ts",
+    "tests/gaming-document-block-boundaries.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "completeness/critic-judge-limits",
+   "origin": "completeness-pass",
+   "file": "src/services/gamingEvidenceJudge.ts",
+   "lines": "18-19",
+   "symbol": "GAMING_JUDGE_RESERVE_MS / MAX_PROMPT_CHARS / claim, reference, passage and answer caps",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds judge time, prompt size and verdict size.",
+   "mechanism": "8,000 ms reserve (18), 36,000 prompt characters (19, enforced 119), at most 64 passages and a 12,000 character answer (84), 1-48 claims (151) and at most 8 references per claim (164). A breach returns undefined or a rejection status.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The limits are sound but breaches surface as unsupported claims instead of a budget outcome.",
+   "controlToKeep": "Hard bounds on prompt size, claim count, references per claim, passage count, answer length and time reserve.",
+   "falseRejectionExample": "Q: 'List every Expert Venture reward.' One answer sentence summarising nine table rows needs nine quotes; more than eight references gives REFERENCE_LIMIT and the supported sentence is rejected.",
+   "reasonCodes": [
+    "REFERENCE_LIMIT",
+    "INVALID_CLAIM_COUNT",
+    "NOT_ASSESSED"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-html-structure-caps",
+   "origin": "area-reader",
+   "file": "src/services/gamingHtmlEvidence.ts",
+   "lines": "24-28",
+   "symbol": "GAMING_HTML_EVIDENCE_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Caps tables, rows, columns, spans, lists, units, fields and output size during structural parsing.",
+   "mechanism": "More than 128 tables (913), 1,024 rows (939), 256 lists (1034-1037) or 2,048 units / 1,000,000 output chars (708-713) sets truncated and extraction_budget_exhausted; the list cap also sets applicabilityUnverified. Lists are counted at 1032 before furniture is removed at 1175, so navigation menus consume the list budget.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Budget control independent of wording; the only side effect worth review is that furniture lists count toward the list cap.",
+   "controlToKeep": "All structural caps and the truncated flag they set.",
+   "falseRejectionExample": "Question: 'How do I start Expert Ventures?' Source: a wiki page whose navigation boxes hold 300 ul elements; the article says 'Speak to the Ventures droid to begin.' The list cap marks the whole document truncated and applicability unverified.",
+   "reasonCodes": [
+    "extraction_budget_exhausted",
+    "applicability_scope_unverified"
+   ],
+   "tests": [
+    "tests/gaming-html-evidence.test.ts",
+    "tests/gaming-row-header-extraction.test.ts",
+    "tests/gaming-publisher-incident-fixtures.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-html-size-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingHtmlEvidence.ts",
+   "lines": "472-481",
+   "symbol": "extractGamingHtmlEvidence",
+   "stage": "budget-and-limits",
+   "responsibility": "Refuses to parse bodies beyond the structural work budget or past the caller deadline.",
+   "mechanism": "Body over 5,000,000 chars, more than 30,000 element starts (countGamingHtmlElements) or an expired deadline sets truncated, empties proseBody and adds extraction_budget_exhausted.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Pure resource bound with no wording dependence; needed against parser exhaustion.",
+   "controlToKeep": "Fixed parse budget (5,000,000 chars, 30,000 elements, deadline) that no caller can enlarge.",
+   "falseRejectionExample": "Question: 'What can I earn from Expert Ventures?' Source: a 35,000-element wiki page containing 'Completing a venture grants Venture Tokens.' The element cap empties the prose body, so the sentence is never extracted.",
+   "reasonCodes": [
+    "extraction_budget_exhausted"
+   ],
+   "callers": [
+    "src/services/gamingDocumentEvidence.ts:29"
+   ],
+   "tests": [
+    "tests/gaming-html-evidence.test.ts",
+    "tests/gaming-html-scan.test.ts",
+    "tests/gaming-large-source-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-cand-submission-limit",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "207-209",
+   "symbol": "GAMING_HYBRID_CANDIDATE_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Limit a submission to an authenticated actor and one to three candidates.",
+   "mechanism": "Throws GAMING_HYBRID_CANDIDATE_LIMIT otherwise; the constant (43-45) binds count 3, artifact lifetime 10 minutes and total fetch 12,000 ms to GAMING_HYBRID_LIMITS.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Acquisition spending limit.",
+   "controlToKeep": "Three candidates, 12,000 ms and ten-minute artifact lifetime.",
+   "reasonCodes": [
+    "GAMING_HYBRID_CANDIDATE_LIMIT"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-evidence-limits",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridCandidates.ts",
+   "lines": "836-839",
+   "symbol": "hybridEvidenceLimits",
+   "stage": "budget-and-limits",
+   "responsibility": "Supply the chunk, source and context limits for hybrid selection.",
+   "mechanism": "Returns configured chunkChars, maxChunks, maxSources = min(3, configured), maxContextChars and structuredEvidenceChars 8,000.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Generation context and spending limits.",
+   "controlToKeep": "All five limits unchanged.",
+   "callers": [
+    "src/services/gamingHybridCandidates.ts:808",
+    "src/services/gamingHybridCandidates.ts:856"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-backend-generation-reserve",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "120-129",
+   "symbol": "backendGenerationReserveMs",
+   "stage": "budget-and-limits",
+   "responsibility": "Reserve enough pipeline time for generation before backend-run discovery or acquisition is allowed.",
+   "mechanism": "Sums intake, reasoning, final-stage reserve, terminal headroom and safety buffer; returns undefined when execution.pipelineTimeoutMs is smaller, which disables backend discovery and caps acquisition time.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Spending and deadline control; a pre-generation judge call would have to fit inside this same reserve.",
+   "controlToKeep": "The reserve formula and the rule that discovery is skipped when the reserve cannot be met.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1244-1248",
+    "src/services/gamingHybridKnowledge.ts:1304-1306"
+   ],
+   "tests": [
+    "tests/gaming-backend-discovery.test.ts",
+    "tests/gaming-generation-budget-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-query-budget-key",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "183-195",
+   "symbol": "queryBudgetKey",
+   "stage": "budget-and-limits",
+   "responsibility": "Give equivalent requests one shared acquisition budget so rewording frontend hints cannot renew it.",
+   "mechanism": "Hashes actor, conversation, context source and the normalised query fields, excluding idempotencyKey, storagePolicy, version, semanticAssistance, answerDepth, spoilerTolerance and mode; v2 normalises edition and platform first.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Spending-limit identity; independent of evidence support.",
+   "controlToKeep": "Budget identity that ignores frontend wording and survives new idempotency keys.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:1521-1545"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-edition-budget.test.ts",
+    "tests/gaming-platform-aliases.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-workflow-ttl-prune",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "224-240",
+   "symbol": "prune",
+   "stage": "budget-and-limits",
+   "responsibility": "Expire process-local workflows, query keys and rate windows.",
+   "mechanism": "Lifetime is min(LIMITS.workflowTtlMs, GAMING_FRESHNESS_DEFAULTS for the question's freshness class); expired workflows and their keys are removed, expiredQueries is capped at LIMITS.workflows and rate windows reset after rateWindowMs.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Absolute lifetime of at most ten minutes that continuation and recovery never renew.",
+   "controlToKeep": "TTL constants and the rule that expiry removes evidence and hints.",
+   "reasonCodes": [
+    "WORKFLOW_EXPIRED",
+    "WORKFLOW_UNAVAILABLE"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-v2-lifecycle.test.ts",
+    "tests/gaming-hybrid-edition-budget.test.ts",
+    "tests/gaming-ordinary-negative-acceptance.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-admit-auth-rate",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "372-380",
+   "symbol": "admit",
+   "stage": "budget-and-limits",
+   "responsibility": "Admit an operation only for an authenticated actor within the per-actor rate and process capacity.",
+   "mechanism": "No actorKey returns 401 AUTHENTICATION_REQUIRED; a count at operationsPerActor (24 per five-minute window) returns 429 SUBMISSION_LIMIT_REACHED; a new actor when the rate table is full returns 503 SERVICE_CAPACITY_REACHED.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Authentication and spending limit.",
+   "controlToKeep": "Authentication check, per-actor rate limit and capacity ceiling with unchanged constants.",
+   "reasonCodes": [
+    "AUTHENTICATION_REQUIRED",
+    "SUBMISSION_LIMIT_REACHED",
+    "SERVICE_CAPACITY_REACHED"
+   ],
+   "tests": [
+    "tests/gaming-clarification-operation-budget.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-discovery-grant",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "462-514",
+   "symbol": "discovery",
+   "stage": "budget-and-limits",
+   "responsibility": "Decide whether another discovery or currentness round is granted, and with what remaining allowance.",
+   "mechanism": "maxRounds is currentnessRounds or the contract's discoveryRounds; v2 is blocked when the workflow is closed, gameplay coverage is already satisfied, or the reason is a currentness or evidence conflict, applicability conflict, source-use restriction or unverified conflict assessment; nextAction becomes search, verify_currentness or stop, replacementAllowed only at round 1, and remaining URL and time ceilings are reported.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "This is the recovery limit: one backend-granted continuation for v2. It must stay backend-owned and must not be raised.",
+   "controlToKeep": "Round counts, remaining-URL and remaining-time arithmetic, and the conflict/restriction block list.",
+   "reasonCodes": [
+    "INVALID_REQUEST"
+   ],
+   "tests": [
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-backend-discovery.test.ts",
+    "tests/gaming-currentness-workflow.test.ts",
+    "tests/gaming-guide-outcomes.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-generation-context-budget",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "893-900",
+   "symbol": "generationContextBudget",
+   "stage": "budget-and-limits",
+   "responsibility": "Bound the evidence context sent to generation.",
+   "mechanism": "Budget equals the configured web-context ceiling minus qualification and scoped-notice text minus 2; formatStoredGamingEvidence keeps only whole passages that fit and the second coverage gate re-assesses the reduced set.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "demonstrated",
+   "recommendation": "retain",
+   "rationale": "Deliberate spending and context limit that withholds supported answers by design ('No passage is clipped', docs/GAMING_DISCOVERY_RECOVERY.md 324); it must not be raised.",
+   "controlToKeep": "Context ceiling, chunk limit and whole-passage formatting.",
+   "falseRejectionExample": "Question: 'activate amber gate and cross crystal bridge and repair silver lever and unlock copper vault'. Sources: four passages, each stating one clause, padded to 600 characters, with maxContextChars 1,200. tests/gaming-hybrid-evidence-selection.test.ts:612-620 asserts coverageSatisfied false although every clause is supported.",
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-run-once-operation-caps",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1219-1242",
+   "symbol": "runOnce",
+   "stage": "budget-and-limits",
+   "responsibility": "Make each operation idempotent and cap the number of operations per workflow.",
+   "mechanism": "A reused key with a different payload hash returns IDEMPOTENCY_CONFLICT; a completed non-retryable operation is replayed through currentResponse; new operations are refused with 429 SUBMISSION_LIMIT_REACHED after 6 non-clarification or 8 clarification operations; only v1 operations become retryable on status 500 or above or 429.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Execution limit and duplicate-spend protection.",
+   "controlToKeep": "Idempotency, the 6 plus 8 operation caps and the rule that v2 operations are never retried.",
+   "reasonCodes": [
+    "IDEMPOTENCY_CONFLICT",
+    "SUBMISSION_LIMIT_REACHED"
+   ],
+   "tests": [
+    "tests/gaming-clarification-operation-budget.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-hybrid-v2-lifecycle.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-v1-timeout-retry-resume",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1479-1502",
+   "symbol": "generationTimedOutWithEvidence",
+   "stage": "budget-and-limits",
+   "responsibility": "Replay completed queries and allow the single v1 resume after a provider timeout with evidence.",
+   "mechanism": "A repeated idempotency key with a different payload returns IDEMPOTENCY_CONFLICT and a missing workflow WORKFLOW_UNAVAILABLE; completed operations are replayed; only a v1 workflow whose generation timed out with evidence (flag set at 1566-1572) may resume generation on the retained evidence.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Retry limit: no refetch, recovery or regeneration on provider timeout for v2.",
+   "controlToKeep": "v2 never retries; the v1 resume reuses accepted evidence only.",
+   "reasonCodes": [
+    "IDEMPOTENCY_CONFLICT",
+    "WORKFLOW_UNAVAILABLE",
+    "PROVIDER_TIMEOUT_WITH_EVIDENCE"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-hybrid-lifecycle.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-retained-budget-workflow",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1521-1547",
+   "symbol": "budgets",
+   "stage": "budget-and-limits",
+   "responsibility": "Reuse the existing workflow and its remaining allowance for an equivalent query, and cap live workflows.",
+   "mechanism": "A new query whose budget key matches a live workflow reuses it; differing mode, spoiler mode, answer depth or freshness requirement returns QUERY_CONTEXT_CONFLICT; exceeding 128 workflows or 8 per actor returns 429 WORKFLOW_CAPACITY_REACHED.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A new idempotency key cannot buy a fresh acquisition budget.",
+   "controlToKeep": "Budget reuse across idempotency keys and the workflow capacity ceilings.",
+   "reasonCodes": [
+    "QUERY_CONTEXT_CONFLICT",
+    "WORKFLOW_CAPACITY_REACHED"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-edition-budget.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-platform-aliases.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-candidate-submission-prechecks",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1578-1604",
+   "symbol": "gamingHybridCandidatesSchema",
+   "stage": "budget-and-limits",
+   "responsibility": "Admit a candidate submission only for a live, owned, in-sequence workflow with URL and time allowance left.",
+   "mechanism": "Schema failure returns INVALID_REQUEST; ownership, contract version, closed, busy and stale-revision checks follow; a pending clarification returns the discovery or currentness limit reason; a resubmitted URL returns CANDIDATE_URL_ALREADY_SUBMITTED; more than 6 distinct URLs in total or 24,000 ms of acquisition work returns ACQUISITION_BUDGET_EXHAUSTED.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Acquisition spending limits and sequencing.",
+   "controlToKeep": "Distinct-URL and cumulative-time ceilings and URL deduplication.",
+   "reasonCodes": [
+    "INVALID_REQUEST",
+    "WORKFLOW_UNAVAILABLE",
+    "PROTOCOL_VERSION_MISMATCH",
+    "WORKFLOW_CLOSED",
+    "SUBMISSION_IN_PROGRESS",
+    "STALE_WORKFLOW_REVISION",
+    "DISCOVERY_LIMIT_REACHED",
+    "CURRENTNESS_LIMIT_REACHED",
+    "CANDIDATE_URL_ALREADY_SUBMITTED",
+    "ACQUISITION_BUDGET_EXHAUSTED"
+   ],
+   "tests": [
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-hybrid-v2-lifecycle.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-candidate-attempt-accounting",
+   "origin": "area-reader",
+   "file": "src/services/gamingHybridKnowledge.ts",
+   "lines": "1619-1651",
+   "symbol": "resolveGamingHybridCandidateAttempt",
+   "stage": "budget-and-limits",
+   "responsibility": "Charge each submission against its round before any work happens.",
+   "mechanism": "The attempt resolver resumes the same key, denies when the round count reached maxRounds or the pending action differs, else begins; currentness submissions need unexpired owned accepted artifacts (EVIDENCE_REVALIDATION_REQUIRED); URLs are recorded, revision is incremented and the round is charged before any awaited work.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Charge-before-yield ordering stops concurrent continuations from spending allowance twice.",
+   "controlToKeep": "Round denial and charge-before-yield ordering.",
+   "reasonCodes": [
+    "DISCOVERY_LIMIT_REACHED",
+    "CURRENTNESS_LIMIT_REACHED",
+    "EVIDENCE_REVALIDATION_REQUIRED",
+    "CANDIDATE_URL_ALREADY_SUBMITTED",
+    "ACQUISITION_BUDGET_EXHAUSTED"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/gaming-currentness-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-json-limits",
+   "origin": "area-reader",
+   "file": "src/services/gamingJsonEvidence.ts",
+   "lines": "15-21",
+   "symbol": "GAMING_JSON_EVIDENCE_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds JSON extraction input, script count, record count and elapsed time.",
+   "mechanism": "Input over 5,000,000 chars, a script over 262,144 bytes, a total over 524,288 bytes, more than 16 scripts, 256 records, 200,000 output chars or 1,000 ms stops extraction and sets truncated; a record over 32 fields, 1,000-char values, 4,096-char text or 16 qualifiers is not emitted (230-235).",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Resource bounds independent of wording.",
+   "controlToKeep": "All JSON byte, depth, count and time budgets.",
+   "falseRejectionExample": "Question: 'What stats does the Venture blaster have?' Source: a 300 KB application/json state script containing the item record. The script exceeds 262,144 bytes and is skipped; the document is marked truncated.",
+   "reasonCodes": [
+    "extraction_budget_exhausted",
+    "content_truncated"
+   ],
+   "tests": [
+    "tests/gaming-json-evidence.test.ts",
+    "tests/gaming-json-evidence-preflight.test.ts",
+    "tests/gaming-publisher-incident-fixtures.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-public-payload-limits",
+   "origin": "area-reader",
+   "file": "src/services/gamingModes.ts",
+   "lines": "171-251",
+   "symbol": "publicGamingRequestExceedsStructuralLimits / publicGamingPayloadExceedsContractLimits",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds payload shape and field sizes.",
+   "mechanism": "Depth 32, 4,096 nodes, game 120 characters, prompt 8,000, URL 2,048, at most four unique URLs.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Execution and size limits.",
+   "controlToKeep": "Payload depth, node count, text lengths and URL counts stay bounded.",
+   "reasonCodes": [
+    "BAD_REQUEST"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-evidence-retry-validation",
+   "origin": "area-reader",
+   "file": "src/services/gamingModes.ts",
+   "lines": "299-364",
+   "symbol": "validateGamingEvidenceRetryRequest",
+   "stage": "budget-and-limits",
+   "responsibility": "Validates the single permitted evidence retry.",
+   "mechanism": "Field allowlist, mode, bounded game and originalPrompt, evidenceAttempt must equal 1 (otherwise EVIDENCE_RETRY_LIMIT_REACHED), at most four bounded candidate URLs, version format.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Recovery and spending limit.",
+   "controlToKeep": "Exactly one evidence retry, at most four candidate URLs, original prompt preserved and bounded.",
+   "reasonCodes": [
+    "BAD_REQUEST",
+    "EVIDENCE_RETRY_LIMIT_REACHED"
+   ],
+   "callers": [
+    "src/routes/gptRouter.ts",
+    "src/transport/http/middleware/unsafeExecutionGate.ts"
+   ],
+   "tests": [
+    "tests/gpt-router-auth-logging.test.ts",
+    "tests/unsafe-execution-gate.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-provider-timeout-recovery",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "147-154, 231-248, 1668-1733",
+   "symbol": "isGamingProviderTimeoutError",
+   "stage": "budget-and-limits",
+   "responsibility": "Convert provider timeouts and budget aborts into recovery text.",
+   "mechanism": "Abort errors or six marker substrings in an error's name, code or message count as timeouts; a request abort is rethrown; otherwise recovery text with a phase-specific reason.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Budget outcome; the markers match error text, not answer text.",
+   "controlToKeep": "Timeouts never deliver partial output; caller aborts propagate.",
+   "reasonCodes": [
+    "INTAKE_UPSTREAM_TIMEOUT",
+    "INTAKE_RETRIEVAL_TIMEOUT",
+    "INTAKE_PARSE_TIMEOUT",
+    "INTAKE_UNKNOWN_TIMEOUT"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-progress-recovery.test.ts",
+    "tests/gaming-trinity-generation-budget.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-stored-retrieval-bound",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "161, 176-181, 946-989",
+   "symbol": "getGamingStoredRetrievalTimeoutMs",
+   "stage": "budget-and-limits",
+   "responsibility": "Bound stored-knowledge retrieval and record its unavailability.",
+   "mechanism": "Timeout is the smaller of 1,000 ms and the request's remaining time; a failure sets storedRetrievalUnavailable, which changes the guide recovery text (1221).",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Latency bound, not a wording decision.",
+   "controlToKeep": "Stored retrieval never extends the request deadline; aborts propagate.",
+   "falseRejectionExample": "A question answerable only from stored passages receives 'I couldn't check the saved guide information right now' when the stored query takes longer than one second; the cause is timing, not wording.",
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-stored-knowledge.test.ts",
+    "tests/gaming-stored-authority-refill.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-retrieval-timeout-fallback",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1120-1158",
+   "symbol": "runGameplayPipeline (retrieval timeout)",
+   "stage": "budget-and-limits",
+   "responsibility": "Return recovery text when retrieval timed out and nothing usable was found.",
+   "mechanism": "INTAKE_RETRIEVAL_TIMEOUT with no usable sources returns recovery (plus an evidence request when freshness-sensitive); with usable sources the reason is cleared.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Budget outcome only.",
+   "controlToKeep": "A retrieval timeout never becomes an ungrounded answer.",
+   "reasonCodes": [
+    "INTAKE_RETRIEVAL_TIMEOUT"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-progress-recovery.test.ts",
+    "tests/gaming-archive-rag.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-stage-budget-allocation",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1287-1333, 1434-1437",
+   "symbol": "resolveModelStageTimeoutMs",
+   "stage": "budget-and-limits",
+   "responsibility": "Give each model stage only time that exists, keeping reserves for later stages and the judge.",
+   "mechanism": "Combines pipeline, request and runtime remaining time, adds judgeReserveMs to each stage's downstream reserve, and throws an abort when the stage budget or the pipeline budget is not positive.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Budget enforcement; the judge reserve reduces earlier stage time only when the judge is required.",
+   "controlToKeep": "No stage or review extends the request deadline.",
+   "falseRejectionExample": "With the judge required, 8 s for the judge, 5 s for the final stage and 1 s terminal are reserved out of intake and reasoning; a slow but correct draft times out and returns INTAKE_UPSTREAM_TIMEOUT. The cause is timing, not wording.",
+   "reasonCodes": [
+    "INTAKE_UPSTREAM_TIMEOUT"
+   ],
+   "tests": [
+    "tests/gaming-trinity-generation-budget.test.ts",
+    "tests/gaming-generation-budget.test.ts",
+    "tests/gaming-execution-budget.test.ts",
+    "tests/gaming-generation-budget-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-timeout-budget-cache",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "418-432, 596-645, 704-771",
+   "symbol": "createDiscoveryAbort / runProviderSearchWithAbort / pruneDiscoveryCache",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds discovery time and reuse.",
+   "mechanism": "Per-search timeout is min(timeout, budget) (721-722), per-query result limits are partitioned (726-727), aborts and errors map to closed reasons (736-758), an empty result set ends the search (764-771), and results are cached per query with TTL and size pruning (704-719, 418-432).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Execution and spending limits.",
+   "controlToKeep": "Hard timeout, total budget, abort propagation and bounded cache.",
+   "reasonCodes": [
+    "DISCOVERY_PROVIDER_TIMEOUT",
+    "DISCOVERY_PROVIDER_ERROR",
+    "DISCOVERY_NO_RESULTS"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts",
+    "tests/gaming-source-discovery.integration.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-discovery-fetch-cap-diversity",
+   "origin": "area-reader",
+   "file": "src/services/gamingSourceDiscovery.ts",
+   "lines": "823-854",
+   "symbol": "discoverGamingSources (sort, host diversity penalty and fetch cap)",
+   "stage": "budget-and-limits",
+   "responsibility": "Orders surviving hints, spreads them across hosts and caps how many are fetched.",
+   "mechanism": "Sorts by score, applies a 0.08 penalty per already-selected host and stops at getGamingDiscoveryFetchCandidateLimit() (default 3, hard maximum 4).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Spending and latency control; the cap is a budget decision, not a support decision.",
+   "controlToKeep": "Hard fetch cap and host diversity.",
+   "falseRejectionExample": "Question 'How do I unlock the lantern?' where the page containing 'Buy the lantern from the dock merchant' ranks fourth among admitted hints: only the top three are fetched, so that sentence is never acquired.",
+   "reasonCodes": [
+    "DISCOVERY_LOW_QUALITY"
+   ],
+   "tests": [
+    "tests/gaming-search-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-stored-lookup-capacity-timeout",
+   "origin": "area-reader",
+   "file": "src/services/gamingStoredKnowledge.ts",
+   "lines": "35, 152-158, 231-254",
+   "symbol": "retrieveStoredGamingKnowledge (MAX_CONCURRENT_LOOKUPS and deadline)",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds stored-lookup concurrency and time.",
+   "mechanism": "At most four concurrent lookups and a 1-1,000 ms deadline shared by identity and page queries; on timeout only rows whose authority survived completed pages are kept (233-242); failures return empty unless failOnUnavailable (249-254).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Execution limit with fail-closed authority handling.",
+   "controlToKeep": "Concurrency cap, shared deadline and abort propagation.",
+   "tests": [
+    "tests/gaming-stored-knowledge.test.ts",
+    "tests/gaming-source-ingestion.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-local-fetch-timeout",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "439-466 (error factory 429-437)",
+   "symbol": "runWithLocalTimeout",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds each document acquisition and propagates caller cancellation.",
+   "mechanism": "Races the resolver against a timer (5,000 ms by default; discovery fetches use the remaining discovery budget at 3156) and aborts the fetch signal. A caller abort is rethrown at 2019-2021 rather than converted into a source error.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Execution limit, not a semantic decision.",
+   "controlToKeep": "Per-source timeout, abort propagation and the timeout reason code.",
+   "falseRejectionExample": "Q: any guide question. A valid guide page that needs 6 seconds to respond is dropped as 'Source retrieval timed out.' under the 5,000 ms default and contributes no evidence.",
+   "reasonCodes": [
+    "INTAKE_RETRIEVAL_TIMEOUT",
+    "Source retrieval timed out."
+   ],
+   "callers": [
+    "src/services/gamingWebContext.ts:859",
+    "src/services/gamingWebContext.ts:1807"
+   ],
+   "tests": [
+    "tests/gaming-archive-rag.integration.test.ts",
+    "tests/gaming.direct-answer.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-supplied-url-cap",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "1517-1526",
+   "symbol": "suppliedUrls slice in buildSourceCandidates",
+   "stage": "budget-and-limits",
+   "responsibility": "Limits how many supplied URLs are fetched.",
+   "mechanism": "Deduplicates supplied URLs by acquisition identity and keeps at most min(4, configured maximum). Later URLs are never fetched and produce neither an error source nor a reason code.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The cap is a legitimate spend limit, but a silent drop hides why supplied evidence is missing.",
+   "controlToKeep": "The fetch fan-out cap for supplied URLs; add an explicit omitted-source reason.",
+   "falseRejectionExample": "Q: 'Use these five guides to explain Expert Ventures rewards.' The fifth supplied URL, the only page with the rewards list, is silently never fetched.",
+   "tests": [
+    "tests/gaming-live-runtime.test.ts",
+    "tests/gaming-rag-local-fetch.integration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-rag-disabled-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "2945-2959",
+   "symbol": "getGamingRagEnabled branch in buildGamingRagContext",
+   "stage": "budget-and-limits",
+   "responsibility": "Turns live retrieval off entirely when the feature flag is disabled.",
+   "mechanism": "Returns emptyRagContext with reason 'disabled' before any candidate is built; discovery additionally needs its own flag (2946).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Operator execution control with no semantic content.",
+   "controlToKeep": "Server-owned enable flags for retrieval and discovery.",
+   "reasonCodes": [
+    "disabled",
+    "DISCOVERY_DISABLED"
+   ],
+   "callers": [
+    "src/services/gamingPipeline.ts:821"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-document-acquisition-bound",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "3015 (used at 1809-1810; also 3164)",
+   "symbol": "maxDocumentChars argument (maxContextChars)",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds how much of each fetched document is projected into document.text.",
+   "mechanism": "Passes the provider-context budget (5,000 characters by default) as the document text bound, so the resolver keeps only the leading slice (src/shared/gaming/gamingDocumentProjectionCore.ts:12-22) and sets partialExtraction (1845). The preferredContentTerms passed at 1813 are overridden to [] at src/services/gamingDocumentResolution.ts:328-332, so the slice is not query-aware; only Archive sources get 100,000.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "likely",
+   "recommendation": "refactor",
+   "rationale": "One number serves as both acquisition bound and prompt budget, so long pages lose later sections before relevance is assessed; tests/gaming-web-context-quality.test.ts:450-484 pins the 5,000 bound.",
+   "controlToKeep": "Independent byte and text limits, the full-body instruction scan, timeouts and partialExtraction marking; only the coupling to the context budget should change.",
+   "falseRejectionExample": "Q: 'What can I earn by completing Expert Ventures?' Source sentence located 7,000 characters into the article: 'Completing all weekly ventures awards a cache and a legacy title.' It is never part of document.text, so no later stage can select it.",
+   "unsafeIfDeleted": "Unbounded document text would raise memory use, ranking cost and prompt-size exposure.",
+   "tests": [
+    "tests/gaming-web-context-quality.test.ts",
+    "tests/gaming-archive-rag.integration.test.ts",
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "webcontext/webcontext-discovery-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingWebContext.ts",
+   "lines": "3084-3108 (also 3153-3187, 3302-3304; labels 2791-2814)",
+   "symbol": "discovery branch in buildGamingRagContext",
+   "stage": "budget-and-limits",
+   "responsibility": "Decides whether web discovery runs and whether its candidates are fetched.",
+   "mechanism": "Requires discovery enabled, a detected game and insufficient initial evidence; fetches discovered candidates only inside the remaining discovery budget and labels the outcome with closed reason codes.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Spend and recovery limit; its only semantic input is the sufficiency test, inventoried separately.",
+   "controlToKeep": "Discovery budget, enable flag, game requirement and exclusion of already attempted URLs.",
+   "reasonCodes": [
+    "DISCOVERY_DISABLED",
+    "DISCOVERY_NOT_NEEDED",
+    "DISCOVERY_MISSING_GAME",
+    "DISCOVERY_SUPPLIED_SOURCE_FAILED",
+    "DISCOVERY_NO_SOURCE_CANDIDATES",
+    "DISCOVERY_CURATED_SOURCE_UNAVAILABLE",
+    "DISCOVERY_EXPLICIT_CURRENT_LOOKUP",
+    "DISCOVERY_PATCH_SENSITIVE",
+    "DISCOVERY_EVIDENCE_BELOW_THRESHOLD",
+    "DISCOVERY_FETCH_FAILED",
+    "DISCOVERY_BUDGET_EXHAUSTED",
+    "DISCOVERY_LOW_QUALITY"
+   ],
+   "tests": [
+    "tests/gaming-source-discovery.integration.test.ts",
+    "tests/gaming-failed-redirect-discovery.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-openai-key-placeholder",
+   "origin": "area-reader",
+   "file": "src/services/openai/credentialProvider.ts",
+   "lines": "5-19, 31-56, 67-69",
+   "symbol": "isPlaceholderOpenAIKey / resolveOpenAIKey / hasValidAPIKey",
+   "stage": "budget-and-limits",
+   "responsibility": "Treat sentinel and mock keys as no credential so tests never reach the provider.",
+   "mechanism": "Closed placeholder set plus a mock prefix check; returns null and caches only a real key. Values intentionally not reproduced.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Prevents accidental provider calls; unrelated to semantic support.",
+   "controlToKeep": "Placeholder rejection and no key logging.",
+   "tests": [
+    "tests/model-lane-selectors.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-model-role-policy",
+   "origin": "area-reader",
+   "file": "src/services/openai/credentialProvider.ts",
+   "lines": "21-24",
+   "symbol": "resolveGenerativeModel",
+   "stage": "budget-and-limits",
+   "responsibility": "Resolve a server-owned model role and refuse conflicting caller models.",
+   "mechanism": "Delegates to resolveGenerativeModelFromConfig (src/shared/gpt/generativeModelPolicyCore.ts:63-96); throws MODEL_OVERRIDE_CONFLICT, FINAL_AUTHORITY_UNAVAILABLE or REASONING_MODEL_UNAVAILABLE before transport.",
+   "basis": "security",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Required by AGENTS.md; a judge must select its model through a role here.",
+   "controlToKeep": "No client-selected or silently substituted model.",
+   "reasonCodes": [
+    "MODEL_OVERRIDE_CONFLICT",
+    "FINAL_AUTHORITY_UNAVAILABLE",
+    "REASONING_MODEL_UNAVAILABLE"
+   ],
+   "tests": [
+    "tests/model-lane-selectors.test.ts",
+    "tests/gpt61-authority-config.test.ts",
+    "tests/startup-missing-authority.test.ts",
+    "tests/generative-model-policy-preview-fixture.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "integrity/integrity-corroboration-budget",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClaimCorroboration.ts",
+   "lines": "12-15, 121, 150, 196-197",
+   "symbol": "MAX_SOURCES / MAX_CLAIMS / MAX_REFS",
+   "stage": "budget-and-limits",
+   "responsibility": "Bound corroboration work and output size.",
+   "mechanism": "More sources than MAX_SOURCES or more than 128 distinct claim identities returns unverified with CORROBORATION_BUDGET_EXCEEDED; source and unit id lists are truncated to 8.",
+   "basis": "budget",
+   "role": "diagnostic-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Pure limits with no effect on answer delivery.",
+   "controlToKeep": "Bounded corroboration work per request.",
+   "reasonCodes": [
+    "CORROBORATION_BUDGET_EXCEEDED"
+   ],
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:980"
+   ],
+   "tests": [
+    "tests/gaming-claim-corroboration.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-evidence-budget-bound",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearEvidence.ts",
+   "lines": "73-77, 194, 237, 239",
+   "symbol": "bounded",
+   "stage": "budget-and-limits",
+   "responsibility": "Bound the evidence set assessed and sent to generation.",
+   "mechanism": "At most 8 chunks, 8 sources, 8,000 chars per chunk and 32,000 context chars; breach adds EVIDENCE_BUDGET_EXCEEDED, claimSupport unknown, security conflict.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Upstream selection already bounds the set; this fails closed.",
+   "controlToKeep": "All four bounds.",
+   "reasonCodes": [
+    "EVIDENCE_BUDGET_EXCEEDED"
+   ],
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "clear/clear-source-identity-scan-limits",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingClearSource.ts",
+   "lines": "31-35, 304-305, 400-401, 847-848",
+   "symbol": "IDENTITY_SCOPE_SCAN_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Make incomplete contradiction inspection explicit.",
+   "mechanism": "1,000,000 document chars, 1,024 assertions, 512 prefix chars, 160 subject chars; overflow gives identity unknown with rule source_scope_scan_incomplete.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Fail-closed bound on wrong-game scanning.",
+   "controlToKeep": "An incomplete scan is never verified.",
+   "falseRejectionExample": "A long index page with more than 1,024 quoted passages is left unverified.",
+   "reasonCodes": [
+    "GAME_IDENTITY_UNVERIFIED"
+   ],
+   "tests": [
+    "tests/gaming-body-identity.test.ts",
+    "tests/gaming-clear-source.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-currentness-limits",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingCurrentnessAdapters.ts",
+   "lines": "8-9",
+   "symbol": "GAMING_CURRENTNESS_ADAPTER_VERSION / GAMING_CURRENTNESS_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Bound adapter input and pin the adapter version.",
+   "mechanism": "32,000 text characters, 100 entries, 20 evidence items, 6-hour revalidation; proof from another adapter version is not used.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Limits and version pinning.",
+   "controlToKeep": "Adapter proof is bounded, expires, and is invalidated by an adapter version change.",
+   "reasonCodes": [
+    "CURRENTNESS_METADATA_INPUT_LIMIT",
+    "CURRENTNESS_ENTRY_LIMIT"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingCurrentnessAdapters.ts:150, 183, 304, 308, 316-318",
+    "src/shared/gaming/gamingFreshnessCore.ts:503, 608"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-projection-unit-budget",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingDocumentProjectionCore.ts",
+   "lines": "21-30",
+   "symbol": "projectGamingDocumentText",
+   "stage": "budget-and-limits",
+   "responsibility": "Appends structural unit text to the projection within the character bound.",
+   "mechanism": "Each unit's text is appended after a blank line regardless of integrity status; a unit that would exceed maxChars is skipped and sets truncated; units not present in the projection are later dropped (src/services/gamingDocumentResolution.ts:487).",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Hard context bound; prose-first ordering can starve units, which is a budgeting choice rather than a wording rule.",
+   "controlToKeep": "Hard context bound with an explicit truncation flag; a unit is citable only if its exact text is in the projected document.",
+   "falseRejectionExample": "Question: 'What can I earn from Expert Ventures?' Source: 100,000 chars of prose followed by a rewards table. The prose fills the bound, every row is skipped, and the document is marked truncated with zero units.",
+   "callers": [
+    "src/services/gamingDocumentResolution.ts:352-357"
+   ],
+   "tests": [
+    "tests/gaming-document-ingestion-preview-failure.test.ts",
+    "tests/gaming-large-source-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-execution-budget",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingExecutionBudgetCore.ts",
+   "lines": "3-8, 21-44",
+   "symbol": "resolveGamingExecutionBudget",
+   "stage": "budget-and-limits",
+   "responsibility": "Derive the pipeline deadline from module and caller limits.",
+   "mechanism": "The smaller of the 60 s module limit and the request's remaining time, minus up to 10 s outer headroom, capped at 50 s; also exposes 5 s dispatch headroom and a 1 s terminal reserve.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Deadline arithmetic.",
+   "controlToKeep": "An exhausted parent yields zero pipeline time, never a new deadline.",
+   "callers": [
+    "src/services/gamingPipeline.ts:1288"
+   ],
+   "tests": [
+    "tests/gaming-execution-budget.test.ts",
+    "tests/gaming-trinity-generation-budget.test.ts",
+    "tests/gaming-generation-budget-preview.test.ts",
+    "tests/gaming-generation-budget-preview-failure.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-freshness-limits",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "19-29",
+   "symbol": "GAMING_FRESHNESS_DEFAULTS (with GAMING_FRESHNESS_POLICY_VERSION, GAMING_SOURCE_POLICY_VERSION)",
+   "stage": "budget-and-limits",
+   "responsibility": "Revalidation deadlines, evidence cap and metadata scan bound.",
+   "mechanism": "Stable 30 days, patch-sensitive and seasonal 6 hours, live status 60 seconds, at most 20 evidence items, positive metadata read from the first 32,000 characters.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Limits are legitimate; exceeding them yields unverified.",
+   "controlToKeep": "Bounded scans and revalidation deadlines stay, and exceeding them never yields verified.",
+   "falseRejectionExample": "Question: 'Is this build valid on 1.16?' Source: a long guide whose only 'Patch: 1.16' label sits after character 32,000 -> not read as positive metadata -> GUIDE_PATCH_UNSPECIFIED.",
+   "reasonCodes": [
+    "EVIDENCE_LIMIT_EXCEEDED",
+    "REVALIDATION_DUE"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingFreshnessCore.ts:207, 243, 543, 554, 609, 643, 650",
+    "src/services/gamingHybridKnowledge.ts:1063-1065"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-freshness-preconditions",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "553-559",
+   "symbol": "evaluateGamingFreshness (preconditions)",
+   "stage": "budget-and-limits",
+   "responsibility": "Stop evaluation on invalid time, too much or no evidence, or an unsupported historical request.",
+   "mechanism": "Non-finite time, more than 20 items, zero items, or historical wording (as of, historical, previous patch, old patch) without a requested version or with an 'as of YYYY-MM-DD' date.",
+   "basis": "mixed",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The limits are sound; the historical trigger is two words of request wording.",
+   "controlToKeep": "The evidence cap and valid verification time stay hard limits, and a date-only historical request without a reviewed version mapping stays unverified.",
+   "falseRejectionExample": "Question: 'As of the Shadow of the Erdtree release, what is a good katana?' -> 'as of' marks the request historical with no version -> HISTORICAL_AS_OF_UNSUPPORTED before any evidence is read.",
+   "unsafeIfDeleted": "A question about a past date would be answered from today's evidence as if it described that date.",
+   "reasonCodes": [
+    "INVALID_VERIFICATION_TIME",
+    "EVIDENCE_LIMIT_EXCEEDED",
+    "NO_EVIDENCE",
+    "HISTORICAL_AS_OF_UNSUPPORTED"
+   ],
+   "tests": [
+    "tests/gaming-freshness.test.ts"
+   ],
+   "referenceCheck": "symbol_elsewhere_in_file",
+   "verification": {
+    "inAuthoritativePath": "confirmed",
+    "pathEvidence": "src/shared/gaming/gamingFreshnessCore.ts:553-559 -> status 'unverified' with INVALID_VERIFICATION_TIME, EVIDENCE_LIMIT_EXCEEDED, NO_EVIDENCE or HISTORICAL_AS_OF_UNSUPPORTED -> src/services/gamingHybridKnowledge.ts:736-738 -> these reasons block source-scoped delivery (743, 747-748) and advisory delivery (771-772) -> discovery / withheld answer at 974-976 or 1018-1019. Other callers of evaluateGamingFreshness: src/shared/gaming/gamingClearEvidence.ts:90; src/services/gamingSourceIngestion.ts:1302; src/shared/gaming/gamingClearSource.ts:232, 1007, 1031.",
+    "wordingBased": "partly",
+    "unsafeIfDeleted": "An evaluation with an invalid clock, more than the evidence cap, or no evidence would proceed; a 'previous patch' or 'as of <date>' question with no requested version would be answered from current evidence as if it described the historical state.",
+    "disposition": "keep-as-safeguard",
+    "dispositionReason": "Clock validity, the evidence cap and the no-evidence stop are execution limits that stay deterministic. The historical branch is right to refuse a dated question with no version mapping, but its trigger is the pattern 'as of | historical | previous patch | old patch' (src/shared/gaming/gamingQuestionFreshnessPolicy.ts:8), which should come from structured request intent.",
+    "correction": "Callers were left empty; see above. Code-reading trace of the wording trigger (not executed): a lore question containing the word 'historical', or a phrase such as 'as of level 50', with no version is classified historical (538), returns HISTORICAL_AS_OF_UNSUPPORTED (558-559), and has neither an advisory nor a source-scoped fallback."
+   }
+  },
+  {
+   "id": "identity/identity-freshness-recent-verification",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessCore.ts",
+   "lines": "600-646",
+   "symbol": "evaluateGamingFreshness (recent, stable branch)",
+   "stage": "budget-and-limits",
+   "responsibility": "Require recent backend verification of each source.",
+   "mechanism": "verifiedAt and fetchedAt must be valid, ordered and within the class deadline; stable questions need one such item (STABLE_EVIDENCE_CHECKED) or become stale (REVALIDATION_DUE).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Revalidation deadline, not a judgment about content.",
+   "controlToKeep": "Evidence past its revalidation deadline is stale until rechecked.",
+   "reasonCodes": [
+    "STABLE_EVIDENCE_CHECKED",
+    "REVALIDATION_DUE"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "identity/identity-advisory-currentness-operation",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingFreshnessDisposition.ts",
+   "lines": "108-114",
+   "symbol": "isGamingAdvisoryCurrentnessOperation",
+   "stage": "budget-and-limits",
+   "responsibility": "Allow a qualified recommendation after a failed currentness check only for availability failures.",
+   "mechanism": "Every rejected decision must carry only INSUFFICIENT_EXTRACTION, INSUFFICIENT_GAMEPLAY_EVIDENCE, SOURCE_FETCH_FAILED, SOURCE_TIMEOUT or FETCH_BUDGET_EXHAUSTED.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Closed reason-code set that keeps security and conflict outcomes from being softened.",
+   "controlToKeep": "Advisory delivery after a failed official check is possible only for non-security availability outcomes.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:770"
+   ],
+   "tests": [
+    "tests/gaming-currentness-candidates.test.ts",
+    "tests/gaming-currentness-preview.test.ts",
+    "tests/gaming-freshness-disposition.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-generation-budget",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGenerationBudgetCore.ts",
+   "lines": "1-39",
+   "symbol": "resolveGamingGenerationBudget",
+   "stage": "budget-and-limits",
+   "responsibility": "Allocate each stage's timeout from remaining time while reserving downstream work.",
+   "mechanism": "Remaining time is the smallest of pipeline minus elapsed minus 0.5 s, request minus 1 s, and runtime; the reserve is 1 s terminal plus 5 s for non-final stages plus any additional (judge) reserve; intake defaults to 24 s for guides and 12 s otherwise.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Deadline arithmetic.",
+   "controlToKeep": "Stage time comes only from existing budget; the final stage and terminal cleanup always keep their reserve.",
+   "callers": [
+    "src/services/gamingPipeline.ts:1295, 1304, 1322, 1622"
+   ],
+   "tests": [
+    "tests/gaming-generation-budget.test.ts",
+    "tests/gaming-trinity-generation-budget.test.ts",
+    "tests/gaming-execution-budget.test.ts",
+    "tests/gaming-generation-budget-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "hybrid/hybrid-contract-limits",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridContract.ts",
+   "lines": "17-28",
+   "symbol": "GAMING_HYBRID_V2_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Define every round, candidate, time, workflow and rate ceiling of the hybrid workflow.",
+   "mechanism": "GAMING_HYBRID_LIMITS (17-22) and the v2 overrides (24-26: discoveryRounds 2, totalCandidateUrls 6, totalCandidateTimeoutMs 24,000) are selected by contract version through gamingHybridLimitsForVersion (27-28).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Recovery and spending limits that the redesign must not raise.",
+   "controlToKeep": "All constants unchanged.",
+   "callers": [
+    "src/services/gamingHybridKnowledge.ts:478-481",
+    "src/services/gamingHybridCandidates.ts:43-45"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-workflow.test.ts",
+    "tests/gaming-discovery-recovery.integration.test.ts",
+    "tests/chatgpt-gaming-contract.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-hybrid-candidate-attempt",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingHybridPolicyCore.ts",
+   "lines": "33-36",
+   "symbol": "resolveGamingHybridCandidateAttempt",
+   "stage": "budget-and-limits",
+   "responsibility": "Limits candidate submission rounds.",
+   "mechanism": "Same operation key resumes; otherwise deny when round >= maxRounds or the workflow's nextAction is not the expected action; else begin.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A recovery and spending limit that must not be weakened by the redesign.",
+   "controlToKeep": "Bounded acquisition rounds and idempotent resume.",
+   "tests": [
+    "tests/gaming-currentness-preview.test.ts",
+    "tests/gaming-hybrid-preview-failure.test.ts",
+    "tests/gaming-hybrid-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-request-term-cap",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "502-516",
+   "symbol": "requestTerms slice (buildGamingRetrievalTerms)",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds the number of request and context terms.",
+   "mechanism": "First 16 distinct terms in question order (502) and first 16 context terms (516); later words are dropped with no diagnostic.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "The bound is sound, but truncation silently removes later subjects from the focus terms of long questions.",
+   "controlToKeep": "A bounded term count per request; truncation that removes content should be reported rather than silent.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-requirement-limit",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingRetrievalPolicy.ts",
+   "lines": "3028-3034",
+   "symbol": "gamingRequestRequirementLimitExceeded",
+   "stage": "budget-and-limits",
+   "responsibility": "Stops requests with more than eight requirement clauses or an action count outside 1 to 8 and asks the player to narrow the scope.",
+   "mechanism": "clauses.length plus disembarkation greater than 8, or a requested first-N count below 1 or above 8. Clarification at gamingClearEvidence.ts:274-276; also guards hint projection (3250, 3312); buildGamingRequestRequirements returns [] at 3079.",
+   "basis": "budget",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "refactor",
+   "rationale": "The bound is a legitimate execution limit, but it counts punctuation fragments rather than distinct requested facts.",
+   "controlToKeep": "At most eight independently evidenced requirements per request; overflow asks for narrowing and never silently omits a requested fact.",
+   "falseRejectionExample": "Q: 'How do I upgrade my sword, shield, helmet, chest, gloves, legs, boots, ring and amulet?' S: 'Upgrade any gear at the blacksmith using ore.' Nine comma-separated fragments count as nine requirements, so the player is asked to narrow the request (static).",
+   "reasonCodes": [
+    "REQUEST_CLARIFICATION_REQUIRED"
+   ],
+   "callers": [
+    "src/shared/gaming/gamingClearEvidence.ts:71,274",
+    "resolveGamingCoverageIntent (3250, 3312)"
+   ],
+   "tests": [
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "sources/sources-acquisition-byte-limits",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingSourceAcquisitionCore.ts",
+   "lines": "8-10",
+   "symbol": "GAMING_DOCUMENT_ACQUISITION_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Caps transferred and decoded bytes per document.",
+   "mechanism": "5,000,000-byte transfer and decoded limits enforced by the protected fetch session and mapped to SOURCE_TOO_LARGE (src/services/gamingDocumentResolution.ts:295-305).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Resource limit.",
+   "controlToKeep": "Independent transfer and decoded byte bounds.",
+   "reasonCodes": [
+    "SOURCE_TOO_LARGE"
+   ],
+   "tests": [
+    "tests/gaming-document-resolution.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-stored-pool-bounds",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStoredEvidenceCore.ts",
+   "lines": "21-26, 216, 419-443",
+   "symbol": "projectStoredGamingEvidenceCandidates / projectCandidate (relevance guard) / MAX_STORED_GAMING_CANDIDATES",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds the candidate pool before projection.",
+   "mechanism": "Empty query terms or more records than MAX_GAMING_EVIDENCE_POOL_CANDIDATES return nothing; non-positive relevance drops a record; excluded URLs are skipped; legacy mode keeps the top 20; duplicate recordIds keep the higher lexical score.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "Deterministic work limits that are independent of wording, apart from the empty-terms guard.",
+   "controlToKeep": "A bounded pool with deterministic dedupe and abort checks (line 438).",
+   "tests": [
+    "tests/gaming-clear-evidence.test.ts",
+    "tests/gaming-guide-block-scope.test.ts",
+    "tests/gaming-guide-request-selection.test.ts",
+    "tests/gaming-intent-projection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "coverage/coverage-structural-size-cap",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStoredEvidenceCore.ts",
+   "lines": "357",
+   "symbol": "projectCandidate (structural text cap)",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds the size of structured evidence text.",
+   "mechanism": "Structural text longer than min(2,000, chunkChars) becomes empty, and the candidate is then dropped at line 361.",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "A size limit that keeps structured units intact instead of clipping them.",
+   "controlToKeep": "Structured units are used whole or not at all.",
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "extraction/extraction-structural-limits",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingStructuralEvidence.ts",
+   "lines": "14-14",
+   "symbol": "GAMING_STRUCTURAL_EVIDENCE_LIMITS",
+   "stage": "budget-and-limits",
+   "responsibility": "Bounds persisted unit arrays and the size of a usable unit.",
+   "mechanism": "More than 2,048 units makes readGamingEvidenceUnits return an empty array (346); units over 4,096 chars are invalid (351); units over 2,000 chars are never intact (372).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Budget control; the 2,000-char usable limit interacts badly with qualifier harvesting, which is the thing to fix.",
+   "controlToKeep": "Unit count and size bounds on persisted and acquired structural metadata.",
+   "falseRejectionExample": "Question: 'What rewards do Expert Ventures give?' Source: a complete rewards row whose serialized text is 2,300 chars because several harvested qualifier paragraphs were appended. It exceeds usableUnitChars and is not intact.",
+   "tests": [
+    "tests/gaming-structural-sufficiency.test.ts",
+    "tests/gaming-hybrid-evidence-selection.test.ts"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}

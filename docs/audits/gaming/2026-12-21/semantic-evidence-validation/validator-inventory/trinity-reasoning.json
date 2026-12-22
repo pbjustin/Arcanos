@@ -1,0 +1,563 @@
+{
+ "version": 1,
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "stage": "trinity-reasoning",
+ "rows": [
+  {
+   "id": "trinity/internal-architectural-prompt-switch",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "240-244, 956-964",
+   "symbol": "isInternalArchitecturalMode / internalMode",
+   "stage": "trinity-reasoning",
+   "responsibility": "Gives internal architecture-evaluation requests their own system prompt.",
+   "mechanism": "When the caller sets no internalMode, it lowercases the policy prompt and looks for the substrings 'system directive', 'internal', 'evaluate' or 'architectural'. A hit turns off direct-answer mode and replaces the intake and final system prompts with the internal evaluation directive.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "replace",
+   "rationale": "The words come from the whole assembled Gaming prompt, untrusted source text included. A server-owned option already exists and guides, hybrid requests and conversation set it to false.",
+   "controlToKeep": "Only a server-owned option selects the internal evaluation prompt.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "A direct (non-hybrid) build request whose fetched page says 'Visit the internal vault.' sets internalMode, so the build is written on the staged path under the architectural-evaluation system prompt. The answer is not refused by this step.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": false,
+    "correctedStatus": "applies-in-semantic-lane",
+    "evidence": "Code and lines are right (main 240-244, 956). The status is not: 'upstream-all-lanes' means every Gaming request, but gamingPipeline.ts:1540 passes internalMode false for guides, prepared requests and conversation. Only non-hybrid build and meta calls, reviewed or not, reach the word test at trinity.ts:960. I ran buildGamingTrinityPrompt: the server text alone has no keyword, but the player question 'Evaluate my fire staff build for Embervale' puts 'evaluate' in the prompt for both modes. The player's own wording is enough, not only source text."
+   }
+  },
+  {
+   "id": "trinity/selection-carrier-contract",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "878-898",
+   "symbol": "runThroughBrain (gamingSelection contract)",
+   "stage": "trinity-reasoning",
+   "responsibility": "Accepts a Gaming selection or citation carrier only in its one permitted server-side configuration.",
+   "mechanism": "Throws when a carrier is present without both Gaming policies, together with another carrier, a final output contract or a Core option, on an endpoint other than arcanos-gaming.guide (patch selection excepted, which needs the publisher reviewer), or without a render function, instructions, source catalog and the expected strict JSON schema name.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "It checks server configuration before any provider work and reads no answer text.",
+   "controlToKeep": "Exactly one strict, server-built carrier with a renderer and a source catalog.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "invalid_contract"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 885-898 throws invalid_contract on configuration only. Reviewed guides pass gamingProseCitations (gamingPipeline.ts:1418-1421, 1521), so it runs for them. Reviewed build and meta answers have no carrier."
+   }
+  },
+  {
+   "id": "trinity/final-authority-configured",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1118-1119",
+   "symbol": "configuredFinalAuthority",
+   "stage": "trinity-reasoning",
+   "responsibility": "Stops a request before helper work when no valid final model authority is configured.",
+   "mechanism": "Calls resolveGenerativeModel for the role 'final', which throws a model-policy error for an unavailable authority or a conflicting override.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "It depends on service configuration only and prevents a silent model substitution.",
+   "controlToKeep": "The configured final authority writes the answer, with no helper substitute.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "GenerativeModelPolicyError"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 1119 (current 1123) calls resolveGenerativeModel('final') with no lane condition. generativeModelPolicyCore.ts:80-90 throws GenerativeModelPolicyError with FINAL_AUTHORITY_UNAVAILABLE for a missing or invalid final authority."
+   }
+  },
+  {
+   "id": "trinity/self-heal-final-bypass",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1177-1183, 2235-2237, 2272-2286",
+   "symbol": "selfHealingMitigation.bypassFinalStage",
+   "stage": "trinity-reasoning",
+   "responsibility": "Keeps an answer written by the self-healing bypass from being delivered as a completed Gaming answer.",
+   "mechanism": "When the final-stage bypass mitigation is active, a request with a selection or citation carrier is rejected at once. A request without one gets a recovery answer marked fallbackUsed, so it carries no Gaming completion marker.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "The bypass does not run the bound final stage, so its text cannot be a finished guide.",
+   "controlToKeep": "Recovery output is never a completed Gaming answer.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "unsupported_claim",
+    "SELF_HEAL_V2_FINAL_BYPASS"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinity.ts:1185-1187 throws for any gamingSelection, and 2290-2292 returns recovery output with fallbackUsed true. getTrinitySelfHealingMitigation returns no bypass unless self-healing is enabled and the tier is 'simple'. The catch at gamingPipeline.ts:1723-1726 does map the reason to a rejected answer for a reviewed guide."
+   }
+  },
+  {
+   "id": "trinity/selection-stage-fallback",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinity.ts",
+   "lines": "1999-2002, 2079, 2354-2357",
+   "symbol": "runThroughBrain (gamingSelection fallback checks)",
+   "stage": "trinity-reasoning",
+   "responsibility": "Refuses a carrier-bound guide when any stage used a fallback model or did not complete.",
+   "mechanism": "With a selection or citation carrier, it throws when intake, reasoning or final reports fallbackUsed, or when the final response status is present and is not 'completed'.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "It reads provider and stage metadata only.",
+   "controlToKeep": "Every stage of a bound guide ran on its configured authority and completed.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "reasonCodes": [
+    "TRINITY_STRUCTURED_OUTPUT_INVALID",
+    "provider_incomplete"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Main 2002, 2079 and 2354-2357 read only fallback flags and the provider status. runReasoningStage returns the constant fallbackUsed false, so the check at current 2103 cannot fire, as the note says."
+   }
+  },
+  {
+   "id": "trinity/gaming-policy-module-scope",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityGenerationFacade.ts",
+   "lines": "313-327",
+   "symbol": "runTrinityGenerationFacade (Gaming policy scope)",
+   "stage": "trinity-reasoning",
+   "responsibility": "Lets only the Gaming module on its own endpoints use the Gaming intake and presentation policies.",
+   "mechanism": "Deletes the presentation policy unless the module is ARCANOS:GAMING and the endpoint is a known Gaming endpoint. Deletes the intake policy unless module, endpoint, mode and, for hybrid build or meta, the in-process symbol agree. Without its policy a Gaming result gets no completion marker.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "The comparison is exact and uses server-owned values.",
+   "controlToKeep": "Public request data and other modules cannot select a Gaming policy.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "GAMING_PROVIDER_UNUSABLE_RESPONSE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "The facade deletes both policies unless exact module and endpoint values agree. Gaming passes moduleId 'ARCANOS:GAMING', its endpoint and the GAMING_HYBRID_INTAKE symbol for prepared requests, so they stay."
+   }
+  },
+  {
+   "id": "trinity/reasoning-limitation-filter",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "1969-1981; used at 3360 and 3729",
+   "symbol": "reviewedLimitations",
+   "stage": "trinity-reasoning",
+   "responsibility": "Stop a caveat or task summary written by the reasoning model from carrying an action or live-state claim into the answer.",
+   "mechanism": "Drops each user-visible caveat, blocked subtask and achievable subtask that has a sentence matching execution, modification or save-claim patterns, a completed verification verb, or an affirmative state phrase such as 'is active' or 'is available'. Explicit verification denials are kept.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "replace",
+   "rationale": "The filter guards a second channel for model prose. The candidate closes that channel for reviewed prose by not printing model caveats, which is the better control. It must stay where model caveats are still printed and for other modules.",
+   "controlToKeep": "Model-written limitation text never introduces an unreviewed claim into the answer.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "The caveat 'The event is available only in winter.' and the blocked subtask 'determine whether the boss is active at night' are both dropped. The answer itself is not changed, but the player does not see that limitation.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 1998-2008, applied at 3387 and 3756. Both example entries were dropped when run. Reviewed prose enters neither caller (trinity.ts:1329-1348, 2419-2424, 2462-2463), and gamingSelectionNotice (2468-2471) does not apply the filter."
+   }
+  },
+  {
+   "id": "trinity/direct-request-current-state-limitation",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "3297-3300, 3312-3314, 3325-3328",
+   "symbol": "prepareTrinityDirectAnswerHonesty (needsCurrentStateLimitation)",
+   "stage": "trinity-reasoning",
+   "responsibility": "On the direct-answer path, disclose that live state was not checked when the request asks for current external information.",
+   "mechanism": "Two word lists are tested on the request text: one of check, current, latest, recent, today and similar, and one of moves, release, event, status, market, news, trend and similar. If both match and the live flags are off, which they always are for Gaming, the response mode becomes partial_refusal and a live-state limitation is recorded and printed.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "demonstrated",
+   "recommendation": "refactor",
+   "rationale": "The lists were written for business questions. Moves, events, release and status are everyday gameplay words. The notice should follow the request requirements Gaming already projects, not two word lists.",
+   "controlToKeep": "A request for live or current state is not answered as though the state had been checked.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "Request 'Which moves should my current Monk build use?' matches current and moves. A fully supported answer gets a live-state notice, which for reviewed prose is \"I can't verify live game state here.\"",
+   "reasonCodes": [
+    "CURRENT_EXTERNAL_USER_REQUEST"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 3324-3327, 3339-3341 and 3352-3355, called with an empty candidate at trinity.ts:1333-1335. The Monk example gives partial_refusal and the notice \"I can't verify live game state here.\" prompts.json:41 contains 'keep recommendations current', and gamingPipeline.ts:1540 sets no trustedPolicyPrompt for a direct build or meta request without prepared evidence."
+   }
+  },
+  {
+   "id": "trinity/direct-blocked-claim-limitation",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityHonesty.ts",
+   "lines": "3308-3320, 3325-3328, 3335-3338",
+   "symbol": "prepareTrinityDirectAnswerHonesty (blocked claim mapping)",
+   "stage": "trinity-reasoning",
+   "responsibility": "Record a limitation when the first pass removed a claim from a direct answer.",
+   "mechanism": "If enforceFinalStageHonesty blocked anything, the mode becomes partial_refusal. A live-verification or current-state block records the live-state caveat, and a backend block records the backend caveat. Both are printed later.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "possible",
+   "recommendation": "replace",
+   "rationale": "It has no judgment of its own. It turns a wording match of the first pass into a statement about the service, so it is wrong whenever that match is wrong.",
+   "controlToKeep": "The player is told when a claim was removed because the service could not verify it.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "A direct build answer contains 'Live traps cover the floor. [1]'. The first pass removes the sentence, and this mapping records \"I can't verify current external state here without live access.\"",
+   "reasonCodes": [
+    "LIVE_VERIFICATION_MODEL_CLAIM",
+    "CURRENT_EXTERNAL_MODEL_CLAIM",
+    "UNSUPPORTED_VERIFICATION_CLAIM",
+    "BACKEND_ACTION_CLAIM"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "Candidate 3340-3366. The 'Live traps' example produced the blocked subtask and the caveat. For a normal block the same sentence is also queued by trinity/claim-block-notices (3789-3794) and then removed as a duplicate, so this mapping rarely changes the printed text; its own effect is the partial_refusal mode and the recorded subtask."
+   }
+  },
+  {
+   "id": "trinity/reasoning-output-schema",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinitySchema.ts",
+   "lines": "38-154",
+   "symbol": "TRINITY_COMPACT_STRUCTURED_REASONING_SCHEMA / TRINITY_STRUCTURED_REASONING_SCHEMA",
+   "stage": "trinity-reasoning",
+   "responsibility": "Accepts only a complete, schema-valid reasoning document.",
+   "mechanism": "The provider decodes against a strict schema with a response mode, subtasks, caveats, claim tags and a final answer. The backend checks the parsed shape again. A refusal, malformed JSON or a wrong shape throws, and Gaming has no recovery for it.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "It checks fields and enumerations, not wording.",
+   "controlToKeep": "Malformed or refused reasoning never feeds the final stage.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "Model returned malformed structured reasoning JSON",
+    "Model failed to provide structured reasoning."
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "structuredReasoning.ts validates the compact or full shape, and parseStructuredJson throws on refusal, incomplete, missing or malformed output. gamingPipeline.ts refuses reasoningHonesty.responseMode 'refusal' before the review. The output token cap of this stage is a separate decision that no row covers; see missing."
+   }
+  },
+  {
+   "id": "trinity/intake-model-validation",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityStages.ts",
+   "lines": "283-341",
+   "symbol": "validateModel",
+   "stage": "trinity-reasoning",
+   "responsibility": "Confirms that the configured intake model is available before the staged path starts.",
+   "mechanism": "Retrieves the model from the provider, with a ten-minute success cache per client. Any failure, including a timeout, is rethrown and no other model is used.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "It prevents a silent substitute for the intake role and does not depend on wording.",
+   "controlToKeep": "No other role stands in for an unavailable intake model.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "TRINITY_INTAKE_MODEL_UNAVAILABLE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "validateModel (trinityStages.ts:287-341) rethrows every failure and caches a success for ten minutes per client. It is called only after the direct-answer branch has returned (trinity.ts:1954-1960)."
+   }
+  },
+  {
+   "id": "trinity/gaming-intake-card-contract",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityStages.ts",
+   "lines": "486-494, 559-563, 581-602",
+   "symbol": "readGamingIntakeCard / runIntakeStage",
+   "stage": "trinity-reasoning",
+   "responsibility": "Accepts only a completed and usable Gaming task card from intake.",
+   "mechanism": "Under the compact intake policy the response must be completed text and must not be blank. For a gameplay selection it must also be one JSON object of at most 4,096 characters with the single string task_card. Anything else throws, without a retry.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "It checks the shape and completion of an intermediate card, not its wording.",
+   "controlToKeep": "A malformed card never replaces the task card, and raw provider text is not used in its place.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": false,
+   "reasonCodes": [
+    "GAMING_INTAKE_INVALID_CARD",
+    "GAMING_PROVIDER_EMPTY_RESPONSE",
+    "OPENAI_COMPLETION_INCOMPLETE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinityStages.ts:488-494 and 581-602 match the description, with requireCompletedTextOutput and maxRetries 0 at 560. gamingGuideIntakeCore.ts:58 fixes the allocation at 500 tokens and one attempt."
+   }
+  },
+  {
+   "id": "trinity/completed-text-requirement",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityStages.ts",
+   "lines": "839-840, 965",
+   "symbol": "requireCompletedTextOutput (runFinalStage, runDirectAnswerStage)",
+   "stage": "trinity-reasoning",
+   "responsibility": "Accepts only a finished text answer from the final model.",
+   "mechanism": "With the Gaming presentation policy the completion adapter must return completed text. It rejects refusals, tool output, commentary-only and unfinished messages, and makes no transport retry.",
+   "basis": "structural",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "It reads provider message types and status, not wording.",
+   "controlToKeep": "A refusal, tool call or partial message is never delivered as gameplay guidance.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "reasonCodes": [
+    "OPENAI_COMPLETION_UNUSABLE_OUTPUT",
+    "OPENAI_COMPLETION_INCOMPLETE"
+   ],
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "trinityStages.ts:839-840 and 965 set the requirement for both final paths under the Gaming presentation policy. chatFallbacks.ts findCompletionOutputIssue reads refusal, tool and message status only."
+   }
+  },
+  {
+   "id": "trinity/critical-tier-reflection",
+   "origin": "trinity-supplement",
+   "file": "src/core/logic/trinityTier.ts",
+   "lines": "21-63, 100-149",
+   "symbol": "detectTier / runReflection",
+   "stage": "trinity-reasoning",
+   "responsibility": "Adds a critique to the reasoning draft of requests classed as critical.",
+   "mechanism": "A policy prompt of at least 500 characters with two or more words such as security, infrastructure, audit or threat is critical. A second model then criticises the draft for scaling risk and security weaknesses, and trinity.ts appends the critique to the reasoning output. A timeout or a provider error skips it.",
+   "basis": "wording",
+   "role": "authoritative-downgrade",
+   "falseRejection": "unlikely",
+   "recommendation": "refactor",
+   "rationale": "The words are common in game text, and the critique is written for software architecture. It adds time and unrelated remarks but no refusal.",
+   "controlToKeep": "None for Gaming. The tier still selects the reasoning effort, the slot pool and the time limit.",
+   "existsOnBase": true,
+   "sharedWithOtherModules": true,
+   "falseRejectionExample": "A long question about a stealth mission that mentions 'security' and 'infrastructure' is classed as critical, and the final writer also reads a critique about scaling and security.",
+   "referenceCheck": "ok",
+   "verification": {
+    "agrees": true,
+    "evidence": "detectTier returns 'critical' at 500 normalized characters with two keyword hits, and trinity.ts:2223-2240 appends the critique with no Gaming exclusion. runReflection skips abort errors and rethrows other exceptions. The indirect refusal remains a possibility that neither of us observed."
+   }
+  },
+  {
+   "id": "pipeline/pipeline-provider-completion-gate",
+   "origin": "area-reader",
+   "file": "src/services/gamingPipeline.ts",
+   "lines": "1507-1534, 1735-1784",
+   "symbol": "runGameplayPipeline (completion, fallback, empty)",
+   "stage": "trinity-reasoning",
+   "responsibility": "Accept only a completed, primary, non-empty provider answer under the expected presentation policy.",
+   "mechanism": "An incomplete or truncated completion raises OPENAI_COMPLETION_INCOMPLETE; fallbackFlag, dryRun, contentFiltered or a policy-version mismatch raises GAMING_PROVIDER_UNUSABLE_RESPONSE; empty or non-string output raises GAMING_PROVIDER_EMPTY_RESPONSE.",
+   "basis": "deterministic-integrity",
+   "role": "authoritative-reject",
+   "falseRejection": "possible",
+   "recommendation": "retain",
+   "rationale": "Policy requires that fallback, dry-run and incomplete output never become a completed guide; any false rejection originates in the upstream filter.",
+   "controlToKeep": "Fallback, dry-run, filtered, incomplete or empty output is never a completed guide.",
+   "falseRejectionExample": "Trinity's honesty filter (src/core/logic/trinityHonesty.ts, not read) can leave no substantive candidate and set the fallback flag; a supported sentence phrased as an assistant action, such as 'I checked the guide: equip the thermal cloak [1]', might be removed that way. Hypothetical; not confirmed.",
+   "reasonCodes": [
+    "PROVIDER_COMPLETION_INCOMPLETE",
+    "GAMING_PROVIDER_ERROR",
+    "unusable_response",
+    "honesty_filtered",
+    "trinity_fallback",
+    "no_gameplay"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-progress-recovery.test.ts",
+    "tests/live-validation-gaming-adapter.test.ts",
+    "tests/gaming-hybrid-workflow.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-intake-endpoint-policy",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGuideIntakeCore.ts",
+   "lines": "18-25",
+   "symbol": "resolveGamingGuideIntakeEndpointPolicy",
+   "stage": "trinity-reasoning",
+   "responsibility": "Limits the compact intake policy to the Gaming endpoints.",
+   "mechanism": "Returns compact-v1 only when configured and the source endpoint is arcanos-gaming.guide, hybrid-build or hybrid-meta.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Server-side scoping of a model stage policy.",
+   "controlToKeep": "The intake policy is enabled only by server-owned configuration for the named endpoints.",
+   "callers": [
+    "src/core/logic/trinity.ts"
+   ],
+   "tests": [
+    "tests/gaming-guide-intake-core.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-intake-policy",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGuideIntakeCore.ts",
+   "lines": "28-44",
+   "symbol": "resolveGamingGuideIntakePolicy",
+   "stage": "trinity-reasoning",
+   "responsibility": "Ensures only server-owned run options can enable the compact intake policy.",
+   "mechanism": "Endpoint policy plus module ARCANOS:GAMING, and either body mode guide on the guide endpoint or the in-process GAMING_HYBRID_INTAKE symbol (5) for build or meta on the matching hybrid endpoint.",
+   "basis": "security",
+   "role": "authoritative-downgrade",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "A JSON caller cannot set a Symbol key, so public body data cannot enable the policy.",
+   "controlToKeep": "The in-process attestation symbol and module/endpoint binding stay the only way to enable the policy.",
+   "callers": [
+    "src/core/logic/trinityGenerationFacade.ts"
+   ],
+   "tests": [
+    "tests/gaming-guide-intake-core.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "intent/intent-intake-contract",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingGuideIntakeCore.ts",
+   "lines": "47-63",
+   "symbol": "buildGamingGuideIntakeContract",
+   "stage": "trinity-reasoning",
+   "responsibility": "Fixes the limits and instructions of the model intake stage.",
+   "mechanism": "Task card of at most 120 words, output allocation 500, maxAttempts 1, recovery disabled, optional strict JSON schema gaming_intake_card_v1. An invalid or empty card aborts with GAMING_INTAKE_INVALID_CARD or GAMING_PROVIDER_EMPTY_RESPONSE (src/core/logic/trinityStages.ts:594-600).",
+   "basis": "budget",
+   "role": "authoritative-reject",
+   "falseRejection": "unlikely",
+   "recommendation": "retain",
+   "rationale": "The card is the only model-made reading of intent in this layer, and it goes to reasoning, not to coverage projection; its budget and untrusted-data rules are independent of the redesign.",
+   "controlToKeep": "One attempt, no recovery, bounded output; the card is untrusted intermediate data and the original request and evidence are forwarded separately.",
+   "reasonCodes": [
+    "GAMING_INTAKE_INVALID_CARD",
+    "GAMING_PROVIDER_EMPTY_RESPONSE"
+   ],
+   "callers": [
+    "src/core/logic/trinityStages.ts:514-515"
+   ],
+   "tests": [
+    "tests/gaming-guide-intake-core.test.ts",
+    "tests/trinity-gaming-intake.test.ts",
+    "tests/gaming-guide-assistance-preview.test.ts",
+    "tests/gaming-guide-assistance-preview-failure.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-presentation-policy-endpoint",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingPromptCore.ts",
+   "lines": "26, 59-65",
+   "symbol": "resolveGamingPresentationPolicy",
+   "stage": "trinity-reasoning",
+   "responsibility": "Apply the Gaming presentation policy only to Gaming endpoints.",
+   "mechanism": "Exact policy-version equality and an endpoint allowlist regex (guide, build, meta, hybrid-build, hybrid-meta).",
+   "basis": "identity-metadata",
+   "role": "authoritative-reject",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Endpoint identity check.",
+   "controlToKeep": "Gaming carriers and exemptions cannot be requested from another endpoint.",
+   "callers": [
+    "src/core/logic/trinity.ts:872-875",
+    "result checked at src/services/gamingPipeline.ts:1516-1517"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-prompt-instruction-blocks",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingPromptCore.ts",
+   "lines": "28-57, 75-118, 146-256",
+   "symbol": "buildGamingClearPresentationPolicy / buildGamingSystemPrompt / buildGamingPrompt",
+   "stage": "trinity-reasoning",
+   "responsibility": "Tell the model what to produce (selection JSON or cited prose) and how to treat evidence.",
+   "mechanism": "Fixed server-authored instruction text chosen by mode, carrier and whether usable sources exist, including 'Omit unsupported steps' and per-claim citation rules.",
+   "basis": "semantic-model",
+   "role": "ranking-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Steering only; no decision is made here. The judge instructions must agree with these on citation placement.",
+   "controlToKeep": "Server-authored policy text; selection carriers return JSON only; source text stays data.",
+   "tests": [
+    "tests/gaming-prompt-builder.test.ts",
+    "tests/gaming-answer-policy.test.ts",
+    "tests/gaming-guide-assistance-preview.test.ts",
+    "tests/gaming-guide-response-preview.test.ts"
+   ],
+   "referenceCheck": "ok"
+  },
+  {
+   "id": "pipeline/pipeline-guide-direct-answer-cue-rewrite",
+   "origin": "area-reader",
+   "file": "src/shared/gaming/gamingPromptCore.ts",
+   "lines": "132-144, 199-200",
+   "symbol": "rewriteGuideDirectAnswerCues",
+   "stage": "trinity-reasoning",
+   "responsibility": "Stop user phrases such as 'just answer' from steering a guide away from the staged path.",
+   "mechanism": "Nine regex replacements on the request text for direct-path guides only; hybrid and conversation prompts are left intact.",
+   "basis": "wording",
+   "role": "ranking-only",
+   "falseRejection": "none",
+   "recommendation": "retain",
+   "rationale": "Steering only. Direct-path guides also set gamingGuideIntakePolicy, which already disables direct-answer mode (src/core/logic/trinity.ts:1211), so the rewrite may be redundant; no other consumer was confirmed.",
+   "controlToKeep": "Evidence-required guides always use the staged intake, reasoning and final path.",
+   "wordingArtifacts": [
+    "answer|respond|reply directly",
+    "just answer",
+    "do not simulate",
+    "no simulation",
+    "without simulation",
+    "no role-play",
+    "do not pretend",
+    "no hypothetical runs",
+    "hypothetical run"
+   ],
+   "tests": [
+    "tests/gaming.direct-answer.test.ts",
+    "tests/gaming-prompt-builder.test.ts"
+   ],
+   "referenceCheck": "ok"
+  }
+ ]
+}
