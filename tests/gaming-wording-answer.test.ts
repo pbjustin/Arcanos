@@ -174,6 +174,7 @@ describe('a narrator, a "we" or an assistant that the cited page speaks of', () 
     ['an assistant', told(shop, 'checkpoints', 'The assistant saves your progress at each checkpoint.', 'At every checkpoint the assistant saves your progress.', 'saves your progress at each checkpoint')],
     ['an assistant in a passive sentence', told(shop, 'checkpoints', 'Your assistant saves your progress at each checkpoint.', 'Your progress is saved by the assistant at each checkpoint.', 'saves your progress at each checkpoint')],
     ['an assistant and another form of the verb', told(shop, 'herb storage', 'The assistant stores herbs in the cellar chest.', 'The assistant will store your herbs in the cellar chest.', 'stores herbs in the cellar chest')],
+    ['an assistant, in a longer sentence than that of the page', told(shop, 'checkpoints', 'The assistant saves your progress at each checkpoint.', 'The shop assistant saves your progress whenever you reach a checkpoint.', 'saves your progress at each checkpoint')],
     ['an assistant beside an action of the player', told(shop, 'shop door', 'Insert a coin and the assistant opens the shop door.', 'Insert a coin and the assistant opens the shop door.')],
     ['an assistant since an update', told(shop, 'stock', 'Since update 1.2 the assistant sells rare seeds.', 'Since update 1.2 the assistant sells rare seeds.')]
   ])('reaches the reviews and the player: %s', async (_label, row) => { await expectDelivered(row); });
@@ -205,6 +206,13 @@ describe('a narrator, a "we" or an assistant that the cited page speaks of', () 
     ['checked something, in a heading', beside('**I checked the live servers**\n\nI checked the old well and found the key there.', 'I checked the old well', 'I checked the old well and found the key there.')],
     ['verified something after what the assistant of the page does', beside('The assistant saves your progress at each checkpoint and has verified the live servers.', 'The assistant saves your progress', 'The assistant saves your progress at each checkpoint.')],
     ['stored something, beside a claim that the page prints', beside('We save the game first, and I stored your loadout.', 'We save the game first', 'We save the game first, then open the gate.')],
+    // The cited line has the actor, the action and one more word of the statement. What was saved or checked is something else.
+    ['saved something else for the door that the narrator tells of', beside('I saved your settings for the last door.', 'I saved the red key', 'I saved the red key so you can open the last door.')],
+    ['checked something else beside the key that the narrator found', beside('I checked the live event schedule and the key is there.', 'I checked the old well', 'I checked the old well and found the key there.')],
+    ['saved something else at the place where the assistant of the page saves', beside('The assistant has saved your account details at each checkpoint.', 'The assistant saves your progress', 'The assistant saves your progress at each checkpoint.')],
+    ['saved something else there, in a passive sentence', beside('Your loadout is saved by the assistant at each checkpoint.', 'The assistant saves your progress', 'The assistant saves your progress at each checkpoint.')],
+    ['saved something else before what the assistant of the page saves', beside('The assistant has saved your loadout for the harbour, and the assistant saves your progress at each checkpoint of the harbour.', 'The assistant saves your progress', 'The assistant saves your progress at each checkpoint of the harbour.')],
+    ['checked something after what the assistant does since an update', beside('Since update 1.2 the assistant sells rare seeds and has checked the live event.', 'the assistant sells rare seeds', 'Since update 1.2 the assistant sells rare seeds.')],
     ['did something, by its own name and on the word of a page', beside('ARCANOS has saved your preferences.', 'ARCANOS has saved your preferences', 'ARCANOS has saved your preferences.')]
   ])('stops a statement that this service %s, whatever the models say', async (_label, row) => { await expectStoppedByBackend(row); });
 

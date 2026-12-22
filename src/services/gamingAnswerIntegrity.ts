@@ -234,6 +234,8 @@ const CLAUSE_END = /[,;:\u2013\u2014]["'\u201D\u2019)\]]*$/u;
 const DETERMINER = /\b(?:an?|your|their|its)\b/giu;
 const ADDRESSES_PLAYER = /\byou(?:rs?)?\b/iu;
 const FIRST_PERSON = /^(?:i|we)$/u;
+/** Who acts in a claim, by the names that Trinity's rule knows. */
+const ACTOR = /^(?:i|we|assistant|chat|chatbot|bot)$/u;
 const MAX_CLAIM_TOKENS = 120;
 /** One spelling for the forms of a word: "saves", "saved" and "saving" name one action. */
 const wordForm = (word: string) => word.length > 3 ? word.replace(/(?:ing|ed|es|(?<!s)s|e)$/u, '') : word;
@@ -277,10 +279,13 @@ function claimsIn(statement: string, objects: Rule): { claims: RuleClaim[]; rest
   const claims = found.flatMap((places, index): RuleClaim[] => {
     const end = places[places.length - 1] + 1;
     const since = Math.min(places[0], (found[index - 1]?.at(-1) ?? -1) + 1);
-    const until = Math.max(end, found[index + 1]?.[0] ?? tokens.length);
+    const until = found.find(next => next[0] >= end)?.[0] ?? tokens.length;
+    // The actor stands before his action or, as in "since the update the assistant", behind the word that makes the claim.
+    const actor = places.filter(at => claimWords(tokens[at]).every(word => ACTOR.test(word)));
+    const leads = [...places.slice(0, -1).map((_place, count) => places.slice(0, count + 1)), ...(actor.length && actor.length < places.length ? [actor] : [])];
     const later = tokens.slice(end, until).flatMap((_, at): RuleClaim[] => {
       const action = tokens.slice(end + at, until);
-      const shared = places.slice(0, -1).map((_place, count) => [...places.slice(0, count + 1).map(place => tokens[place]), ...action]).find(says);
+      const shared = leads.map(lead => [...lead.map(place => tokens[place]), ...action]).find(says);
       return shared ? [{ tokens: shared, places: firstClaim(shared)!, after: tokens.slice(end, end + at).flatMap(claimWords) }] : [];
     });
     return [{ tokens: tokens.slice(since, until), places: places.map(at => at - since) }, ...later];
@@ -301,8 +306,8 @@ function namesRelease({ tokens, places }: RuleClaim): boolean {
  * Whether a line prints a claim that a rule finds in a statement.
  * - The rule finds a claim with the same words in the line, in any form of the words. They belong together there: "I saved the villagers
  *   while the merchant checked the gate" prints neither "I checked the gate" nor "I saved the villagers and checked the gate".
- * - The line names what the claim is about: "I saved the villagers" does not print "I saved your progress", and "The gate is now live"
- *   does not print "This guide is now live".
+ * - The line names what the claim is about: "I saved the red key for the last door" does not print "I saved your settings for the last
+ *   door", and "The gate is now live" does not print "This guide is now live".
  */
 function printsClaim({ tokens, places, after }: RuleClaim, statement: string, line: string, objects: Rule): boolean {
   if (namesRelease({ tokens, places })) return false;
@@ -326,12 +331,14 @@ function printsClaim({ tokens, places, after }: RuleClaim, statement: string, li
   // A narrator tells of his own play. A first person that turns to the player is this service, unless the line turns to its reader too.
   if (claimed.some(word => FIRST_PERSON.test(word)) && beside.some(({ token }) => ADDRESSES_PLAYER.test(token)) && !ADDRESSES_PLAYER.test(line)) return false;
   const naming = (within: (at: number) => boolean) => beside.filter(({ at }) => within(at)).flatMap(({ token }) => claimWords(token)).filter(namesSomething);
-  const [first, last] = [places[0], places[places.length - 1]];
-  const before = naming(at => at < first);
-  // Who acts is a part of the claim about it. What is called current stands before the word for it.
-  if (before.length && !claimed.some(word => FIRST_PERSON.test(word) || word === 'assistant')) return isPrinted(before[before.length - 1]);
+  const [before, behind] = [naming(at => at < places[0]), naming(at => at > places[places.length - 1])];
+  // What is called current stands before the word for it.
+  if (before.length && !claimed.some(word => ACTOR.test(word))) return isPrinted(before[before.length - 1]);
+  // What somebody acts on stands first behind the action, or before it where he is named last: "is saved by the assistant".
+  if (behind.length && ACTOR.test(claimed[0])) return isPrinted(behind[0]);
+  if (before.length && ACTOR.test(claimed[claimed.length - 1])) return before.some(isPrinted);
   // A claim that names nothing else, such as "This guide is current", speaks of the answer itself.
-  return ([naming(at => at > last), before, naming(() => true)].find(words => words.length)
+  return ([behind, before, naming(() => true)].find(words => words.length)
     ?? claimWords(statement).filter(word => word.length > 3 && !claimed.includes(word))).some(isPrinted);
 }
 
