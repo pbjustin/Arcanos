@@ -86,14 +86,20 @@ databaseTest('compiled authenticated MCP, real SQL queue/worker, protected loopb
   expect(groundedRequests).toHaveLength(4);
   expect(groundedRequests.every((request: { selectedEvidenceReceived?: boolean }) => request.selectedEvidenceReceived === true)).toBe(true);
   expect(receipt.provider).toBe('synthetic loopback HTTP; real SDK/adapter/Trinity');
-  expect(receipt.providerRequests).toHaveLength(receipt.generated + receipt.audited);
+  expect(receipt.providerRequests).toHaveLength(receipt.generated + receipt.audited + receipt.evidenceReadings + receipt.answerReviews);
+  // The evidence is read before anything is written, and written prose is reviewed twice.
+  const lanes = receipt.providerRequests.map((request: { lane: string }) => request.lane);
+  expect(lanes[0]).toBe('evidence-reading');
+  expect(receipt.answerReviews).toBe(2 * receipt.providerRequests.filter((request: { schemaName: string }) =>
+    request.schemaName === 'gaming_prose_citations_v1').length);
   expect(receipt.audited).toBe(0);
   expect(receipt.checks).toContain('presentation-only generation did not dispatch an answer audit');
   expect(receipt.checks).toContain('presentation policy reached both final provider requests');
   const finalRequests = receipt.providerRequests.filter((request: { lane: string; presentationApplied?: boolean }) =>
     request.lane === 'gaming-presentation-final' && request.presentationApplied === true);
   expect(finalRequests).toHaveLength(2);
-  expect(finalRequests.every((request: { schemaName?: string }) => request.schemaName === 'gaming_evidence_claims_v1')).toBe(true);
+  // A final answer is printed from the evidence or written in citation blocks. The reviews of written prose are counted above.
+  for (const request of finalRequests) expect(['gaming_evidence_claims_v1', 'gaming_prose_citations_v1']).toContain(request.schemaName);
   expect(receipt.checks).toContain('real answer prints the acquired route');
   console.info('GAMING_HTTP_TEST_RECEIPT ' + JSON.stringify({ sourceIdentity: receipt.sourceIdentity,
     checks: receipt.checks.length, freshChecks: receipt.freshProcess.checks.length,

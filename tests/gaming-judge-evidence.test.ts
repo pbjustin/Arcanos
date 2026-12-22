@@ -32,6 +32,17 @@ describe('server-owned judge evidence', () => {
     expect(select({ source, evidence: { ...opening.evidence, text: effects.evidence.text } })).toHaveLength(1);
   });
 
+  it('finds a record that holds a blank line, although one of its fragments repeats', () => {
+    const text = '. Patch: 1.10. Build: 1.10.1.\n' + step + '\n\nGame: Ochre Coast';
+    // Retrieval joins the blocks of a record without their blank lines.
+    const chunk = record(text.replace('\n\n', '\n'));
+    const span = gamingJudgeSpan(chunk, text, input);
+    expect(span?.text).toBe(text);
+    expect(gamingJudgeSpan(chunk, text + '\n\n' + text, input)).toBeNull();
+    // White space is the only difference allowed.
+    expect(gamingJudgeSpan(chunk, text.replace('brass', 'copper'), input)).toBeNull();
+  });
+
   it('keeps intervening restrictions in source order and separates headings from factual text', () => {
     const tail = 'Turn the dial to unlock the passage.';
     const steps = [step, 'Only while the watchtower is empty.', tail].join('\n');

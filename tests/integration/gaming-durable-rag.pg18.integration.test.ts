@@ -21,6 +21,7 @@ import {
 } from '../../src/shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingLargeGuideFixture } from '../testUtils/gamingLargeGuideFixture.js';
 import { gamingAcquisitionAxios } from '../testUtils/gamingAcquisitionFixtures.js';
+import { judgeStubbedGamingAnswer } from '../testUtils/gamingJudgedGeneration.js';
 import { gamingDurableCurrentnessGuideHtml } from '../fixtures/gaming-universal-identity.js';
 import { extractGamingJsonEvidence } from '../../src/services/gamingJsonEvidence.js';
 import { assessGamingClearSource } from '../../src/shared/gaming/gamingClearSource.js';
@@ -882,12 +883,16 @@ describeWithDatabase('durable Gaming chunk storage and retrieval on PostgreSQL 1
     mockSourceEnqueue.mockImplementation(async (input: any) => ({
       job: { id: randomUUID(), status: 'pending', created_at: new Date(), input: input.input }, created: true, deduped: false
     }));
-    // This override bypasses the gameplay pipeline, Trinity and answer audit.
+    // This override bypasses the gameplay pipeline and Trinity. The evidence reading
+    // and both reviews run on the drafted answer, with simulated models.
     // Acquisition, source/combined CLEAR, approval, worker normalization, SQL and
     // retrieval run; complementary HTTP fixtures cover the full answer pipeline.
-    const generate = jest.fn(async (_input: unknown, prepared: any) => ({ ok: true, route: 'gaming', mode: 'build',
-      data: { response: 'Use the mage build with its verified patch and regulation qualification. [1]',
-        sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any));
+    const says = 'Invest in intelligence and vigor, and carry a sorcery staff with a light backup weapon';
+    const generate = jest.fn(async (input: any, prepared: any) => judgeStubbedGamingAnswer(input, prepared, { ok: true, route: 'gaming', mode: 'build',
+      data: { response: `${says}. [${prepared.knowledge.sources.findIndex((source: any) => source.url === guideUrl) + 1}]`,
+        sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any,
+    { reading: { statements: [{ says, evidence: ['invest in intelligence and vigor, carry a sorcery staff and a light backup weapon'] }],
+      request: [{ text: input.prompt, status: 'ANSWERED' }] } }));
     const context = { actorKey: `pg18-currentness-${fixtureId}`, requestId: `pg18-currentness-${fixtureId}`, canStore: true, canAutoStore: false };
     const request = { contractVersion: 'gaming-hybrid-v1', idempotencyKey: `query-${fixtureId}`, game: 'Elden Ring', mode: 'build',
       question: 'What is a good Elden Ring mage build now?', platform: 'PC', region: 'EU', storagePolicy: 'ask_before_store' };

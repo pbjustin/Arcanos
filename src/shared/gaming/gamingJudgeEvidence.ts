@@ -45,6 +45,15 @@ const bind = (chunk: Chunk, span: Omit<Span, 'binding'>) => gamingClearHash([
   chunk.headingPath, chunk.text, span
 ]);
 
+/** The first place where a text holds the same words in the same order, whatever white space stands between them. */
+const findWords = (source: string, text: string, from = 0): { start: number; end: number } | undefined => {
+  const words = text.trim().split(/\s+/u).map(word => word.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&'));
+  const pattern = new RegExp(words.join('\\s+'), 'gu');
+  pattern.lastIndex = from;
+  const match = pattern.exec(source);
+  return match ? { start: match.index, end: match.index + match[0].length } : undefined;
+};
+
 /** Find a contiguous witness in the scoped acquisition, never in a snippet
  * or a string assembled from ranked excerpts. Keep offsets in UTF-16 units. */
 export function gamingJudgeSpan(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput,
@@ -59,7 +68,9 @@ export function gamingJudgeSpan(chunk: Chunk, source: string, input: GamingRetri
   // every intervening block, or withhold if the anchor is ambiguous.
   const selected = chunk.text.replace(/^(?: {0,3}#{1,6}[ \t]+[^\n]+\n)+/u, '').trim().replace(/\s+/gu, ' ');
   if (!selected || selected.length > record.length) return null;
-  const parts = record.includes(selected) ? [selected] : selected.split(/(?<=[.!?])\s+/u);
+  // A record can hold blank lines that the selected text has not.
+  const whole = findWords(record, selected);
+  const parts = whole ? [record.slice(whole.start, whole.end)] : selected.split(/(?<=[.!?])\s+/u);
   const matchedRanges: Array<{ start: number; end: number }> = [];
   let first = -1, last = 0;
   for (const part of parts) {
@@ -306,16 +317,9 @@ function recordWitness(chunk: Chunk, source: string, input: GamingRetrievalPolic
 /** Where a ranked excerpt stands in the page. Ranking flattens line breaks and can leave out sentences between the
  * first and the last one it keeps. The range runs from one to the other and holds everything between them. */
 function excerptRange(source: string, excerpt: string): Range | undefined {
-  const find = (text: string, from: number) => {
-    const words = text.trim().split(/\s+/u).map(word => word.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&'));
-    const pattern = new RegExp(words.join('\\s+'), 'gu');
-    pattern.lastIndex = from;
-    const match = pattern.exec(source);
-    return match ? { start: match.index, end: match.index + match[0].length } : undefined;
-  };
   const unique = (text: string) => {
-    const range = find(text, 0);
-    return range && !find(text, range.start + 1) ? range : undefined;
+    const range = findWords(source, text);
+    return range && !findWords(source, text, range.start + 1) ? range : undefined;
   };
   const whole = unique(excerpt);
   if (whole) return whole;
@@ -323,7 +327,7 @@ function excerptRange(source: string, excerpt: string): Range | undefined {
   const range = unique(sentences[0]);
   if (!range) return;
   for (const sentence of sentences.slice(1)) {
-    const next = find(sentence, range.end);
+    const next = findWords(source, sentence, range.end);
     if (!next || next.end - range.start > maxPassage) return;
     range.end = next.end;
   }

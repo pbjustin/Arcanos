@@ -65,11 +65,27 @@ const check = (name, fn) => { fn(); checks.push(name); phase(name); };
 const PASSAGE = 'At the obsidian observatory, rotate the silver telescope toward the eastern beacon before crossing the crystal bridge. Open the amber gate after aligning the telescope.';
 const GAME = 'Amber Pilgrim';
 const PROMPT = 'How do I cross the obsidian observatory?';
+// What a careful reader finds in the authored pages, for each question of this fixture.
+const REVOCATION_PROMPT = 'Explain how to align the platinum prism and preserve charge.';
+const statements = quotes => quotes.map(quote => ({ says: quote, evidence: [quote] }));
+const ROUTE = ['rotate the silver telescope toward the eastern beacon', 'Open the amber gate after aligning the telescope'];
+const PRISM = 'align the platinum prism with the eastern notch';
+const CHARGE = 'Close the bronze switch to preserve charge';
+const READINGS = new Map([
+  [PROMPT, { statements: statements(ROUTE), request: [{ text: PROMPT, status: 'ANSWERED' }] }],
+  [REVOCATION_PROMPT, { statements: statements([PRISM, CHARGE]), request: [
+    { text: 'Explain how to align the platinum prism', status: 'ANSWERED', answeredBy: [PRISM] },
+    { text: 'and preserve charge.', status: 'ANSWERED', answeredBy: [CHARGE] }] }]
+]);
 let generated = 0;
+let evidenceReadings = 0;
+let answerReviews = 0;
 let audited = 0;
 const providerRequests = [];
 let provider;
 if (!readMode) {
+  const { SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT, semanticCounterOutput, semanticReadingOutput, semanticReviewOutput,
+    readOfferedSourceNumbers, writeAuthoredBlocks } = await import('../testUtils/gamingSemanticJudgeModel.ts');
   provider = createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && req.url.startsWith('/v1/models/')) {
@@ -95,7 +111,18 @@ if (!readMode) {
         audited += 1;
         throw new Error('The retired Gaming answer audit was dispatched.');
       }
-      generated += 1;
+      // The evidence is read before an answer exists. Written prose is then reviewed twice.
+      if (SEMANTIC_AUDIT_FORMATS.includes(schemaName)) {
+        const evidenceReading = schemaName === SEMANTIC_READING_FORMAT;
+        if (evidenceReading) evidenceReadings += 1; else answerReviews += 1;
+        lane = evidenceReading ? 'evidence-reading' : 'answer-review';
+        const offered = messageText(messages.find(message => message.role === 'user'));
+        const { question } = JSON.parse(offered);
+        const asked = typeof question === 'string' ? question : question.map(([, part]) => part).join(' ');
+        const authored = [...READINGS].find(([question]) => asked.startsWith(question));
+        assert.ok(authored, 'No authored reading exists for this question.');
+        text = (evidenceReading ? semanticReadingOutput : schemaName === SEMANTIC_AUDIT_FORMATS[1] ? semanticReviewOutput : semanticCounterOutput)(offered, authored[1]);
+      } else generated += 1;
       const structuredReasoning = schemaName.startsWith('trinity_structured_reasoning');
       const finalGeneration = body.model === process.env.FINETUNED_MODEL_ID;
       const grounded = structuredReasoning || finalGeneration;
@@ -117,10 +144,16 @@ if (!readMode) {
       if (finalGeneration) {
         assert.ok(presentationApplied, 'The final provider request must carry the server-owned presentation policy.');
         lane = 'gaming-presentation-final';
-        // The final stage of a guide question has no prose channel. Select the
-        // acquired route from the catalog this request offered, or fail.
-        assert.equal(schemaName, 'gaming_evidence_claims_v1', 'The final stage must ask for an evidence selection.');
+        // The final stage prints a selection from the evidence, or writes prose in
+        // citation blocks that is reviewed afterwards. It has no other channel.
+        assert.ok(['gaming_evidence_claims_v1', 'gaming_prose_citations_v1'].includes(schemaName), 'The final stage must bind its answer to the evidence.');
         const lines = requestText.split('\n');
+        if (schemaName === 'gaming_prose_citations_v1') {
+          const bindings = lines.findIndex(line => line.endsWith('Verified citation bindings:'));
+          assert.ok(bindings >= 0, 'The final stage must offer its citation bindings.');
+          const numbers = readOfferedSourceNumbers(requestText);
+          text = JSON.stringify({ blocks: writeAuthoredBlocks([{ text: PASSAGE, cites: [...numbers.keys()] }], JSON.parse(lines[bindings + 1]), numbers) });
+        } else {
         const catalogHeading = lines.indexOf('Verified claim evidence:');
         assert.ok(catalogHeading >= 0, 'The final stage must offer its verified evidence catalog.');
         const route = JSON.parse(lines[catalogHeading + 1]).filter(entry => entry.text.toLowerCase().includes('rotate the silver telescope'));
@@ -128,6 +161,7 @@ if (!readMode) {
         text = JSON.stringify({ claims: route.map(({ id, subjectId }) => ({ evidenceId: id, subjectId, relation: 'passage',
           attribute: '', value: '', unit: '', condition: '' })),
           ...((body.text?.format?.schema ?? body.response_format?.json_schema?.schema)?.required?.includes('notStated') ? { notStated: [] } : {}) });
+        }
       }
       providerRequests.push({ path: req.url, model: body.model, schemaName, lane,
         ...(grounded ? { selectedEvidenceReceived: true } : {}), ...(presentationApplied ? { presentationApplied } : {}) });
@@ -398,7 +432,7 @@ try {
     // same storage identity before a complementary HTTP submission can answer.
     const revocationGame = 'EVE Online';
     const revocationRequest = { edition: 'base-game' };
-    const revocationQuestion = 'Explain how to align the platinum prism and preserve charge.';
+    const revocationQuestion = REVOCATION_PROMPT;
     const revocationFirstPath = '/hybrid-revocation-prism';
     const revocationSecondPath = '/hybrid-revocation-charge';
     const revocationFirstUrl = `https://guides.example.org${revocationFirstPath}`;
@@ -409,7 +443,7 @@ try {
       + 'Close the bronze switch to preserve charge after opening the crossing. Wait by the relay before using the remaining charge.';
     pages.set(revocationFirstPath, html(revocationFirstText, '', revocationGame));
     pages.set(revocationSecondPath, html(revocationSecondText, '', revocationGame));
-    const revocationProviderStart = { requests: providerRequests.length, generated, audited };
+    const revocationReadingStart = { evidenceReadings, generated };
     const revocationQuery = unwrap(await rpc('arcanos_gaming_hybrid_query', { contractVersion: 'gaming-hybrid-v2',
       game: revocationGame, ...revocationRequest, question: revocationQuestion,
       storagePolicy: 'ask_before_store', idempotencyKey: randomUUID() })).result;
@@ -422,7 +456,11 @@ try {
       assert.equal(revocationPartial.evidenceSelected, true);
       assert.equal(revocationPartial.selectedCandidateIds.length, 1);
       assert.equal(revocationPartial.answer, undefined);
+      // One reading found half of the question stated, and nothing was written.
+      assert.equal(evidenceReadings, revocationReadingStart.evidenceReadings + 1);
+      assert.equal(generated, revocationReadingStart.generated);
     });
+    const revocationProviderStart = { requests: providerRequests.length, generated, audited };
     const revocationCandidateId = revocationPartial.selectedCandidateIds[0];
     const revocationQueued = unwrap(await rpc('arcanos_gaming_ingest_candidates', { contractVersion: 'gaming-hybrid-v2',
       workflowId: revocationQuery.workflowId, candidateIds: [revocationCandidateId], storagePolicy: 'ask_before_store',
@@ -579,18 +617,25 @@ try {
     states.push({ ...automatic, eligible: true, answerEligible: false, game: autoGame, request: { edition: 'base-game', requestedVersion: '2.1' } });
     const autoReferenceGame = 'Automatic Voyager';
     pages.set('/auto-reference', html('Welcome to the community wiki catalog. Browse the index of locations, items and walkthrough chapters. The observatory entry lists the telescope, eastern beacon, bridge and amber gate article titles.', '', autoReferenceGame));
+    const referenceGenerationStart = generated;
     const autoReferenceQuery = unwrap(await rpc('arcanos_gaming_hybrid_query', { contractVersion: 'gaming-hybrid-v2', game: autoReferenceGame,
       question: PROMPT, storagePolicy: 'auto_store_approved', idempotencyKey: randomUUID() })).result;
     const autoReferenceFound = unwrap(await rpc('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2', workflowId: autoReferenceQuery.workflowId,
       expectedRevision: autoReferenceQuery.revision, candidates: [{ url: 'https://guides.example.org/auto-reference' }], idempotencyKey: randomUUID() })).result;
-    // Rejected automatic candidates expose no usable backend storage handle.
-    // A syntactically valid forged handle still must fail the owned-candidate check.
+    // A page that the rules alone would not accept is never stored, even when
+    // it was read. A forged handle must fail the owned-candidate check as well.
     const automaticReferenceId = autoReferenceFound.candidates[0].candidateId;
     const autoReferenceDenied = unwrap(await rpc('arcanos_gaming_ingest_candidates', { contractVersion: 'gaming-hybrid-v2', workflowId: autoReferenceQuery.workflowId,
       candidateIds: [/^[a-f0-9-]{36}$/iu.test(automaticReferenceId ?? '') ? automaticReferenceId : randomUUID()],
       storagePolicy: 'auto_store_approved', confirmStore: true, idempotencyKey: randomUUID() }));
     check('automatic reference cannot gain storage approval', () => assert.ok(autoReferenceDenied.statusCode >= 400));
-    check('automatic reference no answer evidence', () => assert.equal(autoReferenceFound.evidenceSelected, false));
+    // The catalog page can be read. The reading finds nothing in it that answers the question, so nothing is written.
+    check('automatic reference no answer evidence', () => {
+      assert.equal(autoReferenceFound.answer, undefined);
+      assert.equal(autoReferenceFound.coverageSatisfied, false);
+      assert.equal(autoReferenceFound.reason, 'QUESTION_COVERAGE_INSUFFICIENT');
+      assert.equal(generated, referenceGenerationStart);
+    });
     const retryJob = unwrap(await rpc('arcanos_gaming_ingest_sources', { ...write('/retry'), game: 'Retry Pilgrim' }));
     const failedAttempt = await work(retryJob.result.ingestionId);
     check('transient source retryable', () => assert.equal(failedAttempt.retryable, true));
@@ -631,7 +676,7 @@ try {
       assert.ok(groundedRequests.every(item => item.selectedEvidenceReceived === true));
     });
     console.log('GAMING_HTTP_RECEIPT ' + JSON.stringify({ schema, compiled: true, sourceIdentity, provider: 'synthetic loopback HTTP; real SDK/adapter/Trinity', checks,
-      acquiredPaths, generated, audited, providerRequests, hybridRevocation,
+      acquiredPaths, generated, audited, evidenceReadings, answerReviews, providerRequests, hybridRevocation,
       freshProcess: JSON.parse(child.stdout.split('GAMING_HTTP_RECEIPT ').at(-1).split(/\r?\n/u)[0]), states }));
   }
 } finally {

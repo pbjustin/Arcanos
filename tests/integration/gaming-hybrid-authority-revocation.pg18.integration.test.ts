@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { Client, Pool } from 'pg';
 import { gamingAcquisitionAxios } from '../testUtils/gamingAcquisitionFixtures.js';
+import { judgeStubbedGamingAnswer } from '../testUtils/gamingJudgedGeneration.js';
+import { SEMANTIC_JUDGE_FORMAT, type AuthoredReading } from '../testUtils/gamingSemanticJudgeModel.js';
 import { assertDisposablePostgresTestDatabaseUrl, POSTGRES_TEST_DATABASE_NAME, resolvePostgresTestDatabaseUrl } from './postgresTestDatabase.js';
 
 const databaseEnvironment = 'JOB_CLAIM_FENCING_TEST_DATABASE_URL';
@@ -39,6 +41,15 @@ const firstText = 'In EVE Online, align the platinum prism with the eastern notc
   + 'Rotate the platinum prism until the amber latch opens. Inspect the platinum prism before each relay rotation.';
 const secondText = 'In EVE Online, preserve charge for the return crossing. Charge drains while the relay glows. '
   + 'Close the bronze switch to preserve charge after opening the crossing. Wait by the relay before using the remaining charge.';
+// What a careful reader finds: each page states one of the two parts that the question asks for.
+const alignment = 'Align the platinum prism with the eastern notch';
+const charge = 'Close the bronze switch to preserve charge';
+const reading: AuthoredReading = {
+  statements: [{ says: alignment, evidence: ['align the platinum prism with the eastern notch'] },
+    { says: charge, evidence: ['Close the bronze switch to preserve charge'] }],
+  request: [{ text: 'Explain how to align the platinum prism', status: 'ANSWERED', answeredBy: [alignment] },
+    { text: 'and preserve charge.', status: 'ANSWERED', answeredBy: [charge] }]
+};
 const context = { actorKey: 'synthetic-hybrid-revocation-owner', canStore: true, canAutoStore: false };
 
 async function fixture(input: { sourceUrl?: string } = {}) {
@@ -59,7 +70,17 @@ async function fixture(input: { sourceUrl?: string } = {}) {
     job: { id: randomUUID(), status: 'pending', created_at: new Date(), input: job.input } }));
   const latestBody = () => structuredClone((enqueue.mock.calls.at(-1)![0] as any).input.body);
   const generationInputs: any[] = [];
+  const readUrls: string[][] = [];
   const workflow = createGamingHybridWorkflow({ generate: (async (pipeline: any, prepared: any) => {
+    // The pipeline reads the evidence before it writes. Without evidence for the
+    // whole question it writes nothing, so only a review marks an admitted generation.
+    readUrls.push(prepared.knowledge.sources.map((item: any) => item.url));
+    let admitted = false;
+    const judged = await judgeStubbedGamingAnswer(pipeline, prepared, { data: {
+      response: prepared.knowledge.sources.map((item: any, index: number) => `${item.url === sourceUrl ? alignment : charge}. [${index + 1}]`).join('\n\n'),
+      sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } }, { reading,
+      onReview: (payload: any) => { admitted ||= payload.text?.format?.name === SEMANTIC_JUDGE_FORMAT; } });
+    if (!admitted) return judged;
     generationInputs.push({ pipeline, prepared });
     // Observe the actual generation admission boundary without invoking a provider
     // or manufacturing an answer-ready result.
@@ -76,6 +97,8 @@ async function fixture(input: { sourceUrl?: string } = {}) {
   expect(partial.body).toMatchObject({ nextAction: 'search', coverageSatisfied: false, evidenceSelected: true });
   expect(partial.body.selectedCandidateIds).toHaveLength(1);
   expect(generationInputs).toHaveLength(0);
+  // The first page was read once and states only one part of the question.
+  expect(readUrls.splice(0)).toEqual([[sourceUrl]]);
   const candidateId = partial.body.selectedCandidateIds![0];
   const commitHold = async (sourceId: string) => {
     restricted = true;
@@ -86,7 +109,7 @@ async function fixture(input: { sourceUrl?: string } = {}) {
     expect(held.output.sources[0]).toMatchObject({ status: 'rejected', error: { code: 'SOURCE_USE_RESTRICTED' } });
   };
 
-  return { sourceUrl, complementUrl, candidateId, generationInputs, commitHold,
+  return { sourceUrl, complementUrl, candidateId, generationInputs, readUrls, commitHold,
     async complete() {
       return workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: missing.body.workflowId,
         expectedRevision: partial.body.revision, idempotencyKey: randomUUID(), candidates: [{ url: complementUrl }] }, context);
@@ -179,7 +202,9 @@ withDatabase('hybrid accepted-evidence authority revocation on PostgreSQL 18', (
       .toEqual(expect.arrayContaining([source.sourceUrl, source.complementUrl]));
     expect(source.generationInputs[0].prepared.knowledge.evidence.some((item: any) =>
       item.publicUrl === source.sourceUrl && item.text.includes('platinum prism'))).toBe(true);
-    expect(completed.body.coverageSatisfied).toBe(true);
+    expect(source.readUrls).toHaveLength(1);
+    // The reading found the whole question stated. Coverage is reported only with a delivered answer, and this writer timed out.
+    expect(completed.body).toMatchObject({ evidenceSelected: true, missingCoverage: [], coverageSatisfied: false, nextAction: 'stop' });
     expect(completed.body.answer).toBeUndefined();
   }, 30000);
 
@@ -188,6 +213,7 @@ withDatabase('hybrid accepted-evidence authority revocation on PostgreSQL 18', (
     await source.hold();
     const completed = await source.complete();
     expect(source.generationInputs).toHaveLength(0);
+    expect(source.readUrls.flat()).not.toContain(source.sourceUrl);
     expect(completed.body.selectedCandidateIds ?? []).not.toContain(source.candidateId);
     expect((completed.body.selectedEvidenceIds ?? []).some(id => id.startsWith(`${source.candidateId}:`))).toBe(false);
     expect(completed.body.coverageSatisfied).not.toBe(true);
@@ -200,6 +226,7 @@ withDatabase('hybrid accepted-evidence authority revocation on PostgreSQL 18', (
     const completed = await source.complete();
     expect(unavailableAuthorityReads).toBeGreaterThan(0);
     expect(source.generationInputs).toHaveLength(0);
+    expect(source.readUrls.flat()).not.toContain(source.sourceUrl);
     expect(completed.body.selectedCandidateIds ?? []).not.toContain(source.candidateId);
     expect(completed.body.answer).toBeUndefined();
   }, 30000);
@@ -221,6 +248,7 @@ withDatabase('hybrid accepted-evidence authority revocation on PostgreSQL 18', (
     expect(after.stateFingerprint).not.toBe(before.stateFingerprint);
     const completed = await reacquired.complete();
     expect(reacquired.generationInputs).toHaveLength(0);
+    expect(reacquired.readUrls.flat()).not.toContain(reacquired.sourceUrl);
     expect(completed.body.selectedCandidateIds ?? []).not.toContain(reacquired.candidateId);
     expect(completed.body.coverageSatisfied).not.toBe(true);
     expect(completed.body.answer).toBeUndefined();
