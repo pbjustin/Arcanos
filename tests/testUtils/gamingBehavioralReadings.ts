@@ -52,7 +52,10 @@ export const gamingBehavioralReadings: Readonly<Record<string, readonly Authored
   // "the lantern stays lit only while the wick guard is closed. Close the wick guard before stepping into standing water." Both are restated.
   'holdout-lantern-flooded-tunnels': [{ says: 'Keep the wick guard closed in the flooded tunnels, and close it before stepping into standing water',
     evidence: ['In the flooded tunnels, the lantern stays lit only while the wick guard is closed',
-      'Close the wick guard before stepping into standing water'] }]
+      'Close the wick guard before stepping into standing water'] }],
+  // The server prints this sentence of the page itself, with its opening. The label holds only the two actions. What is printed is reviewed like prose.
+  'reg-elden-correct-execution': [{ says: 'to perform a guard counter, block an incoming attack and then immediately use a heavy attack',
+    evidence: ['block an incoming attack and then immediately use a heavy attack'] }]
 };
 
 const comparable = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim()
