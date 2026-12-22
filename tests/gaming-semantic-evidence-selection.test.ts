@@ -448,6 +448,7 @@ describe('the records a reading is offered', () => {
   const nouns = ('keeper ledger rope torch map barrel window door cloak anvil fence cart market guard candle table roof drum mask net sail oar cage nest gate path coin '
     + 'bread boot glove horn kettle ladder mirror needle pillow saddle shovel basket bottle bridge broom button cabinet carpet chimney clock curtain').split(' ');
   let seed = 11;
+  beforeEach(() => { seed = 11; });
   const pick = (list: readonly string[]) => list[(seed = seed * 48_271 % 2_147_483_647) % list.length];
   const thing = () => pick(kinds) + ' ' + pick(nouns);
   /** Text that says something new in every sentence. The filler above repeats itself, and gives way for that alone. */
@@ -483,7 +484,7 @@ describe('the records a reading is offered', () => {
   // One note many times over, with another number in it, as in a page of 40,000 characters.
   const notes = (count: number) => Array.from({ length: count }, (_, index) => `<p>Guide note ${index + 1} records the camera angle, dialogue presentation, scene framing, `
     + 'and the order of the introductory cutscenes. These notes describe how the mission is presented without discussing the driving route.</p>').join('');
-  const route = 'Leave the ship at the docks, get into the car of your cousin and drive him home along the yellow route.';
+  const route = 'Drive your cousin home along the yellow route.';
 
   it('leave the last section of a page its seat when the page repeats one note before it', async () => {
     const page = { path: '/notes', title: 'Elden Ring opening guide', body: `<p>This Elden Ring guide covers the opening.</p>${notes(196)}<h2>The opening</h2><p>${route}</p>` };
@@ -506,6 +507,15 @@ describe('the records a reading is offered', () => {
     const shown = await offerPages({ prompt: 'What does each rank cost at the smithing table?' }, [{ path: '/ranks', title: 'Elden Ring smithing guide',
       body: `<p>This Elden Ring guide covers smithing.</p>${prices}<h2>Trivia</h2><p>${Array.from({ length: 60 }, (_, index) => `The ${['bell', 'gate', 'lamp', 'rope', 'mask'][index % 5]} of hall ${index} was carved by a blind mason who never left the northern shore.`).join(' ')}</p>` }]);
     expect(shown.match(/Rank \d+ costs/gu)!.length).toBeGreaterThan(80);
+  });
+
+  it('keep the second thing that is asked for in a list whose sentences differ only by a name', async () => {
+    const goods = (count: number) => Array.from({ length: count }, (_, index) => `The ${thing()} costs ${3 + index % 9} shells.`).join(' ');
+    const page = { path: '/prices', title: 'Elden Ring price guide', body: `<p>This Elden Ring guide covers prices.</p><p>${goods(180)} The Veilfang costs 5 shells. ${goods(345)} `
+      + `The Reefhook costs 7 shells. ${goods(120)}</p><h2>Rooms</h2><p>${varied(140)}</p>` };
+    const shown = await offerPages({ prompt: 'What do the Veilfang and the Reefhook cost?' }, [page]);
+    expect(shown).toContain('The Veilfang costs 5 shells');
+    expect(shown).toContain('The Reefhook costs 7 shells');
   });
 
   it('are ordered by the player\'s state as well, less than by the question', async () => {
