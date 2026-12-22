@@ -29,17 +29,29 @@ import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions, 
 import { projectGamingDocumentText } from "@shared/gaming/gamingDocumentProjectionCore.js";
 import { gamingArticleContinuationIsRetained, normalizeGamingDocumentInstructionCharacters,
   normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { gamingApplicabilityAssertionContext, gamingApplicabilityAssertionText } from '@shared/gaming/gamingGameRegistry.js';
+import { GAMING_GAME_REGISTRY, gamingApplicabilityAssertionContext, gamingApplicabilityAssertionText,
+  readGamingRegistryEditionScope } from '@shared/gaming/gamingGameRegistry.js';
+import { assessGamingClearSourceIdentity } from '@shared/gaming/gamingClearSource.js';
+import { assessGamingSourcePolicy } from '@shared/gaming/gamingFreshnessCore.js';
+import { classifyGamingEditionRequirements } from '@shared/gaming/gamingStructuralEvidence.js';
 import { hasStandaloneGamingArticleAssertion } from '@shared/gaming/gamingGameDeclaration.js';
 import { sanitizeGamingDiscoveryCandidateUrl, sanitizeGamingStructuredDocumentUrl } from "@services/gamingSourceDiscovery.js";
 import type { GamingEvidenceUnit, GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { extractGamingDocumentEvidence } from './gamingDocumentEvidence.js';
+import { gamingEvidenceValidationMode } from './gamingEvidenceJudge.js';
 import { isGamingArticlePlatformUnit } from './gamingHtmlEvidence.js';
 import { extractGamingCurrentnessDocument } from './gamingCurrentnessDocument.js';
 import type { GamingCurrentnessDocumentMetadata } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import type { GamingAcquiredSourceDates } from '@shared/gaming/gamingFreshnessCore.js';
 
-export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v18";
+export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v19";
+/** No page is about this. A text whose game contradicts it says by itself which game it is about. */
+const NO_GAME = 'Unnamed page';
+/** Whether the scope rules find a game or an edition in a text taken by itself. */
+const statesScope = (text: string): boolean => assessGamingClearSourceIdentity({ text, metadata: {}, publicUrl: '' },
+  { game: NO_GAME, mode: 'guide', prompt: '' }, assessGamingSourcePolicy('https://page.invalid/', NO_GAME)).status === 'conflict'
+  || classifyGamingEditionRequirements(text) !== 'clear'
+  || GAMING_GAME_REGISTRY.games.some(game => game.editions.length > 0 && readGamingRegistryEditionScope({ text, metadata: {} }, game.name).status !== 'none');
 const acquisitionAttestations = new WeakMap<GamingDocumentAcquisition, string>();
 const documentBinding = (document: ResolvedGamingDocument): string => createHash("sha256")
   .update(JSON.stringify({ requestedUrl: document.requestedUrl, canonicalUrl: document.canonicalUrl,
@@ -125,7 +137,7 @@ interface GamingDocumentResolver {
   canHandle: (url: URL) => boolean;
   supportsUrlPayload: boolean;
   publicUrl: (url: string) => string | undefined;
-  acquire: (url: string, maxChars: number, options: FetchAndCleanOptions) => Promise<{
+  acquire: (url: string, maxChars: number, options: GamingDocumentResolutionOptions) => Promise<{
     text: string;
     strategy?: string;
     archiveResolution?: GamingArchiveResolutionTelemetry;
@@ -227,7 +239,7 @@ function admitGenericGamingUrl(rawUrl: string, redirectCount = 0, initialDocumen
   return requireGamingHttpsSourceAdmission(admission, redirectCount);
 }
 
-async function acquireGenericGamingDocument(url: string, maxChars: number, options: FetchAndCleanOptions) {
+async function acquireGenericGamingDocument(url: string, maxChars: number, options: GamingDocumentResolutionOptions) {
   if (new URL(url).protocol === "http:") {
     const legacyUrl = describeGenericGamingUrl(url);
     return { text: await webFetcher.fetchAndClean(legacyUrl, maxChars, options), supportsStructuredExtraction: true };
@@ -255,6 +267,9 @@ async function acquireGenericGamingDocument(url: string, maxChars: number, optio
         try {
           webFetcher.assertSupportedFetchAndCleanBody(response.body, response.contentType);
           structure = extractGamingDocumentEvidence({ body: response.body, contentType: response.contentType,
+            // The passages of a durable document are cut from it later, for a reading or for storage. No other caller, and no
+            // request under the rollback setting, is given text that only a reading may use.
+            ...(options.documentPurpose === 'durable' && gamingEvidenceValidationMode() !== 'legacy' ? { reading: { statesScope } } : {}),
             sourceUrl: projectGamingDocumentPublicUrl(currentUrl), deadlineAt: options.deadlineAt,
             receivedBytes: response.receivedBytes, acceptedBytes: response.acceptedBytes, declaredBytes: response.declaredBytes });
           // Observe decoded supported fields on the complete accepted response,
@@ -341,7 +356,7 @@ export async function resolveGamingDocument(
   });
   for (const resolver of DOCUMENT_RESOLVERS) {
     if (!resolver.canHandle(parsed)) continue;
-    const acquired = await resolver.acquire(url, maxChars, fetchOptions);
+    const acquired = await resolver.acquire(url, maxChars, { ...fetchOptions, documentPurpose: options.documentPurpose });
     if (!acquired) continue;
     const effectiveExtraction: FetchAndCleanExtractionMetrics = extraction ?? {
       strategy: "body", rawTextLength: acquired.text.length, cleanedTextLength: acquired.text.length
@@ -477,11 +492,20 @@ export async function resolveGamingDocument(
       for (let index = flat.indexOf(card); index >= 0; index = flat.indexOf(card, index + card.length))
         projection.text = projection.text.slice(0, index) + ' '.repeat(card.length) + projection.text.slice(index + card.length);
     }
+    // Text that extraction took out of the prose and that no whole record shows stands behind all other text and spends none of
+    // its room. Text, records and binding of the document cover it, so what is read is what was acquired.
+    const readingUnits: GamingEvidenceUnit[] = [];
+    let documentText = projection.text;
+    for (const unit of acquired.structure?.readingUnits ?? []) {
+      if (documentText.length + unit.text.length + 2 > maxChars) break;
+      documentText += (documentText ? '\n\n' : '') + unit.text;
+      readingUnits.push(unit);
+    }
     const acquisition: GamingDocumentAcquisition | undefined = acquired.finalUrl ? {
       policyVersion: GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, requestedUrl: description.publicUrl,
       finalUrl: canonicalUrl, redirectCount: acquired.transitions?.length ?? 0,
       transitions: acquired.transitions ?? [], contentType: contentType ?? "unknown",
-      coverage: { selectedTextChars: effectiveExtraction.cleanedTextLength, returnedTextChars: projection.text.length,
+      coverage: { selectedTextChars: effectiveExtraction.cleanedTextLength, returnedTextChars: documentText.length,
         truncated: projection.truncated, instructionFiltered }
     } : undefined;
     const evidenceUnits = projectedUnits?.filter(unit => projection.text.includes(unit.text));
@@ -503,7 +527,7 @@ export async function resolveGamingDocument(
       canonicalUrl,
       publicUrl,
       host: new URL(publicUrl).hostname,
-      text: projection.text,
+      text: documentText,
       ...(contentType ? { contentType } : {}),
       ...(boundedRaw ? { rawDocument: boundedRaw } : {}),
       metadata: { ...safeMetadata, ...(retainedArticleScope ? { articleScope: retainedArticleScope } : {}),
@@ -528,7 +552,8 @@ export async function resolveGamingDocument(
       },
       ...(acquired.archiveResolution ? { archiveResolution: acquired.archiveResolution } : {}),
       ...(acquisition ? { acquisition } : {}),
-      ...(evidenceUnits?.length ? { evidenceUnits } : {}),
+      // A broken record can stand word for word inside of its laid out text. The text goes first, so that it keeps its own range.
+      ...(evidenceUnits?.length || readingUnits.length ? { evidenceUnits: [...readingUnits, ...(evidenceUnits ?? [])] } : {}),
       ...(structureDiagnostics ? { structureDiagnostics } : {}),
       ...(sourceUseRestricted ? { sourceUseRestricted: true } : {}),
       ...(decodedSourceUseRestricted ? { decodedSourceUseRestricted: true as const } : {})

@@ -4467,7 +4467,9 @@ describe('GTA IV opening mission controls', () => {
     expect(documents[0].structureDiagnostics).toMatchObject({ completeUnits: 1, ambiguousUnits: 1 });
     const evidence = finalEvidence.map(chunk => chunk.text).join(' ');
     expect(evidence).toMatch(/drive Roman to Hove Beach/iu);
-    expect(evidence).not.toMatch(/AMBIGUOUS_SENTINEL|Grand Theft Auto V|Red Dead Redemption/iu);
+    // The ambiguous row is read whole, as it stands on the page, and never as a record of its own.
+    expect(evidence.split('\n')).toContain('Value: AMBIGUOUS_SENTINEL; Value: Unknown');
+    expect(evidence).not.toMatch(/Grand Theft Auto V|Red Dead Redemption/iu);
   });
 
   it.each(['Just arrived by boat.', 'Just got off the boat at the docks.'])

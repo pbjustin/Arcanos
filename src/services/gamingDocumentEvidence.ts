@@ -1,8 +1,8 @@
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION, type GamingEvidenceExtractionInput,
   type GamingEvidenceUnit, type GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { filterGamingDocumentInstructions, stripGamingHtmlTags } from './gamingDocumentExtraction.js';
-import { extractGamingHtmlEvidence, GAMING_SOURCE_USE_RESTRICTION, type GamingHtmlEvidenceExtractionResult,
-  type GamingHtmlLocalTopicReference } from './gamingHtmlEvidence.js';
+import { extractGamingHtmlEvidence, GAMING_SOURCE_USE_RESTRICTION, placeGamingText,
+  type GamingHtmlEvidenceExtractionResult, type GamingHtmlLocalTopicReference, type GamingReadingLayout } from './gamingHtmlEvidence.js';
 import { extractGamingJsonEvidence } from './gamingJsonEvidence.js';
 import { markGamingEvidenceUnitConflicts } from '@shared/gaming/gamingStructuralEvidence.js';
 import { normalizeGamingDocumentInstructionCharacters, normalizeGamingDocumentTextBlocks,
@@ -14,8 +14,10 @@ const blocks = (value: string) => normalizeGamingDocumentTextBlocks(normalizeGam
 
 /** One accepted response; no network, query, model or publisher trust enters extraction. */
 export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInput & {
-  receivedBytes?: number; acceptedBytes?: number; declaredBytes?: number;
+  receivedBytes?: number; acceptedBytes?: number; declaredBytes?: number; reading?: GamingReadingLayout;
 }): { units: GamingEvidenceUnit[]; proseBody: string; instructionFiltered: boolean;
+  /** Text taken out of the prose that no whole record shows, for a reading of the evidence only. See placeGamingText. */
+  readingUnits?: GamingEvidenceUnit[];
   sourceUseRestricted: boolean; diagnostics: GamingStructureDiagnostics;
   applicabilityUnverified?: true;
   articleDates?: GamingHtmlEvidenceExtractionResult['articleDates'];
@@ -65,7 +67,12 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
     || json.units.some(unit => GAMING_SOURCE_USE_RESTRICTION.test(normalize(unit.text)))
     || GAMING_SOURCE_USE_RESTRICTION.test(stripGamingHtmlTags(input.body));
   const truncated = html.truncated || json.truncated || capped;
-  return { units, proseBody, instructionFiltered, sourceUseRestricted,
+  // Whole records that contradict each other prove nothing by their fields. The reading is shown them side by side.
+  const contradicting = units.filter(unit => unit.integrity.reasons.join() === 'contradictory_structural_records');
+  const readingUnits = accessChallenge || !input.reading ? [] : [...(html.readingUnits ?? []), ...(contradicting.length ? placeGamingText([{
+    rows: contradicting.map(unit => ({ text: unit.text })), at: 0, end: 0, scope: 'contradicting', provenance: contradicting[0].provenance }], input.reading) : [])]
+    .slice(0, 2048 - units.length);
+  return { units, proseBody, instructionFiltered, sourceUseRestricted, ...(readingUnits.length ? { readingUnits } : {}),
     ...(html.applicabilityUnverified ? { applicabilityUnverified: true } : {}),
     ...(!truncated && !instructionFiltered && !sourceUseRestricted ? {
       ...(html.articleDates ? { articleDates: html.articleDates } : {}),

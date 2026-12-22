@@ -753,22 +753,22 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
   });
 
   it.each([
-    ['incomplete visible table', '<table><tr><th>Item</th><th>Cost</th></tr><tr><td>Deku Shield</td></tr></table>'],
-    ['incomplete embedded JSON record', '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>']
-  ])('does not infer a walkthrough from topic metadata and an %s', async (_label, record) => {
+    ['incomplete visible table', '<table><tr><th>Item</th><th>Cost</th></tr><tr><td>Deku Shield</td></tr></table>', 'Item: Deku Shield'],
+    ['incomplete embedded JSON record', '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>', 'item: Deku Shield | stat: defense']
+  ])('does not infer a walkthrough from topic metadata and an %s', async (_label, record, shown) => {
     // This is a description of the page's subject, not a gameplay claim about
     // where, how, or under which prerequisites the player obtains the shield.
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, this page lists a tutorial shield record.</p>${record}`);
-    const admitted = _label === 'incomplete embedded JSON record';
     reviewReading = pageAnswersNothing();
     await serve(); const started = await query();
     const insufficient = await submit(started.result);
     expect(insufficient.result.answer).toBeUndefined();
     expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    // The reader sees the page's description of itself, and the JSON record as evidence. The table row is none. Nothing answers the question.
+    // Both records are shown whole, so the evidence reading decides.
     expectUnansweredReading(insufficient);
-    expect(offeredEvidence(responsesCreate.mock.calls[0][0]).includes('item: Deku Shield | stat: defense')).toBe(admitted);
+    // The reader sees the page's description of itself too, and finds that neither line answers the question.
+    expect(offeredEvidence(responsesCreate.mock.calls[0][0])).toContain(shown);
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
@@ -852,19 +852,19 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     'this guide contains an overview of the shield locations.',
     'the following section describes the tutorial shield acquisition.'
   ].flatMap(description => [
-    { description, kind: 'incomplete table', record: '<table><tr><th>Item</th><th>Cost</th></tr><tr><td>Deku Shield</td></tr></table>' },
-    { description, kind: 'incomplete JSON claim', record: '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>' }
-  ]))('does not infer from "$description" and an $kind', async ({ description, kind, record }) => {
+    { description, kind: 'incomplete table', record: '<table><tr><th>Item</th><th>Cost</th></tr><tr><td>Deku Shield</td></tr></table>', shown: 'Item: Deku Shield' },
+    { description, kind: 'incomplete JSON claim', record: '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>', shown: 'item: Deku Shield | stat: defense' }
+  ]))('does not infer from "$description" and an $kind', async ({ description, record, shown }) => {
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, ${description}</p>${record}`);
-    const admitted = kind === 'incomplete JSON claim';
     reviewReading = pageAnswersNothing();
     await serve(); const started = await query();
     const insufficient = await submit(started.result);
     expect(insufficient.result.answer).toBeUndefined(); expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    // The reader sees the page's description of itself, and the JSON record as evidence. A table row is none. Nothing answers the question.
+    // Both records are shown whole, so the evidence reading decides.
     expectUnansweredReading(insufficient);
-    expect(offeredEvidence(responsesCreate.mock.calls[0][0]).includes('item: Deku Shield | stat: defense')).toBe(admitted);
+    // The reader sees the page's description of itself too, and finds that neither line answers the question.
+    expect(offeredEvidence(responsesCreate.mock.calls[0][0])).toContain(shown);
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
@@ -974,17 +974,22 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
   ] as const)('does not grant class-only %s content evidence or inference authority', async (_label, markup) => {
     // Isolate the invalid tuple itself; an additional prose claim would have its
     // own existing eligibility and could mask the partial-record boundary.
-    sourceHtml = markup();
+    sourceHtml = markup(); reviewReading = pageAnswersNothing();
     await serve(); const started = await query();
     const rejected = await submit(started.result);
-    expect(rejected.result.answer).toBeUndefined(); expect(rejected.result.evidenceSelected).toBe(false);
-    expect(rejected.result.selectedEvidenceIds).toEqual([]);
+    expect(rejected.result.answer).toBeUndefined(); expect(acquire).toHaveBeenCalledTimes(1);
+    expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
+    if (_label === 'incomplete record') {
+      // Its row is read whole and answers nothing. It stays a partial record, which proves nothing by itself.
+      expectUnansweredReading(rejected);
+      expect(jest.mocked(logger.info).mock.calls).toEqual(expect.arrayContaining([
+        ['gaming.clear.source.completed', expect.objectContaining({ extraction: expect.objectContaining({ partialUnits: 1, completeUnits: 0 }) })]
+      ]));
+      return;
+    }
+    expect(rejected.result.evidenceSelected).toBe(false); expect(rejected.result.selectedEvidenceIds).toEqual([]);
     expect(rejected.result.candidates).toEqual([expect.objectContaining({ decision: 'rejected' })]);
-    if (_label === 'incomplete record') expect(jest.mocked(logger.info).mock.calls).toEqual(expect.arrayContaining([
-      ['gaming.clear.source.not_run', expect.objectContaining({ extraction: expect.objectContaining({ partialUnits: 1, completeUnits: 0 }) })]
-    ]));
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).not.toHaveBeenCalled();
-    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
+    expect(responsesCreate).not.toHaveBeenCalled(); expect(modelsRetrieve).not.toHaveBeenCalled();
   });
 
   it('does not promote a selected class-only coverage disclaimer to generation authority', async () => {

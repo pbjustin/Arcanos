@@ -192,8 +192,10 @@ describe('universal identity adversarial controls through genuinely acquired syn
       + `<ul><li>Game: ${game}; Weapon: First wand; Weapon: Other wand; Skill: Arc</li></ul>`
       + `<ul><li>Game: ${game}; Weapon: Truncated wand; Skill: ${'x'.repeat(1_025)}</li></ul>`;
     const { document, identity } = await inspect(html('Resonant Icewarden', gameplay, records));
-    expect(document.evidenceUnits!.length).toBeGreaterThan(0);
-    expect(document.evidenceUnits!.every(unit => unit.integrity.status !== 'complete')).toBe(true);
+    // Beside the records stands the text of their rows, which has no fields and is for the reading of the evidence only.
+    const read = document.evidenceUnits!.filter(unit => unit.fields.length);
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.every(unit => unit.integrity.status !== 'complete')).toBe(true);
     expect(document.evidenceUnits!.some(unit => unit.integrity.reasons.includes('content_truncated'))).toBe(true);
     expect(document.evidenceUnits!.every(unit => !assessGamingStructuralUsability({ units: [unit] }).hasIntactUsableUnit)).toBe(true);
     expect(identity.status).not.toBe('verified');
