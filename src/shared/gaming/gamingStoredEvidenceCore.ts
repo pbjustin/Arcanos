@@ -479,7 +479,6 @@ function rankGamingRecordsForReading(pool: readonly GamingStoredEvidenceCandidat
       .map(ordinal => at.get(evidence.sourceId + '\u0000' + ordinal) ?? 0);
     evidence.combinedScore = own[index] + READING_NEIGHBOUR_SHARE * Math.max(0, ...beside.map(weight => weight - own[index]));
   }
-  sinkRepeatedRecords(pool);
 }
 
 /** More than any record can weigh, so that one which repeats its page sorts behind every one that does not. */
@@ -543,6 +542,8 @@ export function projectStoredGamingEvidenceCandidates<RecordType extends GamingS
   const pool = [...byRecord.values()];
   if (input.semanticEvidence) {
     rankGamingRecordsForReading(pool, input);
+    // Where all of it surely fits, with the labels of each record, nothing has to give way and the order of the page is the better one.
+    if (pool.length > limits.maxChunks || pool.reduce((sum, { evidence }) => sum + evidence.text.length, 0) > limits.maxContextChars * 3 / 4) sinkRepeatedRecords(pool);
     return pool;
   }
   const maxRank = Math.max(0, ...pool.map(candidate => candidate.evidence.lexicalScore));
