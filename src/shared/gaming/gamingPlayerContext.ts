@@ -11,6 +11,8 @@ export type GamingContextOrigin = 'explicit' | 'question' | 'tentative' | 'defau
 /** Server-owned mark of a request whose question a reading of the evidence sees word for word. What the question names
  * is then given, and the player is asked only for what it leaves out. No JSON caller can set it and no prompt shows it. */
 export const GAMING_QUESTION_READ = Symbol('gaming.question-read');
+/** The questions about an open choice that the player has answered in words of their own. The reading sees the reply. */
+export const GAMING_ANSWERED_CHOICES = Symbol('gaming.answered-choices');
 export type GamingPlayerContext = Partial<Record<keyof typeof GAMING_CONTEXT_STRING_LIMITS, string>> & {
   constraints?: string[];
   spoilerTolerance?: GamingSpoilerTolerance;
@@ -19,6 +21,7 @@ export type GamingPlayerContext = Partial<Record<keyof typeof GAMING_CONTEXT_STR
   contextOrigins?: Partial<Record<GamingContextField, GamingContextOrigin>>;
   contextConflicts?: GamingContextField[];
   [GAMING_QUESTION_READ]?: true;
+  [GAMING_ANSWERED_CHOICES]?: readonly string[];
 };
 
 /** JSON callers cannot supply this server-owned mapping attestation. */
@@ -271,5 +274,6 @@ export function pickGamingPlayerContext(input: GamingPlayerContext): GamingPlaye
   if (input.contextOrigins) result.contextOrigins = { ...input.contextOrigins };
   if (input.contextConflicts) result.contextConflicts = [...input.contextConflicts];
   if (input[GAMING_QUESTION_READ]) result[GAMING_QUESTION_READ] = true;
+  if (input[GAMING_ANSWERED_CHOICES]) result[GAMING_ANSWERED_CHOICES] = input[GAMING_ANSWERED_CHOICES];
   return result;
 }

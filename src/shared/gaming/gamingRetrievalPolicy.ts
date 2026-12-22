@@ -1,6 +1,6 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
-import { normalizeGamingVersionContext, type GamingPlayerContext } from './gamingPlayerContext.js';
+import { GAMING_ANSWERED_CHOICES, GAMING_QUESTION_READ, normalizeGamingVersionContext, type GamingPlayerContext } from './gamingPlayerContext.js';
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, gamingQuestionWords, hasUsefulGamingProgressValue, isGamingReportedProgressStatement } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
 import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
@@ -247,7 +247,8 @@ export interface GamingRetrievalTerms {
 
 /** Bind a choice to the player's own labels. Do not infer an affirmative
  * selection from negation, indecision or an interpretation supplied by the host. */
-export function gamingSelectedPreference(options: string[], replies: string[]): boolean {
+/** With `read`, the option may stand among other words ("I'd go with Dexterity, please"). */
+export function gamingSelectedPreference(options: string[], replies: string[], read = false): boolean {
   const normalize = (value: string) => gamingLexicalTokens(value.replace(/^(?:the|an?)\s+/iu, '')).join(' ');
   const labels = options.map(normalize);
   const selected = new Set<number>();
@@ -259,26 +260,33 @@ export function gamingSelectedPreference(options: string[], replies: string[]): 
     labels.forEach((label, index) => {
       const initials = label.split(' ').map(word => word[0]).join('');
       if (excluded && normalize(excluded) === label) return;
-      if (key === label || (/^[A-Z]{2,}$/u.test(answer) && key === initials)) selected.add(index);
+      if (key === label || (/^[A-Z]{2,}$/u.test(answer) && key === initials) || read && ` ${key} `.includes(` ${label} `)) selected.add(index);
     });
   }
   return selected.size === 1;
 }
 
 /** Only a whole statement of explicit indecision supplies alternatives.
- * Comparisons, recommendations and factual questions stay in the request. */
+ * Comparisons, recommendations and factual questions stay in the request.
+ * Where a reading sees the request, what the player likes in other words ("I like close combat with a sword") settles the
+ * choice as well as an option does, and so does any reply to the question that is neither a doubt nor a denial. */
 export function resolveGamingUserDecisionGap(input: GamingRetrievalPolicyInput): { prompt: string; clarification?: string } {
   if (!/\bbetween\b/iu.test(input.prompt)
     || /\b(?:compare|comparison|differences?|pros and cons|(?:do not|don['’]t|never) ask|you (?:choose|pick|decide)|(?:pick|choose|decide) (?:one|for me)|make the (?:choice|decision) for me)\b/iu.test(input.prompt))
     return { prompt: input.prompt };
   const preferences = [input.role, ...(input.constraints ?? [])].filter((value): value is string => Boolean(value));
   const marker = /(?:^|(?<=[.!?;\n]))[ \t]*I(?:['’]m| am)?\s+(?:undecided|unsure|not sure|torn|haven['’]t decided|can(?:['’]t|not) decide)\s+between\s+([^.!?;,\n]{3,133})(?=[.!?;\n]|$)/giu;
+  const read = input[GAMING_QUESTION_READ] === true;
+  const offered = read ? [...input.prompt.matchAll(marker)].flatMap(match => match[1].trim().split(/\s+(?:or|and|versus|vs)\s+/iu)).map(option => gamingLexicalTokens(option).join(' ')) : [];
+  const liked = preferences.some(value => read && /^\s*I\s+(?:(?:really|usually|mostly)\s+)?(?:like|love|enjoy|prefer)\s+\S/iu.test(value)
+    && !/\?|\b(?:no|not|never|or|undecided|unsure|maybe)\b/iu.test(value) && !offered.some(option => ` ${gamingLexicalTokens(value).join(' ')} `.includes(` ${option} `)));
   let clarification: string | undefined;
   const prompt = input.prompt.replace(marker, (statement, alternatives: string) => {
     const options = alternatives.trim().split(/\s+(?:or|and|versus|vs)\s+/iu);
     if (options.length !== 2 || options.some(label => !/^\p{L}[\p{L}\p{N} ’'+/-]{0,63}$/u.test(label)
       || /\b(?:what|where|when|whether|how|which|why|please|include|explain|describe|cite)\b/iu.test(label))) return statement;
-    if (!gamingSelectedPreference(options, preferences)) clarification ??= 'Do you prefer ' + options.join(' or ') + '?';
+    const question = 'Do you prefer ' + options.join(' or ') + '?';
+    if (!gamingSelectedPreference(options, preferences, read) && !liked && !input[GAMING_ANSWERED_CHOICES]?.includes(question)) clarification ??= question;
     return '';
   });
   return { prompt: /[\p{L}\p{N}]/u.test(prompt) ? prompt : input.prompt, ...(clarification ? { clarification } : {}) };

@@ -12,7 +12,7 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   gamingHybridQuerySchema, gamingHybridCandidatesSchema, gamingHybridIngestionSchema, gamingHybridRequestedContractVersion,
   type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
-  GAMING_CONTEXT_PUBLIC_FIELDS, GAMING_QUESTION_READ, normalizeGamingVersionContext,
+  GAMING_CONTEXT_PUBLIC_FIELDS, GAMING_ANSWERED_CHOICES, GAMING_QUESTION_READ, normalizeGamingVersionContext,
   gamingQuestionNamesScope, isGamingScopeName, resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingRequestAsksForScope, gamingRequestTopicOpen, gamingSelectedPreference, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
@@ -1342,6 +1342,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     return ask[3] ? 'Which ' + subject + ' do you ' + ask[3].toLowerCase() + '?' : 'What is your ' + subject + '?';
   }
 
+  /** A reply that holds no doubt, no denial, no question and no wish about the form of the answer. */
+  function answersInOtherWords(reply: string): boolean {
+    const origins = resolveGamingPlayerContext({}, reply).contextOrigins;
+    return /[\p{L}\p{N}]/u.test(reply) && !/\?|n['’]t\b|\b(?:yes|no|not|never|or|undecided|unsure|maybe|unknown)\b/iu.test(reply)
+      && origins?.spoilerTolerance !== 'question' && origins?.answerDepth !== 'question';
+  }
+
   function answersConversationQuestion(question: string, reply: string, explicitRole: boolean, interpretation?: string): boolean {
     const value = gamingUnquotedText(reply).trim();
     const { choices, binary } = conversationReplyOptions(question);
@@ -1616,14 +1623,20 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           || workflow.input.constraints?.some((constraint, index) => input.constraints?.[index] !== constraint && !(index === slot && suffix)))
           return failure(context, 'QUERY_CONTEXT_CONFLICT', 409, workflow);
         const playerContext = resolveGamingPlayerContext(input, input.question);
-        const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition({ ...workflow.pipeline, ...input, prompt: input.question }),
+        const pipeline: GamingPipelineInput = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition({ ...workflow.pipeline, ...input, prompt: input.question }),
           ...(conversation ? { conversation: { ...conversation, clarified: true } } : {}),
           region: input.region, requestedVersion: input.requestedVersion };
         const decision = (request: GamingPipelineInput) => conversation
           ? conversationDecision(request) : resolveGamingUserDecisionGap(request).clarification;
         const pending = decision(workflow.pipeline);
         if (pending && workflow.last.reason === 'REQUEST_CLARIFICATION_REQUIRED' && workflow.last.clarification === pending) {
-          if (pending === decision(pipeline)) return failure(context, 'CLARIFICATION_UNRESOLVED', 409, workflow);
+          if (pending === decision(pipeline)) {
+            // Where a reading sees the reply, one in the player's own words answers the question as well as an option does.
+            const replies = [...(pipeline.constraints?.slice(workflow.pipeline.constraints?.length ?? 0) ?? []), ...(pipeline.role !== workflow.pipeline.role && pipeline.role ? [pipeline.role] : [])];
+            if (!pipeline[GAMING_QUESTION_READ] || replies.length !== 1 || !answersInOtherWords(replies[0]))
+              return failure(context, 'CLARIFICATION_UNRESOLVED', 409, workflow);
+            pipeline[GAMING_ANSWERED_CHOICES] = [...(pipeline[GAMING_ANSWERED_CHOICES] ?? []), pending];
+          }
         } else if (conversation) {
           const replies = suffix ? [suffix] : pipeline.constraints?.slice(workflow.pipeline.constraints?.length ?? 0) ?? [];
           const roleReply = pipeline.role !== workflow.pipeline.role ? pipeline.role : undefined;

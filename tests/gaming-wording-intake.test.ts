@@ -52,7 +52,8 @@ const workflow = () => createGamingHybridWorkflow({ retrieve: async () => ({ con
 const first = async (question: string, more: Record<string, unknown> = {}) => (await workflow().query(query(question, more), actor)).body;
 
 /** One question with one submitted page, through acquisition, admission, the pipeline and the three checks. */
-async function ask(row: Row, careless?: Careless) {
+const ask = async (row: Row, careless?: Careless) => (await submit(row, careless)).body;
+async function submit(row: Row, careless?: Careless) {
   const parts: AuthoredReading['request'] = [];
   const asks = (text: string) => text.trim() && parts.push({ text: text.trim(), status: row.judged ? 'NOT_ANSWERED' : 'ANSWERED' });
   let rest = row.question;
@@ -75,9 +76,9 @@ async function ask(row: Row, careless?: Careless) {
   const run = workflow();
   const initial = (await run.query(query(row.question, { ...(row.game ? { game: row.game } : {}), ...(row.mode ? { mode: row.mode } : {}), ...row.request,
     semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', ...row.semantic } }), actor)).body;
-  if (initial.nextAction !== 'search') return initial;
-  return (await run.candidates({ contractVersion, workflowId: initial.workflowId, expectedRevision: initial.revision, idempotencyKey: 'wording-page',
-    discoveryType: 'gameplay_evidence', candidates: [{ url: /https:\/\/[^\s)]+/u.exec(row.question)?.[0] ?? url }] }, actor)).body;
+  if (initial.nextAction !== 'search') return { run, body: initial };
+  return { run, body: (await run.candidates({ contractVersion, workflowId: initial.workflowId, expectedRevision: initial.revision, idempotencyKey: 'wording-page',
+    discoveryType: 'gameplay_evidence', candidates: [{ url: /https:\/\/[^\s)]+/u.exec(row.question)?.[0] ?? url }] }, actor)).body };
 }
 
 async function expectDelivered(row: Row) {
@@ -577,4 +578,40 @@ describe('words that look like a request for a guide or another game', () => {
     { game: 'Elden Ring Nightreign', question: 'Is the Wylder parry faster than in the game Elden Ring?', title: 'Elden Ring Nightreign Wylder guide', page: '<h1>Wylder</h1><p>Wylder is a Nightfarer in Elden Ring Nightreign.</p>'
       + '<p>In Elden Ring the parry takes ten frames.</p>', answer: 'The Wylder parry takes ten frames.', evidence: 'the parry takes ten frames', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['In Elden Ring'] } }
   ])('do not make a page about something else an answer: "$question"', expectWithheld);
+});
+
+describe('the reply to an open choice', () => {
+  const smith: Row = { question: 'I am undecided between melee and magic. Which starter weapon should I buy from the harbour smith?', context: ['I am undecided between melee and magic.'], title: 'Lantern Reach harbour smith guide',
+    page: '<h1>Harbour smith</h1><p>The harbour smith is a merchant in Lantern Reach.</p><p>For melee, buy the harbour sabre from the harbour smith.</p><p>For magic, buy the ash wand from the harbour smith.</p>',
+    answer: 'For melee, buy the harbour sabre.', evidence: 'For melee, buy the harbour sabre from the harbour smith' };
+  /** The page makes the workflow ask. The same workflow then gets the reply. */
+  async function reply(row: Row, constraints: string[], careless?: Careless) {
+    const { run, body } = await submit(row, careless);
+    expect(body).toMatchObject({ nextAction: 'clarify', reason: 'REQUEST_CLARIFICATION_REQUIRED', clarification: 'Do you prefer melee or magic?' });
+    return (await run.query({ ...query(row.question), constraints, workflowId: body.workflowId, expectedRevision: body.revision, idempotencyKey: 'wording-choice' }, actor)).body;
+  }
+
+  it.each([['melee'], ["I'd go with melee"], ['Melee, please.'], ['melee, not magic'], ['close combat with a sword'], ['I like to fight up close']])('may be in any words: "%s"', async constraint => {
+    const body = await reply(smith, [constraint]);
+    expect(body).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
+    expect(body.answer!.response).toContain(smith.answer);
+  });
+
+  it('is not needed where the request says what the player likes', async () => {
+    await expectDelivered({ ...smith, request: { constraints: ['I like close combat with a sword'] } });
+  });
+
+  it.each([[['melee', 'magic']], [['not melee']], [['melee or magic']], [['No spoilers']], [['Keep it short']], [["I don't know"]], [['maybe magic']], [['Which one is stronger?']]])('settles nothing with %j', async constraints => {
+    expect(await reply(smith, constraints)).toMatchObject({ reason: 'CLARIFICATION_UNRESOLVED' });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('does not make advice for the other choice an answer', async () => {
+    const row: Row = { ...smith, answer: 'Buy the harbour sabre.', evidence: 'buy the harbour sabre from the harbour smith', judged: { conditions: ['For melee'], conditionsPreserved: false, shownBy: ['For melee'] } };
+    for (const careless of [undefined, 'reader', 'reviewer', 'counter-reviewer'] as const) for (const constraint of ['magic', 'casting spells from afar']) {
+      const body = await reply(row, [constraint], careless);
+      expect(body.answer).toBeUndefined();
+      expect(body.nextAction).not.toBe('answer');
+    }
+  });
 });
