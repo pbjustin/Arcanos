@@ -225,10 +225,11 @@ export function assessGamingClearEvidence(
   if (contradictory) finding('CONTRADICTORY_EVIDENCE');
   if (progress.clarificationNeeded) finding('PROGRESS_POINT_REQUIRED');
   if (!hasSupport) finding('QUESTION_COVERAGE_INSUFFICIENT');
-  // Where the evidence is read, a record that lacks an expected label is judged there with the prose beside it. One that
-  // contradicts another, or that its own page qualifies ("unconfirmed on this patch"), still supports nothing.
+  // Where the evidence is read, a record is judged there with the prose beside it, also one that lacks an expected label. Its own
+  // note ("unconfirmed on this patch") stands in the same line, and may belong to another row: the reading lists what it limits.
+  // Records that contradict each other still support nothing.
   if (structuredClaim && !structural.claimSupported && !independentProse && !explicitRequestSupported) for (const reason of structural.reasonCodes)
-    if (!options.evidenceReading || ['CONTRADICTORY_STRUCTURAL_RECORDS', 'QUALIFIED_RECORD_NOT_AFFIRMATIVE'].includes(reason)) finding(reason);
+    if (!options.evidenceReading || reason === 'CONTRADICTORY_STRUCTURAL_RECORDS') finding(reason);
   if (!traceable) finding('CITATION_PROVENANCE_MISSING');
   if (patchSensitive && !freshnessCoversSet) finding(sourceScopedDelivery ? 'SOURCE_FRESHNESS_UNVERIFIED'
     : advisoryFreshness ? 'ADVISORY_FRESHNESS_UNVERIFIED' : 'REQUIRED_FRESHNESS_UNVERIFIED', !advisoryFreshness && !sourceScopedDelivery);
