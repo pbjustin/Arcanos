@@ -475,6 +475,34 @@ describe('the records a reading is offered', () => {
     }
   });
 
+  // One note many times over, with another number in it, as in a page of 40,000 characters.
+  const notes = (count: number) => Array.from({ length: count }, (_, index) => `<p>Guide note ${index + 1} records the camera angle, dialogue presentation, scene framing, `
+    + 'and the order of the introductory cutscenes. These notes describe how the mission is presented without discussing the driving route.</p>').join('');
+  const route = 'Leave the ship at the docks, get into the car of your cousin and drive him home along the yellow route.';
+
+  it('leave the last section of a page its seat when the page repeats one note before it', async () => {
+    const page = { path: '/notes', title: 'Elden Ring opening guide', body: `<p>This Elden Ring guide covers the opening.</p>${notes(196)}<h2>The opening</h2><p>${route}</p>` };
+    // No word of the question separates the records.
+    const shown = await offerPages({ prompt: 'What should I do next?', progressPoint: 'Reached the harbour.' }, [page]);
+    expect(shown).toContain(route);
+    // A note that repeats another is offered after the rest, and not refused.
+    expect(shown.match(/Guide note \d+ records/gu)!.length).toBeGreaterThan(20);
+    const short = await offerPages({ prompt: 'What should I do next?', progressPoint: 'Reached the harbour.' }, [{ ...page, body: page.body.replace(notes(196), notes(30)) }]);
+    for (const text of [route, 'Guide note 1 records', 'Guide note 30 records']) expect(short).toContain(text);
+    // A guide the player supplied keeps its seat beside such a page, even when it holds nothing but the same notes.
+    const second = { ...page, path: '/more', body: '<p>This Elden Ring guide has the same notes.</p>' + notes(60) };
+    const supplied = await offerPages({ prompt: 'What should I do next?', progressPoint: 'Reached the harbour.',
+      guideUrls: [page, second].map(({ path }) => 'https://guides.example.org' + path) }, [page, second]);
+    for (const text of [route, 'This Elden Ring guide has the same notes.']) expect(supplied).toContain(text);
+  });
+
+  it('keep the entries of a long list in the order of their rank, although each is built like the last', async () => {
+    const prices = Array.from({ length: 160 }, (_, index) => `<p>Rank ${index + 1} costs ${40 + index * 7} runes, adds ${index + 3} points of poise and takes ${index + 9} seconds at the smithing table.</p>`).join('');
+    const shown = await offerPages({ prompt: 'What does each rank cost at the smithing table?' }, [{ path: '/ranks', title: 'Elden Ring smithing guide',
+      body: `<p>This Elden Ring guide covers smithing.</p>${prices}<h2>Trivia</h2><p>${Array.from({ length: 60 }, (_, index) => `The ${['bell', 'gate', 'lamp', 'rope', 'mask'][index % 5]} of hall ${index} was carved by a blind mason who never left the northern shore.`).join(' ')}</p>` }]);
+    expect(shown.match(/Rank \d+ costs/gu)!.length).toBeGreaterThan(80);
+  });
+
   it('are the whole of an ordinary guide page, whatever words the question shares with it', async () => {
     const { pageChars, shown } = await offer('How do I drink more often before resting?', [['Wardens', filler(24, 'warden')],
       ['Merchants', filler(24, 'merchant')], ['Shrines', answer]]);

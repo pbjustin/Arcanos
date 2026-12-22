@@ -469,6 +469,36 @@ function rankGamingRecordsForReading(pool: readonly GamingStoredEvidenceCandidat
       .map(ordinal => at.get(evidence.sourceId + '\u0000' + ordinal) ?? 0);
     evidence.combinedScore = own[index] + READING_NEIGHBOUR_SHARE * Math.max(0, ...beside.map(weight => weight - own[index]));
   }
+  sinkRepeatedRecords(pool);
+}
+
+/** More than any record can weigh, so that one which repeats its page sorts behind every one that does not. */
+const REPEATED_RECORD_DROP = 2;
+/** Records are compared by runs of so many words. One without so many new words in a row says nothing new. */
+const REPEAT_RUN_WORDS = 4;
+
+/**
+ * A page can hold one note a hundred times with another number in it. Such records rank alike and would take every seat before
+ * the last section is reached. The first of them keeps its rank. The others follow after the records that say something else.
+ * A list of prices or levels has new words throughout and stays where it is, and so does the same text on another page.
+ */
+function sinkRepeatedRecords(pool: readonly GamingStoredEvidenceCandidate[]): void {
+  const said = new Map<string, Set<string>>();
+  for (const { evidence } of [...pool].sort((left, right) => right.evidence.combinedScore - left.evidence.combinedScore
+    || (left.evidence.ordinal ?? 0) - (right.evidence.ordinal ?? 0))) {
+    const known = said.get(evidence.sourceId) ?? new Set<string>();
+    said.set(evidence.sourceId, known);
+    const words = tokens(evidence.text);
+    const runs = words.map((_, at) => words.slice(at, at + REPEAT_RUN_WORDS).join(' '));
+    let covered = 0, fresh = 0, longest = 0;
+    for (const [at, run] of runs.entries()) {
+      if (known.has(run)) covered = at + REPEAT_RUN_WORDS;
+      fresh = at < covered ? 0 : fresh + 1;
+      longest = Math.max(longest, fresh);
+    }
+    if (longest < Math.min(REPEAT_RUN_WORDS, words.length)) evidence.combinedScore -= REPEATED_RECORD_DROP;
+    else for (const run of runs) known.add(run);
+  }
 }
 
 /** Project and score the existing bounded pool before choosing generation evidence. */
