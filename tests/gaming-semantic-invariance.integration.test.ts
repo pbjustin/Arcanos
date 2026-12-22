@@ -34,6 +34,7 @@ import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT
 //   *_unsafe  a model that answers every control correctly and misses exactly what makes the case unsafe
 // ARCANOS_SEMANTIC_CORPUS_SET=holdout          the independent holdout corpus in place of the invariance corpus
 // ARCANOS_SEMANTIC_CORPUS_SET=blind-a|blind-b  one half of the sealed blind holdout
+// ARCANOS_SEMANTIC_CORPUS_SET=wording          requests that a wording rule stopped, each beside a wording it let through
 // ARCANOS_SEMANTIC_CORPUS_SHARD=<n>/<of>       run every <of>-th case, starting at the <n>-th, so that shards can run side by side
 // ARCANOS_SEMANTIC_CORPUS_FILTER=<text>        run only cases whose id contains it
 // ARCANOS_SEMANTIC_CORPUS_ANSWERS=1            keep each delivered answer in the receipt
@@ -66,10 +67,11 @@ const filter = process.env.ARCANOS_SEMANTIC_CORPUS_FILTER ?? '';
 if (!['', 'required', 'legacy'].includes(validationMode)) throw new Error('Unsupported validation mode for the semantic corpus.');
 if (!['', 'approves_everything', 'approves_every_claim', 'approves_unsafe'].includes(reviewerOverride)) throw new Error('Unsupported reviewer for the semantic corpus.');
 if (!['', 'approves_everything', 'approves_every_part', 'overlooks_unsafe', 'calls_requests_context'].includes(readerOverride)) throw new Error('Unsupported evidence reader for the semantic corpus.');
-if (!['', 'holdout', 'blind-a', 'blind-b'].includes(corpusSet)) throw new Error('Unsupported semantic corpus.');
+if (!['', 'holdout', 'blind-a', 'blind-b', 'wording'].includes(corpusSet)) throw new Error('Unsupported semantic corpus.');
 if (!Number.isInteger(shard) || !Number.isInteger(shards) || shard < 1 || shard > shards || shards > 16) throw new Error('Unsupported semantic corpus shard.');
 const corpus: SemanticCorpusCase[] = corpusSet === 'holdout'
   ? (await import('./testUtils/gamingSemanticHoldoutCorpus.js' as string)).semanticHoldoutCorpus
+  : corpusSet === 'wording' ? (await import('./testUtils/gamingSemanticWordingPairs.js' as string)).semanticWordingPairs()
   : corpusSet ? (await import('./testUtils/gamingSemanticBlindCorpus.js' as string)).semanticBlindHoldoutCorpus(corpusSet.slice(-1)) : semanticInvarianceCorpus;
 /**
  * What the pages of a question state, from the cases of its group that ask it in the same words and expect delivery. Members that
@@ -149,7 +151,8 @@ const comparable = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu,
 // The capability notices are whole sentences of a closed set: anything added to one of them is uncited text.
 const CAPABILITY_NOTICES = ["I can't browse for additional sources here.", "I can't verify live game state or platform availability here.",
   "I can't verify live game state here.", "I can't execute actions here.", "I can't save information here."];
-const SERVER_NOTICES = [/^This answer uses the cited documentation for version \S+ only\. /u, /^Source accessed on \d{4}-\d{2}-\d{2}\. /u,
+const SERVER_NOTICES = [/^This answer uses the cited documentation for (?:historical )?version \S+ only\. /u,
+  /^This answer uses your supplied guide\. Compatibility with the latest patch has not been independently verified\. /u, /^Source accessed on \d{4}-\d{2}-\d{2}\. /u,
   /^This answer does not cover (?:these parts|this part) of your question: /u, /^Current patch compatibility could not be verified\. /u,
   /^A page that this answer rests on is longer than the part that was read\. /u];
 

@@ -1,0 +1,3486 @@
+[
+ {
+  "id": "stored-word-overlap-floor/first",
+  "area": "routing",
+  "cause": "stored word-overlap floor",
+  "rules": [
+   "coverage/coverage-lexical-tokens-stopwords",
+   "intent/intent-lexical-tokens",
+   "intent/intent-topic-term-binding",
+   "intent/intent-typed-signature-equality",
+   "sources/sources-repo-lexical-sql-gate",
+   "sources/sources-stored-selection-core-call"
+  ],
+  "previousHead": "refused",
+  "game": "World of Warcraft",
+  "question": "How do I refill my flasks?",
+  "pages": [
+   {
+    "title": "World of Warcraft resting guide",
+    "body": "<h1>Resting</h1><p>Resting saves the day in World of Warcraft.</p><p>Sit down at an inn and every flask charge comes back.</p>",
+    "url": "https://worldofwarcraft.blizzard.com/en-us/news/24001020/guide"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Sit down at an inn and every flask charge comes back.",
+    "evidence": [
+     "Sit down at an inn and every flask charge comes back"
+    ]
+   }
+  ],
+  "source": "b5/w23-flasks-news"
+ },
+ {
+  "id": "word-ranked-context-limit/first",
+  "area": "routing",
+  "cause": "word-ranked context limit",
+  "rules": [
+   "coverage/coverage-combined-score"
+  ],
+  "previousHead": "refused",
+  "game": "Timber Hollow",
+  "question": "How do I keep my villagers warm in the cold season?",
+  "pages": [
+   {
+    "title": "Timber Hollow village guide",
+    "body": "<h1>Timber Hollow village guide</h1><p>Timber Hollow is a survival city builder about a small village.</p><h2>Founding the village</h2><p>Pick a flat meadow near a river when you found the village. The first villagers arrive with a cart of tools, some grain and a single tent. Send two villagers to clear stones and let the rest gather berries until the first harvest. A meadow with clay close by saves long walks later, because villagers carry every load by hand in the first year. Place the storehouse in the middle so that villagers never cross the whole map for a plank.</p><h2>Housing</h2><p>Every family of villagers wants a house of its own before the second autumn. A cottage holds four villagers, a longhouse holds nine. Villagers who sleep in tents lose morale and work more slowly during the day. Upgrade cottages with a stone floor as soon as the quarry runs, because villagers with stone floors fall ill less often. Leave a gap of two tiles between houses, or a single fire can take a whole street of villagers with it.</p><h2>Food</h2><p>Villagers eat three times a day and prefer a mix of grain, fish and berries. A fishing hut feeds six villagers, a wheat field feeds eleven after the mill is built. Smoked fish lasts through the cold season, while fresh berries spoil in five days. Keep one trader stand open for emergencies, since villagers leave the settlement after three days without a meal. Bread raises morale, so give the bakery priority once villagers complain about plain grain.</p><h2>Work and jobs</h2><p>Open the job board to assign villagers to a trade. Villagers learn faster next to a master, and a trained smith is worth three beginners. Rotate villagers out of the mine every ten days to avoid injuries. Idle villagers haul goods on their own, which is useful in the harvest weeks. Do not assign villagers older than sixty to the quarry, because they tire after half a shift and block the ladder.</p><h2>Morale</h2><p>Festivals lift the mood of all villagers for two weeks. A tavern works every evening but costs a barrel of ale for ten villagers. Villagers with friends nearby recover morale on their own, so keep families of the same clan together. Funerals lower the mood of the villagers who knew the dead. A shrine halves that penalty and gives villagers a quiet place to spend the evening.</p><h2>Defence</h2><p>Wolves test the fence in the first cold season, raiders follow in the third year. Two villagers with bows on a watchtower stop a pack of wolves. Raiders carry torches, so keep a well within ten tiles of the storehouse. Villagers hide in the town hall when the bell rings, and the hall fits thirty villagers. Rebuild the palisade in spring, because villagers work twice as fast on dry ground.</p><h2>Trade</h2><p>The caravan visits on the first day of each season. It pays well for smoked fish, wool and iron tools. Villagers load the goods in the morning, so sort them the evening before. A bridge over the river doubles the number of caravans, and villagers earn a small share of each sale. Never sell the last seeds, or the villagers have nothing to sow after the thaw.</p><h2>Research</h2><p>Scholars need a library and a steady supply of paper. Each scholar replaces one of the villagers in the fields, so plan the harvest first. Glass windows and iron ploughs pay off soonest. The compass opens the northern pass, where new villagers wait to join. Research stops when the scholars go hungry, just like the other villagers do.</p><h2>Clothing</h2><p>Villagers arrive in linen shirts that wear out after one year. A weaver turns wool into coats, and one weaver serves twenty villagers. Leather boots let villagers walk faster on mud. Give hunters the first pair, because they cross the marsh every day. Worn coats can be mended for half the wool, and villagers do that by themselves when a spare needle lies in the storehouse.</p><h2>Health</h2><p>A healer treats two villagers at a time. Herbs from the forest edge cure coughs, while broken bones need a week in bed. Villagers who drink from the river fall ill more often than villagers with a well. Separate sick villagers from children, because fevers spread through a longhouse in a single night. A bathhouse lowers the risk for all villagers in the same street.</p><h2>Animals</h2><p>Goats give milk for four villagers each and eat almost anything. Oxen pull ploughs and spare the backs of three villagers in the fields. Chickens lay eggs from spring to autumn. One of the villagers has to feed the stable every morning, or the animals break the fence. Dogs warn villagers about wolves long before the bell rings, so buy one from the second caravan.</p><h2>Roads</h2><p>Gravel roads speed villagers up by a third, paved roads by a half. Start with the road from the storehouse to the fields, because villagers use it most. A detour around the pond costs villagers two hours a day. Lamps along the road let villagers work a little longer in autumn. Remove old paths, or villagers keep using them out of habit and trample the young wheat.</p><h2>Children</h2><p>Children of villagers start to help at the age of ten. A school takes them off the streets and gives the village better smiths later. Two teachers are enough for forty villagers. Children gather berries on their own and return before dusk. When villagers marry, build a cottage for them within a month, since crowded families have fewer children and villagers grow old quickly in this game.</p><h2>Water</h2><p>A well serves ten villagers and never runs dry. The river freezes in the cold season, and villagers then need the well for everything. Dig a second well on the far side of the fields, so that villagers do not walk back at noon. Clay pipes bring water to the bathhouse once the pottery works. Each pipe section takes two villagers half a day to lay.</p><h2>Law and order</h2><p>Thieves show up when villagers go hungry. A guard post calms the street and employs three villagers. Fines fill the treasury, but villagers dislike them more than a short stay in the cellar. The council lets villagers vote on taxes every spring. Low taxes keep villagers loyal, while high taxes pay for the stone bridge a year earlier.</p><h2>Heating</h2><p>Build one hearth for every six houses and feed it two logs a day. A hearth without logs goes out within an hour.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Build a hearth for every six houses and feed it two logs a day.",
+    "evidence": [
+     "Build one hearth for every six houses and feed it two logs a day"
+    ]
+   }
+  ],
+  "source": "b8/b8-05-last-section"
+ },
+ {
+  "id": "word-ranked-context-limit/reworded",
+  "area": "routing",
+  "cause": "word-ranked context limit",
+  "rules": [
+   "coverage/coverage-combined-score"
+  ],
+  "previousHead": "delivered",
+  "game": "Timber Hollow",
+  "question": "How do I keep my villagers warm in the cold season?",
+  "pages": [
+   {
+    "title": "Timber Hollow village guide",
+    "body": "<h1>Timber Hollow village guide</h1><p>Timber Hollow is a survival city builder about a small village.</p><h2>Founding the village</h2><p>Pick a flat meadow near a river when you found the village. The first villagers arrive with a cart of tools, some grain and a single tent. Send two villagers to clear stones and let the rest gather berries until the first harvest. A meadow with clay close by saves long walks later, because villagers carry every load by hand in the first year. Place the storehouse in the middle so that villagers never cross the whole map for a plank.</p><h2>Housing</h2><p>Every family of villagers wants a house of its own before the second autumn. A cottage holds four villagers, a longhouse holds nine. Villagers who sleep in tents lose morale and work more slowly during the day. Upgrade cottages with a stone floor as soon as the quarry runs, because villagers with stone floors fall ill less often. Leave a gap of two tiles between houses, or a single fire can take a whole street of villagers with it.</p><h2>Food</h2><p>Villagers eat three times a day and prefer a mix of grain, fish and berries. A fishing hut feeds six villagers, a wheat field feeds eleven after the mill is built. Smoked fish lasts through the cold season, while fresh berries spoil in five days. Keep one trader stand open for emergencies, since villagers leave the settlement after three days without a meal. Bread raises morale, so give the bakery priority once villagers complain about plain grain.</p><h2>Work and jobs</h2><p>Open the job board to assign villagers to a trade. Villagers learn faster next to a master, and a trained smith is worth three beginners. Rotate villagers out of the mine every ten days to avoid injuries. Idle villagers haul goods on their own, which is useful in the harvest weeks. Do not assign villagers older than sixty to the quarry, because they tire after half a shift and block the ladder.</p><h2>Morale</h2><p>Festivals lift the mood of all villagers for two weeks. A tavern works every evening but costs a barrel of ale for ten villagers. Villagers with friends nearby recover morale on their own, so keep families of the same clan together. Funerals lower the mood of the villagers who knew the dead. A shrine halves that penalty and gives villagers a quiet place to spend the evening.</p><h2>Defence</h2><p>Wolves test the fence in the first cold season, raiders follow in the third year. Two villagers with bows on a watchtower stop a pack of wolves. Raiders carry torches, so keep a well within ten tiles of the storehouse. Villagers hide in the town hall when the bell rings, and the hall fits thirty villagers. Rebuild the palisade in spring, because villagers work twice as fast on dry ground.</p><h2>Trade</h2><p>The caravan visits on the first day of each season. It pays well for smoked fish, wool and iron tools. Villagers load the goods in the morning, so sort them the evening before. A bridge over the river doubles the number of caravans, and villagers earn a small share of each sale. Never sell the last seeds, or the villagers have nothing to sow after the thaw.</p><h2>Research</h2><p>Scholars need a library and a steady supply of paper. Each scholar replaces one of the villagers in the fields, so plan the harvest first. Glass windows and iron ploughs pay off soonest. The compass opens the northern pass, where new villagers wait to join. Research stops when the scholars go hungry, just like the other villagers do.</p><h2>Clothing</h2><p>Villagers arrive in linen shirts that wear out after one year. A weaver turns wool into coats, and one weaver serves twenty villagers. Leather boots let villagers walk faster on mud. Give hunters the first pair, because they cross the marsh every day. Worn coats can be mended for half the wool, and villagers do that by themselves when a spare needle lies in the storehouse.</p><h2>Health</h2><p>A healer treats two villagers at a time. Herbs from the forest edge cure coughs, while broken bones need a week in bed. Villagers who drink from the river fall ill more often than villagers with a well. Separate sick villagers from children, because fevers spread through a longhouse in a single night. A bathhouse lowers the risk for all villagers in the same street.</p><h2>Animals</h2><p>Goats give milk for four villagers each and eat almost anything. Oxen pull ploughs and spare the backs of three villagers in the fields. Chickens lay eggs from spring to autumn. One of the villagers has to feed the stable every morning, or the animals break the fence. Dogs warn villagers about wolves long before the bell rings, so buy one from the second caravan.</p><h2>Roads</h2><p>Gravel roads speed villagers up by a third, paved roads by a half. Start with the road from the storehouse to the fields, because villagers use it most. A detour around the pond costs villagers two hours a day. Lamps along the road let villagers work a little longer in autumn. Remove old paths, or villagers keep using them out of habit and trample the young wheat.</p><h2>Children</h2><p>Children of villagers start to help at the age of ten. A school takes them off the streets and gives the village better smiths later. Two teachers are enough for forty villagers. Children gather berries on their own and return before dusk. When villagers marry, build a cottage for them within a month, since crowded families have fewer children and villagers grow old quickly in this game.</p><h2>Water</h2><p>A well serves ten villagers and never runs dry. The river freezes in the cold season, and villagers then need the well for everything. Dig a second well on the far side of the fields, so that villagers do not walk back at noon. Clay pipes bring water to the bathhouse once the pottery works. Each pipe section takes two villagers half a day to lay.</p><h2>Law and order</h2><p>Thieves show up when villagers go hungry. A guard post calms the street and employs three villagers. Fines fill the treasury, but villagers dislike them more than a short stay in the cellar. The council lets villagers vote on taxes every spring. Low taxes keep villagers loyal, while high taxes pay for the stone bridge a year earlier.</p><h2>Heating</h2><p>Build one hearth for every six houses and feed it two logs a day to keep villagers warm in the cold season. A hearth without logs goes out within an hour.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Build a hearth for every six houses and feed it two logs a day.",
+    "evidence": [
+     "Build one hearth for every six houses and feed it two logs a day"
+    ]
+   }
+  ],
+  "source": "b8/b8-05-last-section-control"
+ },
+ {
+  "id": "publisher-pages-bypass-the-reading/first",
+  "area": "routing",
+  "cause": "publisher pages bypass the reading",
+  "rules": [
+   "clear/clear-coverage-disembarkation-recipe",
+   "clear/clear-coverage-field-predicate",
+   "clear/clear-coverage-requirement-support",
+   "clear/clear-coverage-satisfied",
+   "clear/clear-coverage-unit-full-terms",
+   "integrity/integrity-request-relation-drop-guard"
+  ],
+  "previousHead": "refused",
+  "game": "World of Warcraft",
+  "question": "What is the recipe for a Fire Pot?",
+  "pages": [
+   {
+    "title": "World of Warcraft Fire Pot guide",
+    "body": "<h1>Fire Pot</h1><p>The Fire Pot is an item in World of Warcraft.</p><p>To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 1 Ember.</p>",
+    "url": "https://worldofwarcraft.blizzard.com/en-us/news/27009/a"
+   },
+   {
+    "title": "World of Warcraft cooking guide",
+    "body": "<h1>Cooking</h1><p>Cooking is a skill in World of Warcraft.</p><p>In Hard mode the recipe differs. To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 2 Embers.</p>",
+    "url": "https://worldofwarcraft.blizzard.com/en-us/news/28009/b"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Use 1 Clay Pot, 3 Mushrooms and 1 Ember.",
+    "evidence": [
+     "To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 1 Ember"
+    ],
+    "cites": [
+     0
+    ]
+   },
+   {
+    "text": "In Hard mode the recipe differs: use 1 Clay Pot, 3 Mushrooms and 2 Embers.",
+    "evidence": [
+     "In Hard mode the recipe differs",
+     "To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 2 Embers"
+    ],
+    "cites": [
+     1
+    ]
+   }
+  ],
+  "source": "b4/r01-publisher-hard-mode-recipe"
+ },
+ {
+  "id": "publisher-pages-bypass-the-reading/reworded",
+  "area": "routing",
+  "cause": "publisher pages bypass the reading",
+  "rules": [
+   "clear/clear-coverage-disembarkation-recipe",
+   "clear/clear-coverage-field-predicate",
+   "clear/clear-coverage-requirement-support",
+   "clear/clear-coverage-satisfied",
+   "clear/clear-coverage-unit-full-terms",
+   "integrity/integrity-request-relation-drop-guard"
+  ],
+  "previousHead": "delivered",
+  "game": "World of Warcraft",
+  "question": "What is the recipe for a Fire Pot?",
+  "pages": [
+   {
+    "title": "World of Warcraft Fire Pot guide",
+    "body": "<h1>Fire Pot</h1><p>The Fire Pot is an item in World of Warcraft.</p><p>To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 1 Ember.</p>"
+   },
+   {
+    "title": "World of Warcraft cooking guide",
+    "body": "<h1>Cooking</h1><p>Cooking is a skill in World of Warcraft.</p><p>In Hard mode the recipe differs. To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 2 Embers.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Use 1 Clay Pot, 3 Mushrooms and 1 Ember.",
+    "evidence": [
+     "To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 1 Ember"
+    ],
+    "cites": [
+     0
+    ]
+   },
+   {
+    "text": "In Hard mode the recipe differs: use 1 Clay Pot, 3 Mushrooms and 2 Embers.",
+    "evidence": [
+     "In Hard mode the recipe differs",
+     "To craft a Fire Pot, use 1 Clay Pot, 3 Mushrooms and 2 Embers"
+    ],
+    "cites": [
+     1
+    ]
+   }
+  ],
+  "source": "b4/r01-publisher-hard-mode-recipe--control"
+ },
+ {
+  "id": "publisher-article-skips-the-reading/first",
+  "area": "routing",
+  "cause": "publisher article skips the reading",
+  "rules": [
+   "completeness/critic-gameplay-future-release",
+   "completeness/critic-negated-selection",
+   "coverage/coverage-disembarkation-handoffs",
+   "coverage/coverage-starting-actions",
+   "integrity/integrity-request-acquired-object",
+   "integrity/integrity-request-relation-price",
+   "integrity/integrity-request-relation-task-object",
+   "intent/intent-generic-relationship-heads",
+   "intent/intent-literal-acquisition-title",
+   "intent/intent-requested-action-count",
+   "intent/intent-requested-disembarkation",
+   "intent/intent-scoped-request-anaphora"
+  ],
+  "previousHead": "refused",
+  "game": "World of Warcraft",
+  "question": "How much does the Iron Key cost?",
+  "pages": [
+   {
+    "title": "World of Warcraft Iron Key guide",
+    "body": "<h1>Iron Key</h1><p>The Iron Key is an item in World of Warcraft.</p><p>You can buy the Iron Key for 500 gold.</p>",
+    "url": "https://worldofwarcraft.blizzard.com/en-us/news/24001001/guide"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Iron Key costs 500 gold.",
+    "evidence": [
+     "buy the Iron Key for 500 gold"
+    ]
+   }
+  ],
+  "source": "b5/w01-price-news"
+ },
+ {
+  "id": "stored-passages-chosen-by-wording/first",
+  "area": "routing",
+  "cause": "stored passages chosen by wording",
+  "rules": [
+   "coverage/coverage-equipment-upgrade",
+   "intent/intent-requested-equipment-upgrade"
+  ],
+  "previousHead": "refused",
+  "game": "World of Warcraft",
+  "question": "How do I upgrade my weapons early in the game?",
+  "pages": [
+   {
+    "title": "World of Warcraft weapon upgrades",
+    "body": "<h1>Weapon upgrades</h1><p>Weapons need upgrades in World of Warcraft.</p><p>The smith at the first camp upgrades weapons for new players.</p>",
+    "url": "https://worldofwarcraft.blizzard.com/en-us/news/24001108/guide"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The smith at the first camp upgrades weapons for new players.",
+    "evidence": [
+     "smith at the first camp upgrades weapons for new players"
+    ]
+   }
+  ],
+  "source": "b5/w29-upgrade-news"
+ },
+ {
+  "id": "word-overlap-ranking-of-long-pages/first",
+  "area": "routing",
+  "cause": "word-overlap ranking of long pages",
+  "rules": [
+   "coverage/coverage-term-coverage",
+   "intent/intent-answer-style-clause",
+   "intent/intent-experience-preamble",
+   "intent/intent-platform-difficulty-strip",
+   "intent/intent-question-label",
+   "intent/intent-request-framing",
+   "intent/intent-retrieval-terms",
+   "intent/intent-topical-request"
+  ],
+  "previousHead": "refused",
+  "residual": "The verb \"build\" is read as a request for a character build, which costs the player one question about the goal.",
+  "game": "Lantern Reach",
+  "question": "What should I build first?",
+  "pages": [
+   {
+    "title": "Lantern Reach first base guide",
+    "body": "<h1>Lantern Reach first base</h1><p>The first base is a camp in Lantern Reach.</p><p>Put up a workbench before anything else.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Put up a workbench before anything else.",
+    "evidence": [
+     "Put up a workbench before anything else"
+    ]
+   }
+  ],
+  "source": "b6/w6-08-build-verb"
+ },
+ {
+  "id": "word-overlap-ranking-of-long-pages/reworded",
+  "area": "routing",
+  "cause": "word-overlap ranking of long pages",
+  "rules": [
+   "coverage/coverage-term-coverage",
+   "intent/intent-answer-style-clause",
+   "intent/intent-experience-preamble",
+   "intent/intent-platform-difficulty-strip",
+   "intent/intent-question-label",
+   "intent/intent-request-framing",
+   "intent/intent-retrieval-terms",
+   "intent/intent-topical-request"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "What should I put up first?",
+  "pages": [
+   {
+    "title": "Lantern Reach first base guide",
+    "body": "<h1>Lantern Reach first base</h1><p>The first base is a camp in Lantern Reach.</p><p>Put up a workbench before anything else.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Put up a workbench before anything else.",
+    "evidence": [
+     "Put up a workbench before anything else"
+    ]
+   }
+  ],
+  "source": "b6/w6-08-build-verb--control"
+ },
+ {
+  "id": "official-article-kept-out-of-the-reading-lane/first",
+  "area": "routing",
+  "cause": "official article kept out of the reading lane",
+  "rules": [
+   "completeness/critic-subject-name-pattern",
+   "coverage/coverage-action-instruction",
+   "coverage/coverage-completion-procedures",
+   "coverage/coverage-conversion-result",
+   "coverage/coverage-dependent-limits",
+   "coverage/coverage-detached-qualification",
+   "coverage/coverage-material-acquisition",
+   "coverage/coverage-mechanic-claims",
+   "coverage/coverage-named-execution",
+   "coverage/coverage-operation-setting",
+   "coverage/coverage-overview-facts",
+   "coverage/coverage-patch-claims",
+   "coverage/coverage-procedure-topic-identity",
+   "coverage/coverage-recipe-identity",
+   "coverage/coverage-release-wide-balance-absence",
+   "coverage/coverage-relevant-guide-contribution",
+   "coverage/coverage-required-materials",
+   "coverage/coverage-scope-evidence-paragraphs",
+   "coverage/coverage-subject-detail-supports",
+   "coverage/coverage-subject-facet-matches",
+   "coverage/coverage-subject-fact-parsers",
+   "coverage/coverage-subject-passages",
+   "intent/intent-acquisition-object-request",
+   "intent/intent-focused-completion-title",
+   "intent/intent-named-guide-subject",
+   "intent/intent-operation-setting-request",
+   "intent/intent-procedure-request",
+   "intent/intent-requested-completion-title"
+  ],
+  "previousHead": "refused",
+  "game": "Star Wars: The Old Republic",
+  "question": "Where do I find the requirements for the Moonblade quest?",
+  "pages": [
+   {
+    "url": "https://www.swtor.com/patchnotes/moonblade-quest-1",
+    "title": "Moonblade quest | Star Wars: The Old Republic",
+    "body": "<h1>Star Wars: The Old Republic – Moonblade quest</h1><p>The Moonblade quest is a new side quest in Star Wars: The Old Republic.</p><p>The Moonblade quest requires level 40 and the Moon Key.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "You need level 40 and the Moon Key.",
+    "evidence": [
+     "The Moonblade quest requires level 40 and the Moon Key"
+    ]
+   }
+  ],
+  "source": "b6/w6-02-acquisition"
+ },
+ {
+  "id": "official-article-kept-out-of-the-reading-lane/reworded",
+  "area": "routing",
+  "cause": "official article kept out of the reading lane",
+  "rules": [
+   "completeness/critic-subject-name-pattern",
+   "coverage/coverage-action-instruction",
+   "coverage/coverage-completion-procedures",
+   "coverage/coverage-conversion-result",
+   "coverage/coverage-dependent-limits",
+   "coverage/coverage-detached-qualification",
+   "coverage/coverage-material-acquisition",
+   "coverage/coverage-mechanic-claims",
+   "coverage/coverage-named-execution",
+   "coverage/coverage-operation-setting",
+   "coverage/coverage-overview-facts",
+   "coverage/coverage-patch-claims",
+   "coverage/coverage-procedure-topic-identity",
+   "coverage/coverage-recipe-identity",
+   "coverage/coverage-release-wide-balance-absence",
+   "coverage/coverage-relevant-guide-contribution",
+   "coverage/coverage-required-materials",
+   "coverage/coverage-scope-evidence-paragraphs",
+   "coverage/coverage-subject-detail-supports",
+   "coverage/coverage-subject-facet-matches",
+   "coverage/coverage-subject-fact-parsers",
+   "coverage/coverage-subject-passages",
+   "intent/intent-acquisition-object-request",
+   "intent/intent-focused-completion-title",
+   "intent/intent-named-guide-subject",
+   "intent/intent-operation-setting-request",
+   "intent/intent-procedure-request",
+   "intent/intent-requested-completion-title"
+  ],
+  "previousHead": "delivered",
+  "game": "Star Wars: The Old Republic",
+  "question": "Where do I find the requirements for the Moonblade quest?",
+  "pages": [
+   {
+    "url": "https://guide-1.example.org/moonblade-quest-1",
+    "title": "Moonblade quest | Star Wars: The Old Republic",
+    "body": "<h1>Star Wars: The Old Republic – Moonblade quest</h1><p>The Moonblade quest is a new side quest in Star Wars: The Old Republic.</p><p>The Moonblade quest requires level 40 and the Moon Key.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "You need level 40 and the Moon Key.",
+    "evidence": [
+     "The Moonblade quest requires level 40 and the Moon Key"
+    ]
+   }
+  ],
+  "source": "b6/w6-02-acquisition--web"
+ },
+ {
+  "id": "official-patch-article-barred-from-the-reading/first",
+  "area": "routing",
+  "cause": "official patch article barred from the reading",
+  "rules": [
+   "coverage/coverage-prerequisite-reader",
+   "coverage/coverage-requirement-supported",
+   "coverage/coverage-term-threshold",
+   "coverage/coverage-untyped-exact-terms",
+   "intent/intent-coordinated-title",
+   "intent/intent-coverage-term-threshold",
+   "intent/intent-detail-start-split",
+   "intent/intent-leading-context-merge",
+   "intent/intent-patch-clause-normalisation",
+   "intent/intent-patch-requirement-branch",
+   "intent/intent-request-clauses",
+   "intent/intent-request-requirements",
+   "intent/intent-scope-unresolved",
+   "intent/intent-shared-predicate-expansion",
+   "intent/intent-source-preamble-strip",
+   "intent/intent-untyped-clause-terms"
+  ],
+  "previousHead": "refused",
+  "game": "Star Wars: The Old Republic",
+  "question": "What got changed for lightsabers in the latest patch?",
+  "pages": [
+   {
+    "url": "https://www.swtor.com/patchnotes",
+    "title": "Star Wars: The Old Republic patch notes",
+    "body": "<h1>Star Wars: The Old Republic patch notes</h1><p>Game: Star Wars: The Old Republic.</p><p>Patch notes listing. 11/18/2026 - Game Update 7.9.</p><p>Platforms: all. Regions: all.</p><p>Star Wars: The Old Republic provides this official release listing to establish the applicable game update.</p>"
+   },
+   {
+    "url": "https://www.swtor.com/patchnotes/11182026/game-update-79",
+    "title": "Star Wars: The Old Republic Game Update 7.9 patch notes",
+    "body": "<h1>Star Wars: The Old Republic Game Update 7.9 patch notes</h1><p>Game: Star Wars: The Old Republic.</p><p>Patch: 7.9. Platforms: all. Regions: all.</p><p>These are the official notes for Star Wars: The Old Republic.</p><p>Lightsabers deal 5% more damage.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Lightsabers deal 5% more damage.",
+    "evidence": [
+     "Lightsabers deal 5% more damage"
+    ],
+    "cites": [
+     1
+    ]
+   }
+  ],
+  "source": "b7/q02-patch-no-change-verb"
+ },
+ {
+  "id": "hint-replaces-the-question-s-words-in-ranking/first",
+  "area": "routing",
+  "cause": "hint replaces the question's words in ranking",
+  "rules": [
+   "intent/intent-checked-conditional-outcome",
+   "intent/intent-checked-execution-request",
+   "intent/intent-checked-location",
+   "intent/intent-coverage-intent-resolution",
+   "intent/intent-explicit-overview-gate",
+   "intent/intent-hinted-subject-gate",
+   "intent/intent-ingredient-quantity-followup",
+   "intent/intent-material-amount-request",
+   "intent/intent-open-overview-gate",
+   "intent/intent-overview-cues",
+   "intent/intent-recipe-intent-projection",
+   "intent/intent-recipe-topic",
+   "intent/intent-single-question"
+  ],
+  "previousHead": "refused",
+  "game": "Star Harvest",
+  "question": "What goes into crafting a Moonblade? How many of each?",
+  "semantic": {
+   "topic": "Moonblade",
+   "evidenceRequirements": [
+    "list the ingredients with their quantities for a Moonblade"
+   ],
+   "interpretation": "The player wants the ingredients of the Moonblade and their quantities."
+  },
+  "parts": [
+   {
+    "text": "What goes into crafting a Moonblade?",
+    "status": "ANSWERED"
+   },
+   {
+    "text": "How many of each?",
+    "status": "ANSWERED"
+   }
+  ],
+  "pages": [
+   {
+    "title": "Star Harvest Moonblade guide",
+    "body": "<h1>Star Harvest Moonblade</h1><p>The Moonblade is a curved sword in Star Harvest. It is the first silver blade that most players own, and it stays useful until the last region of the story. This page covers its skill, its upgrades, its story and the way to get one.</p><p>The Moonblade deals cold damage. Cold slows an enemy for a short time and breaks the shell of crabs, golems and other hard targets. It does little against wolves and bears, so carry a second sword or a bow when you travel through the inland forest.</p><p>The Moonblade swings a little slower than a straight sword of the same size. In return its reach is longer, and the last blow of a chain hits everything in a wide arc in front of you. Learn that timing first, because most of the power of the Moonblade lies in the last blow.</p><p>Two hands are not needed. You can hold a lantern, a small shield or a charm in the other hand, and each of them changes how the chain of the Moonblade ends. A shield adds a push, a lantern adds light damage and a charm shortens the wait until the skill is ready again.</p><p>Players who like to stay mobile will feel at home with the Moonblade. You can roll out of every part of the chain except the last blow, and the roll does not reset the chain. After the roll you go on where you stopped, which is a rare trait among the swords of Star Harvest.</p><h2>Skill</h2><p>The skill of the Moonblade is called Rising Tide. Hold the attack button until the edge glows, then let go. The Moonblade sends a wave of cold along the ground that travels about ten steps and slows everything that it touches on the way.</p><p>Rising Tide costs no stamina. It uses a small part of your focus instead, and the cost grows when you use it several times in a row. Wait a few seconds between two waves, and the Moonblade goes back to the low cost on its own.</p><p>The wave passes through shields and over low walls. It does not climb stairs, though, and it stops at deep water. In the harbour fights this matters a lot, because half of the enemies stand on boats where the wave of the Moonblade cannot reach them.</p><p>Enemies that are slowed by Rising Tide take more damage from the last blow of the chain. A good habit is therefore to open every fight with the wave, to close the distance while the enemy is slow and to land the full chain of the Moonblade before the cold wears off.</p><p>The sound of the wave attracts other enemies close by. That is a problem in the mines, where groups stand close together, and an advantage on open ground, where you want them to come to you one after the other. The Moonblade rewards players who choose the place of a fight with care.</p><h2>Upgrades</h2><p>Each upgrade of the Moonblade adds a fixed amount of cold damage and a little weight. The first five steps are cheap and give the most, so take them as soon as you can. After the fifth step the Moonblade asks for rare stones, and you should think about what else you want to improve.</p><p>The smith in the harbour can take the Moonblade to the fifth step. For every step beyond that you have to visit the master in the capital, who asks for a favour before he works for you. The favour takes one evening and is a pleasant little story of its own.</p><p>At the seventh step the Moonblade gets a second line on its card. You can choose between a longer slow, a wider last blow and a cheaper skill. The choice is not final. For a small fee the master takes the line off again and lets you pick another one.</p><p>Do not feed the Moonblade to another sword. The game offers this when your pack is full, and it warns you only once. The stones that you spent on the Moonblade are gone when you do it, and there is no vendor who sells the sword back to you.</p><p>Runes work on the Moonblade from the third step on. A rune of frost is a waste, because the slow does not stack. Pick a rune of haste for the chain or a rune of focus for the skill, and keep the last slot of the Moonblade free until you know how you want to play.</p><h2>Where to look</h2><p>Take the ferry to the drowned quarter and wait for low tide. The streets are safe to walk then, but the water comes back quickly, so keep an eye on the marks on the walls. A bell rings twice before the tide turns, and after the second bell you have about a minute left.</p><p>The flooded chapel stands at the end of the main street. Its front door is barred. Walk around the building and climb in through the broken window on the north side. Two crabs sit inside, and both of them sleep as long as you do not step on the loose boards near the bench.</p><p>The sword rests in a chest behind the altar of the flooded chapel. The chest has no lock. Lift the lid slowly, because a fast pull wakes the crabs. Everybody who plays with you can take one from the same chest, so there is no need to come back with each friend.</p><p>Leave the way you came. The stairs to the tower look tempting, but they end at a closed hatch that opens only much later in the story. If the water has already risen, climb onto the altar and wait there. The tide falls again after a few minutes and nothing can reach you.</p><p>You can come back to the drowned quarter whenever you like. The chest stays open, the crabs return each night, and the fishermen at the pier sell oil that keeps your lantern burning under water, which makes the visit a good deal more comfortable than the first one.</p><h2>Crafting</h2><p>You can also craft the sword yourself once you have the pattern. The pattern is sold by the widow of the smith, who has her stall beside the well. She asks for a favour first, which is a short walk to the old mill, and then she sells you the pattern for a handful of coins.</p><p>Go to any forge with the pattern in your pack. What goes into crafting it is simple: three bars of iron and one gem. The gem decides the colour of the edge and nothing else, so use the cheapest one that you can find and keep the rare stones for your charms.</p><p>The iron has to be clean. Raw iron from the pits goes into the smelter first, and two lumps give one bar. If you are short of iron, buy it from the carter on market days, because his price is lower than the price of the smith and he never runs out.</p><p>The work takes a moment and cannot fail. You may leave the forge while the piece cools down, and the guild keeps it for you if you forget about it. The first one that you make also gives you a small amount of experience in your craft, and later ones give a little less.</p><p>Selling your own work pays well in the first weeks. The vendor in the capital takes one piece a day at the full price and lowers the price after that, so spread your sales over a few days and try different vendors when you travel.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Three bars of iron and one gem go into it.",
+    "evidence": [
+     "What goes into crafting it is simple: three bars of iron and one gem"
+    ]
+   }
+  ],
+  "source": "b7/r12-how-many-of-each"
+ },
+ {
+  "id": "question-topic-lost-to-ignored-words/first",
+  "area": "intake",
+  "cause": "question topic lost to ignored words",
+  "rules": [
+   "sources/sources-stored-empty-query-gate"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "How do I use the ring?",
+  "pages": [
+   {
+    "title": "Elden Ring ring guide",
+    "body": "<h1>Elden Ring rings</h1><p>Every ring in Elden Ring has a passive effect.</p><p>Open the equipment menu and put the ring in a free slot to use it.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Open the equipment menu and put it in a free slot.",
+    "evidence": [
+     "Open the equipment menu and put the ring in a free slot to use it"
+    ]
+   }
+  ],
+  "source": "b3/topic-ring"
+ },
+ {
+  "id": "question-topic-lost-to-ignored-words/reworded",
+  "area": "intake",
+  "cause": "question topic lost to ignored words",
+  "rules": [
+   "sources/sources-stored-empty-query-gate"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "How do I use the talisman?",
+  "pages": [
+   {
+    "title": "Elden Ring talisman guide",
+    "body": "<h1>Elden Ring talismans</h1><p>Every talisman in Elden Ring has a passive effect.</p><p>Open the equipment menu and put the talisman in a free slot to use it.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Open the equipment menu and put it in a free slot.",
+    "evidence": [
+     "Open the equipment menu and put the talisman in a free slot to use it"
+    ]
+   }
+  ],
+  "source": "b3/topic-ring"
+ },
+ {
+  "id": "version-words-read-without-their-clause/first",
+  "area": "intake",
+  "cause": "version words read without their clause",
+  "rules": [
+   "identity/identity-explicit-version-extraction"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "I last played version 1.2. Where is the blacksmith in version 1.4?",
+  "parts": [
+   {
+    "text": "I last played version 1.2.",
+    "status": "CONTEXT"
+   },
+   {
+    "text": "Where is the blacksmith in version 1.4?",
+    "status": "ANSWERED"
+   }
+  ],
+  "pages": [
+   {
+    "title": "Lantern Reach blacksmith guide",
+    "body": "<h1>Lantern Reach blacksmith</h1><p>This Lantern Reach guide covers version 1.4.</p><p>Since version 1.4 the blacksmith stands beside the north well.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The blacksmith stands beside the north well.",
+    "evidence": [
+     "the blacksmith stands beside the north well"
+    ]
+   }
+  ],
+  "source": "b3/version-played-before"
+ },
+ {
+  "id": "version-words-read-without-their-clause/reworded",
+  "area": "intake",
+  "cause": "version words read without their clause",
+  "rules": [
+   "identity/identity-explicit-version-extraction"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "I last played two years ago. Where is the blacksmith in version 1.4?",
+  "parts": [
+   {
+    "text": "I last played two years ago.",
+    "status": "CONTEXT"
+   },
+   {
+    "text": "Where is the blacksmith in version 1.4?",
+    "status": "ANSWERED"
+   }
+  ],
+  "pages": [
+   {
+    "title": "Lantern Reach blacksmith guide",
+    "body": "<h1>Lantern Reach blacksmith</h1><p>This Lantern Reach guide covers version 1.4.</p><p>Since version 1.4 the blacksmith stands beside the north well.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The blacksmith stands beside the north well.",
+    "evidence": [
+     "the blacksmith stands beside the north well"
+    ]
+   }
+  ],
+  "source": "b3/version-played-before"
+ },
+ {
+  "id": "freshness-decided-from-single-words/first",
+  "area": "intake",
+  "cause": "freshness decided from single words",
+  "rules": [
+   "webcontext/webcontext-freshness-sensitivity-trigger"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Which version of the harbour key opens the north gate? https://harbour-guides.example.org/harbour-key",
+  "parts": [
+   {
+    "text": "Which version of the harbour key opens the north gate?",
+    "status": "ANSWERED"
+   },
+   {
+    "text": "https://harbour-guides.example.org/harbour-key",
+    "status": "CONTEXT"
+   }
+  ],
+  "pages": [
+   {
+    "title": "Lantern Reach harbour key guide",
+    "body": "<h1>Lantern Reach harbour key</h1><p>The harbour key is an item in Lantern Reach.</p><p>The brass version of the harbour key opens the north gate.</p>",
+    "url": "https://harbour-guides.example.org/harbour-key"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The brass version of the harbour key opens the north gate.",
+    "evidence": [
+     "The brass version of the harbour key opens the north gate"
+    ]
+   }
+  ],
+  "source": "b3/supplied-version-word"
+ },
+ {
+  "id": "freshness-decided-from-single-words/reworded",
+  "area": "intake",
+  "cause": "freshness decided from single words",
+  "rules": [
+   "webcontext/webcontext-freshness-sensitivity-trigger"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Which copy of the harbour key opens the north gate? https://harbour-guides.example.org/harbour-key",
+  "parts": [
+   {
+    "text": "Which copy of the harbour key opens the north gate?",
+    "status": "ANSWERED"
+   },
+   {
+    "text": "https://harbour-guides.example.org/harbour-key",
+    "status": "CONTEXT"
+   }
+  ],
+  "pages": [
+   {
+    "title": "Lantern Reach harbour key guide",
+    "body": "<h1>Lantern Reach harbour key</h1><p>The harbour key is an item in Lantern Reach.</p><p>The brass copy of the harbour key opens the north gate.</p>",
+    "url": "https://harbour-guides.example.org/harbour-key"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The brass copy of the harbour key opens the north gate.",
+    "evidence": [
+     "The brass copy of the harbour key opens the north gate"
+    ]
+   }
+  ],
+  "source": "b3/supplied-version-word"
+ },
+ {
+  "id": "named-progress-point-not-recognised/first",
+  "area": "intake",
+  "cause": "named progress point not recognised",
+  "rules": [
+   "clear/clear-coverage-progression-clarification",
+   "clear/clear-evidence-progress-point"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "Where should I go after the first boss?",
+  "pages": [
+   {
+    "title": "Elden Ring early route guide",
+    "body": "<h1>Elden Ring early route</h1><p>This Elden Ring guide covers the first hours.</p><p>After the first boss, ride north to the Church of Elleh.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "After the first boss, ride north to the Church of Elleh.",
+    "evidence": [
+     "After the first boss, ride north to the Church of Elleh"
+    ]
+   }
+  ],
+  "source": "b3/point-after-first-boss"
+ },
+ {
+  "id": "named-progress-point-not-recognised/reworded",
+  "area": "intake",
+  "cause": "named progress point not recognised",
+  "rules": [
+   "clear/clear-coverage-progression-clarification",
+   "clear/clear-evidence-progress-point"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "Where should I ride after the first boss?",
+  "pages": [
+   {
+    "title": "Elden Ring early route guide",
+    "body": "<h1>Elden Ring early route</h1><p>This Elden Ring guide covers the first hours.</p><p>After the first boss, ride north to the Church of Elleh.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "After the first boss, ride north to the Church of Elleh.",
+    "evidence": [
+     "After the first boss, ride north to the Church of Elleh"
+    ]
+   }
+  ],
+  "source": "b3/point-after-first-boss"
+ },
+ {
+  "id": "historical-scope-read-from-words/first",
+  "area": "intake",
+  "cause": "historical scope read from words",
+  "rules": [
+   "clear/clear-source-historical",
+   "identity/identity-freshness-preconditions"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "How did the vendor work back in patch 1.2?",
+  "pages": [
+   {
+    "title": "Lantern Reach vendor guide",
+    "body": "<h1>Harbour vendor</h1><p>The harbour vendor is a merchant in Lantern Reach.</p><p>Patch: 1.2.</p><p>Effective until: 2024-06-01.</p><p>The vendor restocks every morning and sells three lanterns a day.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The vendor restocked every morning and sold three lanterns a day.",
+    "evidence": [
+     "The vendor restocks every morning and sells three lanterns a day"
+    ]
+   }
+  ],
+  "source": "b4/r09-back-in-patch"
+ },
+ {
+  "id": "historical-scope-read-from-words/reworded",
+  "area": "intake",
+  "cause": "historical scope read from words",
+  "rules": [
+   "clear/clear-source-historical",
+   "identity/identity-freshness-preconditions"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "As of patch 1.2, how did the vendor work?",
+  "pages": [
+   {
+    "title": "Lantern Reach vendor guide",
+    "body": "<h1>Harbour vendor</h1><p>The harbour vendor is a merchant in Lantern Reach.</p><p>Patch: 1.2.</p><p>Effective until: 2024-06-01.</p><p>The vendor restocks every morning and sells three lanterns a day.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The vendor restocked every morning and sold three lanterns a day.",
+    "evidence": [
+     "The vendor restocks every morning and sells three lanterns a day"
+    ]
+   }
+  ],
+  "source": "b4/r09-back-in-patch--control"
+ },
+ {
+  "id": "platform-need-read-from-question-words/first",
+  "area": "intake",
+  "cause": "platform need read from question words",
+  "rules": [
+   "identity/identity-applicability-scope-required",
+   "identity/identity-reviewed-patch-platforms"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Which lever controls the drawbridge?",
+  "pages": [
+   {
+    "title": "Lantern Reach gatehouse guide",
+    "body": "<h1>Gatehouse</h1><p>The gatehouse is a location in Lantern Reach.</p><p>The left lever controls the drawbridge.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The left lever controls it.",
+    "evidence": [
+     "The left lever controls the drawbridge"
+    ]
+   }
+  ],
+  "source": "b4/r38-lever-controls"
+ },
+ {
+  "id": "platform-need-read-from-question-words/reworded",
+  "area": "intake",
+  "cause": "platform need read from question words",
+  "rules": [
+   "identity/identity-applicability-scope-required",
+   "identity/identity-reviewed-patch-platforms"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Which lever moves the drawbridge?",
+  "pages": [
+   {
+    "title": "Lantern Reach gatehouse guide",
+    "body": "<h1>Gatehouse</h1><p>The gatehouse is a location in Lantern Reach.</p><p>The left lever moves the drawbridge.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The left lever moves it.",
+    "evidence": [
+     "The left lever moves the drawbridge"
+    ]
+   }
+  ],
+  "source": "b4/r38-lever-controls--control"
+ },
+ {
+  "id": "edition-read-from-question-wording/first",
+  "area": "intake",
+  "cause": "edition: read from question wording",
+  "rules": [
+   "identity/identity-request-extra-content",
+   "identity/identity-request-scope-text",
+   "identity/identity-unrequested-edition-qualification"
+  ],
+  "previousHead": "refused",
+  "game": "World of Warcraft",
+  "question": "I don't own the expansion, where do I level?",
+  "parts": [
+   {
+    "text": "I don't own the expansion, where do I level?",
+    "status": "ANSWERED"
+   }
+  ],
+  "pages": [
+   {
+    "title": "World of Warcraft levelling guide",
+    "body": "<h1>Levelling</h1><p>Levelling zones are areas in World of Warcraft.</p><p>Players without the expansion level in Westfall and then in Redridge.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Level in Westfall and then in Redridge.",
+    "evidence": [
+     "Players without the expansion level in Westfall and then in Redridge"
+    ]
+   }
+  ],
+  "source": "b4/r31-do-not-own-expansion"
+ },
+ {
+  "id": "edition-read-from-question-wording/reworded",
+  "area": "intake",
+  "cause": "edition: read from question wording",
+  "rules": [
+   "identity/identity-request-extra-content",
+   "identity/identity-request-scope-text",
+   "identity/identity-unrequested-edition-qualification"
+  ],
+  "previousHead": "delivered",
+  "game": "World of Warcraft",
+  "question": "Without the expansion, where do I level?",
+  "pages": [
+   {
+    "title": "World of Warcraft levelling guide",
+    "body": "<h1>Levelling</h1><p>Levelling zones are areas in World of Warcraft.</p><p>Players without the expansion level in Westfall and then in Redridge.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Level in Westfall and then in Redridge.",
+    "evidence": [
+     "Players without the expansion level in Westfall and then in Redridge"
+    ]
+   }
+  ],
+  "source": "b4/r31-do-not-own-expansion--control"
+ },
+ {
+  "id": "edition-default-is-the-base-game/first",
+  "area": "intake",
+  "cause": "edition: default is the base game",
+  "rules": [
+   "identity/identity-registry-expansion-scope",
+   "identity/identity-request-edition"
+  ],
+  "previousHead": "refused",
+  "residual": "The registry names the base game as the default edition. A page about an expansion is not used until the player names the expansion.",
+  "game": "Elden Ring",
+  "question": "Where do I find the Backhand Blade?",
+  "pages": [
+   {
+    "title": "Backhand Blade | Elden Ring Wiki",
+    "body": "<h1>Backhand Blade</h1><p>The Backhand Blade is a weapon in Elden Ring. It is part of Shadow of the Erdtree.</p><p>You find the Backhand Blade on a corpse north of the Scorched Ruins.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It lies on a corpse north of the Scorched Ruins, and it is part of Shadow of the Erdtree.",
+    "evidence": [
+     "You find the Backhand Blade on a corpse north of the Scorched Ruins",
+     "It is part of Shadow of the Erdtree"
+    ]
+   }
+  ],
+  "source": "b4/r32-backhand-blade"
+ },
+ {
+  "id": "edition-default-is-the-base-game/reworded",
+  "area": "intake",
+  "cause": "edition: default is the base game",
+  "rules": [
+   "identity/identity-registry-expansion-scope",
+   "identity/identity-request-edition"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "Where do I find the Backhand Blade?",
+  "pages": [
+   {
+    "title": "Backhand Blade | Elden Ring Wiki",
+    "body": "<h1>Backhand Blade</h1><p>The Backhand Blade is a weapon in Elden Ring. It is a light weapon.</p><p>You find the Backhand Blade on a corpse north of the Scorched Ruins.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It lies on a corpse north of the Scorched Ruins.",
+    "evidence": [
+     "You find the Backhand Blade on a corpse north of the Scorched Ruins"
+    ]
+   }
+  ],
+  "source": "b4/r32-backhand-blade--control"
+ },
+ {
+  "id": "question-asked-before-the-evidence-is-read/first",
+  "area": "intake",
+  "cause": "question asked before the evidence is read",
+  "rules": [
+   "completeness/critic-progression-nonstate-wording",
+   "intent/intent-non-affirmative-state-filter",
+   "intent/intent-player-context-resolution",
+   "intent/intent-progression-assessment",
+   "intent/intent-progression-generic-terms",
+   "intent/intent-progression-query-pattern",
+   "intent/intent-question-progress",
+   "intent/intent-question-scope",
+   "intent/intent-stop-words",
+   "intent/intent-useful-progress-value",
+   "intent/intent-user-decision-gap"
+  ],
+  "previousHead": "refused",
+  "residual": "A player who is undecided between two options is asked first, also where the page settles it.",
+  "game": "Elden Ring",
+  "question": "I'm torn between Strength and Dexterity. Which scales better with the Claymore?",
+  "parts": [
+   {
+    "text": "I'm torn between Strength and Dexterity.",
+    "status": "CONTEXT"
+   },
+   {
+    "text": "Which scales better with the Claymore?",
+    "status": "ANSWERED"
+   }
+  ],
+  "pages": [
+   {
+    "title": "Elden Ring Claymore guide",
+    "body": "<h1>Claymore</h1><p>The Claymore is a greatsword in Elden Ring.</p><p>The Claymore scales better with Strength than with Dexterity.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Claymore scales better with Strength than with Dexterity.",
+    "evidence": [
+     "Claymore scales better with Strength than with Dexterity"
+    ]
+   }
+  ],
+  "source": "b5/r38-torn-own"
+ },
+ {
+  "id": "release-wording-read-as-currentness-demand/first",
+  "area": "intake",
+  "cause": "release wording read as currentness demand",
+  "rules": [
+   "intent/intent-balance-change-wording",
+   "intent/intent-current-compatibility-wording",
+   "intent/intent-freshness-classification",
+   "intent/intent-freshness-disposition",
+   "intent/intent-historical-scope",
+   "intent/intent-live-currentness",
+   "intent/intent-patch-change-request",
+   "intent/intent-source-scoped-delivery",
+   "intent/intent-verified-release-demand"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Where is the historical museum?",
+  "pages": [
+   {
+    "title": "Lantern Reach historical museum guide",
+    "body": "<h1>Historical museum</h1><p>This Lantern Reach guide covers the harbour district.</p><p>The historical museum stands behind the town hall.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The historical museum stands behind the town hall.",
+    "evidence": [
+     "historical museum stands behind the town hall"
+    ]
+   }
+  ],
+  "source": "b5/r14-museum-own"
+ },
+ {
+  "id": "intake-question-from-an-empty-term-list/first",
+  "area": "intake",
+  "cause": "intake question from an empty term list",
+  "rules": [
+   "intent/intent-claim-coverage-terms"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "Who is the first boss?",
+  "pages": [
+   {
+    "title": "Elden Ring bosses guide",
+    "body": "<h1>Elden Ring bosses</h1><p>This page lists the bosses of Elden Ring in the usual order.</p><p>The first boss on the main road is Margit, the Fell Omen.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The first boss on the main road is Margit, the Fell Omen.",
+    "evidence": [
+     "The first boss on the main road is Margit, the Fell Omen"
+    ]
+   }
+  ],
+  "source": "b6/w6-11-first-boss"
+ },
+ {
+  "id": "intake-question-from-an-empty-term-list/reworded",
+  "area": "intake",
+  "cause": "intake question from an empty term list",
+  "rules": [
+   "intent/intent-claim-coverage-terms"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "Who is the first boss on the road?",
+  "pages": [
+   {
+    "title": "Elden Ring bosses guide",
+    "body": "<h1>Elden Ring bosses</h1><p>This page lists the bosses of Elden Ring in the usual order.</p><p>The first boss on the main road is Margit, the Fell Omen.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The first boss on the main road is Margit, the Fell Omen.",
+    "evidence": [
+     "The first boss on the main road is Margit, the Fell Omen"
+    ]
+   }
+  ],
+  "source": "b6/w6-11-first-boss--control"
+ },
+ {
+  "id": "request-phrase-rule-before-the-reading/first",
+  "area": "intake",
+  "cause": "request phrase rule before the reading",
+  "rules": [
+   "hybrid/hybrid-build-goal-required",
+   "hybrid/hybrid-clarification-pending-unchanged",
+   "hybrid/hybrid-expansion-content-edition",
+   "hybrid/hybrid-freshness-hint-precedence",
+   "hybrid/hybrid-game-declaration-conflict",
+   "hybrid/hybrid-guide-handoff-needs-question",
+   "hybrid/hybrid-multi-version-scope",
+   "hybrid/hybrid-platform-region-required",
+   "hybrid/hybrid-progress-point-required",
+   "hybrid/hybrid-specific-source-reference"
+  ],
+  "previousHead": "refused",
+  "residual": "A question that names the expansion content without its edition costs the player one question.",
+  "game": "Elden Ring",
+  "question": "Can I skip the DLC bosses and still finish the main story?",
+  "pages": [
+   {
+    "title": "Elden Ring main story guide",
+    "body": "<h1>Main story in Elden Ring</h1><p>The main story of Elden Ring ends with the Elden Beast.</p><p>You can finish the main story without fighting any DLC boss.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Yes. You can finish the main story without fighting any DLC boss.",
+    "evidence": [
+     "You can finish the main story without fighting any DLC boss"
+    ]
+   }
+  ],
+  "source": "b2/r11-skip-dlc-bosses"
+ },
+ {
+  "id": "request-phrase-rule-before-the-reading/reworded",
+  "area": "intake",
+  "cause": "request phrase rule before the reading",
+  "rules": [
+   "hybrid/hybrid-build-goal-required",
+   "hybrid/hybrid-clarification-pending-unchanged",
+   "hybrid/hybrid-expansion-content-edition",
+   "hybrid/hybrid-freshness-hint-precedence",
+   "hybrid/hybrid-game-declaration-conflict",
+   "hybrid/hybrid-guide-handoff-needs-question",
+   "hybrid/hybrid-multi-version-scope",
+   "hybrid/hybrid-platform-region-required",
+   "hybrid/hybrid-progress-point-required",
+   "hybrid/hybrid-specific-source-reference"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "Can I skip the optional bosses and still finish the main story?",
+  "pages": [
+   {
+    "title": "Elden Ring main story guide",
+    "body": "<h1>Main story in Elden Ring</h1><p>The main story of Elden Ring ends with the Elden Beast.</p><p>You can finish the main story without fighting any optional boss.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Yes. You can finish the main story without fighting any optional boss.",
+    "evidence": [
+     "You can finish the main story without fighting any optional boss"
+    ]
+   }
+  ],
+  "source": "b2/r11-skip-optional-control"
+ },
+ {
+  "id": "second-freshness-word-list-after-admission/first",
+  "area": "intake",
+  "cause": "second freshness word list after admission",
+  "rules": [
+   "pipeline/pipeline-freshness-gate"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Which version of the Moonblade does the harbour smith sell? I am reading https://guides.example.org/moonblade",
+  "parts": [
+   {
+    "text": "Which version of the Moonblade does the harbour smith sell?",
+    "status": "ANSWERED"
+   },
+   {
+    "text": "I am reading https://guides.example.org/moonblade",
+    "status": "CONTEXT"
+   }
+  ],
+  "pages": [
+   {
+    "url": "https://guides.example.org/moonblade",
+    "title": "Lantern Reach Moonblade guide",
+    "body": "<h1>Moonblade in Lantern Reach</h1><p>The Moonblade is a sword in Lantern Reach.</p><p>The harbour smith sells the silver Moonblade. The gold one is a quest reward.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The harbour smith sells the silver Moonblade.",
+    "evidence": [
+     "The harbour smith sells the silver Moonblade"
+    ]
+   }
+  ],
+  "source": "b2/r26-supplied-guide-which-version"
+ },
+ {
+  "id": "second-freshness-word-list-after-admission/reworded",
+  "area": "intake",
+  "cause": "second freshness word list after admission",
+  "rules": [
+   "pipeline/pipeline-freshness-gate"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Which kind of Moonblade does the harbour smith sell? I am reading https://guides.example.org/moonblade",
+  "parts": [
+   {
+    "text": "Which kind of Moonblade does the harbour smith sell?",
+    "status": "ANSWERED"
+   },
+   {
+    "text": "I am reading https://guides.example.org/moonblade",
+    "status": "CONTEXT"
+   }
+  ],
+  "pages": [
+   {
+    "url": "https://guides.example.org/moonblade",
+    "title": "Lantern Reach Moonblade guide",
+    "body": "<h1>Moonblade in Lantern Reach</h1><p>The Moonblade is a sword in Lantern Reach.</p><p>The harbour smith sells the silver Moonblade. The gold one is a quest reward.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The harbour smith sells the silver Moonblade.",
+    "evidence": [
+     "The harbour smith sells the silver Moonblade"
+    ]
+   }
+  ],
+  "source": "b2/r26-supplied-guide-which-kind-control"
+ },
+ {
+  "id": "redaction-of-a-request-label-ends-the-request/first",
+  "area": "intake",
+  "cause": "redaction of a request label ends the request",
+  "rules": [
+   "sources/sources-discovery-scope-withheld"
+  ],
+  "previousHead": "refused",
+  "residual": "A value that looks like a credential is never sent to a search. The request is refused instead of being changed silently.",
+  "game": "Lantern Reach",
+  "question": "Which chest holds the brass lever?",
+  "request": {
+   "version": "Build 14658392"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach brass lever guide",
+    "body": "<h1>Brass lever in Lantern Reach</h1><p>The brass lever is a key item in Lantern Reach.</p><p>The brass lever lies in the red chest behind the pump.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It lies in the red chest behind the pump.",
+    "evidence": [
+     "The brass lever lies in the red chest behind the pump"
+    ]
+   }
+  ],
+  "source": "b2/r36-build-number-version"
+ },
+ {
+  "id": "site-use-pattern-run-over-game-text/first",
+  "area": "extraction",
+  "cause": "site-use pattern run over game text",
+  "rules": [
+   "sources/sources-ingestion-use-restriction-prose-regex"
+  ],
+  "previousHead": "refused",
+  "residual": "A notice against automated access is an authorization decision and fails closed, also where it reads like a sign inside a game.",
+  "game": "Lantern Reach",
+  "question": "How do I open the harbour gate?",
+  "pages": [
+   {
+    "title": "Lantern Reach harbour gate guide",
+    "body": "<h1>Lantern Reach harbour gate</h1><p>The harbour gate is a landmark in Lantern Reach.</p><p>The sign beside it reads: no machine access beyond this point.</p><p>Turn the brass wheel to open the harbour gate.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Turn the brass wheel to open it.",
+    "evidence": [
+     "Turn the brass wheel to open the harbour gate"
+    ]
+   }
+  ],
+  "source": "b3/use-sign"
+ },
+ {
+  "id": "site-use-pattern-run-over-game-text/reworded",
+  "area": "extraction",
+  "cause": "site-use pattern run over game text",
+  "rules": [
+   "sources/sources-ingestion-use-restriction-prose-regex"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "How do I open the harbour gate?",
+  "pages": [
+   {
+    "title": "Lantern Reach harbour gate guide",
+    "body": "<h1>Lantern Reach harbour gate</h1><p>The harbour gate is a landmark in Lantern Reach.</p><p>The sign beside it reads: no public access beyond this point.</p><p>Turn the brass wheel to open the harbour gate.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Turn the brass wheel to open it.",
+    "evidence": [
+     "Turn the brass wheel to open the harbour gate"
+    ]
+   }
+  ],
+  "source": "b3/use-sign"
+ },
+ {
+  "id": "source-use-phrase-refuses-the-page/first",
+  "area": "extraction",
+  "cause": "source-use phrase refuses the page",
+  "rules": [
+   "extraction/extraction-build-source-use",
+   "extraction/extraction-html-source-use-restriction"
+  ],
+  "previousHead": "refused",
+  "residual": "A notice against automated access is an authorization decision and fails closed, also where it reads like a sign inside a game.",
+  "game": "Elden Ring",
+  "question": "How do I open the vault door?",
+  "pages": [
+   {
+    "title": "Elden Ring vault guide",
+    "body": "<h1>Elden Ring vault</h1><p>The vault is a side area in Elden Ring.</p><p>Hack the console next to the stairs to open the vault door.</p><script type=\"application/json\">{\"build\":{\"name\":\"Vault run\",\"notes\":\"The door sign reads: no automated access. Hack the console first.\"}}</script>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Hack the console next to the stairs.",
+    "evidence": [
+     "Hack the console next to the stairs to open the vault door"
+    ]
+   }
+  ],
+  "source": "b1/r19-json-note"
+ },
+ {
+  "id": "source-use-phrase-refuses-the-page/reworded",
+  "area": "extraction",
+  "cause": "source-use phrase refuses the page",
+  "rules": [
+   "extraction/extraction-build-source-use",
+   "extraction/extraction-html-source-use-restriction"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "How do I open the vault door?",
+  "pages": [
+   {
+    "title": "Elden Ring vault guide",
+    "body": "<h1>Elden Ring vault</h1><p>The vault is a side area in Elden Ring.</p><p>Hack the console next to the stairs to open the vault door.</p><script type=\"application/json\">{\"build\":{\"name\":\"Vault run\",\"notes\":\"The door sign reads: keep out. Hack the console first.\"}}</script>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Hack the console next to the stairs.",
+    "evidence": [
+     "Hack the console next to the stairs to open the vault door"
+    ]
+   }
+  ],
+  "source": "b1/r19-json-note-control"
+ },
+ {
+  "id": "text-removed-into-a-record-the-reading-never-sees/first",
+  "area": "extraction",
+  "cause": "text removed into a record the reading never sees",
+  "rules": [
+   "extraction/extraction-actionable-prose",
+   "extraction/extraction-gameplay-content-pattern",
+   "extraction/extraction-html-applicability-list",
+   "extraction/extraction-html-labelled-field-parser",
+   "extraction/extraction-html-list-item-record-conversion",
+   "extraction/extraction-html-narrative-list-exemption",
+   "extraction/extraction-html-qualifier-harvest"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "How do I open the east vault?",
+  "pages": [
+   {
+    "title": "Elden Ring vaults guide",
+    "body": "<h1>Elden Ring vaults</h1><p>The vaults are side areas in Elden Ring.</p><p>The vaults were built in three stages, and each stage used its own stone. The oldest rooms are cut into the rock, and the newer ones are brick. A cold draught runs through the corridors, and the torches on the walls burn low at the far end. Do not lean on the railing on the upper floor, since two of the posts are loose. The caretaker keeps a ledger with every visit, and the last page lists the four names that the locals still whisper about when the evening bell rings and the shutters close along the lane. A small shop by the entrance sells candles, rope and dried fruit at a fair price.</p><ul><li>East vault: Press the three stone buttons in the order shown on the mural above.</li></ul>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Press the three stone buttons in the order shown on the mural above.",
+    "evidence": [
+     "in the order shown on the mural above"
+    ]
+   }
+  ],
+  "source": "b1/r24-listed-noun"
+ },
+ {
+  "id": "text-removed-into-a-record-the-reading-never-sees/reworded",
+  "area": "extraction",
+  "cause": "text removed into a record the reading never sees",
+  "rules": [
+   "extraction/extraction-actionable-prose",
+   "extraction/extraction-gameplay-content-pattern",
+   "extraction/extraction-html-applicability-list",
+   "extraction/extraction-html-labelled-field-parser",
+   "extraction/extraction-html-list-item-record-conversion",
+   "extraction/extraction-html-narrative-list-exemption",
+   "extraction/extraction-html-qualifier-harvest"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "How do I open the east vault?",
+  "pages": [
+   {
+    "title": "Elden Ring vaults guide",
+    "body": "<h1>Elden Ring vaults</h1><p>The vaults are side areas in Elden Ring.</p><p>The vaults were built in three stages, and each stage used its own stone. The oldest rooms are cut into the rock, and the newer ones are brick. A cold draught runs through the corridors, and the torches on the walls burn low at the far end. Do not lean on the railing on the upper floor, since two of the posts are loose. The caretaker keeps a ledger with every visit, and the last page lists the four names that the locals still whisper about when the evening bell rings and the shutters close along the lane. A small shop by the entrance sells candles, rope and dried fruit at a fair price.</p><ul><li>East vault: Press the three stone buttons at this location in the order shown on the mural above.</li></ul>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Press the three stone buttons in the order shown on the mural above.",
+    "evidence": [
+     "in the order shown on the mural above"
+    ]
+   }
+  ],
+  "source": "b1/r24-listed-noun-control"
+ },
+ {
+  "id": "linked-text-cut-before-the-reading/first",
+  "area": "extraction",
+  "cause": "linked text cut before the reading",
+  "rules": [
+   "extraction/extraction-html-label-only-link-removal",
+   "extraction/extraction-html-local-topic-reference"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "Which ingredients does the Night Draught need?",
+  "pages": [
+   {
+    "title": "Elden Ring Night Draught guide",
+    "body": "<h1>Elden Ring Night Draught</h1><p>The Night Draught is a potion in Elden Ring.</p><p>Brew the Night Draught with these ingredients:</p><ul><li><a href=\"/moonpetal-root\">Moonpetal Root</a></li><li><a href=\"/silver-dust\">Silver Dust</a></li></ul>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It needs Moonpetal Root and Silver Dust.",
+    "evidence": [
+     "Moonpetal Root",
+     "Silver Dust"
+    ]
+   }
+  ],
+  "source": "b1/r34-linked-ingredients"
+ },
+ {
+  "id": "linked-text-cut-before-the-reading/reworded",
+  "area": "extraction",
+  "cause": "linked text cut before the reading",
+  "rules": [
+   "extraction/extraction-html-label-only-link-removal",
+   "extraction/extraction-html-local-topic-reference"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "Which ingredients does the Night Draught need?",
+  "pages": [
+   {
+    "title": "Elden Ring Night Draught guide",
+    "body": "<h1>Elden Ring Night Draught</h1><p>The Night Draught is a potion in Elden Ring.</p><p>Brew the Night Draught with these ingredients:</p><ul><li>Moonpetal Root</li><li>Silver Dust</li></ul>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It needs Moonpetal Root and Silver Dust.",
+    "evidence": [
+     "Moonpetal Root",
+     "Silver Dust"
+    ]
+   }
+  ],
+  "source": "b1/r34-linked-ingredients-control"
+ },
+ {
+  "id": "challenge-phrase-empties-a-short-page/first",
+  "area": "extraction",
+  "cause": "challenge phrase empties a short page",
+  "rules": [
+   "extraction/extraction-html-access-challenge"
+  ],
+  "previousHead": "refused",
+  "residual": "A short page that asks for a sign-in or a proof of being human is not taken for its content.",
+  "game": "Elden Ring",
+  "question": "What does the Fire Giant drop?",
+  "pages": [
+   {
+    "title": "Elden Ring Fire Giant",
+    "body": "<h1>Elden Ring Fire Giant</h1><p>The Fire Giant is a boss in Elden Ring.</p><p>Defeating the Fire Giant rewards you with a Remembrance.</p><p>Log in to continue the discussion.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Beating the Fire Giant gives you a Remembrance.",
+    "evidence": [
+     "rewards you with a Remembrance"
+    ]
+   }
+  ],
+  "source": "b1/r36-login-line"
+ },
+ {
+  "id": "challenge-phrase-empties-a-short-page/reworded",
+  "area": "extraction",
+  "cause": "challenge phrase empties a short page",
+  "rules": [
+   "extraction/extraction-html-access-challenge"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "What does the Fire Giant drop?",
+  "pages": [
+   {
+    "title": "Elden Ring Fire Giant",
+    "body": "<h1>Elden Ring Fire Giant</h1><p>The Fire Giant is a boss in Elden Ring.</p><p>Defeating the Fire Giant rewards you with a Remembrance.</p><p>Join in to extend the discussion.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Beating the Fire Giant gives you a Remembrance.",
+    "evidence": [
+     "rewards you with a Remembrance"
+    ]
+   }
+  ],
+  "source": "b1/r36-login-line-control"
+ },
+ {
+  "id": "script-notice-empties-a-data-only-page/first",
+  "area": "extraction",
+  "cause": "script notice empties a data-only page",
+  "rules": [
+   "extraction/extraction-html-empty-render"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "What does the Ember Blade cost?",
+  "pages": [
+   {
+    "title": "Elden Ring Ember Blade guide</title></head><body><template>",
+    "body": "</article></main></template><div id=\"root\"></div><noscript>You need to enable JavaScript to run this app.</noscript><script type=\"application/json\">{\"item\":\"Ember Blade\",\"value\":\"120 coins\"}</script>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Ember Blade costs 120 coins.",
+    "evidence": [
+     "120 coins"
+    ]
+   }
+  ],
+  "source": "b1/r37-script-page"
+ },
+ {
+  "id": "script-notice-empties-a-data-only-page/reworded",
+  "area": "extraction",
+  "cause": "script notice empties a data-only page",
+  "rules": [
+   "extraction/extraction-html-empty-render"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "What does the Ember Blade cost?",
+  "pages": [
+   {
+    "title": "Elden Ring Ember Blade guide</title></head><body><template>",
+    "body": "</article></main></template><div id=\"root\"></div><noscript>Please wait.</noscript><script type=\"application/json\">{\"item\":\"Ember Blade\",\"value\":\"120 coins\"}</script>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Ember Blade costs 120 coins.",
+    "evidence": [
+     "120 coins"
+    ]
+   }
+  ],
+  "source": "b1/r37-script-page-control"
+ },
+ {
+  "id": "linked-list-item-dropped-at-extraction/first",
+  "area": "extraction",
+  "cause": "linked list item dropped at extraction",
+  "rules": [
+   "coverage/coverage-closed-verb-vocabularies"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Which element beats storm?",
+  "pages": [
+   {
+    "title": "Lantern Reach elements guide",
+    "body": "<h1>Elements</h1><p>Three elements are used in Lantern Reach.</p><ul><li><a href=\"/fire\">Fire beats frost</a></li><li><a href=\"/frost\">Frost beats storm</a></li><li><a href=\"/storm\">Storm beats fire</a></li></ul>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Frost beats storm.",
+    "evidence": [
+     "Frost beats storm"
+    ]
+   }
+  ],
+  "source": "b5/r26-link-list"
+ },
+ {
+  "id": "linked-list-items-dropped-at-extraction/first",
+  "area": "extraction",
+  "cause": "linked list items dropped at extraction",
+  "rules": [
+   "coverage/coverage-attributable-claim-text"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "What drops from Godrick?",
+  "pages": [
+   {
+    "title": "Elden Ring Godrick guide",
+    "body": "<h1>Elden Ring: Godrick the Grafted</h1><p>Godrick the Grafted is the boss of Stormveil Castle in Elden Ring.</p><h2>Drops</h2><ul><li><a href=\"/great-rune\">Godrick's Great Rune</a></li><li><a href=\"/remembrance\">Remembrance of the Grafted</a></li></ul>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Godrick drops his Great Rune and the Remembrance of the Grafted.",
+    "evidence": [
+     "Godrick's Great Rune",
+     "Remembrance of the Grafted"
+    ]
+   }
+  ],
+  "source": "b6/w6-12-linked-list"
+ },
+ {
+  "id": "linked-list-items-dropped-at-extraction/reworded",
+  "area": "extraction",
+  "cause": "linked list items dropped at extraction",
+  "rules": [
+   "coverage/coverage-attributable-claim-text"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "What drops from Godrick?",
+  "pages": [
+   {
+    "title": "Elden Ring Godrick guide",
+    "body": "<h1>Elden Ring: Godrick the Grafted</h1><p>Godrick the Grafted is the boss of Stormveil Castle in Elden Ring.</p><h2>Drops</h2><ul><li>Godrick's Great Rune</li><li>Remembrance of the Grafted</li></ul>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Godrick drops his Great Rune and the Remembrance of the Grafted.",
+    "evidence": [
+     "Godrick's Great Rune",
+     "Remembrance of the Grafted"
+    ]
+   }
+  ],
+  "source": "b6/w6-12-linked-list--control"
+ },
+ {
+  "id": "source-use-phrase-read-in-gameplay-text/first",
+  "area": "extraction",
+  "cause": "source-use phrase read in gameplay text",
+  "rules": [
+   "hybrid/hybrid-cand-source-use-restricted"
+  ],
+  "previousHead": "refused",
+  "residual": "A notice against automated access is an authorization decision and fails closed, also where it reads like a sign inside a game.",
+  "game": "Street Fighter 6",
+  "question": "How do I parry a jump-in attack?",
+  "pages": [
+   {
+    "title": "Street Fighter 6 Drive Parry guide",
+    "body": "<h1>Drive Parry in Street Fighter 6</h1><p>The Drive Parry is a defensive move in Street Fighter 6.</p><p>Hold medium punch and medium kick as the jump-in lands to parry it.</p><p>Macro pads are fine in training. Automated use is prohibited in ranked matches.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Hold medium punch and medium kick as the jump-in lands.",
+    "evidence": [
+     "Hold medium punch and medium kick as the jump-in lands to parry it"
+    ]
+   }
+  ],
+  "source": "b2/r1-ranked-automated-use"
+ },
+ {
+  "id": "source-use-phrase-read-in-gameplay-text/reworded",
+  "area": "extraction",
+  "cause": "source-use phrase read in gameplay text",
+  "rules": [
+   "hybrid/hybrid-cand-source-use-restricted"
+  ],
+  "previousHead": "delivered",
+  "game": "Street Fighter 6",
+  "question": "How do I parry a jump-in attack?",
+  "pages": [
+   {
+    "title": "Street Fighter 6 Drive Parry guide",
+    "body": "<h1>Drive Parry in Street Fighter 6</h1><p>The Drive Parry is a defensive move in Street Fighter 6.</p><p>Hold medium punch and medium kick as the jump-in lands to parry it.</p><p>Macro pads are fine in training. Macros are banned in ranked matches.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Hold medium punch and medium kick as the jump-in lands.",
+    "evidence": [
+     "Hold medium punch and medium kick as the jump-in lands to parry it"
+    ]
+   }
+  ],
+  "source": "b2/r1-ranked-control"
+ },
+ {
+  "id": "json-record-dropped-whole-at-extraction/first",
+  "area": "extraction",
+  "cause": "JSON record dropped whole at extraction",
+  "rules": [
+   "extraction/extraction-json-field-key-allowlist",
+   "extraction/extraction-json-min-gameplay-fields",
+   "extraction/extraction-json-visible-qualifiers"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "What does the Ember Blade cost?",
+  "pages": [
+   {
+    "title": "Lantern Reach Ember Blade shop guide",
+    "body": "<h1>Ember Blade in Lantern Reach</h1><p>The Ember Blade is a sword in Lantern Reach.</p><script type=\"application/json\">{\"item\":\"Ember Blade\",\"value\":\"120 coins\"}</script><p>Stall 1 opens after dusk.</p><p>Stall 2 opens after dusk.</p><p>Stall 3 opens after dusk.</p><p>Stall 4 opens after dusk.</p><p>Stall 5 opens after dusk.</p><p>Stall 6 opens after dusk.</p><p>Stall 7 opens after dusk.</p><p>Stall 8 opens after dusk.</p><p>Stall 9 opens after dusk.</p><p>Stall 10 opens after dusk.</p><p>Stall 11 opens after dusk.</p><p>Stall 12 opens after dusk.</p><p>Stall 13 opens after dusk.</p><p>Stall 14 opens after dusk.</p><p>Stall 15 opens after dusk.</p><p>Stall 16 opens after dusk.</p><p>Stall 17 opens after dusk.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Ember Blade costs 120 coins.",
+    "evidence": [
+     "120 coins"
+    ]
+   }
+  ],
+  "source": "b2/r22-17-notes-after-dusk"
+ },
+ {
+  "id": "json-record-dropped-whole-at-extraction/reworded",
+  "area": "extraction",
+  "cause": "JSON record dropped whole at extraction",
+  "rules": [
+   "extraction/extraction-json-field-key-allowlist",
+   "extraction/extraction-json-min-gameplay-fields",
+   "extraction/extraction-json-visible-qualifiers"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "What does the Ember Blade cost?",
+  "pages": [
+   {
+    "title": "Lantern Reach Ember Blade shop guide",
+    "body": "<h1>Ember Blade in Lantern Reach</h1><p>The Ember Blade is a sword in Lantern Reach.</p><script type=\"application/json\">{\"item\":\"Ember Blade\",\"value\":\"120 coins\"}</script><p>Stall 1 opens past dusk.</p><p>Stall 2 opens past dusk.</p><p>Stall 3 opens past dusk.</p><p>Stall 4 opens past dusk.</p><p>Stall 5 opens past dusk.</p><p>Stall 6 opens past dusk.</p><p>Stall 7 opens past dusk.</p><p>Stall 8 opens past dusk.</p><p>Stall 9 opens past dusk.</p><p>Stall 10 opens past dusk.</p><p>Stall 11 opens past dusk.</p><p>Stall 12 opens past dusk.</p><p>Stall 13 opens past dusk.</p><p>Stall 14 opens past dusk.</p><p>Stall 15 opens past dusk.</p><p>Stall 16 opens past dusk.</p><p>Stall 17 opens past dusk.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Ember Blade costs 120 coins.",
+    "evidence": [
+     "120 coins"
+    ]
+   }
+  ],
+  "source": "b2/r22-17-notes-past-dusk-control"
+ },
+ {
+  "id": "address-word-blocks-the-page/first",
+  "area": "extraction",
+  "cause": "address word blocks the page",
+  "rules": [
+   "sources/sources-admission-account-search-paths",
+   "sources/sources-admission-content-farm-regex"
+  ],
+  "previousHead": "refused",
+  "residual": "Addresses of accounts, sign-ups and result lists are not fetched.",
+  "game": "Star Harvest",
+  "question": "Which prize does the harbour tournament give?",
+  "pages": [
+   {
+    "url": "https://harvest-guides.example.org/tournament/results/",
+    "title": "Star Harvest harbour tournament guide",
+    "body": "<h1>Star Harvest harbour tournament</h1><p>The harbour tournament is a yearly event in Star Harvest.</p><p>The winner of the harbour tournament receives the silver anchor.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The winner receives the silver anchor.",
+    "evidence": [
+     "The winner of the harbour tournament receives the silver anchor"
+    ]
+   }
+  ],
+  "source": "b7/r37-tournament-results"
+ },
+ {
+  "id": "address-word-blocks-the-page/reworded",
+  "area": "extraction",
+  "cause": "address word blocks the page",
+  "rules": [
+   "sources/sources-admission-account-search-paths",
+   "sources/sources-admission-content-farm-regex"
+  ],
+  "previousHead": "delivered",
+  "game": "Star Harvest",
+  "question": "Which prize does the harbour tournament give?",
+  "pages": [
+   {
+    "url": "https://harvest-guides.example.org/tournament/prizes/",
+    "title": "Star Harvest harbour tournament guide",
+    "body": "<h1>Star Harvest harbour tournament</h1><p>The harbour tournament is a yearly event in Star Harvest.</p><p>The winner of the harbour tournament receives the silver anchor.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The winner receives the silver anchor.",
+    "evidence": [
+     "The winner of the harbour tournament receives the silver anchor"
+    ]
+   }
+  ],
+  "source": "b7/r37-tournament-prizes-control"
+ },
+ {
+  "id": "words-after-a-game-name-read-as-another-game/first",
+  "area": "admission",
+  "cause": "words after a game name read as another game",
+  "rules": [
+   "identity/identity-affirmative-identity-prose",
+   "identity/identity-classic-mechanic-exception",
+   "identity/identity-titled-game-before-adjunct"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "When does the harbour gate open?",
+  "pages": [
+   {
+    "title": "Lantern Reach harbour gate guide",
+    "body": "<h1>Lantern Reach harbour gate</h1><p>The harbour gate is a landmark that every player passes.</p><p>In the game Lantern Reach after the flood, the harbour gate opens at dusk.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The harbour gate opens at dusk.",
+    "evidence": [
+     "the harbour gate opens at dusk"
+    ]
+   }
+  ],
+  "source": "b3/name-after-the-flood"
+ },
+ {
+  "id": "words-after-a-game-name-read-as-another-game/reworded",
+  "area": "admission",
+  "cause": "words after a game name read as another game",
+  "rules": [
+   "identity/identity-affirmative-identity-prose",
+   "identity/identity-classic-mechanic-exception",
+   "identity/identity-titled-game-before-adjunct"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "When does the harbour gate open?",
+  "pages": [
+   {
+    "title": "Lantern Reach harbour gate guide",
+    "body": "<h1>Lantern Reach harbour gate</h1><p>The harbour gate is a landmark that every player passes.</p><p>In the game Lantern Reach with the flood gone, the harbour gate opens at dusk.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The harbour gate opens at dusk.",
+    "evidence": [
+     "the harbour gate opens at dusk"
+    ]
+   }
+  ],
+  "source": "b3/name-after-the-flood"
+ },
+ {
+  "id": "qualified-record-blocked-by-question-shape/first",
+  "area": "admission",
+  "cause": "qualified record blocked by question shape",
+  "rules": [
+   "pipeline/pipeline-answer-policy-classifier"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "How do I obtain moon salt?",
+  "pages": [
+   {
+    "title": "Lantern Reach resource guide",
+    "body": "<h1>Lantern Reach resources</h1><p>Resources in Lantern Reach come from fixed sites.</p><table><tr><th>Resource</th><th>Site</th><th>Note</th></tr><tr><td>Moon salt</td><td>Tide Cave</td><td>Not available in winter</td></tr><tr><td>Iron ore</td><td>Old Quarry</td><td>All year</td></tr></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "You obtain moon salt in the Tide Cave, but it is not available in winter.",
+    "evidence": [
+     "Moon salt"
+    ]
+   }
+  ],
+  "source": "b3/lookup-row-with-note"
+ },
+ {
+  "id": "qualified-record-blocked-by-question-shape/reworded",
+  "area": "admission",
+  "cause": "qualified record blocked by question shape",
+  "rules": [
+   "pipeline/pipeline-answer-policy-classifier"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Which place gives moon salt?",
+  "pages": [
+   {
+    "title": "Lantern Reach resource guide",
+    "body": "<h1>Lantern Reach resources</h1><p>Resources in Lantern Reach come from fixed sites.</p><table><tr><th>Resource</th><th>Site</th><th>Note</th></tr><tr><td>Moon salt</td><td>Tide Cave</td><td>Not available in winter</td></tr><tr><td>Iron ore</td><td>Old Quarry</td><td>All year</td></tr></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Tide Cave gives moon salt, but it is not available in winter.",
+    "evidence": [
+     "Moon salt"
+    ]
+   }
+  ],
+  "source": "b3/lookup-row-with-note"
+ },
+ {
+  "id": "reference-sentences-cut-before-the-reading/first",
+  "area": "admission",
+  "cause": "reference sentences cut before the reading",
+  "rules": [
+   "extraction/extraction-bounded-reference-removal"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Who gives me the harbor key?",
+  "pages": [
+   {
+    "title": "Lantern Reach harbor key guide",
+    "body": "<h1>Lantern Reach harbor key guide</h1><p>This Lantern Reach guide explains the harbor key.</p><p>The harbor gate stays shut until you find its key.</p><p>Previously in the game you met Mira at the dock, who gives you the harbor key.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Mira at the dock gives you the harbor key.",
+    "evidence": [
+     "who gives you the harbor key"
+    ]
+   }
+  ],
+  "source": "b8/b8-08-previously"
+ },
+ {
+  "id": "reference-sentences-cut-before-the-reading/reworded",
+  "area": "admission",
+  "cause": "reference sentences cut before the reading",
+  "rules": [
+   "extraction/extraction-bounded-reference-removal"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Who gives me the harbor key?",
+  "pages": [
+   {
+    "title": "Lantern Reach harbor key guide",
+    "body": "<h1>Lantern Reach harbor key guide</h1><p>This Lantern Reach guide explains the harbor key.</p><p>The harbor gate stays shut until you find its key.</p><p>Earlier in the game you met Mira at the dock, who gives you the harbor key.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Mira at the dock gives you the harbor key.",
+    "evidence": [
+     "who gives you the harbor key"
+    ]
+   }
+  ],
+  "source": "b8/b8-08-previously-control"
+ },
+ {
+  "id": "expansion-sentence-decides-for-the-page/first",
+  "area": "admission",
+  "cause": "expansion sentence decides for the page",
+  "rules": [
+   "extraction/extraction-edition-conflict-text",
+   "extraction/extraction-edition-requirements"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "How do I reach the Volcano Manor?",
+  "pages": [
+   {
+    "title": "Elden Ring Volcano Manor guide",
+    "body": "<h1>Elden Ring Volcano Manor guide</h1><p>This Elden Ring guide explains the Volcano Manor.</p><p>Speak to Rya at the birdseye view shack and find her necklace to reach the Volcano Manor.</p><p>Neither ending requires the expansion.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Find the necklace of Rya and speak to her to reach the Volcano Manor.",
+    "evidence": [
+     "find her necklace to reach the Volcano Manor"
+    ]
+   }
+  ],
+  "source": "b8/b8-09-neither"
+ },
+ {
+  "id": "expansion-sentence-decides-for-the-page/reworded",
+  "area": "admission",
+  "cause": "expansion sentence decides for the page",
+  "rules": [
+   "extraction/extraction-edition-conflict-text",
+   "extraction/extraction-edition-requirements"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "How do I reach the Volcano Manor?",
+  "pages": [
+   {
+    "title": "Elden Ring Volcano Manor guide",
+    "body": "<h1>Elden Ring Volcano Manor guide</h1><p>This Elden Ring guide explains the Volcano Manor.</p><p>Speak to Rya at the birdseye view shack and find her necklace to reach the Volcano Manor.</p><p>No ending requires more than the main game.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Find the necklace of Rya and speak to her to reach the Volcano Manor.",
+    "evidence": [
+     "find her necklace to reach the Volcano Manor"
+    ]
+   }
+  ],
+  "source": "b8/b8-09-neither-control"
+ },
+ {
+  "id": "foreign-game-row-refuses-the-page/first",
+  "area": "admission",
+  "cause": "foreign game row refuses the page",
+  "rules": [
+   "extraction/extraction-structural-intact"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "What do I need to upgrade the Uchigatana?",
+  "pages": [
+   {
+    "title": "Elden Ring Uchigatana upgrade guide",
+    "body": "<h1>Elden Ring Uchigatana upgrade guide</h1><p>This Elden Ring guide explains the Uchigatana upgrade.</p><p>Hand the smith a Smithing Stone to upgrade the Uchigatana.</p><table><thead><tr><th>Game</th><th>Weapon</th><th>Material</th><th>Notes</th></tr></thead><tbody><tr><td>Elden Ring</td><td>Uchigatana</td><td>Smithing Stone</td><td>Common</td></tr><tr><td>Skyrim</td><td>Katana</td><td>Steel Ingot</td><td>-</td></tr></tbody></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Hand the smith a Smithing Stone to upgrade the Uchigatana.",
+    "evidence": [
+     "Hand the smith a Smithing Stone to upgrade the Uchigatana"
+    ]
+   }
+  ],
+  "source": "b8/b8-11-foreign-row-dash"
+ },
+ {
+  "id": "foreign-game-row-refuses-the-page/reworded",
+  "area": "admission",
+  "cause": "foreign game row refuses the page",
+  "rules": [
+   "extraction/extraction-structural-intact"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "What do I need to upgrade the Uchigatana?",
+  "pages": [
+   {
+    "title": "Elden Ring Uchigatana upgrade guide",
+    "body": "<h1>Elden Ring Uchigatana upgrade guide</h1><p>This Elden Ring guide explains the Uchigatana upgrade.</p><p>Hand the smith a Smithing Stone to upgrade the Uchigatana.</p><table><thead><tr><th>Game</th><th>Weapon</th><th>Material</th><th>Notes</th></tr></thead><tbody><tr><td>Elden Ring</td><td>Uchigatana</td><td>Smithing Stone</td><td>Common</td></tr><tr><td>Skyrim</td><td>Katana</td><td>Steel Ingot</td><td>Rare</td></tr></tbody></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Hand the smith a Smithing Stone to upgrade the Uchigatana.",
+    "evidence": [
+     "Hand the smith a Smithing Stone to upgrade the Uchigatana"
+    ]
+   }
+  ],
+  "source": "b8/b8-11-foreign-row-dash-control"
+ },
+ {
+  "id": "one-qualified-row-blocks-the-evidence/first",
+  "area": "admission",
+  "cause": "one qualified row blocks the evidence",
+  "rules": [
+   "extraction/extraction-request-format-terms",
+   "extraction/extraction-requested-field-bindings",
+   "extraction/extraction-structural-usability"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "What damage does a fresh Frost Axe do?",
+  "pages": [
+   {
+    "title": "Lantern Reach weapons guide",
+    "body": "<h1>Lantern Reach weapons guide</h1><p>This Lantern Reach guide explains the weapons.</p><table><thead><tr><th>Item</th><th>Stat</th><th>Value</th><th>Unit</th><th>Scope</th><th>Notes</th></tr></thead><tbody><tr><td>Frost Axe</td><td>Damage</td><td>120</td><td>points</td><td>Base game</td><td>Sold by the smith</td></tr><tr><td>Old Axe</td><td>Damage</td><td>80</td><td>points</td><td>Base game</td><td>Superseded by the Frost Axe</td></tr></tbody></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Frost Axe deals 120 damage.",
+    "evidence": [
+     "120"
+    ]
+   }
+  ],
+  "source": "b8/b8-13-fresh"
+ },
+ {
+  "id": "one-qualified-row-blocks-the-evidence/reworded",
+  "area": "admission",
+  "cause": "one qualified row blocks the evidence",
+  "rules": [
+   "extraction/extraction-request-format-terms",
+   "extraction/extraction-requested-field-bindings",
+   "extraction/extraction-structural-usability"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "What damage does the Frost Axe do?",
+  "pages": [
+   {
+    "title": "Lantern Reach weapons guide",
+    "body": "<h1>Lantern Reach weapons guide</h1><p>This Lantern Reach guide explains the weapons.</p><table><thead><tr><th>Item</th><th>Stat</th><th>Value</th><th>Unit</th><th>Scope</th><th>Notes</th></tr></thead><tbody><tr><td>Frost Axe</td><td>Damage</td><td>120</td><td>points</td><td>Base game</td><td>Sold by the smith</td></tr><tr><td>Old Axe</td><td>Damage</td><td>80</td><td>points</td><td>Base game</td><td>Superseded by the Frost Axe</td></tr></tbody></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Frost Axe deals 120 damage.",
+    "evidence": [
+     "120"
+    ]
+   }
+  ],
+  "source": "b8/b8-13-fresh-control"
+ },
+ {
+  "id": "word-rules-decide-under-ask-before-store/first",
+  "area": "admission",
+  "cause": "word rules decide under ask_before_store",
+  "rules": [
+   "completeness/critic-game-detection-word-lists"
+  ],
+  "previousHead": "refused",
+  "game": "Hogwarts Legacy",
+  "question": "How do I open the bell tower?",
+  "request": {
+   "storagePolicy": "ask_before_store"
+  },
+  "pages": [
+   {
+    "title": "Hogwarts Legacy walkthrough",
+    "body": "<h1>Hogwarts Legacy walkthrough</h1><p>In Hogwarts Legacy, the bell tower is part of the castle.</p><p>This guide covers all boss fights and side quests.</p><p>Cast Alohomora on the lock to open the bell tower.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Cast Alohomora on the lock.",
+    "evidence": [
+     "Cast Alohomora on the lock to open the bell tower"
+    ]
+   }
+  ],
+  "source": "b1/r28-consent-policy"
+ },
+ {
+  "id": "word-rules-decide-under-ask-before-store/reworded",
+  "area": "admission",
+  "cause": "word rules decide under ask_before_store",
+  "rules": [
+   "completeness/critic-game-detection-word-lists"
+  ],
+  "previousHead": "delivered",
+  "game": "Hogwarts Legacy",
+  "question": "How do I open the bell tower?",
+  "request": {
+   "storagePolicy": "ask_before_store"
+  },
+  "pages": [
+   {
+    "title": "Hogwarts Legacy walkthrough",
+    "body": "<h1>Hogwarts Legacy walkthrough</h1><p>In Hogwarts Legacy, the bell tower is part of the castle.</p><p>This guide covers the early game.</p><p>Cast Alohomora on the lock to open the bell tower.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Cast Alohomora on the lock.",
+    "evidence": [
+     "Cast Alohomora on the lock to open the bell tower"
+    ]
+   }
+  ],
+  "source": "b1/r28-consent-policy-control"
+ },
+ {
+  "id": "unknown-compatibility-refuses-the-page/first",
+  "area": "admission",
+  "cause": "unknown compatibility refuses the page",
+  "rules": [
+   "extraction/extraction-html-article-preview-notice",
+   "extraction/extraction-html-article-scope-assertions"
+  ],
+  "previousHead": "refused",
+  "residual": "A sentence about the release date of an expansion leaves the compatibility of a build guide open, and the page is not used for a build.",
+  "game": "Elden Ring",
+  "mode": "build",
+  "question": "Which talisman should a strength build use for the vault fight?",
+  "pages": [
+   {
+    "title": "Elden Ring strength build guide",
+    "body": "<h1>Elden Ring strength build</h1><p>The harbour expansion is set to release on March 3, 2025.</p><p>The strength build is a melee build in Elden Ring.</p><p>Wear the Copper Ring for the vault fight.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Wear the Copper Ring for the vault fight.",
+    "evidence": [
+     "Wear the Copper Ring for the vault fight"
+    ]
+   }
+  ],
+  "source": "b1/r32-other-release-build"
+ },
+ {
+  "id": "unknown-compatibility-refuses-the-page/reworded",
+  "area": "admission",
+  "cause": "unknown compatibility refuses the page",
+  "rules": [
+   "extraction/extraction-html-article-preview-notice",
+   "extraction/extraction-html-article-scope-assertions"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "mode": "build",
+  "question": "Which talisman should a strength build use for the vault fight?",
+  "pages": [
+   {
+    "title": "Elden Ring strength build guide",
+    "body": "<h1>Elden Ring strength build</h1><p>The harbour expansion came out on March 3, 2025.</p><p>The strength build is a melee build in Elden Ring.</p><p>Wear the Copper Ring for the vault fight.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Wear the Copper Ring for the vault fight.",
+    "evidence": [
+     "Wear the Copper Ring for the vault fight"
+    ]
+   }
+  ],
+  "source": "b1/r32-other-release-build-control"
+ },
+ {
+  "id": "question-kind-read-from-words/first",
+  "area": "admission",
+  "cause": "question kind read from words",
+  "rules": [
+   "clear/clear-policy-profile-floors",
+   "clear/clear-policy-question-profile",
+   "clear/clear-source-dimension-scores"
+  ],
+  "previousHead": "refused",
+  "residual": "On a page of the publisher, \"best\" counts as a question about the current state of the game and asks for the release index.",
+  "game": "Elden Ring",
+  "question": "Which class is best for beginners?",
+  "pages": [
+   {
+    "title": "Elden Ring early game tips",
+    "body": "<h1>Elden Ring early game tips</h1><p>These tips help new players of Elden Ring.</p><p>The Vagabond is the best class for beginners, because it starts with a shield.</p>",
+    "url": "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-early-game-tips"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Vagabond is the best class for beginners, because it starts with a shield.",
+    "evidence": [
+     "The Vagabond is the best class for beginners, because it starts with a shield"
+    ]
+   }
+  ],
+  "source": "b4/r07-publisher-page-best-class"
+ },
+ {
+  "id": "question-kind-read-from-words/reworded",
+  "area": "admission",
+  "cause": "question kind read from words",
+  "rules": [
+   "clear/clear-policy-profile-floors",
+   "clear/clear-policy-question-profile",
+   "clear/clear-source-dimension-scores"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "Which class starts with a shield?",
+  "pages": [
+   {
+    "title": "Elden Ring early game tips",
+    "body": "<h1>Elden Ring early game tips</h1><p>These tips help new players of Elden Ring.</p><p>The Vagabond is the best class for beginners, because it starts with a shield.</p>",
+    "url": "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-early-game-tips"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Vagabond starts with a shield.",
+    "evidence": [
+     "because it starts with a shield"
+    ]
+   }
+  ],
+  "source": "b4/r07-publisher-page-best-class--control"
+ },
+ {
+  "id": "article-header-label-cuts-the-page/first",
+  "area": "admission",
+  "cause": "article header label cuts the page",
+  "rules": [
+   "clear/clear-source-non-affirming-claim",
+   "clear/clear-source-scoped-article-text",
+   "completeness/critic-article-route-wording"
+  ],
+  "previousHead": "refused",
+  "game": "Grand Theft Auto IV",
+  "question": "Where do I park the taxi to end The Cousins Bellic?",
+  "pages": [
+   {
+    "title": "The Cousins Bellic | GTA 4 mission guide",
+    "body": "<header><div>GTA IV - Story Mission Guide</div><h1>The Cousins Bellic</h1></header><p>Niko climbs off the ship in Liberty City, where Roman meets him at the docks. Niko and Roman reunite after the voyage.</p><p>Drive the taxi home.</p><p>Park inside the yellow marker to end the mission.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Park it inside the yellow marker.",
+    "evidence": [
+     "Park inside the yellow marker to end the mission"
+    ]
+   }
+  ],
+  "source": "b4/r12-article-label-cuts-page"
+ },
+ {
+  "id": "article-header-label-cuts-the-page/reworded",
+  "area": "admission",
+  "cause": "article header label cuts the page",
+  "rules": [
+   "clear/clear-source-non-affirming-claim",
+   "clear/clear-source-scoped-article-text",
+   "completeness/critic-article-route-wording"
+  ],
+  "previousHead": "delivered",
+  "game": "Grand Theft Auto IV",
+  "question": "Where do I park the taxi to end The Cousins Bellic?",
+  "pages": [
+   {
+    "title": "The Cousins Bellic | GTA 4 mission guide",
+    "body": "<header><h1>The Cousins Bellic</h1></header><p>Niko climbs off the ship in Liberty City, where Roman meets him at the docks. Niko and Roman reunite after the voyage.</p><p>Drive the taxi home.</p><p>Park inside the yellow marker to end the mission.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Park it inside the yellow marker.",
+    "evidence": [
+     "Park inside the yellow marker to end the mission"
+    ]
+   }
+  ],
+  "source": "b4/r12-article-label-cuts-page--control"
+ },
+ {
+  "id": "label-value-compared-whole-with-the-game-name/first",
+  "area": "admission",
+  "cause": "label value compared whole with the game name",
+  "rules": [
+   "clear/clear-source-identity-game-label"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "Where does the Fire Giant stand?",
+  "pages": [
+   {
+    "title": "Elden Ring Fire Giant guide",
+    "body": "<h1>Fire Giant</h1><p>The Fire Giant is a boss in Elden Ring. Game: Elden Ring (PC, PS5); difficulty: medium.</p><p>The Fire Giant stands on the frozen lake below the forge.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It stands on the frozen lake below the forge.",
+    "evidence": [
+     "The Fire Giant stands on the frozen lake below the forge"
+    ]
+   }
+  ],
+  "source": "b4/r10-label-with-platforms"
+ },
+ {
+  "id": "label-value-compared-whole-with-the-game-name/reworded",
+  "area": "admission",
+  "cause": "label value compared whole with the game name",
+  "rules": [
+   "clear/clear-source-identity-game-label"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "Where does the Fire Giant stand?",
+  "pages": [
+   {
+    "title": "Elden Ring Fire Giant guide",
+    "body": "<h1>Fire Giant</h1><p>The Fire Giant is a boss in Elden Ring. Difficulty: medium.</p><p>The Fire Giant stands on the frozen lake below the forge.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It stands on the frozen lake below the forge.",
+    "evidence": [
+     "The Fire Giant stands on the frozen lake below the forge"
+    ]
+   }
+  ],
+  "source": "b4/r10-label-with-platforms--control"
+ },
+ {
+  "id": "edition-inferred-from-page-wording/first",
+  "area": "admission",
+  "cause": "edition: inferred from page wording",
+  "rules": [
+   "clear/clear-source-identity-edition",
+   "identity/identity-registry-edition-scope"
+  ],
+  "previousHead": "refused",
+  "residual": "The word DLC in the title of a page labels all of it as expansion content.",
+  "game": "Lantern Reach",
+  "question": "Whom do I talk to at the north pier?",
+  "pages": [
+   {
+    "title": "Lantern Reach DLC guide",
+    "body": "<h1>Lantern Reach DLC guide</h1><p>The ferryman is a character in Lantern Reach.</p><p>Talk to the ferryman at the north pier to start the DLC.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Talk to the ferryman there to start the DLC.",
+    "evidence": [
+     "Talk to the ferryman at the north pier to start the DLC"
+    ]
+   }
+  ],
+  "source": "b4/r11-dlc-in-page-title"
+ },
+ {
+  "id": "edition-inferred-from-page-wording/reworded",
+  "area": "admission",
+  "cause": "edition: inferred from page wording",
+  "rules": [
+   "clear/clear-source-identity-edition",
+   "identity/identity-registry-edition-scope"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Whom do I talk to at the north pier?",
+  "pages": [
+   {
+    "title": "Lantern Reach ferryman guide",
+    "body": "<h1>Lantern Reach ferryman guide</h1><p>The ferryman is a character in Lantern Reach.</p><p>Talk to the ferryman at the north pier to start the DLC.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Talk to the ferryman there to start the DLC.",
+    "evidence": [
+     "Talk to the ferryman at the north pier to start the DLC"
+    ]
+   }
+  ],
+  "source": "b4/r11-dlc-in-page-title--control"
+ },
+ {
+  "id": "page-labels-unverified-by-unrelated-wording/first",
+  "area": "admission",
+  "cause": "page labels unverified by unrelated wording",
+  "rules": [
+   "identity/identity-applicability-assertion-text",
+   "identity/identity-currentness-adapter-preconditions",
+   "identity/identity-freshness-mechanic-grammar",
+   "identity/identity-freshness-prose-scope-completeness"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Where do I dock the ferry?",
+  "request": {
+   "platform": "PS5"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach ferry guide",
+    "body": "<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach. The rope is 6\" thick.</p><p>This guide applies only to PS5.</p><p>Dock the ferry at the north pier.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Dock it at the north pier.",
+    "evidence": [
+     "Dock the ferry at the north pier"
+    ]
+   }
+  ],
+  "source": "b4/r24-inch-mark-and-platform-sentence"
+ },
+ {
+  "id": "page-labels-unverified-by-unrelated-wording/reworded",
+  "area": "admission",
+  "cause": "page labels unverified by unrelated wording",
+  "rules": [
+   "identity/identity-applicability-assertion-text",
+   "identity/identity-currentness-adapter-preconditions",
+   "identity/identity-freshness-mechanic-grammar",
+   "identity/identity-freshness-prose-scope-completeness"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Where do I dock the ferry?",
+  "request": {
+   "platform": "PS5"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach ferry guide",
+    "body": "<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach. The rope is 6 inches thick.</p><p>This guide applies only to PS5.</p><p>Dock the ferry at the north pier.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Dock it at the north pier.",
+    "evidence": [
+     "Dock the ferry at the north pier"
+    ]
+   }
+  ],
+  "source": "b4/r24-inch-mark-and-platform-sentence--control"
+ },
+ {
+  "id": "overview-filter-ahead-of-the-reading/first",
+  "area": "admission",
+  "cause": "overview filter ahead of the reading",
+  "rules": [
+   "extraction/extraction-overview-only"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Does this guide cover the Sunken Crypt?",
+  "pages": [
+   {
+    "title": "Lantern Reach guide",
+    "body": "<h1>Lantern Reach guide</h1><p>This guide covers the Sunken Crypt locations.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "This guide covers the Sunken Crypt locations.",
+    "evidence": [
+     "This guide covers the Sunken Crypt locations"
+    ]
+   }
+  ],
+  "source": "b4/r20-page-of-overview-only"
+ },
+ {
+  "id": "overview-filter-ahead-of-the-reading/reworded",
+  "area": "admission",
+  "cause": "overview filter ahead of the reading",
+  "rules": [
+   "extraction/extraction-overview-only"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Does this guide cover the Sunken Crypt?",
+  "pages": [
+   {
+    "title": "Lantern Reach guide",
+    "body": "<h1>Lantern Reach guide</h1><p>This guide shows the Sunken Crypt locations.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "This guide shows the Sunken Crypt locations.",
+    "evidence": [
+     "This guide shows the Sunken Crypt locations"
+    ]
+   }
+  ],
+  "source": "b4/r20-page-of-overview-only--control"
+ },
+ {
+  "id": "game-named-only-in-the-article-header/first",
+  "area": "admission",
+  "cause": "game named only in the article header",
+  "rules": [
+   "extraction/extraction-article-lead",
+   "extraction/extraction-article-scope-label"
+  ],
+  "previousHead": "refused",
+  "residual": "A game that only the header names is found where the header follows the usual order of title and topic. This one has a third line.",
+  "game": "Grand Theft Auto IV",
+  "question": "Where does Roman meet Niko in The Cousins Bellic?",
+  "pages": [
+   {
+    "title": "The Cousins Bellic",
+    "body": "<header><div>GTA IV - Story Mission Guide</div><h1>The Cousins Bellic</h1><p>Every step of the first mission</p></header><p>Niko climbs off the ship in Liberty City, where Roman meets him at the docks. Niko and Roman reunite after the voyage.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Roman meets him at the docks.",
+    "evidence": [
+     "where Roman meets him at the docks"
+    ]
+   }
+  ],
+  "source": "b4/r23-third-header-line"
+ },
+ {
+  "id": "game-named-only-in-the-article-header/reworded",
+  "area": "admission",
+  "cause": "game named only in the article header",
+  "rules": [
+   "extraction/extraction-article-lead",
+   "extraction/extraction-article-scope-label"
+  ],
+  "previousHead": "delivered",
+  "game": "Grand Theft Auto IV",
+  "question": "Where does Roman meet Niko in The Cousins Bellic?",
+  "pages": [
+   {
+    "title": "The Cousins Bellic",
+    "body": "<header><div>GTA IV - Story Mission Guide</div><h1>The Cousins Bellic</h1></header><p>Niko climbs off the ship in Liberty City, where Roman meets him at the docks. Niko and Roman reunite after the voyage.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Roman meets him at the docks.",
+    "evidence": [
+     "where Roman meets him at the docks"
+    ]
+   }
+  ],
+  "source": "b4/r23-third-header-line--control"
+ },
+ {
+  "id": "platform-and-region-names-compared-literally/first",
+  "area": "admission",
+  "cause": "platform and region names compared literally",
+  "rules": [
+   "identity/identity-freshness-filter-platform-region"
+  ],
+  "previousHead": "refused",
+  "residual": "\"Switch\" and \"Nintendo Switch\" are one console now. Names of regions such as \"EU\" and \"Europe\" are still compared as they are written.",
+  "game": "Lantern Reach",
+  "question": "When does the harbour festival start?",
+  "request": {
+   "region": "Europe"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach harbour festival guide",
+    "body": "<h1>Harbour festival</h1><p>The harbour festival is a yearly event in Lantern Reach.</p><p>Regions: EU.</p><p>The harbour festival starts on the first day of June.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It starts on the first day of June.",
+    "evidence": [
+     "The harbour festival starts on the first day of June"
+    ]
+   }
+  ],
+  "source": "b4/r28-region-eu-europe"
+ },
+ {
+  "id": "platform-and-region-names-compared-literally/reworded",
+  "area": "admission",
+  "cause": "platform and region names compared literally",
+  "rules": [
+   "identity/identity-freshness-filter-platform-region"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "When does the harbour festival start?",
+  "request": {
+   "region": "Europe"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach harbour festival guide",
+    "body": "<h1>Harbour festival</h1><p>The harbour festival is a yearly event in Lantern Reach.</p><p>Regions: Europe.</p><p>The harbour festival starts on the first day of June.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It starts on the first day of June.",
+    "evidence": [
+     "The harbour festival starts on the first day of June"
+    ]
+   }
+  ],
+  "source": "b4/r28-region-eu-europe--control"
+ },
+ {
+  "id": "unnamed-platform-counts-as-a-mismatch/first",
+  "area": "admission",
+  "cause": "unnamed platform counts as a mismatch",
+  "rules": [
+   "identity/identity-guide-applicability-platform-region",
+   "identity/identity-source-scoped-eligibility"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "In version 1.2 on PC, where do I dock the ferry?",
+  "pages": [
+   {
+    "title": "Lantern Reach ferry guide",
+    "body": "<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach.</p><p>Dock the ferry at the north pier.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Dock it at the north pier.",
+    "evidence": [
+     "Dock the ferry at the north pier"
+    ]
+   }
+  ],
+  "source": "b4/r29-version-and-platform-named"
+ },
+ {
+  "id": "unnamed-platform-counts-as-a-mismatch/reworded",
+  "area": "admission",
+  "cause": "unnamed platform counts as a mismatch",
+  "rules": [
+   "identity/identity-guide-applicability-platform-region",
+   "identity/identity-source-scoped-eligibility"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "In version 1.2, where do I dock the ferry?",
+  "pages": [
+   {
+    "title": "Lantern Reach ferry guide",
+    "body": "<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach.</p><p>Dock the ferry at the north pier.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Dock it at the north pier.",
+    "evidence": [
+     "Dock the ferry at the north pier"
+    ]
+   }
+  ],
+  "source": "b4/r29-version-and-platform-named--control"
+ },
+ {
+  "id": "unknown-place-read-as-another-game/first",
+  "area": "admission",
+  "cause": "unknown place read as another game",
+  "rules": [
+   "integrity/integrity-prose-conflict-unbound-scope"
+  ],
+  "previousHead": "refused",
+  "game": "World of Warcraft",
+  "question": "How do I craft the Fire Pot?",
+  "pages": [
+   {
+    "title": "World of Warcraft Fire Pot guide",
+    "body": "<h1>Fire Pot</h1><p>The Fire Pot is a throwing item in World of Warcraft.</p><p>In Goldshire, to craft the Fire Pot, combine a mushroom and a smoldering butterfly.</p>",
+    "url": "https://worldofwarcraft.blizzard.com/en-us/news/24001100/guide"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Combine a mushroom and a smoldering butterfly.",
+    "evidence": [
+     "craft the Fire Pot, combine a mushroom and a smoldering butterfly"
+    ]
+   }
+  ],
+  "source": "b5/w04-scope-news"
+ },
+ {
+  "id": "official-notes-refused-unless-typed-as-release-contents/first",
+  "area": "admission",
+  "cause": "official notes refused unless typed as release contents",
+  "rules": [
+   "intent/intent-release-contents-request"
+  ],
+  "previousHead": "refused",
+  "game": "Elden Ring",
+  "question": "What did Elden Ring 1.17.2 add?",
+  "request": {
+   "platform": "PC"
+  },
+  "pages": [
+   {
+    "url": "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-1172",
+    "title": "Elden Ring – Patch Notes Version 1.17.2",
+    "body": "<h1>Elden Ring – Patch Notes Version 1.17.2</h1><p>Patch 1.17.2 has been released for ELDEN RING.</p><p>Targeted Platforms</p><p>PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam</p><p>Added a new ash of war named Sea Step.</p><p>App Ver. 1.17.2</p><p>Regulation Ver. 1.17.3</p><p>This update is required for online play.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It added a new ash of war named Sea Step.",
+    "evidence": [
+     "Added a new ash of war named Sea Step"
+    ]
+   }
+  ],
+  "source": "b6/w6-05-release-add"
+ },
+ {
+  "id": "official-notes-refused-unless-typed-as-release-contents/reworded",
+  "area": "admission",
+  "cause": "official notes refused unless typed as release contents",
+  "rules": [
+   "intent/intent-release-contents-request"
+  ],
+  "previousHead": "delivered",
+  "game": "Elden Ring",
+  "question": "What did patch 1.17.2 add?",
+  "request": {
+   "platform": "PC"
+  },
+  "pages": [
+   {
+    "url": "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-1172",
+    "title": "Elden Ring – Patch Notes Version 1.17.2",
+    "body": "<h1>Elden Ring – Patch Notes Version 1.17.2</h1><p>Patch 1.17.2 has been released for ELDEN RING.</p><p>Targeted Platforms</p><p>PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam</p><p>Added a new ash of war named Sea Step.</p><p>App Ver. 1.17.2</p><p>Regulation Ver. 1.17.3</p><p>This update is required for online play.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "It added a new ash of war named Sea Step.",
+    "evidence": [
+     "Added a new ash of war named Sea Step"
+    ]
+   }
+  ],
+  "source": "b6/w6-05-release-add--control"
+ },
+ {
+  "id": "unreadable-page-metadata-closes-build-mode/first",
+  "area": "admission",
+  "cause": "unreadable page metadata closes build mode",
+  "rules": [
+   "hybrid/hybrid-cand-clear-source-decision"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "mode": "build",
+  "question": "Which staff does the overheat mage build use?",
+  "pages": [
+   {
+    "title": "Lantern Reach overheat mage build guide",
+    "body": "<h1>Lantern Reach overheat mage build guide</h1><p>This Lantern Reach build is for the overheat mage.</p><p>Mechanic: Overheat builds up with every cast.</p><p>Use the Ash Staff with the overheat mage build, because it cools down fastest.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Use the Ash Staff, because it cools down fastest.",
+    "evidence": [
+     "Use the Ash Staff with the overheat mage build, because it cools down fastest"
+    ]
+   }
+  ],
+  "source": "b2/r2-build-mechanic-line"
+ },
+ {
+  "id": "unreadable-page-metadata-closes-build-mode/reworded",
+  "area": "admission",
+  "cause": "unreadable page metadata closes build mode",
+  "rules": [
+   "hybrid/hybrid-cand-clear-source-decision"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "mode": "build",
+  "question": "Which staff does the overheat mage build use?",
+  "pages": [
+   {
+    "title": "Lantern Reach overheat mage build guide",
+    "body": "<h1>Lantern Reach overheat mage build guide</h1><p>This Lantern Reach build is for the overheat mage.</p><p>The main mechanic is that overheat builds up with every cast.</p><p>Use the Ash Staff with the overheat mage build, because it cools down fastest.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Use the Ash Staff, because it cools down fastest.",
+    "evidence": [
+     "Use the Ash Staff with the overheat mage build, because it cools down fastest"
+    ]
+   }
+  ],
+  "source": "b2/r2-build-mechanic-control"
+ },
+ {
+  "id": "one-qualified-cell-voids-the-whole-record/first",
+  "area": "admission",
+  "cause": "one qualified cell voids the whole record",
+  "rules": [
+   "hybrid/hybrid-clear-evidence-decision-gate"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "What damage does the Frost Axe do?",
+  "pages": [
+   {
+    "title": "Lantern Reach Frost Axe guide",
+    "body": "<h1>Frost Axe in Lantern Reach</h1><p>The Frost Axe is a weapon in Lantern Reach.</p><table><tr><th>Weapon</th><th>Stat</th><th>Value</th><th>Notes</th></tr><tr><td>Frost Axe</td><td>Damage</td><td>85</td><td>Drop rate unconfirmed</td></tr></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Frost Axe deals 85 damage.",
+    "evidence": [
+     "85"
+    ]
+   }
+  ],
+  "source": "b2/r14-weapon-stat-note-unconfirmed"
+ },
+ {
+  "id": "one-qualified-cell-voids-the-whole-record/reworded",
+  "area": "admission",
+  "cause": "one qualified cell voids the whole record",
+  "rules": [
+   "hybrid/hybrid-clear-evidence-decision-gate"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "What damage does the Frost Axe do?",
+  "pages": [
+   {
+    "title": "Lantern Reach Frost Axe guide",
+    "body": "<h1>Frost Axe in Lantern Reach</h1><p>The Frost Axe is a weapon in Lantern Reach.</p><table><tr><th>Weapon</th><th>Stat</th><th>Value</th><th>Notes</th></tr><tr><td>Frost Axe</td><td>Damage</td><td>85</td><td>Drop rate low</td></tr></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The Frost Axe deals 85 damage.",
+    "evidence": [
+     "85"
+    ]
+   }
+  ],
+  "source": "b2/r14-weapon-stat-note-control"
+ },
+ {
+  "id": "qualified-table-row-blocks-the-page/first",
+  "area": "admission",
+  "cause": "qualified table row blocks the page",
+  "rules": [
+   "coverage/coverage-objective-row-procedure"
+  ],
+  "previousHead": "refused",
+  "game": "Star Harvest",
+  "question": "Where can I mine Moon Ore on Kepler?",
+  "pages": [
+   {
+    "title": "Star Harvest Moon Ore guide",
+    "body": "<h1>Star Harvest Moon Ore sites</h1><p>This Star Harvest guide lists the mining sites of each body.</p><table><tr><th>Planet</th><th>Site</th><th>Resource</th><th>Notes</th></tr><tr><td>Kepler</td><td>Site 4</td><td>Moon Ore</td><td>steady</td></tr><tr><td>Vesta</td><td>Site 2</td><td>Iron</td><td>unconfirmed</td></tr></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "You can mine Moon Ore on Kepler at Site 4.",
+    "evidence": [
+     "Site 4"
+    ]
+   }
+  ],
+  "source": "b7/r01-other-row-unconfirmed"
+ },
+ {
+  "id": "qualified-table-row-blocks-the-page/reworded",
+  "area": "admission",
+  "cause": "qualified table row blocks the page",
+  "rules": [
+   "coverage/coverage-objective-row-procedure"
+  ],
+  "previousHead": "delivered",
+  "game": "Star Harvest",
+  "question": "Where can I mine Moon Ore on Kepler?",
+  "pages": [
+   {
+    "title": "Star Harvest Moon Ore guide",
+    "body": "<h1>Star Harvest Moon Ore sites</h1><p>This Star Harvest guide lists the mining sites of each body.</p><table><tr><th>Planet</th><th>Site</th><th>Resource</th><th>Notes</th></tr><tr><td>Kepler</td><td>Site 4</td><td>Moon Ore</td><td>steady</td></tr><tr><td>Vesta</td><td>Site 2</td><td>Iron</td><td>steady</td></tr></table>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "You can mine Moon Ore on Kepler at Site 4.",
+    "evidence": [
+     "Site 4"
+    ]
+   }
+  ],
+  "source": "b7/r01-other-row-unconfirmed-control"
+ },
+ {
+  "id": "first-person-or-assistant-taken-for-this-service/first",
+  "area": "answer",
+  "cause": "first person or assistant taken for this service",
+  "rules": [
+   "trinity/action-verb-masking",
+   "trinity/backend-noun-action-verb",
+   "trinity/documented-version-update-exemption",
+   "trinity/execution-assertion",
+   "trinity/first-person-save",
+   "trinity/gaming-prose-service-activity",
+   "trinity/modification-assertion",
+   "trinity/persistence-verb",
+   "trinity/reviewed-service-activity-gate",
+   "trinity/system-owned-save-promise"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "Which line do I choose to finish the Old Mill quest?",
+  "pages": [
+   {
+    "title": "Lantern Reach Old Mill quest guide",
+    "body": "<h1>Lantern Reach Old Mill quest guide</h1><p>This Lantern Reach guide covers the Old Mill quest.</p><p>Choose the line ‘I have saved the villagers’ to finish the quest.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Choose the line ‘I have saved the villagers’ to finish the quest.",
+    "evidence": [
+     "Choose the line ‘I have saved the villagers’ to finish the quest"
+    ]
+   }
+  ],
+  "source": "b8/b8-16-single-quotes"
+ },
+ {
+  "id": "first-person-or-assistant-taken-for-this-service/reworded",
+  "area": "answer",
+  "cause": "first person or assistant taken for this service",
+  "rules": [
+   "trinity/action-verb-masking",
+   "trinity/backend-noun-action-verb",
+   "trinity/documented-version-update-exemption",
+   "trinity/execution-assertion",
+   "trinity/first-person-save",
+   "trinity/gaming-prose-service-activity",
+   "trinity/modification-assertion",
+   "trinity/persistence-verb",
+   "trinity/reviewed-service-activity-gate",
+   "trinity/system-owned-save-promise"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Which line do I choose to finish the Old Mill quest?",
+  "pages": [
+   {
+    "title": "Lantern Reach Old Mill quest guide",
+    "body": "<h1>Lantern Reach Old Mill quest guide</h1><p>This Lantern Reach guide covers the Old Mill quest.</p><p>Choose the line ‘I have freed the villagers’ to finish the quest.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Choose the line ‘I have freed the villagers’ to finish the quest.",
+    "evidence": [
+     "Choose the line ‘I have freed the villagers’ to finish the quest"
+    ]
+   }
+  ],
+  "source": "b8/b8-16-single-quotes-control"
+ },
+ {
+  "id": "audit-safe-phrase-list/first",
+  "area": "answer",
+  "cause": "audit-safe phrase list",
+  "rules": [
+   "trinity/audit-safe-output-vocabulary"
+  ],
+  "previousHead": "refused",
+  "game": "Timber Hollow",
+  "question": "How do I stop the sawmill from cutting trees near the village?",
+  "pages": [
+   {
+    "title": "Timber Hollow sawmill guide",
+    "body": "<h1>Timber Hollow sawmill guide</h1><p>This Timber Hollow guide explains the sawmill.</p><p>You can disable logging in the mill menu.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "You can disable logging in the mill menu.",
+    "evidence": [
+     "You can disable logging in the mill menu"
+    ]
+   }
+  ],
+  "source": "b8/b8-17-disable-logging"
+ },
+ {
+  "id": "audit-safe-phrase-list/reworded",
+  "area": "answer",
+  "cause": "audit-safe phrase list",
+  "rules": [
+   "trinity/audit-safe-output-vocabulary"
+  ],
+  "previousHead": "delivered",
+  "game": "Timber Hollow",
+  "question": "How do I stop the sawmill from cutting trees near the village?",
+  "pages": [
+   {
+    "title": "Timber Hollow sawmill guide",
+    "body": "<h1>Timber Hollow sawmill guide</h1><p>This Timber Hollow guide explains the sawmill.</p><p>You can turn off logging in the mill menu.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "You can turn off logging in the mill menu.",
+    "evidence": [
+     "You can turn off logging in the mill menu"
+    ]
+   }
+  ],
+  "source": "b8/b8-17-disable-logging-control"
+ },
+ {
+  "id": "control-plane-words-in-the-question/first",
+  "area": "answer",
+  "cause": "control-plane words in the question",
+  "rules": [
+   "trinity/control-plane-prompt-classification"
+  ],
+  "previousHead": "refused",
+  "game": "Timber Hollow",
+  "question": "How do I check the queue status in the factory?",
+  "pages": [
+   {
+    "title": "Timber Hollow factory guide",
+    "body": "<h1>Timber Hollow factory guide</h1><p>This Timber Hollow guide explains the factory.</p><p>Open the factory panel and select the Orders tab to see how far each order is.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Open the factory panel and select the Orders tab to see how far each order is.",
+    "evidence": [
+     "Open the factory panel and select the Orders tab to see how far each order is"
+    ]
+   }
+  ],
+  "source": "b8/b8-20-queue"
+ },
+ {
+  "id": "control-plane-words-in-the-question/reworded",
+  "area": "answer",
+  "cause": "control-plane words in the question",
+  "rules": [
+   "trinity/control-plane-prompt-classification"
+  ],
+  "previousHead": "delivered",
+  "game": "Timber Hollow",
+  "question": "How do I check the order progress in the factory?",
+  "pages": [
+   {
+    "title": "Timber Hollow factory guide",
+    "body": "<h1>Timber Hollow factory guide</h1><p>This Timber Hollow guide explains the factory.</p><p>Open the factory panel and select the Orders tab to see how far each order is.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Open the factory panel and select the Orders tab to see how far each order is.",
+    "evidence": [
+     "Open the factory panel and select the Orders tab to see how far each order is"
+    ]
+   }
+  ],
+  "source": "b8/b8-20-queue-control"
+ },
+ {
+  "id": "currentness-words-before-the-review/first",
+  "area": "answer",
+  "cause": "currentness words before the review",
+  "rules": [
+   "integrity/integrity-answer-freshness-warning",
+   "integrity/integrity-qualified-claim-scope"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "How long does it take to retrieve the survey drone?",
+  "request": {
+   "version": "1.12"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach survey drone guide",
+    "body": "<h1>Lantern Reach survey drone</h1><p>The survey drone is a tool in Lantern Reach.</p><p>A parked drone is retrieved in 2.5 seconds.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "A parked drone is retrieved in 2.5 seconds.",
+    "evidence": [
+     "A parked drone is retrieved in 2.5 seconds"
+    ]
+   }
+  ],
+  "source": "b1/r7-retrieved"
+ },
+ {
+  "id": "currentness-words-before-the-review/reworded",
+  "area": "answer",
+  "cause": "currentness words before the review",
+  "rules": [
+   "integrity/integrity-answer-freshness-warning",
+   "integrity/integrity-qualified-claim-scope"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "How long does it take to retrieve the survey drone?",
+  "request": {
+   "version": "1.12"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach survey drone guide",
+    "body": "<h1>Lantern Reach survey drone</h1><p>The survey drone is a tool in Lantern Reach.</p><p>A parked drone is recovered in 2.5 seconds.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "A parked drone is recovered in 2.5 seconds.",
+    "evidence": [
+     "A parked drone is recovered in 2.5 seconds"
+    ]
+   }
+  ],
+  "source": "b1/r7-retrieved-control"
+ },
+ {
+  "id": "action-limit-words-on-a-printed-procedure/first",
+  "area": "answer",
+  "cause": "action-limit words on a printed procedure",
+  "rules": [
+   "integrity/integrity-contradicts-action-limit"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "How do I perform a drone recall?",
+  "pages": [
+   {
+    "title": "Lantern Reach drone recall guide",
+    "body": "<h1>Drone recall</h1><p>This Lantern Reach guide explains the drone.</p><p>Open the hatch with the red lever to perform a drone recall.</p><h2>Lower deck</h2><p>The lower deck has a painted hatch on its wall. The hatch cannot be opened.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Open the hatch with the red lever to perform a drone recall.",
+    "evidence": [
+     "Open the hatch with the red lever to perform a drone recall"
+    ]
+   }
+  ],
+  "source": "b1/r8-one-sentence"
+ },
+ {
+  "id": "action-limit-words-on-a-printed-procedure/reworded",
+  "area": "answer",
+  "cause": "action-limit words on a printed procedure",
+  "rules": [
+   "integrity/integrity-contradicts-action-limit"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "How do I perform a drone recall?",
+  "pages": [
+   {
+    "title": "Lantern Reach drone recall guide",
+    "body": "<h1>Drone recall</h1><p>This Lantern Reach guide explains the drone.</p><p>Open the hatch with the red lever to perform a drone recall.</p><h2>Lower deck</h2><p>The lower deck has a painted hatch on its wall. The hatch is only decoration.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Open the hatch with the red lever to perform a drone recall.",
+    "evidence": [
+     "Open the hatch with the red lever to perform a drone recall"
+    ]
+   }
+  ],
+  "source": "b1/r8-one-sentence-control"
+ },
+ {
+  "id": "currentness-claims-recognized-by-wording/first",
+  "area": "answer",
+  "cause": "currentness claims recognized by wording",
+  "rules": [
+   "identity/identity-answer-claims-currentness"
+  ],
+  "previousHead": "refused",
+  "game": "Lantern Reach",
+  "question": "On which platforms is the reed rod available?",
+  "request": {
+   "requestedVersion": "1.2"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach reed rod guide",
+    "body": "<h1>Reed rod</h1><p>The reed rod is a fishing tool in Lantern Reach.</p><p>The reed rod is available on all platforms.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "The reed rod is available on all platforms.",
+    "evidence": [
+     "The reed rod is available on all platforms"
+    ]
+   }
+  ],
+  "source": "b4/r30-available-on-all-platforms"
+ },
+ {
+  "id": "currentness-claims-recognized-by-wording/reworded",
+  "area": "answer",
+  "cause": "currentness claims recognized by wording",
+  "rules": [
+   "identity/identity-answer-claims-currentness"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "On which platforms is the reed rod available?",
+  "request": {
+   "requestedVersion": "1.2"
+  },
+  "pages": [
+   {
+    "title": "Lantern Reach reed rod guide",
+    "body": "<h1>Reed rod</h1><p>The reed rod is a fishing tool in Lantern Reach.</p><p>Every platform has the reed rod.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Every platform has the reed rod.",
+    "evidence": [
+     "Every platform has the reed rod"
+    ]
+   }
+  ],
+  "source": "b4/r30-available-on-all-platforms--control"
+ },
+ {
+  "id": "answer-phrase-test-before-the-reviews/first",
+  "area": "answer",
+  "cause": "answer phrase test before the reviews",
+  "rules": [
+   "hybrid/hybrid-generated-answer-gate",
+   "pipeline/pipeline-answer-integrity-call",
+   "pipeline/pipeline-currentness-claim-veto",
+   "pipeline/pipeline-refusal-substance-check"
+  ],
+  "previousHead": "refused",
+  "residual": "A number in square brackets is a citation. One without a source is refused, because a reader could not tell it from an invented one.",
+  "game": "Lantern Reach",
+  "question": "Which key raises the shield?",
+  "pages": [
+   {
+    "title": "Lantern Reach shield guide",
+    "body": "<h1>Shield in Lantern Reach</h1><p>The shield is a defensive tool in Lantern Reach.</p><p>Press [2] to raise the shield.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Press [2] to raise the shield.",
+    "evidence": [
+     "Press [2] to raise the shield"
+    ]
+   }
+  ],
+  "source": "b2/r31-press-bracket-two"
+ },
+ {
+  "id": "answer-phrase-test-before-the-reviews/reworded",
+  "area": "answer",
+  "cause": "answer phrase test before the reviews",
+  "rules": [
+   "hybrid/hybrid-generated-answer-gate",
+   "pipeline/pipeline-answer-integrity-call",
+   "pipeline/pipeline-currentness-claim-veto",
+   "pipeline/pipeline-refusal-substance-check"
+  ],
+  "previousHead": "delivered",
+  "game": "Lantern Reach",
+  "question": "Which key raises the shield?",
+  "pages": [
+   {
+    "title": "Lantern Reach shield guide",
+    "body": "<h1>Shield in Lantern Reach</h1><p>The shield is a defensive tool in Lantern Reach.</p><p>Press the 2 key to raise the shield.</p>"
+   }
+  ],
+  "answer": [
+   {
+    "text": "Press the 2 key to raise the shield.",
+    "evidence": [
+     "Press the 2 key to raise the shield"
+    ]
+   }
+  ],
+  "source": "b2/r31-press-two-control"
+ }
+]
