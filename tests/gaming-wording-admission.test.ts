@@ -518,3 +518,57 @@ describe('sentences and rows about an expansion', () => {
     }
   });
 });
+
+describe('sentences and titles about an edition', () => {
+  const place = 'Place three beds and three villagers on a platform above a hopper.';
+  const farm = { game: 'Minecraft', question: 'How do I build an iron farm?' };
+  const steps = [{ text: place, evidence: [says(place)] }];
+  const farmPage = (body: string, title = 'Minecraft iron farm guide'): Page => ({ title, body: '<h1>Iron farm</h1><p>The iron farm is a machine in Minecraft.</p>' + body });
+
+  it.each([
+    'The optional map export tool requires Java 17 on your computer.', 'The world viewer only works in Java version 21 or later.',
+    'The compact design requires bedrock above the platform.', 'The lowest layer is bedrock only.'
+  ])('are read where they do not say which edition the page is for: %s', async sentence => {
+    const { reasons, shown } = await delivers(farm, [farmPage('<p>' + sentence + '</p><p>' + place + '</p>')], steps);
+    expect(reasons).toEqual([['EDITION_PENDING']]);
+    expect(shown.lines).toContain(sentence);
+  });
+
+  it('reach the player when they restrict the answer', async () => {
+    const page = farmPage('<p>' + place + '</p><p>This only works in Java and not on consoles.</p>');
+    await delivers(farm, [page], [{ text: says(place) + ', which only works in Java.', evidence: [says(place), 'only works in Java'], conditions: ['only works in Java'] }]);
+    await withholds(farm, [page], [{ ...steps[0], conditions: ['only works in Java'], conditionsPreserved: false, shownBy: ['only works in Java'] }]);
+  });
+
+  it.each(['This farm is Java-only.', 'This farm requires Java Edition.', 'This farm only works in Minecraft Bedrock.'])('still ask the player where they do: %s', async sentence => {
+    const { body, requests } = await ask(farm, [farmPage('<p>' + place + '</p><p>' + sentence + '</p>')], steps);
+    expect([body.nextAction, body.reason, requests]).toEqual(['clarify', 'EDITION_REQUIRED', 0]);
+  });
+
+  it.each([['Bedrock', 'Minecraft Bedrock Iron Farm Guide'], ['Java', 'Minecraft Java Edition: Iron Farm Guide']])('give the page the edition %s that only its title states', async (edition, title) => {
+    const { answer } = await delivers(farm, [farmPage('<p>' + place + '</p>', title)], steps);
+    // The notice of the server names the edition and says that the player named none.
+    expect(answer).toMatch(new RegExp('^[^\\n]*\\bedition: ' + edition + '\\b', 'iu'));
+    expect(answer).toContain('Your edition was not specified');
+  });
+
+  it.each([
+    ['the title states another edition than the player', farmPage('<p>' + place + '</p>', 'Minecraft Bedrock Iron Farm Guide'), { edition: 'Java' }, 'EDITION_UNVERIFIED'],
+    ['a label contradicts the title', farmPage('<p>Edition: Java.</p><p>' + place + '</p>', 'Minecraft Bedrock Iron Farm Guide'), {}, 'EDITION_CONFLICT'],
+    ['the title states two editions', farmPage('<p>' + place + '</p>', 'Minecraft Bedrock and Java Iron Farm Guide'), {}, 'EDITION_UNVERIFIED'],
+    ['nothing names the edition of the player', farmPage('<p>' + place + '</p><p>The world viewer requires Java 17 on your computer.</p>'), { edition: 'Bedrock' }, 'EDITION_UNVERIFIED']
+  ])('still refuse the page when %s', async (_label, page, request, reason) => {
+    const { requests, reasons } = await ask({ ...farm, request }, [page], steps);
+    expect([requests, reasons]).toEqual([0, [[reason]]]);
+  });
+
+  it('decide as before in every lane without a reading', () => {
+    const policy = assessGamingSourcePolicy('https://guide-1.example.org/page', 'Minecraft');
+    const identity = (sentence: string, title: string, evidenceReading: boolean) => assessGamingClearSourceIdentity({ publicUrl: 'https://guide-1.example.org/page', metadata: { title },
+      text: 'In the game Minecraft, an iron farm needs villagers. ' + sentence }, { game: 'Minecraft', prompt: farm.question, mode: 'guide' }, policy, true, evidenceReading);
+    expect(identity('The viewer requires Java 17 on your computer.', 'Minecraft iron farm guide', false).reasonCodes).toEqual(['EDITION_REQUIRED']);
+    expect(identity('It stands on a flat floor.', 'Minecraft Bedrock iron farm guide', false).reasonCodes).toEqual(['EDITION_UNVERIFIED']);
+    expect(identity('The viewer requires Java 17 on your computer.', 'Minecraft iron farm guide', true)).toMatchObject({ pending: true, restricted: true });
+    expect(identity('It stands on a flat floor.', 'Minecraft Bedrock iron farm guide', true).status).toBe('verified');
+  });
+});

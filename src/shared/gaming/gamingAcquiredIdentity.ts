@@ -1,5 +1,5 @@
-import { detectGamingRegistryAlias, gamingRegistrySourceGameMatchesRequest, gamingRegistryDistinctScopeQualifier, gamingApplicabilityAssertionText,
-  gamingRegistryLiteralPattern, normalizeGamingComparableIdentity, normalizeGamingRegistryEdition, resolveGamingRegistryGame } from './gamingGameRegistry.js';
+import { detectGamingRegistryAlias, gamingRegistrySourceGameMatchesRequest, gamingRegistryDistinctScopeQualifier, gamingApplicabilityAssertionText, gamingRegistryEditionNames,
+  gamingRegistryLiteralPattern, normalizeGamingComparableIdentity, normalizeGamingRegistryEdition, readGamingRegistryEditionScope, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 import { isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
 
 export type GamingIdentityResolutionState = 'IDENTITY_VERIFIED' | 'IDENTITY_UNVERIFIED'
@@ -328,6 +328,31 @@ export function gamingClearScopeNames(game: string, edition?: string): string[] 
   const wanted = normalizeGamingRegistryEdition(game, edition);
   const known = registered?.editions.find(item => wanted !== undefined && normalizeGamingRegistryEdition(game, item.name) === wanted);
   return [...new Set([edition, known?.name ?? '', ...(known?.aliases ?? [])])].filter(Boolean);
+}
+
+/** A requirement that goes on behind the name of an edition ("requires Java 17 on your computer"), or that writes it as an ordinary word ("requires bedrock
+ * above it"), does not say which edition a page is for. The name is masked for that check. The sentence stays a restriction for the reading to list. */
+export function withoutOpenEditionClaims(text: string, game: string): string {
+  const names = gamingRegistryEditionNames(game);
+  if (!names.length) return text;
+  const pattern = (values: readonly string[]) => [...values].sort((left, right) => right.length - left.length).map(gamingRegistryLiteralPattern).join('|');
+  const claims = new RegExp(`(\\b(?:requires?|only (?:works|is available) (?:in|on))\\s+(?:(?:${pattern(gamingClearScopeNames(game))})[\\s:\\u2013\\u2014-]+)?)(${pattern(names)})(?![\\p{L}\\p{N}])`
+    + `|(?<![\\p{L}\\p{N}])(${pattern(names)})(?=[ -]only(?![\\p{L}\\p{N}]))`, 'giu');
+  return text.replace(claims, (claim: string, lead: string | undefined, required: string | undefined, limited: string | undefined, index: number) => {
+    const ends = limited !== undefined || /^(?:\s+edition)?\s*(?:$|[.!?;,:)\]|\n])/iu.test(text.slice(index + claim.length, index + claim.length + 40));
+    return ends && names.includes(required ?? limited!) ? claim : (lead ?? '') + '_'.repeat((required ?? limited!).length);
+  });
+}
+
+/** The edition that the title alone puts behind the name of the game, where nothing on the page contradicts it: a label with it would agree with everything
+ * the page says. For a question that names no edition, it is the edition of the page. */
+export function gamingTitledEdition(document: { text: string; metadata?: { title?: string; headings?: string } }, game: string): string | undefined {
+  const written = gamingRegistryEditionNames(game).filter(name => new RegExp('(?<![\\p{L}\\p{N}])' + gamingRegistryLiteralPattern(name) + '(?![\\p{L}\\p{N}])', 'u').test(document.metadata?.title ?? ''));
+  const editions = [...new Set(written.map(name => normalizeGamingRegistryEdition(game, name)))];
+  if (editions.length !== 1 || !editions[0]) return undefined;
+  const text = withoutOpenEditionClaims(withoutLooseQuoteMarks(document.text), game);
+  return readGamingRegistryEditionScope({ ...document, text }, game).status === 'unverified'
+    && readGamingRegistryEditionScope({ ...document, text: 'Edition: ' + editions[0] + '.\n' + text }, game).status === 'verified' ? editions[0] : undefined;
 }
 
 /** A name that is also an ordinary word names the game only as it is written. */

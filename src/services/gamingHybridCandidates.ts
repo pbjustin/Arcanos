@@ -29,6 +29,7 @@ import { sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js'
 import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingReadingContextMaxChars, getGamingReadingMaxRecords, getGamingWebContextMaxChars, getGamingWebContextFetchTimeoutMs } from './gamingConfig.js';
 import { createApprovedGamingSourceIngestion, hashGamingApprovedDocument, captureGamingSourceAuthorityRestrictionCount,
   type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
+import { gamingTitledEdition, withoutOpenEditionClaims } from '@shared/gaming/gamingAcquiredIdentity.js';
 import { assessGamingClearSource, assessGamingClearSourceIdentity, gamingClearEditionReadable, gamingClearScopeNames, GAMING_AMBIGUOUS_SCOPE_RULE, GAMING_RELEVANCE_DEFERRED, gamingClearScopedArticleText, gamingClearHistoricalSourceVerified, gamingClearIntactSourceText, gamingClearIntactProseText,
   type GamingSourceIdentityDiagnostic } from '@shared/gaming/gamingClearSource.js';
 import { GAMING_CLEAR_VERSION, gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
@@ -466,6 +467,7 @@ export async function evaluateGamingHybridCandidates(
       const identityPending = acquiredIdentity.pending === true && !acquiredIdentity.reasonCodes.includes('EDITION_UNVERIFIED') || evidenceReading && requiresArticleScope;
       // Its own game label passed those rules. What stays open is the subject of the page, not how the label is written.
       if (identityPending) freshness.game = input.game;
+      if (evidenceReading && !input.edition) freshness.edition ??= gamingTitledEdition(document, input.game);
       // Labels that contradict each other, or that cannot be told apart, say nothing the backend could decide by. A page that
       // disagrees with itself is no source for one exact version, though. A guide question without a scope of its own keeps
       // the notice that such a page was not verified. Build and meta advice has no such notice, so the reading must settle it.
@@ -667,7 +669,8 @@ export async function evaluateGamingHybridCandidates(
         .sort((left, right) => right.relevance - left.relevance || left.normalized.chunk.ordinal - right.normalized.chunk.ordinal)
         .slice(0, MAX_READ_RECORDS) : records.filter(record => record.relevance >= 0.25);
       if (acquiredIdentity.restricted) {
-        const restricted = keepRestrictingBlocks(records, chunks.text, block => gamingEditionRequirements(block, false, !input.edition).length > 0);
+        const restricted = keepRestrictingBlocks(records, chunks.text, block => gamingEditionRequirements(block, false, !input.edition).length > 0
+          || withoutOpenEditionClaims(block, input.game) !== block);
         if (!restricted) { retainForInspection('EDITION_UNVERIFIED'); continue; }
         ({ records, restrictedBy: freshness.restrictedBy } = restricted);
       }
@@ -888,7 +891,7 @@ const MIN_READ_RELEVANCE = 0.01;
 const MAX_READ_RECORDS = 96;
 
 /**
- * A sentence about what needs an expansion can restrict any fact of its page. Every paragraph or row that holds one stays with the page: in a record that
+ * A sentence about what needs an expansion or an edition can restrict any fact of its page. Every paragraph or row that holds one stays with the page: in a record that
  * is kept, or as a record of its own. Beside them stand the best records that a reading surely has room for. Nothing of the page is used without them, and
  * nothing is returned where one cannot be shown.
  */

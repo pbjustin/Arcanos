@@ -18,7 +18,7 @@ import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.j
 import { gamingAcquiredGameDeclarationPattern, withoutGamingAcquiredGameDeclarations } from './gamingGameDeclaration.js';
 import { gamingIdentityNeedsExplicitContext, gamingClearScopeNames, gamingNamePlaces, gamingNameThenSpeaks, gamingLabelNamesGameFirst, readGamingAcquiredAliasDeclarations, readGamingAcquiredRelease,
   resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingGameplayOwnership,
-  readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, gamingTitledGameBeforeAdjunct, withoutLooseQuoteMarks,
+  readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, gamingTitledGameBeforeAdjunct, gamingTitledEdition, withoutLooseQuoteMarks, withoutOpenEditionClaims,
   GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
 import { gamingArticleContinuationIsRetained, gamingDocumentFlatProse } from './gamingDocumentTextNormalization.js';
@@ -68,7 +68,7 @@ export interface GamingSourceIdentityAssessment {
   /** The page names the requested game, and only rules that infer a subject from the wording of its prose doubt it.
    * A reading of the evidence may settle that for one transient request. Nothing is proven here. */
   pending?: true;
-  /** Sentences of the page say what needs an expansion. Each may restrict any fact of the page, so nothing of it is read without them. */
+  /** Sentences of the page say what needs an expansion or an edition. Each may restrict any fact of the page, so nothing of it is read without them. */
   restricted?: true;
   reasonCodes: string[];
   /** Closed server rule/category only; publisher content and request text stay private. */
@@ -310,6 +310,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
         scope: status === 'unknown' || evidenceCategory === 'structured_field' ? 'unknown' : 'source_global',
         determination: status === 'verified' ? 'corroborated' : status === 'conflict' ? 'explicit_contradiction' : 'insufficient_corroboration',
         ...classification } });
+  const acquiredText = document.text;
   // Identity rules read acquired prose as one run of text, as they did before
   // its block line breaks were kept. Offsets and structured records are unchanged.
   document = { ...evidenceReading ? withWholeGamingRecords(document) : document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
@@ -351,7 +352,11 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   const expected = new Set([input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : []),
     resolveGamingGuideIdentity(input.game, input.edition)].map(normalizeGamingGameIdentity));
   let scoped = selectGamingEditionScopedEvidence(document, input);
-  const editionScope = readGamingRegistryEditionScope(evidenceReading ? { ...document, text: withoutLooseQuoteMarks(document.text) } : document, input.game);
+  const editionText = withoutLooseQuoteMarks(acquiredText);
+  const statedEdition = evidenceReading ? withoutOpenEditionClaims(editionText, input.game) : editionText;
+  const titledEdition = evidenceReading && !input.edition ? gamingTitledEdition({ ...document, text: acquiredText }, input.game) : undefined;
+  const editionScope = titledEdition ? { status: 'verified' as const, edition: titledEdition, exclusive: false }
+    : readGamingRegistryEditionScope(evidenceReading ? { ...document, text: gamingDocumentFlatProse(statedEdition, document.evidenceUnits) } : document, input.game);
   const distinctScope = (qualifier: string) => gamingRegistryDistinctScopeQualifier(input.game, qualifier);
   // Each distinct qualifier that follows a requested-game name, unless a
   // longer requested name covers the same subject.
@@ -901,6 +906,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     || primarySubjects.some(subject => subject.namedGameScope && sourceGameMatches(subject.text)) || localRecordAnchor
     || sourceAliases.has(normalizeGamingComparableIdentity(input.game));
   const applicability = extractGamingFreshnessMetadata(document, input, undefined, undefined, evidenceReading);
+  applicability.edition ??= titledEdition;
   const currentness = applicability.currentnessMetadata;
   // Reviewed adapters parse independent release/version/platform records from
   // acquired content. An index awaiting its exact companion and a release article
@@ -973,7 +979,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     return result('conflict', 'EDITION_CONFLICT', 'gaming.identity.edition_scope_conflict', 'edition_scope');
   if (deciding.length || scoped.status === 'unverified' && scoped.reasonCodes.length)
     return open ?? result('unknown', 'EDITION_UNVERIFIED', 'gaming.identity.edition_scope_unverified', 'edition_scope');
-  if (requirements.length) {
+  if (requirements.length || statedEdition !== editionText && (!input.edition || baseRequest)) {
     doubt(result('unknown', 'EDITION_UNVERIFIED', 'gaming.identity.edition_scope_unverified', 'edition_scope'));
     open = { ...open!, restricted: true };
   }

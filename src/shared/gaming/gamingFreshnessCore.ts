@@ -1,7 +1,7 @@
 import { classifyGamingQuestionFreshness, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness, type GamingFreshnessRequirement, type GamingQuestionFreshness } from './gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingProsePlatformDeclarationPattern, normalizeGamingPlatformIdentity } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from './gamingGameDeclaration.js';
-import { readGamingAcquiredRelease, withoutLooseQuoteMarks } from './gamingAcquiredIdentity.js';
+import { readGamingAcquiredRelease, withoutLooseQuoteMarks, withoutOpenEditionClaims } from './gamingAcquiredIdentity.js';
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent, canQualifyGamingUnrequestedEdition, normalizeGamingEditionIdentity, normalizeGamingGameIdentity, type GamingEditionRequestContext } from './gamingGameIdentity.js';
 import { readGamingRegistryEditionScope, normalizeGamingRegistryEdition, gamingRegistryEditionKind, gamingRegistrySourceGameMatchesRequest, detectGamingRegistryAlias,
   gamingApplicabilityAssertionText, gamingApplicabilityAssertionContext, gamingRegistryEditionNames, gamingRegistryLiteralPattern } from './gamingGameRegistry.js';
@@ -134,7 +134,7 @@ export interface GamingFreshnessEvidence extends GamingSourcePolicyAssessment {
   mechanicValues?: Record<string, string>;
   metadataConflict?: boolean;
   metadataUnverified?: boolean;
-  /** Records of the page that say what needs an expansion. The page is used only together with all of them. */
+  /** Records of the page that say what needs an expansion or an edition. The page is used only together with all of them. */
   restrictedBy?: string[];
   /** Acquired nonmaterial uncertainty; never a compatibility assertion. */
   metadataWarnings?: string[];
@@ -356,7 +356,7 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
   };
   let game = label('Game', 160) ?? context.game;
   let edition = label('Edition', 120);
-  const acquiredEditionScope = readGamingRegistryEditionScope({ ...document, text: read(document.text) }, context.game);
+  const acquiredEditionScope = readGamingRegistryEditionScope({ ...document, text: context.semanticEvidence ? withoutOpenEditionClaims(read(document.text), context.game) : document.text }, context.game);
   if (acquiredEditionScope.status === 'conflict') conflict = true;
   if (acquiredEditionScope.status === 'verified') {
     if (edition && normalizeGamingRegistryEdition(context.game, edition) !== acquiredEditionScope.edition) conflict = true;
