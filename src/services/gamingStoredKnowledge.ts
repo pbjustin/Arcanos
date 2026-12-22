@@ -14,6 +14,7 @@ import {
   type GamingStoredPatchResolver
 } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { GAMING_BUILD_RESOURCE_HARD_LIMITS } from './gamingBuildResourceSchema.js';
+import { GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
 import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingReadingContextMaxChars, getGamingReadingMaxRecords,
   getGamingWebContextMaxChars } from './gamingConfig.js';
 import { canonicalizeGamingGameName, detectGamingLeadingGameAlias } from './gamingGameDetection.js';
@@ -42,6 +43,13 @@ let activeLookups = 0;
 
 function boundedInteger(value: number | undefined, fallback: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.max(min, Math.min(max, Math.trunc(value!))) : fallback;
+}
+
+/** Where a record stands on its page. One that holds a whole page has no place recorded. An unreadable place is none: that record
+ * is left out later, and must not fail the lookup of the others. */
+function pagePosition({ normalized }: GamingKnowledgeProvenanceRecord): number | undefined {
+  const ordinal = (normalized?.chunk as { ordinal?: unknown } | undefined)?.ordinal ?? 0;
+  return typeof ordinal === 'number' && Number.isInteger(ordinal) && ordinal >= 0 && ordinal < GAMING_DURABLE_DOCUMENT_LIMITS.maxChunks ? ordinal : undefined;
 }
 
 function getStoredGamingEvidenceLimits(reading = false): GamingStoredEvidenceLimits {
@@ -258,11 +266,13 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
         // Words find the page. The passage that answers may share none with the question, so evidence that will be read is
         // completed with the records that stand nearest on the same pages, as far as the pool has room.
         const nearMs = queryTimeoutMs - (Date.now() - lookupStartedAt);
-        if (input.semanticEvidence && eligible.length && eligible.length < MAX_STORED_GAMING_CANDIDATES && nearMs > 0) {
+        const near = input.semanticEvidence && eligible.length < MAX_STORED_GAMING_CANDIDATES ? eligible.flatMap(record => {
+          const ordinal = pagePosition(record);
+          return ordinal === undefined ? [] : [{ sourceId: record.sourceId, ordinal }];
+        }) : [];
+        if (near.length && nearMs > 0) {
           collect(await searchActiveGamingKnowledge({ gameKey: sources?.length ? preciseGameKey : gameKey, query,
-            mode: input.hybridRetrieval ? undefined : input.mode, limit: MAX_STORED_GAMING_CANDIDATES,
-            near: eligible.map(record => ({ sourceId: record.sourceId,
-              ordinal: (record.normalized?.chunk as { ordinal?: number } | undefined)?.ordinal ?? 0 })) },
+            mode: input.hybridRetrieval ? undefined : input.mode, limit: MAX_STORED_GAMING_CANDIDATES, near },
           { queryTimeoutMs: nearMs, signal: controller.signal }));
           controller.signal.throwIfAborted();
         }

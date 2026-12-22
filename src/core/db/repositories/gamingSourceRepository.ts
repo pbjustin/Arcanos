@@ -1297,7 +1297,7 @@ export class PostgresGamingSourceRepository {
     const offset = input.offset ?? 0;
     if (!Number.isSafeInteger(offset) || offset < 0) throw new TypeError('offset must be a nonnegative safe integer.');
     const near = input.near?.map(({ sourceId, ordinal }) => ({ sourceId: assertUuid(sourceId, 'near.sourceId'), ordinal }));
-    if (near && (!near.length || near.length > MAX_QUERY_LIMIT || offset || near.some(({ ordinal }) => !Number.isSafeInteger(ordinal) || ordinal < 0)))
+    if (near && (!near.length || near.length > MAX_QUERY_LIMIT || offset || near.some(({ ordinal }) => !Number.isInteger(ordinal) || ordinal < 0 || ordinal >= MAX_RECORDS_PER_REVISION)))
       throw new TypeError('near must hold a bounded number of page positions and takes no offset.');
     const requestedSourceIds = near?.map(({ sourceId }) => sourceId) ?? input.sourceIds;
     const sourceIds = requestedSourceIds === undefined ? null : [...new Set(requestedSourceIds.map(id => assertUuid(id, 'sourceId')))];

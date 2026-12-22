@@ -462,7 +462,9 @@ describe('PostgresGamingSourceRepository reads', () => {
     for (const condition of ["knowledge.status = 'active'", "source.status = 'active'", 'knowledge.game_key = source.game_key', 'source.id = ANY($5::uuid[])'])
       expect(sql).toContain(condition);
     expect(values).toEqual(['destiny 2', 'solar hunter', null, 20, [SOURCE_ID], [SOURCE_ID, SOURCE_ID], [4, 9]]);
-    for (const invalid of [[], [{ sourceId: 'not-a-uuid', ordinal: 1 }], [{ sourceId: SOURCE_ID, ordinal: -1 }], [{ sourceId: SOURCE_ID, ordinal: 1.5 }]])
+    // A page has at most 500 records. A larger place would not fit the integer type of the query.
+    for (const invalid of [[], [{ sourceId: 'not-a-uuid', ordinal: 1 }], [{ sourceId: SOURCE_ID, ordinal: -1 }], [{ sourceId: SOURCE_ID, ordinal: 1.5 }],
+      [{ sourceId: SOURCE_ID, ordinal: 500 }], [{ sourceId: SOURCE_ID, ordinal: 3_000_000_000 }]])
       await expect(repository.queryActiveGamingKnowledge({ gameKey: 'Destiny 2', query: '', near: invalid })).rejects.toThrow(TypeError);
     await expect(repository.queryActiveGamingKnowledge({ gameKey: 'Destiny 2', query: '', near, offset: 20 })).rejects.toThrow(TypeError);
     expect(harness.queries).toHaveLength(1);

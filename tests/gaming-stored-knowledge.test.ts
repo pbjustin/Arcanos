@@ -617,6 +617,17 @@ describe('stored pages that a model will read', () => {
     expect(await retrieve(asked)).toMatchObject({ context: '', sources: [] });
   });
 
+  test.each([['text', '3'], ['below zero', -1], ['between two records', 1.5], ['behind the longest page', 3_000_000_000]])(
+    'are found although another record that matched has a place that is %s', async (_case, ordinal) => {
+      const rows = await stored(words);
+      const broken = record('broken', 'A wyrm sleeps in the well.', { relevance: 0.5, normalized: { text: 'A wyrm sleeps in the well.', chunk: { ordinal, totalChunks: 3, startChar: 0, endChar: 26 } } });
+      serve([broken, ...rows]);
+      const found = await retrieveStoredGamingKnowledge({ ...asked, failOnUnavailable: true }, { resolveVerifiedPatch: () => undefined });
+      expect(found.evidence?.map(chunk => chunk.recordId)).toEqual(['part-0', 'part-1', 'part-2']);
+      // The repository refuses a query with such a place.
+      expect(search.mock.calls.flatMap(([query]) => (query as { near?: Array<{ ordinal: number }> }).near ?? []).map(place => place.ordinal)).toEqual([0]);
+    });
+
   test('still leave out a record of another game', async () => {
     const [first, second, last] = await stored(words);
     serve([first, second, { ...last, gameName: 'Another Quest' }]);
