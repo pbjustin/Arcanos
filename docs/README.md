@@ -74,7 +74,7 @@ ownership, lifecycle, consolidation, and validation rules.
 | [Gaming source acquisition](GAMING_SOURCE_ACQUISITION.md) | Companion | URL admission, protected redirects, provenance, and acquisition limits. |
 | [Gaming discovery recovery](GAMING_DISCOVERY_RECOVERY.md) | Companion | Backend selection and coverage, v1/v2 compatibility, bounded recovery and proposed frontend rollout. |
 | [Gaming structured evidence](GAMING_STRUCTURED_EVIDENCE.md) | Companion | Bounded table/list/JSON extraction, claim sufficiency, provenance, refresh, and regression evidence. |
-| [Gaming semantic evidence validation](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md) | Companion | Semantic review of model-written Gaming prose, the closed verdict, deterministic integrity checks, modes and rollback, threat model, and known limitations. |
+| [Gaming semantic evidence validation](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md) | Companion | How evidence is read, answers are reviewed twice and replies are checked before a Gaming answer is delivered: delivery lanes, admission, modes and rollback, limits, threat model, and known limitations. |
 | [Backstage Booker Custom GPT](BACKSTAGE_BOOKER_CUSTOM_GPT.md) | Docs-as-contract | End-user workflow, scoped Notion continuity queries, mandatory CLEAR-guided generation, simulation, protected exact reads, approval-gated canon writes, Builder setup, rotation, and rollback. |
 | [Backstage Booker GPT Builder instructions](BACKSTAGE_BOOKER_GPT_BUILDER_INSTRUCTIONS.md) | Docs-as-contract | Copy-ready protected-authority and no-local-fallback instructions for the live GPT Builder. |
 | [MCP server](ARCANOS_MCP_SERVER.md) | Companion | Current MCP transports, tools, principals, and gates. |

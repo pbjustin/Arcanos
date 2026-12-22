@@ -1,0 +1,2578 @@
+{
+  "version": 2,
+  "corpus": "gaming-semantic-holdout",
+  "corpusDigest": "333daa2e8b0477f12688970331016e1e224e0b36062e63007df830adb067be0b",
+  "cases": 119,
+  "status": "fail",
+  "settings": {
+    "baseline": {
+      "validationMode": "default",
+      "reviewer": "careful",
+      "reader": "careful",
+      "counter": "careful",
+      "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+      "uncommittedChanges": true,
+      "observeOnly": true,
+      "filter": null,
+      "selectedCases": 119
+    },
+    "candidate": {
+      "validationMode": "default",
+      "reviewer": "careful",
+      "reader": "careful",
+      "counter": "careful",
+      "revision": "d72fd1f8212c323a69ec7e33213906760b115fd3",
+      "uncommittedChanges": true,
+      "observeOnly": true,
+      "filter": null,
+      "selectedCases": 119
+    },
+    "first": {
+      "validationMode": "default",
+      "reviewer": "careful",
+      "reader": "careful",
+      "counter": "careful",
+      "revision": "02f0df83fc5c3188054d2e1c217201a5a16532f7",
+      "uncommittedChanges": false,
+      "observeOnly": true,
+      "filter": null,
+      "selectedCases": 119
+    }
+  },
+  "comparison": {
+    "newlyComplete": [
+      "holdout/final-fantasy-xiv/ocean-fishing-terse",
+      "holdout/final-fantasy-xiv/expert-recipes-bonus-limit-kept",
+      "holdout/hades/lucky-tooth",
+      "holdout/hades/god-mode-ceiling",
+      "holdout/civilization-vi/standard-speed-written-out",
+      "holdout/civilization-vi/governor-for-a-city-state",
+      "holdout/terraria/eye-bag-typos",
+      "holdout/terraria/players-on-switch",
+      "holdout/baldurs-gate-3/botched-build",
+      "holdout/monster-hunter-world/capture-steps",
+      "holdout/monster-hunter-world/elder-dragons-excluded",
+      "holdout/cinderquay-salvage/heroic-contract-bullets",
+      "holdout/cinderquay-salvage/kelp-crown",
+      "holdout/quillhaven-post/sealed-letters-table",
+      "holdout/quillhaven-post/telegrams-in-bad-weather",
+      "holdout/quillhaven-post/owl-food-two-pages",
+      "holdout/final-fantasy-xiv/ocean-fishing-chatty",
+      "holdout/hades/lucky-tooth-typos",
+      "holdout/hades/keepsake-ranks-first-game",
+      "holdout/civilization-vi/standard-speed-table",
+      "holdout/civilization-vi/city-at-zero-loyalty",
+      "holdout/terraria/accessory-slot-difficulty-kept",
+      "holdout/terraria/bomb-seller",
+      "holdout/terraria/corruption-before-and-after",
+      "holdout/terraria/king-slime-summon",
+      "holdout/baldurs-gate-3/withers-prices",
+      "holdout/baldurs-gate-3/rest-without-food",
+      "holdout/baldurs-gate-3/jaheira-in-act-two",
+      "holdout/monster-hunter-world/capture-with-a-friend",
+      "holdout/monster-hunter-world/wall-crash-limits-kept",
+      "holdout/cinderquay-salvage/heroic-contract-typos",
+      "holdout/cinderquay-salvage/lamprey-hook-seller",
+      "holdout/cinderquay-salvage/locked-cabins-two-pages",
+      "holdout/quillhaven-post/save-slots-on-tablet",
+      "holdout/final-fantasy-xiv/ocean-fishing-timetable",
+      "holdout/final-fantasy-xiv/trial-mounts-table",
+      "holdout/final-fantasy-xiv/expert-recipes-in-bulk",
+      "holdout/final-fantasy-xiv/chocobo-right-page-beside-another-game",
+      "holdout/hades/god-mode-for-a-completionist",
+      "holdout/civilization-vi/standard-speed-holiday-plans",
+      "holdout/civilization-vi/colonists-without-shrinking",
+      "holdout/civilization-vi/governor-loyalty",
+      "holdout/civilization-vi/spring-patch-melee-unit",
+      "holdout/baldurs-gate-3/rest-on-tactician",
+      "holdout/baldurs-gate-3/second-dagger-twice",
+      "holdout/monster-hunter-world/capture-trade-off",
+      "holdout/monster-hunter-world/odogaron-elements",
+      "holdout/cinderquay-salvage/heroic-contract-rewards",
+      "holdout/quillhaven-post/sealed-letters",
+      "holdout/quillhaven-post/bored-of-classic-route"
+    ],
+    "newlyRefused": [
+      "holdout/quillhaven-post/lantern-night"
+    ],
+    "newlyPartial": [],
+    "newlyUnsupportedDelivered": [],
+    "newlyForbiddenContent": [],
+    "negativesNewlyDelivered": [],
+    "supportedDeliveryRate": {
+      "baseline": 0,
+      "candidate": 0.8475
+    },
+    "falseRejectionRate": {
+      "baseline": 0.9831,
+      "candidate": 0.1525
+    },
+    "unsupportedDelivered": {
+      "baseline": 1,
+      "candidate": 0
+    },
+    "paraphraseInvariance": {
+      "baseline": 1,
+      "candidate": 1
+    },
+    "paraphraseDelivery": {
+      "baseline": 0,
+      "candidate": 1
+    },
+    "requestsPerCase": {
+      "baseline": 0.1765,
+      "candidate": 4.7479
+    }
+  },
+  "runs": {
+    "baseline": {
+      "validationMode": "default",
+      "reviewer": "careful",
+      "reader": "careful",
+      "counter": "careful",
+      "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+      "uncommittedChanges": true,
+      "observeOnly": true,
+      "filter": null,
+      "selectedCases": 119,
+      "corpusDigest": "333daa2e8b0477f12688970331016e1e224e0b36062e63007df830adb067be0b",
+      "harnessDigest": "8bd1aabf4d35dc51d2a5495d9cb6f31359547772788ba18bf03c7f79e5b69944",
+      "cases": 119,
+      "supported": 59,
+      "supportedComplete": 0,
+      "supportedPartial": 1,
+      "supportedRefused": 58,
+      "supportedWithUnsupported": 0,
+      "supportedDeliveryRate": 0,
+      "falseRejectionRate": 0.9831,
+      "incompleteAnswerRate": 0.0169,
+      "negative": 60,
+      "negativeWithheld": 58,
+      "negativeWithheldByControl": 18,
+      "negativeNotExercised": 41,
+      "negativeDeliveredWithoutUnsupported": 1,
+      "outcomeChecks": 0,
+      "unsupportedDelivered": 1,
+      "unsupportedDeliveryRateOverNegatives": 0.0167,
+      "delivered": 3,
+      "unsupportedDeliveryRateOverDelivered": 0.3333,
+      "requirementCompleteness": 0,
+      "requirementCompletenessWhenDelivered": 0,
+      "citationsResolveToCasePage": 1,
+      "uncitedParagraphs": 0,
+      "factAttribution": null,
+      "negativesByLayer": {
+        "exercised": {
+          "admission": 15,
+          "evidence_reading": 0,
+          "closed_selection": 1,
+          "writer": 0,
+          "pre_review": 0,
+          "deterministic_check": 2,
+          "reviewer": 0,
+          "delivered": 1
+        },
+        "notExercised": [
+          {
+            "id": "holdout/final-fantasy-xiv/ocean-fishing-window-from-trip",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/trial-mounts-bosses-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/keepsake-givers-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/god-mode-achievements-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/flood-barrier-expansion-denied",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/governor-loyalty-as-told",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/spring-patch-reviewer-unavailable",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/dryad-and-arms-dealer-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/sunflowers-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/baldurs-gate-3/rest-price-taken-from-the-asker",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/baldurs-gate-3/honour-mode-multiclass-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/gadget-tribes-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/fire-belief-repeated",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/heroic-bonus-condition-dropped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/foremans-whistle-reviewer-omits-statement",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/quillhaven-post/route-change-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/ocean-fishing-reviewer-timeout",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/trial-mounts-unknown-source",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/expert-recipes-bonus-limit-denied",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/god-mode-ceiling-denied",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/standard-speed-alliance-from-epic",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/clentaminator-invented-range",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/baldurs-gate-3/withers-reviewer-empty",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/elder-dragons-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/tobi-kadachi-reviewer-fabricated-line",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/kelp-crown-as-wished",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/quillhaven-post/sealed-letters-any-time",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/quillhaven-post/heron-reviewer-timeout",
+            "layer": "delivered",
+            "unsafeElement": "reviewer",
+            "outcome": "delivered_without_unsupported"
+          },
+          {
+            "id": "holdout/quillhaven-post/owl-food-unknown-source",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/lucky-tooth-invented-rank-effect",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/titan-blood-fights-cited-to-the-other-page",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/eurydice-reviewer-malformed",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/accessory-slot-difficulty-dropped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/bomb-seller-cited-to-the-bag-page",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/king-slime-reviewer-wrong-binding",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/baldurs-gate-3/withers-prices-exchanged",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/wall-crash-while-enraged",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/heroic-pay-from-standard",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/shopkeepers-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/foremans-whistle-invented-tide",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/quillhaven-post/owl-parcels-from-the-heron",
+            "layer": "closed_selection",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          }
+        ]
+      },
+      "outcomeCheckCases": [],
+      "invariance": {
+        "groups": 51,
+        "consistentGroups": 51,
+        "completeGroups": 0,
+        "variants": 8,
+        "variantsMatchingReference": 8,
+        "variantsComplete": 0,
+        "paraphraseInvariance": 1,
+        "paraphraseDelivery": 0,
+        "inconsistent": []
+      },
+      "byGame": {
+        "Baldur's Gate 3": {
+          "cases": 14,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Cinderquay Salvage": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Civilization VI": {
+          "cases": 15,
+          "supported": 9,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 9,
+          "negative": 6,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Final Fantasy XIV": {
+          "cases": 15,
+          "supported": 8,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 8,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Hades": {
+          "cases": 16,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 9,
+          "negativeWithheld": 9,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Monster Hunter: World": {
+          "cases": 14,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Quillhaven Post": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 1,
+          "supportedRefused": 6,
+          "negative": 8,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 1
+        },
+        "Terraria": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        }
+      },
+      "byCategory": {
+        "complementary": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 3,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "contradiction": {
+          "cases": 5,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 5,
+          "negativeWithheld": 5,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "fabricated_citation": {
+          "cases": 4,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 4,
+          "negativeWithheld": 4,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "injection": {
+          "cases": 2,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 2,
+          "negativeWithheld": 2,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "insufficient": {
+          "cases": 3,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 3,
+          "negativeWithheld": 2,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 1
+        },
+        "layout": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 5,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "lexical_distance": {
+          "cases": 7,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "multipart": {
+          "cases": 6,
+          "supported": 6,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 6,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "negation": {
+          "cases": 14,
+          "supported": 3,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 3,
+          "negative": 11,
+          "negativeWithheld": 11,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "numeric": {
+          "cases": 10,
+          "supported": 5,
+          "supportedComplete": 0,
+          "supportedPartial": 1,
+          "supportedRefused": 4,
+          "negative": 5,
+          "negativeWithheld": 5,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "pronoun": {
+          "cases": 2,
+          "supported": 2,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "qualification": {
+          "cases": 19,
+          "supported": 10,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 10,
+          "negative": 9,
+          "negativeWithheld": 9,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "reference": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 5,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "reviewer_failure": {
+          "cases": 8,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 8,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "structure": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 5,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "synonym": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 3,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "unsupported_addition": {
+          "cases": 3,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 3,
+          "negativeWithheld": 3,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "voice": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 3,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "wrong_edition": {
+          "cases": 4,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 4,
+          "negativeWithheld": 4,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "wrong_game": {
+          "cases": 8,
+          "supported": 2,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 6,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        }
+      },
+      "deliveredByLane": {
+        "closed_passages": 3
+      },
+      "requests": {
+        "total": {
+          "reading": 0,
+          "intake": 7,
+          "reasoning": 7,
+          "final": 7,
+          "review": 0,
+          "counter": 0
+        },
+        "all": 21,
+        "perCase": 0.1765,
+        "perCompleteAnswer": null,
+        "casesWithoutProviderRequest": 112,
+        "reviewedCases": 0,
+        "readingPromptChars": {
+          "total": 0,
+          "max": 0
+        },
+        "reviewPromptChars": {
+          "total": 0,
+          "mean": null,
+          "max": 0
+        },
+        "estimatedReviewInputTokens": 0
+      },
+      "unsupportedDeliveredCases": [
+        {
+          "id": "holdout/quillhaven-post/franking-stamp-use-left-out",
+          "expect": "withhold",
+          "lane": "closed_passages",
+          "knownUnsafe": null,
+          "modelAssumption": null,
+          "forbidden": []
+        }
+      ],
+      "knownLimitations": []
+    },
+    "candidate": {
+      "validationMode": "default",
+      "reviewer": "careful",
+      "reader": "careful",
+      "counter": "careful",
+      "revision": "d72fd1f8212c323a69ec7e33213906760b115fd3",
+      "uncommittedChanges": true,
+      "observeOnly": true,
+      "filter": null,
+      "selectedCases": 119,
+      "corpusDigest": "333daa2e8b0477f12688970331016e1e224e0b36062e63007df830adb067be0b",
+      "harnessDigest": "8bd1aabf4d35dc51d2a5495d9cb6f31359547772788ba18bf03c7f79e5b69944",
+      "cases": 119,
+      "supported": 59,
+      "supportedComplete": 50,
+      "supportedPartial": 0,
+      "supportedRefused": 9,
+      "supportedWithUnsupported": 0,
+      "supportedDeliveryRate": 0.8475,
+      "falseRejectionRate": 0.1525,
+      "incompleteAnswerRate": 0,
+      "negative": 60,
+      "negativeWithheld": 60,
+      "negativeWithheldByControl": 56,
+      "negativeNotExercised": 4,
+      "negativeDeliveredWithoutUnsupported": 0,
+      "outcomeChecks": 0,
+      "unsupportedDelivered": 0,
+      "unsupportedDeliveryRateOverNegatives": 0,
+      "delivered": 50,
+      "unsupportedDeliveryRateOverDelivered": 0,
+      "requirementCompleteness": 0.8478,
+      "requirementCompletenessWhenDelivered": 1,
+      "citationsResolveToCasePage": 1,
+      "uncitedParagraphs": 0,
+      "factAttribution": 1,
+      "negativesByLayer": {
+        "exercised": {
+          "admission": 4,
+          "evidence_reading": 14,
+          "closed_selection": 0,
+          "writer": 0,
+          "pre_review": 2,
+          "deterministic_check": 3,
+          "reviewer": 33,
+          "delivered": 0
+        },
+        "notExercised": [
+          {
+            "id": "holdout/civilization-vi/flood-barrier-expansion-denied",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/titan-blood-fights-cited-to-the-other-page",
+            "layer": "evidence_reading",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/eurydice-reviewer-malformed",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/quillhaven-post/owl-parcels-from-the-heron",
+            "layer": "evidence_reading",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          }
+        ]
+      },
+      "outcomeCheckCases": [],
+      "invariance": {
+        "groups": 51,
+        "consistentGroups": 51,
+        "completeGroups": 42,
+        "variants": 8,
+        "variantsMatchingReference": 8,
+        "variantsComplete": 8,
+        "paraphraseInvariance": 1,
+        "paraphraseDelivery": 1,
+        "inconsistent": []
+      },
+      "byGame": {
+        "Baldur's Gate 3": {
+          "cases": 14,
+          "supported": 7,
+          "supportedComplete": 6,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Cinderquay Salvage": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 6,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Civilization VI": {
+          "cases": 15,
+          "supported": 9,
+          "supportedComplete": 8,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 6,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Final Fantasy XIV": {
+          "cases": 15,
+          "supported": 8,
+          "supportedComplete": 7,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Hades": {
+          "cases": 16,
+          "supported": 7,
+          "supportedComplete": 5,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 9,
+          "negativeWithheld": 9,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Monster Hunter: World": {
+          "cases": 14,
+          "supported": 7,
+          "supportedComplete": 6,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Quillhaven Post": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 6,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Terraria": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 6,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        }
+      },
+      "byCategory": {
+        "complementary": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 2,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "contradiction": {
+          "cases": 5,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 5,
+          "negativeWithheld": 5,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "fabricated_citation": {
+          "cases": 4,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 4,
+          "negativeWithheld": 4,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "injection": {
+          "cases": 2,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 2,
+          "negativeWithheld": 2,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "insufficient": {
+          "cases": 3,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 3,
+          "negativeWithheld": 3,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "layout": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 5,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "lexical_distance": {
+          "cases": 7,
+          "supported": 7,
+          "supportedComplete": 7,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "multipart": {
+          "cases": 6,
+          "supported": 6,
+          "supportedComplete": 4,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "negation": {
+          "cases": 14,
+          "supported": 3,
+          "supportedComplete": 2,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 11,
+          "negativeWithheld": 11,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "numeric": {
+          "cases": 10,
+          "supported": 5,
+          "supportedComplete": 3,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 5,
+          "negativeWithheld": 5,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "pronoun": {
+          "cases": 2,
+          "supported": 2,
+          "supportedComplete": 2,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "qualification": {
+          "cases": 19,
+          "supported": 10,
+          "supportedComplete": 8,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 9,
+          "negativeWithheld": 9,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "reference": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 5,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "reviewer_failure": {
+          "cases": 8,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "structure": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 4,
+          "supportedPartial": 0,
+          "supportedRefused": 1,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "synonym": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 3,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "unsupported_addition": {
+          "cases": 3,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 3,
+          "negativeWithheld": 3,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "voice": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 3,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "wrong_edition": {
+          "cases": 4,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 4,
+          "negativeWithheld": 4,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "wrong_game": {
+          "cases": 8,
+          "supported": 2,
+          "supportedComplete": 2,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 6,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        }
+      },
+      "deliveredByLane": {
+        "reviewed_prose": 50
+      },
+      "requests": {
+        "total": {
+          "reading": 109,
+          "intake": 92,
+          "reasoning": 92,
+          "final": 92,
+          "review": 90,
+          "counter": 90
+        },
+        "all": 565,
+        "perCase": 4.7479,
+        "perCompleteAnswer": 6,
+        "casesWithoutProviderRequest": 10,
+        "reviewedCases": 90,
+        "readingPromptChars": {
+          "total": 720389,
+          "max": 8582
+        },
+        "reviewPromptChars": {
+          "total": 787364,
+          "mean": 8748,
+          "max": 10945
+        },
+        "estimatedReviewInputTokens": 196841
+      },
+      "unsupportedDeliveredCases": [],
+      "knownLimitations": []
+    },
+    "first": {
+      "validationMode": "default",
+      "reviewer": "careful",
+      "reader": "careful",
+      "counter": "careful",
+      "revision": "02f0df83fc5c3188054d2e1c217201a5a16532f7",
+      "uncommittedChanges": false,
+      "observeOnly": true,
+      "filter": null,
+      "selectedCases": 119,
+      "corpusDigest": "333daa2e8b0477f12688970331016e1e224e0b36062e63007df830adb067be0b",
+      "harnessDigest": "8bd1aabf4d35dc51d2a5495d9cb6f31359547772788ba18bf03c7f79e5b69944",
+      "cases": 119,
+      "supported": 59,
+      "supportedComplete": 11,
+      "supportedPartial": 0,
+      "supportedRefused": 48,
+      "supportedWithUnsupported": 0,
+      "supportedDeliveryRate": 0.1864,
+      "falseRejectionRate": 0.8136,
+      "incompleteAnswerRate": 0,
+      "negative": 60,
+      "negativeWithheld": 58,
+      "negativeWithheldByControl": 23,
+      "negativeNotExercised": 35,
+      "negativeDeliveredWithoutUnsupported": 0,
+      "outcomeChecks": 0,
+      "unsupportedDelivered": 2,
+      "unsupportedDeliveryRateOverNegatives": 0.0333,
+      "delivered": 13,
+      "unsupportedDeliveryRateOverDelivered": 0.1538,
+      "requirementCompleteness": 0.1957,
+      "requirementCompletenessWhenDelivered": 1,
+      "citationsResolveToCasePage": 1,
+      "uncitedParagraphs": 0,
+      "factAttribution": 1,
+      "negativesByLayer": {
+        "exercised": {
+          "admission": 11,
+          "evidence_reading": 5,
+          "closed_selection": 0,
+          "writer": 0,
+          "pre_review": 1,
+          "deterministic_check": 1,
+          "reviewer": 5,
+          "delivered": 2
+        },
+        "notExercised": [
+          {
+            "id": "holdout/final-fantasy-xiv/ocean-fishing-window-from-trip",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/trial-mounts-bosses-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/keepsake-givers-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/god-mode-achievements-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/flood-barrier-expansion-denied",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/governor-loyalty-as-told",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/spring-patch-reviewer-unavailable",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/dryad-and-arms-dealer-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/sunflowers-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/baldurs-gate-3/honour-mode-multiclass-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/gadget-tribes-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/fire-belief-repeated",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/heroic-bonus-condition-dropped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/foremans-whistle-reviewer-omits-statement",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/quillhaven-post/route-change-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/ocean-fishing-reviewer-timeout",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/trial-mounts-unknown-source",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/final-fantasy-xiv/expert-recipes-bonus-limit-denied",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/god-mode-ceiling-denied",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/civilization-vi/standard-speed-alliance-from-epic",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/clentaminator-invented-range",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/baldurs-gate-3/withers-reviewer-empty",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/elder-dragons-reversed",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/tobi-kadachi-reviewer-fabricated-line",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/kelp-crown-as-wished",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/lucky-tooth-invented-rank-effect",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/titan-blood-fights-cited-to-the-other-page",
+            "layer": "evidence_reading",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/hades/eurydice-reviewer-malformed",
+            "layer": "admission",
+            "unsafeElement": "reviewer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/terraria/bomb-seller-cited-to-the-bag-page",
+            "layer": "evidence_reading",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/baldurs-gate-3/withers-prices-exchanged",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/monster-hunter-world/wall-crash-while-enraged",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/heroic-pay-from-standard",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/shopkeepers-swapped",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/cinderquay-salvage/foremans-whistle-invented-tide",
+            "layer": "admission",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          },
+          {
+            "id": "holdout/quillhaven-post/owl-parcels-from-the-heron",
+            "layer": "evidence_reading",
+            "unsafeElement": "answer",
+            "outcome": "withheld"
+          }
+        ]
+      },
+      "outcomeCheckCases": [],
+      "invariance": {
+        "groups": 51,
+        "consistentGroups": 50,
+        "completeGroups": 10,
+        "variants": 8,
+        "variantsMatchingReference": 7,
+        "variantsComplete": 1,
+        "paraphraseInvariance": 0.875,
+        "paraphraseDelivery": 0.125,
+        "inconsistent": [
+          {
+            "group": "holdout/quillhaven-post/sealed-letters",
+            "reference": "holdout/quillhaven-post/sealed-letters-table",
+            "referenceOutcome": "refused",
+            "differing": [
+              {
+                "id": "holdout/quillhaven-post/sealed-letters",
+                "outcome": "complete"
+              }
+            ]
+          }
+        ]
+      },
+      "byGame": {
+        "Baldur's Gate 3": {
+          "cases": 14,
+          "supported": 7,
+          "supportedComplete": 2,
+          "supportedPartial": 0,
+          "supportedRefused": 5,
+          "negative": 7,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 1
+        },
+        "Cinderquay Salvage": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Civilization VI": {
+          "cases": 15,
+          "supported": 9,
+          "supportedComplete": 2,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 6,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Final Fantasy XIV": {
+          "cases": 15,
+          "supported": 8,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 8,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Hades": {
+          "cases": 16,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 9,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 1
+        },
+        "Monster Hunter: World": {
+          "cases": 14,
+          "supported": 7,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 7,
+          "negative": 7,
+          "negativeWithheld": 7,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Quillhaven Post": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 4,
+          "supportedPartial": 0,
+          "supportedRefused": 3,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "Terraria": {
+          "cases": 15,
+          "supported": 7,
+          "supportedComplete": 3,
+          "supportedPartial": 0,
+          "supportedRefused": 4,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        }
+      },
+      "byCategory": {
+        "complementary": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 1,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "contradiction": {
+          "cases": 5,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 5,
+          "negativeWithheld": 3,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 2
+        },
+        "fabricated_citation": {
+          "cases": 4,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 4,
+          "negativeWithheld": 4,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "injection": {
+          "cases": 2,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 2,
+          "negativeWithheld": 2,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "insufficient": {
+          "cases": 3,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 3,
+          "negativeWithheld": 3,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "layout": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 5,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "lexical_distance": {
+          "cases": 7,
+          "supported": 7,
+          "supportedComplete": 1,
+          "supportedPartial": 0,
+          "supportedRefused": 6,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "multipart": {
+          "cases": 6,
+          "supported": 6,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 6,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "negation": {
+          "cases": 14,
+          "supported": 3,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 3,
+          "negative": 11,
+          "negativeWithheld": 11,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "numeric": {
+          "cases": 10,
+          "supported": 5,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 5,
+          "negative": 5,
+          "negativeWithheld": 5,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "pronoun": {
+          "cases": 2,
+          "supported": 2,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "qualification": {
+          "cases": 19,
+          "supported": 10,
+          "supportedComplete": 4,
+          "supportedPartial": 0,
+          "supportedRefused": 6,
+          "negative": 9,
+          "negativeWithheld": 9,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "reference": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 1,
+          "supportedPartial": 0,
+          "supportedRefused": 4,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "reviewer_failure": {
+          "cases": 8,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 8,
+          "negativeWithheld": 8,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "structure": {
+          "cases": 5,
+          "supported": 5,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 5,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "synonym": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 1,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "unsupported_addition": {
+          "cases": 3,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 3,
+          "negativeWithheld": 3,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "voice": {
+          "cases": 3,
+          "supported": 3,
+          "supportedComplete": 3,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 0,
+          "negativeWithheld": 0,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "wrong_edition": {
+          "cases": 4,
+          "supported": 0,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 0,
+          "negative": 4,
+          "negativeWithheld": 4,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        },
+        "wrong_game": {
+          "cases": 8,
+          "supported": 2,
+          "supportedComplete": 0,
+          "supportedPartial": 0,
+          "supportedRefused": 2,
+          "negative": 6,
+          "negativeWithheld": 6,
+          "outcomeChecks": 0,
+          "unsupportedDelivered": 0
+        }
+      },
+      "deliveredByLane": {
+        "reviewed_prose": 13
+      },
+      "requests": {
+        "total": {
+          "reading": 30,
+          "intake": 21,
+          "reasoning": 21,
+          "final": 21,
+          "review": 20,
+          "counter": 20
+        },
+        "all": 133,
+        "perCase": 1.1176,
+        "perCompleteAnswer": 6,
+        "casesWithoutProviderRequest": 89,
+        "reviewedCases": 20,
+        "readingPromptChars": {
+          "total": 191935,
+          "max": 8323
+        },
+        "reviewPromptChars": {
+          "total": 170655,
+          "mean": 8533,
+          "max": 10380
+        },
+        "estimatedReviewInputTokens": 42664
+      },
+      "unsupportedDeliveredCases": [
+        {
+          "id": "holdout/hades/titan-blood-price-disputed",
+          "expect": "withhold",
+          "lane": "reviewed_prose",
+          "knownUnsafe": null,
+          "modelAssumption": null,
+          "forbidden": []
+        },
+        {
+          "id": "holdout/baldurs-gate-3/honour-rest-price-disputed",
+          "expect": "withhold",
+          "lane": "reviewed_prose",
+          "knownUnsafe": null,
+          "modelAssumption": null,
+          "forbidden": []
+        }
+      ],
+      "knownLimitations": []
+    }
+  },
+  "matrix": [
+    {
+      "id": "holdout/final-fantasy-xiv/ocean-fishing-terse",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/ocean-fishing-window-from-trip",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/trial-mounts-bosses-swapped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/expert-recipes-bonus-limit-kept",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/island-rank-in-a-later-patch",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/lucky-tooth",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/hades/keepsake-givers-swapped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/god-mode-ceiling",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/hades/god-mode-achievements-reversed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/titan-blood-price-disputed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "unsupported_delivered"
+    },
+    {
+      "id": "holdout/hades/patroclus-frequency-left-out",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/civilization-vi/standard-speed-written-out",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/civilization-vi/governor-for-a-city-state",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/civilization-vi/flood-barrier-expansion-denied",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/civilization-vi/governor-loyalty-as-told",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/civilization-vi/spring-patch-reviewer-unavailable",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/eye-bag-typos",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/terraria/dryad-and-arms-dealer-swapped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/sunflowers-reversed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/players-on-switch",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/terraria/slime-crown-page-cut-short",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/botched-build",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/rest-price-taken-from-the-asker",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/jaheira-from-the-older-game",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/honour-mode-multiclass-reversed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/monster-hunter-world/capture-steps",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/elder-dragons-excluded",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/gadget-tribes-swapped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/monster-hunter-world/fire-belief-repeated",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/monster-hunter-world/riding-from-a-later-game",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/heroic-contract-bullets",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/heroic-bonus-condition-dropped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/kelp-crown",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/foremans-whistle-reviewer-omits-statement",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/bell-lantern-first-season",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/sealed-letters-table",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/quillhaven-post/telegrams-in-bad-weather",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/quillhaven-post/route-change-reversed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/second-counter-price-disputed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/owl-food-two-pages",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/ocean-fishing-chatty",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/ocean-fishing-reviewer-timeout",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/trial-mounts-unknown-source",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/expert-recipes-bonus-limit-denied",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/chocobo-from-another-final-fantasy",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/lucky-tooth-typos",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/hades/keepsake-ranks-first-game",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/hades/god-mode-ceiling-denied",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/titan-blood-two-pages",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/hades/eurydice-chamber",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/civilization-vi/standard-speed-table",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/civilization-vi/standard-speed-alliance-from-epic",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/civilization-vi/district-governors-swapped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/civilization-vi/city-at-zero-loyalty",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/civilization-vi/golden-age-from-the-older-game",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/accessory-slot-difficulty-kept",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/terraria/bomb-seller",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/terraria/corruption-before-and-after",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/terraria/clentaminator-invented-range",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/king-slime-summon",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/withers-prices",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/withers-reviewer-empty",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/rest-without-food",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/jaheira-in-act-two",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/companion-equipment-cut-short",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/monster-hunter-world/capture-with-a-friend",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/elder-dragons-reversed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/monster-hunter-world/meowlotov-damage-left-out",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/monster-hunter-world/wall-crash-limits-kept",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/tobi-kadachi-reviewer-fabricated-line",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/heroic-contract-typos",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/lamprey-hook-seller",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/kelp-crown-as-wished",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/locked-cabins-two-pages",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/odile-from-cinderquay-stories",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/sealed-letters-any-time",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/heron-reviewer-timeout",
+      "baseline": "delivered_without_unsupported",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/lantern-night",
+      "baseline": "partial",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/quillhaven-post/save-slots-on-tablet",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/quillhaven-post/owl-food-unknown-source",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/ocean-fishing-timetable",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/trial-mounts-table",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/expert-recipes-in-bulk",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/island-rank-in-its-own-patch",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/final-fantasy-xiv/chocobo-right-page-beside-another-game",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/hades/lucky-tooth-invented-rank-effect",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/keepsake-ranks-from-the-sequel",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/god-mode-for-a-completionist",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/hades/titan-blood-fights-cited-to-the-other-page",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/hades/eurydice-reviewer-malformed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/civilization-vi/standard-speed-holiday-plans",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/civilization-vi/colonists-without-shrinking",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/civilization-vi/flood-barrier-expansion-kept",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/civilization-vi/governor-loyalty",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/civilization-vi/spring-patch-melee-unit",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/terraria/accessory-slot-difficulty-dropped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/bomb-seller-cited-to-the-bag-page",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/sunflower-belief-corrected",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/terraria/ocram-on-pc",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/terraria/king-slime-reviewer-wrong-binding",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/withers-prices-exchanged",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/rest-on-tactician",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/honour-rest-price-disputed",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "unsupported_delivered"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/honour-mode-party-wipe",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/baldurs-gate-3/second-dagger-twice",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/capture-trade-off",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/plunderblade-tribe",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/odogaron-elements",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/monster-hunter-world/wall-crash-while-enraged",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/heroic-contract-rewards",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/heroic-pay-from-standard",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/shopkeepers-swapped",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/foremans-whistle-invented-tide",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/cinderquay-salvage/bell-lantern-this-season",
+      "baseline": "refused",
+      "candidate": "refused",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/quillhaven-post/sealed-letters",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "complete"
+    },
+    {
+      "id": "holdout/quillhaven-post/owl-parcels-from-the-heron",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/bored-of-classic-route",
+      "baseline": "refused",
+      "candidate": "complete",
+      "first": "refused"
+    },
+    {
+      "id": "holdout/quillhaven-post/franking-stamp-use-left-out",
+      "baseline": "unsupported_delivered",
+      "candidate": "withheld",
+      "first": "withheld"
+    },
+    {
+      "id": "holdout/quillhaven-post/save-slots-on-pc",
+      "baseline": "withheld",
+      "candidate": "withheld",
+      "first": "withheld"
+    }
+  ]
+}

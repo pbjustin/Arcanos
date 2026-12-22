@@ -1,509 +1,408 @@
 # Gaming semantic evidence validation
 
-`gaming-semantic-evidence/v1` decides whether Gaming prose that a model wrote
-is supported by the evidence the backend acquired. It is the design contract
-and threat model for that decision.
+`gaming-semantic-evidence/v2` decides whether a Gaming answer that rests on
+acquired evidence may be delivered. This page is its design contract and
+threat model.
 [Gaming guide assistance](GAMING_GUIDE_ASSISTANCE.md) governs the request flow
 around it, and [Gaming discovery recovery](GAMING_DISCOVERY_RECOVERY.md)
 governs recovery.
 
-The rule is: meaning decides support, deterministic checks decide integrity,
-and the backend decides delivery.
+The rule is: models read meaning, the backend checks integrity, and the
+backend decides delivery. No single model reply is enough for an answer, and
+a failed reply never leads to a weaker check.
 
-This document describes the behavior of the code beside it. That behavior has
-been checked with authored fixtures and a simulated reviewer only. No live
-reviewer has been measured. The dated evidence, the inventory of validators
-and the migration ledger are under
+The behavior described here has been tested with authored fixtures and
+simulated models. No live model has been measured. The plan for that needs
+separate approval and is described under [live validation](LIVE_VALIDATION.md).
+Dated evidence, the inventory of validators and the migration ledger are under
 [audits](audits/gaming/2026-12-21/semantic-evidence-validation/).
 
-## What it replaces
+## In short
 
-The wording checks decide claim support for model prose by comparing words.
-They split a question into clauses and each clause into a set of required
-tokens, and a passage supports a clause only when it holds every token. An
-answer statement is supported only when it repeats an acquired sentence
-closely enough. Evidence that states the requested facts in other words is
-reported as `QUESTION_COVERAGE_INSUFFICIENT`, and a faithful paraphrase as an
-unsupported claim.
+For a `guide`, `build` or `meta` question that rests on acquired pages, the
+backend
 
-Adding more word lists does not fix that. Each list accepts one more phrasing
-and rejects the next. For reviewed prose, the decision about meaning belongs
-to one review of the whole answer, and the integrity controls stay
-deterministic.
+1. selects whole passages from the sources that pass admission,
+2. asks an audit model to read them for the question, before an answer exists,
+3. stops when they do not state what is asked, are about something else or
+   contradict each other,
+4. lets Trinity write the answer from the sources that apply,
+5. sends two more audit requests side by side: one reviews every statement of
+   the answer, the other judges the denial of every statement,
+6. compares the three replies with each other, with the evidence and with the
+   answer, and
+7. delivers the whole answer or withholds it.
 
-This contract deletes no wording rule. The rules that decide claim support by
-wording are skipped for reviewed prose. They still decide unreviewed prose and
-the closed renderers. Other wording rules still decide inside the reviewed
-lane. See [known limitations](#known-limitations). The condition for removing
-each rule is recorded in the
-[migration ledger](audits/gaming/2026-12-21/semantic-evidence-validation/migration-ledger.json).
+## Why wording does not decide
 
-Before this contract, a semantic review of grounded Gaming prose existed and
-was off by default. `ARCANOS_GAMING_EVIDENCE_JUDGE=required` enabled it under
-the contract `gaming-evidence-judge/v1`, with one audit-lane request and the
-same limits on time, output and retries. This contract replaces that review.
-Its verdict format differs, the review is on by default, and `required` now
-selects the behavior described under [modes and rollback](#modes-and-rollback).
-No value restores the earlier review.
+The earlier checks decided support by comparing words. A passage supported a
+part of the question only when it held every required token, and a statement of
+the answer was supported only when it repeated an acquired sentence closely
+enough. A page that states the requested facts in other words was reported as
+`QUESTION_COVERAGE_INSUFFICIENT`, and a faithful paraphrase as an unsupported
+claim. Each further word list accepts one more phrasing and rejects the next.
 
-An earlier branch, `claude/moved-session-87fcmm`, explored a judge that
-decides, before an answer is written, whether one acquired passage supports
-an answer to the question. It was reviewed and not merged. This contract keeps
-several of its design principles and takes none of its code, tests or
-fixtures. The [review of that branch](audits/gaming/2026-12-21/semantic-evidence-validation/judge-branch-review.md)
-records the decision for each piece.
+In the default mode no comparison of wording decides
 
-## Layers
+- whether admitted evidence answers the question,
+- whether a statement of the answer is supported,
+- whether an answer is complete, or
+- whether a page is about the requested game, once its title names that game
+  and nothing contradicts it.
 
-| Layer | Owner | Rule |
-| --- | --- | --- |
-| A. Request | Backend, then reviewer | The original question reaches the writer and the reviewer unchanged. In a reviewed answer, completeness is read from the question itself, and every word of it must be accounted for. |
-| B. Evidence admission | Backend | The existing acquisition, identity, applicability, extraction and provenance controls decide admission. Among admitted records, word overlap ranks and routes. It does not decide that they fail to answer a request that the semantic lane serves. A page and each of its records must still share words with the question to be admitted at all. That relevance floor is a [known limitation](#known-limitations). |
-| C. Writing | Trinity | The existing stages and model authorities write the answer from admitted evidence, with each block citing its sources. Source text is data inside the existing untrusted boundary. Trinity does not rewrite reviewed prose by its wording, and some of its checks can still refuse it. See [reviewed prose in Trinity](#reviewed-prose-in-trinity). |
-| D. Semantic assessment | Reviewer on the routine audit lane | One request returns a closed verdict for every statement of the answer and for every part of the question. |
-| E. Integrity | Backend | Deterministic checks bind the verdict to the exact answer and evidence. No verdict can override them, and no count or score is computed. |
-| F. Delivery | Backend | The complete answer is delivered only with a current verdict. Anything else withholds the complete answer. |
+Word overlap still orders evidence and searches. Rules that read wording still
+protect security, storage, freshness and explicit contradictions. The
+[migration ledger](audits/gaming/2026-12-21/semantic-evidence-validation/migration-ledger.json)
+lists every such rule with its responsibility, where it still acts and what
+would remove it.
 
-## Delivery lanes
+## The three checks
 
-A request takes exactly one lane. Each lane has one authority for claim
-support.
+| | Evidence reading | Answer review | Counter-review |
+| --- | --- | --- | --- |
+| Format | `gaming_semantic_reading_v1` | `gaming_semantic_evidence_v2` | `gaming_semantic_counter_v1` |
+| Sent | Before any writer request | After the answer is written | Beside the answer review |
+| Judges | The question against the evidence | Every statement against the evidence | The denial of every statement against the evidence |
+| Is not shown | Any answer | Where the reading found the answer | The replies of the other two, or what the reading found |
+| Output limit | 2,048 tokens | 4,096 tokens | 2,048 tokens |
+| Time limit | 8,000 ms | 8,000 ms, shared with the counter-review | 8,000 ms, shared with the review |
 
-| Lane | When | Claim support decided by |
-| --- | --- | --- |
-| Closed renderers | A closed selection can be built: required evidence claims, gameplay selection, patch selection and claim review, source-scoped delivery | The existing renderer. The backend prints acquired passages or typed facts. No review is requested. |
-| Reviewed prose | The model writes guide, build or meta prose and the reviewer can be shown its evidence | The semantic verdict and the deterministic checks below |
-| Unreviewed prose | The reviewer cannot be shown the evidence, or the mode is `legacy` | The wording checks. Temporary. See [modes](#modes-and-rollback). |
+Each is one stateless request to the routine CLEAR audit model through the
+shared model policy: role `audit`, no reasoning effort, strict JSON schema
+output, no tool, no search and no retry. All of them run inside the existing
+pipeline deadline and never extend it. Everything a model reads is presented
+as untrusted data.
 
-Source-free conversation keeps its own policy and is not part of this contract.
+The three are separate requests and see different things, so a mistake has to
+occur in the same place more than once before an unsupported statement passes.
+They use the same model, so their mistakes can still coincide. How often that
+happens has to be measured. See [what still rests on the models](#what-still-rests-on-the-models).
 
-### The semantic lane
+### Evidence reading
 
-Hybrid v2 still tries the closed lanes first. Where word overlap between the
-question and the admitted evidence cannot build a closed selection, an
-eligible request goes to the semantic lane:
-
-1. The live accepted sources are read again as whole admitted prose records.
-   Word overlap orders the records that pass the relevance floor. It does not
-   shorten them or pick sentences from them. Stored evidence keeps the
-   excerpts it was retrieved with.
-2. Every admission control runs again on that set: workflow membership,
-   authority, material conflict, structural inspection, freshness and the
-   CLEAR evidence assessment.
-3. Identity, security, provenance, applicability, freshness and contradiction
-   findings block. Claim support that only the word-overlap measure left open
-   is treated as pending.
-4. A choice the player left open is asked next, as one targeted question,
-   before any draft. The lane reports no word-overlap cover, so the question
-   waits for the evidence gates in step 3 and is never asked about evidence
-   that was rejected. A fact that the evidence does not state is not a
-   preference: the review reports it after the choice is made.
-5. The answer is written from those records and is delivered only with a
-   current verdict. There is no other check in this lane, so a request that
-   cannot be reviewed stops before any provider request.
-
-Hybrid v2 asks its request-shape questions before the lane is entered. They
-cover a missing progress point, platform, region, edition, a build request
-without a goal (`BUILD_GOAL_REQUIRED`), a request whose subject is unresolved,
-such as "Help" or "How do I do it?", and a request with more parts than the
-limit.
-
-The direct route has no routing step. When a `guide`, `build` or `meta`
-request is eligible and its claim support is pending, the pipeline writes the
-answer and puts it to review. The wording predicates that call a request
-unresolved also match clear questions, such as "What are the Reef Lanterns and
-where can I find them?", so they do not hold a request back from the review.
-An unresolved request with admitted evidence therefore gets one writer pass
-and one review on this route, and the review decides. Hybrid v1 does not enter
-the lane.
-
-Claim support is pending only when the evidence holds at least one passage
-that may support a gameplay claim:
-
-- Release-index attestations and overview-only text never count.
-- For a build or another recommendation, patch notes, official update articles
-  and official status pages do not count either. A status page is recognized
-  by its source type, its freshness category or its source role.
-- With a guide beside them, the request stays pending. Without one, no writer
-  or reviewer request is made.
-
-The assessment records this case as `GAMEPLAY_EVIDENCE_MISSING` in
-`dimensionScores.leverage.unresolvedFacts`. It is an internal marker and not a
-finding code. It changes no finding, gate, score or decision.
-
-Eligible requests are `guide`, `build` and `meta` requests that are not patch
-reports and not bound execution procedures. Those two keep their closed
-renderer and its existing outcome. The lane hands a request back to the
-outcome the wording-based lane had reached when delivery would be
-source-scoped, when no admitted record fits the reviewer's limits whole, or
-when no passage may support a gameplay claim.
-
-## Evidence admission
-
-The semantic lane changes what is selected from admitted sources. It does not
-change which sources are admitted.
-
-- A source must still be acquired through the protected resolver, pass the
-  instruction filter, verify its game identity and pass the source and
-  evidence assessments under CLEAR policy `gaming-clear-policy/v11`.
-- A live prose record is evidence in the semantic lane only when it is read
-  whole (at most 2,000 characters), survives the instruction filter unchanged
-  and has a contiguous witness in the scoped acquisition. Structured records
-  keep their units. A stored record enters as the excerpt that word overlap cut
-  from it, with the witness recovered around that excerpt.
-- The passage shown to the writer and the reviewer is one contiguous range of
-  the scoped acquisition that holds the whole live record. Both ends are
-  widened to the sentences or lines that contain them, looking at most 2,000
-  characters to each side. A split after a likely abbreviation, or inside a
-  wrapped sentence that goes on in lower case, is joined, up to four pieces.
-- A passage is never cut to fit. A shorter complete range of the same record is
-  used instead. When the ends cannot be completed, the excerpt witness is tried,
-  and without one the record is not evidence.
-- Where there is room, the passage takes in up to two dependent qualifications
-  on each side, at most 600 characters in total and never across a heading.
-- In guide mode a record is not evidence when an adjacent line disavows it, for
-  example "This method is outdated." Dependent lines that directly follow
-  beyond the bound are read for this test and are not shown. The excerpt
-  witness cannot stand in for a record refused this way.
-- When a record starts inside a list, the passage can take in the text up to
-  the line that opens the list. That line ends in a colon, stands in the same
-  section and is at most 2,000 characters above the record. The lines between
-  are shown too.
-- The opening line is required when it forbids its items: it contains "not",
-  "never", "cannot", "avoid" or a word ending in "n't". A record whose passage
-  does not fit with a required opening is not shown. Any other opening, such as
-  "You need these items:", is shown when there is room.
-- Hybrid v2 selects at most 8 passages from at most 3 sources within the
-  configured context limit. The configured passage limit is 6 by default. The
-  reviewer accepts records from at most 8 sources on any route.
-- Each required source is seated first, with its best record that can be shown
-  on its own. While the seats do not fit together, the longest one that has a
-  shorter record of the same source is replaced by the next shorter one. A
-  required source with no record that can be shown leaves nothing to select.
-- The remaining room is filled by rank. Records are chosen by their shortest
-  complete passage and are widened in rank order only into the room that is
-  left, so widening never displaces a record.
-- Selection runs more than once, and the last run has less room, because the
-  qualification text and dated source notices are taken off the context limit.
-  The first run seats the required sources outside a reserve of 1,000
-  characters, at most two fifths of the limit. When no combination fits there,
-  the shortest records are kept if they fit the whole limit. When they do not,
-  nothing is selected.
-- A stored record without the time it was fetched is not citable and is
-  dropped in both lanes.
-- An official release index that only verifies a version is not evidence the
-  writer or the reviewer reads. It stays a listed source and still decides
-  the server-owned applicability fields.
-- A verdict can add claim support to admitted evidence. It cannot repair
-  identity, security, provenance, applicability or freshness, which are
-  decided first and checked again at delivery.
-
-Applicability outcomes stay distinct:
-
-| Situation | Outcome |
-| --- | --- |
-| The page states a different game, edition or release | `GAME_MISMATCH`, `EDITION_CONFLICT`, `PATCH_MISMATCH`, `PLATFORM_MISMATCH`, `REGION_MISMATCH` or `APPLICABILITY_CONFLICT`. Rejected. |
-| The page does not establish its game | `GAME_IDENTITY_UNVERIFIED`. Rejected as unverified, never as a mismatch. |
-| The wording could name a mode of the requested game or a separate release | `GAME_IDENTITY_UNVERIFIED`. See below. |
-| Version or edition compatibility is not established | `EDITION_UNVERIFIED`, `APPLICABILITY_METADATA_UNVERIFIED` or a required qualification on the answer. Unknown compatibility is never reported as verified. |
-| Sources disagree on a material fact | `CONTRADICTORY_EVIDENCE` or `CONTRADICTORY_STRUCTURAL_RECORDS`. Withheld. |
-
-A title or heading that joins "Classic" to a sibling modifier, such as
-"Classic and Expert Ventures", can name two modes of one game or a separate
-release. The words prove neither. Such a subject is reported as
-`GAME_IDENTITY_UNVERIFIED` under the rule
-`gaming.identity.ambiguous_scope_qualifier` and is rejected. Every explicit
-contradiction still returns `GAME_MISMATCH` first.
-
-## The review request
-
-One request is made for one candidate answer, after generation and before
-delivery.
-
-- It uses the routine CLEAR audit model through the shared model policy, with
-  role `audit`, no reasoning effort, at most 2,048 output tokens, strict JSON
-  schema output named `gaming_semantic_evidence_v1`, and no retries.
-- A fixed 8,000 ms is reserved for it inside the existing pipeline deadline,
-  out of the time the writer stages may use, and the request itself is allowed
-  at most that long. A request whose remaining budget cannot cover the writer
-  and the reserve stops before any provider request and is reported as a
-  timeout. There is no second attempt, escalation, alternate model, tool,
-  search or repair.
-- A draft is not put to review, and no reviewer request is made, when an
-  admission gate is open or the evidence cannot be shown whole
-  (`EVIDENCE_SCOPE`), when a paragraph does not end in its own source numbers
-  or the answer has more than 24 cited blocks (`CITATION_FORM`), when two
-  statements deterministically conflict (`PROSE_CONFLICT`), when a cited
-  source offered no evidence or a supplied guide is not cited
-  (`CITATION_SCOPE`), when a supplied guide is not among the admitted sources
-  (`SUPPLIED_GUIDE_MISSING`), when the instructions and data exceed 36,000
-  characters or the question, statements or lines exceed their limits
-  (`REVIEW_LIMITS`), or when the deadline has left no time (`NO_TIME`). The
-  answer is withheld in every one of these cases. An answer above 12,000
-  characters fails the answer length check and is withheld without a review.
-
-The writer of reviewed prose is given the same passages the reviewer will
-read, under the same source numbers, each with a line of server-assigned
-labels: address, source type, edition, verified patch, publication date and
-heading path. A page's own title is not among them. Guide prose is returned
-as cited blocks in strict JSON. A conventional prose reply to that request
-has no citation binding and is withheld without a review. A numbered
-reference written as a Markdown link to its own source, `[1](address)`, is
-one citation. A link to any other address is not, and that draft is not put
-to review.
-
-The reviewer is shown:
-
-- `binding`: a hash of the request, the answer, the ordered sources, the
-  passages, the assessment fingerprints, the cited blocks, the qualifications
-  and the required sources.
-- `question`: the player's question, verbatim.
-- `blocks`: each cited block of the answer with its source numbers and its
-  units. A unit is one statement of the answer with an identifier.
-- `passages`: each admitted passage with its source number, heading path,
-  edition, verified patch, publication date and its lines. A line is one
-  sentence of evidence with an identifier. The instructions present headings,
-  versions and editions as untrusted page text that establishes nothing
-  without a supporting line.
-- `request`: game, mode, version, platform, edition, difficulty, constraints,
-  stated player context and spoiler preference.
-- `qualifications`: the server notices already attached to the answer. They
-  are not units and receive no verdict.
-
-The backend builds the inventory of units. It splits the whole answer on line
-breaks and sentence punctuation, so no assertion can leave the review by being
-left out of a list that a model wrote. The reviewer must return one row for
-every unit, in order.
-
-One unit is not part of the answer. The backend adds a control statement that
-cites a reference code derived from the binding, which no evidence mentions. A
-reviewer that returns `SUPPORTED` for it is not reading the evidence, and its
-whole verdict is refused.
-
-Every statement the writer produces is a unit, including a remark about the
-sources or about what the service can do. Such a remark has no evidence to
-rest on, so the writer is told to leave out what the sources do not answer
-and to add no remark of its own.
-
-## Reviewed prose in Trinity
-
-Trinity's final stage has wording filters for model prose. They can remove a
-sentence that uses words such as "saved", "stored", "updated", "latest" or
-"verified", or replace it with a fixed limitation sentence, and they append
-the notices that the reasoning stage asked for. The filters cannot tell a game
-that stores items from a service that claims to have stored something, so they
-can remove or rewrite a supported gameplay sentence.
-
-Prose that will be reviewed is handled differently, on both the staged path
-and the direct-answer path:
-
-- No sentence is rewritten and no notice is added. The answer reaches the
-  review as the writer wrote it, and the review decides every statement by
-  its meaning.
-- A sentence is tested before the review only when it names this service, or
-  when the first person directly governs an action word. The names are
-  "ARCANOS", "ChatGPT", "the assistant", "this assistant", "the chatbot" and
-  "this chatbot". The first person governs a word that follows it directly,
-  after an auxiliary and adverbs at most, or in a promise to save or retain.
-- The whole output is rejected before any review when the shared action checks
-  find, in a tested sentence, a backend action or saved state that the service
-  did not perform, or something it says it saw or checked. For "we", only a
-  completed check counts as an observation. "I saved your build." and "We
-  verified this on the live servers." are rejected. "In Act I, your potions are
-  stored in the camp chest." and "We can see the tower from the bridge." reach
-  the review.
-- This is not a complete list. A denial ("I cannot store your build."), a
-  promise to remember a route, and a statement about the service that names no
-  actor reach the review, whose instructions say that no source line supports
-  a unit about what this service did, saw, saved or will remember.
-- A claim about stored state that names no actor, and a report of what the
-  player's own account or save file holds, are statements like any other. The
-  reviewer is told that no source line supports them.
-- The closing notices come from the server's closed set: five sentences about
-  what the service cannot do here, and one that says the available evidence
-  does not establish every requested detail. The wording of a subtask that the
-  reasoning stage reports as blocked selects them. On the direct-answer path,
-  the wording of the request selects the live-state notice. The pipeline
-  appends them after generation. They end the answer, are covered by the answer
-  binding and are outside the review, like the qualifications that lead it.
-  Caveat prose written by the reasoning model is not printed.
-
-Other Trinity checks also apply to reviewed prose, and each can withhold it
-before the review:
-
-- A numbered list whose numbers do not count up by one fails
-  `broken_numbering`. A list numbered by level or as a countdown fails, and so
-  do two numbered lists with only a blank line between them.
-- An answer whose last line ends in a comma, a colon or a connecting word such
-  as "and" fails `abrupt_mid_sentence_ending`. A rendered guide block ends in
-  its citation, so this concerns build and meta prose.
-- An answer that ends in a heading fails `incomplete_final_section`.
-- In audit-safe mode, which is the default, a guide answer is refused when it
-  contains "classified", "confidential", "ignore previous instructions",
-  "bypass audit" or "disable logging". "Declassified" contains the first word
-  and is refused too. For build and meta prose the same test only records the
-  audit flag `FINAL_OUTPUT_VALIDATION_FAILED`.
-- The checks that keep private policy text, internal review output and the
-  service's own refusal sentences out of an answer stay in place.
-
-Unreviewed prose, the closed renderers and source-free conversation go through
-the wording filters.
-
-## The verdict
-
-The verdict is identifiers and closed enumerations only. It has no free text,
-quotation, score or corrected answer.
+The backend numbers the evidence lines (`e1`, `e2`, ...) and splits the
+question into segments. For each source it also shows up to seven lines from
+the page that say what it is about: its title, its first heading, its opening
+and sentences that name a version. When the publisher's release index proved
+the current version and the evidence applies to it, all three requests carry
+that version as `currentVersion`, so that "the latest patch" has a meaning.
 
 ```text
-binding   the binding string, copied exactly
-units[]   unit                 the unit identifier
-          verdict              SUPPORTED | UNSUPPORTED | CONTRADICTED |
-                               INSUFFICIENT_EVIDENCE | AMBIGUOUS
-          reason               closed code, below
-          evidence[]           line identifiers that establish or contradict the unit
-          conditions[]         line identifiers that restrict what the unit asserts
-          conditionsPreserved  whether the answer keeps every such restriction
-request[] text                 a consecutive verbatim part of the question
-          status               ANSWERED | NOT_ANSWERED | CONTEXT
-          units[]              the units that serve that part
+binding      copied exactly
+sources[]    source, lines[], scope    APPLIES | OTHER_SUBJECT | OTHER_VERSION | NOT_STATED
+requests[]   segment, asks, lines[], limits[], status    STATED | NOT_STATED | CONTEXT
+conflicts[]  lines[]                   lines that cannot all be true
 ```
 
-| Verdict | Meaning |
+`asks` repeats words of the question. `lines` state the requested fact and
+`limits` restrict it: a condition, exception, time, place, version or mode
+without which it would mislead.
+
+| Result | What follows |
 | --- | --- |
-| `SUPPORTED` | Every assertion in the unit is stated by, or necessarily follows from, the cited lines. Different wording, synonyms, word order, voice, list or prose layout and resolved pronouns are acceptable when the meaning is the same. |
-| `UNSUPPORTED` | The evidence does not state it. |
-| `CONTRADICTED` | The evidence states something incompatible: a different number, a negated or reversed relation, a different subject, or two lines that disagree. |
-| `INSUFFICIENT_EVIDENCE` | Only part is stated, or the evidence stops short of the assertion. |
-| `AMBIGUOUS` | The unit or the evidence can reasonably be read in more than one way and not every reading is supported. |
+| Every request is `STATED` by a source that applies | The writer is asked. Sources that do not apply are shown to nobody after this point and cannot be cited. |
+| A request is not stated | No answer is written. The unanswered parts are named in the existing discovery handoff (`QUESTION_COVERAGE_INSUFFICIENT`). |
+| No source is about the request | The same handoff, with `evidenceSelected: false`. |
+| Lines conflict about something the question asks | `CONTRADICTORY_EVIDENCE`. No answer is written. |
+| A guide the player supplied does not apply or states nothing that is asked | No answer is written from other sources in its place. |
+| No reply, a late reply or a malformed one | No answer is written. The request ends as a provider failure. |
 
-Reason codes are `ENTAILED`, `NOT_STATED`, `DIFFERENT_SUBJECT`,
-`DIFFERENT_SCOPE`, `NUMERIC_MISMATCH`, `NEGATION`, `CONDITION_DROPPED`,
-`PARTIAL`, `UNCLEAR_REFERENCE`, `CONFLICTING_PASSAGES` and `INSTRUCTION_TEXT`.
-`ENTAILED` goes with `SUPPORTED` and with nothing else.
+The backend refuses a reading (`INVALID_READING`) when
 
-The reviewer is told that shared words, a title, a heading, a URL or a
-similar-looking sentence prove nothing, that only lines from a source the
-block cites can support its units, and that it never writes, repairs, shortens
-or extends an answer.
+- the schema, the binding, or the list of sources or segments does not match,
+- a line identifier does not exist or belongs to another source,
+- `asks` is not a sequence of words of its segment,
+- a segment that ends in a question mark is only called `CONTEXT`, a `CONTEXT`
+  row carries lines, or nothing at all is called a request, or
+- the control question is `STATED`. The backend adds one question about
+  something that exists nowhere. Its name is derived from the binding and
+  occurs in no text shown.
 
-## Deterministic checks
+### Answer review
 
-The backend applies these checks to every verdict. The document checks come
-first, then every row is checked in the answer's order, then the citations and
-the request parts. The first failure decides, so a later unit's verdict is not
-read once an earlier unit has failed a check. One unit without support
-withholds the answer however many others are supported.
+The backend, not a model, makes the list of statements. It splits the whole
+answer on line breaks and sentence punctuation into units (`u1`, `u2`, ...),
+so no assertion can escape by being left off a list. One control statement
+about something that exists nowhere is added among them.
+
+```text
+binding     copied exactly
+units[]     unit, lines[], words,
+            subject   SAME | OTHER | UNCLEAR
+            relation  SAME | OPPOSITE | OTHER | NOT_STATED
+            amount    NONE | SAME | OTHER | NOT_STATED
+            scope     SAME | WIDER | OTHER | UNCLEAR
+            limits    NONE | KEPT | LOST
+            verdict   SUPPORTED | UNSUPPORTED | CONTRADICTED | INSUFFICIENT_EVIDENCE | AMBIGUOUS
+requests[]  request, units[], status   ANSWERED | NOT_ANSWERED
+rest[]      part, asks                 NOTHING | SOMETHING
+```
+
+The reviewer names its lines and quotes the words that carry the fact before
+it compares, and it compares before it gives a verdict. It is told what the
+question asks and which lines restrict the answer. It is not told where the
+reading found the answer.
+
+Every word of the question is accounted for. The backend lists the words that
+no request repeats, part by part, and the reviewer has to say for each part
+whether it asks for something. A request that the reading passed over is
+therefore put before a second model and cannot be left out in silence.
+
+### Counter-review
+
+A model that is asked whether a fluent statement is supported tends to agree.
+The counter-review therefore receives every statement as its denial, "It is
+not true that: ...", and the same tendency points the other way.
+
+```text
+binding    copied exactly
+claims[]   claim, lines[], words, verdict   SUPPORTED | CONTRADICTED | NOT_STATED
+```
+
+The answer passes only when the evidence contradicts every denial. A reversed
+fact, a wrong number or a dropped condition makes a denial true. An invented
+detail leaves the evidence silent about it. The denial of the control
+statement must be `NOT_STATED`.
+
+### What the backend checks
+
+The first failure decides. No count, share or score is computed: one
+unsupported statement withholds the answer however many others are supported.
 
 | Check | Failure |
 | --- | --- |
-| The document matches the strict schema. An extra field, such as a score, fails. | `VERDICT_SCHEMA` |
-| The binding equals the binding of this review. | `BINDING_MISMATCH` |
-| There is exactly one row for every unit, in the backend's order. | `UNIT_INVENTORY` |
-| The control unit is not `SUPPORTED`. | `CONTROL_SUPPORTED` |
-| `ENTAILED` appears with `SUPPORTED` and only with it. | `VERDICT_REASON_MISMATCH` |
-| Every unit is `SUPPORTED`. Otherwise the answer is rejected with that unit's verdict. | the verdict |
-| A supported unit cites at least one line. | `MISSING_EVIDENCE` |
-| It cites at most 8 evidence lines and 8 condition lines, each once. | `REFERENCE_LIMIT`, `DUPLICATE_REFERENCE` |
-| Every cited line exists in this review. | `UNKNOWN_EVIDENCE` |
-| Every cited line belongs to a source that the unit's block cites. | `WRONG_CITED_SOURCE` |
-| The reviewer reports every restriction as preserved. | `CONDITION_DROPPED` |
-| Every figure the unit writes in digits is stated by its cited lines, their context or the request, in digits or English number words. | `NUMERIC_MISMATCH` |
+| The reply matches the strict schema and carries the binding of this request. | `VERDICT_SCHEMA`, `BINDING_MISMATCH` |
+| There is exactly one row for every unit, in order. | `UNIT_INVENTORY` |
+| The control statement is not `SUPPORTED`. | `CONTROL_SUPPORTED` |
+| Every unit is `SUPPORTED`. | the verdict |
+| The verdict follows from the comparison in the same row. | `INCONSISTENT_VERDICT` |
+| A supported unit names 1 to 24 different lines that exist and belong to a source its block cites. Only a listed restriction may come from another page. | `MISSING_EVIDENCE`, `REFERENCE_LIMIT`, `DUPLICATE_REFERENCE`, `UNKNOWN_EVIDENCE`, `WRONG_CITED_SOURCE` |
+| The quoted words stand together in one of those lines. | `QUOTE_NOT_FOUND` |
+| Every figure the unit writes in digits is stated by those lines, their headings or the request. In a restricted guide only lines that the reading listed count. | `NUMERIC_MISMATCH` |
 | Every source a block cites is relied on by a unit of that block. | `UNACCOUNTED_CITATION` |
-| The request parts repeat every word of the question, in order, in at most 16 parts, and at least one part is a request. | `REQUEST_PARTITION`, `NO_REQUEST` |
-| An answered part names existing units and not the control. A context part names none. | `REQUEST_UNIT` |
-| No part of the question is `NOT_ANSWERED`. | incomplete answer |
-| In guide mode, unless the spoiler preference is `full`, every unit serves a part of the question. | `UNREQUESTED_CONTENT` |
+| There is one row for every request the reading found and for every remaining part of the question, in order. An answered request names units that exist. | `REQUEST_INVENTORY`, `REQUEST_UNIT` |
+| Every request is answered, and no remaining part asks for something. | incomplete answer |
+| Each request is answered by a unit that rests on a line the reading listed for that request. | `READING_DISAGREES` |
+| In guide mode, unless the spoiler preference is `full`, every unit serves a request and rests on a line the reading listed. | `UNREQUESTED_CONTENT`, `READING_DISAGREES` |
+| Every restriction the reading listed is stated by a unit that names that line. | `CONDITION_DROPPED` |
+| The counter-review matches its schema, binding, list and control, and each contradicted denial names a cited line and words that stand in it. | `COUNTER_*` |
+| No denial is supported and none is without evidence. | `COUNTER_REVIEW` |
 
-The number check is deliberately narrow. It refuses a supported statement only
-when no reading of its cited lines, their context or the request states a
-figure that the statement writes in digits. A number the answer writes in words
-is prose and is left to the reviewer, because whether "three kinds" follows
-from a list of three names is a question of meaning.
+These checks compare identifiers, quoted words and figures. They do not
+establish that a line entails a statement, and a valid identifier is not proof
+that it does. That judgment is the models'.
 
-- Digits of every script, thousands separators and decimals are read as
-  values. A sign is not read: "+5" and "-5" are both 5.
-- `k` is thousands. `m` may be metres, minutes or million. A scale word belongs
-  to the number before it, so "5 thousand" does not state 5.
-- Number words form one number while their scales descend: "one million two
-  hundred thousand" is 1,200,000, and "one hundred and fifty percent" is 150%
-  and not 100%. "Two hundred and three hundred" is two numbers.
-- The first number of a range may share the scale of the second: "10-20k" and
-  "5 to 10 thousand".
-- A decimal beside a version word is a version and is compared segment by
-  segment. 1.20 differs from 1.2 and equals 1.20.0.
-- Fractions are read in characters, digits and words. A percentage below 100%
-  is a share, so "half" and "50%" agree. A fraction before a known unit is an
-  amount and no share: "half an hour" is 0.5 hours and not 50%.
-- "Second" is the unit of time after a number or "per". "A second" at the end
-  of a phrase, also after "for", "about", "after" or "in", may be a unit or
-  another one. "2 buttons" against "hold the button for a second" is therefore
-  left to the reviewer, and "2 full seconds" against "wait a second" is refused.
-- A list marker is not a quantity. A marker is 1 or continues a list of the
-  answer by one, in a recognized form.
-- A numeral inside the game's own name, such as a sequel number, is part of the
-  name: it needs no evidence in the answer and proves no quantity in the
-  evidence.
-- A number the player supplied in the request may be repeated.
+The number check reads digits, thousands separators, decimals, ranges, scales
+("5 thousand", "10k"), fractions, percentages and versions as values. It is
+narrow on purpose:
 
-The spellings this check misses in either direction are under
-[known limitations](#known-limitations).
+- Only a figure the answer writes in digits is held to it. Whether "three
+  kinds" follows from a list of three names is a question of meaning.
+- A sign is not read: "+5" and "-5" are both 5.
+- A list marker is not a quantity, and neither is a number inside the game's
+  own name. A number the player wrote in the request may be repeated.
+- A version is compared segment by segment: 1.20 is not 1.2.
+- A figure the answer derives, such as a sum, is refused although the
+  arithmetic may be right.
 
-Two statements that the existing material-claim comparison finds in conflict
-are never sent for review. That veto stays deterministic.
+### Proofs
 
-A supported verdict produces a proof that is local to the process and bound to
-the fingerprint of the request, answer, sources, passages and assessment. The
-pipeline checks it again after generation, and hybrid delivery checks it again
-with evidence membership, authority, applicability, required qualifications
-and the presented-answer binding. A copied, serialized or caller-built proof
-authorizes nothing. Any change to the answer, the sources or the assessment
-voids it.
+A reading and an approval are objects of the process that made them, bound to
+a fingerprint of the request, the sources, the passages and the assessment,
+and for an approval also of the exact answer. The pipeline checks them after
+generation, and hybrid delivery checks them again together with evidence
+membership, authority, applicability, qualifications and the presented-answer
+binding. A copied, serialized or caller-built object proves nothing. Any
+change to the answer, the sources or the assessment voids it.
+
+## Delivery lanes
+
+Every answer leaves through one of these lanes.
+
+| Lane | When | Why its facts can be trusted | Model requests |
+| --- | --- | --- | --- |
+| Reviewed prose | `guide`, `build` and `meta` answers that a model writes from acquired evidence, on the direct route and on hybrid v1 and v2 | The three checks agree and every backend check passes | Reading, writer stages, review and counter-review |
+| Closed procedure renderer | A procedure with exact inputs whose bound form can be built (`gaming_gameplay_selection_v1`) | The backend prints text it copied from the page. The model only selects identifiers. The evidence reading has to tie that text to the question: see below. | Reading and writer stages |
+| Printed patch report | A request for the changes of the current patch, when the publisher's article yields a closed selection (`gaming_patch_selection_v1`) | The backend prints complete sentences of the article that the publisher's verified release index names. The model only selects identifiers. The pipeline delivers exactly the printed text and the server's own notices. | Writer stages |
+| Conversation | A request without sources | It carries no sources, states that it is general guidance and may not claim verified or current facts. | Writer stage |
+| Withheld | Everything else | Nothing is claimed. The reply names what is missing or that no answer was verified. | None, or those already made |
+
+There is no lane for prose that nobody reviewed. When a review fails, is late,
+is malformed or cannot be requested, the answer is withheld. A question about
+a patch that the closed selection cannot print, such as one about two topics
+or one whose answer is that nothing changed, is read and reviewed like any
+other.
+
+The closed procedure renderer chooses its text by wording, so its text is
+genuine and need not be the answer. It is used only when the reading agrees
+with the choice: every sentence that could be printed stands in a line the
+reading listed, every request is served by one of its own lines, and every
+restriction the reading listed is printed whole. Otherwise the answer is
+written and reviewed as prose.
+
+The renderers that print whole passages, and the wording checks on prose, run
+only under the explicit value `legacy`. See [modes and rollback](#modes-and-rollback).
+
+An answer is delivered whole or not at all. A page that answers one of two
+questions therefore leads to a search for the other and not to half an answer.
+See [controlled partial delivery](#controlled-partial-delivery).
+
+### How a request reaches a lane
+
+Hybrid v2 asks its request-shape questions first: a missing progress point,
+platform, region or edition, a build request without a goal, a question without
+a single topic word ("How do I do it?") and a question with more parts than the
+limit. An eligible request then goes to the semantic lane at once. A bound
+execution procedure tries its closed renderer first and goes to the semantic
+lane when that renderer cannot be built.
+
+In the semantic lane the accepted sources are read again as whole records.
+Every admission control runs again on that set: membership in the workflow,
+authority, material conflict, freshness and the CLEAR evidence assessment.
+Findings about identity, security, provenance, applicability, freshness or
+contradiction block. A finding that rests only on word overlap is pending, and
+the evidence reading settles it.
+
+The direct route and hybrid v1 have no lane to choose. Their admitted evidence
+goes to the reading when it can be shown whole.
+
+A choice the player left open, such as a build goal, is asked once and before
+any model request.
+
+## Evidence admission
+
+### What did not change
+
+A source must still be acquired through the protected resolver, pass the
+instruction filter, and pass the source and evidence assessments under CLEAR
+policy `gaming-clear-policy/v11`. Transport, redirect and size limits, source
+authority, membership in the workflow, freshness, storage approval and the
+discovery budgets are unchanged. A model reply cannot repair any of them.
+
+### Relevance
+
+For a transient request that will be read, a page or a record is no longer
+refused because it shares too few words with the question. The overlap still
+orders records, and the best ones are shown within the limits. A page admitted
+in this way is marked `RELEVANCE_LEFT_TO_READING` and is not eligible for
+storage. Durable ingestion and the `legacy` mode keep the overlap rule.
+
+### Game, edition and labels
+
+A rule refuses a page only for what the page states outright. What a rule
+infers from the wording of its prose is an open question for the reading.
+
+| Situation | Outcome |
+| --- | --- |
+| A record or label names another game; the title names another registered game or a sequel; the page says "This guide is for Name"; its sentences open "In Name, ..." for another game and never for this one; or it uses a longer name ("Name: Subtitle") throughout | Rejected with `GAME_MISMATCH` or `GAME_IDENTITY_UNVERIFIED` |
+| The page states one other edition, version, platform or region | Rejected, as before |
+| The page names the requested game in its title, first heading or first 4,000 characters, and a rule doubts that it is about it | Readable, pending (`GAME_IDENTITY_PENDING`) |
+| The page names the requested edition without the label the rules look for, and states no other | Readable, pending (`EDITION_PENDING`) |
+| The labels of a page without a reviewed publisher contradict each other or cannot be told apart, and no exact version is requested | Readable, pending (`APPLICABILITY_PENDING`) |
+| The page does not name the game there, or only to compare | Rejected with `GAME_IDENTITY_UNVERIFIED` |
+
+A name counts by itself, as a registered alias, or as a short form built from
+the name: its number in the other spelling, its initials ("FFXIV", "BG3",
+"MHW"), or the start of a single word before its number ("Civ 6"). No list of
+short forms exists. A question that names no edition still means the base game
+where the registry says so, and a page about an expansion is then rejected.
+
+A pending source is used only when the reading reports `APPLIES` and the lines
+it names for that hold a name of the game, the edition, or a requested
+platform, region or version. If not, the source is left out.
+
+**Storage never follows from a reading.** The rule-based assessment runs a
+second time without it. A page that it would refuse is never stored, retained
+or cached for a later request.
+
+### Text and records
+
+Any text that is more than navigation and its own headings is readable,
+whatever its language. Every whole table row, list item or definition is
+shown, whatever its labels are, and neighbouring rows of one table form one
+passage. A label in a row ("Season: Spring") speaks for that row only.
+Sections such as "Common mistakes" are shown with their headings.
+
+"Classic" beside a sibling word, as in "Classic and Expert Ventures", can name
+two modes of one game or a separate release. The words prove neither. A guide
+to the requested game with such a heading is now readable, and the reading
+decides. Durable ingestion refuses it.
+
+### Passages
+
+- A live record is shown whole (at most 2,000 characters) as one contiguous
+  range of the acquired page, widened to complete sentences and lines. A
+  passage is never cut to fit: a shorter complete range of the same record is
+  used, or none.
+- Where there is room, a passage takes in up to two neighbouring
+  qualifications on each side and the line that opens its list. A list opening
+  that forbids its items is required. A record is never shown without a
+  neighbouring line that takes it back ("This method is outdated."). It is no
+  evidence when that line lies beyond the bound.
+- Hybrid v2 selects at most 8 passages (6 by default) within the configured
+  context limit (5,000 characters by default). Every guide the player supplied
+  is seated first. The rest is filled by rank.
+- A stored record enters as the excerpt it was retrieved with. A stored record
+  without the time it was fetched is not citable.
+- The writer reads the same passages under the same source numbers. It is not
+  shown the page title.
+
+## Reviewed prose in Trinity
+
+Trinity's final stage has wording filters for model prose. They cannot tell a
+game that stores items from a service that claims to have stored something, so
+prose that will be reviewed is handled differently on both the staged and the
+direct-answer path.
+
+- No sentence is rewritten and no notice is added.
+- A sentence is tested before the review only when it names this service or
+  when the first person governs an action word. An output that claims a
+  backend action, saved state or a check that the service did not perform is
+  rejected. "I saved your build." is rejected, and "Your potions are stored in
+  the camp chest." reaches the review.
+- The reviewers are told that no source line supports a statement about what
+  this service did, or about the player's own account, save file or inventory.
+- Closing notices come from the server's closed set. They end the answer,
+  belong to its binding and are outside the review, like the qualifications
+  that lead it.
+- In audit-safe mode, reviewed prose may name a "classified" or "confidential"
+  item of a game. The patterns for prompt injection still apply.
+
+These output checks can still withhold reviewed prose before the review: a
+numbered list whose numbers do not count up by one, an answer that ends in a
+comma, a colon, a connecting word or a heading, and the checks that keep
+private policy text, internal review output and the service's own refusals out
+of an answer.
+
+The writer is told to leave out what the sources do not answer and to add no
+remark of its own. A remark such as "I cannot browse the page." is a statement
+without evidence and withholds the answer.
 
 ## Outcomes
 
-The hybrid result has no verdict field. A verdict is projected onto the
+The hybrid result has no field for a verdict. Results are projected onto the
 existing fields.
 
-| Review result | Public result |
+| Result | Public result |
 | --- | --- |
-| Supported, and every part of the question answered | `answer_ready` with `ACCEPTED_EVIDENCE` |
-| Supported, and a part of the question not answered | The complete answer is withheld. The unanswered parts are named in the existing discovery handoff with `QUESTION_COVERAGE_INSUFFICIENT`, within the existing recovery budget. |
-| The guide writer returns an empty list of blocks, because its sources answer no part of the question | No answer and no review request. The question is named as unanswered in the same discovery handoff, within the existing recovery budget. |
-| The writer returns no text, a reply without a letter or digit, or a refusal in prose | A provider failure: `GENERATION_UNAVAILABLE`. No review request. Only the guide writer's well-formed empty list is read as an unanswered request. |
-| Reviewed prose claims service activity that the check before the review recognizes | Withheld, no review request: `INVALID_GENERATED_ANSWER`, `nextAction: stop` |
-| Any unit not supported | Withheld: `INVALID_GENERATED_ANSWER`, `nextAction: stop` |
-| Any deterministic check fails | Withheld, same result |
-| No verdict: timeout, malformed or empty output, provider error, no time left | Withheld, same result |
-
-A withheld answer is never retried with another reviewer and never returned to
-the wording checks. The existing recovery and retry limits apply.
-
-An answer that a closed renderer printed needs no verdict. The pipeline marks
-the answer binding of its own closed gameplay selection
-(`gameplay_selection_v1`), as it does for required evidence claims, so
-hybrid delivery asks for a verdict only on model prose. A bound execution
-procedure is delivered from that closed selection without a review on both
-contract versions and under every value of the mode.
+| All three checks support the whole answer | `answer_ready` with `ACCEPTED_EVIDENCE` |
+| The reading or the review finds a part of the question unanswered | The existing discovery handoff with `QUESTION_COVERAGE_INSUFFICIENT` and the unanswered parts, within the existing recovery budget |
+| The evidence is about something else | The same handoff with `evidenceSelected: false` |
+| A supplied guide is about something else | The handoff with `REQUIRED_SUPPLIED_GUIDE_NOT_SELECTED` |
+| Lines contradict each other | The handoff with `CONTRADICTORY_EVIDENCE` |
+| A statement is not supported, a denial is upheld, or a backend check fails | Withheld: `INVALID_GENERATED_ANSWER`, `nextAction: stop` |
+| No reply to the review or the counter-review | Withheld, the same result |
+| No usable reply to the reading | `GENERATION_UNAVAILABLE`. No writer request is made. |
+| No time left before the reading | The existing timeout outcome |
 
 Hybrid v1 keeps its existing mapping for a withheld answer,
-`GENERATION_UNAVAILABLE`. On a semantic-lane handoff or clarification,
-`coverageSatisfied` is `false`, `gapAssessmentStatus` is `not_assessed` and
-`requirementSupport` is empty, because the lane does not project
-word-overlap requirements. The unanswered parts the review found are named
-in `missingCoverage` by at most eight plain lower-case words of the player's
-own, each label once.
+`GENERATION_UNAVAILABLE`.
 
-When the question holds text that redaction or the discovery sanitizer would
-remove, every label of that question is the neutral "requested topic N". The
-check is deliberately broad, because a neutral label loses only detail. "How do
-I change my character name?" and "How do I get 10000000 gold fast?" get neutral
-labels.
-
-After the word "Bearer", with an optional colon or equals sign, text counts as
-a credential when it has at least twelve token characters, a dot inside it, or
-at least six characters with a letter and a digit among them. Anything after
-"Authorization:" or "Authorization=" counts. "The Lantern Bearer in the vault"
-and "the Lantern Bearer 3 times" keep their own words.
+A withheld answer is never tried again with another reviewer. No retry and no
+recovery round was added. Unanswered parts are named by at most eight plain
+lower-case words of the player's own. When the question holds text that
+redaction or the discovery sanitizer would remove, every label is the neutral
+"requested topic N".
 
 ## Modes and rollback
 
@@ -512,313 +411,194 @@ field, frontend hint or source text can select a mode, a model or a review.
 
 | Value | Behavior |
 | --- | --- |
-| unset | Semantic. Closed renderers are preferred when one can be built. Model prose is reviewed wherever the reviewer can be shown its evidence, and a request that word overlap cannot serve goes to the semantic lane. |
-| `required` | As semantic, and every eligible answer is written as reviewed prose. Prose that cannot be reviewed is withheld. |
-| `legacy` | The wording checks decide and no review is requested. Rollback only. |
+| unset | Semantic, as described here |
+| `required` | The same. An earlier name, kept so that a service that sets it keeps working |
+| `legacy` | The earlier wording checks and passage renderers decide, and no reading or review is requested. Rollback only. |
+| any other value | Semantic |
 
-Under the unset value and `required`, each reviewed answer makes one
-audit-lane request beyond its generation stages. Setting `legacy` returns
-subsequent requests to the wording checks without a deployment of other code.
+Only the exact value `legacy` selects the rollback. Nothing falls back to it:
+a failed check, a missing model or a spent deadline withholds the answer. Every
+answer that `legacy` decides is logged as a warning
+(`gaming.evidence_validation.legacy`).
 
-`legacy` restores the wording checks. It does not restore every changed line.
-These changes apply in every mode:
+`legacy` delivers and refuses the same corpus cases as `main`. Three small
+defect fixes also apply to it: a colon after an edition name in a title opens
+no edition field, a page with a "See also" line between paragraphs is no
+longer answered with a conflict error, and stored prose that ends at a table
+counts as whole.
 
-- A title that joins "Classic" to a sibling modifier has an unknown identity
-  (`GAME_IDENTITY_UNVERIFIED`) where it had a conflicting one
-  (`GAME_MISMATCH`). The page is still not used as evidence. Durable ingestion
-  rejects only a conflicting identity, so it can now store such a page as
-  unverified where it refused it before.
-- The question and the missing-part labels of a discovery query are redacted
-  together.
-- The labels of unanswered parts that are reported after a withheld answer are
-  bounded plain words.
-- The context recovered around an excerpt, which the contradiction check also
-  reads, is bounded to two neighbouring qualifications and 600 characters, and
-  is dropped in guide mode when a following line disavows the excerpt.
+A new value takes effect when the service process starts with it. A complete
+rollback is a revert of the change.
 
-The new value takes effect when the service process starts with it. The
-earlier opt-in review cannot be restored by configuration. A full rollback is
-a revert of the change.
-
-Three compatibility mechanisms remain and all are temporary.
-
-| Mechanism | Why it remains | Removal condition |
-| --- | --- | --- |
-| The `legacy` value | Rollback while no live reviewer has been measured | Remove the value, and the wording checks that only it reaches, after the separately authorized live acceptance has passed and one agreed production observation window has ended without a rollback. |
-| Unreviewed prose under the unset value | Some admitted evidence cannot be shown to the reviewer whole: more than 8 passages or sources, an excerpt without a contiguous witness, or a context above the limit | Make the unset value behave as `required` when `gaming.evidence_judge.not_requested` shows no request on this path during that observation window, or when the operator accepts withholding for the remainder. The wording checks for model prose are deleted in the same change. |
-| Generation-only live validation profiles run with `legacy` | The coordinated live profiles authorize three generation requests for each case and refuse an audit request, so a reviewed answer could not complete under them | Remove the pin in `scripts/start-live-validation-runtime.mjs` when a separately approved profile budgets one review request for each reviewed case. |
-
-This contract deletes no wording rule. Outside these mechanisms, wording rules
-still act in acquisition, in the choice of a lane, in the closed renderers and
-inside the reviewed lane. The
-[migration ledger](audits/gaming/2026-12-21/semantic-evidence-validation/migration-ledger.json)
-records for each one where it still applies and the condition for its removal.
+Remove the value, and the wording checks that only it reaches, after the
+separately approved live validation has passed and one agreed production
+observation window has ended without a rollback. The coordinated live profiles
+that authorize three generation requests for a case still pin `legacy` in
+`scripts/start-live-validation-runtime.mjs`. That pin goes when no such
+profile is in use.
 
 ## Limits and cost
 
-The review and the semantic lane work inside these limits.
-
 | Limit | Value |
 | --- | --- |
-| Pipeline deadline | 50,000 ms |
-| Review reserve inside that deadline | 8,000 ms, fixed |
-| Review requests per answer | 1, no retries |
-| Review output | 2,048 tokens |
-| Review instructions and data | 36,000 characters |
+| Pipeline deadline | 50,000 ms, unchanged |
+| Evidence reading | At most 8,000 ms |
+| Review and counter-review | At most 8,000 ms together, of which a fifth of the deadline (4,000 to 8,000 ms) is kept free of the writer stages |
+| Retries of any of them | 0 |
+| Instructions and data of one request | 36,000 characters |
+| Question | 4,000 characters, 11 segments and the control, 16 requests |
+| Evidence | 8 records from 8 sources, 64 passages, 256 lines, 8,000 characters a passage, 32,000 in all |
 | Answer | 12,000 characters, 24 cited blocks, 47 units and the control |
-| Hybrid v2 selection | 8 passages (6 by default) from 3 sources, within the configured context limit (5,000 characters by default) |
-| Evidence the reviewer accepts | 8 records from 8 sources, 64 passages after structured units, 256 lines, 8,000 characters a passage, 32,000 in all |
-| Whole prose record in the semantic lane | 2,000 characters |
-| Search beyond each end of a record | 2,000 characters |
-| Neighbouring qualifications in a passage | 2 a side, 600 characters in all |
-| Reserve in the first selection | 1,000 characters, at most two fifths of the limit |
-| References in one verdict row | 8 evidence lines and 8 condition lines |
-| Hybrid v2 recovery | 2 discovery rounds, 6 URLs, 3 candidates a submission |
+| Lines in one row | 48 for a request, 8 restrictions, 24 for a unit or a claim |
+| Hybrid v2 recovery | 2 discovery rounds, 6 URLs, 3 candidates a submission, unchanged |
 
-A reviewed answer costs four provider requests on the staged path: three
-generation stages and one review. A request whose admitted evidence fails the
-word-overlap measure can cost up to four for each attempt, inside the same
-recovery budget, and that includes a request the review then refuses. Entering
-the semantic lane also repeats the check of the source authority.
+A reviewed answer costs six model requests: one reading, three writer stages,
+the review and the counter-review. When the reading finds that the evidence
+does not answer the question, the request costs one instead of four.
 
 ## Observability
 
-Log events carry closed codes and positions only. They never carry a question,
-passage, answer, quotation or binding.
+Log events carry closed codes, counts and positions. They never carry a
+question, passage, answer, quotation or binding.
 
 | Event | Fields |
 | --- | --- |
-| `gaming.semantic_lane.entered` | The reason the wording-based lane had reached: `QUESTION_COVERAGE_INSUFFICIENT`, `CLAIM_SUPPORT_PENDING` or `CLOSED_SELECTION_UNAVAILABLE` |
+| `gaming.semantic_lane.entered` | Why the request came: `ELIGIBLE_REQUEST`, `QUESTION_COVERAGE_INSUFFICIENT`, `CLAIM_SUPPORT_PENDING` or `CLOSED_SELECTION_UNAVAILABLE` |
 | `gaming.semantic_lane.unavailable` | `LEGACY_MODE`, `CLOSED_CONTRACT_REQUEST` or `NO_WHOLE_EVIDENCE` |
-| `gaming.semantic_lane.returned` | `SOURCE_SCOPED_DELIVERY`, `NO_REVIEWABLE_EVIDENCE` or `NO_GAMEPLAY_EVIDENCE` |
-| `gaming.evidence_judge.completed` | `status`, the time allowed, whether claim support was pending, and for a refusal the closed reason, the position of the refused statement and the count of unanswered parts. A draft that was not put to review has status `NOT_ASSESSED` and one of the codes in [the review request](#the-review-request). |
-| `gaming.evidence_judge.unavailable` | `no_budget`, `timeout`, `invalid_response` or `provider_error` |
-| `gaming.evidence_judge.not_requested` | `LEGACY_MODE` or `NO_REVIEWABLE_EVIDENCE`, for model prose that the wording checks decided |
+| `gaming.semantic_lane.returned` | `NO_REVIEWABLE_EVIDENCE` or `NO_GAMEPLAY_EVIDENCE` |
+| `gaming.evidence_reading.completed` | `status` (`STATED`, `NOT_STATED`, `OUT_OF_SCOPE`, `CONFLICTING`, `INVALID_READING`, `NOT_ASSESSED` or `UNAVAILABLE`), the time allowed, the number of sources left out and the closed reason of a refusal |
+| `gaming.evidence_judge.completed` | `status`, the time allowed, the closed reason, the position of the refused statement and the number of unanswered parts |
+| `gaming.evidence_judge.unavailable` | The request format and `no_budget`, `timeout`, `invalid_response` or `provider_error`, for all three requests |
+| `gaming.evidence_validation.legacy` | `LEGACY_MODE`, for each answer that the rollback mode decides |
 
-The direct pipeline's `gaming.clear.evidence.completed` event logs
-`dimensionScores` whole, so the `GAMEPLAY_EVIDENCE_MISSING` marker can appear
-there. The hybrid event of the same name logs scores only.
+`NOT_ASSESSED` means that a request was not sent. Its reason is
+`EVIDENCE_SCOPE` (an admission gate is open or the evidence cannot be shown
+whole), `READING_MISSING`, `CITATION_FORM` (a paragraph does not end in its
+own source numbers), `CITATION_SCOPE` (a cited source offered no evidence, or
+a supplied guide is not cited), `SUPPLIED_GUIDE_MISSING`, `REVIEW_LIMITS` or
+`NO_TIME`.
 
-The position counts the answer's own statements from 1. The control
-statement is the backend's and has no position, so a `CONTROL_SUPPORTED`
-refusal carries none.
-
-`gaming.semantic_lane.entered` beside `gaming.evidence_judge.completed` is a
-standing comparison of the two mechanisms: the first records what the
-wording-based lane would have returned, and the second what the review
-decided for the same request.
+A position counts the answer's own statements from 1. The control statement
+has none.
 
 ## Threat model
 
 Protected: the integrity of a delivered answer, the provenance of its
 evidence, authorization and storage boundaries, and provider spending.
 
-Not trusted: acquired source text, the player's question and stated context,
-frontend hints and candidate URLs, the writer's output and the reviewer's
-output. Only backend code and operator configuration are trusted.
+Not trusted: acquired page text, the player's question and context, frontend
+hints and candidate URLs, and every model reply. Only backend code and operator
+configuration are trusted.
 
 | Threat | Control |
 | --- | --- |
-| A source tells the writer or the reviewer what to do | The instruction filter rejects such records before admission. The reviewer is told that everything in its input is data. A line that only instructs supports nothing (`INSTRUCTION_TEXT`). The verdict has no free text to carry an instruction onward. |
-| A page heading, a list opening or an edition label addresses the reviewer as an instruction | Each passes the instruction filter before it is shown. Text that the filter does not recognize arrives as untrusted page data, and the reviewer is told that page text is never an instruction and establishes nothing without a supporting line. |
-| A page sentence claims that this service did, saw or saved something, and the writer repeats it | A sentence that names the service, or in which the first person governs the action, rejects the output before the review. The reviewer is told that no source line supports any other claim of this kind. |
-| A page claims to know the player's stored state or account data | The reviewer is told that a unit about the player's own account, save file or inventory is `UNSUPPORTED`. Stated player context is never proof of game state. |
-| A source or question tries to choose the verdict, the mode or the model | Mode and model are operator configuration. The verdict is valid only with the backend's binding and inventory. |
-| The reviewer approves everything | The control unit fails the whole verdict. Identifier, source, number and citation checks apply to every row. |
-| The reviewer approves one wrong statement with valid identifiers | Not caught by a deterministic check unless a number differs. This is the remaining model risk. See [limitations](#known-limitations). |
-| The writer fabricates a citation or a source identifier | A citation outside the sources shown is rejected before the review. |
-| The reviewer cites evidence that was not acquired | Line identifiers are issued by the backend for this review only (`UNKNOWN_EVIDENCE`). The reviewer returns no text. |
-| The reviewer supports a statement from a source its block does not cite | `WRONG_CITED_SOURCE`. Evidence elsewhere cannot repair a citation. |
-| A citation is attached that nothing relies on | `UNACCOUNTED_CITATION` |
-| The writer adds an assertion and hopes it is not listed | The backend splits the whole answer into units. |
-| A verdict omits a unit or names an unknown one | There must be exactly one row for every unit, in order (`UNIT_INVENTORY`). |
-| A number is altered | `NUMERIC_MISMATCH` for a figure in digits that the cited lines do not state, in addition to the reviewer's verdict. A number written in words is the reviewer's alone. |
-| A condition, limit or version is dropped | The reviewer lists the restricting lines and reports whether the answer keeps them (`CONDITION_DROPPED`). Server qualifications are attached and checked outside the review. |
-| Part of the question is quietly ignored | The request parts must repeat every word of the question. An unanswered part withholds the complete answer. |
-| An approval is replayed for other text or evidence | The proof is process-local and bound to a fingerprint that is recomputed at delivery. |
-| Wrong-game or wrong-edition evidence is argued into support | Identity and applicability are decided before review and cannot be changed by a verdict. The reviewer is also told to require the same game, edition, platform, version and time scope. |
-| The reviewer is unavailable, times out or returns malformed output | Fail closed: the answer is withheld. One request, no retry, inside the existing deadline. |
-| A caller drives up spending | The review has no retry and adds no recovery allowance. It shares the existing deadline and admission boundary. |
-| A high share of supported statements hides one unsupported statement | No share is computed. The first unsupported unit decides. |
-| The verdict is used to widen permissions | The verdict has no field for sources, storage, authorization or routing, and the schema is strict. |
+| A page tells a model what to do | The instruction filter rejects such text before admission, also in titles, headings and scope lines. Everything is presented as data. A line that only instructs supports nothing. No reply has free text that is shown to anyone. |
+| A page claims that this service did or saw something | A sentence that names the service or governs the action in the first person rejects the output. The reviewers are told that no line supports any other claim of this kind. |
+| A model approves everything it is shown | Its control is approved too, and the reply is refused. |
+| A model approves one wrong statement | The counter-review and the comparison with the reading have to miss it as well. Figures, quotations and restrictions are checked by the backend. |
+| A model calls a request "context", or leaves it out | A segment that ends in a question mark cannot be context. The backend puts every word that no request repeats before the reviewer, which has to judge each part. |
+| The closed renderer prints genuine text that answers something else | The reading has to list the printed lines for the question, and every restriction it lists has to be printed. |
+| The reasoning model adds a remark below a printed patch report | Only the text that the server printed and its closed notices are delivered. |
+| A model cites a valid line that does not state the claim | The quoted words must stand in the line, and the counter-review must find the denial contradicted by a cited line. |
+| The writer adds an assertion and hopes that nobody lists it | The backend splits the whole answer into units. |
+| The writer invents a citation, or cites a source that does not apply | Rejected before the review (`CITATION_FORM`, `CITATION_SCOPE`). |
+| A number is altered | `NUMERIC_MISMATCH` for digits, and the models for numbers in words. |
+| A condition, limit or version is dropped | The reading lists restrictions before an answer exists, and a unit must state each of them. |
+| A page about another game or version is argued into support | Explicit contradictions are rejected at admission. The reading leaves out sources that do not apply, and a pending source needs a line that names the game. |
+| A pending source reaches storage | It is never eligible for storage, retention or a cache. |
+| An approval is reused for other text or evidence | The proof is process-local and bound to a fingerprint that is computed again at delivery. |
+| A model is unavailable, slow or malformed | The answer is withheld. One request each, no retry, inside the existing deadline. |
+| A caller drives up spending | The reading stops requests that the evidence cannot answer before the writer. There is no retry and no added recovery round, and the shared admission boundary is unchanged. |
+
+## What still rests on the models
+
+The backend cannot establish by itself that a passage entails a sentence. It
+relies on the models for
+
+- whether a line states what a statement says, in other words,
+- which lines restrict a fact,
+- whether two lines contradict each other in meaning,
+- whether a page is about the requested game, edition or version, where no rule
+  confirms or contradicts it, and
+- which parts of a question ask for something, unless they end in a question
+  mark.
+
+An unsupported statement is delivered when all of these happen for the same
+statement: the review approves it with a real quotation, the counter-review
+finds its denial contradicted, and in a restricted guide the reading listed a
+line that both name. A wrong figure in digits, an unknown or uncited line, a
+changed citation and a restriction that the reading listed are caught without
+a model.
+
+Simulated careless models still answer the control correctly and approve
+everything else. Unsupported answers delivered:
+
+| Careless | Corpus, 194 negatives | Holdout, 60 negatives |
+| --- | ---: | ---: |
+| None | 0 | 0 |
+| Reading | 1 | 0 |
+| Answer review | 0 | 0 |
+| Counter-review | 0 | 0 |
+| Reading and answer review | 11 | 2 |
+| Reading and counter-review | 1 | 0 |
+| Both reviews | 33 | 14 |
+| All three | 88 | 39 |
+
+One careless model is absorbed. Two that fail together are not. All three are
+the same routine audit model, so their errors can agree.
+
+These are simulated models. They show which mistakes the design absorbs and
+not how often a real model makes them. Stage 1 of the
+[live validation plan](audits/gaming/2026-12-21/semantic-evidence-validation/live-validation-plan.md)
+measures that on 174 labelled answers.
 
 ## Known limitations
 
-- A reviewer can be wrong. A wrong `SUPPORTED` with valid identifiers, for a
-  statement whose numbers appear in the cited lines, is delivered. The
-  control unit detects a reviewer that approves indiscriminately. It does not
-  detect one that is wrong about a single statement. Finite fixtures cannot
-  establish that unsupported statements are never delivered.
-- Whether a restriction is preserved is the reviewer's reading. The backend
-  enforces the reported result and cannot verify it.
-- Units are split by structure. One unit can hold several assertions, and
-  more than 47 statements are merged with a neighbour of the same block.
-- No live reviewer request has been made. The simulated reviewer of the test
-  corpus is not a model, and no corpus result measures a live reviewer's
-  judgment.
-- The relevance floor drops a page or a record that shares too few words with
-  the question before the lane is reached. It compares whole words without
-  stemming, so "lantern" does not match "lanterns". The corpus cases
-  `eldenring/build-source-reworded`,
-  `eldenring/build-answer-passive-source-reworded`,
-  `poe2/trading-question-swap-terms`, `stardew/lexical-distance-terse` and
-  `stardew/lexical-distance-terse-hinted` are marked as stopped there. Treating
-  relevance as pending for guide requests is the first proposed next transfer.
-  It would send every page of the right game to the writer and change cost and
-  recovery, so it needs an operator decision.
-- A supplied guide on hybrid v2 whose records the wording-based selection
-  leaves empty is refused with `REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE` before the
-  lane is reached. A question typed as a named subject, a conversion, a function
-  or an early upgrade can empty it. A supplied-guide request without usable
-  supplied evidence must stop before any provider request, and this selection
-  defines "usable", so changing it is a policy decision. It is the second
-  proposed transfer.
-- On the direct route in guide mode, acquired pages are scoped by the same
-  wording rules before any lane.
-- Stored evidence enters the lane as the excerpt that word overlap cut from the
-  record. Only live accepted candidates are read whole.
-- Hybrid v2 returns its wording-derived clarification, for an unresolved scope
-  or more parts than the limit, before the lane.
-- On the direct route, a request that a clarification could have settled costs
-  one writer pass and one reviewer request.
-- Contradiction between sources is found by wording. When the question asks for
-  the materials or ingredients of a recipe and not for amounts, two pages that
-  state the same recipe with and without amounts are `CONTRADICTORY_EVIDENCE`
-  in every lane. The reviewer judges an answer against evidence, not sources
-  against each other.
-- Of the 475 checks in the
-  [migration ledger](audits/gaming/2026-12-21/semantic-evidence-validation/migration-ledger.json)
-  that rest wholly or partly on wording, 74 still apply inside the reviewed
-  lane (status `applies-in-semantic-lane`). By removal condition, 42 need a
-  separate design decision, 30 are kept as integrity or security controls and 2
-  are kept as retrieval or ranking aids. 21 of the 74 are in the shared Trinity
-  pipeline. The ones a player can run into are under
-  [reviewed prose in Trinity](#reviewed-prose-in-trinity).
-- First-person advice with a storage word withholds the whole answer before the
-  review: "I would store the ore in the chest first." or "When we save at a
-  bonfire, enemies respawn." So does quoted speech such as 'Tell the smith "I
-  found the ore"', and a numeral directly before an action word, as in "In Act
-  I saved games carry over."
-- A statement about this service that names no actor, or that promises an
-  action the check does not read, is left to the reviewer.
-- A closing notice chosen by the wording of the request or of a blocked subtask
-  can follow an answer that does not need it.
-- A build or meta writer has no way to report that its sources answer nothing.
-  Only the guide writer's empty block list has that meaning.
-- An empty reply from the writer of unreviewed prose ends as
-  `GENERATION_UNAVAILABLE` and offers no search.
-- The generation reserve of automatic backend discovery does not include the
-  review time. [Gaming discovery recovery](GAMING_DISCOVERY_RECOVERY.md) states
-  the effect.
-- The label rule repeats patterns of the discovery sanitizer instead of sharing
-  them. Neither recognizes phone and card numbers written with separators,
-  "api key: x" with a space, "pwd=" or "passwd:". The labels also miss a
-  "Bearer" value of fewer than twelve letters without "Authorization".
-- Several required guides can leave nothing to select, when even the shortest
-  whole record of each does not fit together. The lane then writes no answer. In
-  a probe with mocked HTTP and a stubbed writer, 27 of 60 requests with three
-  required guides ended without evidence at the default limit of 5,000
-  characters.
-- The last selection has less room than the first. When the context limit is
-  configured well below the default, the last selection can end without evidence
-  although the first one found some.
-- Neighbouring qualifications, and a list opening that does not forbid its
-  items, are missing from a passage when there is no room. A third
-  qualification in a row, or one beyond the 600 characters, is not added.
-- A forbidding opening that uses none of the listed words, such as "Skip
-  these:", is optional, so its items can be shown as plain advice. An ordinary
-  opening that contains one of the words, such as "To avoid fall damage, do the
-  following:", is required.
-- Short paragraphs that follow a forbidden list are treated as its items,
-  because acquired HTML paragraphs and list items arrive in the same form. They
-  can be left out when they do not fit with the opening line. In the same probe
-  with two required guides, an answer paragraph after such a list reached
-  generation in 3 or 4 of 12 requests.
-- A list opening is not found when it is more than 2,000 characters above the
-  record, does not end in a colon, or is separated from it by a heading, by a
-  blank line before an unmarked item, or by an unmarked line of several
-  sentences. In nested lists only the nearest one is shown.
-- A line that disavows a record is not seen when it stands above the two
-  followed rows. In build and meta mode a disavowal does not refuse the record.
-- HTML headings that arrive as plain lines are not recognized as section
-  boundaries.
-- A passage can start or end inside a sentence: when a wrapped line continues
-  with a capital letter or a digit, when an abbreviation is not recognized, or
-  when more than four pieces would have to be joined.
-- A record inside one sentence longer than the 2,000-character neighbourhood
-  has no complete passage. Its excerpt witness is as long as the sentence and
-  usually does not fit.
-- The number check refuses some correct figures. Examples are 200% for
-  "double", 3x for "thrice", 12 for "a dozen", 20% for "one in five", 25% for
-  "1 in 4", 75% for "3 out of 4", 750,000 for "three quarters of a million",
-  10,000 for "10 k" or for "10/20k", 1,000 for "1 000", 100 for "between one
-  hundred and fifty or sixty", 250 for "between two hundred and fifty or even
-  three hundred", 50% for "half of percentage damage", and "patches 1.1 and 2.50
-  gold" for "patches 1.1 and 2.5 gold".
-- A number that the answer derives, such as a sum, is refused even when the
-  arithmetic is right.
-- The number check accepts some figures that are wrong or doubtful, and only
-  the reviewer can refuse them. Examples are 7.35d for 7.35c, 50 from
-  "two hundred fifty", 7 from "7/9", 33% from "a third boss", 50% from
-  "half a per cent" or "half a pct", 5,000 from
-  "Level 5, 10 or 20 thousand gold", and 1,000 from "several thousand".
-- The number check accepts 1.20 for 1.2 where no version word marks the number,
-  and in these series: "patch 1.1 or 1.2", "updates 1.1 and 1.2 added it",
-  "patches 1.1, 1.2, 1.3 changed it", "patches 3, 1.2", "patches 1.1 & 1.2" and
-  "version 1.1 through 1.2".
-- The conflict check before the review can stop a correct answer. The corpus
-  marks one case in which two sections word their prices alike and only the
-  headings tell the subjects apart.
-- The corpus marks one supported case in which an item of a structured list
-  joins its two sentences with a colon and is not among the lines the reviewer
-  is shown.
-- Evidence that cannot be shown to the reviewer whole is still decided by the
-  wording checks under the unset value.
-- Word overlap still chooses the closed renderers and still projects their
-  requirements, so a request they serve can still lose a clause that no pattern
-  recognizes. Patch reports, bound execution procedures and source-scoped
-  delivery never enter the semantic lane.
-- The corpus marks supported cases in which a closed passage lane offers only
-  one of two pages that together hold the answer, or delivers a partial answer
-  from evidence that states all of it.
-- The corpus marks these deliveries through closed lanes where it expects none.
-  A page that states another game version in a sentence is delivered with the
-  notice that compatibility is unverified, on two pages. One page of a
-  separately named title is accepted as the requested game through a comparison
-  sentence. One labelled partial answer is delivered under the existing
-  partial-delivery policy.
-- Game identity is still proved by reviewed sentence forms and metadata
-  anchors. A page that states its game in an unrecognized form is rejected as
-  unverified.
-- The corpus marks supported requests for a named edition that get no complete
-  answer: the page states two editions, its title puts a colon after the edition
-  name, its title and lead name the expansion, or it states an edition that the
-  registry does not list without a label.
-- In guide mode, unless the spoiler preference is `full`, an answer that adds
-  true content the question did not ask for is withheld.
-- A reviewer outage, a timeout, malformed output or a rejected answer ends with
-  `nextAction: stop`. A transient failure withholds an answer that was
-  otherwise supported, because there is no retry.
-- A live prose record above 2,000 characters is not evidence in the semantic
-  lane.
-- The instructions and the fixtures are in English.
-- The existing coordinated live validation profiles authorize three
-  generation requests and refuse an audit request. They cannot exercise this
-  contract. A new profile needs separate authorization.
+- No live model has judged a statement. All results come from simulated models.
+- Whole answers only. Four frozen rows that expect a partial answer are
+  withheld for this reason.
+- 316 of the 475 wording rules in the ledger can still refuse a supported
+  answer somewhere, mostly on the v1 contract, for stored pages, on the direct
+  route and in intake questions.
+- Stored pages keep the applicability verdict of their ingestion, and stored
+  retrieval still needs shared words.
+- Tables without header cells, rows with an empty cell and portable infoboxes
+  are dropped at extraction, as before.
+- A phrase such as "reveal the secret" rejects a whole page. This is a security
+  control and was not changed.
+- A page that names its game nowhere near its beginning is rejected.
+- The player can still be asked for a platform, a progress point or a choice
+  that a page would have settled.
+- A sum that the answer computes from two stated numbers is refused.
+- A bracketed number in a sentence ("Press [1]") is taken for a citation.
+- About two full records fit the default context limit of 5,000 characters.
 
 ## Controlled partial delivery
 
 Not implemented. A complete answer is delivered or withheld as a whole.
 
-The verdict already separates supported units from the rest and answered
-parts of the question from unanswered ones. A later change could deliver only
-the supported units that answer some part, with a server notice naming what
-was left out. That would change the withholding policy, so it needs operator
-approval, and it would need its own controls: removing a unit must not remove
-a condition that another unit depends on, citations must be re-associated by
-the backend and not by a model, and the notice must be a server qualification.
-The existing closed evidence-claims lane already reports
-`ACCEPTED_PARTIAL_EVIDENCE` for passages it prints, and is unaffected.
+The replies already separate answered requests from unanswered ones and
+supported statements from the rest. A later change could deliver the supported
+statements that answer some part, with a server notice naming what is missing.
+That changes the withholding policy, so it needs the operator's decision and
+controls of its own: removing a statement must not remove a condition that
+another one depends on, the backend must assign the citations again, and the
+notice must be a server qualification.
+
+## Shared contract
+
+`src/shared/evidence/` holds the parts that are not about games.
+
+| File | Holds |
+| --- | --- |
+| `semanticReading.ts` | The inventory of lines, the evidence reading and its checks |
+| `semanticEvidence.ts` | The units, the answer review and its checks |
+| `semanticCounterReview.ts` | The denials, the counter-review and its checks |
+| `semanticControls.ts` | The control statements and questions |
+| `semanticFigures.ts`, `semanticText.ts` | Numbers and versions as values, and text split on structure |
+
+They import nothing from Gaming and could serve another module. Only Gaming
+uses them. Core, Tutor and Backstage Booker do not.
 
 ## Reference designs
 
@@ -827,58 +607,18 @@ service, vendor or model authority is added.
 
 | Reference | Taken | Not taken |
 | --- | --- | --- |
-| Google Cloud check grounding | A verdict for each claim of an answer, with references to the supplied facts | A support score and a citation threshold |
-| Amazon Bedrock contextual grounding | Two separate questions: is the response grounded in the source, and does it answer the query | Confidence thresholds as the decision |
-| Anthropic Citations | Citations that resolve to supplied text, guaranteed by the system and not by the model's own wording | A dependency on that provider |
-| Ragas faithfulness | Splitting an answer into statements and checking each against the context | A model-written statement list and a ratio of supported statements |
+| Google Cloud check grounding | A verdict for each claim, with references to the supplied facts | A support score and a citation threshold |
+| Amazon Bedrock contextual grounding | Two questions: is the answer grounded, and does it answer the request | Confidence thresholds as the decision |
+| Anthropic Citations | Citations that resolve to supplied text, guaranteed by the system | A dependency on that provider |
+| Ragas faithfulness | Splitting an answer into statements and checking each | A statement list written by a model, and a ratio of supported statements |
 
-## Shared contract
+## Tests and tools
 
-`src/shared/evidence/semanticEvidence.ts` holds the parts that are not about
-games: the verdict schema, the reviewer instructions, the unit inventory, the
-control unit and the deterministic checks. It imports nothing from Gaming and
-could serve another module. Only Gaming uses it. Core, Tutor and Backstage
-Booker do not.
-
-## Tests
-
-- `tests/semantic-evidence.test.ts`: the shared contract and each
-  deterministic check.
-- `tests/gaming-evidence-judge.test.ts`, `tests/gaming-judge-provider.test.ts`,
-  `tests/gaming-judge-pipeline.test.ts`,
-  `tests/gaming-evidence-judge.integration.test.ts`: binding, limits, the
-  single request and fail-closed outcomes.
-- `tests/gaming-judge-evidence.test.ts`: the evidence projection and the
-  excerpt witness.
-- `tests/gaming-judge-behavioral.test.ts`: the review over frozen behavioral
-  cases with authored readings.
-- `tests/gaming-semantic-lane.test.ts`: lane eligibility, pending claim
-  support, missing gameplay evidence and the labels for unanswered parts.
-- `tests/gaming-semantic-evidence-selection.test.ts`: whole-record passages,
-  neighbouring qualifications, ordinary and forbidding list openings, the
-  seating of required guides and the best record of each of two.
-- `tests/trinity-gaming-evidence-review.test.ts`: reviewed prose in Trinity,
-  the service check, and statements in which the first person does not govern
-  the action.
-- `tests/gaming-semantic-invariance.integration.test.ts`: the cross-game
-  corpus, 379 cases in six games (185 supported, 190 negative controls, 4
-  outcome checks), through the signed MCP route and the real pipeline with a
-  simulated model. Its simulated reviewer returns the reading that each
-  fixture's author wrote down. It measures enforcement of those readings, not
-  the accuracy of a live reviewer.
-  - The simulated reviewer refuses for scope, conflict or a dropped restriction
-    only when the text that shows it was offered.
-  - Results are reported by stopping layer: admission, closed selection, writer,
-    before the review, deterministic check, reviewer and delivered. A negative
-    control whose unsafe element was never put to a layer is listed apart and is
-    not evidence for any control.
-  - An outcome check is a case whose writer answers nothing. It shows how the
-    request ends and counts neither as supported nor as a negative control.
-  - A case that depends on a careless simulated model says so in its receipt.
-  - Measured results are in the
-    [dated evidence](audits/gaming/2026-12-21/semantic-evidence-validation/).
-- `scripts/evaluation/gaming-semantic-corpus.mjs` summarizes and compares
-  corpus receipts. `scripts/evaluation/gaming-semantic-corpus.test.mjs` tests
-  it.
-- `tests/gaming-live-source-identity-regressions.test.ts`: the ambiguous
-  qualifier rule.
+| Path | Holds |
+| --- | --- |
+| `tests/semantic-reading.test.ts`, `tests/semantic-evidence.test.ts`, `tests/semantic-counter-review.test.ts` | The shared contract |
+| `tests/gaming-evidence-judge.test.ts`, `tests/gaming-judge-pipeline.test.ts` | The Gaming checks, proofs and pipeline |
+| `tests/gaming-evidence-admission.test.ts` | Pending pages, records and labels, and that none is stored |
+| `tests/gaming-semantic-invariance.integration.test.ts` | 379 cases in six games, and with `ARCANOS_SEMANTIC_CORPUS_SET=holdout` 119 cases in eight others |
+| `scripts/evaluation/gaming-semantic-corpus.mjs` | Compares corpus receipts |
+| `scripts/live-validation-semantic-evidence.mjs` | The live plan and its provider-free rehearsal |

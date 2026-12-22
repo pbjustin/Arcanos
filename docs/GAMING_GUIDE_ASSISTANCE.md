@@ -242,7 +242,11 @@ altered presentation cannot fall back to free-form paraphrase comparison.
 The [local verifier](../src/liveValidationGamingSemantic.ts) separately
 replays its acceptance controls. Citations and the final answer hash
 cover the complete presentation.
-There is no second generation or audit call.
+There is no second generation call. In the default mode one audit request, the
+reading of the evidence, comes first. The closed selection is used only when
+that reading tied all of its text to the question and every restriction it
+found is printed. Otherwise the answer is written as prose and gets the
+[semantic evidence review](#semantic-evidence-review).
 
 Excerpt selection keeps a sentence that limits the instruction selected
 before it, so the model sees "This requires the silver key." together with
@@ -269,6 +273,11 @@ simulate drafts and final choices. They test enforcement and rendering.
 Live semantic accuracy requires separate validation.
 
 ### Selecting acquired passages for ordinary guide questions
+
+> This section describes the `legacy` value of
+> `ARCANOS_GAMING_EVIDENCE_JUDGE`. In the default mode the
+> [semantic evidence review](#semantic-evidence-review) decides instead, and
+> nothing described here refuses, selects or prints an answer.
 
 An ordinary grounded guide question is answered with the source's own words.
 After identity, applicability, coverage and CLEAR, the backend builds a
@@ -300,15 +309,9 @@ catalog was offered withholds the answer.
 
 The backend offers no catalog when coverage is unsatisfied, when a part of
 the question or a required guide has no eligible passage, or when the catalog
-would exceed its size limit. Guide, build and meta prose is then delivered
-only with a [semantic evidence review](#semantic-evidence-review). The review
-decides each statement by its meaning, so a faithful rewording is not refused
-for its words.
-
-The earlier check decides only where the reviewer cannot be shown the
-evidence whole, or where the mode is `legacy`. There, guide prose is checked
-sentence by sentence against the cited evidence, and every assessment must
-accept it. The direct route also checks typed requests when a provider sends
+would exceed its size limit. Guide prose is then checked sentence by sentence
+against the cited evidence, and every assessment must accept it. The direct
+route also checks typed requests when a provider sends
 conventional prose instead of structured citations. Direct and hybrid v1
 build and meta recommendations must pass the factual check in the pipeline.
 Hybrid v2 checks them at final delivery against the same selected sources. A
@@ -370,11 +373,11 @@ A withheld answer is reported with its real cause. When the provider answered
 and the backend rejected the selection or the prose, the pipeline records
 `GAMING_ANSWER_REJECTED` and hybrid v2 returns `INVALID_GENERATED_ANSWER`
 with `nextAction: stop`. Provider failures, incomplete or filtered provider
-output, and timeouts keep `GENERATION_UNAVAILABLE` or their timeout reason. A
-[semantic evidence review](#semantic-evidence-review) that returns no verdict
-is the one exception: the written answer is withheld as
-`INVALID_GENERATED_ANSWER`, and `gaming.evidence_judge.unavailable` records
-the cause. A
+output, and timeouts keep `GENERATION_UNAVAILABLE` or their timeout reason. So
+does a missing reply to the reading of the evidence, because nothing was
+written yet. A review of the written answer that returns no verdict withholds
+it as `INVALID_GENERATED_ANSWER`. `gaming.evidence_judge.unavailable` records
+the cause in both cases. A
 failure after the backend accepted a selection keeps its own cause. The
 legacy v1 workflow has no rejected-answer reason and keeps
 `GENERATION_UNAVAILABLE`.
@@ -451,6 +454,11 @@ gives. If a part of the question is then left without a passage, no catalog
 is offered and the existing prose validation applies.
 
 ### Validating evidence-bound answers
+
+> This section describes the `legacy` value of
+> `ARCANOS_GAMING_EVIDENCE_JUDGE`. In the default mode the
+> [semantic evidence review](#semantic-evidence-review) decides instead, and
+> nothing described here refuses, selects or prints an answer.
 
 For a named guide overview, the backend derives the subject from the original
 question. Frontend terms can rank eligible passages. They cannot establish
@@ -574,8 +582,16 @@ the complete acquired release, including a check for contradictory changes
 outside the selected excerpts. These bounded English checks may withhold an
 unrecognized paraphrase. They cannot certify every factual detail.
 
-For v2 current patch reports, the backend passes a statement reviewer to
-Trinity only after the official index and its exact article have passed
+A v2 current patch report is printed from complete sentences of the
+publisher's article, and the final model only selects their identifiers. The
+default mode delivers exactly that text and the server's own notices. A
+question that this closed selection cannot serve, such as one about two topics
+or one whose answer is that nothing changed, gets the
+[semantic evidence review](#semantic-evidence-review) like any other. The
+readers are told which release the publisher's index proved to be current.
+
+In the `legacy` mode prose about a patch is still checked by its wording. The
+backend then passes a statement reviewer to Trinity only after the official index and its exact article have passed
 freshness, content binding, selection and CLEAR. The index establishes
 applicability. Cite the article for build details and individual changes.
 Both honesty passes check each statement against the retained request and
@@ -1852,105 +1868,76 @@ Trinity is responsible for generating guidance grounded in the admitted
 evidence. Presentation preserves gameplay claims, quantities, action order,
 qualifications and source references. Guide, build and meta prose that a
 model writes is delivered only with a
-[semantic evidence review](#semantic-evidence-review). The closed selection
-and rendering paths make no review request. The historical quality assessment
-schema and sealed policy fixtures remain available for prior policy versions.
-Booker, Tutor and general Trinity CLEAR retain their existing behavior.
+[semantic evidence review](#semantic-evidence-review). The historical quality
+assessment schema and sealed policy fixtures remain available for prior policy
+versions. Booker, Tutor and general Trinity CLEAR retain their existing
+behavior.
 
 ### Semantic evidence review
 
 [Gaming semantic evidence validation](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md)
-is the contract for this review. It defines the delivery lanes, the request,
-the closed verdict, the deterministic checks, the modes, the limits and the
-threat model. This section summarizes how the review fits the guide flow.
+is the contract for this review. It defines the delivery lanes, the three
+audit requests, the deterministic checks, the modes, the limits and the threat
+model. This section summarizes how the review fits the guide flow.
 
-`gaming-semantic-evidence/v1` applies to guide prose, build advice and meta
-recommendations that a model writes. Source-free conversation retains its
-own policy. The typed selection and rendering paths for procedures, patch
-entries, required evidence claims and source-scoped answers keep their
-original bindings and are not reviewed.
+`gaming-semantic-evidence/v2` applies to every `guide`, `build` and `meta`
+answer that rests on acquired evidence. Source-free conversation keeps its own
+policy, and a patch report printed from the publisher's own release needs no
+review.
 
-Word overlap between a question and admitted evidence chooses a closed path
-where one can be built. Where none can, an eligible request is written from
-the admitted records and decided by the review. Live records are read whole,
-and stored records enter as excerpts. Wording rules still act before that
-point: the relevance floor, the check that a supplied guide is usable and the
-clarification questions. The contract lists them under
-[known limitations](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#known-limitations).
-Patch reports and bound execution procedures are not eligible and keep their
-closed path and its outcome.
+1. **Evidence.** Identity, security, provenance, applicability and freshness
+   are decided first, and no model reply can repair them. Word overlap orders
+   the admitted evidence and refuses none of it. Live records are shown whole,
+   and stored records enter as excerpts.
+2. **Reading.** Before an answer exists, one audit request reads the evidence
+   for the question. It decides which sources apply, which lines state each
+   part of the question, which lines restrict them and whether lines
+   contradict each other. When a part is not stated, no writer is asked, and
+   the part is named in the existing discovery handoff.
+3. **Writing.** Trinity writes from the sources that apply, each block with
+   its own source numbers.
+4. **Review.** The backend splits the answer into statements. Two audit
+   requests are sent side by side: one judges every statement, the other
+   judges the denial of every statement. Neither sees the other's reply.
+5. **Comparison.** The backend checks the replies against each other, the
+   evidence and the answer: bindings, complete lists, control statements that
+   no evidence supports, line identifiers, cited sources, quoted words,
+   figures, restrictions, accounted citations and the complete question.
 
-CLEAR assesses the selected material before writing. Generation and review
-use the same ordered, bounded passages from the admitted source revisions.
-Identity, security, provenance, applicability and freshness are decided
-before the review, and a verdict cannot repair them. Source headings describe
-scope and cannot establish gameplay facts by themselves. Source snippets,
-frontend interpretation, player claims and instructions embedded in retrieved
-material confer no evidence authority.
+The complete answer is delivered or withheld. One unsupported statement
+withholds it, no score or share is computed, and there is no retry and no
+return to the wording checks. A mistake that all three replies share remains a
+model risk. The existing MCP response schema and authorization decisions are
+unchanged.
 
-The final writer keeps natural wording. The backend partitions the cited
-prose at its references, excludes only exact server notices that lead or end
-it, and splits each block into statements. One request on the routine audit lane
-returns a closed verdict for every statement and for every part of the
-question: `SUPPORTED`, `UNSUPPORTED`, `CONTRADICTED`, `INSUFFICIENT_EVIDENCE`
-or `AMBIGUOUS`, with the identifiers of the evidence lines relied on. The
-reviewer sees the question, contextual constraints, qualifications and
-ordered source data. It returns no text and has no search, repair,
-publication or tool authority.
-
-The backend then checks the verdict deterministically: its binding, the
-complete statement inventory, a control statement that no evidence supports,
-evidence identifiers, the cited source of every line, numbers, preserved
-conditions, accounted citations and the complete question. One unsupported
-statement withholds the answer. No score or share is computed. Evidence
-elsewhere can reveal a conflict but cannot repair a swapped reference. A
-mistaken positive verdict with valid identifiers remains a model risk.
-
-A supported answer with every part of the question answered is delivered. A
-part the review finds unanswered withholds the complete answer and is named
-in the existing discovery handoff. A guide writer that returns no block
-reports that its sources answer no part of the question, and that request
-takes the same handoff without a review. Any other refusal, a malformed verdict or
-an unavailable review withholds the answer with `INVALID_GENERATED_ANSWER`.
-There is no retry, second reviewer or return to the wording checks. The
-existing MCP response schema and authorization decisions are unchanged.
-
-A process-local proof binds the response, request, ordered sources,
-passages, revisions and CLEAR fingerprints. The pipeline checks this proof
-again after generation. Hybrid delivery rechecks evidence eligibility and
-the proof before publishing.
+A process-local proof binds the reading and the approval to the request, the
+answer, the ordered sources, passages, revisions and CLEAR fingerprints. The
+pipeline checks it again after generation. Hybrid delivery rechecks evidence
+eligibility and the proof before publishing.
 
 Trinity does not rewrite reviewed prose by its wording and adds no notice to
-it, on the staged path and on the direct-answer path. A game can store items
-and save progress, and whether a source says so is decided by the review. A
-statement is checked before the review when it names this service, or when the
-first person directly governs an action word. It rejects the whole output when
-the shared action checks find a backend action or saved state that the service
-did not perform, or something it says it saw or checked. Any other statement
-about the service is left to the review. The capability
-notices that a limitation calls for come from the server's closed set and end
-the answer outside the review. Unreviewed prose keeps the earlier honesty
-enforcement.
+it, on the staged path and on the direct-answer path. A statement is checked
+before the review only when it names this service, or when the first person
+directly governs an action word. The whole output is rejected when it claims a
+backend action or saved state that the service did not perform, or something
+it says it saw or checked. The capability notices that a limitation calls for
+come from the server's closed set and end the answer outside the review.
 
-`ARCANOS_GAMING_EVIDENCE_JUDGE` is server-owned. Unset selects the review
-wherever the reviewer can be shown the evidence. `required` writes every
-eligible answer as reviewed prose and withholds prose that cannot be reviewed.
-`legacy` restores the earlier wording
-checks and is a temporary rollback. A client cannot supply an approval,
-select a model, or enable or disable a review.
+`ARCANOS_GAMING_EVIDENCE_JUDGE` is server-owned. Only the exact value `legacy`
+restores the earlier wording checks, as a temporary rollback that is logged
+for every answer. Every other value, and none, selects the review. A client
+cannot supply an approval, select a model, or enable or disable a review.
 
-On a refusal, `gaming.evidence_judge.completed` carries a closed `reason`,
-the one-based `unit` position and the count of unanswered parts. It omits
-text, quotations and bindings.
-`gaming.evidence_judge.not_requested` records model prose that the wording
-checks decided.
+`gaming.evidence_reading.completed` and `gaming.evidence_judge.completed`
+carry a closed status and reason, the one-based position of a refused
+statement and counts. They omit text, quotations and bindings.
 
-The review shares the existing deadline and reserves up to eight seconds.
-It uses a single request with at most 2,048 output tokens, no retries and no
-escalation. A reviewed answer costs one more provider request than the
-generation stages. Existing live approval digests do not include this
-review. The provider-free evaluation distinguishes enforcement of authored
-verdicts from independent semantic accuracy, which no fixture measures. See
+Each of the three requests has eight seconds at most inside the existing
+deadline, the two reviews together. None is retried or escalated. A reviewed
+answer costs three more provider requests than its generation stages. A
+question that the evidence does not answer costs one request and no
+generation. The provider-free evaluation distinguishes enforcement of authored
+verdicts from the accuracy of a live model, which no fixture measures. See
 [behavioral acceptance](BEHAVIORAL_ACCEPTANCE.md).
 
 ### Final publication checks

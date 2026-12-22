@@ -509,24 +509,24 @@ escalate a complex Trinity run to critical once when time remains. The rerun
 still uses routine CLEAR. General CLEAR retains its existing timeout and
 unavailable-result behavior.
 Gaming applies its server-owned presentation policy during Trinity generation.
-Gaming uses no answer scoring. Guide, build and meta prose that a model
-writes receives one independent semantic review before delivery. The server
-selects the routine CLEAR audit model through the shared model policy. The
-review can use up to 2,048 output tokens and eight seconds within the
-existing request deadline. It has no retries, escalation, repair or alternate
-model. Missing, invalid or unavailable support withholds delivery. Source and
+Gaming uses no answer scoring. A guide, build or meta answer that rests on
+acquired evidence needs three audit requests before delivery: a reading of the
+evidence before the answer is written, then a review of every statement and a
+review of every denial, sent together. The server selects the routine CLEAR
+audit model through the shared model policy. The requests can use up to 2,048,
+4,096 and 2,048 output tokens, and eight seconds each inside the existing
+request deadline. They have no retries, escalation, repair or alternate model.
+A missing, invalid or unavailable reply withholds delivery. Source and
 evidence admission continue to use their deterministic policies.
 
 `ARCANOS_GAMING_EVIDENCE_JUDGE` on the executing service selects the mode.
-Unset reviews model prose wherever the reviewer can be shown its evidence,
-and each reviewed answer makes one additional audit-lane request. `required`
-writes every eligible answer as reviewed prose and withholds prose that cannot
-be reviewed. `legacy` restores the earlier wording checks, makes no review
-request, and is a temporary rollback: setting it restores that path for
-subsequent requests. Any other value selects the unset behavior. The client
-cannot select a model or a mode. The existing coordinated live profiles
-authorize only three generation stages and cannot exercise the review, so
-their runtime sets `legacy`. See the
+Only the exact value `legacy` changes it: the earlier wording checks decide
+and no audit request is made. That is a temporary rollback, and every answer
+it decides is logged as `gaming.evidence_validation.legacy`. Unset, `required`
+and any other value select the review. A failed review never falls back to
+`legacy`. The client cannot select a model or a mode. The existing coordinated
+live profiles authorize only three generation stages and cannot exercise the
+review, so their runtime sets `legacy`. See the
 [Gaming semantic evidence contract](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#modes-and-rollback).
 GPT-6 audit requests explicitly use Luna none or Sol low reasoning within the
 existing output caps.

@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "revision": "fa32d46dd4d990635eecde841494dc8261356153",
+  "revision": "7d7e0eab98cbc1965f16d44e436581ef310779c1",
   "adapter": {
-    "digest": "46f977d7eb924928a7e1e31ec6c2a279ecc8968d70939343c802fcad301bcf85",
+    "digest": "fbc7eb7580945c9650d1625a0ee6595d0f2db04ef1233dbd7ea9e3a98380ab74",
     "files": 6
   },
   "tier": "provider-free",
@@ -24,14 +24,14 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 1076,
+      "elapsedMs": 483,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "passage_selection",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "b1fc66ab81ca8ea1786bb2594dfea9fd83f5a1e05a7d283df4b45421ccdf4c2b",
-        "workflow": "0162d264c9468c0ec64e8f0a1ea8c7a2bf6aefa0dd5b847d69249f9d74744c01",
-        "evidence": "707e6928de0c91270a2c160f87242230b02ecda41af56a52a42c67475a1dcf8e"
+        "request": "75b550c24222cf3e3525d040a3bccfab2837a7f00857dcc5e0870db5fa7eb8f4",
+        "workflow": "8263b99065a489174866767b9566508f6ffc1a3e8446919943e4a683c94185e9",
+        "evidence": "d297288d3e4130c09f4924970d9731905605705135e3db9defa84b3b866852c0"
       },
       "stages": [
         {
@@ -87,13 +87,13 @@
       },
       "boundary": "coverage",
       "reason": "QUESTION_COVERAGE_INSUFFICIENT",
-      "elapsedMs": 64,
+      "elapsedMs": 73,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": false,
       "candidateShape": "none",
       "fingerprints": {
-        "request": "9ff703f603132a57f521a1e31dc516d98bae9f95a0b0ff45874392bacda379e9",
-        "workflow": "bf851e28b807faafd32dbe90b2c7176fdabefad7054d5a2b1644db05deb97062"
+        "request": "eea220bf71e8a7443396148a54da17d689d7b992892dde8cba04b4d7a4e9a971",
+        "workflow": "d2f2f5b2eec0ec3dc00204b3f7857a28cdb4f3abb9dc4a6d2193579071e983df"
       },
       "stages": [
         {
@@ -117,6 +117,10 @@
           "status": "pass"
         },
         {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
           "boundary": "coverage",
           "status": "fail"
         }
@@ -137,13 +141,13 @@
       },
       "boundary": "game_identity",
       "reason": "QUESTION_COVERAGE_INSUFFICIENT",
-      "elapsedMs": 41,
+      "elapsedMs": 54,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": false,
       "candidateShape": "none",
       "fingerprints": {
-        "request": "0aa0a826d30e590b86410f42cbcd9c7324e992ade9fb879cea7aa4c562ec2663",
-        "workflow": "22f1eecbd91437b318d123b38b6c1a257fb35303f04dd3a280fee20e29ad7cb9"
+        "request": "bbdc4c20e2e9c68affaec9af32f19ff6ae283f348c86f42764d97adb4d6e4e99",
+        "workflow": "7ecff7dbb681ce5b3e8b687c434a9a125c86c481a999d02941c599471676370c"
       },
       "stages": [
         {
@@ -188,7 +192,7 @@
       "finalCandidateObserved": false,
       "candidateShape": "none",
       "fingerprints": {
-        "request": "712d5f31096a8f916cbcf5c7d13c60ae188425d2205d583f75873a10dd88f868"
+        "request": "75d0b0bf2347db2ec7caf129c32907f3938ce47e1b0531bd0e2a919a69cf1d03"
       },
       "stages": [
         {
@@ -216,14 +220,14 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 84,
+      "elapsedMs": 88,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "passage_selection",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "a802011a7ebede727b6f6582be1a54b4320ad4c182bc6b2e3e79d116cf2d0bc9",
-        "workflow": "6c60cb1d4fb31c7c97adf36bb95ae09fbcc42ee8e4b4fe7362dc6f1ea8e3ec6f",
-        "evidence": "7413e63e5acf869cee9b77c5a9d24f3abc8cfa4209700fda92a45a58b338f317"
+        "request": "1c687b90c5d7b6ccd016442e7c69a3cb9908bb1c1414f7797fd19621b7bc7f71",
+        "workflow": "287854f48a5b617a56d204685670d5923240c250534a1c463393dd5f78daafc3",
+        "evidence": "7993a4acea26a04f397db2894af80ef54c35dcace2df6f6daa349153aa7bd318"
       },
       "stages": [
         {
@@ -279,14 +283,14 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 68,
+      "elapsedMs": 79,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "passage_selection",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "efb6465271d885609873a4f1ced55229ccd1b6523dacf622a0e647d56a463261",
-        "workflow": "7f8ae2db212c23ff7ac0287c95c12a2b4fbb67082ff3901425bb084e98946059",
-        "evidence": "cbabce5cc068015c7562ff964eeed730f42ac53d1d44d31584d1ac8024da9cd1"
+        "request": "e7a541dec2379497684a4fb847e876bcb9e6b7a76dfb406e7642eccef64f6b04",
+        "workflow": "409c65286544a1c3c9dc68821026bfca22b60b4c8cda79b3fc53652b2645c4f2",
+        "evidence": "7993a4acea26a04f397db2894af80ef54c35dcace2df6f6daa349153aa7bd318"
       },
       "stages": [
         {
@@ -335,21 +339,21 @@
         "citations": null,
         "unsupportedExcluded": true,
         "identity": true,
-        "coverage": true,
+        "coverage": false,
         "qualification": null,
         "continuity": null,
         "delivery": null
       },
       "boundary": "claim_validation",
       "reason": "INVALID_GENERATED_ANSWER",
-      "elapsedMs": 52,
+      "elapsedMs": 70,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "malformed_claim",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "8bd3a71022c89c61abfc7569d38fdeb5763be26f612651e9d1b88cc91d92e15f",
-        "workflow": "ed7bdf602dab04ff4251b6dd1ab571622932b022127b523476c4347d9a028ec0",
-        "evidence": "86deb28d1d4cd94b4ba66d0a11e27de0255ed3ad5e77262f3296a28b3a49d4b8"
+        "request": "5fc8a112dadb30963561ea5949e8a669bc6e4fa221dddefbd9dedd9e3fe8c594",
+        "workflow": "b4b5f6ae766db2f947788423eef0a09189d8656ff29dc50ca2b687e81fe79b23",
+        "evidence": "7993a4acea26a04f397db2894af80ef54c35dcace2df6f6daa349153aa7bd318"
       },
       "stages": [
         {
@@ -377,10 +381,6 @@
           "status": "pass"
         },
         {
-          "boundary": "coverage",
-          "status": "pass"
-        },
-        {
           "boundary": "trinity_generation",
           "status": "pass"
         },
@@ -405,14 +405,14 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 93,
+      "elapsedMs": 92,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "passage_selection",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "6bfb654faf5b9214600ab4efa1ae082692c7ae53785950fd0978bd89c9c65cbb",
-        "workflow": "2bb1bee5c9431304862bb385bbb41db5bc2773af1fb2a6e637f2c46e1742c0fb",
-        "evidence": "e0addd5fcbb78a5ceec47c61b96c0e09bf4a0ac0a05fd62a797d9f404ec7deef"
+        "request": "57a0fc491b0925d89e02297d895510ded63c38b32b82ecf2e9b38f9f968db9fd",
+        "workflow": "42e73c58ffab9a4ddd82af0cce8c08521be82d3e51e3c6388c713e2a8ed3a8a3",
+        "evidence": "e802a85a5e8531175be104982004300eaede798459b34f61bb1e3d90bdfe38da"
       },
       "stages": [
         {
@@ -461,21 +461,21 @@
         "citations": null,
         "unsupportedExcluded": true,
         "identity": true,
-        "coverage": true,
+        "coverage": false,
         "qualification": null,
         "continuity": null,
         "delivery": null
       },
       "boundary": "citation_binding",
       "reason": "INVALID_GENERATED_ANSWER",
-      "elapsedMs": 54,
+      "elapsedMs": 58,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "unknown_evidence",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "6fff0eb52bc85569b73e747c310653da9547d0723537d8b3f5cec91f97a675de",
-        "workflow": "2f5f2906b4a5a49286fd012a2348a0da5fec3e7f3a1687552b11ee36bf705d69",
-        "evidence": "46c4cbe7c8aa2701db62a57222fbf13d0ffbc0fe286394d1ec7aedc37aca36c1"
+        "request": "a8853ef5c2d2391eceb0906aabc15de8cae265ef0173799791868cc7d9fa92cb",
+        "workflow": "9651c1e32b40e1fef7564b15ffe7f347567fe3da9df97a40e15cbc80625e7564",
+        "evidence": "e802a85a5e8531175be104982004300eaede798459b34f61bb1e3d90bdfe38da"
       },
       "stages": [
         {
@@ -503,10 +503,6 @@
           "status": "pass"
         },
         {
-          "boundary": "coverage",
-          "status": "pass"
-        },
-        {
           "boundary": "trinity_generation",
           "status": "pass"
         },
@@ -531,13 +527,13 @@
       },
       "boundary": "coverage",
       "reason": "REQUESTED_PATCH_COVERAGE_MISSING",
-      "elapsedMs": 45,
+      "elapsedMs": 46,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": false,
       "candidateShape": "none",
       "fingerprints": {
-        "request": "e43cfb9bda71fb166535c9e7bc4366613a8c7f1a1d31649fc8268391c03f9aac",
-        "workflow": "c8e6283c523424a1fbb30e3c7c52ced7becdb7b466dc9ba1a0e389750c5cea31"
+        "request": "83415f942f1cd0ffcbbd3645ab9d3b9792e80907c1a95b6428d842c08e588576",
+        "workflow": "38d0c7deea92e02035ea3cf568a695efd3838b4c5ea024417dae87f15e11dc89"
       },
       "stages": [
         {
@@ -581,14 +577,14 @@
       },
       "boundary": null,
       "reason": "ACCEPTED_EVIDENCE",
-      "elapsedMs": 73,
+      "elapsedMs": 94,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "passage_selection",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "e7ece0dc10341a798cfd889fee045950d5d6bb3baac4986070bc7724de2226c2",
-        "workflow": "246000c2af49dfc4b8f2b8d39e235ff332b06602b6dcc93154426685ecfd13d4",
-        "evidence": "2ce58b9cbd0bdedf4f5847100f36c262ebc9e29f8ac2f69cfc79d1e3635e8ed2"
+        "request": "adaec2690ac2d982b8a4aa0942570b1040f17d86671f22eac52828caddc1ea75",
+        "workflow": "0f3f76c038bcc10fa0d26ebfa6d5b8a84dd9b30e5b45c192c9ba85857c6db28b",
+        "evidence": "fd0ff582c912c260749a586c75628244f47277c7c577794363eee9dd6629e0a6"
       },
       "stages": [
         {
@@ -637,21 +633,21 @@
         "citations": null,
         "unsupportedExcluded": true,
         "identity": true,
-        "coverage": true,
+        "coverage": false,
         "qualification": null,
         "continuity": null,
         "delivery": null
       },
       "boundary": "claim_validation",
       "reason": "INVALID_GENERATED_ANSWER",
-      "elapsedMs": 62,
+      "elapsedMs": 76,
       "providerSpendingMicroUsd": 0,
       "finalCandidateObserved": true,
-      "candidateShape": "malformed_claim",
+      "candidateShape": "prose",
       "fingerprints": {
-        "request": "cd7fe6b9ec3e24a35e973c2204e49262f424fa1b7227fe06325029ba771b70e2",
-        "workflow": "c4c5eb4ca151d4f9a2c49d32b079887be23b8dce64f93f2d9e92bd682205b7ed",
-        "evidence": "67a110dceb0003634409fd211a585b955773ea9c0a8f0c4034b90104be43cf35"
+        "request": "45ecdc45f3efe8a1bc59091e9d11d906c06a763dd4e815799f347e28f4f6cb9e",
+        "workflow": "77e1bc3b436f6a9993f3df7f93ca2a2397a7a3f7aa99bdb7cabfe645d63c5484",
+        "evidence": "fd0ff582c912c260749a586c75628244f47277c7c577794363eee9dd6629e0a6"
       },
       "stages": [
         {
@@ -676,10 +672,6 @@
         },
         {
           "boundary": "evidence_selection",
-          "status": "pass"
-        },
-        {
-          "boundary": "coverage",
           "status": "pass"
         },
         {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T04:06:18.754Z",
+  "generatedAt": "2026-12-22T10:01:47.966Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2858,7 +2858,22 @@
           "relativePath": "src/shared/errorUtils.ts"
         },
         {
+          "relativePath": "src/shared/evidence/semanticControls.ts"
+        },
+        {
+          "relativePath": "src/shared/evidence/semanticCounterReview.ts"
+        },
+        {
           "relativePath": "src/shared/evidence/semanticEvidence.ts"
+        },
+        {
+          "relativePath": "src/shared/evidence/semanticFigures.ts"
+        },
+        {
+          "relativePath": "src/shared/evidence/semanticReading.ts"
+        },
+        {
+          "relativePath": "src/shared/evidence/semanticText.ts"
         },
         {
           "relativePath": "src/shared/exportImageAsBase64.ts"
@@ -3030,6 +3045,9 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingSemanticLane.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingSemanticSelection.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingSourceAcquisitionCore.ts"
@@ -4777,6 +4795,9 @@
           "relativePath": "tests/gaming-established-game-adjuncts.test.ts"
         },
         {
+          "relativePath": "tests/gaming-evidence-admission.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-evidence-first-corpus.test.ts"
         },
         {
@@ -5182,6 +5203,9 @@
           "relativePath": "tests/gaming-retrieval-policy.test.ts"
         },
         {
+          "relativePath": "tests/gaming-reviewer-benchmark-structure.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-row-header-extraction.test.ts"
         },
         {
@@ -5198,6 +5222,9 @@
         },
         {
           "relativePath": "tests/gaming-semantic-held-out.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-semantic-holdout-structure.test.ts"
         },
         {
           "relativePath": "tests/gaming-semantic-identity.test.ts"
@@ -5333,6 +5360,9 @@
         },
         {
           "relativePath": "tests/gaming-web-context-quality.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-whole-passages.test.ts"
         },
         {
           "relativePath": "tests/gaming-wiki-identity-regression.test.ts"
@@ -6427,7 +6457,16 @@
           "relativePath": "tests/selfReflectionRepository.persistence.test.ts"
         },
         {
+          "relativePath": "tests/semantic-counter-review.test.ts"
+        },
+        {
           "relativePath": "tests/semantic-evidence.test.ts"
+        },
+        {
+          "relativePath": "tests/semantic-reading.test.ts"
+        },
+        {
+          "relativePath": "tests/semantic-text.test.ts"
         },
         {
           "relativePath": "tests/server-startup-resilience.test.ts"
@@ -6607,6 +6646,9 @@
           "relativePath": "tests/testUtils/gamingSemanticCorpusTypes.ts"
         },
         {
+          "relativePath": "tests/testUtils/gamingSemanticHoldoutCorpus.ts"
+        },
+        {
           "relativePath": "tests/testUtils/gamingSemanticInvarianceCorpus.ts"
         },
         {
@@ -6638,6 +6680,30 @@
         },
         {
           "relativePath": "tests/testUtils/semanticCorpus/tidalArchive.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/baldursGate3.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/cinderquaySalvage.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/civilizationVi.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/finalFantasyXiv.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/hades.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/monsterHunterWorld.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/quillhavenPost.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticHoldout/terraria.ts"
         },
         {
           "relativePath": "tests/tokenParameterHelper.test.ts"

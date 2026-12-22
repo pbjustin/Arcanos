@@ -84,9 +84,11 @@ terminal verdicts against the same oracle and keep the exact reason codes.
 
 These bounds do not include the
 [semantic evidence review](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md). A reviewed
-answer needs a fourth request on the audit lane, which this plan does not
+answer needs three more requests on the audit lane, which this plan does not
 authorize. A run under this plan uses the `legacy` mode and does not measure
-the review.
+the review. The
+[semantic evidence plan](LIVE_VALIDATION.md#semantic-evidence-review-in-three-stages)
+does.
 
 The cap is a ceiling, with observed spend recorded separately as an estimate
 at the reviewed rates. Use the existing full reservation before transport and

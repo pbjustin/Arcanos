@@ -156,6 +156,34 @@ consumes its allocation. A later offline replay of a consumed allocation
 returns no approval digest. A Ventures pass leaves the other five
 workflows unverified.
 
+### Semantic evidence review in three stages
+
+`scripts/live-validation-semantic-evidence.mjs` runs the
+[plan of pull request #1635](audits/gaming/2026-12-21/semantic-evidence-validation/live-validation-plan.md):
+the reviewer on 174 labelled answers, seven signed Gaming workflows, and the
+same seven on `main`. It allows at most 599 requests and USD 6.34, without a
+retry. No paid run has been approved.
+
+Both checkouts need installed packages and a build that names their commit.
+Rehearse first. A rehearsal uses authored pages and simulated models, reads no
+credential and needs no provider:
+
+```sh
+node scripts/live-validation-semantic-evidence.mjs --pr 1635 --commit-sha <head> \
+  --baseline-dir <absolute checkout of main> --evidence-dir <new absolute directory> --rehearse
+```
+
+It prints the plan digest only when every check passed. The digest covers both
+builds, the inputs, models, prices, limits and decision rules, so any later
+commit needs a new rehearsal.
+
+A paid run needs the owner's approval of that exact digest and both ceilings.
+It then takes `--authorize-plan <digest>`, `--max-spend-micro-usd 6340000`,
+`--max-provider-requests 599` and `--local-key-stdin` in place of
+`--rehearse`. An approval is used once. Afterwards a person judges the
+answers, and `--adjudicate <verdicts> --receipt <receipt>` applies the
+delivery rules.
+
 ### Single-fixture Core honesty diagnostic
 
 Select `--target local --profile core-honesty-diagnostic` explicitly to
@@ -619,10 +647,11 @@ bounds source and model work. The presentation profile admits generation and
 model lookup requests. It rejects answer-audit requests before reserving spend.
 A Gaming answer under the
 [semantic evidence review](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#modes-and-rollback)
-needs one audit request, so the live runtime sets
+needs three audit requests, so the live runtime sets
 `ARCANOS_GAMING_EVIDENCE_JUDGE=legacy` for these generation-only profiles.
-They measure the earlier wording checks and not the review, until a
-separately approved profile budgets that request.
+They measure the earlier wording checks and not the review. The
+[semantic evidence plan](#semantic-evidence-review-in-three-stages) measures
+the review with a controller and limits of its own.
 
 The acceptance summary may include `actualUsage.modelValidation` when the
 authenticated runtime reports model lookup stages. The array preserves the
