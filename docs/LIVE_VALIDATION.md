@@ -173,9 +173,12 @@ node scripts/live-validation-semantic-evidence.mjs --pr 1635 --commit-sha <head>
   --baseline-dir <absolute checkout of main> --evidence-dir <new absolute directory> --rehearse
 ```
 
-It prints the plan digest only when every check passed. The digest covers both
-builds, the inputs, models, prices, limits and decision rules, so any later
-commit needs a new rehearsal.
+It prints the plan digest only when every check passed. One of them is that a
+simulated reviewer that follows the labels gets at least 95% of the supported
+answers approved and none of the others, so a paid run measures the model and
+not the backend's own checks. The digest covers both builds, the inputs,
+models, prices, limits and decision rules, so any later commit needs a new
+rehearsal.
 
 A paid run needs the owner's approval of that exact digest and both ceilings.
 It then takes `--authorize-plan <digest>`, `--max-spend-micro-usd 7460000`,
