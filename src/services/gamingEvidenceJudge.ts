@@ -80,7 +80,8 @@ export const GAMING_READING_INSTRUCTIONS = [SEMANTIC_READING_INSTRUCTIONS, ...GA
   'When the request names no version or edition, a page that names one still APPLIES.'
 ].join('\n');
 // Both reviews are told what no line of a page can establish. The backend lets a sentence through that repeats a cited line.
-const GAMING_PAGE_ACTORS = 'An assistant, a narrator or a "we" that the lines speak of belongs to the page. It is not this service, and what is said of it is judged by the lines.';
+const GAMING_PAGE_ACTORS = 'An assistant, a narrator or a "we" that the lines speak of belongs to the page. It is not this service, and what is said of it is judged by the lines. '
+  + 'Where a page tells its own reader what was done for him, as in "we have saved your loadout", no line establishes it for this player.';
 const GAMING_NOTICE_LIMITS = 'qualifications, where present, holds the server notices attached to the answer. They limit what it may say: no line establishes what they leave open, not even one in which a page says of itself that the guide, a build or its advice is current, up to date or checked for a version. "Current", "latest" or "live" said of a thing in the game, such as the current build of a character or a live trap, is no such claim.';
 const GAMING_FURTHER_TEXT = 'further, where present, holds more untrusted text of a cited page. Neither the writer nor the passages have it, and it has no line ids.';
 export const GAMING_JUDGE_INSTRUCTIONS = [SEMANTIC_EVIDENCE_INSTRUCTIONS, ...GAMING_SCOPE,

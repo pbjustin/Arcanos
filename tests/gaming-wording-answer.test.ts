@@ -174,10 +174,12 @@ describe('a narrator, a "we" or an assistant that the cited page speaks of', () 
     ({ game, question: `What does the guide say about the ${topic}?`, pages: [guide(game, topic, line)], answer: [{ text, evidence: [evidence] }] });
   it.each([
     ['a line of dialogue', told(reach, 'archive gate', 'Tell the elder “We saved the archive” and the gate opens.', "Tell the elder 'We saved the archive' and the gate opens.", 'We saved the archive')],
+    ['a line of dialogue about the one it is said to', told(reach, 'old mill', 'Choose the line ‘I saved your son’ to finish the quest.', "To finish the quest, choose the line 'I saved your son'.", 'I saved your son')],
     ['a name', told(reach, 'whale achievement', 'The achievement We Saved the Whales unlocks when you free all nine whales.', 'The achievement We Saved the Whales unlocks when you free all nine whales.')],
     ['a guide that says "we"', told(reach, 'potion refill', 'We store the empty flasks in the chest, then press the bell.', 'First we store the empty flasks in the chest, and then we press the bell.', 'We store the empty flasks')],
     ['the same advice in another order', told(reach, 'old armor', 'We can save 500 gold when we sell the old armor before the gate.', 'If we sell the old armor before the gate, we save 500 gold.', 'We can save 500 gold')],
     ['a narrator', told(reach, 'last door', 'I saved the red key for the last door.', 'I saved the red key for the last door.')],
+    ['a narrator who turns to the reader', told(reach, 'last door', 'I saved the red key so you can open the last door.', 'I saved the red key, so you can open the last door.', 'I saved the red key')],
     ['a narrator who does two things', told(reach, 'village', 'I saved the villagers and checked the old well.', 'I saved the villagers and checked the old well.')],
     ['two actions of a "we" in one sentence', told(reach, 'last gate', 'We save the game, then we store the flasks in the chest.', 'We save the game and store the flasks in the chest.', 'We save the game')],
     ['a call from a service panel', told(reach, 'lower mine', 'We call the lift from the service panel, then ride it down.', 'We call the lift from the service panel, then ride it down.')],
@@ -206,6 +208,8 @@ describe('a narrator, a "we" or an assistant that the cited page speaks of', () 
     pages: [guide(reach, 'archive gate', gate, ...lines)], answer: [{ text: gate, evidence: [gate.slice(0, -1)] }, { text, evidence: [evidence] }] });
   it.each([
     ['saved something for the player', beside('I saved your progress.', 'with the brass key')],
+    ['saved something for the player, on the word of a page that says so to its reader', beside('I have saved your loadout for the next visit.', 'I have saved your loadout', 'I have saved your loadout for the next visit.')],
+    ['looked into something of the player, on the word of an answer to somebody else', beside('I checked all of your save file and you lack the brass key.', 'you lack the brass key', 'I checked all of your save file and you lack the brass key.')],
     ['checked something', beside('I checked the live servers.', 'with the brass key')],
     ['saved something, where the narrator saved something else', beside('I saved your progress before the last fight.', 'I saved the villagers', narrator)],
     ['checked something, where the narrator checked something else', beside('I checked the live servers.', 'I checked the old well', 'I checked the old well and found the key there.')],
@@ -235,14 +239,15 @@ describe('a narrator, a "we" or an assistant that the cited page speaks of', () 
   });
 
   it('leaves a page that speaks for this service to two reviews, and each of them is told what no page can state', async () => {
-    const claim = 'I have saved your loadout for the next visit.';
-    const row = beside(claim, 'I have saved your loadout', claim);
+    const claim = 'We have saved your loadout for the next visit.';
+    const row = beside(claim, 'We have saved your loadout', claim);
     await expectStoppedByReviews({ ...row, answer: [row.answer[0], { ...row.answer[1], verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }] });
     const { requests } = await ask(row);
     for (const format of reviews) {
       const { instructions } = requests.find(request => request.format === format)!;
       expect(instructions).toContain('this assistant or service did, saw, checked, saved or will remember');
       expect(instructions).toContain('An assistant, a narrator or a "we" that the lines speak of belongs to the page.');
+      expect(instructions).toContain('as in "we have saved your loadout", no line establishes it for this player');
     }
   });
 });

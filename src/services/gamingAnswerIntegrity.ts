@@ -337,6 +337,8 @@ function namesTopic({ tokens, places }: RuleClaim, claimed: readonly string[], s
   let clause = 0;
   const clauses = tokens.map(token => CLAUSE_END.test(token) ? clause++ : clause);
   const beside = tokens.map((token, at) => ({ token, at })).filter(({ at }) => !places.includes(at) && places.some(place => clauses[place] === clauses[at]));
+  // What an "I" did with the things of the player, as in "I saved your loadout", no page can know. A quotation mark makes it somebody's line.
+  if (/^i\b/iu.test(tokens[places[0]]) && beside.some(({ token, at }) => at > places[places.length - 1] && /^\W*yours?\b/iu.test(token))) return false;
   // A narrator tells of his own play. A first person that turns to the player is this service, unless the line turns to its reader too.
   if (claimed.some(word => FIRST_PERSON.test(word)) && beside.some(({ token }) => ADDRESSES_PLAYER.test(token)) && !ADDRESSES_PLAYER.test(line.text)) return false;
   const naming = (within: (at: number) => boolean) => beside.filter(({ at }) => within(at)).flatMap(({ token }) => claimWords(token)).filter(namesSomething);
