@@ -237,8 +237,9 @@ const FIRST_PERSON = /^(?:i|we)$/u;
 const MAX_CLAIM_TOKENS = 120;
 /** One spelling for the forms of a word: "saves", "saved" and "saving" name one action. */
 const wordForm = (word: string) => word.length > 3 ? word.replace(/(?:ing|ed|es|(?<!s)s|e)$/u, '') : word;
-/** The words of a text without its articles and possessives, and without what a contraction adds to a pronoun. */
-const claimWords = (text: string) => gamingLexicalTokens(gamingClaimWords(text.replace(/['\u2019](?:ve|ll|d|m|re)\b/giu, '')));
+/** The words of a text without its articles and possessives, and without what a contraction adds to a pronoun. Each is read by itself:
+ * behind a number a word would lose its last "s", and "Gate 3 is" would not print the "is" of its own claim. */
+const claimWords = (text: string) => text.split(/\s+/u).flatMap(word => gamingLexicalTokens(gamingClaimWords(word.replace(/['\u2019](?:ve|ll|d|m|re)\b/giu, ''))));
 
 /** A short everyday word stands in almost any line and names nothing. */
 const namesSomething = (word: string) => word.length > 4 || gamingSourceTopicTerms(word).length > 0;
