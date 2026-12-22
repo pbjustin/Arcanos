@@ -18,6 +18,12 @@ export {
 } from "@shared/gaming/gamingExecutionBudgetCore.js";
 
 export const DEFAULT_GAMING_WEB_CONTEXT_CHARS = 5_000;
+// Evidence that is read before an answer exists has room for an ordinary guide
+// page of about eleven thousand characters, whose records overlap and carry a
+// header each. The reading judges records by their meaning, so it should seldom
+// miss one for want of room, where shared words decide what is left out.
+export const DEFAULT_GAMING_READING_CONTEXT_CHARS = 16_000;
+export const DEFAULT_GAMING_READING_RECORDS = 8;
 export const DEFAULT_GAMING_WEB_CONTEXT_MAX_URLS = 15;
 export const DEFAULT_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS = 5_000;
 export const DEFAULT_GAMING_RAG_MAX_SOURCES = 4;
@@ -70,6 +76,12 @@ export function getGamingWebContextMaxChars(): number {
   ), HARD_MAX_GAMING_WEB_CONTEXT_CHARS);
 }
 
+/** Room for the evidence of one reading. A limit that the operator sets for web context holds here too. */
+export function getGamingReadingContextMaxChars(): number {
+  return Math.min(getOptionalEnvIntegerAtLeast("ARCANOS_GAMING_WEB_CONTEXT_CHARS", 0)
+    ?? DEFAULT_GAMING_READING_CONTEXT_CHARS, HARD_MAX_GAMING_WEB_CONTEXT_CHARS);
+}
+
 export function getGamingWebContextMaxUrls(): number {
   return Math.min(getEnvIntegerAtLeast(
     "ARCANOS_GAMING_WEB_CONTEXT_MAX_URLS",
@@ -105,6 +117,12 @@ export function getGamingRagMaxChunks(): number {
     DEFAULT_GAMING_RAG_MAX_CHUNKS,
     0
   ), HARD_MAX_GAMING_RAG_CHUNKS);
+}
+
+/** Records that one reading is offered, under the operator's limit where one is set. */
+export function getGamingReadingMaxRecords(): number {
+  return Math.min(getOptionalEnvIntegerAtLeast("ARCANOS_GAMING_RAG_MAX_CHUNKS", 0)
+    ?? DEFAULT_GAMING_READING_RECORDS, HARD_MAX_GAMING_RAG_CHUNKS);
 }
 
 export function getGamingRagChunkChars(): number {

@@ -6,6 +6,11 @@ const isGamingProofRow = (candidate: GamingStoredEvidenceCandidate) => candidate
   || candidate.source.clearSourceAssessment?.sourceRole === 'currentness_index'
   || candidate.source.freshnessMetadata?.currentness === 'current_index';
 
+/** Records of equal rank are taken from the top of their pages, one page after the other. */
+const comparePagePosition = (left: GamingStoredEvidenceChunk, right: GamingStoredEvidenceChunk) => (left.ordinal ?? 0) - (right.ordinal ?? 0)
+  || compareText(left.sourceId, right.sourceId) || compareText(left.recordId, right.recordId);
+const compareText = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
+
 /** The first selection works with the whole context limit. The last one, before
  * generation, has less: the qualification text and a dated notice for each
  * selected source come off, under 1,000 characters for three guides. It can
@@ -36,8 +41,7 @@ export function selectGamingSemanticEvidence(pool: readonly GamingStoredEvidence
   const ranked = readable.map(candidate => {
     const shortest = choices(candidate).at(-1);
     return shortest ? { ...candidate, evidence: { ...candidate.evidence, judgeSpan: shortest } } : candidate;
-  }).sort((left, right) => right.evidence.combinedScore - left.evidence.combinedScore
-    || (left.evidence.recordId < right.evidence.recordId ? -1 : left.evidence.recordId > right.evidence.recordId ? 1 : 0));
+  }).sort((left, right) => right.evidence.combinedScore - left.evidence.combinedScore || comparePagePosition(left.evidence, right.evidence));
   const fits = (selection: readonly GamingStoredEvidenceCandidate[], room = budget) => {
     if (selection.length > limit || new Set(selection.map(item => item.source.url)).size > limits.maxSources) return false;
     const formatted = formatStoredGamingEvidence(selection, { ...input, maxContextChars: room }, limits);

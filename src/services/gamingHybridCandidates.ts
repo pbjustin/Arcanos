@@ -26,7 +26,7 @@ import { describeGamingDocumentSource, resolveGamingDocument, isResolvedGamingDo
   GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, type ResolvedGamingDocument } from './gamingDocumentResolution.js';
 import { chunkGamingDocument, joinGamingTableRows, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
 import { sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
-import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingWebContextMaxChars, getGamingWebContextFetchTimeoutMs } from './gamingConfig.js';
+import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingReadingContextMaxChars, getGamingReadingMaxRecords, getGamingWebContextMaxChars, getGamingWebContextFetchTimeoutMs } from './gamingConfig.js';
 import { createApprovedGamingSourceIngestion, hashGamingApprovedDocument, captureGamingSourceAuthorityRestrictionCount,
   type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { assessGamingClearSource, assessGamingClearSourceIdentity, gamingClearEditionReadable, gamingClearScopeNames, GAMING_AMBIGUOUS_SCOPE_RULE, GAMING_RELEVANCE_DEFERRED, gamingClearScopedArticleText, gamingClearHistoricalSourceVerified, gamingClearIntactSourceText, gamingClearIntactProseText,
@@ -892,7 +892,7 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
         provenance: { ...record.provenance, approvedContentHash: candidate.contentHash,
           hybridFreshness: { ...candidate.freshness } } }));
   });
-  const limits = hybridEvidenceLimits();
+  const limits = input.semanticEvidence ? hybridReadingLimits() : hybridEvidenceLimits();
   const fullPool: GamingStoredKnowledgeContext = { context: '', sources: accepted.map(candidate => ({
     sourceId: candidate.candidateId, game: candidate.sourceContext.game,
     edition: candidate.freshness.edition ?? (candidate.scopePending ? undefined : candidate.sourceContext.edition),
@@ -914,7 +914,7 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
     // The later passes measure a live source's longer header. Measure it here too.
     for (const { source } of pool) source.origin = 'live';
     retainHybridSourceScope(pool.map(candidate => candidate.source), accepted);
-    selected = selectGamingSemanticEvidence(pool, input, gamingSemanticLimits(limits), selectionInput.requiredSourceIds, FINAL_SELECTION_RESERVE_CHARS);
+    selected = selectGamingSemanticEvidence(pool, input, limits, selectionInput.requiredSourceIds, FINAL_SELECTION_RESERVE_CHARS);
   } else selected = selectStoredGamingEvidence(records, selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
   if (!input.semanticEvidence) retainHybridJudgeSpans(knowledge.evidence, accepted, false, context.evidenceReading === true);
@@ -936,9 +936,12 @@ function hybridEvidenceLimits() {
     maxSources: Math.min(3, getGamingRagMaxSources()), maxContextChars: getGamingWebContextMaxChars(), structuredEvidenceChars: 8_000 };
 }
 
-/** A question of several parts can need a guide for each. The number of passages and the context limit bound them, not a
- * separate number of sources, as in the selection by coverage below. */
-const gamingSemanticLimits = (limits: ReturnType<typeof hybridEvidenceLimits>) => ({ ...limits, maxSources: limits.maxChunks });
+/** The limits of evidence that a model reads. A question of several parts can need a guide for each, so the number of records
+ * and the room bound the sources, not a separate number of them, as in the selection by coverage below. */
+function hybridReadingLimits(): ReturnType<typeof hybridEvidenceLimits> {
+  return { ...hybridEvidenceLimits(), maxChunks: getGamingReadingMaxRecords(), maxSources: getGamingReadingMaxRecords(),
+    maxContextChars: getGamingReadingContextMaxChars() };
+}
 
 /** The page as its evidence was taken from it: sentences that the identity check gave to another game are left out. */
 function gamingGameScopedText(document: ResolvedGamingDocument, game: string): ResolvedGamingDocument {
@@ -1029,7 +1032,7 @@ export function hasGamingFetchProvenance(chunk: GamingStoredEvidenceChunk): bool
  */
 export function selectGamingHybridSemanticEvidence(input: GamingStoredKnowledgeInput,
   knowledge: GamingStoredKnowledgeContext, context: { requiredSourceIds?: readonly string[] } = {}): GamingHybridEvidenceSelection {
-  const limits = hybridEvidenceLimits();
+  const limits = hybridReadingLimits();
   const fullAssessment = assessGamingClearEvidence({ ...input, game: input.game }, knowledge, { requireRequestCoverage: true, evidenceReading: true });
   const materialConflict = knowledge.materialConflict === true || hasGamingMaterialConflict(fullAssessment);
   const inspectionUnavailable = knowledge.structuralConflictAssessmentUnavailable === true || fullAssessment.blockingFindings
@@ -1044,7 +1047,7 @@ export function selectGamingHybridSemanticEvidence(input: GamingStoredKnowledgeI
     const source = knowledge.sources.find(item => item.sourceId === chunk.sourceId && item.url === chunk.publicUrl);
     return source && hasGamingFetchProvenance(chunk) ? [{ evidence: chunk, source }] : [];
   });
-  const selected = selectGamingSemanticEvidence(candidates, input, gamingSemanticLimits(limits), context.requiredSourceIds ?? []);
+  const selected = selectGamingSemanticEvidence(candidates, input, limits, context.requiredSourceIds ?? []);
   const compact = formatStoredGamingEvidence(selected, input, limits);
   compact.sourceKnown = knowledge.sourceKnown;
   const decision = compact.evidence?.length ? resolveGamingUserDecisionGap(input).clarification : undefined;

@@ -19,6 +19,7 @@ import {
   getGamingRagChunkChars,
   getGamingRagMaxChunks,
   getGamingRagMaxSources,
+  getGamingReadingContextMaxChars,
   getGamingWebContextMaxChars,
   resolveGamingGenerationBudget,
   type GamingGenerationStage
@@ -1527,7 +1528,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     }
     if (reviewedProse) {
       // The writer reads what the reviews read, without the sources left out.
-      const judgeContext = gamingJudgeGenerationContext(clearKnowledge, getGamingWebContextMaxChars(), reading?.excludedSources);
+      const judgeContext = gamingJudgeGenerationContext(clearKnowledge,
+        prepared?.semanticLane ? getGamingReadingContextMaxChars() : getGamingWebContextMaxChars(), reading?.excludedSources);
       if (!judgeContext) {
         reportIntegrityFailure('UNSUPPORTED_CLAIM');
         throw Object.assign(new Error('No complete attributable Gaming context.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });

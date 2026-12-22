@@ -4,7 +4,7 @@ import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import { gamingDocumentFlatProse, normalizeGamingDocumentTextBlocks, restoreGamingDocumentBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
-import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, gamingSourceTopicTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
 import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
 import { scopeGamingGuideBlocks } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
@@ -441,6 +441,32 @@ function redundancy(left: GamingStoredEvidenceChunk, right: GamingStoredEvidence
   return Math.max(textOverlap, intersection / Math.min(left.endChar! - left.startChar, right.endChar! - right.startChar));
 }
 
+// A neighbour on the page takes this share of a record's weight: the answer often stands beside the passage that names the thing.
+const READING_NEIGHBOUR_SHARE = 0.3;
+/** Inflected forms of a word rank alike. This orders records and refuses none, so a coarse form is enough. */
+const rankingForm = (word: string) => word.replace(/(?<=\p{L}{3})(?:ing|ed|es|s)$/u, '').slice(0, 6);
+
+/**
+ * The order in which a reading is offered records. Every word of the question counts, and of what the frontend understood by
+ * it, the more the fewer records hold it. It decides only which records are left out when the page does not fit whole.
+ */
+function rankGamingRecordsForReading(pool: readonly GamingStoredEvidenceCandidate[], input: GamingStoredKnowledgeInput): void {
+  const forms = (text: string) => new Set(gamingSourceTopicTerms(text.replace(/https?:\/\/\S+/giu, ' ')).map(rankingForm));
+  const records = pool.map(({ evidence }) => forms([...(evidence.headingPath ?? []), evidence.text].join('\n')));
+  const weights = [...forms([input.prompt, ...(input.semanticTerms ?? [])].join(' '))].flatMap(form => {
+    const holders = records.filter(record => record.has(form)).length;
+    return holders ? [{ form, weight: Math.log(1 + (records.length - holders + 0.5) / (holders + 0.5)) }] : [];
+  });
+  const total = weights.reduce((sum, { weight }) => sum + weight, 0);
+  const own = records.map(record => total ? weights.reduce((sum, { form, weight }) => sum + (record.has(form) ? weight : 0), 0) / total : 0);
+  const at = new Map(pool.map(({ evidence }, index) => [evidence.sourceId + '\u0000' + evidence.ordinal, own[index]]));
+  for (const [index, { evidence }] of pool.entries()) {
+    const beside = evidence.ordinal === undefined ? [] : [evidence.ordinal - 1, evidence.ordinal + 1]
+      .map(ordinal => at.get(evidence.sourceId + '\u0000' + ordinal) ?? 0);
+    evidence.combinedScore = own[index] + READING_NEIGHBOUR_SHARE * Math.max(0, ...beside);
+  }
+}
+
 /** Project and score the existing bounded pool before choosing generation evidence. */
 export function projectStoredGamingEvidenceCandidates<RecordType extends GamingStoredEvidenceRecord>(records: readonly RecordType[], input: GamingStoredKnowledgeInput,
   limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType> = () => undefined): GamingStoredEvidenceCandidate[] {
@@ -471,6 +497,10 @@ export function projectStoredGamingEvidenceCandidates<RecordType extends GamingS
     if (!previous || candidate.evidence.lexicalScore > previous.evidence.lexicalScore) byRecord.set(record.recordId, candidate);
   }
   const pool = [...byRecord.values()];
+  if (input.semanticEvidence) {
+    rankGamingRecordsForReading(pool, input);
+    return pool;
+  }
   const maxRank = Math.max(0, ...pool.map(candidate => candidate.evidence.lexicalScore));
   const retrievalTerms = buildGamingRetrievalTerms(input);
   for (const candidate of pool) {

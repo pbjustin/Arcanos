@@ -1,4 +1,5 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
 import { buildGamingJudgeEvidence, gamingJudgeGenerationContext, gamingJudgeSpan, gamingJudgeSpanChoices,
@@ -273,7 +274,11 @@ describe('semantic selection seats every required source before it fills by rank
   });
 });
 
-describe('selection from acquired pages', () => {
+describe('selection from acquired pages in a small room', () => {
+  // The room of these cases is an operator limit. Their pages do not fit it, which is what they are about.
+  const room = { ARCANOS_GAMING_WEB_CONTEXT_CHARS: '5000', ARCANOS_GAMING_RAG_MAX_CHUNKS: '6' };
+  beforeEach(() => { for (const [name, value] of Object.entries(room)) writeRuntimeEnv(name, value); });
+  afterEach(() => { for (const name of Object.keys(room)) unsetRuntimeEnv(name); });
   const places = ['north tower', 'old mill', 'salt cave', 'glass bridge', 'drowned chapel', 'iron gate', 'moss hall', 'ash court', 'bell loft', 'wind pier'];
   const things = ['lantern', 'rope', 'chalk', 'torch', 'hook', 'bell', 'map', 'coin', 'whistle', 'cloak'];
   const lines = (count: number, line: (place: string, thing: string, index: number) => string) =>
@@ -418,5 +423,58 @@ describe('selection from acquired pages', () => {
     expect(handed).toHaveLength(1);
     expect(new Set(handed[0].evidence?.map(chunk => chunk.publicUrl))).toEqual(new Set(guides));
     expect(handed[0].evidence!.every(chunk => chunk.judgeSpan!.text.includes('Samurai katana'))).toBe(true);
+  });
+});
+
+describe('the records a reading is offered', () => {
+  const filler = (count: number, topic: string) => Array.from({ length: count }, (_, index) =>
+    `The ${topic} of ward ${index} keeps a lantern, a ledger and a chair beside the north stair, and it closes at dusk.`).join(' ');
+  const offer = async (question: string, sections: Array<[string, string]>, semanticTerms?: string[]) => {
+    fetchPage.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
+      data: '<html><title>Elden Ring flask guide</title><body><article><h1>Elden Ring flask guide</h1><p>This Elden Ring guide covers flasks.</p>'
+        + sections.map(([heading, text]) => `<h2>${heading}</h2><p>${text}</p>`).join('') + '</article></body></html>' }));
+    const asked = { game: 'Elden Ring', prompt: question, mode: 'guide' as const, ...(semanticTerms ? { semanticTerms } : {}) };
+    const actor = { actorKey: 'actor', workflowId: 'workflow', requestId: 'request' };
+    const { accepted, decisions } = await evaluateGamingHybridCandidates({ ...asked, protocolVersion: 'gaming-hybrid-v2',
+      candidates: [{ url: 'https://guides.example.org/flasks' }] }, { ...actor, evidenceReading: true });
+    expect(decisions.map(item => item.reasonCodes)).toEqual([['VALIDATED_RELEVANT_CONTENT']]);
+    const pageChars = accepted[0].document.text.length;
+    const knowledge = selectGamingHybridAcceptedEvidence({ ...asked, semanticEvidence: true }, accepted, actor);
+    return { pageChars, shown: knowledge.evidence!.map(chunk => chunk.judgeSpan?.text ?? chunk.text).join('\n') };
+  };
+  const answer = 'Bring a golden seed to a lamp shrine and one more charge is yours.';
+
+  it('are the whole of an ordinary guide page, whatever words the question shares with it', async () => {
+    const { pageChars, shown } = await offer('How do I drink more often before resting?', [['Wardens', filler(24, 'warden')],
+      ['Merchants', filler(24, 'merchant')], ['Shrines', answer]]);
+    // The former room of 5,000 characters left the last section out.
+    expect(pageChars).toBeGreaterThan(5_000);
+    expect(shown).toContain(answer);
+    expect(shown).toContain('ward 23 keeps a lantern');
+  });
+
+  it('are ordered by the rare words of the question when a page is longer than the room', async () => {
+    const pages = [['Wardens', filler(70, 'warden')], ['Merchants', filler(70, 'merchant')], ['Shrines', `${filler(6, 'keeper')} ${answer}`]] as Array<[string, string]>;
+    const { pageChars, shown } = await offer('What do I need for one more charge of my flask?', pages);
+    expect(pageChars).toBeGreaterThan(12_000);
+    expect(shown).toContain(answer);
+    // A hint of the frontend adds words. It cannot take the question's own away.
+    expect((await offer('What do I need for one more charge of my flask?', pages, ['merchant', 'ledger'])).shown).toContain(answer);
+  });
+
+  it('include the passage beside the one that names the topic', async () => {
+    const { pageChars, shown } = await offer('How do I raise the potency of the crimson flask?', [['Wardens', filler(70, 'warden')],
+      ['Crimson potency', `The crimson flask has a potency of its own. ${filler(1, 'keeper')}`],
+      ['The church', 'Burn a sacred tear at any church to make each drink stronger. ' + filler(14, 'priest')], ['Merchants', filler(70, 'merchant')]]);
+    expect(pageChars).toBeGreaterThan(12_000);
+    expect(shown).toContain('Burn a sacred tear at any church');
+  });
+
+  it('stay within the limit an operator sets for web context', async () => {
+    writeRuntimeEnv('ARCANOS_GAMING_WEB_CONTEXT_CHARS', '3000');
+    try {
+      const { shown } = await offer('How do I drink more often before resting?', [['Wardens', filler(24, 'warden')], ['Merchants', filler(24, 'merchant')]]);
+      expect(shown.length).toBeLessThanOrEqual(3_000);
+    } finally { unsetRuntimeEnv('ARCANOS_GAMING_WEB_CONTEXT_CHARS'); }
   });
 });

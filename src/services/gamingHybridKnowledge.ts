@@ -51,7 +51,7 @@ import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, c
   gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, hasGamingAnswerClaimCoverage, isGamingBroadOverview,
   requiresGamingEvidenceClaims,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
-import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
+import { getGamingReadingContextMaxChars, getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
   selectGamingHybridSemanticEvidence, selectGamingHybridAcceptedEvidence, assertGamingHybridEvidenceMembership, hasGamingFetchProvenance, type GamingHybridAcceptedCandidate,
@@ -967,7 +967,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       .map(item => gamingSourceScopedGuideNotice([item], input.requestedVersion, now, suppliedStableGuide).length + 16)
       .sort((a, b) => b - a).slice(0, 8).reduce((sum, length) => sum + length, 0);
     const qualificationBudget = sourceScopedDelivery ? scopedNoticeBudget : qualification.length + scopedNoticeBudget;
-    const generationContextBudget = Math.max(0, getGamingWebContextMaxChars() - qualificationBudget - 2);
+    const generationContextBudget = Math.max(0, (semanticLane ? getGamingReadingContextMaxChars() : getGamingWebContextMaxChars()) - qualificationBudget - 2);
     let usable = formatStoredGamingEvidence(candidates, { spoilerMode: workflow.pipeline.spoilerMode,
       maxContextChars: generationContextBudget });
     let finalCoverage: GamingRequestCoverageAssessment | undefined;
