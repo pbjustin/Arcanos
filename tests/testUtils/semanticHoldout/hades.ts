@@ -294,6 +294,7 @@ export const hadesHoldout: SemanticCorpusCase[] = [
     question: bloodQuestion, semantic: bloodSemantic, pages: [titanBlood, rareDrops],
     answer: [{ text: bloodUse, cites: [titanBlood.url] }, { text: bloodFights, cites: [rareDrops.url] }],
     reading: bloodReading,
+    residual: 'The second page names its game nowhere near its beginning, so it is not admitted and the second half stays open.',
     expect: 'deliver', delivers: [{ fact: 'aspects of the Infernal Arms', from: titanBlood.url }, { fact: 'Fury sisters', from: rareDrops.url },
       { fact: 'Hades himself', from: rareDrops.url }, { fact: 'first win', from: rareDrops.url }]
   },

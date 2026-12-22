@@ -565,7 +565,7 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
   });
 
   it('rests every scope, conflict and dropped-condition refusal on text of its own pages', () => {
-    const text = (value: string) => comparable(value.replace(/<[^>]+>/gu, ' ').replace(/&amp;/gu, '&').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>'));
+    const text = (value: string) => comparable(value.replace(/<[^>]+>/gu, ' ').replace(/&amp;/gu, '&').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&#39;/gu, "'"));
     for (const row of corpus) {
       const pages = [...row.pages, ...(row.recovery ?? [])].map(page => text(page.title + '. ' + page.body)).join('\n');
       const onPage = (cues: readonly string[]) => cues.length > 0 && cues.every(cue => pages.includes(text(cue)));
